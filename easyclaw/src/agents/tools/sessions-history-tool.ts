@@ -217,7 +217,9 @@ export function createSessionsHistoryTool(opts?: {
       const resolvedKey = visibleSession.key;
       const displayKey = visibleSession.displayKey;
 
-      const a2aPolicy = createAgentToAgentPolicy(cfg);
+      const a2aPolicy = createAgentToAgentPolicy(cfg, {
+        requesterSandboxed: opts?.sandboxed === true,
+      });
       const visibility = resolveEffectiveSessionToolsVisibility({
         cfg,
         sandboxed: opts?.sandboxed === true,

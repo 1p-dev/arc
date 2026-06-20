@@ -153,10 +153,16 @@ describe("resolveSubagentToolPolicy depth awareness", () => {
     expect(isToolAllowedByPolicyName("subagents", policy)).toBe(false);
   });
 
-  it("depth-2 leaf denies sessions_list and sessions_history", () => {
+  it("depth-2 leaf allows messaging + glance but denies spawn/manage", () => {
     const policy = resolveSubagentToolPolicy(baseCfg, 2);
-    expect(isToolAllowedByPolicyName("sessions_list", policy)).toBe(false);
-    expect(isToolAllowedByPolicyName("sessions_history", policy)).toBe(false);
+    // Cross-agent messaging + glance are default-on for every subagent now
+    // (incl. leaves); sandboxed/passthrough are excluded at runtime, not here.
+    expect(isToolAllowedByPolicyName("sessions_send", policy)).toBe(true);
+    expect(isToolAllowedByPolicyName("sessions_list", policy)).toBe(true);
+    expect(isToolAllowedByPolicyName("sessions_history", policy)).toBe(true);
+    // The spawn / manage-children tools stay leaf-denied (the depth loop-guard).
+    expect(isToolAllowedByPolicyName("sessions_spawn", policy)).toBe(false);
+    expect(isToolAllowedByPolicyName("subagents", policy)).toBe(false);
   });
 
   it("depth-1 leaf (maxSpawnDepth=1) denies sessions_spawn", () => {
@@ -164,9 +170,11 @@ describe("resolveSubagentToolPolicy depth awareness", () => {
     expect(isToolAllowedByPolicyName("sessions_spawn", policy)).toBe(false);
   });
 
-  it("depth-1 leaf (maxSpawnDepth=1) denies sessions_list", () => {
+  it("depth-1 leaf (maxSpawnDepth=1) allows messaging/glance, denies spawn", () => {
     const policy = resolveSubagentToolPolicy(leafCfg, 1);
-    expect(isToolAllowedByPolicyName("sessions_list", policy)).toBe(false);
+    expect(isToolAllowedByPolicyName("sessions_send", policy)).toBe(true);
+    expect(isToolAllowedByPolicyName("sessions_list", policy)).toBe(true);
+    expect(isToolAllowedByPolicyName("sessions_spawn", policy)).toBe(false);
   });
 
   it("uses stored leaf role for flat depth-1 session keys", () => {

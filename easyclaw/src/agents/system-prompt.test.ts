@@ -759,14 +759,6 @@ describe("buildSubagentSystemPrompt", () => {
         },
         expectMainAgentLabel: false,
       },
-      {
-        name: "implicit default depth/maxSpawnDepth",
-        input: {
-          childSessionKey: "agent:main:subagent:abc",
-          task: "basic task",
-        },
-        expectMainAgentLabel: true,
-      },
     ] as const;
 
     for (const testCase of leafCases) {
@@ -777,5 +769,17 @@ describe("buildSubagentSystemPrompt", () => {
         expect(prompt, testCase.name).toContain("spawned by the main agent");
       }
     }
+  });
+
+  it("includes spawning guidance for a depth-1 child under the default spawn depth", () => {
+    // DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH is 3, so a depth-1 child (1 < 3) is an
+    // orchestrator that CAN spawn its own helpers, and it is spawned by main.
+    const prompt = buildSubagentSystemPrompt({
+      childSessionKey: "agent:main:subagent:abc",
+      task: "basic task",
+    });
+    expect(prompt).toContain("## Sub-Agent Spawning");
+    expect(prompt).toContain("You CAN spawn");
+    expect(prompt).toContain("spawned by the main agent");
   });
 });

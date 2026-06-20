@@ -531,7 +531,6 @@ function migrateConfig() {
   // session tree). The default of "tree" was intentionally conservative but
   // is too restrictive for operators: oc_sessions_list/sessions_history return
   // only the live in-process session when unset, making them appear broken.
-  // "all" still requires tools.agentToAgent for cross-agent sends.
   if (config.tools?.sessions?.visibility === undefined) {
     if (!config.tools) config.tools = {};
     if (!config.tools.sessions) config.tools.sessions = {};
@@ -540,31 +539,24 @@ function migrateConfig() {
     console.log("Set tools.sessions.visibility=all");
   }
 
-  // Cross-agent messaging must be permissive on every instance so the delegate
-  // flow works end to end: reusing a spawned helper, polling its status, or
-  // folding its result back to a coordinator all send a message FROM one agent
-  // id TO another, and each hop is gated by createAgentToAgentPolicy
-  // (easyclaw/src/agents/tools/sessions-access.ts). That policy needs
-  // enabled === true, and it treats an `allow` list of [] or ["*"] as allow-all
-  // while ANY other non-empty list is a restriction. Some tenants were seeded
-  // with a narrow allow-list (only the job-flow agent ids: bug-fix_*,
-  // feature-dev_*, security-audit_*, plus main/general), which silently blocks
-  // an operator's main agent from messaging a freshly spawned helper such as
-  // `researcher` ("denied by tools.agentToAgent.allow"). Force the permissive
-  // posture. Idempotent: when it is already enabled and permissive (empty or
-  // contains "*") this leaves the config untouched.
+  // Normalise a seeded RESTRICTIVE agentToAgent.allow list. Cross-agent
+  // messaging is now ON by default in code (createAgentToAgentPolicy) for every
+  // agent except sandboxed/passthrough, and an empty/absent allow means
+  // allow-all. But some tenants were seeded with a NARROW allow-list (only the
+  // job-flow agent ids: bug-fix_*, feature-dev_*, security-audit_*, main,
+  // general), which the policy still treats as a restriction -- so main cannot
+  // message a freshly spawned helper such as `researcher`. Widen any such
+  // restrictive list to ["*"] so the code default takes effect. We do NOT touch
+  // `enabled` (an operator can still hard-disable with enabled=false), and we
+  // skip when allow is absent / empty / already contains "*". Nothing seeds
+  // this list programmatically, so this is a one-time normalisation per tenant.
   {
-    const a2a = config.tools?.agentToAgent;
-    const a2aEnabled = a2a?.enabled === true;
-    const a2aAllow = Array.isArray(a2a?.allow) ? a2a.allow : [];
-    const a2aPermissive = a2aAllow.length === 0 || a2aAllow.includes("*");
-    if (!a2aEnabled || !a2aPermissive) {
-      if (!config.tools) config.tools = {};
-      if (!config.tools.agentToAgent) config.tools.agentToAgent = {};
-      config.tools.agentToAgent.enabled = true;
+    const allow = config.tools?.agentToAgent?.allow;
+    const restrictive = Array.isArray(allow) && allow.length > 0 && !allow.includes("*");
+    if (restrictive) {
       config.tools.agentToAgent.allow = ["*"];
       changed = true;
-      console.log('Set tools.agentToAgent.enabled=true + allow=["*"] (cross-agent messaging)');
+      console.log('Normalised restrictive tools.agentToAgent.allow -> ["*"] (cross-agent on by default)');
     }
   }
 

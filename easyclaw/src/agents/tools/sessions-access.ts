@@ -1,4 +1,5 @@
 import type { OpenClawConfig } from "../../config/config.js";
+import { FALLBACK_AGENT_ID } from "../../gateway/http-utils.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import {
   listSpawnedSessionKeys,
@@ -87,9 +88,29 @@ export function resolveSandboxedSessionToolContext(params: {
   };
 }
 
-export function createAgentToAgentPolicy(cfg: OpenClawConfig): AgentToAgentPolicy {
+/**
+ * The tool-less proxy/fallback agent (the gateway's FALLBACK_AGENT_ID). It
+ * strips its system prompt and denies all tools, so it can never initiate
+ * cross-agent messaging; this id check also rejects anyone from TARGETING a
+ * passthrough session. One source of truth instead of scattered "passthrough"
+ * literals.
+ */
+export const PASSTHROUGH_AGENT_ID = FALLBACK_AGENT_ID;
+
+export function isPassthroughAgentId(agentId: string | null | undefined): boolean {
+  return agentId === PASSTHROUGH_AGENT_ID;
+}
+
+export function createAgentToAgentPolicy(
+  cfg: OpenClawConfig,
+  opts?: { requesterSandboxed?: boolean },
+): AgentToAgentPolicy {
   const routingA2A = cfg.tools?.agentToAgent;
-  const enabled = routingA2A?.enabled === true;
+  // Cross-agent messaging is ON by default in code -- every non-sandboxed,
+  // non-passthrough agent can message every other. An operator can still hard
+  // disable it (tools.agentToAgent.enabled=false) or scope it (allow=[...]).
+  const enabled = routingA2A?.enabled !== false;
+  const requesterSandboxed = opts?.requesterSandboxed === true;
   const allowPatterns = Array.isArray(routingA2A?.allow) ? routingA2A.allow : [];
   const matchesAllow = (agentId: string) => {
     if (allowPatterns.length === 0) {
@@ -116,6 +137,17 @@ export function createAgentToAgentPolicy(cfg: OpenClawConfig): AgentToAgentPolic
       return true;
     }
     if (!enabled) {
+      return false;
+    }
+    // Hard carve-outs, independent of the allow-list AND the visibility clamp:
+    // a sandboxed / ssh-guarded requester can never message OUT (no pivot or
+    // exfiltration), and the tool-less passthrough proxy is excluded on either
+    // side. These hold even if an operator widens sandbox sessionToolsVisibility
+    // to "all" (which would otherwise un-clamp a sandboxed caller's visibility).
+    if (requesterSandboxed) {
+      return false;
+    }
+    if (isPassthroughAgentId(requesterAgentId) || isPassthroughAgentId(targetAgentId)) {
       return false;
     }
     return matchesAllow(requesterAgentId) && matchesAllow(targetAgentId);

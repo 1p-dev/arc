@@ -10,13 +10,13 @@ import {
 } from "./sessions-access.js";
 
 describe("resolveSessionToolsVisibility", () => {
-  it("defaults to tree when unset or invalid", () => {
-    expect(resolveSessionToolsVisibility({} as unknown as OpenClawConfig)).toBe("tree");
+  it("defaults to all when unset or invalid", () => {
+    expect(resolveSessionToolsVisibility({} as unknown as OpenClawConfig)).toBe("all");
     expect(
       resolveSessionToolsVisibility({
         tools: { sessions: { visibility: "invalid" } },
       } as unknown as OpenClawConfig),
-    ).toBe("tree");
+    ).toBe("all");
   });
 
   it("accepts known visibility values case-insensitively", () => {
@@ -84,18 +84,26 @@ describe("sandbox session-tools context", () => {
 });
 
 describe("createAgentToAgentPolicy", () => {
-  it("denies cross-agent access when disabled", () => {
+  it("is enabled by default (cross-agent on unless explicitly disabled)", () => {
     const policy = createAgentToAgentPolicy({} as unknown as OpenClawConfig);
+    expect(policy.enabled).toBe(true);
+    expect(policy.isAllowed("main", "main")).toBe(true);
+    expect(policy.isAllowed("main", "ops")).toBe(true);
+  });
+
+  it("denies cross-agent access when explicitly disabled", () => {
+    const policy = createAgentToAgentPolicy({
+      tools: { agentToAgent: { enabled: false } },
+    } as unknown as OpenClawConfig);
     expect(policy.enabled).toBe(false);
     expect(policy.isAllowed("main", "main")).toBe(true);
     expect(policy.isAllowed("main", "ops")).toBe(false);
   });
 
-  it("honors allow patterns when enabled", () => {
+  it("honors allow patterns when set", () => {
     const policy = createAgentToAgentPolicy({
       tools: {
         agentToAgent: {
-          enabled: true,
           allow: ["ops-*", "main"],
         },
       },
@@ -105,15 +113,43 @@ describe("createAgentToAgentPolicy", () => {
     expect(policy.isAllowed("main", "ops-a")).toBe(true);
     expect(policy.isAllowed("guest", "ops-a")).toBe(false);
   });
+
+  it("excludes a sandboxed requester from cross-agent messaging", () => {
+    const policy = createAgentToAgentPolicy({} as unknown as OpenClawConfig, {
+      requesterSandboxed: true,
+    });
+    expect(policy.enabled).toBe(true);
+    expect(policy.isAllowed("main", "main")).toBe(true);
+    expect(policy.isAllowed("main", "ops")).toBe(false);
+  });
+
+  it("excludes the passthrough agent on either side", () => {
+    const policy = createAgentToAgentPolicy({} as unknown as OpenClawConfig);
+    expect(policy.isAllowed("passthrough", "ops")).toBe(false);
+    expect(policy.isAllowed("main", "passthrough")).toBe(false);
+  });
 });
 
 describe("createSessionVisibilityGuard", () => {
-  it("blocks cross-agent send when agent-to-agent is disabled", async () => {
+  it("allows cross-agent send by default (visibility all, no config)", async () => {
     const guard = await createSessionVisibilityGuard({
       action: "send",
       requesterSessionKey: "agent:main:main",
       visibility: "all",
       a2aPolicy: createAgentToAgentPolicy({} as unknown as OpenClawConfig),
+    });
+
+    expect(guard.check("agent:ops:main")).toEqual({ allowed: true });
+  });
+
+  it("blocks cross-agent send when agent-to-agent is explicitly disabled", async () => {
+    const guard = await createSessionVisibilityGuard({
+      action: "send",
+      requesterSessionKey: "agent:main:main",
+      visibility: "all",
+      a2aPolicy: createAgentToAgentPolicy({
+        tools: { agentToAgent: { enabled: false } },
+      } as unknown as OpenClawConfig),
     });
 
     expect(guard.check("agent:ops:main")).toEqual({

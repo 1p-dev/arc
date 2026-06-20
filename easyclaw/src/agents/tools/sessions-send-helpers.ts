@@ -7,8 +7,8 @@ import type { OpenClawConfig } from "../../config/config.js";
 
 const ANNOUNCE_SKIP_TOKEN = "ANNOUNCE_SKIP";
 const REPLY_SKIP_TOKEN = "REPLY_SKIP";
-const DEFAULT_PING_PONG_TURNS = 5;
-const MAX_PING_PONG_TURNS = 5;
+const DEFAULT_PING_PONG_TURNS = 15;
+const MAX_PING_PONG_TURNS = 15;
 
 export type AnnounceTarget = {
   channel: string;

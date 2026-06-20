@@ -1280,6 +1280,32 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                         },
                         additionalProperties: false,
                       },
+                      capabilities: {
+                        type: "object",
+                        propertyNames: {
+                          type: "string",
+                        },
+                        additionalProperties: {
+                          type: "string",
+                          enum: ["native", "limited", "unsupported"],
+                        },
+                      },
+                      releasedAt: {
+                        type: "string",
+                      },
+                      tagline: {
+                        type: "string",
+                      },
+                      description: {
+                        type: "string",
+                      },
+                      recommended: {
+                        type: "boolean",
+                      },
+                      tokenUsage: {
+                        type: "string",
+                        enum: ["low", "average", "high"],
+                      },
                     },
                     required: ["id", "name"],
                     additionalProperties: false,
@@ -9046,7 +9072,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
               maxPingPongTurns: {
                 type: "integer",
                 minimum: 0,
-                maximum: 5,
+                maximum: 15,
               },
             },
             additionalProperties: false,
@@ -12718,7 +12744,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.sessions.visibility": {
       label: "Session Tools Visibility",
-      help: 'Controls which sessions can be targeted by sessions_list/sessions_history/sessions_send. ("tree" default = current session + spawned subagent sessions; "self" = only current; "agent" = any session in the current agent id; "all" = any session; cross-agent still requires tools.agentToAgent).',
+      help: 'Controls which sessions can be targeted by sessions_list/sessions_history/sessions_send. Default "all" = any session; "tree" = current session + spawned subagents; "self" = only current session; "agent" = any session in the current agent id. Cross-agent targets are additionally gated by tools.agentToAgent (enabled by default).',
       tags: ["storage", "tools"],
     },
     "tools.exec.notifyOnExit": {
@@ -12758,17 +12784,17 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.agentToAgent": {
       label: "Agent-to-Agent Tool Access",
-      help: "Policy for allowing agent-to-agent tool calls and constraining which target agents can be reached. Keep disabled or tightly scoped unless cross-agent orchestration is intentionally enabled.",
+      help: "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which target agents can be reached.",
       tags: ["tools"],
     },
     "tools.agentToAgent.enabled": {
       label: "Enable Agent-to-Agent Tool",
-      help: "Enables the agent_to_agent tool surface so one agent can invoke another agent at runtime. Keep off in simple deployments and enable only when orchestration value outweighs complexity.",
+      help: "Whether one agent may message another at runtime. Defaults to true (cross-agent messaging is on by default); set to false to hard-disable it for this deployment. Sandboxed and passthrough agents are always excluded regardless of this flag.",
       tags: ["tools"],
     },
     "tools.agentToAgent.allow": {
       label: "Agent-to-Agent Target Allowlist",
-      help: "Allowlist of target agent IDs permitted for agent_to_agent calls when orchestration is enabled. Use explicit allowlists to avoid uncontrolled cross-agent call graphs.",
+      help: 'Optional allowlist of agent IDs permitted to message each other. Empty / unset / ["*"] means allow-all (the default); any other non-empty list restricts cross-agent messaging to the named agent ids on both sides.',
       tags: ["access", "tools"],
     },
     "tools.elevated": {
@@ -14496,7 +14522,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.agentToAgent.maxPingPongTurns": {
       label: "Agent-to-Agent Ping-Pong Turns",
-      help: "Max reply-back turns between requester and target agents during agent-to-agent exchanges (0-5). Use lower values to hard-limit chatter loops and preserve predictable run completion.",
+      help: "Max reply-back turns between requester and target agents during agent-to-agent exchanges (0-15, default 15). Use lower values to hard-limit chatter loops and preserve predictable run completion.",
       tags: ["performance", "storage"],
     },
     "session.threadBindings": {

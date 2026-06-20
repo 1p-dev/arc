@@ -11,7 +11,7 @@ import { normalizeMessageChannel } from "../utils/message-channel.js";
  * overhead -- the correct home for, e.g., Fold's blank-model "defer to the
  * gateway" indexing calls. main is reached only when it is explicitly named.
  */
-const FALLBACK_AGENT_ID = "passthrough";
+export const FALLBACK_AGENT_ID = "passthrough";
 
 export function getHeader(req: IncomingMessage, name: string): string | undefined {
   const raw = req.headers[name.toLowerCase()];

@@ -218,7 +218,9 @@ export function createSessionStatusTool(opts?: {
         agentSessionKey: opts?.agentSessionKey,
         sandboxed: opts?.sandboxed,
       });
-      const a2aPolicy = createAgentToAgentPolicy(cfg);
+      const a2aPolicy = createAgentToAgentPolicy(cfg, {
+        requesterSandboxed: opts?.sandboxed === true,
+      });
       const requesterAgentId = resolveAgentIdFromSessionKey(
         opts?.agentSessionKey ?? effectiveRequesterKey,
       );

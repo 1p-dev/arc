@@ -33,28 +33,30 @@ const SUBAGENT_TOOL_DENY_ALWAYS = [
   // Memory - pass relevant info in spawn prompt instead
   "memory_search",
   "memory_get",
-  // Direct session sends - subagents communicate through announce chain
-  "sessions_send",
 ];
 
 /**
- * Additional tools denied for leaf sub-agents (depth >= maxSpawnDepth).
- * These are tools that only make sense for orchestrator sub-agents that can spawn children.
+ * Additional tools denied for leaf sub-agents (depth >= maxSpawnDepth): the
+ * spawn / manage-children tools. This is the depth loop-guard -- a leaf cannot
+ * spawn further, which bounds spawn recursion. Cross-agent messaging and glance
+ * (sessions_send / sessions_list / sessions_history) are deliberately NOT here:
+ * every subagent gets those by default now, gated at runtime by
+ * createAgentToAgentPolicy (which excludes sandboxed and passthrough agents).
  */
-const SUBAGENT_TOOL_DENY_LEAF = [
-  "subagents",
-  "sessions_list",
-  "sessions_history",
-  "sessions_spawn",
-];
+const SUBAGENT_TOOL_DENY_LEAF = ["subagents", "sessions_spawn"];
 
 /**
  * Build the deny list for a sub-agent at a given depth.
  *
- * - Depth 1 with maxSpawnDepth >= 2 (orchestrator): allowed to use sessions_spawn,
- *   subagents, sessions_list, sessions_history so it can manage its children.
- * - Depth >= maxSpawnDepth (leaf): denied subagents, sessions_spawn, and
- *   session management tools.
+ * - Orchestrator (depth < maxSpawnDepth): may spawn and manage children
+ *   (sessions_spawn, subagents).
+ * - Leaf (depth >= maxSpawnDepth): denied the spawn / manage-children tools --
+ *   the loop-guard that bounds spawn recursion.
+ *
+ * Cross-agent messaging + glance (sessions_send / sessions_list /
+ * sessions_history) are NOT depth-gated: every subagent gets them by default,
+ * with sandboxed/passthrough requesters excluded at runtime by
+ * createAgentToAgentPolicy.
  */
 function resolveSubagentDenyList(depth: number, maxSpawnDepth: number): string[] {
   const isLeaf = depth >= Math.max(1, Math.floor(maxSpawnDepth));
