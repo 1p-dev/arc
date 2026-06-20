@@ -53,6 +53,7 @@ relay/.wrangler/
 *~
 /.openclaw
 .docker-volumes/
+.docker-files/
 .tmp*
 voice-bot/.venv*
 *__pycache__*

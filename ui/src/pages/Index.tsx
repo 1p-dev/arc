@@ -1269,7 +1269,7 @@ export default function Dashboard() {
                 <div className="space-y-4">
                   <div className="w-full max-w-[795px] mx-auto px-3 text-center">
                     <h1 className={cn(
-                      "font-serif font-normal tracking-[-0.01em] text-foreground text-[2.85rem] leading-[1.08] sm:text-[4rem] sm:leading-[1.04]",
+                      "font-serif font-normal tracking-[-0.01em] text-foreground text-[2.28rem] leading-[1.08] sm:text-[3.2rem] sm:leading-[1.04]",
                       !serifReady ? "opacity-0" : playHeroIntro ? "animate-hero-pop" : "opacity-100",
                     )}>
                       How can{" "}
