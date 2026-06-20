@@ -104,7 +104,7 @@ import { normalizeToolName } from "../../tool-policy.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
-import { isRunnerAbortError } from "../abort.js";
+import { isRunnerAbortError, isSessionsYieldAbort } from "../abort.js";
 import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
 import type { CompactEmbeddedPiSessionParams } from "../compact.js";
 import { buildEmbeddedCompactionRuntimeContext } from "../compaction-runtime-context.js";
@@ -3105,13 +3105,15 @@ export async function runEmbeddedAttempt(
           }
         } catch (err) {
           // Yield-triggered abort is intentional — treat as clean stop, not error.
-          // Check the abort reason to distinguish from external aborts (timeout, user cancel)
-          // that may race after yieldDetected is set.
-          yieldAborted =
-            yieldDetected &&
-            isRunnerAbortError(err) &&
-            err instanceof Error &&
-            err.cause === "sessions_yield";
+          // Recognise it by the authoritative signal reason (not the provider's
+          // error shape) so non-SDK clients (Ollama/DeepSeek) that reject with a
+          // raw "The operation was aborted" don't leak the benign yield as a turn
+          // failure. Gated by yieldDetected so a real abort is never swallowed.
+          yieldAborted = isSessionsYieldAbort({
+            yieldDetected,
+            err,
+            signalReason: runAbortController.signal.reason,
+          });
           if (yieldAborted) {
             aborted = false;
             // Ensure the session abort has mostly settled before proceeding, but
