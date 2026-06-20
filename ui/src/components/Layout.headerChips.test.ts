@@ -41,29 +41,30 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
     expect(claude.map((c) => c.key).sort()).toEqual(["anthropic:default", "anthropic:work"]);
     expect(claude.find((c) => c.profileId === "anthropic:work")?.account?.email).toBe("work@acme.io");
 
-    // No zero-state placeholders: families/providers with no usage yet (ChatGPT,
-    // Ollama, Grok here) contribute NO chips -- they bounce in only when available.
+    // ChatGPT has no snapshot yet -> no placeholder chip. Ollama/Grok always
+    // show (local providers, standing indicators) regardless of usage.
     expect(chips.filter((c) => c.family === "ChatGPT")).toHaveLength(0);
-    expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(0);
-    expect(chips.filter((c) => c.family === "Grok")).toHaveLength(0);
+    expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(1);
+    expect(chips.filter((c) => c.family === "Grok")).toHaveLength(1);
   });
 
-  it("no usage yet -> NO chips (nothing renders until indicators are available)", () => {
+  it("no provider usage -> no Claude/ChatGPT chips, but Ollama/Grok always present", () => {
     const chips = buildHeaderChips({ providers: [], accounts: null, ollamaTokens: null, grokTokens: null });
-    expect(chips).toHaveLength(0);
+    expect(chips.filter((c) => c.family === "Claude")).toHaveLength(0);
+    expect(chips.filter((c) => c.family === "ChatGPT")).toHaveLength(0);
+    expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(1);
+    expect(chips.filter((c) => c.family === "Grok")).toHaveLength(1);
   });
 
-  it("Ollama/Grok appear only once they have 24h usage", () => {
+  it("Ollama/Grok always render and carry their token aggregate (active or idle)", () => {
     const idle = { hour: z(), day: z(), week: z() };
     const active = { hour: z(), day: { totalTokens: 1234, sessionCount: 2 }, week: z() };
 
-    expect(
-      buildHeaderChips({ providers: [], accounts: null, ollamaTokens: idle, grokTokens: null }),
-    ).toHaveLength(0);
-
-    const chips = buildHeaderChips({ providers: [], accounts: null, ollamaTokens: active, grokTokens: null });
-    expect(chips.filter((c) => c.family === "Ollama")).toHaveLength(1);
-    expect(chips.filter((c) => c.family === "Grok")).toHaveLength(0);
+    const chips = buildHeaderChips({ providers: [], accounts: null, ollamaTokens: idle, grokTokens: active });
+    const ollama = chips.find((c) => c.family === "Ollama");
+    const grok = chips.find((c) => c.family === "Grok");
+    expect(ollama?.tokenUsage).toBe(idle);
+    expect(grok?.tokenUsage?.day.totalTokens).toBe(1234);
   });
 });
 

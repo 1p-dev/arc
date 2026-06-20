@@ -613,12 +613,13 @@ export function buildHeaderChips(args: {
     });
   };
 
-  // Ollama / Grok appear only once there is actual usage to show (the 24h
-  // headline > 0) -- never a "·" zero-state placeholder.
-  const tokenChip = (family: "Ollama" | "Grok", tokenUsage: SessionTokenUsage | null): HeaderChip[] =>
-    tokenUsage && tokenUsage.day.totalTokens > 0
-      ? [{ key: family, family, provider: null, percents: [0, 0], max: 0, tokenUsage, account: null }]
-      : [];
+  // Ollama / Grok have no rate-limit windows like Claude/ChatGPT, so unlike the
+  // per-account provider chips they ALWAYS show (operator choice) -- with their
+  // 24h token count, or a "·" when idle. They are local providers the operator
+  // wants visible as a standing indicator, not gated on recent activity.
+  const tokenChip = (family: "Ollama" | "Grok", tokenUsage: SessionTokenUsage | null): HeaderChip[] => [
+    { key: family, family, provider: null, percents: [0, 0], max: 0, tokenUsage, account: null },
+  ];
 
   return [
     ...familyChips("Claude"),
@@ -838,7 +839,9 @@ function ProviderUsageDropdown({
           <div className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cooled ? "text-red-500 line-through decoration-2" : tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
             {tokenUsage && tokenUsage.day.totalTokens > 0
               ? formatTokenCount(tokenUsage.day.totalTokens)
-              : percents.join("-")}
+              : provider
+                ? percents.join("-")
+                : "·"}
           </div>
         )}
       </button>
