@@ -65,6 +65,7 @@
     "@tiptap/y-tiptap": "^3.0.2",
     "@zakj/no-sleep": "^0.13.6",
     "class-variance-authority": "^0.7.1",
+    "client-zip": "^2.5.0",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "date-fns": "^3.6.0",
