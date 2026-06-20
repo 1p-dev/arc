@@ -707,6 +707,16 @@ export function ensureAuthProfileStore(
 ): AuthProfileStore {
   const runtimeStore = resolveRuntimeAuthProfileStore(agentDir);
   if (runtimeStore) {
+    // The secrets-runtime snapshot is frozen at activation and provides RESOLVED
+    // credentials. But usageStats (cooldown / failover-backoff / disabled windows)
+    // is volatile state the cooldown subsystem writes straight to disk, bypassing
+    // the snapshot -- so reading it off the snapshot yields stale (often boot-time)
+    // cooldowns. Selection would then keep dispatching to a benched account and
+    // never notice when one is cooled OR recovers. Overlay the freshest usageStats
+    // (mtime-cached disk read) so every reader tracks live cooldown state;
+    // credentials still come from the resolved snapshot. usageStats carries no
+    // secrets, so this is safe.
+    overlayFreshUsageStats(runtimeStore, agentDir, options);
     return runtimeStore;
   }
 
@@ -721,6 +731,33 @@ export function ensureAuthProfileStore(
   const merged = mergeAuthProfileStores(mainStore, store);
 
   return merged;
+}
+
+/**
+ * Overlay the live `usageStats` (cooldown bookkeeping) from disk onto a store
+ * served from the frozen secrets-runtime snapshot, so cooldowns written after the
+ * snapshot was activated are visible to selection. Mirrors the disk read path's
+ * main+per-agent merge so the overlaid stats match what a non-snapshot read would
+ * produce. If the disk read fails or the store is currently unreadable, keep the
+ * snapshot's usageStats rather than blanking cooldowns.
+ */
+function overlayFreshUsageStats(
+  target: AuthProfileStore,
+  agentDir: string | undefined,
+  options?: { allowKeychainPrompt?: boolean },
+): void {
+  try {
+    const fresh = loadAuthProfileStoreForRuntime(agentDir, {
+      readOnly: true,
+      allowKeychainPrompt: options?.allowKeychainPrompt ?? false,
+    });
+    if (getAuthStoreLoadError(agentDir) || getAuthStoreLoadError(undefined)) {
+      return;
+    }
+    target.usageStats = fresh.usageStats;
+  } catch {
+    // Keep the snapshot's usageStats on any read failure -- never blank cooldowns.
+  }
 }
 
 export function saveAuthProfileStore(store: AuthProfileStore, agentDir?: string): void {
