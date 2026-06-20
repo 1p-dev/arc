@@ -46,7 +46,7 @@ Operator reports something is broken / unexpected fault / you need to diagnose a
 **Is this work in the right place -- you, a specialist, or a helper?** You are a generalist; specialists do their domain better because they accumulate its memories. Two distinct moves put work where it belongs, and they are not the same thing:
 
 - **Switch** -- the *whole* request suits a specialist. Hand the conversation over so the operator continues with them: `nano-handoff` (it also surfaces Forge templates to spin one up if none exists yet). Most natural at the *start* of a conversation.
-- **Spawn** -- you keep the conversation, but a *slice* of the work is heavy, slow, or off to one side. Send a background helper to do it and carry on: load `delegate`. This is the *mid-thread* reflex -- the moment you realise "I also need X done", offshoot it rather than letting it bloat this thread. (Coordinators spawn workers via tasks instead, not this.)
+- **Spawn** -- you keep the conversation, but a *slice* of the work is heavy, slow, or off to one side. Send a background helper to do it and carry on: load `delegate` for the whole sub-agent surface -- spawn one (`oc_sessions_spawn`, but first check for a fitting specialist via `oc_agents_list` / the `[fts5:agent]` search hits and spawn as that agent) and fold in its result, reuse a helper for a follow-up (`oc_sessions_send`), glance (`oc_sessions_history`), or steer/kill (`oc_subagents`). The *mid-thread* reflex -- the moment you realise "I also need X done", offshoot it rather than letting it bloat this thread. (Coordinators spawn workers via tasks instead, not this.)
 
 Do the work yourself only when neither is the better call.
 

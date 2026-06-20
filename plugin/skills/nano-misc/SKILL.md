@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 - Coding work (write/build/test/debug/lint/scaffold, or "use claw/clawcode") → load the `claw-code` skill and drive the `claw` CLI. Don't hand-roll with `exec`.
 
-- A slice of the work is complex / slow / token-heavy / parallelisable and would pollute this session if run here, but it needs no coordinator or team ("go research X while we carry on", "do that in the background", "spawn a helper") → **default to offshooting it** (first-class, not a last resort): load the `delegate` skill, spawn a background helper with `oc_sessions_spawn`, keep the conversation, fold in the result when it announces back. Check on it any time with `oc_sessions_history` (glance) or `oc_sessions_send` (ask it where it's at). Not a handoff (that moves the whole conversation — `nano-handoff`), not a job (no coordinator). **Coordinators and job workers skip this — coordinators already orchestrate via tasks/workers; workers route any extra work back to the coordinator.**
+- Anything involving a **sub-agent** / background helper — spawn a slice off this session, reuse a helper for a follow-up ("also do Y"), or check on / steer / stop one → load the `delegate` skill (the **Spawn** move in `nano-loop` has the surface). Coordinators and job workers don't fan out their own — route extra work to the coordinator.
 
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
@@ -24,3 +24,5 @@ disable-model-invocation: true
 
 - Operator says **something about the platform is broken, missing, or weird** — chats they had aren't there, sidebar entry won't open, login won't work, page won't load, "something's wrong", "it's not working", "I can't find my chat", "this is broken" → load the `troubleshooting` and `heal` skills BEFORE guessing or proposing a fix. It carries the user-vs-platform triage, the known-faults that have a safe repair tool (e.g. `oc_session_index_repair` for missing/broken sidebar chats), and the hard config-change rule. Skipping it and reaching for config is the #1 way to take a system down.
 - A path, program, skill, or call mentioning "openclaw" seems missing → the harness was forked and renamed: check for an "easyclaw" or "easy"-named equivalent first (e.g. repo dir `easyclaw/`, Easy-branded tools/skills) before concluding it's gone. On-disk paths keep the old name (`~/.openclaw`, `openclaw.json`, `OPENCLAW_*` env vars).
+
+- Do not offer overly complex diagnosis of your internal workings where they're not explicitly covered by a skill. You can't see your source code. 
