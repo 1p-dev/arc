@@ -1,0 +1,217 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../agents/auth-profiles.js";
+import type { OpenClawConfig } from "../config/config.js";
+
+// resolveRuntimeWebTools (run inside prepareSecretsRuntimeSnapshot) loads the
+// web-search provider registry; stub it out -- these tests have no web search.
+vi.mock("../plugins/web-search-providers.js", () => ({
+  resolveBundledPluginWebSearchProviders: () => [],
+}));
+vi.mock("../plugins/web-search-providers.runtime.js", () => ({
+  resolvePluginWebSearchProviders: () => [],
+}));
+
+import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
+
+const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
+const emptyAuthStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
+const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
+
+const CHANNEL_DEGRADED = "CHANNEL_SECRET_UNRESOLVED_DISABLED";
+
+// The real config from incident 2026-06-20 (tenant-3c4d5e60). It lives in the
+// gitignored .local/ (it carries operator PII), so we load it at runtime when
+// present and skip otherwise. This is the exact config that crash-looped: an
+// enabled Telegram channel whose botToken env ref (TELEGRAM_BOT_TOKEN) was never
+// provisioned in the pod.
+function loadIncidentConfig(): OpenClawConfig | null {
+  const candidates = [
+    path.resolve(process.cwd(), "..", ".local", "openclaw-3c4d5e60-failed-telegram.json"),
+    path.resolve(process.cwd(), ".local", "openclaw-3c4d5e60-failed-telegram.json"),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        return JSON.parse(fs.readFileSync(candidate, "utf-8")) as OpenClawConfig;
+      }
+    } catch {
+      // fall through to the next candidate / skip
+    }
+  }
+  return null;
+}
+
+const incidentConfig = loadIncidentConfig();
+
+describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
+  afterEach(() => {
+    clearSecretsRuntimeSnapshot();
+  });
+
+  it("degrades (does not throw) when an enabled channel's bot token cannot resolve", async () => {
+    const config = asConfig({
+      channels: {
+        telegram: {
+          enabled: true,
+          botToken: envRef("TEST_TG_TOKEN_DEFINITELY_MISSING"),
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {},
+      loadAuthStore: emptyAuthStore,
+    });
+
+    const warning = snapshot.warnings.find(
+      (entry) => entry.code === CHANNEL_DEGRADED && entry.path === "channels.telegram.botToken",
+    );
+    expect(warning).toBeDefined();
+    // The unresolved surface is cleared so channel startup sees "no token"
+    // rather than an unresolved SecretRef object.
+    expect(
+      ((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken,
+    ).toBeUndefined();
+  });
+
+  it("resolves the channel secret normally when the env var is present", async () => {
+    const config = asConfig({
+      channels: {
+        telegram: {
+          enabled: true,
+          botToken: envRef("TEST_TG_TOKEN_PRESENT"),
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: { TEST_TG_TOKEN_PRESENT: "tg-secret-value" },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken).toBe(
+      "tg-secret-value",
+    );
+    expect(snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED)).toBe(false);
+  });
+
+  it("still fails closed (throws) when a REQUIRED non-channel secret cannot resolve", async () => {
+    const config = asConfig({
+      models: {
+        providers: {
+          myprov: {
+            baseUrl: "https://api.example.com/v1",
+            apiKey: envRef("TEST_PROVIDER_KEY_DEFINITELY_MISSING"),
+            models: [],
+          },
+        },
+      },
+    });
+
+    await expect(
+      prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        loadAuthStore: emptyAuthStore,
+      }),
+    ).rejects.toThrow(/TEST_PROVIDER_KEY_DEFINITELY_MISSING|missing or empty/);
+  });
+
+  it("does not emit a degraded warning for a disabled channel's missing secret", async () => {
+    const config = asConfig({
+      channels: {
+        telegram: {
+          enabled: false,
+          botToken: envRef("TEST_TG_TOKEN_DISABLED_MISSING"),
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {},
+      loadAuthStore: emptyAuthStore,
+    });
+
+    // Disabled surface is inactive -- it is skipped during collection, so there
+    // is no degraded-channel warning (and certainly no throw).
+    expect(snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED)).toBe(false);
+  });
+
+  it("degrades only the failing channel and keeps a sibling channel that resolves", async () => {
+    const config = asConfig({
+      channels: {
+        telegram: {
+          enabled: true,
+          botToken: envRef("TEST_TG_MISSING_SIBLING"),
+        },
+        discord: {
+          enabled: true,
+          token: envRef("TEST_DISCORD_PRESENT_SIBLING"),
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: { TEST_DISCORD_PRESENT_SIBLING: "discord-secret" },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    // Telegram degraded + cleared...
+    expect(
+      snapshot.warnings.some(
+        (entry) => entry.code === CHANNEL_DEGRADED && entry.path === "channels.telegram.botToken",
+      ),
+    ).toBe(true);
+    expect(
+      ((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken,
+    ).toBeUndefined();
+    // ...Discord resolved.
+    expect(((snapshot.config.channels?.discord ?? {}) as { token?: unknown }).token).toBe(
+      "discord-secret",
+    );
+  });
+
+  it.skipIf(incidentConfig === null)(
+    "reproduces incident 3c4d5e60: boots degraded instead of throwing when TELEGRAM_BOT_TOKEN is unset",
+    async () => {
+      const config = structuredClone(incidentConfig as OpenClawConfig);
+      // Resolve the runtime snapshot with the env var ABSENT, exactly as the pod
+      // was. Before the fix this threw "Startup failed: required secrets are
+      // unavailable" and crash-looped; now it must resolve to a snapshot.
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: {},
+        loadAuthStore: emptyAuthStore,
+      });
+      const warning = snapshot.warnings.find(
+        (entry) => entry.code === CHANNEL_DEGRADED && entry.path === "channels.telegram.botToken",
+      );
+      expect(warning).toBeDefined();
+      expect(
+        ((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken,
+      ).toBeUndefined();
+    },
+  );
+
+  it.skipIf(incidentConfig === null)(
+    "resolves the incident config's Telegram token when TELEGRAM_BOT_TOKEN is provided",
+    async () => {
+      const config = structuredClone(incidentConfig as OpenClawConfig);
+      const snapshot = await prepareSecretsRuntimeSnapshot({
+        config,
+        env: { TELEGRAM_BOT_TOKEN: "1234:real-bot-token" }, // secret-scan-ok (test fixture)
+        loadAuthStore: emptyAuthStore,
+      });
+      expect(((snapshot.config.channels?.telegram ?? {}) as { botToken?: unknown }).botToken).toBe(
+        "1234:real-bot-token",
+      );
+      expect(snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED)).toBe(false);
+    },
+  );
+});

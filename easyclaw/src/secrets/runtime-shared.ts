@@ -8,6 +8,7 @@ import { isRecord } from "./shared.js";
 export type SecretResolverWarningCode =
   | "SECRETS_REF_OVERRIDES_PLAINTEXT"
   | "SECRETS_REF_IGNORED_INACTIVE_SURFACE"
+  | "CHANNEL_SECRET_UNRESOLVED_DISABLED"
   | "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT"
   | "WEB_SEARCH_KEY_UNRESOLVED_FALLBACK_USED"
   | "WEB_SEARCH_KEY_UNRESOLVED_NO_FALLBACK"
@@ -25,7 +26,27 @@ export type SecretAssignment = {
   path: string;
   expected: "string" | "string-or-object";
   apply: (value: unknown) => void;
+  /**
+   * Optional secrets degrade instead of bricking boot: if the ref cannot be
+   * resolved, the surface is cleared (apply(undefined)) and a
+   * CHANNEL_SECRET_UNRESOLVED_DISABLED warning is pushed, rather than aborting
+   * the whole snapshot. Required secrets (the default) stay fail-closed.
+   * Classified centrally via isOptionalSecretAssignmentPath().
+   */
+  optional?: boolean;
 };
+
+/**
+ * Channel secrets are optional for boot: an enabled channel whose token was
+ * never provisioned must not crash-loop the gateway -- only that channel
+ * surface is disabled with a warning. Every `channels.*` secret qualifies
+ * (the gateway can always serve without any channel), and any future channel
+ * secret is covered automatically. Core/auth/control-plane/web-tool/command
+ * secrets do not match this prefix and stay fail-closed (required).
+ */
+export function isOptionalSecretAssignmentPath(path: string): boolean {
+  return path.startsWith("channels.");
+}
 
 export type ResolverContext = {
   sourceConfig: OpenClawConfig;

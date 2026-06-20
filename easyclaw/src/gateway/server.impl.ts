@@ -1,10 +1,10 @@
 import path from "node:path";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
-import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
@@ -22,6 +22,8 @@ import {
   loadConfig,
   migrateLegacyConfig,
   readConfigFileSnapshot,
+  readGatewayBootConfigSnapshot,
+  setRuntimeConfigSnapshot,
   writeConfigFile,
 } from "../config/config.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
@@ -52,6 +54,7 @@ import {
   refreshRemoteBinsForConnectedNodes,
   setSkillsRemoteRegistry,
 } from "../infra/skills-remote.js";
+import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degraded.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
@@ -374,6 +377,9 @@ export async function startGatewayServer(
   const minimalTestGateway =
     process.env.VITEST === "1" && process.env.OPENCLAW_TEST_MINIMAL_GATEWAY === "1";
 
+  // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
+  clearStartupDegraded();
+
   // Ensure all default port derivations (browser/canvas) see the actual runtime port.
   process.env.OPENCLAW_GATEWAY_PORT = String(port);
   logAcceptedEnvOption({
@@ -409,8 +415,24 @@ export async function startGatewayServer(
     }
   }
 
-  configSnapshot = await readConfigFileSnapshot();
+  configSnapshot = await readGatewayBootConfigSnapshot();
   if (configSnapshot.exists) {
+    if (configSnapshot.sanitized) {
+      // Boot-resilience: the on-disk config was schema-invalid but salvageable.
+      // We dropped only the offending paths and continue on the valid remainder
+      // so the gateway comes up degraded rather than crash-looping. Pin the
+      // sanitized config as the runtime snapshot so every loadConfig() during
+      // boot returns it -- loadConfig() itself fails closed on the raw invalid
+      // file. Security/network invariants stay enforced by their own fatal
+      // guards, so a dropped key can only revert to a fail-closed default.
+      setRuntimeConfigSnapshot(configSnapshot.config, configSnapshot.config);
+      const dropped = configSnapshot.droppedPaths ?? [];
+      markStartupDegraded({
+        code: "CONFIG_SANITIZED",
+        message: `Config at ${configSnapshot.path} was invalid; dropped ${dropped.length} offending path(s) and booted on the valid remainder. Fix and re-save the config to clear this.`,
+        detail: dropped,
+      });
+    }
     assertValidGatewayStartupConfigSnapshot(configSnapshot, { includeDoctorHint: true });
   }
 
@@ -476,6 +498,12 @@ export async function startGatewayServer(
         }
         for (const warning of prepared.warnings) {
           logSecrets.warn(`[${warning.code}] ${warning.message}`);
+          if (
+            params.reason === "startup" &&
+            warning.code === "CHANNEL_SECRET_UNRESOLVED_DISABLED"
+          ) {
+            markStartupDegraded({ code: "CHANNEL_SECRET_UNRESOLVED", message: warning.message });
+          }
         }
         if (secretsDegraded) {
           const recoveredMessage =

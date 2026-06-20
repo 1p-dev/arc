@@ -10,6 +10,7 @@ export {
   readBestEffortConfig,
   parseConfigJson5,
   readConfigFileSnapshot,
+  readGatewayBootConfigSnapshot,
   readConfigFileSnapshotForWrite,
   resolveConfigSnapshotHash,
   setRuntimeConfigSnapshotRefreshHandler,

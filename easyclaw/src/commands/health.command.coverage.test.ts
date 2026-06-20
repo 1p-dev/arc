@@ -121,6 +121,7 @@ describe("healthCommand (coverage)", () => {
         count: 2,
         recent,
       },
+      degraded: { active: false, entries: [] },
     } satisfies HealthSummary);
 
     await healthCommand({ json: false, timeoutMs: 1000 }, runtime as never);

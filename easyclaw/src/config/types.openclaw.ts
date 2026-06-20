@@ -153,4 +153,13 @@ export type ConfigFileSnapshot = {
   issues: ConfigValidationIssue[];
   warnings: ConfigValidationIssue[];
   legacyIssues: LegacyConfigIssue[];
+  /**
+   * Boot-only graceful degradation. When the gateway boot read sanitizes an
+   * otherwise schema-invalid config -- stripping the offending paths so the
+   * gateway can start degraded instead of crash-looping -- `sanitized` is true
+   * and `droppedPaths` lists the config paths that were removed. Unset on the
+   * strict read paths: write validation never sanitizes.
+   */
+  sanitized?: boolean;
+  droppedPaths?: string[];
 };

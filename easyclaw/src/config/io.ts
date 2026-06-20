@@ -23,6 +23,7 @@ import {
   syncAgentEntryFilesBestEffort,
 } from "./agent-files.js";
 import { maintainConfigBackups } from "./backup-rotation.js";
+import { sanitizeConfigForBoot } from "./boot-sanitize.js";
 import {
   applyCompactionDefaults,
   applyContextPruningDefaults,
@@ -732,6 +733,31 @@ type ReadConfigFileSnapshotInternalResult = {
   envSnapshotForRestore?: Record<string, string | undefined>;
 };
 
+// Apply the runtime defaults + normalization a valid config snapshot carries.
+// Shared so the boot-sanitize path produces the exact same shape as a normal
+// valid read.
+function finalizeSnapshotConfig(validatedConfig: OpenClawConfig): OpenClawConfig {
+  const snapshotConfig = normalizeConfigPaths(
+    applyTalkApiKey(
+      applyTalkConfigNormalization(
+        applyModelDefaults(
+          applyAgentDefaults(
+            applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validatedConfig))),
+          ),
+        ),
+      ),
+    ),
+  );
+  normalizeExecSafeBinProfilesInConfig(snapshotConfig);
+  return snapshotConfig;
+}
+
+// Operators can force the strict (fatal-on-invalid) boot behavior by setting
+// this -- e.g. if they would rather crash-loop than boot on a sanitized config.
+function isBootConfigSanitizeDisabled(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(env.OPENCLAW_DISABLE_BOOT_CONFIG_SANITIZE?.trim());
+}
+
 export function createConfigIO(overrides: ConfigIoDeps = {}) {
   const deps = normalizeDeps(overrides);
   const requestedConfigPath = resolveConfigPathForDeps(deps);
@@ -931,8 +957,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     // file (same path+mtime+size) skips the whole read+parse+validate pipeline.
     // Disabled for test fakes without statSync and via OPENCLAW_DISABLE_CONFIG_CACHE.
     const snapshotCacheEnabled =
-      !deps.env.OPENCLAW_DISABLE_CONFIG_CACHE?.trim() &&
-      typeof deps.fs.statSync === "function";
+      !deps.env.OPENCLAW_DISABLE_CONFIG_CACHE?.trim() && typeof deps.fs.statSync === "function";
     let statForCache: { mtimeMs: number; size: number } | null = null;
     if (snapshotCacheEnabled) {
       try {
@@ -1103,18 +1128,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       }
 
       warnIfConfigFromFuture(validated.config, deps.logger);
-      const snapshotConfig = normalizeConfigPaths(
-        applyTalkApiKey(
-          applyTalkConfigNormalization(
-            applyModelDefaults(
-              applyAgentDefaults(
-                applySessionDefaults(applyLoggingDefaults(applyMessageDefaults(validated.config))),
-              ),
-            ),
-          ),
-        ),
-      );
-      normalizeExecSafeBinProfilesInConfig(snapshotConfig);
+      const snapshotConfig = finalizeSnapshotConfig(validated.config);
       // Clear the per-process recovery latch — same rationale as in loadConfig:
       // a later corruption (hot-reload, mid-process file replace) can recover
       // again rather than being permanently locked out.
@@ -1201,6 +1215,35 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         envSnapshotForRestore: result.envSnapshotForRestore,
         expectedConfigPath: configPath,
       },
+    };
+  }
+
+  // Boot-only read: if the on-disk config is schema-invalid, try to sanitize it
+  // (strip the offending paths) so the gateway can start degraded instead of
+  // crash-looping. Returns a normal valid snapshot with `sanitized: true` +
+  // `droppedPaths` set, or the unchanged invalid snapshot when it cannot be
+  // salvaged (the caller then fails fatally, as before). The strict read paths
+  // -- including write validation -- never call this, so bad writes are still
+  // rejected.
+  async function readGatewayBootConfigSnapshot(): Promise<ConfigFileSnapshot> {
+    const snapshot = await readConfigFileSnapshot();
+    if (snapshot.valid || !snapshot.exists) {
+      return snapshot;
+    }
+    if (isBootConfigSanitizeDisabled(deps.env)) {
+      return snapshot;
+    }
+    const sanitized = sanitizeConfigForBoot(snapshot.resolved);
+    if (!sanitized) {
+      return snapshot;
+    }
+    return {
+      ...snapshot,
+      valid: true,
+      config: finalizeSnapshotConfig(sanitized.config),
+      issues: [],
+      sanitized: true,
+      droppedPaths: sanitized.droppedPaths,
     };
   }
 
@@ -1461,6 +1504,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     loadConfig,
     readConfigFileSnapshot,
     readConfigFileSnapshotForWrite,
+    readGatewayBootConfigSnapshot,
     writeConfigFile,
   };
 }
@@ -1672,6 +1716,10 @@ export async function readBestEffortConfig(): Promise<OpenClawConfig> {
 
 export async function readConfigFileSnapshot(): Promise<ConfigFileSnapshot> {
   return await createConfigIO().readConfigFileSnapshot();
+}
+
+export async function readGatewayBootConfigSnapshot(): Promise<ConfigFileSnapshot> {
+  return await createConfigIO().readGatewayBootConfigSnapshot();
 }
 
 export async function readConfigFileSnapshotForWrite(): Promise<ReadConfigFileSnapshotForWriteResult> {

@@ -18,15 +18,18 @@ import {
   collectCommandSecretAssignmentsFromSnapshot,
   type CommandSecretAssignment,
 } from "./command-config.js";
-import { resolveSecretRefValues } from "./resolve.js";
+import { resolveSecretRefValue, resolveSecretRefValues } from "./resolve.js";
 import { collectAuthStoreAssignments } from "./runtime-auth-collectors.js";
 import { collectConfigAssignments } from "./runtime-config-collectors.js";
 import {
   applyResolvedAssignments,
   createResolverContext,
+  isOptionalSecretAssignmentPath,
+  pushWarning,
   type SecretResolverWarning,
 } from "./runtime-shared.js";
 import { resolveRuntimeWebTools, type RuntimeWebToolsMetadata } from "./runtime-web-tools.js";
+import { assertExpectedResolvedSecretValue } from "./secret-value.js";
 
 export type { SecretResolverWarning } from "./runtime-shared.js";
 
@@ -173,17 +176,61 @@ export async function prepareSecretsRuntimeSnapshot(params: {
     authStores.push({ agentDir, store });
   }
 
-  if (context.assignments.length > 0) {
-    const refs = context.assignments.map((assignment) => assignment.ref);
+  // Channel secrets degrade instead of bricking boot: a missing/unresolved
+  // channel token disables only that surface. Everything else (auth,
+  // control-plane, web tools, command secrets) stays fail-closed.
+  for (const assignment of context.assignments) {
+    if (isOptionalSecretAssignmentPath(assignment.path)) {
+      assignment.optional = true;
+    }
+  }
+  const requiredAssignments = context.assignments.filter((assignment) => !assignment.optional);
+  const optionalAssignments = context.assignments.filter((assignment) => assignment.optional);
+
+  if (requiredAssignments.length > 0) {
+    const refs = requiredAssignments.map((assignment) => assignment.ref);
     const resolved = await resolveSecretRefValues(refs, {
       config: sourceConfig,
       env: context.env,
       cache: context.cache,
     });
     applyResolvedAssignments({
-      assignments: context.assignments,
+      assignments: requiredAssignments,
       resolved,
     });
+  }
+
+  // Optional (channel) secrets resolve one ref at a time so a single missing
+  // token degrades just that surface rather than the whole batch. Mirrors the
+  // graceful downgrade already used for web-tool keys (runtime-web-tools.ts).
+  for (const assignment of optionalAssignments) {
+    try {
+      const value = await resolveSecretRefValue(assignment.ref, {
+        config: sourceConfig,
+        env: context.env,
+        cache: context.cache,
+      });
+      assertExpectedResolvedSecretValue({
+        value,
+        expected: assignment.expected,
+        errorMessage:
+          assignment.expected === "string"
+            ? `${assignment.path} resolved to a non-string or empty value.`
+            : `${assignment.path} resolved to an unsupported value type.`,
+      });
+      assignment.apply(value);
+    } catch (err) {
+      // Clear the surface so downstream channel startup sees "no secret"
+      // instead of an unresolved SecretRef object, and record why it degraded.
+      assignment.apply(undefined);
+      pushWarning(context, {
+        code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
+        path: assignment.path,
+        message: `${assignment.path}: ${String(
+          err,
+        )} -- channel secret unresolved; this surface is disabled until it is provided.`,
+      });
+    }
   }
 
   const snapshot = {

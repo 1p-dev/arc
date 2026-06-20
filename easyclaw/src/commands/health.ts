@@ -15,6 +15,7 @@ import {
   type HeartbeatSummary,
   resolveHeartbeatSummaryForAgent,
 } from "../infra/heartbeat-summary.js";
+import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { buildChannelAccountBindings, resolvePreferredAccountId } from "../routing/bindings.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
@@ -69,6 +70,15 @@ export type HealthSummary = {
       updatedAt: number | null;
       age: number | null;
     }>;
+  };
+  /**
+   * Degraded-boot signal: `active` true means the gateway started but tolerated
+   * a non-fatal problem (sanitized config, unresolved channel secret, ...).
+   * Lets the control plane distinguish "up but degraded" from "crash-looping".
+   */
+  degraded: {
+    active: boolean;
+    entries: Array<{ code: string; message: string; detail?: string[] }>;
   };
 };
 
@@ -666,6 +676,7 @@ export async function getHealthSnapshot(params?: {
       count: sessions.count,
       recent: sessions.recent,
     },
+    degraded: getStartupDegradedState(),
   };
 
   return summary;

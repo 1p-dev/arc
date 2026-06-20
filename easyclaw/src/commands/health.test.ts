@@ -48,6 +48,7 @@ const createHealthSummary = (params: {
     defaultAgentId: "main",
     agents: [createMainAgentSummary(sessions)],
     sessions,
+    degraded: { active: false, entries: [] },
   };
 };
 

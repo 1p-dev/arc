@@ -80,6 +80,7 @@ function makeFullHealth(): HealthSummary {
       count: 7,
       recent,
     },
+    degraded: { active: false, entries: [] },
   };
 }
 

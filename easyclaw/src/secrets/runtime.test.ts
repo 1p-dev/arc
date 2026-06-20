@@ -1370,56 +1370,68 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
-  it("fails when enabled channel surfaces contain unresolved refs", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          channels: {
-            telegram: {
-              botToken: {
-                source: "env",
-                provider: "default",
-                id: "MISSING_ENABLED_TELEGRAM_TOKEN",
-              },
-              accounts: {
-                work: {
-                  enabled: true,
-                },
+  it("degrades (does not throw) when enabled channel surfaces contain unresolved refs", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        channels: {
+          telegram: {
+            botToken: {
+              source: "env",
+              provider: "default",
+              id: "MISSING_ENABLED_TELEGRAM_TOKEN",
+            },
+            accounts: {
+              work: {
+                enabled: true,
               },
             },
           },
-        }),
-        env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
+        },
       }),
-    ).rejects.toThrow('Environment variable "MISSING_ENABLED_TELEGRAM_TOKEN" is missing or empty.');
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+    // #106: a missing channel token disables just that surface instead of
+    // bricking boot.
+    expect(snapshot.warnings).toContainEqual(
+      expect.objectContaining({
+        code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
+        path: "channels.telegram.botToken",
+      }),
+    );
+    expect(snapshot.config.channels?.telegram?.botToken).toBeUndefined();
   });
 
-  it("fails when default Telegram account can inherit an unresolved top-level token ref", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          channels: {
-            telegram: {
-              botToken: {
-                source: "env",
-                provider: "default",
-                id: "MISSING_ENABLED_TELEGRAM_TOKEN",
-              },
-              accounts: {
-                default: {
-                  enabled: true,
-                },
+  it("degrades when default Telegram account can inherit an unresolved top-level token ref", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        channels: {
+          telegram: {
+            botToken: {
+              source: "env",
+              provider: "default",
+              id: "MISSING_ENABLED_TELEGRAM_TOKEN",
+            },
+            accounts: {
+              default: {
+                enabled: true,
               },
             },
           },
-        }),
-        env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
+        },
       }),
-    ).rejects.toThrow('Environment variable "MISSING_ENABLED_TELEGRAM_TOKEN" is missing or empty.');
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+    expect(snapshot.warnings).toContainEqual(
+      expect.objectContaining({
+        code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
+        path: "channels.telegram.botToken",
+      }),
+    );
+    expect(snapshot.config.channels?.telegram?.botToken).toBeUndefined();
   });
 
   it("treats top-level Telegram token as inactive when all enabled accounts override it", async () => {
@@ -1468,31 +1480,35 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
-  it("treats Telegram account overrides as enabled when account.enabled is omitted", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          channels: {
-            telegram: {
-              enabled: true,
-              accounts: {
-                inheritedEnabled: {
-                  botToken: {
-                    source: "env",
-                    provider: "default",
-                    id: "MISSING_INHERITED_TELEGRAM_ACCOUNT_TOKEN",
-                  },
+  it("treats Telegram account overrides as enabled (and degrades) when account.enabled is omitted", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        channels: {
+          telegram: {
+            enabled: true,
+            accounts: {
+              inheritedEnabled: {
+                botToken: {
+                  source: "env",
+                  provider: "default",
+                  id: "MISSING_INHERITED_TELEGRAM_ACCOUNT_TOKEN",
                 },
               },
             },
           },
-        }),
-        env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
+        },
       }),
-    ).rejects.toThrow(
-      'Environment variable "MISSING_INHERITED_TELEGRAM_ACCOUNT_TOKEN" is missing or empty.',
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+    // The account is treated as enabled (so its ref is active) -- proven by the
+    // degraded-channel warning rather than a thrown error.
+    expect(snapshot.warnings).toContainEqual(
+      expect.objectContaining({
+        code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
+        path: "channels.telegram.accounts.inheritedEnabled.botToken",
+      }),
     );
   });
 
@@ -1815,30 +1831,35 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
-  it("fails when non-default Discord account inherits an unresolved top-level token ref", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          channels: {
-            discord: {
-              token: {
-                source: "env",
-                provider: "default",
-                id: "MISSING_DISCORD_BASE_TOKEN",
-              },
-              accounts: {
-                work: {
-                  enabled: true,
-                },
+  it("degrades when non-default Discord account inherits an unresolved top-level token ref", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        channels: {
+          discord: {
+            token: {
+              source: "env",
+              provider: "default",
+              id: "MISSING_DISCORD_BASE_TOKEN",
+            },
+            accounts: {
+              work: {
+                enabled: true,
               },
             },
           },
-        }),
-        env: {},
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
+        },
       }),
-    ).rejects.toThrow('Environment variable "MISSING_DISCORD_BASE_TOKEN" is missing or empty.');
+      env: {},
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+    expect(snapshot.warnings).toContainEqual(
+      expect.objectContaining({
+        code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
+        path: "channels.discord.token",
+      }),
+    );
+    expect(snapshot.config.channels?.discord?.token).toBeUndefined();
   });
 
   it("treats top-level Discord token refs as inactive when account token is explicitly blank", async () => {
@@ -2116,30 +2137,28 @@ describe("secrets runtime snapshot", () => {
     );
   });
 
-  it("fails when an enabled Discord account override has an unresolved nested ref", async () => {
-    await expect(
-      prepareSecretsRuntimeSnapshot({
-        config: asConfig({
-          channels: {
-            discord: {
-              voice: {
-                tts: {
-                  openai: {
-                    apiKey: { source: "env", provider: "default", id: "DISCORD_BASE_TTS_OK" },
-                  },
+  it("degrades when an enabled Discord account override has an unresolved nested ref", async () => {
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config: asConfig({
+        channels: {
+          discord: {
+            voice: {
+              tts: {
+                openai: {
+                  apiKey: { source: "env", provider: "default", id: "DISCORD_BASE_TTS_OK" },
                 },
               },
-              accounts: {
-                enabledOverride: {
-                  enabled: true,
-                  voice: {
-                    tts: {
-                      openai: {
-                        apiKey: {
-                          source: "env",
-                          provider: "default",
-                          id: "DISCORD_ENABLED_OVERRIDE_TTS_MISSING",
-                        },
+            },
+            accounts: {
+              enabledOverride: {
+                enabled: true,
+                voice: {
+                  tts: {
+                    openai: {
+                      apiKey: {
+                        source: "env",
+                        provider: "default",
+                        id: "DISCORD_ENABLED_OVERRIDE_TTS_MISSING",
                       },
                     },
                   },
@@ -2147,16 +2166,26 @@ describe("secrets runtime snapshot", () => {
               },
             },
           },
-        }),
-        env: {
-          DISCORD_BASE_TTS_OK: "base-tts-openai",
         },
-        agentDirs: ["/tmp/openclaw-agent-main"],
-        loadAuthStore: () => ({ version: 1, profiles: {} }),
       }),
-    ).rejects.toThrow(
-      'Environment variable "DISCORD_ENABLED_OVERRIDE_TTS_MISSING" is missing or empty.',
+      env: {
+        DISCORD_BASE_TTS_OK: "base-tts-openai",
+      },
+      agentDirs: ["/tmp/openclaw-agent-main"],
+      loadAuthStore: () => ({ version: 1, profiles: {} }),
+    });
+    // The enabled override's missing nested ref degrades (and its surface is
+    // cleared); the base ref is inactive here (no enabled account inherits it),
+    // so it is left untouched as a SecretRef.
+    expect(snapshot.warnings).toContainEqual(
+      expect.objectContaining({
+        code: "CHANNEL_SECRET_UNRESOLVED_DISABLED",
+        path: "channels.discord.accounts.enabledOverride.voice.tts.openai.apiKey",
+      }),
     );
+    expect(
+      snapshot.config.channels?.discord?.accounts?.enabledOverride?.voice?.tts?.openai?.apiKey,
+    ).toBeUndefined();
   });
 
   it("does not write inherited auth stores during runtime secret activation", async () => {
