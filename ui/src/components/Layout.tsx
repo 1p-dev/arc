@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -543,6 +543,21 @@ export function cooldownForChip(
   return profileId ? (cooldowns[profileId] ?? null) : null;
 }
 
+/** Compact, live-counting "time remaining" for the cooldown banner. Shows
+ *  seconds while under an hour so it visibly ticks down, coarser above. */
+export function formatRemaining(ms: number): string {
+  if (ms <= 0) return "any moment";
+  const total = Math.floor(ms / 1000);
+  const s = total % 60;
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600) % 24;
+  const d = Math.floor(total / 86400);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
+}
+
 export type HeaderChip = {
   key: string;
   /** Provider-family name -- drives the glyph, status link and cooldown lookup. */
@@ -699,6 +714,17 @@ function ProviderUsageDropdown({
   const { resetChat } = useSession();
   const gw = useGateway();
 
+  // Live clock for the cooldown banner's "back in ..." countdown. Ticks once a
+  // second ONLY while the panel is open and an account is cooled, so the timer
+  // visibly counts down instead of showing a frozen value, with no idle timers.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!open || !cooled) return;
+    setNowTick(Date.now());
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [open, cooled]);
+
   // Close on outside click
   useEffect(() => {
     if (!open) return;
@@ -853,29 +879,37 @@ function ProviderUsageDropdown({
           </div>
 
           {cooled && (
-            <div className="mx-3 mb-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] leading-snug text-red-600 dark:text-red-400">
-              <div>
-                Paused — over its usage limit. The router is routing around it until{" "}
-                {new Date(cooled.until).toLocaleString()}.
+            <div className="mx-3 mb-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
+              <div className="flex items-start gap-2.5">
+                <Snowflake className="w-8 h-8 shrink-0 opacity-90" />
+                <div className="min-w-0">
+                  <div>Paused, over its usage limit.</div>
+                  <div>
+                    Back in{" "}
+                    <span className="font-semibold tabular-nums">
+                      {formatRemaining(cooled.until - nowTick)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        // Clear ONLY this account (by profileId). Sending a profileId
+                        // as `provider` would wipe every account of the provider.
+                        await clearAccountCooldown(gw, cooled.profileId);
+                        toast.success(`${name} cooldown cleared`);
+                      } catch (e) {
+                        toast.error(
+                          `Couldn't clear ${name} cooldown: ${e instanceof Error ? e.message : String(e)}`,
+                        );
+                      }
+                    }}
+                    className="mt-1.5 inline-flex items-center rounded-md border border-red-500/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-red-500/15"
+                  >
+                    Clear cooldown
+                  </button>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    // Clear ONLY this account (by profileId). Sending a profileId
-                    // as `provider` would wipe every account of the provider.
-                    await clearAccountCooldown(gw, cooled.profileId);
-                    toast.success(`${name} cooldown cleared`);
-                  } catch (e) {
-                    toast.error(
-                      `Couldn't clear ${name} cooldown: ${e instanceof Error ? e.message : String(e)}`,
-                    );
-                  }
-                }}
-                className="mt-1.5 inline-flex items-center rounded-md border border-red-500/40 px-2 py-0.5 text-[11px] font-medium transition-colors hover:bg-red-500/15"
-              >
-                Clear cooldown
-              </button>
             </div>
           )}
 

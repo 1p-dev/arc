@@ -71,7 +71,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.get",
     "providers.available",
     "providers.test",
-    // Active provider cooldowns -- a read of the gateway cooldown store.
+    // Active per-account cooldowns -- a read of the auth-profile usageStats.
     "cooldowns.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
     // like providers.test: it persists nothing, and the key it sends only ever

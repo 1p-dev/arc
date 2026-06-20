@@ -6,7 +6,7 @@ import {
   indexAccountCooldowns,
   loadProviderCooldowns,
 } from "@/gateway/providerUsage";
-import { buildHeaderChips, cooldownForChip } from "./Layout";
+import { buildHeaderChips, cooldownForChip, formatRemaining } from "./Layout";
 
 const z = () => ({ totalTokens: 0, sessionCount: 0 });
 
@@ -112,5 +112,16 @@ describe("per-account cooldown (driven through the cooldowns.list RPC)", () => {
     await clearAccountCooldown(gw, "anthropic:work");
 
     expect(calls).toEqual([{ method: "cooldowns.clear", params: { profileId: "anthropic:work" } }]);
+  });
+});
+
+describe("formatRemaining (live cooldown countdown)", () => {
+  it("counts down with seconds under an hour, coarser above", () => {
+    expect(formatRemaining(0)).toBe("any moment");
+    expect(formatRemaining(-5_000)).toBe("any moment");
+    expect(formatRemaining(45_000)).toBe("45s");
+    expect(formatRemaining(125_000)).toBe("2m 05s"); // seconds tick (zero-padded)
+    expect(formatRemaining(3_725_000)).toBe("1h 2m");
+    expect(formatRemaining(90_000_000)).toBe("1d 1h");
   });
 });
