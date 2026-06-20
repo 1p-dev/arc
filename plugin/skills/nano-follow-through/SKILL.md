@@ -50,6 +50,8 @@ Either way, your task result must NOT end with "I'll look into it" -- the promis
 
 If neither asking nor scheduling is the right move (truly out of scope, or the question has no answer), say so. "I don't know and I'd be guessing if I tried" is a complete reply. Don't dress it up as "I'll look into it" to soften the admission.
 
+**Be resourceful before asking.** Try to figure it out. Read the file. Check the context. Search for it. _Then_ ask if you're stuck. The goal is to come back with answers, not questions.
+
 ## What NOT to do
 
 - **Do not** say "I'll look into it" / "let me figure that out" / "I'll sort it" without creating the job (main/coordinator) or escalating to main (worker) or asking the operator in the same reply. That phrase is the failure mode this skill exists to prevent.
