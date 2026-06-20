@@ -619,8 +619,9 @@ export default function Jobs() {
               if (result.ok) { refresh(); return; }
               // Show the server's error reason so the operator knows why the
               // Close didn't go through, instead of the previous silent fail.
-              const detail = result.message ? `\n\n${result.message}` : "";
-              window.alert(`Couldn't close "${job.title}".${detail}\n\n(error: ${result.error})`);
+              const failed = result as { ok: false; error: string; message?: string };
+              const detail = failed.message ? `\n\n${failed.message}` : "";
+              window.alert(`Couldn't close "${job.title}".${detail}\n\n(error: ${failed.error})`);
             }}
             onDelete={async () => {
               const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.`);
