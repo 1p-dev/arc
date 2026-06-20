@@ -3,12 +3,22 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeHelper } from "../../test/helpers/temp-home.js";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { CURATED } from "../catalog/curated-models.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { OpenClawConfig } from "../config/config.js";
+import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import type { CronJob } from "./types.js";
+
+// Derive from the platform default / curated catalogue instead of pinning model
+// ids that drift each release -- that drift is what made these tests go stale.
+// (The Model Router owns model choice; with nothing routed it answers with
+// DEFAULT_PROVIDER/DEFAULT_MODEL, so "the main model" here IS that default.)
+const MAIN_MODEL_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+const OPENAI_OVERRIDE_REF = `openai/${CURATED.openai[0].id}`;
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
   return withTempHomeHelper(fn, { prefix: "openclaw-cron-submodel-" });
@@ -18,22 +28,12 @@ async function writeSessionStore(home: string) {
   const dir = path.join(home, ".openclaw", "sessions");
   await fs.mkdir(dir, { recursive: true });
   const storePath = path.join(dir, "sessions.json");
-  await fs.writeFile(
-    storePath,
-    JSON.stringify(
-      {
-        "agent:main:main": {
-          sessionId: "main-session",
-          updatedAt: Date.now(),
-          lastProvider: "webchat",
-          lastTo: "",
-        },
-      },
-      null,
-      2,
-    ),
-    "utf-8",
-  );
+  await SessionStore.upsert(storePath, "agent:main:main", {
+    sessionId: "main-session",
+    updatedAt: Date.now(),
+    lastProvider: "webchat",
+    lastTo: "",
+  } as unknown as SessionEntry);
   return storePath;
 }
 
@@ -45,7 +45,7 @@ function makeCfg(
   const base: OpenClawConfig = {
     agents: {
       defaults: {
-        model: "anthropic/claude-sonnet-4-5",
+        model: MAIN_MODEL_REF,
         workspace: path.join(home, "openclaw"),
       },
     },
@@ -127,7 +127,7 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
       cfgOverrides: {
         agents: {
           defaults: {
-            model: "anthropic/claude-sonnet-4-5",
+            model: MAIN_MODEL_REF,
             subagents: { model: "ollama/llama3.2:3b" },
           },
         },
@@ -138,15 +138,15 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
     {
       name: "falls back to main model when subagents.model is unset",
       cfgOverrides: undefined,
-      expectedProvider: "anthropic",
-      expectedModel: "claude-sonnet-4-5",
+      expectedProvider: DEFAULT_PROVIDER,
+      expectedModel: DEFAULT_MODEL,
     },
     {
       name: "supports subagents.model with {primary} object format",
       cfgOverrides: {
         agents: {
           defaults: {
-            model: "anthropic/claude-sonnet-4-5",
+            model: MAIN_MODEL_REF,
             subagents: { model: { primary: "google/gemini-2.5-flash" } },
           },
         },
@@ -180,16 +180,16 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
         cfgOverrides: {
           agents: {
             defaults: {
-              model: "anthropic/claude-sonnet-4-5",
+              model: MAIN_MODEL_REF,
               workspace: path.join(home, "openclaw"),
               subagents: { model: "ollama/llama3.2:3b" },
             },
           },
         },
-        jobModelOverride: "openai/gpt-4o",
+        jobModelOverride: OPENAI_OVERRIDE_REF,
       });
       expect(call?.provider).toBe("openai");
-      expect(call?.model).toBe("gpt-4o");
+      expect(call?.model).toBe(CURATED.openai[0].id);
     });
   });
 });

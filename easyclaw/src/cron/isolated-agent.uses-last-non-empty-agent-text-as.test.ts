@@ -1,11 +1,13 @@
 import "./isolated-agent.mocks.js";
-import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelSelection from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { CURATED } from "../catalog/curated-models.js";
 import type { CliDeps } from "../cli/deps.js";
+import { SessionStore } from "../config/sessions.js";
 import { runCronIsolatedAgentTurn } from "./isolated-agent.js";
 import {
   makeCfg,
@@ -54,11 +56,19 @@ function expectEmbeddedProviderModel(expected: { provider: string; model: string
   expect(call?.model).toBe(expected.model);
 }
 
-async function readSessionEntry(storePath: string, key: string) {
-  const raw = await fs.readFile(storePath, "utf-8");
-  const store = JSON.parse(raw) as Record<string, { sessionId?: string; label?: string }>;
-  return store[key];
+function readSessionEntry(storePath: string, key: string) {
+  return SessionStore.get(storePath, key);
 }
+
+// Track the platform default (which the Model Router returns when nothing is
+// routed) rather than pinning a model id that drifts each release.
+const PLATFORM_DEFAULT_REF = `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`;
+// Curated override models for the precedence test: a curated OpenAI model and a
+// curated non-default Anthropic tier (distinct from the platform default so
+// "override applied" stays distinguishable from "fell back to the default").
+const CURATED_OPENAI = CURATED.openai[0];
+const CURATED_ANTHROPIC_ALT =
+  CURATED.anthropic.find((m) => m.id !== DEFAULT_MODEL) ?? CURATED.anthropic[0];
 
 const DEFAULT_MESSAGE = "do it";
 const DEFAULT_SESSION_KEY = "cron:job-1";
@@ -134,7 +144,7 @@ async function runGmailHookTurn(
 async function runTurnWithStoredModelOverride(
   home: string,
   jobPayload: CronJob["payload"],
-  modelOverride = "gpt-4.1-mini",
+  modelOverride = CURATED_OPENAI.id,
 ) {
   return runCronTurn(home, {
     jobPayload,
@@ -264,13 +274,13 @@ describe("runCronIsolatedAgentTurn", () => {
     await withTempHome(async (home) => {
       const deterministicCatalog = [
         {
-          id: "gpt-4.1-mini",
-          name: "GPT-4.1 Mini",
+          id: CURATED_OPENAI.id,
+          name: CURATED_OPENAI.name,
           provider: "openai",
         },
         {
-          id: "claude-opus-4-5",
-          name: "Claude Opus 4.5",
+          id: CURATED_ANTHROPIC_ALT.id,
+          name: CURATED_ANTHROPIC_ALT.name,
           provider: "anthropic",
         },
       ];
@@ -281,12 +291,12 @@ describe("runCronIsolatedAgentTurn", () => {
           jobPayload: {
             kind: "agentTurn",
             message: DEFAULT_MESSAGE,
-            model: "openai/gpt-4.1-mini",
+            model: `openai/${CURATED_OPENAI.id}`,
           },
         })
       ).res;
       expect(res.status).toBe("ok");
-      expectEmbeddedProviderModel({ provider: "openai", model: "gpt-4.1-mini" });
+      expectEmbeddedProviderModel({ provider: "openai", model: CURATED_OPENAI.id });
 
       await runStoredOverrideAndExpectModel({
         home,
@@ -296,7 +306,7 @@ describe("runCronIsolatedAgentTurn", () => {
           message: DEFAULT_MESSAGE,
           deliver: false,
         },
-        expected: { provider: "openai", model: "gpt-4.1-mini" },
+        expected: { provider: "openai", model: CURATED_OPENAI.id },
       });
 
       await runStoredOverrideAndExpectModel({
@@ -305,10 +315,10 @@ describe("runCronIsolatedAgentTurn", () => {
         jobPayload: {
           kind: "agentTurn",
           message: DEFAULT_MESSAGE,
-          model: "anthropic/claude-opus-4-5",
+          model: `anthropic/${CURATED_ANTHROPIC_ALT.id}`,
           deliver: false,
         },
-        expected: { provider: "anthropic", model: "claude-opus-4-5" },
+        expected: { provider: "anthropic", model: CURATED_ANTHROPIC_ALT.id },
       });
     });
   });
@@ -457,9 +467,9 @@ describe("runCronIsolatedAgentTurn", () => {
     await withTempHome(async (home) => {
       vi.mocked(loadModelCatalog).mockResolvedValueOnce([
         {
-          id: "claude-opus-4-5",
-          name: "Opus 4.5",
-          provider: "anthropic",
+          id: DEFAULT_MODEL,
+          name: DEFAULT_MODEL,
+          provider: DEFAULT_PROVIDER,
         },
       ]);
 
@@ -467,9 +477,9 @@ describe("runCronIsolatedAgentTurn", () => {
         cfgOverrides: {
           agents: {
             defaults: {
-              model: { primary: "anthropic/claude-opus-4-5" },
+              model: { primary: PLATFORM_DEFAULT_REF },
               models: {
-                "anthropic/claude-opus-4-5": { alias: "Opus" },
+                [PLATFORM_DEFAULT_REF]: { alias: "Default" },
               },
             },
           },
@@ -484,7 +494,7 @@ describe("runCronIsolatedAgentTurn", () => {
       });
 
       expect(res.status).toBe("ok");
-      expectEmbeddedProviderModel({ provider: "anthropic", model: "claude-opus-4-5" });
+      expectEmbeddedProviderModel({ provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL });
     });
   });
 
@@ -547,22 +557,26 @@ describe("runCronIsolatedAgentTurn", () => {
 
   it("preserves an existing cron session label", async () => {
     await withTempHome(async (home) => {
-      const storePath = await writeSessionStore(home, { lastProvider: "webchat", lastTo: "" });
-      const raw = await fs.readFile(storePath, "utf-8");
-      const store = JSON.parse(raw) as Record<string, Record<string, unknown>>;
-      store["agent:main:cron:job-1"] = {
-        sessionId: "old",
-        updatedAt: Date.now(),
-        label: "Nightly digest",
-      };
-      await fs.writeFile(storePath, JSON.stringify(store, null, 2), "utf-8");
+      const storePath = await writeSessionStoreEntries(home, {
+        "agent:main:main": {
+          sessionId: "main-session",
+          updatedAt: Date.now(),
+          lastProvider: "webchat",
+          lastTo: "",
+        },
+        "agent:main:cron:job-1": {
+          sessionId: "old",
+          updatedAt: Date.now(),
+          label: "Nightly digest",
+        },
+      });
 
       await runCronTurn(home, {
         jobPayload: { kind: "agentTurn", message: "ping", deliver: false },
         message: "ping",
         storePath,
       });
-      const entry = await readSessionEntry(storePath, "agent:main:cron:job-1");
+      const entry = readSessionEntry(storePath, "agent:main:cron:job-1");
 
       expect(entry?.label).toBe("Nightly digest");
     });

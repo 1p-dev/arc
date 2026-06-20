@@ -1,5 +1,4 @@
 import "./isolated-agent.mocks.js";
-import fs from "node:fs/promises";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as modelSelection from "../agents/model-selection.js";
 import { runSubagentAnnounceFlow } from "../agents/subagent-announce.js";
@@ -16,6 +15,7 @@ import {
   makeJob,
   withTempCronHome as withTempHome,
   writeSessionStore,
+  writeSessionStoreEntries,
 } from "./isolated-agent.test-harness.js";
 import { setupIsolatedAgentTurnMocks } from "./isolated-agent.test-setup.js";
 
@@ -326,24 +326,15 @@ describe("runCronIsolatedAgentTurn", () => {
 
   it("routes threaded announce targets through direct delivery", async () => {
     await withTempHome(async (home) => {
-      const storePath = await writeSessionStore(home, { lastProvider: "webchat", lastTo: "" });
-      await fs.writeFile(
-        storePath,
-        JSON.stringify(
-          {
-            "agent:main:main": {
-              sessionId: "main-session",
-              updatedAt: Date.now(),
-              lastChannel: "telegram",
-              lastTo: "123",
-              lastThreadId: 42,
-            },
-          },
-          null,
-          2,
-        ),
-        "utf-8",
-      );
+      const storePath = await writeSessionStoreEntries(home, {
+        "agent:main:main": {
+          sessionId: "main-session",
+          updatedAt: Date.now(),
+          lastChannel: "telegram",
+          lastTo: "123",
+          lastThreadId: 42,
+        },
+      });
       const deps = createCliDeps();
       mockAgentPayloads([{ text: "Final weather summary" }]);
       const res = await runTelegramAnnounceTurn({

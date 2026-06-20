@@ -1,7 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../agents/defaults.js";
 import type { OpenClawConfig } from "../config/config.js";
+import { type SessionEntry, SessionStore } from "../config/sessions.js";
 import type { CronJob } from "./types.js";
 
 export async function withTempCronHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
@@ -28,7 +30,13 @@ export async function writeSessionStoreEntries(
   const dir = path.join(home, ".openclaw", "sessions");
   await fs.mkdir(dir, { recursive: true });
   const storePath = path.join(dir, "sessions.json");
-  await fs.writeFile(storePath, JSON.stringify(entries, null, 2), "utf-8");
+  // Seed through the SessionStore API so entries land in the authoritative
+  // SQLite backend. Writing sessions.json directly no longer works: the store
+  // imports the legacy JSON once, renames it to .premigration.bak, and ignores
+  // later raw writes (sessions.json -> SQLite migration).
+  for (const [key, entry] of Object.entries(entries)) {
+    await SessionStore.upsert(storePath, key, entry as unknown as SessionEntry);
+  }
   return storePath;
 }
 
@@ -40,7 +48,7 @@ export function makeCfg(
   const base: OpenClawConfig = {
     agents: {
       defaults: {
-        model: "anthropic/claude-opus-4-5",
+        model: `${DEFAULT_PROVIDER}/${DEFAULT_MODEL}`,
         workspace: path.join(home, "openclaw"),
       },
     },

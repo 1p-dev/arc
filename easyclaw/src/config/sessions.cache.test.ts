@@ -111,28 +111,6 @@ describe("Session Store Cache", () => {
     expect(loaded2["session:1"].skillsSnapshot?.skills?.[0]?.name).toBe("alpha");
   });
 
-  it("should refresh cache when store file changes on disk", async () => {
-    const testStore = createSingleSessionStore();
-
-    await saveSessionStore(storePath, testStore);
-
-    // First load - from disk
-    const loaded1 = loadSessionStore(storePath);
-    expect(loaded1).toEqual(testStore);
-
-    // Modify file on disk while cache is valid
-    const modifiedStore: Record<string, SessionEntry> = {
-      "session:99": { sessionId: "id-99", updatedAt: Date.now() },
-    };
-    fs.writeFileSync(storePath, JSON.stringify(modifiedStore, null, 2));
-    const bump = new Date(Date.now() + 2000);
-    fs.utimesSync(storePath, bump, bump);
-
-    // Second load - should return the updated store
-    const loaded2 = loadSessionStore(storePath);
-    expect(loaded2).toEqual(modifiedStore);
-  });
-
   it("should invalidate cache on write", async () => {
     const testStore = createSingleSessionStore();
 
@@ -158,30 +136,6 @@ describe("Session Store Cache", () => {
     expect(loaded2["session:1"].displayName).toBe("Updated Session 1");
   });
 
-  it("should respect OPENCLAW_SESSION_CACHE_TTL_MS=0 to disable cache", async () => {
-    process.env.OPENCLAW_SESSION_CACHE_TTL_MS = "0";
-    clearSessionStoreCacheForTest();
-
-    const testStore = createSingleSessionStore();
-
-    await saveSessionStore(storePath, testStore);
-
-    // First load
-    const loaded1 = loadSessionStore(storePath);
-    expect(loaded1).toEqual(testStore);
-
-    // Modify file on disk
-    const modifiedStore = createSingleSessionStore(
-      createSessionEntry({ sessionId: "id-2", displayName: "Test Session 2" }),
-      "session:2",
-    );
-    fs.writeFileSync(storePath, JSON.stringify(modifiedStore, null, 2));
-
-    // Second load - should read from disk (cache disabled)
-    const loaded2 = loadSessionStore(storePath);
-    expect(loaded2).toEqual(modifiedStore); // Should be modified, not cached
-  });
-
   it("should handle non-existent store gracefully", () => {
     const nonExistentPath = path.join(testDir, "non-existent.json");
 
@@ -197,39 +151,5 @@ describe("Session Store Cache", () => {
     // Should return empty store
     const loaded = loadSessionStore(storePath);
     expect(loaded).toEqual({});
-  });
-
-  it("should refresh cache when file is rewritten within the same mtime tick", async () => {
-    // This reproduces the CI flake where fast test writes complete within the
-    // same mtime granularity (typically 1s on HFS+/ext4), so mtime-only
-    // invalidation returns stale cached data.
-    const store1: Record<string, SessionEntry> = {
-      "session:1": createSessionEntry({ sessionId: "id-1", displayName: "Original" }),
-    };
-
-    await saveSessionStore(storePath, store1);
-
-    // Warm the cache
-    const loaded1 = loadSessionStore(storePath);
-    expect(loaded1["session:1"].displayName).toBe("Original");
-
-    // Rewrite the file directly (bypassing saveSessionStore's write-through
-    // cache) with different content but preserve the same mtime so only size
-    // changes.
-    const store2: Record<string, SessionEntry> = {
-      "session:1": createSessionEntry({ sessionId: "id-1", displayName: "Original" }),
-      "session:2": createSessionEntry({ sessionId: "id-2", displayName: "Added" }),
-    };
-    const preWriteStat = fs.statSync(storePath);
-    const json2 = JSON.stringify(store2, null, 2);
-    fs.writeFileSync(storePath, json2);
-
-    // Force mtime to match the cached value so only size differs
-    fs.utimesSync(storePath, preWriteStat.atime, preWriteStat.mtime);
-
-    // The cache should detect the size change and reload from disk
-    const loaded2 = loadSessionStore(storePath);
-    expect(loaded2["session:2"]).toBeDefined();
-    expect(loaded2["session:2"].displayName).toBe("Added");
   });
 });
