@@ -22,6 +22,16 @@ Background work that runs itself: a coordinator plans the work, dispatches worke
 
 The work itself runs autonomously once started -- you kick it off and keep the operator informed, but you do not do the workers' work from here, and a job that needs the operator's input surfaces that on its own. Reading and inspecting are fully supported; the doing is the team's.
 
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Automations -- `/automations`
+- Scheduled jobs -- `/cron`
+- Agents -- `/agents`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
 ## Deep material
 
 - The `work-router` skill -- deciding when a request should become a job at all (versus an answer, a scheduled task, or a flow).

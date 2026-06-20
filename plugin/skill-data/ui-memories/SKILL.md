@@ -18,6 +18,15 @@ The durable things agents remember -- decisions, preferences, facts -- grouped b
 - **Inspect / manage systems.** The `memory_system_list` and `memory_system_get` tools list and read systems; the `memory_system_settings_get` and `memory_system_settings_set` tools read and adjust how a system behaves. Use them to answer "what does agent X remember" or to change a system's behaviour.
 - The operator edits or deletes individual entries on the page itself; that is their action, not a tool call you make for them.
 
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Agents -- `/agents`
+- Search index -- `/settings/search`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
 ## Deep material
 
 - The `easy-memory-search` skill -- the memory model: the search-then-work-then-save loop, how recall works (through the `context_search` tool), and when a lesson is worth saving. Start here before reasoning about what should be remembered or why a recall missed.

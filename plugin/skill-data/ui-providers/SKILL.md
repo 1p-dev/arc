@@ -52,6 +52,15 @@ When a provider is authenticated the gateway resolves in order: **auth-profiles 
 
 When the model list looks wrong after a sign-in or plan change, that is a cache, not a routing problem: the `heal-models-providers` skill covers it and the `oc_flush_model_caches` tool clears it (the same flush as the Site tab's "Flush Caches" button). The page re-reads provider order and refreshes account detail on its own when those change, so a fix you make shows without a reload.
 
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Models default chain -- `/settings/models`
+- Advanced routing rules -- `/settings/models/routing`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
 ## Deep material
 
 - The `models-providers` skill -- the runtime models/providers surface: listing the catalogue, checking which account is live, switching a session's model.

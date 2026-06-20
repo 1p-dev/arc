@@ -24,6 +24,17 @@ The instance's own settings and a couple of maintenance buttons. What you can do
 - **Advanced toggle** -- reveals the Search and Fold diagnostic tabs (always available). **Development mode** -- reveals the Gateway tab and developer items, and is build-gated (off on production). Both are browser-local switches; you cannot flip them, but you can tell the operator where the switch is.
 - **Version display** -- read-only component versions (gateway, Fold, voice, search, UI).
 
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Providers -- `/settings/providers`
+- Models default chain -- `/settings/models`
+- Search index -- `/settings/search`
+- Fold index -- `/settings/fold`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
 ## Deep material
 
 - The `config-safety` skill -- the confirm-before-write contract for any config change.

@@ -24,6 +24,15 @@ If what the operator describes is more than "run this on a timer" -- it branches
 
 A flow can also fire on a schedule (a cron-kind trigger declared inside the flow), so this page shows a read-only **Flow triggers** panel listing the active ones -- everything that runs on a timer in one place. These rows are **not** editable here: each links into the Flows Library with that flow expanded, and enabling, disabling, or test-firing a flow trigger happens on the Flows page. If an operator asks why their flow is firing but isn't in the scheduled-tasks list, this panel is the answer -- point them at it, then send any changes to the Flows page.
 
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Flows -- `/manage/flows`
+- Automations -- `/automations`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
 ## Deep material
 
 - The `cron-scheduling` skill -- schedule syntax, patterns, and the `oc_cron` tool's actions.

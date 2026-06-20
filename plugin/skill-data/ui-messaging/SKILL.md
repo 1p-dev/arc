@@ -22,6 +22,16 @@ A card per messaging channel the assistant can talk through -- Telegram, WhatsAp
 
 Connecting a channel finishes with a step only the operator can do in their browser or on their phone -- scanning a WhatsApp QR, completing an OAuth sign-in, entering a bot token. You can prepare everything and explain the step, but you cannot scan the code or sign in for them. Be plain about where your part ends.
 
+## Related places
+
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+
+- Voice settings -- `/settings/voice`
+- Contacts -- `/manage/contacts`
+- Alerts -- `/manage/alerts`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
 ## Deep material
 
 - The `config-channels` skill -- the channels setup surface.
