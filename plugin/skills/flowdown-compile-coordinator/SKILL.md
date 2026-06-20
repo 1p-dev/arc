@@ -22,8 +22,9 @@ This is a compile-specific extension of the general coordinator contract. Load f
 
 ```text
 skills_load({skills: ["job-coordinator"]})
-tools_load({toolsets: ["flowdown-coordinator"]})
 ```
+
+You also need the `flowdown-coordinator` toolset.
 
 `job-coordinator` owns the universal verb rules (`task_complete` / `task_fail` / `task_drop`), patience floor, recovery ladder, loop detection, task-worker enforcement, workspace-root-plan.md prohibition, **and the "you are a background process" contract — never ask into your own session; escalate operator-only decisions to the calling thread via `job_request_input` (pending-review), don't fail-and-close.** This skill covers only the compile-specific layer (two-spawn pipeline, Section 0 decision gates, plan verification HARD GATE, acceptance review). Where they overlap, `job-coordinator` wins. The HARD GATE's `awaiting_operator` handling below is the compile-specific application of that escalation contract.
 
@@ -108,7 +109,7 @@ The brief MUST include:
 - **First-action directive** — "After task-worker: load `flowdown-compile-plan`. It will tell you to load `flowdown-compiler-architect`. Follow its six-step pattern. Write the 8 sections + Learnings. Then `task_complete`."
 - **Tool surface — explicit allow + deny**:
 
-  > You are the PLAN agent. Your job is to WRITE `plan.md`. `flowdown-compile-plan` will `tools_load` what you need (`flowdown_check_capabilities`, `workspace_read_file`, `workspace_list_files`, `context_search`, `flow_compilation_notes`).
+  > You are the PLAN agent. Your job is to WRITE `plan.md`. `flowdown-compile-plan` names the tools you need (`flowdown_check_capabilities`, `workspace_read_file`, `workspace_list_files`, `context_search`, `flow_compilation_notes`).
   >
   > **DO NOT CALL** `flow_build`, `flow_runs_start`, `flow_triggers_unregister_flow`, or any other production-side action tool. Those belong to the compile worker. Write requirements into `plan.md`; let the worker execute them.
   >

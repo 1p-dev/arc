@@ -111,20 +111,9 @@ skills_load({names: [
 
 Then add anything FLOW.md references — `**RUN SKILL:**` named targets, channel adapters (`channel-telegram`, `email-connect`), system concepts (`contacts-system`, workspaces). Find via `context_search`. Loading more than you need is fine; missing one and re-deriving from shallow context is the failure mode.
 
-### Load the tools Section 0 actually calls
+### The tools Section 0 actually calls
 
-You will call `flow_triggers_list` (Section 0 — existing trigger rows) and `flowdown_check_capabilities` (webhook capability gate). Load up front so the static namespace doesn't select a closest-match like `flow_build`:
-
-```text
-tools_load({names: [
-  "flow_triggers_list",
-  "flowdown_check_capabilities",
-  "workspace_read_file",
-  "workspace_list_files",
-  "context_search",
-  "flow_compilation_notes"
-]})
-```
+You will call `flow_triggers_list` (Section 0 — existing trigger rows) and `flowdown_check_capabilities` (webhook capability gate). Name them up front so the static namespace doesn't select a closest-match like `flow_build`: the `flow_triggers_list`, `flowdown_check_capabilities`, `workspace_read_file`, `workspace_list_files`, `context_search`, and `flow_compilation_notes` tools.
 
 You are the PLAN agent. You do NOT have — and MUST NOT call — `flow_build`, `flow_runs_start`, `flow_triggers_unregister_flow`, or any production-side action. Those belong to the compile worker (or to operator-driven flows). Write requirements into `plan.md`; let the worker execute.
 
@@ -291,7 +280,7 @@ Each answer is a verbatim line under the question. If you can't answer, apply th
 
 **Skills (RUN SKILL refs)?** Grep FLOW.md for `**RUN SKILL:**`. Verify each skill installed (workspace + global catalog). List them; they go into `config.skills` and pass via `skills:` option on every LLM-bound `ask_*` / `callAgent*`. Gateway auto-prepends bodies. No hand-rolled `skillPreamble`. Per `flowdown-compiler-credentials` § 2.
 
-**People (ASK OPERATOR / named contacts / `channel:operator`)?** Grep FLOW.md for `**ASK OPERATOR**`, named-person mentions, `channel:operator`. Verify via the **contacts tool**, not raw SQLite — `contacts_manage({action:"list", listId:"list_main"})` (load `tools_load({toolsets:["contacts"]})` if needed). For each named contact id, confirm it's listed; for `kind:"operator"`, confirm `list_main` has a primary operator. Missing → plan requests coordinator add one. (If you ever fall back to SQLite, the `contacts` columns are `id`, `displayName`, `kind`, `isPrimary`, `listId` — there is NO `name` column; querying `name` throws a false "not found".)
+**People (ASK OPERATOR / named contacts / `channel:operator`)?** Grep FLOW.md for `**ASK OPERATOR**`, named-person mentions, `channel:operator`. Verify via the **contacts tool**, not raw SQLite — `contacts_manage({action:"list", listId:"list_main"})` (the `contacts` toolset, if needed). For each named contact id, confirm it's listed; for `kind:"operator"`, confirm `list_main` has a primary operator. Missing → plan requests coordinator add one. (If you ever fall back to SQLite, the `contacts` columns are `id`, `displayName`, `kind`, `isPrimary`, `listId` — there is NO `name` column; querying `name` throws a false "not found".)
 
 **Logging level?** State `defaultConfig.logLevel` (default `"info"`), and whether `logEvery` makes sense for a batch-pipeline.
 

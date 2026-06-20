@@ -84,11 +84,7 @@ All of these are cleared in one shot by `oc_flush_model_caches` (below):
 
 ## The tool
 
-Load it once at the start of a heal session:
-
-```
-tools_load({ toolsets: ["heal-models-providers"] })
-```
+The `heal-models-providers` toolset gives `oc_flush_model_caches`.
 
 `oc_flush_model_caches` — flush every cache above, no restart. The gateway re-reads models, providers, auth, and pricing from disk on the next request, and the curated catalogue re-fetches from the live provider API. Returns the list of caches cleared.
 
@@ -98,7 +94,7 @@ Auth connect / re-auth / refresh / remove already flush these caches automatical
 
 ## See what's actually live first — `whoami` / `providers_info`
 
-Before theorising about a "wrong model", confirm what the agent is really on. Two read-only tools answer this; load them if absent: `tools_load({ tools: ["whoami", "providers_info"] })`.
+Before theorising about a "wrong model", confirm what the agent is really on. Two read-only tools answer this: the `whoami` and `providers_info` tools.
 
 - **`whoami`** — the live model + provider for THIS session (read from the session, not just config), context-window fullness, and the signed-in subscription account behind that provider (`email`, `planLabel` e.g. "Claude Max 20x", `orgName`). This is the runtime *model* identity. (The chat *sender* is a different thing — that's the `/whoami` slash command, not this tool.)
 - **`providers_info`** — every configured provider on the instance and the account behind each OAuth subscription (the same `onboard.status` data the settings UI uses, with friendly brand names).

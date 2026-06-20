@@ -38,10 +38,10 @@ The driving tools (`flow_step`, `flow_response`) live in the **`flow-runs`**
 toolset. When the operator says "start the flow X" / "run X now" and X is
 llm-stepped:
 
-1. **Turn 1**: `tools_load({toolsets:["flow-runs"]})`. Loading auto-continues
-   for you — the schemas attach at the start of the next turn (platform
-   invariant — see [[nano-tool-naming]]); you can't call `flow_step` the same
-   turn you load it, and you don't need to reply `NO_REPLY` or do anything.
+1. **Turn 1**: reach for the `flow-runs` toolset. Its schemas attach at the
+   start of the next turn (platform invariant — see [[nano-tool-naming]]); you
+   can't call `flow_step` the same turn, and you don't need to reply `NO_REPLY`
+   or do anything.
 2. **Turn 2 (next operator message OR a continue nudge)**: call
    `flow_step({action:"start", flowName:"X"})` IMMEDIATELY — first tool of
    the turn, before anything else. Do NOT freelance through the FLOW.md

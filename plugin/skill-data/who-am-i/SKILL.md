@@ -10,8 +10,8 @@ metadata:
 
 # Who am I (model + provider account)
 
-Two read-only tools answer "what am I running on right now". If they are not
-loaded, `tools_load({ tools: ["whoami", "providers_info"] })`, then continue.
+Two read-only tools answer "what am I running on right now": the `whoami` and
+`providers_info` tools.
 
 ## `whoami` — your current runtime identity
 

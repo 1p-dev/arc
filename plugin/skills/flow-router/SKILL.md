@@ -42,8 +42,8 @@ firing") **search context first**:
   ("how do I declare an email trigger filter", "what does
   `pipeline outcome=reject` mean", "what tools exist for inspecting a
   flow_run") — find the skill that already covers it.
-- `tools_load` the specific tool you need when you find a tool name
-  you don't have yet (linter, lint helpers, runtime gateway calls,
+- the specific tool you need when you find a tool name you don't
+  have yet (linter, lint helpers, runtime gateway calls,
   diagnostics).
 - Re-search every time the problem shape changes. "Why is the flow
   stuck?" is a different search from "why didn't this email reply
@@ -157,8 +157,8 @@ For full explanations of these routes, read `easy-flows`.
 | Set up a trigger source the workspace doesn't have yet (Zendesk webhook, custom poller, IMAP mailbox, etc.) | `provider-setup` |
 | Provider approval / activation | `provider-setup`, `flowdown-tools` |
 | Trigger/provider failure | `trigger-debugging`, `flowdown-tools` |
-| Delete / pause / resume / test-fire a flow trigger (operator-driven trigger admin) | `flowdown-tools` (see "Trigger management — agent tools" section), then `tools_load({toolsets: ["flow-triggers"]})`. Four tools: `flow_triggers_list`, `flow_triggers_unregister_flow` (DELETE for retire), `flow_triggers_set_state`, `flow_triggers_fire`. Accepting a new build auto-syncs trigger rows, so there is no re-register tool. |
-| Debug a flow run ("why did this run fail / hang / loop?", inspect events, walk parent/child run tree, fire a run from chat) | `flowdown-tools` (see its "Run management — agent tools" section for the `flow-runs` toolset), then `tools_load({toolsets: ["flow-runs"]})`. |
+| Delete / pause / resume / test-fire a flow trigger (operator-driven trigger admin) | `flowdown-tools` (see "Trigger management — agent tools" section), then the `flow-triggers` toolset. Four tools: `flow_triggers_list`, `flow_triggers_unregister_flow` (DELETE for retire), `flow_triggers_set_state`, `flow_triggers_fire`. Accepting a new build auto-syncs trigger rows, so there is no re-register tool. |
+| Debug a flow run ("why did this run fail / hang / loop?", inspect events, walk parent/child run tree, fire a run from chat) | `flowdown-tools` (see its "Run management — agent tools" section for the `flow-runs` toolset), then the `flow-runs` toolset. |
 | Runtime/artifact failure | `flowdown`, `flowdown-compile`, `flowdown-tools`, then runtime healing evidence |
 | Credentials/secrets | `agent-security`, usually with `user-prompt` |
 

@@ -162,11 +162,11 @@ So, for every change, simulate the genuine contexts:
 
 ## How to change routing
 
-Prefer the **`routing` tool** -- load it together with its siblings via
-`tools_load({ toolsets: ["models-providers"] })` (models, whoami,
-providers_info, routing). If the load answers `unavailable_for_agent`, this
-agent's role does not include the models/routing surface: stop and tell the
-operator (do not self-grant tools or write tool policy).
+Prefer the **`routing` tool**, alongside its siblings `models`, `whoami`,
+and `providers_info` (the `models-providers` toolset). If it answers
+`unavailable_for_agent`, this agent's role does not include the
+models/routing surface: stop and tell the operator (do not self-grant tools
+or write tool policy).
 
 - `routing` (action `get`) -- the full table + the resolved default chain.
 - `routing` action `simulate` -- which models a context would get; pass

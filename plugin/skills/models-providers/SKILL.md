@@ -12,8 +12,8 @@ disable-model-invocation: true
 
 # Models & providers — the runtime surface
 
-Everything an agent needs to see and steer what this instance runs on. Load the
-tools once: `tools_load({ toolsets: ["models-providers"] })`, then continue.
+Everything an agent needs to see and steer what this instance runs on. It runs
+on the `models-providers` toolset.
 
 ## The three tools
 
@@ -40,8 +40,8 @@ The natural order when the operator asks "what can we run?": `providers_info`
 ## Connecting a provider for the operator
 
 When the operator wants to add an OpenAI-compatible or Ollama provider and gives
-you its API key, connect it with the **`providers`** tool (main/owner only —
-`tools_load({ tools: ["providers"] })`). This is the ONLY path: **never** hand-write
+you its API key, connect it with the **`providers`** tool (main/owner only).
+This is the ONLY path: **never** hand-write
 `models.providers` via `config-models` / `site_admin` to add a provider — that
 restarts the gateway and is exactly the path this replaces.
 

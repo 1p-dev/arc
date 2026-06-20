@@ -35,17 +35,11 @@ Each step is a gate: don't begin N until N-1 is complete. Spawning the coordinat
 
 `load [[flow-build-chat]]` before doing anything else with the operator. It carries the shape-agnostic build-chat discipline AND the beta notice you must give the operator at the start of every build chat. Skipping this skips the notice — don't.
 
-### Step 1 — Load all tools you'll need (BLOCKING)
+### Step 1 — Get all tools you'll need (BLOCKING)
 
-```
-tools_load({
-  toolsets: ["job-admin"],
-  names: ["flowdown_lint", "workspace_list", "workspace_read_file",
-          "user_prompt", "contacts_manage", "skills_refresh"],
-})
-```
+You need the `job-admin` toolset, plus the `flowdown_lint`, `workspace_list`, `workspace_read_file`, `user_prompt`, `contacts_manage`, and `skills_refresh` tools.
 
-Bumps are scarce; if you load tools mid-task they may not appear in time. If `flowdown_lint`, `job_create`, or `oc_sessions_spawn` don't show after this call, tell the operator the toolset isn't available this turn and stop — do not improvise with shell.
+Bumps are scarce; if you pull tools mid-task they may not appear in time. If `flowdown_lint`, `job_create`, or `oc_sessions_spawn` don't show up, tell the operator the toolset isn't available this turn and stop — do not improvise with shell.
 
 ### Step 2 — Resolve workspace ID (BLOCKING)
 
@@ -259,9 +253,9 @@ If `members` is rejected, retry without it and keep the requirement in the brief
 
 After `job_create` returns, call `sessions_spawn` exactly as the tool result instructs.
 
-### Don't noop-spawn after `tools_load`
+### Don't noop-spawn after loading tools
 
-When `tools_load` schedules an auto-continuation, loading auto-continues for you — the runtime ends the turn and the synthetic continuation (`[[oc:tools-loaded]]`) arrives right after with the new tools attached. You do NOT need to reply `NO_REPLY` or do anything.
+When loading tools schedules an auto-continuation, it auto-continues for you — the runtime ends the turn and the synthetic continuation (`[[oc:tools-loaded]]`) arrives right after with the new tools attached. You do NOT need to reply `NO_REPLY` or do anything.
 
 Do NOT call `oc_sessions_spawn` with a placeholder ("noop", "yield continuation", "do nothing") — creates a real child completion that distracts from the compile result, wastes a call, shows confusing extra spawns in the trace. There is no spawn-based "yield" pattern that is correct here.
 
@@ -269,7 +263,7 @@ Use a 1500000ms (25 min) spawn timeout (or omit where push-based completion is a
 
 ### `[Internal task completion event]` is a HINT — verify before reacting
 
-Easy fires this on EVERY subagent run-end — including intermediate ends that aren't real task completion (turn finished with no follow-up call, a tools_load auto-bump the suppression patch missed, a turn-budget end mid-thinking).
+Easy fires this on EVERY subagent run-end — including intermediate ends that aren't real task completion (turn finished with no follow-up call, a tool-load auto-bump the suppression patch missed, a turn-budget end mid-thinking).
 
 Before reacting (re-spawn, mark job done, tell operator "coordinator finished"):
 

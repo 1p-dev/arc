@@ -18,9 +18,9 @@ developer's job, not this one).
 
 ## The surfaces (all read-only)
 
-`tools_load({ toolsets: ["models-providers"] })` → `models`, `whoami`,
-`providers_info` (and `routing`, if your role has it). `unavailable_for_agent`
-means your role lacks this surface — tell the operator, do not self-grant.
+The `models`, `whoami`, and `providers_info` tools (the `models-providers`
+toolset, plus `routing` if your role has it). `unavailable_for_agent` means your
+role lacks this surface — tell the operator, do not self-grant.
 
 - **`whoami`** — live model + provider, and the signed-in account: email,
   **plan**, org.

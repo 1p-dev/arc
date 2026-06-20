@@ -70,8 +70,8 @@ Specialist coordinator branches may load their own toolsets. The generic
 coordinator contract stays job/run/task/worker control; branch-specific
 surfaces belong in that branch skill.
 
-If the control tools are missing in a recovered or custom session, load the
-small control bundle: `tools_load({toolsets: ["coordinator-control"]})`.
+If the control tools are missing in a recovered or custom session, reach for
+the `coordinator-control` toolset.
 
 ## Step 0.5: on wake, decide whether the job needs a planning phase
 
@@ -296,7 +296,7 @@ what its guidance says.
 
 When you see `[[oc:task-event]]` with `type: "completed"`, the worker's
 later run-end announce for the SAME task gets suppressed (the same
-auto-bump marker the tools_load path uses, applied to the worker
+auto-bump marker the tool-load path uses, applied to the worker
 session). You will NOT get a duplicate `[Internal task completion
 event]` for this task. If you do see one, treat it as the legacy
 fallback (something failed to suppress); reconcile via `job_status`
@@ -307,7 +307,7 @@ either way.
 Easy fires `[Internal task completion event] status: completed
 successfully` to you on EVERY child run-end, including intermediate
 ones that aren't real task completion (model finished a turn with no
-follow-up tool call, tools_load auto-bump that slipped past
+follow-up tool call, a tool-load auto-bump that slipped past
 suppression, turn-budget end mid-thinking). **Never react to this
 announce without verifying actual task state.**
 
@@ -579,8 +579,8 @@ Read its `attention` block before acting:
 after gateway restarts, ambiguous internal-completion events, or any moment
 where you are unsure whether a worker is already running.
 
-If you are diagnosing rather than coordinating, load the debug set:
-`tools_load({toolsets: ["job-debug"]})`.
+If you are diagnosing rather than coordinating, reach for the `job-debug`
+toolset.
 
 Scan for:
 

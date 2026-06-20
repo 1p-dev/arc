@@ -328,7 +328,7 @@ Artifacts do NOT call `contacts_manage` — they use read-only `rt.contacts.*`. 
 
 ## Run management — agent tools (the `flow-runs` toolset)
 
-Load via `tools_load({toolsets: ["flow-runs"]})`.
+The `flow-runs` toolset.
 
 | Tool | Purpose |
 |---|---|
@@ -342,7 +342,7 @@ Load via `tools_load({toolsets: ["flow-runs"]})`.
 
 ## Trigger management — agent tools (the `flow-triggers` toolset)
 
-Load via `tools_load({toolsets: ["flow-triggers"]})`.
+The `flow-triggers` toolset.
 
 | Tool | Purpose |
 |---|---|

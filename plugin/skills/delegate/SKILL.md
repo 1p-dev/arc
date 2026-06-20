@@ -16,7 +16,7 @@ Treat it as a first-class default: when a slice is heavy, slow, noisy, or parall
 
 ## Spawn one
 
-`oc_sessions_spawn` (`tools_load` it if it is not in your tool list). Non-blocking -- returns `{ status: "accepted", runId, childSessionKey }` straight away. **Keep the `childSessionKey`** -- you need it to reuse or check on the helper.
+The `oc_sessions_spawn` tool. Non-blocking -- returns `{ status: "accepted", runId, childSessionKey }` straight away. **Keep the `childSessionKey`** -- you need it to reuse or check on the helper.
 
 - **`task`** (required) -- the full brief. **The helper cannot see this conversation:** it boots with only `AGENTS.md` + `TOOLS.md`, none of your chat, files, or operator context. So the brief must stand alone -- what to do, the IDs / paths / constraints it needs, and what *done* looks like.
 - **`label`** -- a 3-4 word status for the helper's card ("Researching competitors", "Preparing the graphics"). The operator sees it, so make it human.
@@ -58,5 +58,5 @@ If a helper goes quiet past its timeout, check rather than assume it finished --
 
 ## Keep it shallow, and who it is not for
 
-- A helper can be a specialist, but keep the tree shallow: if a helper needs its **own** helpers, you are describing a JOB -- route via `work-router`.
+- A helper can be a specialist, and can itself spawn a few levels of helpers before the depth cap stops the recursion -- but resist deep trees: when work needs real planning, sequencing, or several coordinated agents, it is a JOB, so route via `work-router`.
 - **Job workers: this is not yours.** Inside a job the coordinator owns orchestration. Surface any extra slice or parallel helper to it (a task update or your completion summary) and let it spawn or assign -- don't fan out your own. See `nano-worker-responsibilities`.

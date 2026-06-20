@@ -29,14 +29,11 @@ new flow (use `flowdown`), debugging a failed run (use `flow_runs_get`
 
 ## Path — strict order
 
-### Step 1 — Load the tools you'll need (BLOCKING)
+### Step 1 — The tools you'll need (BLOCKING)
 
-```
-tools_load({ toolsets: ["flow-runs"] })
-```
-
-This gives you `flow_describe`, `flow_runs_start`, `flow_runs_get`,
-`flow_runs_events`, `flow_runs_list`, `flow_runs_tree`.
+The `flow-runs` toolset -- it gives you `flow_describe`,
+`flow_runs_start`, `flow_runs_get`, `flow_runs_events`,
+`flow_runs_list`, and `flow_runs_tree`.
 
 ### Step 2 — Resolve workspace + flow name
 

@@ -229,7 +229,7 @@ Full smoke contract (one-process replay, env vars, `for` ↔ `smokeKey` matching
 
 The worker calls `flow_build` directly (plugin tool, v4 runtime allowlist, no env-var setup). It wraps `flow.build` RPC.
 
-`flow_build` is force-loaded for `flowdown-compiler`. If it isn't in your tool catalog, run `tools_load({names: ["flow_build"]})`. Don't fall back to `exec curl /tools/invoke`.
+`flow_build` is force-loaded for `flowdown-compiler`. If it isn't in your tool catalog, the `flow_build` tool is what you need. Don't fall back to `exec curl /tools/invoke`.
 
 ```jsonc
 flow_build({
@@ -609,7 +609,7 @@ Resume on next tick, process next chunk, suspend or finish. Reference: the `batc
 
    Agent reply validated against schema (with retry). For human replies (channel-based, no LLM), use `rt.askHuman`.
 
-10. **Don't `tools_load` from artifacts.** LLM-only affordance; risks auto-bump deadlock (artifacts that tried have hit 100+ yield loops). Artifacts needing tool execution use `flow.runtime.tools.call` directly via CLI/RPC.
+10. **Don't pull tools into the catalog from artifacts.** That is an LLM-only affordance; risks auto-bump deadlock (artifacts that tried have hit 100+ yield loops). Artifacts needing tool execution use `flow.runtime.tools.call` directly via CLI/RPC.
 
 11. **Don't pass `value: undefined` to `rt.state.set`.** Gateway validator throws "value is required" because `JSON.stringify` drops the field. Pass `null` or skip the call.
 

@@ -27,7 +27,7 @@ Ask, or work out, one thing: **is this a user-visible glitch, or is the platform
 - "I can't log in / messages aren't sending / the page won't load / nothing responds" -- connection or service issue. Go to section 3.
 - "The AI isn't replying / a model errors on every message / a whole provider seems down" -- could be an upstream provider outage rather than our platform. Go to section 3a.
 - "I had a chat earlier and it's gone / the sidebar entry is there but clicking it opens nothing / I can't find a conversation I know I had" -- known fault class; safe repair tool exists. Go to section 4.
-- "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Load `job-debugger` and `tools_load({toolsets: ["job-debug", "coordinator-control"]})`; inspect `job_status` and `worker_list` before proposing a fix.
+- "A job says complete but workers are still running / stop didn't stop it / a coordinator spawned duplicates" -- orchestration fault. Use the `job-debugger` skill and the `job-debug` and `coordinator-control` toolsets; inspect `job_status` and `worker_list` before proposing a fix.
 - "The reply just stopped mid-sentence and never finished / the chat shows a 'gateway restarted' notice / it's been 'thinking' for ages" -- in-flight run state. Load `active-runs` and inspect with `oc_active_runs` (toolset `sessions`) before proposing anything.
 - "The gateway won't start / the service is crashing / restart loops" -- real platform fault. Go to section 5.
 
@@ -85,7 +85,7 @@ Before reaching for admin-level action, check whether the symptom matches a know
 
 **What to do:**
 
-1. Load the toolset: `tools_load({ toolsets: ["temp-session-recovery-74"] })` then reply `NO_REPLY`.
+1. Reach for the `temp-session-recovery-74` toolset, then reply `NO_REPLY`.
 2. Dry-run first, scoped to the agent the operator is asking about (usually `main`):
    ```
    oc_session_index_repair({ apply: false, agentId: "main" })

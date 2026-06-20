@@ -243,7 +243,7 @@ To confirm what the LLM actually saw on a given cron run:
 
 A scheduled task can be fired on demand — the cleanest way to confirm "does this actually work?" without waiting for the next scheduled fire. Available surfaces, easiest first:
 
-- **Agent tool `oc_cron`** — the in-tenant agent tool that wraps the cron RPCs. Actions: `status`, `list`, `add`, `update`, `remove`, `run`, `wake`, `runs`. To fire a job: `oc_cron(action: "run", jobId: "...", runMode: "force")`. `runMode: "force"` runs even if disabled or not due (the default); `runMode: "due"` only fires if the scheduler considers it due now. If the tool isn't already loaded, find it via `tools_search(name: "oc_cron")` then `tools_load(tools: ["oc_cron"])`.
+- **Agent tool `oc_cron`** — the in-tenant agent tool that wraps the cron RPCs. Actions: `status`, `list`, `add`, `update`, `remove`, `run`, `wake`, `runs`. To fire a job: `oc_cron(action: "run", jobId: "...", runMode: "force")`. `runMode: "force"` runs even if disabled or not due (the default); `runMode: "due"` only fires if the scheduler considers it due now.
 - **Gateway RPC `cron.run`** — the underlying RPC. Params `{ jobId, mode: "force" | "due" }`. Write-scope — a bare shared-token `ws-rpc.cjs` client gets `operator.read` only and will be rejected; needs a paired Ed25519 device identity (e.g. via `openclaw-test`).
 - **CLI `openclaw cron run <jobId>`** — equivalent to `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
 
