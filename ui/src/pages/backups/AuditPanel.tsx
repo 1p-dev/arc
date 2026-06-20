@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ClipboardList, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import CodeViewer from "@/components/workspace/CodeViewer";
 import { useBackupApi, type AuditEntry } from "@/gateway/backupApi";
 
 function formatDate(ms: number): string {
@@ -12,12 +14,12 @@ export default function AuditPanel() {
   const api = useBackupApi();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState<AuditEntry | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const rows = await api.listAudit(200, 0);
-      setEntries(rows);
+      setEntries(await api.listAudit(200, 0));
     } finally {
       setLoading(false);
     }
@@ -62,20 +64,23 @@ export default function AuditPanel() {
             </thead>
             <tbody>
               {entries.map((e, i) => (
-                <tr
-                  key={e.id}
-                  className={`border-t border-border/50 ${i % 2 === 1 ? "bg-muted/20" : ""}`}
-                >
-                  <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">
-                    {formatDate(e.at)}
-                  </td>
+                <tr key={e.id} className={`border-t border-border/50 ${i % 2 === 1 ? "bg-muted/20" : ""}`}>
+                  <td className="px-3 py-2 text-xs text-muted-foreground whitespace-nowrap">{formatDate(e.at)}</td>
                   <td className="px-3 py-2 text-xs">{e.actor}</td>
                   <td className="px-3 py-2 text-xs font-mono">{e.action}</td>
-                  <td className="px-3 py-2 text-xs font-mono truncate max-w-[10rem]">
-                    {e.targetId}
-                  </td>
-                  <td className="px-3 py-2 text-xs text-muted-foreground">
-                    {e.details ? JSON.stringify(e.details) : "—"}
+                  <td className="px-3 py-2 text-xs font-mono truncate max-w-[10rem]">{e.targetId}</td>
+                  <td className="px-3 py-2 text-xs">
+                    {e.details && Object.keys(e.details).length > 0 ? (
+                      <button
+                        type="button"
+                        className="text-primary hover:underline cursor-pointer"
+                        onClick={() => setDetail(e)}
+                      >
+                        Details
+                      </button>
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -83,6 +88,22 @@ export default function AuditPanel() {
           </table>
         </div>
       )}
+
+      <Dialog open={!!detail} onOpenChange={(open) => { if (!open) setDetail(null); }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-sm break-all">
+              {detail?.action} · {detail?.targetId}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="text-xs text-muted-foreground -mt-2">{detail ? formatDate(detail.at) : ""}</div>
+          <div className="h-[55vh] rounded-lg border border-border bg-muted/20 p-2 overflow-hidden">
+            {detail?.details && (
+              <CodeViewer content={JSON.stringify(detail.details, null, 2)} mimeType="application/json" />
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }

@@ -47,7 +47,7 @@ export default function Backups() {
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList>
             <TabsTrigger value="agents">Agents</TabsTrigger>
-            <TabsTrigger value="skills">Shared skills</TabsTrigger>
+            <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="flowsJobs">Flows &amp; Jobs</TabsTrigger>
             <TabsTrigger value="imports">Import</TabsTrigger>
             <TabsTrigger value="audit">Audit Log</TabsTrigger>

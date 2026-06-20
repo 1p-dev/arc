@@ -1,20 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useBackupApi, type Selection } from "@/gateway/backupApi";
-import { CandidatePicker, ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div>
-      <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">{title}</div>
-      {children}
-    </div>
-  );
-}
+import { CandidatePicker, ExportsList, Part, Section, categoryOf, runCreateExport } from "./ExportsList";
 
 export default function FlowsJobsPanel() {
   const api = useBackupApi();

@@ -12,7 +12,6 @@ export default function AgentExportPanel() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [agentSkills, setAgentSkills] = useState(true);
   const [wsFiles, setWsFiles] = useState(false);
-  const [systemNotes, setSystemNotes] = useState(false);
   const [secrets, setSecrets] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -24,7 +23,6 @@ export default function AgentExportPanel() {
     setCreating(true);
     try {
       const selection: Selection = { agents: [...selected] };
-      if (systemNotes) selection.systemNotes = "all";
       await runCreateExport(api, selection, {
         // Agents are self-contained — config + workspace row travel inline.
         includeDependencies: false,
@@ -61,12 +59,6 @@ export default function AgentExportPanel() {
             sub="the agent's working files (may be large)"
             checked={wsFiles}
             onChange={setWsFiles}
-          />
-          <Part
-            label="System notes"
-            sub="your NOTES.md refinements to the built-in system skills — not the skills themselves"
-            checked={systemNotes}
-            onChange={setSystemNotes}
           />
           <Part
             label="Secrets"

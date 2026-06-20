@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Copy, Download, FileArchive, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,10 +21,11 @@ import { downloadZip } from "client-zip";
 
 export type ExportCategory = "agents" | "sharedSkills" | "flowsJobs" | "other";
 
-/** Which tab an export belongs to, inferred from its selection. */
+/** Which tab an export belongs to, inferred from its selection. Skills and
+ *  system notes both live under the Skills tab. */
 export function categoryOf(s: Selection): ExportCategory {
-  if (s.agents || s.systemNotes) return "agents";
-  if (s.skills) return "sharedSkills";
+  if (s.agents) return "agents";
+  if (s.skills || s.systemNotes) return "sharedSkills";
   if (s.jobs || s.flows || s.flowProviders) return "flowsJobs";
   return "other";
 }
@@ -86,6 +87,16 @@ export async function runCreateExport(
     );
     return false;
   }
+}
+
+/** A titled section wrapper for grouping pickers within a panel. */
+export function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div>
+      <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">{title}</div>
+      {children}
+    </div>
+  );
 }
 
 /** A labelled checkbox row used for the per-part export options. */
