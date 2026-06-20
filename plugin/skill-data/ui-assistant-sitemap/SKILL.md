@@ -26,7 +26,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Dashboard (`/dashboard`) | The operator overview / launchpad: active jobs, recent agents, quick actions | info | -- |
 | Messages (`/activity`) | Cross-job activity feed: the operator inbox and agent-to-agent traffic | info | -- |
 | Search (`/search`) | Manual cross-index search (chats, agents, sessions, files); the assistant searches the same content with its tool | info | -- |
-| Backups (`/backups`) | Snapshot and restore instance state: exports, imports, audit log (operator-driven) | info | -- |
+| Backups (`/backups`) | Export / import agents, the shared skill library, and flows & jobs as zip archives; import merges with a pre-flight; audit log | info | `ui-backups` |
 | Devices (`/devices`) | Devices paired to this instance; pairing/revoking is operator-managed | info | -- |
 
 Not every surface is a page. The chrome that rides every page -- the top bar, the sidebar, the mobile bar -- is covered by the `ui-layout` skill (which leads to the `ui-header` skill for the top bar). Reach for it when the operator asks about something on screen everywhere, not part of the page itself.

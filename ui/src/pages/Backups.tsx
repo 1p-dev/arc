@@ -17,19 +17,36 @@ const BACKUPS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "info",
     notes:
-      "Snapshot and restore are sensitive operator actions with no agent tool wired; explain, do not " +
-      "perform.",
+      "Export and import are operator-driven in the browser (pick what to include, download the zip, " +
+      "upload one back, review the pre-flight) and there is no agent tool for them; the assistant " +
+      "explains what travels and how import behaves, it does not perform them.",
   },
   summary:
-    "The Backups page: snapshot and restore the instance's state -- exports, imports, and an audit log " +
-    "of what changed.",
-  context:
-    "Taking a snapshot and restoring from one are sensitive, operator-driven actions, and no agent tool " +
-    "performs them. Explain what export, import, and the audit log do, and let the operator run them.",
+    "The Backups page (Export / Import): move your setup in and out as zip archives -- agents (with " +
+    "their skills, workspace, and optionally secrets), the shared skill library and system notes, and " +
+    "flows & jobs. The Import tab merges (never destroys) and shows a pre-flight before writing; an " +
+    "audit log records every export and import.",
+  skills: ["ui-backups"],
   panel: {
     title: "Backups",
-    placeholder: "Ask about backups…",
+    placeholder: "Ask about exporting or importing…",
   },
+  prompts: [
+    {
+      id: "what-can-i-export",
+      label: "What can I export?",
+      prompt:
+        "Explain what I can export and import here, and what travels with each kind -- agents, skills, " +
+        "and flows & jobs.",
+    },
+    {
+      id: "move-agent",
+      label: "Move an agent to another instance",
+      prompt:
+        "I want to copy an agent (with its skills) to another instance. Walk me through exporting it " +
+        "here and importing it there, and what will and won't come across.",
+    },
+  ],
 });
 
 export default function Backups() {
