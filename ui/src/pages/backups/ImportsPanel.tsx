@@ -315,12 +315,14 @@ async function uploadBackupPart(
   file: File,
   onProgress: (fraction: number) => void,
 ): Promise<void> {
-  const base = gateway.httpBaseUrl;
   const token = gateway.token;
-  if (!base || !token) throw new Error("Gateway not connected");
+  if (!token) throw new Error("Gateway not connected");
 
-  const startUrl = new URL("/__jobs__/workspace-upload/start", base);
-  const startRes = await fetch(startUrl.toString(), {
+  // Relative same-origin paths: dev Vite proxies /__jobs__ to the instance and
+  // the deployed UI shares the gateway origin, so neither needs CORS. An
+  // absolute httpBaseUrl URL (localhost:3248 -> host.example.com) is cross-origin and
+  // would be blocked, exactly like the serve-file download was.
+  const startRes = await fetch("/__jobs__/workspace-upload/start", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -342,10 +344,8 @@ async function uploadBackupPart(
   while (offset < file.size) {
     const end = Math.min(offset + chunkSize, file.size);
     const chunk = file.slice(offset, end);
-    const chunkUrl = new URL("/__jobs__/workspace-upload/chunk", base);
-    chunkUrl.searchParams.set("uploadId", uploadId);
-    chunkUrl.searchParams.set("offset", String(offset));
-    const res = await fetch(chunkUrl.toString(), {
+    const chunkUrl = `/__jobs__/workspace-upload/chunk?uploadId=${encodeURIComponent(uploadId)}&offset=${offset}`;
+    const res = await fetch(chunkUrl, {
       method: "PUT",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -362,8 +362,7 @@ async function uploadBackupPart(
     onProgress(offset / file.size);
   }
 
-  const completeUrl = new URL("/__jobs__/workspace-upload/complete", base);
-  const completeRes = await fetch(completeUrl.toString(), {
+  const completeRes = await fetch("/__jobs__/workspace-upload/complete", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,

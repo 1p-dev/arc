@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Brain, Check, Cloud, Copy, Download, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, MoreVertical, Pencil, Scissors, ShieldCheck, Trash2 } from "lucide-react";
+import { Brain, Check, Cloud, Copy, Download, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Loader2, MoreVertical, Pencil, Scissors, ShieldCheck, Trash2 } from "lucide-react";
 import type { WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { cn } from "@/lib/utils";
 import {
@@ -278,7 +278,11 @@ export default function WorkspaceEntry({
           title={entry.kind === "file" ? "Download" : "Download as zip"}
           aria-label={entry.kind === "file" ? `Download ${entry.name}` : `Download ${entry.name} as zip`}
         >
-          <Download className="h-4 w-4" strokeWidth={2.25} />
+          {(entry.kind === "file" ? downloading : downloadingDir) ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <Download className="h-4 w-4" strokeWidth={2.25} />
+          )}
         </button>
       )}
 

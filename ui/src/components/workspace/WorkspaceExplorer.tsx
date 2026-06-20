@@ -440,6 +440,12 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     if (entry.kind !== "directory") return;
     if (!isNamed) return; // only supported in named workspace mode for now
 
+    const n = typeof entry.childCount === "number" ? entry.childCount : undefined;
+    const progress = toast.loading(
+      n !== undefined
+        ? `Preparing zip file… (${n} item${n === 1 ? "" : "s"})`
+        : "Preparing zip file…",
+    );
     setDownloadingDirPath(entry.path);
     try {
       const payload = await api.downloadNamedWorkspaceDir(namedWorkspaceId!, entry.path);
@@ -453,8 +459,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
+      toast.success(`Downloaded ${payload.fileName}`, { id: progress });
     } catch (err) {
-      toast.error(friendlyError(err, "Unable to zip directory."));
+      toast.error(friendlyError(err, "Unable to zip directory."), { id: progress });
     } finally {
       setDownloadingDirPath(null);
     }
@@ -681,7 +688,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     //     large zip), we surface a real error instead of saving a 0-byte
     //     file the user thinks "didn't work"
     //   - support has enough breadcrumbs in the JS console to triage
-    const progressToast = toast.loading("Zipping folder…");
+    const progressToast = toast.loading("Preparing zip file…");
     try {
       const payload = await api.downloadNamedWorkspaceDir(namedWorkspaceId, currentPath || undefined);
       if (!payload || typeof payload.contentBase64 !== "string" || payload.contentBase64.length === 0) {
