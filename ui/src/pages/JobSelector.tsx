@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useNavigate } from "react-router-dom";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
 import PageShell from "@/components/PageShell";
@@ -8,7 +8,7 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { Card } from "@/components/ui/card";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
-import { isActuallyRunning } from "@/lib/jobState";
+import { deriveJobState, isActiveJobStateKey, isActuallyRunning } from "@/lib/jobState";
 import { JobStateBadge } from "@/components/JobStateBadge";
 
 /*
@@ -34,12 +34,13 @@ const PAGE_SIZE = 10;
 type FilterKey = "active" | "all" | "working" | "needs_input" | "paused" | "completed" | "failed" | "cancelled" | "archived";
 
 const filterTabs: Array<{ key: FilterKey; label: string }> = [
-  // "Active" is the default landing view: working jobs plus anything that
-  // needs the operator (pendingReview or bailedOutAt). It's a roll-up of
-  // the two "live" tabs that the operator usually cares about together.
-  { key: "active",      label: "Active" },
+  // "All" is the default landing view. "Active" is the live roll-up (working
+  // jobs plus anything needing the operator); "Needs input" isolates the
+  // actionable subset. There is deliberately NO separate "Working now" tab --
+  // it would just be Active minus Needs input, which reads as a duplicate of
+  // Active. (The "working" view still exists server-side for counts.)
   { key: "all",         label: "All" },
-  { key: "working",     label: "Working now" },
+  { key: "active",      label: "Active" },
   { key: "needs_input", label: "Needs input" },
   { key: "paused",      label: "Paused" },
   { key: "completed",   label: "Completed" },
@@ -140,9 +141,15 @@ function statusChip(label: string, tone: "idle" | "running" | "done" | "active" 
 function FullJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: Map<string, AgentEntry>; onOpen: () => void }) {
   const ts = job.updatedAt || job.createdAt;
   const desc = job.shortDescription?.trim();
+  // Active jobs get the shared rotating border in the job type colour (blue),
+  // matching how they read on the Automations hub.
+  const active = isActiveJobStateKey(deriveJobState(job).key);
   return (
     <button onClick={onOpen} className="w-full text-left group">
-      <Card className="p-4 hover:border-primary/40 hover:shadow-sm transition-all">
+      <Card
+        className={`p-4 transition-all ${active ? "automation-glow border-transparent" : "hover:border-primary/40 hover:shadow-sm"}`}
+        style={active ? ({ ["--auto-glow"]: "var(--job)" } as CSSProperties) : undefined}
+      >
         {/* Row 1: title + state badge + time */}
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="text-sm font-semibold text-foreground truncate flex-1">{job.title}</span>
@@ -181,9 +188,13 @@ function FullJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: Map
 function CompactJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: Map<string, AgentEntry>; onOpen: () => void }) {
   const ts = job.updatedAt || job.createdAt;
   const desc = job.shortDescription?.trim();
+  const active = isActiveJobStateKey(deriveJobState(job).key);
   return (
     <button onClick={onOpen} className="w-full text-left group">
-      <Card className="p-3 hover:border-primary/40 hover:shadow-sm transition-all">
+      <Card
+        className={`p-3 transition-all ${active ? "automation-glow border-transparent" : "hover:border-primary/40 hover:shadow-sm"}`}
+        style={active ? ({ ["--auto-glow"]: "var(--job)" } as CSSProperties) : undefined}
+      >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 min-w-0">
@@ -218,7 +229,7 @@ export default function JobSelector() {
     return map;
   }, [agentsData]);
 
-  const [filter, setFilter] = useState<FilterKey>("active");
+  const [filter, setFilter] = useState<FilterKey>("all");
   const [page, setPage] = useState(0);
 
   // Reset page when search query changes
@@ -232,9 +243,9 @@ export default function JobSelector() {
 
   // "Has user narrowed from the default landing view?" -- used to choose
   // between the no-jobs empty state and the no-results-for-this-filter
-  // empty state. Default is now "active", so anything other than that
+  // empty state. Default is now "all", so anything other than that
   // (or any search) counts as a narrowing.
-  const hasFilters = !!(search || filter !== "active");
+  const hasFilters = !!(search || filter !== "all");
 
   // Main list query. The server filters by the derived `view`, paginates, and
   // returns the per-tab counts in one round-trip, so the page no longer pulls

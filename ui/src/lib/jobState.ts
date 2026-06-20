@@ -130,6 +130,17 @@ export function deriveJobState(job: JobSummary): JobState {
   return { key: "paused", label: "Paused", tone: "idle", title: "Active but idle -- no live run right now." };
 }
 
+/**
+ * Is this derived state an "active" (non-terminal) one -- the job is live,
+ * needs the operator, recovering, or paused-but-open? Shared by the jobs list
+ * and the Automations hub so both decide "show the live treatment"
+ * (e.g. the rotating border) the same way.
+ */
+export function isActiveJobStateKey(key: JobStateKey): boolean {
+  return key === "working" || key === "needs_input" || key === "attention"
+    || key === "recovering" || key === "paused";
+}
+
 /** Tailwind classes for the small round status dot, by tone. */
 export function jobStateDotClass(tone: JobStateTone): string {
   switch (tone) {
