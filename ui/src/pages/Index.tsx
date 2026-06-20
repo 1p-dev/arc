@@ -984,15 +984,23 @@ export default function Dashboard() {
   // runtime key is correct from the first paint.
   const safeIndex = (() => {
     if (agents.length === 0) return -1;
-    if (!intendedAgentIdRef.current) {
-      const targetId = sessionKeyFromPath
+    // Resolve the agent BY ID, never by the positional `selectedIndex`. The
+    // agents array reorders between monitor refreshes (recency ranking), so a
+    // stale positional index briefly points at the WRONG agent for one render
+    // -- the live "coordinator flash": main -> coordinator -> main as the list
+    // reorders under us, flipping the runtime key and remounting the chat
+    // subtree. Prefer the recorded intended agent; before any pick, derive the
+    // default (URL / active session / main). Positional index is only a last
+    // resort when the id can't be found in the current list.
+    const targetId =
+      intendedAgentIdRef.current ??
+      (sessionKeyFromPath
         ? parseAgentIdFromKey(sessionKeyFromPath)
         : newChatAgentId && newChatAgentId !== "main"
           ? newChatAgentId
-          : activeSession?.agentId ?? "main";
-      const idx = targetId ? agents.findIndex((a) => a.id === targetId) : -1;
-      if (idx >= 0) return idx;
-    }
+          : activeSession?.agentId ?? "main");
+    const idx = targetId ? agents.findIndex((a) => a.id === targetId) : -1;
+    if (idx >= 0) return idx;
     return Math.min(selectedIndex, agents.length - 1);
   })();
   const selected = safeIndex >= 0 ? agents[safeIndex] : undefined;
