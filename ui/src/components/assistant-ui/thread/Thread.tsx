@@ -632,7 +632,12 @@ const Thread = ({
       <ScrollOnUserSend viewportRef={viewportRef} />
       <div className="relative">
         <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
-        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onComposeActivity={scrollToLatestOnCompose} />
+        {/* homeQuickActions gates the mobile quick-action row on the NEW-CHAT
+            LANDING -- the keyless surface, same signal that shows the welcome
+            hero. NOT `centered`: that's forced off on mobile (Index passes
+            centerOnEmpty={...&& !isMobile}) so the phone uses the top-aligned
+            layout, which would hide the row exactly where we want it. */}
+        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onComposeActivity={scrollToLatestOnCompose} homeQuickActions={!voiceSessionKey} />
       </div>
       {centered && centerFooter}
 

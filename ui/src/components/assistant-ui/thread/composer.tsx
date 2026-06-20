@@ -2,7 +2,7 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, AudioLines, ClipboardList, FileText, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
@@ -404,7 +404,7 @@ const SystemMessageGuard = () => {
   return null;
 };
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void; homeQuickActions?: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
@@ -590,6 +590,22 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     // cancel() resets phase to idle
   }, []);
 
+  // Mobile home "Photo" shortcut. A hidden image-only file input -- no `capture`
+  // attribute, so iOS/Android show the native chooser (Take Photo / Photo
+  // Library / Choose File) rather than forcing the camera. The picked file goes
+  // straight into the composer's attachment tray, same as the paperclip.
+  const homePhotoInputRef = useRef<HTMLInputElement>(null);
+  const handleHomePhoto = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-picking the same file
+    if (!file) return;
+    try {
+      await aui.composer().addAttachment(file);
+    } catch (err) {
+      toast.error(describeChatAttachmentUploadError(err));
+    }
+  }, [aui]);
+
   const handleComposerSubmit = useCallback((event: FormEvent<HTMLFormElement>) => {
     if (composerIsEmpty) return;
     event.preventDefault();
@@ -636,6 +652,64 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           pointerEvents: voiceMode ? "none" : "auto",
         }}
       >
+      {/* Mobile home shortcuts: three big touch targets that sit in the gap
+          above the composer on the centred landing only -- camera (attach a
+          photo), mic (record a voice message), and voice mode. Each just fires
+          the same handler its small composer-toolbar twin uses, so there's no
+          duplicated logic. Hidden on desktop and on any opened/active chat. */}
+      {homeQuickActions && isMobile && !started && !voiceMode && (
+        <div className="flex items-start justify-center gap-7 mb-9 select-none">
+          {!hideAttachments && (
+            <>
+              <input
+                ref={homePhotoInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleHomePhoto}
+              />
+              <button
+                type="button"
+                onClick={() => homePhotoInputRef.current?.click()}
+                className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
+                aria-label="Add a photo"
+              >
+                <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+                  <Camera className="h-7 w-7" />
+                </span>
+                <span className="text-[11px] font-medium">Photo</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={handleStartRecording}
+            disabled={recorderState.phase === "warming"}
+            className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform disabled:opacity-60"
+            aria-label="Record a voice message"
+          >
+            <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+              {recorderState.phase === "warming"
+                ? <Loader2 className="h-7 w-7 animate-spin" />
+                : <Mic className="h-7 w-7" />}
+            </span>
+            <span className="text-[11px] font-medium">Voice note</span>
+          </button>
+          {voiceEnabled && !hideVoiceCall && onVoiceCall && (
+            <button
+              type="button"
+              onClick={onVoiceCall}
+              className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
+              aria-label="Start voice mode"
+            >
+              <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
+                <AudioLines className="h-7 w-7" />
+              </span>
+              <span className="text-[11px] font-medium">Talk</span>
+            </button>
+          )}
+        </div>
+      )}
       <QueuedMessagesPanel compact={compact} />
       {/*
        * Chat composer — indigo halo applied DIRECTLY via box-shadow on
