@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight } from "lucide-react";
+import { AlertTriangle, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
-import { invalidateProviderUsage } from "@/gateway/providerUsage";
+import { invalidateProviderUsage, clearAccountCooldown } from "@/gateway/providerUsage";
+import { useProviderCooldowns } from "@/gateway/jobsApi";
 import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
@@ -58,6 +59,17 @@ type ModelEntry = {
   /** Curated role grades; chat:"unsupported" rows can't serve a probe turn. */
   capabilities?: Record<string, "native" | "limited" | "unsupported">;
 };
+
+/** Compact "time left" for a cooldown tag, e.g. "9m", "1h 5m". */
+function formatCooldownRemaining(until: number): string {
+  const ms = until - Date.now();
+  if (ms <= 0) return "expiring";
+  const mins = Math.ceil(ms / 60000);
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  const rem = mins % 60;
+  return rem ? `${hours}h ${rem}m` : `${hours}h`;
+}
 
 // ---------------------------------------------------------------------------
 // Display helpers
@@ -283,6 +295,11 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
   const [testResults, setTestResults] = useState<Record<string, TestResult>>({});
   const [detailProvider, setDetailProvider] = useState<ProviderInfo | null>(null);
   const modelsRef = useRef<ModelEntry[] | null>(null);
+  // Per-account cooldowns (keyed by profileId == ProviderInfo.id), polled from
+  // the cheap cooldowns.list RPC. A cooled account shows a tag in place of its
+  // Test button; the engine skips it until it recovers.
+  const cooldowns = useProviderCooldowns();
+  const [clearingCooldown, setClearingCooldown] = useState<string | null>(null);
 
   // Provider priority (Model Router): when no model selections are made,
   // providers are chosen in this order. Drag a card to change it; saved to
@@ -530,6 +547,21 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
       confirmTimerRef.current = setTimeout(() => setConfirmRemove(null), 3000);
     }
   }, [gw, confirmRemove, providers]);
+
+  const handleClearCooldown = useCallback(async (p: ProviderInfo) => {
+    setClearingCooldown(p.id);
+    try {
+      // Clear ONLY this account (by profileId == p.id). Never pass it as
+      // `provider` -- that branch wipes every account of the provider.
+      await clearAccountCooldown(gw, p.id);
+      invalidateProviderUsage(); // nudge the cooldown poll + usage chips to refetch now
+      toast.success(`${providerDisplayName(p.provider)} cooldown cleared`);
+    } catch (e) {
+      toast.error(`Couldn't clear cooldown: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setClearingCooldown(null);
+    }
+  }, [gw]);
 
   const handleTest = useCallback(async (p: ProviderInfo) => {
     const startMs = Date.now();
@@ -857,24 +889,55 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
                     </button>
 
                     <div className="flex items-center gap-0.5 shrink-0">
-                      {/* Test button — label hidden on mobile, icon only. */}
-                      <button
-                        onClick={() => void handleTest(p)}
-                        disabled={test.status === "testing"}
-                        className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-                        title="Test credential"
-                      >
-                        {test.status === "testing" ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : test.status === "ok" ? (
-                          <Check className="w-4 h-4 text-green-500" />
-                        ) : test.status === "fail" ? (
-                          <X className="w-4 h-4 text-destructive" />
-                        ) : (
-                          <Zap className="w-4 h-4" />
-                        )}
-                        <span className="hidden sm:inline text-xs">Test</span>
-                      </button>
+                      {/* When this account is on cooldown, the routing engine
+                          skips it -- show a cooldown tag (with a clear control)
+                          in place of the Test button. */}
+                      {cooldowns[p.id] ? (
+                        <>
+                          <span
+                            className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"
+                            title={`Rate-limited (${cooldowns[p.id].reason}); routing is skipping this account. Recovers around ${new Date(
+                              cooldowns[p.id].until,
+                            ).toLocaleTimeString()}.`}
+                          >
+                            <Snowflake className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">
+                              Cooling {formatCooldownRemaining(cooldowns[p.id].until)}
+                            </span>
+                          </span>
+                          <button
+                            onClick={() => void handleClearCooldown(p)}
+                            disabled={clearingCooldown === p.id}
+                            className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors disabled:opacity-50"
+                            title="Clear cooldown"
+                          >
+                            {clearingCooldown === p.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <X className="w-4 h-4" />
+                            )}
+                          </button>
+                        </>
+                      ) : (
+                        /* Test button — label hidden on mobile, icon only. */
+                        <button
+                          onClick={() => void handleTest(p)}
+                          disabled={test.status === "testing"}
+                          className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                          title="Test credential"
+                        >
+                          {test.status === "testing" ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : test.status === "ok" ? (
+                            <Check className="w-4 h-4 text-green-500" />
+                          ) : test.status === "fail" ? (
+                            <X className="w-4 h-4 text-destructive" />
+                          ) : (
+                            <Zap className="w-4 h-4" />
+                          )}
+                          <span className="hidden sm:inline text-xs">Test</span>
+                        </button>
+                      )}
 
                       {/* Refresh / Re-auth button -- only for OAuth providers */}
                       {p.type === "oauth" && (
