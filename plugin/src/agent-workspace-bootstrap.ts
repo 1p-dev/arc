@@ -69,9 +69,6 @@ const WORKSPACE_FILES = [
   "AGENTS.md", "USER.md", "HEARTBEAT.md",
 ] as const;
 
-/** Files shared across all roles, loaded from main/ templates (no interpolation). */
-const SHARED_FILES = ["VOICE-dev-skills/setup/SKILL.md"] as const;
-
 /**
  * Deprecated EasyClaw core files. Core's ensureAgentWorkspace seeds these via
  * writeFileIfMissing, so we pre-create them as empty placeholders to prevent
@@ -127,13 +124,6 @@ async function buildFilesForRole(
   // ROLE.md: per-agent file from roles/<name>.md, fallback to roles/_default.md
   const roleContent = await loadRoleFile(role === "coordinator" ? "coordinator" : name);
   result.push(["ROLE.md", roleContent]);
-  // Shared files are loaded from main/ templates (no interpolation).
-  for (const filename of SHARED_FILES) {
-    try {
-      const content = await loadWorkspaceTemplate("main", filename);
-      result.push([filename, content]);
-    } catch { /* skip if template missing */ }
-  }
   // Deprecated core files: placeholders to prevent EasyClaw from seeding defaults
   for (const filename of DEPRECATED_CORE_FILES) {
     result.push([filename, DEPRECATED_PLACEHOLDER]);
@@ -152,7 +142,7 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
   // back to a real list. Read back gateway-side by the agent.examplePrompts RPC.
   const mainOnlyFiles = ["AUDIO.md", "default-example-prompts.md"] as const;
   const result: Array<[string, string]> = [];
-  for (const filename of [...WORKSPACE_FILES, ...SHARED_FILES, ...mainOnlyFiles]) {
+  for (const filename of [...WORKSPACE_FILES, ...mainOnlyFiles]) {
     const content = await loadWorkspaceTemplate("main", filename);
     result.push([filename, content]);
   }

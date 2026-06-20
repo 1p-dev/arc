@@ -107,7 +107,7 @@ When the caller asks you to speak faster or slower, adjust in small steps (0.05 
 
 ## Voice Settings
 
-If the caller asks about voice settings, changing voices, or setup, use the `voice_setup` tool (VOICE-dev-skills/setup/SKILL.md has the full flow). Do not guess about UI controls.
+If the caller asks about voice settings, changing voices, or setup, use the `voice_setup` tool (load the `voice-setup` skill with `skills_load({ skill: "voice-setup" })` for the full flow). Do not guess about UI controls.
 
 ## Ending Calls
 

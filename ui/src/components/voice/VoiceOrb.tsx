@@ -974,7 +974,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       voiceSendRef.current?.(
         "Set up voice calling",
         "The user tapped the voice call button but no voice API keys are configured. " +
-          "Read VOICE-dev-skills/setup/SKILL.md and follow its instructions to help them set up voice. " +
+          "Load the voice-setup skill now with skills_load({ skill: \"voice-setup\" }) and follow it to walk them through setup. " +
           "Let them know you are configuring voice and guide them through getting an API key.",
         "Set up voice calling",
       );
@@ -1032,7 +1032,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           "The voice call failed to start with error: " + JSON.stringify(errorMsg) + ". " +
             "Ask the user if they'd like diagnostics, use the voice_setup tool to diagnose. Start with voice_setup(action: \"get_config\") to check " +
             "credentials and voice configuration. Do NOT run shell commands or guess at infrastructure — " +
-            "use the tool. Read VOICE-dev-skills/setup/SKILL.md if you need the full setup flow. " +
+            "use the tool. If you need the full setup flow, load the voice-setup skill with skills_load({ skill: \"voice-setup\" }). " +
             "Give the user a short, clear explanation of what went wrong and what to do next.",
           "Voice error: " + errorMsg,
         );
