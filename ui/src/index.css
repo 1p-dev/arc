@@ -711,6 +711,35 @@
   background: hsl(var(--muted-foreground) / 0.8);
 }
 
+/* Genuinely thin scrollbar whose thumb fades to a faint trace when idle and
+   brightens on hover -- "fades out partially when not in use". For the sidebar
+   chat list etc. Distinct from `.scrollbar-thin`, which is deliberately
+   wide + persistent for the grabbable chat/text viewport. */
+.scrollbar-thin-fade {
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--muted-foreground) / 0.15) transparent;
+  transition: scrollbar-color 0.3s;
+}
+.scrollbar-thin-fade:hover {
+  scrollbar-color: hsl(var(--muted-foreground) / 0.5) transparent;
+}
+.scrollbar-thin-fade::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
+}
+.scrollbar-thin-fade::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.15);
+  border-radius: 6px;
+  transition: background 0.3s;
+}
+.scrollbar-thin-fade:hover::-webkit-scrollbar-thumb {
+  background: hsl(var(--muted-foreground) / 0.5);
+}
+.scrollbar-thin-fade::-webkit-scrollbar-thumb:hover {
+  background: hsl(var(--muted-foreground) / 0.75);
+}
+
 /* Stable scrollbar -- reserves gutter space so content doesn't jump */
 .scrollbar-overlay {
   overflow-y: auto;
