@@ -43,6 +43,13 @@ function withBounceIn(Comp: ComponentType): ComponentType {
 const BounceUserMessage = withBounceIn(UserMessage);
 const BounceAssistantMessage = withBounceIn(AssistantMessage);
 
+// How close to the bottom (in px) keeps the thread auto-following new content.
+// assistant-ui's own autoScroll only re-pins within 1px of the bottom (far too
+// strict -- it lets go the moment a streamed chunk lands or you nudge up), so we
+// run our own lock at this distance. Bump it up to make the lock stickier; drop
+// it to let go sooner.
+const SCROLL_LOCK_PX = 300;
+
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
   useEffect(() => {
@@ -239,19 +246,19 @@ function ScrollToBottomPill({
   const [nearBottom, setNearBottom] = useState(true);
   const seenKeyRef = useRef(newestKey);
 
-  // Pure geometry for show/hide: within ~20% of a screen from the bottom counts
-  // as "following" (a smaller slack made a streamed reply that landed just short
-  // keep re-triggering). Recompute on scroll and on resize of EITHER the content
-  // (a reply growing, or history loading in, fires no scroll event) OR the
-  // viewport's own box -- the composer expanding/collapsing (multi-row growth,
-  // the queued-draft chip, attachments) shrinks the viewport's clientHeight with
-  // no scroll event, which otherwise leaves this judgement stale and the pill
-  // flickers / "keeps missing" the bottom.
+  // Pure geometry for show/hide: counts as "following" within the same band as
+  // the scroll lock (SCROLL_LOCK_FRACTION of the content height), so the pill is
+  // hidden exactly while the lock is still pulling new content to the bottom.
+  // Recompute on scroll and on resize of EITHER the content (a reply growing, or
+  // history loading in, fires no scroll event) OR the viewport's own box -- the
+  // composer expanding/collapsing (multi-row growth, the queued-draft chip,
+  // attachments) shrinks the viewport's clientHeight with no scroll event, which
+  // otherwise leaves this judgement stale and the pill flickers / "keeps missing".
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const update = () =>
-      setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2);
+      setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_LOCK_PX);
     update();
     el.addEventListener("scroll", update, { passive: true });
     const ro = new ResizeObserver(update);
@@ -413,17 +420,41 @@ const Thread = ({
   // updated by a resize (no scroll event fires), so it still reflects the
   // pre-change state when the slider's ResizeObserver fires.
   const aboveComposerRef = useRef<HTMLDivElement>(null);
+  // The scroll lock: true while there are <= SCROLL_LOCK_PX of content hidden
+  // below the visible viewport (i.e. the operator is within that many px of the
+  // bottom). Read off scroll position only (a resize fires no scroll event), so
+  // on a resize it still reflects the pre-change state -- a growing composer or
+  // slider never spuriously releases the lock.
   const stickToBottomRef = useRef(true);
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
     const update = () => {
       stickToBottomRef.current =
-        el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2;
+        el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_LOCK_PX;
     };
     update();
     el.addEventListener("scroll", update, { passive: true });
     return () => el.removeEventListener("scroll", update);
+  }, []);
+
+  // The streaming follow. assistant-ui's autoScroll only re-pins within 1px of
+  // the bottom, so a fast reply outruns it and strands you short. While the lock
+  // is engaged (stickToBottomRef -- within SCROLL_LOCK_PX of the bottom), re-pin
+  // to the bottom on every content growth: streamed tokens, late
+  // images, an appended message. Scrolling up past the band releases the lock;
+  // the send jump and the "scroll to end" pill drop you back into it. Growth at
+  // the TOP (loading older history) only happens once you've scrolled up out of
+  // the band, so the lock is already off and this leaves it alone.
+  useEffect(() => {
+    const el = viewportRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    const ro = new ResizeObserver(() => {
+      if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
   }, []);
   useEffect(() => {
     const slot = aboveComposerRef.current;
