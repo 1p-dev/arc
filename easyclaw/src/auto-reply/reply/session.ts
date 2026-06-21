@@ -10,6 +10,7 @@ import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-
 import { normalizeChatType } from "../../channels/chat-type.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { resolveGroupSessionKey } from "../../config/sessions/group.js";
+import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { deriveSessionMetaPatch } from "../../config/sessions/metadata.js";
 import { resolveSessionTranscriptPath, resolveStorePath } from "../../config/sessions/paths.js";
 import {
@@ -351,8 +352,7 @@ export async function initSessionState(params: {
   // regressions) from blanking a persistent webchat/UI conversation. Content is
   // inferred from recorded usage (totalTokens/inputTokens), which stays 0 for a
   // fresh session or a directive-only stub. See plugin/patches/no-daily-session-reset.md.
-  const entryHasContent =
-    !!entry && (((entry.totalTokens ?? 0) > 0) || ((entry.inputTokens ?? 0) > 0));
+  const entryHasContent = !!entry && ((entry.totalTokens ?? 0) > 0 || (entry.inputTokens ?? 0) > 0);
   const keepStaleContentSession = !resetTriggered && !freshEntry && entryHasContent;
   if (keepStaleContentSession) {
     log.warn(
@@ -568,10 +568,12 @@ export async function initSessionState(params: {
   sessionStore[sessionKey] = { ...sessionStore[sessionKey], ...sessionEntry };
   // Persist as O(1) point writes rather than a whole-store reconcile -- this
   // runs per message, so a dbReplaceAllEntries here would be O(total sessions).
-  await SessionStore.mutate(storePath, sessionKey, (existing) => ({
-    ...existing,
-    ...sessionEntry,
-  }));
+  // Preserve plugin-owned loadedTools/loadedSkills: this snapshot is captured at
+  // run start, so spreading it raw would revert a tool/skill loaded mid-run (see
+  // merge-load-state.ts).
+  await SessionStore.mutate(storePath, sessionKey, (existing) =>
+    mergeSessionEntryPreservingLoadState(existing, sessionEntry),
+  );
   if (retiredLegacyMainDelivery) {
     await SessionStore.upsert(
       storePath,

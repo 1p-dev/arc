@@ -11,6 +11,7 @@ import {
   SessionStore,
   type SessionEntry,
 } from "../../config/sessions.js";
+import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
 import {
   resolveTimezone,
@@ -142,10 +143,11 @@ async function persistSessionEntryUpdate(params: {
     return;
   }
   // Point write (merge-aware, O(1)) instead of a whole-store read-modify-write.
-  await SessionStore.mutate(params.storePath, params.sessionKey, (existing) => ({
-    ...existing,
-    ...params.nextEntry,
-  }));
+  // nextEntry is a full snapshot, so preserve plugin-owned loadedTools/
+  // loadedSkills against a tool/skill loaded mid-run (see merge-load-state.ts).
+  await SessionStore.mutate(params.storePath, params.sessionKey, (existing) =>
+    mergeSessionEntryPreservingLoadState(existing, params.nextEntry),
+  );
 }
 
 export async function ensureSkillSnapshot(params: {
