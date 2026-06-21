@@ -3,24 +3,15 @@ name: mcporter
 description: "List, configure, authenticate, and call MCP servers and tools (HTTP or stdio) with the mcporter CLI. Activate when the user says: call an MCP server, configure MCP, list MCP tools, connect an MCP server, mcporter."
 tier: deferred
 tags: [mcp, mcporter, tools, server, integration, protocol]
-homepage: http://mcporter.dev
+homepage: https://mcporter.dev
 metadata:
   {
     "openclaw":
       {
         "emoji": "📦",
         "requires": { "bins": ["mcporter"] },
-        "install":
-          [
-            {
-              "id": "node",
-              "kind": "node",
-              "package": "mcporter",
-              "bins": ["mcporter"],
-              "label": "Install mcporter (node)",
-            },
-          ],
-      },
+        "install": [{ "id": "node", "kind": "node", "package": "mcporter", "bins": ["mcporter"], "label": "Install mcporter (node)" }]
+      }
   }
 ---
 
@@ -42,6 +33,16 @@ Call tools
 - Stdio: `mcporter call --stdio "bun run ./server.ts" scrape url=https://example.com`
 - JSON payload: `mcporter call <server.tool> --args '{"limit":5}'`
 
+Ad-hoc HTTP server (no config entry)
+
+- List: `mcporter list --http-url <url> --name <label> --schema --json`
+- Call: `mcporter call --http-url <url> --name <label> --tool <tool> --args '{...}' --output text`
+- Reach for this flag form when a tool name has a hyphen (e.g. Context7's `resolve-library-id`): the `server.tool` selector and bare-URL forms silently return nothing for those. Note `list` takes `--json`, `call` takes `--output text|json` — `list ... --output json` is wrong. (Verified on a live tenant, 2026-06-21. For Context7 specifically, see the `context7` skill.)
+
+Availability
+
+- Bundled in the Easy image at `/usr/local/bin/mcporter`. If absent (older image or a bare-metal host), `npm install -g mcporter` persists to the PVC toolbox (`$NPM_CONFIG_PREFIX` = `/data/state/tools/npm`) and survives restarts and image rolls. Run `hash -r` before re-checking `command -v mcporter` — the shell caches the negative lookup.
+
 Auth + config
 
 - OAuth: `mcporter auth <server | url> [--reset]`
@@ -60,4 +61,4 @@ Codegen
 Notes
 
 - Config default: `./config/mcporter.json` (override with `--config`).
-- Prefer `--output json` for machine-readable results.
+- Machine-readable output: `list` uses `--json`; `call` uses `--output json|text`.
