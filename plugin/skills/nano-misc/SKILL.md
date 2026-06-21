@@ -20,6 +20,8 @@ disable-model-invocation: true
 
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
 
+- Asking the user a question this turn → do NOT also `tools_load` / `skills_load` in the same turn. Loading auto-continues the turn immediately, so the continuation runs before they can reply and your question gets skipped. Ask and end the turn; load the tool on the next turn, when you're about to use it.
+
 - Anything about MODELS or PROVIDERS at runtime — which model you're on, which account / plan is paying for it, what models are available, switching model → load the `models-providers` router skill.
 
 - Operator says **something about the platform is broken, missing, or weird** — chats they had aren't there, sidebar entry won't open, login won't work, page won't load, "something's wrong", "it's not working", "I can't find my chat", "this is broken" → load the `troubleshooting` and `heal` skills BEFORE guessing or proposing a fix. It carries the user-vs-platform triage, the known-faults that have a safe repair tool (e.g. `oc_session_index_repair` for missing/broken sidebar chats), and the hard config-change rule. Skipping it and reaching for config is the #1 way to take a system down.
