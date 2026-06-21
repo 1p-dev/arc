@@ -37,19 +37,26 @@ else
         log "WARNING: chown of /home/node/.openclaw or /data reported errors (see above); marker NOT written, will retry next boot."
     fi
 fi
-mkdir -p /data/tools/bin /data/tools/pip /data/tools/npm
-chown -R node:node /data/tools
+# Persistent, user-controlled tool installs live on the PVC (/data/state/tools), so
+# anything the user or their agent installs (npm -g, pip, cargo, go, or a downloaded
+# binary) survives restarts and image rolls. The old /data/tools was the overlay and
+# was wiped on every roll. Created here at boot because the PVC mounts over
+# /data/state at runtime (a build-time mkdir under it would be hidden).
+# /data/state/gws holds gws's persisted credentials (GOOGLE_WORKSPACE_CLI_CONFIG_DIR).
+mkdir -p /data/state/tools/bin /data/state/tools/npm /data/state/tools/pip \
+         /data/state/tools/cargo /data/state/tools/go /data/state/gws
+chown -R node:node /data/state/tools /data/state/gws
 
 # Make the Flowdown runtime CLI available to generated flow artifacts and
 # provider processes in both documented forms:
 # - FLOWDOWN_CLI_PATH points at the Node module
 # - `flowdown` is available on PATH for non-JavaScript callers
-cat > /data/tools/bin/flowdown <<'EOF'
+cat > /data/state/tools/bin/flowdown <<'EOF'
 #!/usr/bin/env sh
 exec node /app/team-orchestration/flowdown/runtime/cli/flowdown.mjs "$@"
 EOF
-chmod 755 /data/tools/bin/flowdown
-chown node:node /data/tools/bin/flowdown
+chmod 755 /data/state/tools/bin/flowdown
+chown node:node /data/state/tools/bin/flowdown
 export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs}"
 
 # ── IP protection: gateway home must be mode 700 so agents (as their

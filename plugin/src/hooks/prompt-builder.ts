@@ -217,15 +217,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         (process.env.OPENCLAW_HIDE_PERSISTENCE_NOTE ?? "").trim(),
       );
       if (stateDir.startsWith("/data") && !persistenceNoteOff) {
+        const toolsDir = process.env.EASY_TOOLS?.trim() || nodePath.join(stateDir, "tools");
         lines.push(
           "",
           "## What survives a restart",
           "Only the directories listed above persist across restarts and redeploys. In plain terms, only these folders persist:",
           "  - the State directory (and the Config directory inside it) — config, agents, skills, engram, jobs",
           "  - your Workspace directory — your own files and notes",
-          "  - the toolbox on your PATH — packages you install there survive too",
-          "Everything else is temporary scratch space, wiped on every restart: the home directory, the app code, temp files, and anything you install or save outside those directories.",
-          "So only keep things you need under the State or Workspace directory. Files written anywhere else disappear when the pod restarts.",
+          `  - the tools directory \`${toolsDir}\` — tools you install survive too (npm -g, pip, cargo, go, or a binary you drop in \`${toolsDir}/bin\`; npm/pip and your PATH already point here)`,
+          `Everything else is temporary scratch space, wiped on every restart: the home directory (including \`~/.config\`), the app code, \`/tmp\`, the legacy \`/data/tools\`, and anything you install or save outside the persistent directories above.`,
+          `So install durable tools into \`${toolsDir}\`, and keep files you need under the State or Workspace directory. Anything written elsewhere disappears when the pod restarts.`,
         );
       }
       const publicUrl = process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, "");

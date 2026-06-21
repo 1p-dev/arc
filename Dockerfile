@@ -431,16 +431,49 @@ ENV MALLOC_ARENA_MAX=2
 # for webhooks and any future feature that mints publicly-reachable URLs.
 # If unset, the gateway boots fine but logs a warning and reports those
 # features as unavailable via `flow.runtime.capabilities`.
-# Persistent toolbox paths (survive container rebuilds via /data volume)
-ENV TOOLBOX_DIR=/data/tools
-ENV PIP_TARGET=/data/tools/pip
-ENV PYTHONPATH=/data/tools/pip
-ENV PATH="/data/tools/bin:/data/tools/pip/bin:/data/tools/npm/bin:${PATH}"
+# Persistent, user-controlled tool installs. Easy is the user's computer, so tools
+# they (or their agent) install MUST survive restarts and image rolls. ONLY
+# /data/state and /home/node/.openclaw are on the per-tenant PVC; the old /data/tools
+# was the container OVERLAY and was WIPED on every roll (the source of the "I
+# installed it but it vanished" bug, and of the base-prompt note that wrongly
+# promised toolbox persistence). /data/state/tools is on the PVC, so installs here
+# persist. The dirs are created at boot by start.sh -- the PVC mounts over
+# /data/state at runtime, so a build-time mkdir under it would be hidden.
+# Set AFTER the build-time global installs (claude-code, playwright, above) so those
+# still bake into /usr/local and are never redirected onto the runtime mount.
+ENV EASY_TOOLS=/data/state/tools
+ENV TOOLBOX_DIR=${EASY_TOOLS}
+ENV NPM_CONFIG_PREFIX=${EASY_TOOLS}/npm
+ENV PIP_TARGET=${EASY_TOOLS}/pip
+ENV PYTHONPATH=${EASY_TOOLS}/pip
+ENV PIPX_HOME=${EASY_TOOLS}/pipx
+ENV PIPX_BIN_DIR=${EASY_TOOLS}/bin
+ENV CARGO_HOME=${EASY_TOOLS}/cargo
+ENV GOPATH=${EASY_TOOLS}/go
+ENV GOBIN=${EASY_TOOLS}/bin
+ENV PATH="${EASY_TOOLS}/bin:${EASY_TOOLS}/npm/bin:${EASY_TOOLS}/pip/bin:${EASY_TOOLS}/cargo/bin:${PATH}"
 ENV FLOWDOWN_CLI_PATH=/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
-# Runtime npm-global prefix -- so `npm i -g` from elevated agents writes to the
-# /data volume (persists across pod rebuilds) instead of root-owned /usr/lib.
-# Set AFTER the build-time globals above so those still bake into the image.
-ENV NPM_CONFIG_PREFIX=/data/tools/npm
+# Google Workspace CLI (gws) is NOT baked -- the user installs it on demand (e.g.
+# `npm i -g @googleworkspace/cli`, or the static musl binary into $EASY_TOOLS/bin)
+# and it persists because the install prefix above is now on the PVC. Keep gws's
+# config + credentials on the PVC too so a one-time auth survives restarts;
+# KEYRING_BACKEND=file because the container has no OS keyring (else the encryption
+# key, and thus the saved token, is lost on restart).
+ENV GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws
+ENV GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file
+# Mirror the install-redirect env into login shells too, so SSH-based sandbox
+# agents (fresh env, no inherited container ENV) install into the same persistent
+# tools area as the main agent.
+RUN printf '%s\n' \
+      'export EASY_TOOLS=/data/state/tools' \
+      'export TOOLBOX_DIR="$EASY_TOOLS"' \
+      'export NPM_CONFIG_PREFIX="$EASY_TOOLS/npm"' \
+      'export PIP_TARGET="$EASY_TOOLS/pip" PYTHONPATH="$EASY_TOOLS/pip"' \
+      'export PIPX_HOME="$EASY_TOOLS/pipx" PIPX_BIN_DIR="$EASY_TOOLS/bin"' \
+      'export CARGO_HOME="$EASY_TOOLS/cargo" GOPATH="$EASY_TOOLS/go" GOBIN="$EASY_TOOLS/bin"' \
+      'export GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file' \
+      'export PATH="$EASY_TOOLS/bin:$EASY_TOOLS/npm/bin:$EASY_TOOLS/pip/bin:$EASY_TOOLS/cargo/bin:$PATH"' \
+      > /etc/profile.d/easy-tools.sh
 
 # Jiti runtime cache dir (writable by the gateway user). With extensions
 # shipping compiled, runtime TS compilation is near-zero (easy-models' tiny

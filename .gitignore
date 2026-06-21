@@ -47,6 +47,9 @@ relay/.wrangler/
 # Test device identity (persisted to skip pairing)
 .test-device.json
 
+# Email-channel test scratch (IMAP cursor + thread store written when stateDir is unset)
+plugin-email-channel/.state/
+
 # Temp
 *.swp
 *.swo
@@ -62,3 +65,14 @@ plugin/skills-index.json
 .playwright-mcp*
 ui/tsconfig.app.tsbuildinfo
 ui/tsconfig.node.tsbuildinfo
+
+# Credentials / secrets — NEVER commit (this repo is public). Tenant credentials
+# (Google Workspace service-account keys, gws/OAuth tokens, ADC files) live only on
+# the per-tenant PVC at runtime; these patterns stop a stray local copy being added.
+*service-account*.json
+client_secret*.json
+*credentials*.json
+credentials.enc
+.encryption_key
+*.token.json
+application_default_credentials.json
