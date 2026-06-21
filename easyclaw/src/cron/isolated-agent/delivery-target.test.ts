@@ -5,6 +5,9 @@ vi.mock("../../config/sessions.js", () => ({
   loadSessionStore: vi.fn().mockReturnValue({}),
   resolveAgentMainSessionKey: vi.fn().mockReturnValue("agent:test:main"),
   resolveStorePath: vi.fn().mockReturnValue("/tmp/test-store.json"),
+  // Production reads sessions via point queries (SessionStore.get) post the
+  // SQLite migration; the mock must expose it or every test errors at load.
+  SessionStore: { get: vi.fn() },
 }));
 
 vi.mock("../../infra/outbound/channel-selection.js", () => ({
@@ -34,7 +37,7 @@ const mockedModuleIds = [
 ];
 
 import { resolveWhatsAppAccount } from "../../../extensions/whatsapp/src/accounts.js";
-import { loadSessionStore } from "../../config/sessions.js";
+import { loadSessionStore, SessionStore } from "../../config/sessions.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { maybeResolveIdLikeTarget } from "../../infra/outbound/target-resolver.js";
 import { readChannelAllowFromStoreSync } from "../../pairing/pairing-store.js";
@@ -72,11 +75,12 @@ const DEFAULT_TARGET = {
   to: "123456",
 };
 
-type SessionStore = ReturnType<typeof loadSessionStore>;
+type SessionStoreMap = ReturnType<typeof loadSessionStore>;
 
-function setMainSessionEntry(entry?: SessionStore[string]) {
-  const store = entry ? ({ "agent:test:main": entry } as SessionStore) : ({} as SessionStore);
-  vi.mocked(loadSessionStore).mockReturnValue(store);
+function setMainSessionEntry(entry?: SessionStoreMap[string]) {
+  vi.mocked(SessionStore.get).mockImplementation((_storePath, key) =>
+    key === "agent:test:main" ? entry : undefined,
+  );
 }
 
 function setLastSessionEntry(params: {
@@ -311,7 +315,7 @@ describe("resolveDeliveryTarget", () => {
   });
 
   it("uses sessionKey thread entry before main session entry", async () => {
-    vi.mocked(loadSessionStore).mockReturnValue({
+    const entries: SessionStoreMap = {
       "agent:test:main": {
         sessionId: "main-session",
         updatedAt: 1000,
@@ -324,7 +328,8 @@ describe("resolveDeliveryTarget", () => {
         lastChannel: "telegram",
         lastTo: "thread-chat",
       },
-    } as SessionStore);
+    };
+    vi.mocked(SessionStore.get).mockImplementation((_storePath, key) => entries[key]);
 
     const result = await resolveDeliveryTarget(makeCfg({ bindings: [] }), AGENT_ID, {
       channel: "last",

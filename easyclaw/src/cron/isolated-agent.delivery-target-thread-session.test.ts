@@ -13,6 +13,11 @@ beforeEach(async () => {
       ({ agentId }: { agentId: string }) => `agent:${agentId}:main`,
     ),
     resolveStorePath: vi.fn((_store: unknown, _opts: unknown) => "/mock/store.json"),
+    // Production reads via point queries (SessionStore.get) post the SQLite
+    // migration; drive it from the same mockStore the seeds populate.
+    SessionStore: {
+      get: vi.fn((storePath: string, key: string) => mockStore[storePath]?.[key]),
+    },
   }));
   vi.doMock("../infra/outbound/channel-selection.js", () => ({
     resolveMessageChannelSelection: vi.fn(async () => ({ channel: "telegram" })),

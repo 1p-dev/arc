@@ -14,7 +14,9 @@ vi.mock("./paths.js", () => ({
 }));
 
 vi.mock("./store.js", () => ({
-  loadSessionStore: () => storeState.store,
+  // extractDeliveryInfo reads via the point-query getSessionEntry post the
+  // SQLite migration; drive it from the seeded store map.
+  getSessionEntry: (_storePath: string, key: string) => storeState.store[key],
 }));
 
 let extractDeliveryInfo: typeof import("./delivery-info.js").extractDeliveryInfo;
