@@ -15,9 +15,6 @@ import { loadSliderScroll, saveSliderScroll } from "@/lib/agentSliderScroll";
  *  badge overhang and card shadow. The container animates 0 <-> this. */
 const SLIDER_H = 72;
 
-/** Chevron scroll step: ~4 cards (w-44 = 176px + gap-2.5 = 10px). */
-const SLIDER_SCROLL_STEP = 4 * (176 + 10);
-
 /** Session key (colon-delimited) -> chat route path (slash-delimited). */
 function keyToPath(key: string): string {
   return `/chat/${key.replaceAll(":", "/")}`;
@@ -212,8 +209,30 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
     };
   }, [sessionKey]);
 
-  const scrollByDir = (dir: -1 | 1) =>
-    scrollRef.current?.scrollBy({ left: dir * SLIDER_SCROLL_STEP, behavior: "smooth" });
+  // When a NEW child appears (a freshly spawned agent), scroll to it. Newest is
+  // leftmost, so reveal it at the start. Only within the SAME session and only
+  // for genuinely new keys -- a session switch lets the restore effect position
+  // the scroll instead of yanking to 0.
+  const prevChildrenRef = useRef<{ sessionKey: string | null | undefined; keys: Set<string> }>({
+    sessionKey: undefined,
+    keys: new Set(),
+  });
+  useEffect(() => {
+    const el = scrollRef.current;
+    const prev = prevChildrenRef.current;
+    const sameSession = prev.sessionKey === sessionKey;
+    const hasNew =
+      sameSession && prev.keys.size > 0 && children.some((c) => !prev.keys.has(c.key));
+    prevChildrenRef.current = { sessionKey, keys: new Set(children.map((c) => c.key)) };
+    if (el && hasNew) el.scrollTo({ left: 0, behavior: "smooth" });
+  }, [children, sessionKey]);
+
+  // Scroll by 80% of the scroller's CURRENT visible width -- adapts to compact /
+  // squeezed / full-width views instead of a fixed card count.
+  const scrollByDir = (dir: -1 | 1) => {
+    const el = scrollRef.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
+  };
 
   return (
     <div
