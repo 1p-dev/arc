@@ -190,6 +190,35 @@ Behind the scenes you can also run `operator_channel_config({ action: "test", ch
 
 ---
 
+## Send-only: connecting a sending service (agent-facing)
+
+Some operators want Easy to **send** mail but not receive it -- or want a sending service (Brevo, SendGrid, Mailgun, Postmark, Amazon SES) for deliverability instead of a personal mailbox. The email channel accepts a **send-only** account: an `outbound.smtp` block + a verified `from`, and **no `inbound`**. No mailbox is watched; mail goes out over the service's SMTP relay.
+
+To the operator: *"I can send through a sending service -- which one, and do you have the sending details (server, username, key) and a from-address?"* Brand names are fine; don't say "SMTP relay".
+
+Collect the server/username/key (key as a `secret`) and the from-address via `user_prompt`, then patch an **outbound-only** account:
+
+```
+gateway({ action: "config.patch", raw: JSON.stringify({
+  channels: { email: { accounts: { "<short-label>": {
+    address: "<from-address>",
+    displayName: "<name>",
+    outbound: {
+      smtp: { host: "<relay host>", port: 587, secure: false, user: "<login>", pass: <secretRef> },
+      from: "<name> <<from-address>>"
+    }
+  } } } }
+}) })
+```
+
+Then `gateway({ action: "channels.reload" })`. The account validates and sends with no inbox attached (that's the whole point of the optional `inbound`).
+
+Per-service relay (host : port, `secure:false` = STARTTLS): Brevo `smtp-relay.brevo.com:587`, SendGrid `smtp.sendgrid.net:587` (user literally `apikey`), Mailgun `smtp.mailgun.org:587`, Postmark `smtp.postmarkapp.com:587`, SES `email-smtp.<region>.amazonaws.com:587`. The `from` must be a sender the service has verified, or it bounces.
+
+Say: *"Set up -- I can send from <from-address>. I won't receive replies on this one, since it's send-only."*
+
+---
+
 ## Pointing operator alerts at this inbox (agent-facing)
 
 If they want urgent alerts to land in email too:
