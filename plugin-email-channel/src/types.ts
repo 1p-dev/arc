@@ -19,7 +19,7 @@ export type ResolvedEmailAccount = {
   accountId: string;
   address: string;
   displayName: string;
-  inbound: EmailInboundConfig;
+  inbound?: EmailInboundConfig;
   outbound: EmailOutboundConfig;
   quoteStrip: boolean;
   filters: EmailFilterConfig;

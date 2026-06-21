@@ -34,6 +34,11 @@ export type MessageGatewayOptions = {
 type MessageSendParams = {
   to: string;
   content: string;
+  /** Email subject line (email channel only). */
+  subject?: string;
+  /** Email CC / BCC (email channel only). */
+  cc?: string;
+  bcc?: string;
   /** Active agent id for per-agent outbound media root scoping. */
   agentId?: string;
   channel?: string;
@@ -241,6 +246,9 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       cfg,
       channel: outboundChannel,
       to: resolvedTarget.to,
+      subject: params.subject,
+      cc: params.cc,
+      bcc: params.bcc,
       session: outboundSession,
       accountId: params.accountId,
       payloads: normalizedPayloads,

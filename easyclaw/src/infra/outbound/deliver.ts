@@ -121,6 +121,9 @@ type ChannelHandlerParams = {
   cfg: OpenClawConfig;
   channel: Exclude<OutboundChannel, "none">;
   to: string;
+  subject?: string;
+  cc?: string;
+  bcc?: string;
   accountId?: string;
   replyToId?: string | null;
   threadId?: string | number | null;
@@ -241,6 +244,9 @@ function createChannelOutboundContextBase(
   return {
     cfg: params.cfg,
     to: params.to,
+    subject: params.subject,
+    cc: params.cc,
+    bcc: params.bcc,
     accountId: params.accountId,
     replyToId: params.replyToId,
     threadId: params.threadId,
@@ -259,6 +265,9 @@ type DeliverOutboundPayloadsCoreParams = {
   cfg: OpenClawConfig;
   channel: Exclude<OutboundChannel, "none">;
   to: string;
+  subject?: string;
+  cc?: string;
+  bcc?: string;
   accountId?: string;
   payloads: ReplyPayload[];
   replyToId?: string | null;
@@ -558,6 +567,9 @@ async function deliverOutboundPayloadsCore(
     cfg,
     channel,
     to,
+    subject: params.subject,
+    cc: params.cc,
+    bcc: params.bcc,
     deps,
     accountId,
     replyToId: params.replyToId,

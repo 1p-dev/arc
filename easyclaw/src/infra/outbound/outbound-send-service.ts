@@ -81,6 +81,9 @@ export async function executeSendAction(params: {
   ctx: OutboundSendContext;
   to: string;
   message: string;
+  subject?: string;
+  cc?: string;
+  bcc?: string;
   mediaUrl?: string;
   mediaUrls?: string[];
   gifPlayback?: boolean;
@@ -125,6 +128,9 @@ export async function executeSendAction(params: {
     cfg: params.ctx.cfg,
     to: params.to,
     content: params.message,
+    subject: params.subject,
+    cc: params.cc,
+    bcc: params.bcc,
     agentId: params.ctx.agentId,
     mediaUrl: params.mediaUrl || undefined,
     mediaUrls: params.mediaUrls,

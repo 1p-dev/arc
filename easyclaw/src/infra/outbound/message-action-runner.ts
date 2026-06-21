@@ -379,6 +379,9 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
   throwIfAborted(abortSignal);
   const action: ChannelMessageActionName = "send";
   const to = readStringParam(params, "to", { required: true });
+  const subject = readStringParam(params, "subject");
+  const cc = readStringParam(params, "cc");
+  const bcc = readStringParam(params, "bcc");
   // Support media, path, and filePath parameters for attachments
   const mediaHint =
     readStringParam(params, "media", { trim: false }) ??
@@ -520,6 +523,9 @@ async function handleSendAction(ctx: ResolvedActionContext): Promise<MessageActi
     },
     to,
     message,
+    subject: subject ?? undefined,
+    cc: cc ?? undefined,
+    bcc: bcc ?? undefined,
     mediaUrl: mediaUrl || undefined,
     mediaUrls: mergedMediaUrls.length ? mergedMediaUrls : undefined,
     gifPlayback,

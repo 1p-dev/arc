@@ -23,6 +23,7 @@ import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-aler
 import type { AcceptedEmailDispatcher } from "./host-wiring.js";
 import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
 import { hasEmailRuntime } from "./runtime.js";
+import { emailOutbound } from "./outbound-adapter.js";
 
 async function waitForRuntime(timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
@@ -225,6 +226,7 @@ export const emailChannelPlugin = {
         quoteStrip: account.quoteStrip,
         filters: account.filters,
         bounce: account.bounce,
+        preserveSubaddress: account.preserveSubaddress,
         resolvedSecrets: { inboundPass: "", outboundPass: "" },
       };
     },
@@ -235,7 +237,9 @@ export const emailChannelPlugin = {
       return !!account.address;
     },
     isConfigured(account: ResolvedEmailAccount) {
-      return !!(account.outbound?.smtp?.host && account.inbound);
+      // outbound.smtp.host + a verified `from` is enough -- a send-only service
+      // relay account (Brevo/SendGrid/Mailgun/Postmark/SES) has no inbound IMAP.
+      return !!(account.outbound?.smtp?.host && account.outbound?.from);
     },
     describeAccount(account: ResolvedEmailAccount) {
       return {
@@ -250,11 +254,7 @@ export const emailChannelPlugin = {
       return parsed.accounts[id]?.filters.allowFrom;
     },
   },
-  outbound: {
-    deliveryMode: "direct" as const,
-    chunkerMode: "markdown" as const,
-    textChunkLimit: 100_000,
-  },
+  outbound: emailOutbound,
   lifecycle: {
     // The framework calls onAccountConfigChanged once per configured
     // account on initial boot (with prevCfg lacking the account) and

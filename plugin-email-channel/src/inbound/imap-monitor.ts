@@ -97,8 +97,8 @@ export class ImapMonitor {
     private readonly factory: ImapClientFactory = defaultImapClientFactory,
     private readonly cursorHooks: CursorHooks = {},
   ) {
-    if (account.inbound.mode !== "imap") {
-      throw new Error(`ImapMonitor requires inbound.mode = "imap", got ${account.inbound.mode}`);
+    if (account.inbound?.mode !== "imap") {
+      throw new Error(`ImapMonitor requires inbound.mode = "imap", got ${account.inbound?.mode}`);
     }
     this.cursor = { lastProcessedUid: 0, uidValidity: null };
   }
@@ -149,8 +149,9 @@ export class ImapMonitor {
   }
 
   private async connectOnce(): Promise<void> {
-    if (this.account.inbound.mode !== "imap") throw new Error("not imap");
-    const cfg = this.account.inbound.imap;
+    const inbound = this.account.inbound;
+    if (inbound?.mode !== "imap") throw new Error("not imap");
+    const cfg = inbound.imap;
     const client = this.factory({
       host: cfg.host,
       port: cfg.port,
@@ -217,8 +218,9 @@ export class ImapMonitor {
 
   private async watch(): Promise<void> {
     if (!this.client) throw new Error("no client");
-    if (this.account.inbound.mode !== "imap") throw new Error("not imap");
-    const cfg = this.account.inbound.imap;
+    const inbound = this.account.inbound;
+    if (inbound?.mode !== "imap") throw new Error("not imap");
+    const cfg = inbound.imap;
 
     // Register the EXISTS listener BEFORE the initial drain so any new
     // arrivals during the drain are queued for follow-up. drainSinceCursor

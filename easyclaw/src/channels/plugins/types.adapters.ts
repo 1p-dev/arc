@@ -128,6 +128,11 @@ export type ChannelGroupAdapter = {
 export type ChannelOutboundContext = {
   cfg: OpenClawConfig;
   to: string;
+  /** Email subject line. Only the email channel acts on it. */
+  subject?: string;
+  /** Email CC / BCC, comma/semicolon-separated. Email channel only. */
+  cc?: string;
+  bcc?: string;
   text: string;
   mediaUrl?: string;
   audioAsVoice?: boolean;

@@ -68,7 +68,7 @@ export async function resolveAccount(
     throw new Error(`email account not found: ${accountId}`);
   }
   const inboundPassRef =
-    account.inbound.mode === "imap" ? account.inbound.imap.pass : null;
+    account.inbound?.mode === "imap" ? account.inbound.imap.pass : null;
   const outboundPassRef = account.outbound.smtp.pass;
 
   // Resolve both in parallel; inbound may be absent for webhook mode (phase 2).
@@ -86,6 +86,7 @@ export async function resolveAccount(
     quoteStrip: account.quoteStrip,
     filters: account.filters,
     bounce: account.bounce,
+    preserveSubaddress: account.preserveSubaddress,
     resolvedSecrets: { inboundPass, outboundPass },
   };
 }

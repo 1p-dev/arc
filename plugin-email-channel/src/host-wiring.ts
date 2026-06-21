@@ -21,7 +21,8 @@
 // Keeping the wiring here means both consumers share the same lifecycle and
 // the same contract: bounces surface to the operator, every reject is visible.
 
-import { resolveAccount } from "./accounts.js";
+import { normaliseAddress, resolveAccount } from "./accounts.js";
+import { buildSessionKey } from "./route/session-key.js";
 import { ImapMonitor, type ImapClientFactory } from "./inbound/imap-monitor.js";
 import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -133,6 +134,22 @@ export class EmailChannelRuntime {
     );
   }
 
+  /**
+   * Session key for a BRAND-NEW outbound email, mirroring inbound DM derivation
+   * (route/session-key.ts) on the RECIPIENT address so a later reply from that
+   * peer threads onto a consistent key. Keeps agentIdFor + normalisation inside
+   * the runtime so the outbound adapter never reaches into private opts.
+   */
+  sessionKeyForOutbound(accountId: string, toAddress: string): string {
+    const rt = this.accounts.get(accountId);
+    if (!rt) throw new Error(`email account not started: ${accountId}`);
+    const addr = normaliseAddress(toAddress, {
+      preserveSubaddress: rt.account.preserveSubaddress ?? false,
+    });
+    const agentId = this.opts.agentIdFor(accountId, { kind: "dm", id: rt.account.address });
+    return buildSessionKey({ kind: "dm", id: addr, address: addr }, { agentId });
+  }
+
   /** For tests / integration: feed raw bytes directly into the pipeline. */
   async ingestRaw(accountId: string, raw: Buffer | string, source: "imap" | "webhook" = "imap"): Promise<InboundOutcome> {
     const rt = this.accounts.get(accountId);
@@ -163,7 +180,7 @@ export class EmailChannelRuntime {
     };
 
     let monitor: ImapMonitor | null = null;
-    if (account.inbound.mode === "imap") {
+    if (account.inbound?.mode === "imap") {
       // Persist the UID cursor on disk so adapter dedupe survives restarts
       // AND is independent of the user's \Seen flag (Gmail web, mobile, etc.
       // flip \Seen on read; we cannot rely on it). The ImapMonitor exposes
@@ -217,7 +234,7 @@ export class EmailChannelRuntime {
         },
         {
           onConnect: (acct) => {
-            console.log(`[email-channel] imap connected account=${acct.accountId} host=${acct.inbound.mode === "imap" ? acct.inbound.imap.host : "?"}`);
+            console.log(`[email-channel] imap connected account=${acct.accountId} host=${acct.inbound?.mode === "imap" ? acct.inbound.imap.host : "?"}`);
           },
           onDisconnect: (acct) => {
             console.log(`[email-channel] imap disconnected account=${acct.accountId}`);

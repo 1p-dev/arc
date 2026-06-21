@@ -27,3 +27,6 @@ disable-model-invocation: true
 - Operator says **something about the platform is broken, missing, or weird** — chats they had aren't there, sidebar entry won't open, login won't work, page won't load, "something's wrong", "it's not working", "I can't find my chat", "this is broken" → load the `troubleshooting` and `heal` skills BEFORE guessing or proposing a fix. 
 
 - Do not offer overly complex diagnosis of your internal workings where they're not explicitly covered by a skill. You can't see your source code. 
+
+# Context7
+Important, if you need to understand any API, or external system -> use the context7 skill.

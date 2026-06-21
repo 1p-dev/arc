@@ -90,7 +90,7 @@ export const EmailOutboundConfigSchema = z.object({
 export const EmailAccountConfigSchema = z.object({
   address: z.string().email(),
   displayName: z.string().default(""),
-  inbound: EmailInboundConfigSchema,
+  inbound: EmailInboundConfigSchema.optional(),
   outbound: EmailOutboundConfigSchema,
   quoteStrip: z.boolean().default(true),
   filters: EmailFilterConfigSchema.prefault({}),

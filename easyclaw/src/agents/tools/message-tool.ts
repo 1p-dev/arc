@@ -84,6 +84,15 @@ const interactiveMessageSchema = Type.Object(
 function buildSendSchema(options: { includeInteractive: boolean }) {
   const props: Record<string, TSchema> = {
     message: Type.Optional(Type.String()),
+    subject: Type.Optional(
+      Type.String({ description: "Email subject line (email channel only)." }),
+    ),
+    cc: Type.Optional(
+      Type.String({ description: "Email CC recipients, comma-separated (email channel only)." }),
+    ),
+    bcc: Type.Optional(
+      Type.String({ description: "Email BCC recipients, comma-separated (email channel only)." }),
+    ),
     effectId: Type.Optional(
       Type.String({
         description: "Message effect name/id for sendWithEffect (e.g., invisible ink).",
