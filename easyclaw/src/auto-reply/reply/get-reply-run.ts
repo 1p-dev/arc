@@ -439,7 +439,12 @@ export async function runPreparedReply(
       sessionEntry.updatedAt = Date.now();
       sessionStore[sessionKey] = sessionEntry;
       if (storePath) {
-        await upsertSessionStoreEntry({ storePath, sessionKey, entry: sessionEntry });
+        await upsertSessionStoreEntry({
+          storePath,
+          sessionKey,
+          entry: sessionEntry,
+          preserveLoadState: true,
+        });
       }
     }
   }

@@ -16,6 +16,7 @@ import {
   type DeliveryContext,
 } from "../../utils/delivery-context.js";
 import { enforceSessionDiskBudget, type SessionDiskBudgetSweepResult } from "./disk-budget.js";
+import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { deriveSessionMetaPatch } from "./metadata.js";
 import {
   closeSessionsDb,
@@ -203,9 +204,7 @@ type LoadSessionStoreOptions = {
 // caller is the one-time importer `ensureSessionStoreMigrated`. SQLite is the
 // authoritative runtime backend; nothing else should read the legacy file. The
 // deliberately verbose name makes any stray caller obvious at a glance / in grep.
-export function importLegacySessionStoreJsonFile(
-  storePath: string,
-): Record<string, SessionEntry> {
+export function importLegacySessionStoreJsonFile(storePath: string): Record<string, SessionEntry> {
   let store: Record<string, SessionEntry> = {};
   const maxReadAttempts = process.platform === "win32" ? 3 : 1;
   const retryBuf = maxReadAttempts > 1 ? new Int32Array(new SharedArrayBuffer(4)) : undefined;
@@ -500,19 +499,17 @@ export function getManySessionEntries(
  * from inside a write-locked section (e.g. the patch updater) for the check to be
  * race-free against a concurrent claim of the same label.
  */
-export function isSessionLabelTaken(
-  storePath: string,
-  label: string,
-  exceptKey?: string,
-): boolean {
+export function isSessionLabelTaken(storePath: string, label: string, exceptKey?: string): boolean {
   try {
     if (dbActiveFor(storePath)) {
-      const normalizedExcept = exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
+      const normalizedExcept =
+        exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
       return dbIsLabelTaken(storePath, label, normalizedExcept);
     }
     // File backend (degraded fail-open): scan the map once.
     const store = loadSessionStore(storePath);
-    const exceptNorm = exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
+    const exceptNorm =
+      exceptKey !== undefined ? normalizeStoreSessionKey(exceptKey.trim()) : undefined;
     for (const [key, entry] of Object.entries(store)) {
       if (entry?.label === label && normalizeStoreSessionKey(key) !== exceptNorm) {
         return true;
@@ -1136,11 +1133,23 @@ export async function upsertSessionStoreEntry(params: {
   storePath: string;
   sessionKey: string;
   entry: SessionEntry;
+  /**
+   * Preserve the LIVE row's `loadedTools`/`loadedSkills` instead of overwriting
+   * them from `entry`. Lifecycle writers that persist a run-start `sessionEntry`
+   * snapshot (model/directive/usage settings) must set this so they don't revert
+   * a tool/skill loaded out-of-band mid-run via the partial-update path. Reset /
+   * new-session writers leave it off (they legitimately set load state). See
+   * merge-load-state.ts.
+   */
+  preserveLoadState?: boolean;
 }): Promise<SessionEntry> {
-  const { storePath, sessionKey, entry } = params;
+  const { storePath, sessionKey, entry, preserveLoadState } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
-    return await persistResolvedSessionEntry({ storePath, resolved, next: entry });
+    const next = preserveLoadState
+      ? mergeSessionEntryPreservingLoadState(resolved.existing, entry)
+      : entry;
+    return await persistResolvedSessionEntry({ storePath, resolved, next });
   });
 }
 

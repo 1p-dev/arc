@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { SessionStore } from "./session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "./sessions-db.js";
+import { upsertSessionStoreEntry } from "./store.js";
 import type { SessionEntry } from "./types.js";
 
 describe("mergeSessionEntryPreservingLoadState", () => {
@@ -122,5 +123,53 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     );
 
     expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual([]); // reverted -> the bug
+  });
+
+  it("upsert with preserveLoadState keeps a tool loaded between snapshot and persist", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "onboarding", updatedAt: 1, loadedTools: [] } as SessionEntry,
+    });
+    const lifecycleSnapshot = SessionStore.get(storePath, KEY)!;
+
+    // Mid-run tools_load adds a tool via the partial-update path.
+    await SessionStore.update(storePath, KEY, async (e) => ({
+      loadedTools: [...(e.loadedTools ?? []), "vault_resolve"],
+      updatedAt: 2,
+    }));
+
+    // A lifecycle upsert (e.g. model switch) persists its stale full snapshot,
+    // but opts into preserveLoadState.
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...lifecycleSnapshot, model: "gpt-5.5", updatedAt: 3 } as SessionEntry,
+      preserveLoadState: true,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual(["vault_resolve"]); // preserved
+    expect(SessionStore.get(storePath, KEY)?.model).toBe("gpt-5.5"); // the lifecycle field still lands
+  });
+
+  it("upsert WITHOUT preserveLoadState reverts it (a reset/new-session write still can)", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "onboarding", updatedAt: 1, loadedTools: [] } as SessionEntry,
+    });
+    const stale = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({
+      loadedTools: ["vault_resolve"],
+      updatedAt: 2,
+    }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 3 } as SessionEntry,
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual([]); // full replace -> reverted
   });
 });

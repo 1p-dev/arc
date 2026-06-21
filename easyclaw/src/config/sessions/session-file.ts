@@ -1,3 +1,4 @@
+import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { resolveSessionFilePath } from "./paths.js";
 import { mutateSessionStoreEntry } from "./store.js";
 import type { SessionEntry } from "./types.js";
@@ -37,10 +38,13 @@ export async function resolveAndPersistSessionFile(params: {
     // path. (Maintenance does not run on a point write, which is the intended
     // behaviour here -- this is not a maintenance pass.)
     sessionStore[sessionKey] = persistedEntry;
+    // persistedEntry is built from a caller snapshot, so preserve the live
+    // loadedTools/loadedSkills (a tool may have loaded mid-run). See
+    // merge-load-state.ts.
     await mutateSessionStoreEntry({
       storePath,
       sessionKey,
-      mutate: (existing) => ({ ...existing, ...persistedEntry }),
+      mutate: (existing) => mergeSessionEntryPreservingLoadState(existing, persistedEntry),
     });
     return { sessionFile, sessionEntry: persistedEntry };
   }

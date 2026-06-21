@@ -396,9 +396,15 @@ export async function createModelSelectionState(params: {
         if (updated) {
           sessionStore[sessionKey] = sessionEntry;
           if (storePath) {
-            // Point write (full replace) via the runtime seam (avoids a static cycle).
+            // Point write via the runtime seam (avoids a static cycle). Preserve
+            // loadedTools/loadedSkills: this is a model-switch snapshot, not a reset.
             const { upsertSessionStoreEntry } = await loadSessionStoreRuntime();
-            await upsertSessionStoreEntry({ storePath, sessionKey, entry: sessionEntry });
+            await upsertSessionStoreEntry({
+              storePath,
+              sessionKey,
+              entry: sessionEntry,
+              preserveLoadState: true,
+            });
           }
         }
         resetModelOverride = updated;
