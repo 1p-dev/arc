@@ -33,7 +33,7 @@ import * as path from "path";
 import * as crypto from "crypto";
 
 import { workspaceGet } from "./workspace-manager.js";
-import type { AppSpec, AppState, SiteKind } from "./host-app/types.js";
+import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
 import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
 import {
   appLogs,
@@ -45,6 +45,7 @@ import {
   type SupervisorDeps,
 } from "./host-app/supervisor.js";
 import { shouldAutostart } from "./host-app/reconciler.js";
+import { ensureStableBinding, getSidecarConfig, removeBinding } from "./host-app/sidecar-binding.js";
 import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
@@ -659,6 +660,15 @@ async function setAppState(id: string, patch: AppState): Promise<void> {
   await persistMounts(map);
 }
 
+/** Persist a mount's stable public URL binding. */
+async function setAppUrlBinding(id: string, urlBinding: AppUrlBinding): Promise<void> {
+  const map = await loadMounts();
+  const m = map.get(id);
+  if (!m?.app) return;
+  m.app.urlBinding = urlBinding;
+  await persistMounts(map);
+}
+
 /** Inject a plain notice into the owning chat session (best-effort). */
 async function injectOwnerNotice(ownerSessionKey: string | undefined, text: string): Promise<void> {
   const api = g().__hostSiteApi;
@@ -716,10 +726,23 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
   const deps = supervisorDeps();
   const candidates = [...map.values()].filter((m) => shouldAutostart(m));
   let launched = 0;
+  const cfg = getSidecarConfig();
   for (const m of candidates) {
     try {
       const r = await launchApp(m, deps);
       if (!("error" in r)) launched++;
+      // Re-point the stable public URL to the current port on boot, so the
+      // operator's link keeps working across the restart. Best-effort.
+      if (cfg && m.app?.urlBinding) {
+        try {
+          const binding = await ensureStableBinding(m.app.urlBinding, m.app.port, cfg);
+          await setAppUrlBinding(m.id, binding);
+        } catch (err) {
+          g().__hostSiteApi?.logger?.warn?.(
+            `[host_site] URL re-register failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
     } catch (err) {
       g().__hostSiteApi?.logger?.warn?.(
         `[host_site] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,
@@ -1051,9 +1074,30 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             await persistMounts(map);
 
             const launch = await launchApp(mount, supervisorDeps());
-            // NOTE: a stable public URL is bound via the sidecar in a later step
-            // (ensureStableBinding, see planning/permanent-hosting.md Phase 3). Until
-            // then the app is reachable on the gateway host at its port.
+
+            // Bind a stable public URL via the sidecar when requested. Best-effort:
+            // a binding failure never fails the host-app call (the app still runs on
+            // the gateway host port); the operator just doesn't get a public URL.
+            let publicUrl: string | null = null;
+            let bindingNote: string | undefined;
+            if (params.public) {
+              const cfg = getSidecarConfig();
+              if (!cfg) {
+                bindingNote =
+                  "public URL skipped: sidecar not configured (SIDECAR_URL/SIDECAR_INTERNAL_SECRET unset). The app runs on the gateway host port.";
+              } else {
+                try {
+                  const binding = await ensureStableBinding(undefined, port, cfg);
+                  mount.app!.urlBinding = binding;
+                  await persistMounts(map);
+                  publicUrl = `https://${binding.domain}/`;
+                } catch (err) {
+                  bindingNote = `public URL binding failed: ${err instanceof Error ? err.message : String(err)}`;
+                  g().__hostSiteApi?.logger?.warn?.(`[host_site] ${bindingNote}`);
+                }
+              }
+            }
+
             return ok({
               id,
               kind: "app",
@@ -1061,10 +1105,13 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
               permanent: true,
               launched: !("error" in launch),
               ...("error" in launch ? { error: launch.error } : { pid: launch.pid }),
+              publicUrl,
+              ...(bindingNote ? { bindingNote } : {}),
               hint:
                 "Permanent managed app registered: it autostarts on gateway boot and respawns on crash (capped). " +
                 "Use host_site list for status, host_site logs to tail output, host_site stop/restart to control it. " +
-                "Tell the operator this site is PERMANENT and survives restarts.",
+                "Tell the operator this site is PERMANENT and survives restarts" +
+                (publicUrl ? " at the stable URL above." : "."),
             });
           }
 
@@ -1127,10 +1174,14 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             if (!id) return fail("missing_params", "id is required for unmount");
             const map = await loadMounts();
             const existing = map.get(id);
-            // Kill the managed process before removing the entry (best-effort).
-            // Phase 3: also drop the sidecar URL binding for app mounts here.
+            // Kill the managed process and drop its sidecar URL binding before
+            // removing the entry (both best-effort).
             if (existing?.kind === "app") {
               await stopApp(id, supervisorDeps());
+              if (existing.app?.urlBinding) {
+                const cfg = getSidecarConfig();
+                if (cfg) await removeBinding(existing.app.urlBinding, cfg);
+              }
             }
             const had = map.delete(id);
             if (had) await persistMounts(map);

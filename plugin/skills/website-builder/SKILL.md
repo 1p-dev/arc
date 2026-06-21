@@ -105,6 +105,44 @@ its own `preview_url`. Same rule after any later remount.
 
 Skip STEP 0 only when the brief is clearly CLOSED above. "Build me a demo website" is OPEN — the operator didn't tell you what kind. Don't guess.
 
+## Permanent or testing? Ask before you host
+
+Before you host anything real, ask the operator one question: **do you want this
+hosted permanently, or is this just for testing right now?** It is their call,
+not yours to assume, and it decides which path you take.
+
+**Testing (temporary).** A throwaway preview while you iterate: a `host_site`
+static `mount` or the dev-server workflow below. Tell the operator plainly that
+**it is temporary and goes away when the gateway restarts.** When they're happy,
+offer to make it permanent.
+
+**Permanent.** The site must survive restarts. Two shapes:
+
+- **Static build** (HTML/CSS/JS, no live server): `host_site` `mount` it, then
+  `host_site promote { id }` to mark it permanent (drops the TTL). Static mounts
+  serve from the workspace and already survive restart; promote records the
+  operator's intent to keep it.
+- **A running server** (a Vite preview kept up, an SSR/Node app, anything that
+  must stay a process): `host_site host-app { workspaceId, argv | command, port,
+  public: true }`. This registers a managed app that **autostarts on every
+  gateway/pod restart**, **respawns on crash** (capped so a broken site can't
+  crash-loop the box), and gets a **stable public URL** via the sidecar
+  (`public: true`). Drive it with `host_site list` (status), `logs`, `stop`,
+  `restart`.
+
+`host_site list` is the single maintained list of everything hosted. When a
+permanent site misbehaves, that's the `heal-hosting` skill.
+
+### Handling the migration alert
+
+`host_site list` may return a `migration` block. It means the operator has sites
+from before permanent hosting existed that **won't come back after a restart**.
+Walk them through it: show what's listed, ask which they want kept permanently,
+then for each chosen one `host_site promote` (static) or re-launch it with
+`host_site host-app` (server). When done (or if they want none kept), call
+`host_site ack-migration` so the alert stops. It only ever fires once, and never
+on a fresh install.
+
 ## Offer a dedicated agent (after STEP 0)
 
 Once you know the brief, decide whether to delegate. Website building is an interactive, long-running task that benefits from a dedicated agent with the right tools and focus.
@@ -183,7 +221,7 @@ This is the only platform-specific footgun. The rest of the HTML/CSS/JS you writ
 
 - `index.html` loads by default; subdirectories with their own `index.html` work the same way (`/__files__/<guid>/blog/` serves `blog/index.html`).
 - Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
-- Mounts are persistent across gateway restart. Pass `ttlMinutes` if you want auto-expiry, or call `host_site({ action: "unmount", id })` when done.
+- Static mounts persist across gateway restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `host_site promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `host_site({ action: "unmount", id })` when done.
 - The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
 - JS runs normally in a real browser context, unlike `workspace_preview` where inline JS can misbehave in the preview sandbox.
 
@@ -194,6 +232,12 @@ The mount also exposes an interactive-page wiring: include `<script src="__easy.
 Continue below only if the operator needs npm/HMR/framework routing.
 
 ## Dev-server workflow (npm / HMR / frameworks)
+
+**This path is temporary.** A dev server you start here (background process or
+sidecar curl) dies on the next gateway restart and is not tracked in the hosted
+list. It's right for *testing* and iteration. If the operator wants this kept,
+host it permanently with `host_site host-app` instead (see "Permanent or
+testing?" above), which autostarts it, respawns it, and gives it a stable URL.
 
 ### 1. Set up the workspace
 
