@@ -12,6 +12,7 @@ import * as path from "path";
 import * as os from "os";
 import { clearUpdateGate } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
+import { emitAgentsUpdated } from "../events/publishers.js";
 import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.js";
 
 // The config path is resolved lazily through openclaw-paths so it honours
@@ -298,6 +299,14 @@ const ALLOWED_AGENT_KEYS = new Set([
   "params", "tools", "runtime", "emoji",
 ]);
 
+// Display/identity fields that the UI picks up live via an agents.updated nudge
+// (no gateway restart, no page refresh). Used to give the agent an accurate
+// "applied live" vs "restart may be needed" message after update_agent.
+const LIVE_AGENT_FIELDS = new Set([
+  "name", "emoji",
+  "identity.name", "identity.emoji", "identity.avatar", "identity.theme",
+]);
+
 function applyUpdates(agent: Record<string, any>, updates: Record<string, any>): string[] {
   const changed: string[] = [];
 
@@ -402,8 +411,25 @@ export async function updateAgentFieldsSafely(
   if (!result.ok) throw new Error(`${result.error}: ${result.message}`);
   if (result.changed.length > 0) {
     await writeConfig(config);
+    notifyAgentsChanged({ action: "update_agent", agentId });
   }
   return { changed: result.changed, rejected: result.rejected };
+}
+
+/**
+ * Push a live `agents.updated` so every open UI re-fetches agent identity at
+ * once -- this is what makes a rename (or emoji/avatar change) show up without
+ * a manual refresh. The config-file watcher would emit the same event, but it
+ * does NOT fire on k8s atomic writes (no fs event on /data/state), so we nudge
+ * explicitly here, exactly as the forge-commit path does. Fire-and-forget: the
+ * write already succeeded, so a missed nudge is cosmetic, never fatal.
+ */
+function notifyAgentsChanged(payload: Record<string, unknown>): void {
+  try {
+    emitAgentsUpdated(payload);
+  } catch {
+    // Non-fatal: the config write landed; only the live refresh nudge was lost.
+  }
 }
 
 function ok(data: any) {
@@ -465,12 +491,23 @@ export function createSiteAdminTool() {
             } catch (e: any) {
               return err("write_failed", e.message);
             }
+            notifyAgentsChanged({ action: "update_agent", agentId });
           }
 
           const parts = [`Updated ${result.changed.length} field(s).`];
           if (result.rejected.length > 0) parts.push(`Rejected ${result.rejected.length} unknown key(s): ${result.rejected.join(", ")}.`);
           if (written) parts.push(summariseConfigDiff(written.diff) + ".");
-          if (result.changed.length > 0) parts.push("Gateway restart may be needed for some changes to take effect.");
+          // Identity/display fields apply live (notifyAgentsChanged pushed an
+          // agents.updated). Only tell the agent a restart might be needed when a
+          // field that genuinely needs one (tools, skills, model, ...) changed --
+          // otherwise it wrongly advises the user to refresh after a rename.
+          const allLive =
+            result.changed.length > 0 && result.changed.every((f) => LIVE_AGENT_FIELDS.has(f));
+          if (allLive) {
+            parts.push("Applied live: the new name/look updates in any open window within a moment, no refresh or restart needed.");
+          } else if (result.changed.length > 0) {
+            parts.push("Gateway restart may be needed for some changes to take effect.");
+          }
           return ok({
             agentId,
             changed: result.changed,
@@ -541,6 +578,9 @@ export function createSiteAdminTool() {
             bw = await writeConfig(config, writeOpts);
           } catch (e: any) {
             return err("write_failed", e.message);
+          }
+          if (ops.some((op) => op.action === "update_agent")) {
+            notifyAgentsChanged({ action: "batch" });
           }
 
           return ok({

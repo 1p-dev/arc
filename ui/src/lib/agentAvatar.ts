@@ -8,6 +8,13 @@ type AgentLike = {
 
 const BG_POOL = ["232351", "4338ca", "5b21b6", "1e3a8a", "0c4a6e", "3730a3"];
 
+// The lead "Easy" agent (id "main") shows the brand mark rather than a
+// generated avatar. It's a transparent square SVG (ui/public/easy-mark.svg)
+// so it sits in the round avatar container and picks up whatever surface is
+// behind it. Identified by stable agent id, so a rename never loses it.
+const EASY_AGENT_ID = "main";
+const EASY_MARK_AVATAR = "/easy-mark.svg";
+
 // Module-level cache: the GatewayProvider calls `setGatewayBaseUrl(client.httpBaseUrl)`
 // once it knows where the gateway HTTP endpoint lives. Without this, relative URLs
 // like `/__avatars__/<id>` (stored in agent identity) resolve against the dev-server
@@ -33,6 +40,10 @@ function hashSeed(seed: string): number {
  * missing file).
  */
 export function getAgentAvatarFallback(agent: AgentLike): string {
+  // The lead agent gets the Easy brand mark, not a generated face. Putting it
+  // here (rather than only in getAgentAvatarUrl) means the onError swap lands
+  // on the mark too, so a transient load hiccup never reveals a DiceBear face.
+  if (agent.id === EASY_AGENT_ID) return EASY_MARK_AVATAR;
   const seed = encodeURIComponent(agent.id || agent.identity?.name || agent.name || "agent");
   const bg = BG_POOL[hashSeed(seed) % BG_POOL.length];
   return `https://api.dicebear.com/9.x/personas/svg?seed=${seed}&radius=50&scale=110&backgroundColor=${bg}`;
