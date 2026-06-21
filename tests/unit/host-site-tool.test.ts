@@ -1,0 +1,151 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+
+// Supervisor is mocked so the tool test never spawns a real process.
+const sup = vi.hoisted(() => ({
+  launchApp: vi.fn(async () => ({ pid: 111 })),
+  stopApp: vi.fn(async () => undefined),
+  restartApp: vi.fn(async () => ({ pid: 222 })),
+  appLogs: vi.fn(() => ["listening on :5173"]),
+  appRuntime: vi.fn(() => ({ running: true, awaitingRespawn: false, pid: 111 })),
+}));
+vi.mock("../../plugin/src/tools/host-app/supervisor.js", () => ({
+  ...sup,
+  defaultSpawn: () => {
+    throw new Error("defaultSpawn must not be called in the tool test");
+  },
+}));
+// Set per-test in freshState() to a real temp dir (the `mount` action stats it).
+let wsDir = "";
+vi.mock("../../plugin/src/tools/workspace-manager.js", () => ({
+  workspaceGet: async (id: string) => (id === "ws1" ? { id: "ws1", localPath: wsDir } : undefined),
+}));
+vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({ run: async () => ({}), close: async () => undefined }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
+
+import {
+  __resetHostSiteStateForTests,
+  createHostSiteTool,
+  initHostSite,
+} from "../../plugin/src/tools/host-site.js";
+
+type ToolResult = { content: Array<{ type: "text"; text: string }> };
+
+async function freshState(): Promise<void> {
+  const seed = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const stateDir = path.join(os.tmpdir(), `host-site-tool-${seed}`);
+  wsDir = path.join(os.tmpdir(), `host-site-ws-${seed}`);
+  await fs.mkdir(stateDir, { recursive: true });
+  await fs.mkdir(wsDir, { recursive: true });
+  initHostSite(stateDir);
+}
+
+function makeTool() {
+  return createHostSiteTool({ sessionKey: "sess1", agentId: "main" });
+}
+
+async function run(tool: ReturnType<typeof makeTool>, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const res = (await (tool.execute as (id: string, p: Record<string, unknown>) => Promise<ToolResult>)(
+    "call_test",
+    params,
+  )) as ToolResult;
+  return JSON.parse(res.content[0]!.text);
+}
+
+afterEach(() => {
+  __resetHostSiteStateForTests();
+  vi.clearAllMocks();
+});
+
+describe("host_site tool actions", () => {
+  it("host-app registers a permanent app and launches it", async () => {
+    await freshState();
+    const tool = makeTool();
+    const res = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["node", "server.js"],
+      port: 5173,
+      name: "My App",
+    });
+    expect(res.kind).toBe("app");
+    expect(res.permanent).toBe(true);
+    expect(res.launched).toBe(true);
+    expect(res.pid).toBe(111);
+    expect(sup.launchApp).toHaveBeenCalledOnce();
+
+    const list = await run(tool, { action: "list" });
+    const mounts = list.mounts as Array<Record<string, unknown>>;
+    expect(mounts).toHaveLength(1);
+    expect(mounts[0]).toMatchObject({ kind: "app", permanent: true, status: "running", port: 5173 });
+  });
+
+  it("host-app rejects missing port / argv", async () => {
+    await freshState();
+    const tool = makeTool();
+    expect((await run(tool, { action: "host-app", workspaceId: "ws1", argv: ["x"] })).error).toBe(
+      "missing_params",
+    );
+    expect((await run(tool, { action: "host-app", workspaceId: "ws1", port: 5173 })).error).toBe(
+      "missing_params",
+    );
+  });
+
+  it("logs / stop / restart drive the supervisor", async () => {
+    await freshState();
+    const tool = makeTool();
+    const { id } = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      command: "npx -y serve -l 5173 -s .",
+      port: 5173,
+    });
+
+    expect((await run(tool, { action: "logs", id })).logs).toEqual(["listening on :5173"]);
+
+    await run(tool, { action: "stop", id });
+    expect(sup.stopApp).toHaveBeenCalledWith(id, expect.anything());
+
+    const restart = await run(tool, { action: "restart", id });
+    expect(restart.restarted).toBe(true);
+    expect(restart.pid).toBe(222);
+  });
+
+  it("promote makes a static mount permanent and drops its TTL", async () => {
+    await freshState();
+    const tool = makeTool();
+    const mount = await run(tool, {
+      action: "mount",
+      workspaceId: "ws1",
+      ttlMinutes: 60,
+    });
+    const id = mount.id as string;
+
+    const promoted = await run(tool, { action: "promote", id });
+    expect(promoted).toMatchObject({ permanent: true, kind: "static" });
+
+    const list = await run(tool, { action: "list" });
+    const entry = (list.mounts as Array<Record<string, unknown>>).find((m) => m.id === id)!;
+    expect(entry.permanent).toBe(true);
+    expect(entry.expiresAt).toBeNull();
+  });
+
+  it("unmount kills a managed app before removing it", async () => {
+    await freshState();
+    const tool = makeTool();
+    const { id } = await run(tool, {
+      action: "host-app",
+      workspaceId: "ws1",
+      argv: ["node", "s.js"],
+      port: 4000,
+    });
+    const res = await run(tool, { action: "unmount", id });
+    expect(res.removed).toBe(true);
+    expect(sup.stopApp).toHaveBeenCalledWith(id, expect.anything());
+  });
+});

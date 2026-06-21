@@ -1,0 +1,159 @@
+import { EventEmitter } from "node:events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  __resetSupervisorForTests,
+  appLogs,
+  appRuntime,
+  launchApp,
+  restartApp,
+  stopApp,
+  type AppMountView,
+  type SpawnedChild,
+  type SupervisorDeps,
+} from "../../plugin/src/tools/host-app/supervisor.js";
+import type { AppState } from "../../plugin/src/tools/host-app/types.js";
+
+/** A controllable fake child: emit "exit" by hand, or via kill(). */
+class FakeChild extends EventEmitter {
+  pid = 4321;
+  stdout = new EventEmitter();
+  stderr = new EventEmitter();
+  killed = false;
+  kill(signal?: NodeJS.Signals): void {
+    this.killed = true;
+    this.emit("exit", null, signal ?? "SIGTERM");
+  }
+}
+
+function appMount(overrides: Partial<AppMountView> = {}): AppMountView {
+  return {
+    id: "site1",
+    name: "Demo",
+    app: {
+      argv: ["node", "server.js"],
+      port: 5173,
+      autostart: true,
+      respawn: { maxRetries: 3, windowMs: 600_000 },
+    },
+    ...overrides,
+  };
+}
+
+interface Harness {
+  deps: SupervisorDeps;
+  children: FakeChild[];
+  states: AppState[];
+  notifies: string[];
+  spawnCount(): number;
+}
+
+function harness(children: FakeChild[]): Harness {
+  const states: AppState[] = [];
+  const notifies: string[] = [];
+  let spawned = 0;
+  const deps: SupervisorDeps = {
+    spawn: () => {
+      const c = children[spawned] ?? new FakeChild();
+      spawned++;
+      return c as unknown as SpawnedChild;
+    },
+    resolveCwd: async () => "/tmp/app",
+    persistAppState: async (_id, s) => {
+      states.push(s);
+    },
+    notifyOwner: async (_m, msg) => {
+      notifies.push(msg);
+    },
+    now: () => 1_000, // constant -> every exit is a rapid crash
+    random: () => 0.5, // no jitter
+    log: () => undefined,
+  };
+  return { deps, children, states, notifies, spawnCount: () => spawned };
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  __resetSupervisorForTests();
+  vi.useRealTimers();
+});
+
+describe("host-app supervisor", () => {
+  it("launches an app and reports it running", async () => {
+    const h = harness([new FakeChild()]);
+    const res = await launchApp(appMount(), h.deps);
+    expect(res).toEqual({ pid: 4321 });
+    expect(h.spawnCount()).toBe(1);
+    expect(appRuntime("site1").running).toBe(true);
+    expect(h.states.at(-1)?.status).toBe("running");
+  });
+
+  it("is idempotent while already running", async () => {
+    const h = harness([new FakeChild(), new FakeChild()]);
+    await launchApp(appMount(), h.deps);
+    await launchApp(appMount(), h.deps);
+    expect(h.spawnCount()).toBe(1);
+  });
+
+  it("respawns on crash up to the cap, then gives up and notifies the owner", async () => {
+    const children = [new FakeChild(), new FakeChild(), new FakeChild(), new FakeChild()];
+    const h = harness(children);
+    const mount = appMount();
+
+    await launchApp(mount, h.deps);
+    expect(h.spawnCount()).toBe(1);
+
+    // 3 rapid crashes -> 3 respawns (maxRetries = 3).
+    for (let i = 0; i < 3; i++) {
+      children[i].emit("exit", 1, null);
+      await vi.runAllTimersAsync();
+    }
+    expect(h.spawnCount()).toBe(4);
+
+    // 4th rapid crash exceeds the cap -> give up.
+    children[3].emit("exit", 1, null);
+    await vi.runAllTimersAsync();
+
+    expect(h.spawnCount()).toBe(4); // no further respawn
+    expect(h.notifies).toHaveLength(1);
+    expect(h.states.at(-1)?.status).toBe("failed");
+    expect(appRuntime("site1").running).toBe(false);
+  });
+
+  it("does not respawn after an intentional stop", async () => {
+    const child = new FakeChild();
+    const h = harness([child]);
+    await launchApp(appMount(), h.deps);
+
+    await stopApp("site1", h.deps);
+    await vi.runAllTimersAsync();
+
+    expect(child.killed).toBe(true);
+    expect(h.spawnCount()).toBe(1);
+    expect(h.states.at(-1)?.status).toBe("stopped");
+    expect(appRuntime("site1").running).toBe(false);
+  });
+
+  it("restart clears state and relaunches", async () => {
+    const h = harness([new FakeChild(), new FakeChild()]);
+    const mount = appMount();
+    await launchApp(mount, h.deps);
+    const res = await restartApp(mount, h.deps);
+    await vi.runAllTimersAsync();
+    expect(res).toHaveProperty("pid");
+    expect(h.spawnCount()).toBe(2);
+    expect(appRuntime("site1").running).toBe(true);
+  });
+
+  it("captures child output into a tailable log buffer", async () => {
+    const child = new FakeChild();
+    const h = harness([child]);
+    await launchApp(appMount(), h.deps);
+    child.stdout.emit("data", "listening on :5173\nready\n");
+    child.stderr.emit("data", "a warning\n");
+    expect(appLogs("site1")).toEqual(["listening on :5173", "ready", "a warning"]);
+  });
+});

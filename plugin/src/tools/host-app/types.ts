@@ -1,0 +1,87 @@
+/**
+ * Types for permanently-hosted managed apps. These extend the host_site
+ * registry (plugin/src/tools/host-site.ts) so one maintained list covers both
+ * static mounts and process-backed permanent sites.
+ *
+ * Durable INTENT (argv, port, autostart, url binding) lives in the registry
+ * JSON. Volatile RUNTIME state (pid, child handle, log buffer, respawn timer)
+ * lives only in memory -- see supervisor.ts.
+ */
+
+export type SiteKind = "static" | "app";
+
+/** How hard we try to keep a crashed app alive before giving up. */
+export interface AppRespawnPolicy {
+  /** Rapid (<FAST_EXIT_RESET_MS) crashes allowed within `windowMs` before we give up. */
+  maxRetries: number;
+  /** Crash-counting window, ms. */
+  windowMs: number;
+}
+
+/** The stable public URL binding for a process-backed site (via the sidecar). */
+export interface AppUrlBinding {
+  /** Local port the sidecar routes the public URL to. */
+  port: number;
+  /** The STABLE public subdomain / custom domain. The URL is a function of this. */
+  domain: string;
+  /** Sidecar binding GUID once created via /internal/bindings. */
+  bindingId?: string;
+  /** "allocated" = first minted by /internal/sites; "custom" = operator-owned domain. */
+  kind: "allocated" | "custom";
+}
+
+/** The durable spec for a managed app. */
+export interface AppSpec {
+  /** argv to spawn, e.g. ["npx","-y","serve","-l","5173","-s","."]. */
+  argv: string[];
+  /**
+   * Working directory override. When absent the supervisor derives it from the
+   * mount's workspaceId + dirPath (same resolution as static serving).
+   */
+  cwd?: string;
+  /** Extra env merged over process.env. */
+  env?: Record<string, string>;
+  /** Local port the server binds. */
+  port: number;
+  /** Relaunch on gateway boot. */
+  autostart: boolean;
+  /** Capped crash-respawn policy. */
+  respawn: AppRespawnPolicy;
+  /** Stable public URL binding. Absent for LAN-only apps. */
+  urlBinding?: AppUrlBinding;
+}
+
+export type AppStatus = "starting" | "running" | "crashed" | "failed" | "stopped";
+
+/**
+ * Durable failure/lifecycle state. The live pid is NOT here (memory only); the
+ * restart counter IS persisted so a boot-loop across gateway restarts still
+ * counts toward the cap.
+ */
+export interface AppState {
+  status: AppStatus;
+  lastExitCode?: number | null;
+  lastExitSignal?: string | null;
+  lastExitAtMs?: number;
+  /** Rapid crashes counted in the current window. */
+  restartsInWindow?: number;
+  windowStartedAtMs?: number;
+  lastError?: string;
+}
+
+export const DEFAULT_RESPAWN_POLICY: AppRespawnPolicy = {
+  maxRetries: 5,
+  windowMs: 10 * 60_000,
+};
+
+/** A process that ran at least this long before exiting "earned its keep": its rapid-crash counter resets. */
+export const FAST_EXIT_RESET_MS = 60_000;
+
+/** Exponential backoff curve for respawns. */
+export const BACKOFF = {
+  initialMs: 1_000,
+  factor: 2,
+  maxMs: 30_000,
+  /** +/- fraction applied as jitter. */
+  jitter: 0.2,
+} as const;

@@ -6,7 +6,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { jobsHttpHandler } from "../http-handler.js";
 import { serveFileHttpHandler } from "../tools/serve-file.js";
-import { initHostSite } from "../tools/host-site.js";
+import { initHostSite, reconcileHostApps } from "../tools/host-site.js";
 import { readSiteSettings } from "../site-settings.js";
 import { createBrandingHttpHandler } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
@@ -42,6 +42,24 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
     match: "prefix",
   });
   initHostSite(stateDir, api);
+  // Autostart permanently-hosted apps so a gateway/pod restart doesn't take the
+  // operator's properties down. The container only relaunches the gateway on
+  // boot, so this in-process reconciler IS the autostart. Guarded so an
+  // in-process SIGUSR1 restart (OPENCLAW_NO_RESPAWN=1) doesn't double-run, and
+  // fired async so it never blocks plugin registration.
+  const bootGlobal = globalThis as Record<string, unknown>;
+  if (!bootGlobal.__hostAppReconcilerStarted) {
+    bootGlobal.__hostAppReconcilerStarted = true;
+    void reconcileHostApps()
+      .then((r) => {
+        if (r.total > 0) api.logger.info(`[host_site] autostart: launched ${r.launched}/${r.total} permanent app(s)`);
+      })
+      .catch((err) =>
+        api.logger.warn(
+          `[host_site] boot autostart failed: ${err instanceof Error ? err.message : String(err)}`,
+        ),
+      );
+  }
   api.registerHttpRoute({
     path: "/__files__",
     handler: serveFileHttpHandler,

@@ -33,6 +33,18 @@ import * as path from "path";
 import * as crypto from "crypto";
 
 import { workspaceGet } from "./workspace-manager.js";
+import type { AppSpec, AppState, SiteKind } from "./host-app/types.js";
+import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
+import {
+  appLogs,
+  appRuntime,
+  defaultSpawn,
+  launchApp,
+  restartApp,
+  stopApp,
+  type SupervisorDeps,
+} from "./host-app/supervisor.js";
+import { shouldAutostart } from "./host-app/reconciler.js";
 import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
@@ -63,6 +75,19 @@ interface SiteMount {
   ownerSessionKey?: string;
   /** agentId of the owning agent (logged for audit). */
   ownerAgentId?: string;
+
+  // ── Permanent-hosting extension ──────────────────────────────────────────
+  // A mount with no `kind` was written by pre-feature code -> treat as
+  // "static" (back-compat) and counts as a legacy entry for the one-time
+  // migration nudge (see hostSiteMigrationStatus).
+  /** "static" = served files; "app" = a supervised process. Absent ⇒ "static". */
+  kind?: SiteKind;
+  /** Permanent sites are exempt from TTL pruning; permanent apps autostart on boot. */
+  permanent?: boolean;
+  /** Present only when kind === "app": the durable managed-process spec. */
+  app?: AppSpec;
+  /** Durable lifecycle/failure state for an app (the live pid lives in memory, not here). */
+  appState?: AppState;
 }
 
 // ── State (file-backed, lazy-loaded, cached on globalThis) ───────────────
@@ -124,6 +149,95 @@ export function initHostSite(stateDir: string, api?: any): void {
   g().__hostSiteStateDir = stateDir;
   if (api) g().__hostSiteApi = api;
   void loadMounts();
+}
+
+// ── One-time migration nudge ───────────────────────────────────────────────
+// Sites created before permanent hosting won't autostart. We surface a ONE-TIME
+// alert (via the `list` action) so the agent can guide the operator through
+// promoting the ones they want permanent. A marker file records that the check
+// is done. NEW INSTALLS never see it: an empty registry self-marks done.
+
+const MIGRATION_MARKER_FILENAME = ".host-site-migration-v1.json";
+
+function migrationMarkerPath(): string {
+  const dir = g().__hostSiteStateDir;
+  if (!dir) throw new Error("host-site: state dir not initialised (call initHostSite first)");
+  return path.join(dir, MIGRATION_MARKER_FILENAME);
+}
+
+async function migrationMarkerExists(): Promise<boolean> {
+  try {
+    await fs.access(migrationMarkerPath());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeMigrationMarker(note: string): Promise<void> {
+  const filePath = migrationMarkerPath();
+  await fs.mkdir(path.dirname(filePath), { recursive: true });
+  const body = JSON.stringify({ migratedAt: new Date().toISOString(), note }, null, 2) + "\n";
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, body, "utf-8");
+  await fs.rename(tmp, filePath);
+}
+
+export interface MigrationStatus {
+  /** True only when there are pre-feature hosting records to migrate. */
+  needed: boolean;
+  /** How many legacy (pre-feature) mounts were found. */
+  legacyCount: number;
+}
+
+/**
+ * One-time check: are there hosted sites created BEFORE permanent hosting
+ * existed (entries with no `kind`)? If so, the agent should guide the operator
+ * through promoting the ones they want permanent. A fresh install (empty
+ * registry) or a registry where every entry already carries `kind` silently
+ * self-marks as migrated, so this NEVER fires on a new install.
+ */
+export async function hostSiteMigrationStatus(): Promise<MigrationStatus> {
+  if (await migrationMarkerExists()) return { needed: false, legacyCount: 0 };
+  const map = await loadMounts();
+  const legacyCount = [...map.values()].filter((m) => m.kind === undefined).length;
+  if (map.size === 0 || legacyCount === 0) {
+    // New install, or every record is already current -> nothing to migrate.
+    await writeMigrationMarker(
+      map.size === 0
+        ? "fresh install: no legacy hosting records"
+        : "all hosting records already current",
+    );
+    return { needed: false, legacyCount: 0 };
+  }
+  return { needed: true, legacyCount };
+}
+
+/**
+ * Acknowledge the migration after the operator has been guided: stamp every
+ * legacy (kind-less) mount as an explicit static mount and write the marker so
+ * the alert never fires again.
+ */
+export async function ackHostSiteMigration(): Promise<{ stamped: number }> {
+  const map = await loadMounts();
+  let stamped = 0;
+  for (const mount of map.values()) {
+    if (mount.kind === undefined) {
+      mount.kind = "static";
+      stamped++;
+    }
+  }
+  if (stamped > 0) await persistMounts(map);
+  await writeMigrationMarker(`operator-guided migration: stamped ${stamped} legacy mount(s) as static`);
+  return { stamped };
+}
+
+/** Test-only: clear the in-memory caches so a fresh state dir can be loaded. */
+export function __resetHostSiteStateForTests(): void {
+  const gs = g();
+  gs.__hostSiteMounts = undefined;
+  gs.__hostSiteStateDir = undefined;
+  gs.__hostSiteApi = undefined;
 }
 
 async function getMount(id: string): Promise<SiteMount | undefined> {
@@ -520,6 +634,101 @@ export async function tryServeMountedSitePost(
   return true;
 }
 
+// ── Managed-app supervisor wiring ──────────────────────────────────────────
+// The supervisor (host-app/supervisor.ts) owns volatile runtime state; these
+// deps connect it to the registry, workspace cwd resolution, and owner notices.
+
+async function resolveAppCwd(m: {
+  app?: AppSpec;
+  workspaceId?: string;
+  dirPath?: string;
+}): Promise<string | undefined> {
+  if (m.app?.cwd) return m.app.cwd;
+  if (!m.workspaceId) return undefined;
+  const ws = await workspaceGet(m.workspaceId);
+  if (!ws?.localPath) return undefined;
+  return m.dirPath ? path.resolve(ws.localPath, m.dirPath) : ws.localPath;
+}
+
+/** Merge a patch onto a mount's durable appState. */
+async function setAppState(id: string, patch: AppState): Promise<void> {
+  const map = await loadMounts();
+  const m = map.get(id);
+  if (!m) return;
+  m.appState = { ...m.appState, ...patch };
+  await persistMounts(map);
+}
+
+/** Inject a plain notice into the owning chat session (best-effort). */
+async function injectOwnerNotice(ownerSessionKey: string | undefined, text: string): Promise<void> {
+  const api = g().__hostSiteApi;
+  if (!api?.runtime?.subagent?.run || !ownerSessionKey) return;
+  const runRequest = {
+    sessionKey: ownerSessionKey,
+    message: text,
+    deliver: false,
+    idempotencyKey: `host_app_notice_${crypto.randomBytes(8).toString("hex")}`,
+  };
+  let backend = createPluginSubagentBackend(api);
+  try {
+    try {
+      await backend.run(runRequest);
+    } catch (err) {
+      if (!shouldFallbackToLoopbackSubagent(err)) throw err;
+      await backend.close().catch(() => undefined);
+      backend = await createLoopbackGatewaySubagentBackend();
+      await backend.run(runRequest);
+    }
+  } catch (err) {
+    api.logger?.warn?.(
+      `[host_site] owner notice failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  } finally {
+    await backend.close().catch(() => undefined);
+  }
+}
+
+function supervisorDeps(): SupervisorDeps {
+  return {
+    spawn: defaultSpawn,
+    resolveCwd: (m) => resolveAppCwd(m),
+    persistAppState: setAppState,
+    notifyOwner: async (m, msg) => {
+      const full = (await loadMounts()).get(m.id);
+      await injectOwnerNotice(full?.ownerSessionKey, msg);
+    },
+    now: () => Date.now(),
+    random: () => Math.random(),
+    log: (msg) => g().__hostSiteApi?.logger?.info?.(msg),
+  };
+}
+
+/**
+ * Boot autostart: relaunch every permanent managed app that should come back
+ * (see shouldAutostart). Idempotent -- launchApp no-ops an already-running app,
+ * so a second call (e.g. an in-process SIGUSR1 restart) won't double-spawn.
+ * Best-effort per app: one bad app never blocks the others. Called from
+ * registerHttpRoutes right after initHostSite -- because the container only
+ * relaunches the gateway on boot, this reconciler IS the autostart.
+ */
+export async function reconcileHostApps(): Promise<{ launched: number; total: number }> {
+  const map = await loadMounts();
+  const deps = supervisorDeps();
+  const candidates = [...map.values()].filter((m) => shouldAutostart(m));
+  let launched = 0;
+  for (const m of candidates) {
+    try {
+      const r = await launchApp(m, deps);
+      if (!("error" in r)) launched++;
+    } catch (err) {
+      g().__hostSiteApi?.logger?.warn?.(
+        `[host_site] autostart failed for ${m.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return { launched, total: candidates.length };
+}
+
 // ── Tool ─────────────────────────────────────────────────────────────────
 
 const HostSiteInput = {
@@ -528,9 +737,14 @@ const HostSiteInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["mount", "list", "unmount"],
+      enum: ["mount", "host-app", "promote", "list", "stop", "restart", "logs", "unmount", "ack-migration"],
       description:
-        "mount: publish a workspace dir at a GUID URL. list: show all current mounts. unmount: revoke a mount.",
+        "mount: publish a static workspace dir at a GUID URL (temporary unless promoted). " +
+        "host-app: register a PERMANENT managed server (argv + port) that autostarts on boot and respawns on crash. " +
+        "promote: make an existing static mount permanent (drop its TTL). " +
+        "list: the maintained list of hosted sites (status + migration alert). " +
+        "stop / restart / logs: control a managed app. unmount: revoke a mount (kills the app if it's one). " +
+        "ack-migration: dismiss the one-time legacy-sites migration alert after the operator has been guided.",
     },
     workspaceId: {
       type: "string",
@@ -557,7 +771,33 @@ const HostSiteInput = {
     },
     id: {
       type: "string",
-      description: "Mount ID returned by 'mount'. Required for 'unmount'.",
+      description: "Mount/app ID returned by 'mount'/'host-app'. Required for unmount/promote/stop/restart/logs.",
+    },
+    argv: {
+      type: "array",
+      items: { type: "string" },
+      description: "host-app: the server command as an argv array, e.g. [\"npx\",\"-y\",\"serve\",\"-l\",\"5173\",\"-s\",\".\"].",
+    },
+    command: {
+      type: "string",
+      description: "host-app: convenience alternative to argv -- a command string split on whitespace (no shell quoting).",
+    },
+    port: {
+      type: "number",
+      description: "host-app: the local port the server binds. Required for host-app.",
+    },
+    env: {
+      type: "object",
+      description: "host-app: extra environment variables merged over the gateway env.",
+      additionalProperties: { type: "string" },
+    },
+    public: {
+      type: "boolean",
+      description: "host-app: when true, bind a stable public URL via the sidecar (survives restarts). Omit for gateway-host-only access.",
+    },
+    lines: {
+      type: "number",
+      description: "logs: how many recent output lines to return (default 100).",
     },
   },
 } as const;
@@ -587,7 +827,11 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
       "By default the mount exposes an interactive-page wiring: the page can <script src=\"__easy.js\"></script> " +
       "and call Easy.message(text, data) / Easy.reply(text, data) to send something back into your chat session. " +
       "See the interactive-page skill for the full pattern. Pass interactive:false for a pure static site. " +
-      "The GUID is the access token -- anyone with the URL can fetch. Hand it only to the operator.",
+      "The GUID is the access token -- anyone with the URL can fetch. Hand it only to the operator. " +
+      "For ANY hosting request first ask the operator: permanent hosting, or just testing for now? " +
+      "Testing = mount (static) or a dev server (temporary, dies on restart). Permanent = host-app for a server " +
+      "(autostarts on boot, respawns on crash, stable URL) or mount+promote for a static site. " +
+      "host_site list is the maintained list of everything hosted (and surfaces a one-time migration alert for pre-existing sites).",
     parameters: HostSiteInput,
     async execute(_callId: string, params: Record<string, unknown>) {
       const action = params.action as string;
@@ -642,6 +886,7 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
               id,
               workspaceId: ws.id,
               dirPath,
+              kind: "static",
               name: (params.name as string | undefined)?.trim() || undefined,
               createdAt: now,
               expiresAt:
@@ -697,29 +942,196 @@ export function createHostSiteTool(ctx?: { sessionKey?: string; agentId?: string
             const items: unknown[] = [];
             let pruned = false;
             for (const [id, mount] of map) {
-              if (mount.expiresAt && mount.expiresAt < now) {
+              // Permanent entries are exempt from TTL pruning.
+              if (mount.expiresAt && mount.expiresAt < now && !mount.permanent) {
                 map.delete(id);
                 pruned = true;
                 continue;
               }
+              const isApp = mount.kind === "app";
+              const rt = isApp ? appRuntime(id) : undefined;
               items.push({
                 id: mount.id,
                 url: `/__files__/${mount.id}/`,
+                kind: mount.kind ?? "static",
+                permanent: mount.permanent ?? false,
                 workspaceId: mount.workspaceId,
                 dirPath: mount.dirPath,
                 name: mount.name ?? null,
                 createdAt: new Date(mount.createdAt).toISOString(),
                 expiresAt: mount.expiresAt ? new Date(mount.expiresAt).toISOString() : null,
+                ...(isApp
+                  ? {
+                      port: mount.app?.port ?? null,
+                      status: rt?.running
+                        ? "running"
+                        : rt?.awaitingRespawn
+                          ? "restarting"
+                          : (mount.appState?.status ?? "stopped"),
+                      pid: rt?.pid ?? null,
+                      publicUrl: mount.app?.urlBinding
+                        ? `https://${mount.app.urlBinding.domain}/`
+                        : null,
+                    }
+                  : {}),
               });
             }
             if (pruned) await persistMounts(map);
-            return ok({ mounts: items });
+            const migration = await hostSiteMigrationStatus();
+            return ok({
+              mounts: items,
+              ...(migration.needed
+                ? {
+                    migration: {
+                      needed: true,
+                      legacyCount: migration.legacyCount,
+                      guidance:
+                        `${migration.legacyCount} hosted site(s) were created before permanent hosting and will NOT ` +
+                        `come back after a gateway restart. Ask the operator which to make permanent: a static site -> ` +
+                        `host_site promote {id}; a server/app -> re-launch it with host_site host-app. When done (or if ` +
+                        `they want none kept), call host_site ack-migration to dismiss this. See the website-builder skill.`,
+                    },
+                  }
+                : {}),
+            });
+          }
+
+          case "host-app": {
+            const workspaceId = (params.workspaceId as string | undefined)?.trim();
+            if (!workspaceId) return fail("missing_params", "workspaceId is required for host-app");
+
+            const ws = await workspaceGet(workspaceId);
+            if (!ws) return fail("workspace_not_found", `No workspace with id/slug: ${workspaceId}`);
+            if (!ws.localPath) return fail("workspace_no_path", `Workspace ${workspaceId} has no localPath`);
+
+            const rawDir = (params.dirPath as string | undefined)?.trim() ?? "";
+            const stripped = rawDir.replace(/^\/+/, "").replace(/\\/g, "/");
+            const normDir = path.posix.normalize(stripped || ".");
+            if (normDir === ".." || normDir.startsWith("../") || normDir.includes("/../")) {
+              return fail("bad_dir_path", "dirPath must stay inside the workspace");
+            }
+            const dirPath = normDir === "." ? "" : normDir;
+
+            let argv: string[] = Array.isArray(params.argv)
+              ? (params.argv as unknown[]).filter((x): x is string => typeof x === "string")
+              : [];
+            if (argv.length === 0 && typeof params.command === "string" && params.command.trim()) {
+              argv = params.command.trim().split(/\s+/);
+            }
+            if (argv.length === 0) {
+              return fail("missing_params", "argv (array) or command (string) is required for host-app");
+            }
+
+            const port = typeof params.port === "number" ? params.port : undefined;
+            if (!port || port <= 0) return fail("missing_params", "a positive numeric port is required for host-app");
+
+            const env =
+              params.env && typeof params.env === "object" && !Array.isArray(params.env)
+                ? (params.env as Record<string, string>)
+                : undefined;
+
+            const id = crypto.randomBytes(16).toString("hex");
+            const now = Date.now();
+            const mount: SiteMount = {
+              id,
+              workspaceId: ws.id,
+              dirPath,
+              kind: "app",
+              permanent: true,
+              name: (params.name as string | undefined)?.trim() || undefined,
+              createdAt: now,
+              ownerSessionKey,
+              ownerAgentId,
+              app: { argv, port, env, autostart: true, respawn: { ...DEFAULT_RESPAWN_POLICY } },
+              appState: { status: "starting" },
+            };
+
+            const map = await loadMounts();
+            map.set(id, mount);
+            await persistMounts(map);
+
+            const launch = await launchApp(mount, supervisorDeps());
+            // NOTE: a stable public URL is bound via the sidecar in a later step
+            // (ensureStableBinding, see planning/permanent-hosting.md Phase 3). Until
+            // then the app is reachable on the gateway host at its port.
+            return ok({
+              id,
+              kind: "app",
+              port,
+              permanent: true,
+              launched: !("error" in launch),
+              ...("error" in launch ? { error: launch.error } : { pid: launch.pid }),
+              hint:
+                "Permanent managed app registered: it autostarts on gateway boot and respawns on crash (capped). " +
+                "Use host_site list for status, host_site logs to tail output, host_site stop/restart to control it. " +
+                "Tell the operator this site is PERMANENT and survives restarts.",
+            });
+          }
+
+          case "promote": {
+            const id = (params.id as string | undefined)?.trim();
+            if (!id) return fail("missing_params", "id is required for promote");
+            const map = await loadMounts();
+            const m = map.get(id);
+            if (!m) return fail("not_found", `No mount with id: ${id}`);
+            m.permanent = true;
+            if (m.kind === undefined) m.kind = "static";
+            delete m.expiresAt;
+            await persistMounts(map);
+            return ok({
+              id,
+              permanent: true,
+              kind: m.kind,
+              note:
+                m.kind === "app"
+                  ? "app is already supervised"
+                  : "static mount is now permanent (no TTL); it already survives gateway restart",
+            });
+          }
+
+          case "stop": {
+            const id = (params.id as string | undefined)?.trim();
+            if (!id) return fail("missing_params", "id is required for stop");
+            await stopApp(id, supervisorDeps());
+            return ok({ id, stopped: true });
+          }
+
+          case "restart": {
+            const id = (params.id as string | undefined)?.trim();
+            if (!id) return fail("missing_params", "id is required for restart");
+            const map = await loadMounts();
+            const m = map.get(id);
+            if (!m || m.kind !== "app") return fail("not_app", `Mount ${id} is not a managed app`);
+            const res = await restartApp(m, supervisorDeps());
+            return ok({
+              id,
+              restarted: !("error" in res),
+              ...("error" in res ? { error: res.error } : { pid: res.pid }),
+            });
+          }
+
+          case "logs": {
+            const id = (params.id as string | undefined)?.trim();
+            if (!id) return fail("missing_params", "id is required for logs");
+            const lines = typeof params.lines === "number" ? params.lines : 100;
+            return ok({ id, logs: appLogs(id, lines) });
+          }
+
+          case "ack-migration": {
+            const res = await ackHostSiteMigration();
+            return ok({ acknowledged: true, stamped: res.stamped });
           }
 
           case "unmount": {
             const id = (params.id as string | undefined)?.trim();
             if (!id) return fail("missing_params", "id is required for unmount");
             const map = await loadMounts();
+            const existing = map.get(id);
+            // Kill the managed process before removing the entry (best-effort).
+            // Phase 3: also drop the sidecar URL binding for app mounts here.
+            if (existing?.kind === "app") {
+              await stopApp(id, supervisorDeps());
+            }
             const had = map.delete(id);
             if (had) await persistMounts(map);
             return ok({ removed: had });
