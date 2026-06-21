@@ -55,6 +55,13 @@ export type RawChatMessage = {
    * consecutive-assistant merging collapses several raw messages into one.
    */
   transcriptSeqs?: number[];
+  /**
+   * Transcript seqs of hidden/skipped messages (e.g. the `[[oc:hidden-kickoff]]`
+   * at seq 1) folded onto the nearest rendered entry. NOT used for delete/rewind
+   * addressing -- only for the load-older pagination floor (minTranscriptSeq), so
+   * a hidden first message doesn't make `hasMoreOlder` stick true forever.
+   */
+  coveredSeqs?: number[];
   /** Client-generated UUID extracted from <!-- clientId:UUID --> embedded in the message text. */
   clientId?: string;
   /**
@@ -189,13 +196,26 @@ function stripHiddenMarkers(text: string): string {
  */
 export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessage[] {
   const messages: RawChatMessage[] = [];
+  // Seqs of hidden/skipped messages awaiting fold onto the next rendered entry,
+  // so the load-older pagination floor reflects them (see RawChatMessage.coveredSeqs).
+  let carrySeqs: number[] = [];
   for (const msg of raw) {
+    const ocMeta = (msg as Record<string, unknown>).__openclaw as
+      | { seq?: number; id?: string; kind?: string; system?: unknown; provider?: string; modelId?: string }
+      | undefined;
+    const ocSeq = typeof ocMeta?.seq === "number" ? ocMeta.seq : undefined;
     const role = msg.role as string;
-    if (role !== "user" && role !== "assistant" && role !== "system" && role !== "toolResult") continue;
+    if (role !== "user" && role !== "assistant" && role !== "system" && role !== "toolResult") {
+      if (ocSeq != null) carrySeqs.push(ocSeq);
+      continue;
+    }
     // Skip persisted abort partials -- these duplicate text already in the
     // transcript from the Pi runner's own flush.  The gateway writes them as
     // a safety net with an `openclawAbort` marker.
-    if ((msg as Record<string, unknown>).openclawAbort) continue;
+    if ((msg as Record<string, unknown>).openclawAbort) {
+      if (ocSeq != null) carrySeqs.push(ocSeq);
+      continue;
+    }
     const rawTs = (msg.timestamp ?? msg.createdAt ?? msg.created_at) as string | number | undefined;
     const createdAt = rawTs ? new Date(rawTs) : undefined;
 
@@ -207,7 +227,10 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         : Array.isArray(msg.content)
           ? (msg.content as ChatContentBlock[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
           : "";
-    if (role === "user" && rawContentStr && (isForgeBootstrapMessage(rawContentStr) || isHiddenKickoffMessage(rawContentStr))) continue;
+    if (role === "user" && rawContentStr && (isForgeBootstrapMessage(rawContentStr) || isHiddenKickoffMessage(rawContentStr))) {
+      if (ocSeq != null) carrySeqs.push(ocSeq);
+      continue;
+    }
     const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
 
     // Strip hidden machine markers (<!-- clientId:... -->, the site-assist
@@ -225,6 +248,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     } else if (typeof msg.text === "string") {
       content = stripHiddenMarkers(msg.text as string);
     } else {
+      if (ocSeq != null) carrySeqs.push(ocSeq);
       continue;
     }
 
@@ -259,12 +283,16 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       if (msg.isError) entry.isError = msg.isError as boolean;
     }
 
-    // Preserve transcript sequence number for stable delete/rewind/fork addressing
-    const ocMeta = (msg as Record<string, unknown>).__openclaw as
-      | { seq?: number; id?: string; kind?: string; system?: unknown; provider?: string; modelId?: string }
-      | undefined;
-    if (typeof ocMeta?.seq === "number") {
-      entry.transcriptSeqs = [ocMeta.seq];
+    // Preserve transcript sequence number for stable delete/rewind/fork addressing.
+    if (ocSeq != null) {
+      entry.transcriptSeqs = [ocSeq];
+    }
+    // Fold any hidden/skipped seqs that preceded this entry (e.g. the hidden
+    // kickoff at seq 1) onto it, so load-older pagination sees the true oldest
+    // transcript seq even though those messages are not rendered.
+    if (carrySeqs.length > 0) {
+      entry.coveredSeqs = carrySeqs;
+      carrySeqs = [];
     }
 
     // Compaction boundary marker -- flag it so the converter routes it to the
@@ -318,6 +346,12 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     }
 
     messages.push(entry);
+  }
+  // Trailing hidden/skipped messages with no following rendered entry: fold their
+  // seqs onto the last entry so the pagination floor still reflects them.
+  if (carrySeqs.length > 0 && messages.length > 0) {
+    const last = messages[messages.length - 1];
+    last.coveredSeqs = [...(last.coveredSeqs ?? []), ...carrySeqs];
   }
   return messages;
 }

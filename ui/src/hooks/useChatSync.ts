@@ -661,8 +661,11 @@ function isAuthoritativeInactiveActivity(activity: SessionActivityInfo): boolean
 function minTranscriptSeq(msgs: RawChatMessage[]): number | null {
   let min: number | null = null;
   for (const m of msgs) {
-    if (!m.transcriptSeqs) continue;
-    for (const s of m.transcriptSeqs) if (min == null || s < min) min = s;
+    // Include coveredSeqs: seqs of hidden/skipped messages (e.g. the hidden
+    // kickoff at seq 1) folded onto a rendered entry, so the load-older floor
+    // reflects the true oldest transcript seq, not just the visible ones.
+    for (const s of m.transcriptSeqs ?? []) if (min == null || s < min) min = s;
+    for (const s of m.coveredSeqs ?? []) if (min == null || s < min) min = s;
   }
   return min;
 }
@@ -3151,7 +3154,28 @@ export function useChatSync(
       if (!res.ok || !res.payload || !isMountedRef.current || sessionKeyRef.current !== key) return 0;
       const rawPage = (res.payload as { messages?: Record<string, unknown>[] }).messages ?? [];
       const mapped = mapRawChatMessages(rawPage);
-      if (mapped.length === 0) return 0;
+      if (mapped.length === 0) {
+        // The older page held only hidden/synthetic messages (e.g. the kickoff at
+        // seq 1 alone in this page). Fold their seqs onto the current oldest loaded
+        // entry so the pagination floor advances and the spinner clears instead of
+        // re-requesting the same empty page forever.
+        const hiddenSeqs = rawPage
+          .map((r) => (r.__openclaw as { seq?: number } | undefined)?.seq)
+          .filter((n): n is number => typeof n === "number");
+        if (hiddenSeqs.length > 0) {
+          const foldOntoFirst = (list: RawChatMessage[]): RawChatMessage[] => {
+            if (list.length === 0) return list;
+            const [first, ...rest] = list;
+            return [{ ...first, coveredSeqs: [...(first.coveredSeqs ?? []), ...hiddenSeqs] }, ...rest];
+          };
+          if (olderMessagesRef.current.length > 0) {
+            setOlderMessages((prev) => foldOntoFirst(prev));
+          } else {
+            setServerMessages((prev) => foldOntoFirst(prev));
+          }
+        }
+        return 0;
+      }
       const withAttachments = await injectPersistedAttachments(mapped, gateway);
       if (!isMountedRef.current || sessionKeyRef.current !== key) return 0;
       // De-dup against everything already loaded (older + polled tail).
