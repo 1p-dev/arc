@@ -241,8 +241,12 @@ function ScrollToBottomPill({
 
   // Pure geometry for show/hide: within ~20% of a screen from the bottom counts
   // as "following" (a smaller slack made a streamed reply that landed just short
-  // keep re-triggering). Recompute on scroll and on content resize -- a reply
-  // growing, or history loading in, fires no scroll event.
+  // keep re-triggering). Recompute on scroll and on resize of EITHER the content
+  // (a reply growing, or history loading in, fires no scroll event) OR the
+  // viewport's own box -- the composer expanding/collapsing (multi-row growth,
+  // the queued-draft chip, attachments) shrinks the viewport's clientHeight with
+  // no scroll event, which otherwise leaves this judgement stale and the pill
+  // flickers / "keeps missing" the bottom.
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -252,6 +256,7 @@ function ScrollToBottomPill({
     el.addEventListener("scroll", update, { passive: true });
     const ro = new ResizeObserver(update);
     if (contentRef.current) ro.observe(contentRef.current);
+    ro.observe(el);
     return () => {
       el.removeEventListener("scroll", update);
       ro.disconnect();
@@ -442,19 +447,6 @@ const Thread = ({
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Composing pulls the operator to the latest message -- the same jump the
-  // "New messages" pill does -- so they're never typing a reply while scrolled
-  // up in history. Wired to the composer's focus + keydown (below). Guarded on
-  // "not already near the bottom" so it's a no-op while pinned (no yank on every
-  // keystroke). Instant (not smooth) to match the pill and to stay pinned if a
-  // reply is streaming in.
-  const scrollToLatestOnCompose = useCallback(() => {
-    const el = viewportRef.current;
-    if (!el) return;
-    if (el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
-  }, []);
-
   // The agent-card slider (`aboveComposer`) sits in-flow above the composer, so
   // its height change (0 <-> N when cards appear/disappear) shrinks/grows the
   // viewport's clientHeight. The viewport's own observers watch its content, not
@@ -497,6 +489,28 @@ const Thread = ({
       requestAnimationFrame(tick);
     });
     ro.observe(slot);
+    return () => ro.disconnect();
+  }, []);
+
+  // The composer itself expands and collapses as the operator types -- multi-row
+  // growth, the queued-draft chip, attachment thumbnails. Like the slider above,
+  // it's a sibling below the viewport, so its growth shrinks the viewport's
+  // clientHeight with no scroll event and assistant-ui's content-only observers
+  // never re-pin -- the newest message slides up out of view and the "near
+  // bottom" lock is lost. Watch the viewport's own box: when it resizes while we
+  // were pinned, hold the bottom. Instant (the operator is mid-type; there's no
+  // settle animation to chase, unlike the slider's 300ms height transition).
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    let lastH = el.clientHeight;
+    const ro = new ResizeObserver(() => {
+      const h = el.clientHeight;
+      if (h === lastH) return;
+      lastH = h;
+      if (stickToBottomRef.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
@@ -676,7 +690,7 @@ const Thread = ({
             SystemMessage,
           }}
         />
-        {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 40, transition: "height 400ms ease-in-out" }} />}
+        {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
       </ThreadPrimitive.Viewport>
 
@@ -708,7 +722,7 @@ const Thread = ({
             hero. NOT `centered`: that's forced off on mobile (Index passes
             centerOnEmpty={...&& !isMobile}) so the phone uses the top-aligned
             layout, which would hide the row exactly where we want it. */}
-        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onComposeActivity={scrollToLatestOnCompose} homeQuickActions={!voiceSessionKey} />
+        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} homeQuickActions={!voiceSessionKey} />
       </div>
       {centered && centerFooter}
 

@@ -404,7 +404,7 @@ const SystemMessageGuard = () => {
   return null;
 };
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onComposeActivity, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onComposeActivity?: () => void; homeQuickActions?: boolean }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; homeQuickActions?: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
@@ -478,15 +478,15 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
   const handleComposerKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Typing pulls the thread to the latest message (Thread.scrollToLatestOnCompose)
-    // so the operator never composes a reply while scrolled up in history.
-    onComposeActivity?.();
+    // No scroll-to-bottom here: typing must not yank the thread down. The jump
+    // happens only when a message is actually sent (ScrollOnUserSend), so the
+    // operator can read history while composing.
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey && isRunning && !composerIsEmpty) {
       e.preventDefault();
       queueComposerDraft();
     }
-  }, [isRunning, composerIsEmpty, queueComposerDraft, onComposeActivity]);
+  }, [isRunning, composerIsEmpty, queueComposerDraft]);
 
   // Mobile: submit when the keyboard is dismissed (iOS checkmark / swipe-down).
   // These fire blur with no relatedTarget. Ignore blur when focus moves to
@@ -807,7 +807,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
               // autofocus so you can just start typing.
               autoFocus={!isMobile}
               enterKeyHint="send"
-              onFocus={onComposeActivity}
               onKeyDown={handleComposerKeyDown}
               onBlur={handleComposerBlur}
               onPaste={handleComposerPaste}
