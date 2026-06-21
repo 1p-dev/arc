@@ -459,15 +459,29 @@ export async function ensureAgentWorkspace(params?: {
     if (legacySetupCompleted) {
       markState({ setupCompletedAt: nowIso() });
     } else {
-      const bootstrapTemplate = await loadTemplate(DEFAULT_BOOTSTRAP_FILENAME);
-      const wroteBootstrap = await writeFileIfMissing(bootstrapPath, bootstrapTemplate);
-      if (!wroteBootstrap) {
-        bootstrapExists = await fileExists(bootstrapPath);
-      } else {
-        bootstrapExists = true;
+      // BOOTSTRAP.md is generated from deploy/templates at build (and seeded by
+      // docker-setup on the container). If the packaged template is absent --
+      // e.g. a source/dev build that never ran the generate step -- skip seeding
+      // it rather than crash; the onboarding gate still shows, there's just no
+      // playbook file until one is provided.
+      let bootstrapTemplate: string | null = null;
+      try {
+        bootstrapTemplate = await loadTemplate(DEFAULT_BOOTSTRAP_FILENAME);
+      } catch (err) {
+        console.warn(
+          `[workspace] BOOTSTRAP template unavailable; skipping bootstrap seed: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
-      if (bootstrapExists && !state.bootstrapSeededAt) {
-        markState({ bootstrapSeededAt: nowIso() });
+      if (bootstrapTemplate != null) {
+        const wroteBootstrap = await writeFileIfMissing(bootstrapPath, bootstrapTemplate);
+        if (!wroteBootstrap) {
+          bootstrapExists = await fileExists(bootstrapPath);
+        } else {
+          bootstrapExists = true;
+        }
+        if (bootstrapExists && !state.bootstrapSeededAt) {
+          markState({ bootstrapSeededAt: nowIso() });
+        }
       }
     }
   }

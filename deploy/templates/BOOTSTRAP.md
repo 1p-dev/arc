@@ -100,19 +100,22 @@ Only after `onboarding_complete` returned success, do these **in order, in the s
 
 > "Perfect. Let me switch you on to the site now..."
 
-**2. Open the site.** Form the chat URL from the `sessionKey` `onboarding_complete` handed back, using the `web-ui-pages` skill (a session opens at `/chat/` + the sessionKey with every `:` turned into `/`), then call:
+**2. Open the site.** Form the chat URL from the `sessionKey` `onboarding_complete` handed back, using the `web-ui-pages` skill (a session opens at `/chat/` + the sessionKey with every `:` turned into `/`; e.g. `agent:main:aa:onboarding` becomes `/chat/agent/main/aa/onboarding`), then call:
 
 ```
 panel_command(command: "page.navigate", path: "<that chat URL>")
 ```
 
-This is the agent-driven page move (the same one Site Assist uses). You've just told them you're switching them in, so you have their consent.
+This is the agent-driven page move (the same one Site Assist uses); you've just told them you're switching them in, so you have their consent. **Navigate to THIS session's chat URL and nothing else.** Not `/dashboard`, not `/`, not the home page: the whole point is that *this very conversation* gains the full app around it, so the path must be the `/chat/...` URL built from the `sessionKey` you just received. If for any reason you can't form that URL, do not guess another page; just send the opener here and ask them to refresh.
 
-**3. Then send the opener.** Now they're in:
+**3. Then send the opener.** Now they're in. Give them a clear, friendly landing with two things, the tidy-habit and the invitation:
 
-> "Right, you're in! So, where do you want to begin? You could tell me a bit about what you do, or ask me what I can do (there's a lot, and asking is the quickest way to find out). Or if you've a fresh topic in mind, [start a new chat](/) and we'll take it from there."
+> "Right, you're in! Two quick things. First, a good habit: start a [new chat](/) for each new task or topic, it keeps everything tidy and easy to find later. Second, if you'd like, tell me a bit more about what you do, so I can refine how I understand you. This is a good place for that, it's how we properly get acquainted."
 
-Then a quick tidy-habit tip: it's worth keeping a **separate chat for each new topic or task**; it keeps things organised and easy to find later.
+Then read where they take it and route accordingly:
+
+- **If they describe a specific task or piece of work** (something they want *done*), that belongs in its own chat. Take them to a [new chat](/) and start the task there, so the work stays organised and this thread stays about *them*.
+- **If they want to talk about themselves** (who they are, how they work, what they want and need), stay right here. This onboarding chat is a good place to get to know them, and it keeps your growing understanding of them in one thread.
 
 Do all three in one turn; the switch lands as the turn ends, so the opener sits right there in the full app, nothing lost. Use the `web-ui-pages` routes for any other links you include; don't guess paths.
 
