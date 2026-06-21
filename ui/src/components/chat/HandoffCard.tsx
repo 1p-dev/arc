@@ -737,7 +737,7 @@ export function SubagentInlineToggle() {
     <button
       type="button"
       onClick={toggle}
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer border ${
+      className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer border ${
         showInline
           ? "bg-brand-icon/10 text-brand-icon border-brand-icon/30 hover:bg-brand-icon/20"
           : "bg-muted text-muted-foreground border-border hover:bg-muted/70"
@@ -748,7 +748,6 @@ export function SubagentInlineToggle() {
           : "Subagent chats are hidden behind pills. Click to expand them inline so you can read the back-and-forth without opening each subagent separately."
       }
     >
-      <span className={`inline-flex w-1.5 h-1.5 rounded-full ${showInline ? "bg-brand-icon" : "bg-muted-foreground/50"}`} />
       {showInline ? "Subagent chats: shown" : "Subagent chats: hidden"}
     </button>
   );

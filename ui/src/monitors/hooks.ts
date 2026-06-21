@@ -8,6 +8,7 @@ import type { SkillEntry, SkillsState } from "./skills";
 import type { MemorySystemRow, MemorySystemsState } from "./memory-systems";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "./instances";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
+import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
 import { loadServerConfig, invalidateServerConfig } from "../gateway/serverConfigCache";
 
 // ---------------------------------------------------------------------------
@@ -776,11 +777,10 @@ export function useSessionGroup(
     );
   }, [gw, sessionKey]);
 
-  // Coalesced refetch for the broad session_start trigger below. A job can
-  // spawn several workers at once, so a batch of session_start events would
-  // otherwise fire one read per event; this collapses a burst into a single
-  // read. doFetch only issues the read RPCs session_group.get + counts -- no
-  // writes, no events emitted -- so a refetch can never loop or cascade.
+  // Coalesced refetch: a job can spawn several workers at once, so a batch of
+  // session-index events would otherwise fire one read per event; this collapses
+  // a burst into a single read. doFetch only issues the read RPCs
+  // session_group.get + counts -- no writes, no events emitted -- so it never loops.
   const fetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scheduleFetch = useCallback(() => {
     if (fetchTimer.current) return;
@@ -809,41 +809,42 @@ export function useSessionGroup(
     [],
   );
 
-  // Refetch when an event is relevant to THIS tree:
-  //   - the active session itself,
-  //   - a session already in the tree (count tick, status, completion),
-  //   - or an UNKNOWN subagent session that may be a freshly spawned child.
+  // Refetch when an event is relevant to THIS tree: the active session, a session
+  // already in the tree (count tick / status / completion), or an UNKNOWN subagent
+  // session that may be a freshly spawned child. A fresh child carries its OWN
+  // session key as the event entityId, so it is neither the active session nor a
+  // known member yet -- and subagents do NOT fire session_start, they only emit
+  // action:"message". Without the ":subagent:" clause the new child would not
+  // appear until the active session next wrote a message (for a job, its announce
+  // ~a minute later) or a reload. Unrelated top-level / passthrough / auto-title
+  // (non-subagent) activity is ignored so it never churns the tree. Refetches are
+  // coalesced (scheduleFetch) so a job's burst of subagent messages collapses to a
+  // single read; doFetch only issues read RPCs, so it can never loop or cascade.
   //
-  // The last clause is the spawn fix. A freshly spawned child (a delegate helper
-  // or a job's coordinator) carries its OWN session key as the event entityId,
-  // so it is neither the active session nor a known member yet. Subagents also do
-  // NOT fire session_start -- they only emit action:"message" -- and the parent
-  // emits nothing useful around a silent spawn (before_message_write only fires
-  // for messages that contain text). Without this clause the new child would not
-  // appear until the active session next writes a message (for a job, the
-  // announce ~a minute later) or a reload. session_group.get then reconciles the
-  // new child in. Unrelated top-level / passthrough / auto-title activity
-  // (non-subagent keys) is ignored so it never churns the tree.
-  //
-  // ALL refetches are COALESCED to at most one read per ~200ms: a busy job's
-  // burst of subagent message events collapses to a single read. doFetch only
-  // issues read RPCs (session_group.get + counts) -- no writes, no events -- so a
-  // refetch can never loop or cascade.
-  useOrchestrationEvents(
-    useCallback(
-      (event) => {
-        if (event.type !== "session_index.updated") return;
-        const id = event.entityId;
-        const relevant =
-          !id ||
-          id === sessionKey ||
-          memberKeysRef.current.has(id) ||
-          id.includes(":subagent:");
-        if (relevant) scheduleFetch();
-      },
-      [sessionKey, scheduleFetch],
-    ),
-  );
+  // Subscribe ONCE per gateway with a ref-held handler: pinning the effect to [gw]
+  // keeps a single stable subscription while the handler body always reads the
+  // latest closure via the ref. Going through the shared useOrchestrationEvents
+  // hook re-subscribed on every handler-identity change -- and because this
+  // component re-renders on every poll, that churn left the handler effectively
+  // unsubscribed at poll time, so live updates never fired.
+  const onEventRef = useRef<(event: OrchestrationEvent) => void>(() => {});
+  onEventRef.current = (event) => {
+    if (event.type !== "session_index.updated") return;
+    const id = event.entityId;
+    const relevant =
+      !id ||
+      id === sessionKey ||
+      memberKeysRef.current.has(id) ||
+      id.includes(":subagent:");
+    if (relevant) scheduleFetch();
+  };
+  useEffect(() => {
+    if (!gw) return;
+    const stream = getOrchestrationEventStream(gw);
+    const unsub = stream.subscribe((event) => onEventRef.current(event));
+    return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gw]);
 
   return group;
 }
