@@ -9,16 +9,14 @@ tags: [video, image, higgsfield, seedance, banana-pro, nano-banana, soul-cinema,
 
 Routes AI video/image production prompt work to the right child skill. Both child skills below are by **Joey @ Noisy Group** ([YouTube: @noisygroup](https://www.youtube.com/@noisygroup)) — locked prompt grammars for getting consistent, photoreal output out of Higgsfield's image and video models without burning credits on rerolls.
 
-These children sit in `plugin/skill-data/` and are not in the search index — this router is the only way agents find them. Read the relevant `SKILL.md` at the runtime path below before writing any prompt.
+These children are hidden from the search index — this router is the only way agents find them. Load the relevant skill **by name** (below) with `skills_load` before writing any prompt.
 
 ## Dispatch table
 
-Paths are the runtime locations after `skills-sync.ts` writes child skills from `plugin/skill-data/` to `~/.openclaw/skill-data/`.
-
-| If the user wants to… | Load this skill | Runtime path |
-| --- | --- | --- |
-| Generate a still image (character outfit on white seamless, 6-panel character sheet, cinematic scene plate, environment plate, or chest-up face-detail portrait via Higgsfield GPT-2) — Banana Pro / Nano Banana / Soul Cinema | `banana-pro-director` | `~/.openclaw/skill-data/banana-pro-director/SKILL.md` |
-| Write a Seedance video prompt — narrative scene, action sequence, performance/concert, fashion/editorial film, atmospheric environment plate, multi-shot sequence with hard cuts, diegetic audio design | `cinema-worldbuilder` | `~/.openclaw/skill-data/cinema-worldbuilder/SKILL.md` |
+| If the user wants to… | Load this skill |
+| --- | --- |
+| Generate a still image (character outfit on white seamless, 6-panel character sheet, cinematic scene plate, environment plate, or chest-up face-detail portrait via Higgsfield GPT-2) — Banana Pro / Nano Banana / Soul Cinema | `banana-pro-director` |
+| Write a Seedance video prompt — narrative scene, action sequence, performance/concert, fashion/editorial film, atmospheric environment plate, multi-shot sequence with hard cuts, diegetic audio design | `cinema-worldbuilder` |
 
 ## Routing heuristics
 

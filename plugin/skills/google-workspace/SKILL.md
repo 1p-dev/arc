@@ -12,61 +12,73 @@ This is a router skill. When the user's request involves Google Workspace, find 
 
 > **IMPORTANT:** Use `skills_load` (by name) for every GWS child below. Do NOT pass the `~/.openclaw/skill-data/...` path to the file-reading tool -- the GWS skills live in hidden `skill-data/` and have accumulated `NOTES.md` lessons that only `skills_load` attaches. Reading the path directly returns a stale, partial skill.
 
+## ⛔ Before you route here — two checks, every time
+
+**1. Is this actually a Google Workspace job?**
+"Send me an email", "email me X", "notify me", "remind me" means the operator wants to *receive* a message — that is the platform's **own email**, NOT this skill. Use **`email-connect`** (connect their inbox, then send through it) or the **`communication`** skill / `operator_message` for notifications. Only continue here when the operator wants to act *on a Google Workspace account they have already connected* — read their Gmail, edit a Doc/Sheet, manage Drive/Calendar/Admin.
+
+**2. Is `gws` set up?** Run the preflight:
+
+```bash
+command -v gws || npm i -g @googleworkspace/cli   # not pre-installed; installing it now PERSISTS
+gws auth status                                    # auth_method != "none" ⇒ authenticated
+```
+
+- **Installing `gws` on demand is fine** — the tools area is on the PVC, so it survives restarts. What you must **NOT** do: run interactive `gws auth login` / `gws auth setup` / `gcloud auth login` on the instance, install the gcloud SDK, or ask the operator to paste verification codes / set GCP projects / make OAuth clients. That browser-OAuth dance cannot complete on a headless pod and has burned 170+ turns.
+- If `auth_status` is `"none"`, the Google account isn't connected yet. Connecting is a one-time, mostly **off-pod** step — a service-account key for Drive/Sheets/Docs/Calendar (on resources shared with it), or an off-pod user-OAuth token for Gmail **read**. See `gws-shared` → Authentication.
+- For **sending email**, don't connect gws at all — gws cannot send Gmail as a user. Use the native email path from check 1.
+
 ## Prerequisites
 
-1. The `gws` CLI must be installed and on `$PATH`.
-2. `skills_load skill="gws-shared"` before any other GWS skill (covers auth, global flags, output formatting).
-
-## Authentication -- remote users
-
-The operator may not be on the same machine as the agent. Browser-based OAuth flows (`gws auth login`) will not work because the redirect goes to `localhost` on the server, not the operator's browser. Prefer service account authentication (`GOOGLE_APPLICATION_CREDENTIALS`) or pre-existing credentials. If interactive OAuth is unavoidable, use `gws auth login --no-launch-browser` and send the authorisation URL to the operator (via `teammate_message`) so they can complete it in their own browser and paste back the code.
+1. `gws` installed (install on demand — it persists) and **authenticated** for the use case (check 2). Gmail **send** is not a gws job — route it to `email-connect`.
+2. `skills_load skill="gws-shared"` before any other GWS skill (covers install, auth, global flags, output formatting).
 
 ## Service Skills
 
-Match the user's request to one of these skills and load it with `skills_load skill="<name>"` (the leaf name is the last path segment, e.g. `gws-gmail-send`). Paths are shown only as a debug reference -- never pass them to the file-reading tool.
+Match the user's request to one of these skills and load it:
 
-| Request involves | Skill path | Covers |
-|-----------------|-----------|--------|
-| Email (send, read, search, labels, filters) | `~/.openclaw/skill-data/gws-gmail/SKILL.md` | Full Gmail API |
-| Sending a specific email | `~/.openclaw/skill-data/gws-gmail-send/SKILL.md` | Composing and sending |
-| Email triage / inbox management | `~/.openclaw/skill-data/gws-gmail-triage/SKILL.md` | Bulk label, archive, filter |
-| Calendar (events, scheduling) | `~/.openclaw/skill-data/gws-calendar/SKILL.md` | Full Calendar API |
-| Checking agenda / free-busy | `~/.openclaw/skill-data/gws-calendar-agenda/SKILL.md` | Agenda views, availability |
-| Creating calendar events | `~/.openclaw/skill-data/gws-calendar-insert/SKILL.md` | Event creation |
-| Files, folders, sharing | `~/.openclaw/skill-data/gws-drive/SKILL.md` | Full Drive API |
-| Uploading files | `~/.openclaw/skill-data/gws-drive-upload/SKILL.md` | File upload |
-| Google Docs (create, read, edit) | `~/.openclaw/skill-data/gws-docs/SKILL.md` | Full Docs API |
-| Writing or editing a document | `~/.openclaw/skill-data/gws-docs-write/SKILL.md` | Document editing |
-| Google Sheets (create, read, edit) | `~/.openclaw/skill-data/gws-sheets/SKILL.md` | Full Sheets API |
-| Reading spreadsheet data | `~/.openclaw/skill-data/gws-sheets-read/SKILL.md` | Sheet reading |
-| Appending rows to a sheet | `~/.openclaw/skill-data/gws-sheets-append/SKILL.md` | Row append |
-| Google Chat (spaces, messages) | `~/.openclaw/skill-data/gws-chat/SKILL.md` | Full Chat API |
-| Sending a chat message | `~/.openclaw/skill-data/gws-chat-send/SKILL.md` | Message sending |
-| Google Meet (meetings, recordings) | `~/.openclaw/skill-data/gws-meet/SKILL.md` | Full Meet API |
-| Google Tasks (task lists, tasks) | `~/.openclaw/skill-data/gws-tasks/SKILL.md` | Full Tasks API |
-| Gmail push notifications / watch | `~/.openclaw/skill-data/gws-gmail-watch/SKILL.md` | Pub/Sub watch |
-| Admin (users, groups, orgunits) | `~/.openclaw/skill-data/gws-admin/SKILL.md` | Directory API |
-| Admin reports / audit logs | `~/.openclaw/skill-data/gws-admin-reports/SKILL.md` | Reports API |
-| Alert Center (security alerts) | `~/.openclaw/skill-data/gws-alertcenter/SKILL.md` | Alert Center API |
-| Apps Script (projects, deployments) | `~/.openclaw/skill-data/gws-apps-script/SKILL.md` | Apps Script API |
-| Apps Script push deploy | `~/.openclaw/skill-data/gws-apps-script-push/SKILL.md` | Push and deploy |
-| Classroom (courses, students) | `~/.openclaw/skill-data/gws-classroom/SKILL.md` | Classroom API |
-| Cloud Identity (groups, memberships) | `~/.openclaw/skill-data/gws-cloudidentity/SKILL.md` | Cloud Identity API |
-| Events (subscriptions, notifications) | `~/.openclaw/skill-data/gws-events/SKILL.md` | Google Events API |
-| Events renew subscription | `~/.openclaw/skill-data/gws-events-renew/SKILL.md` | Subscription renewal |
-| Events subscribe | `~/.openclaw/skill-data/gws-events-subscribe/SKILL.md` | Create subscription |
-| Google Forms (create, manage) | `~/.openclaw/skill-data/gws-forms/SKILL.md` | Forms API |
-| Groups settings | `~/.openclaw/skill-data/gws-groupssettings/SKILL.md` | Groups Settings API |
-| Google Keep (notes, lists) | `~/.openclaw/skill-data/gws-keep/SKILL.md` | Keep API |
-| Licensing (assign, manage) | `~/.openclaw/skill-data/gws-licensing/SKILL.md` | Licensing API |
-| Model Armor (AI safety) | `~/.openclaw/skill-data/gws-modelarmor/SKILL.md` | Model Armor API |
-| Model Armor create template | `~/.openclaw/skill-data/gws-modelarmor-create-template/SKILL.md` | Template creation |
-| Model Armor sanitise prompt | `~/.openclaw/skill-data/gws-modelarmor-sanitize-prompt/SKILL.md` | Prompt sanitisation |
-| Model Armor sanitise response | `~/.openclaw/skill-data/gws-modelarmor-sanitize-response/SKILL.md` | Response sanitisation |
-| People / Contacts | `~/.openclaw/skill-data/gws-people/SKILL.md` | People API |
-| Reseller (subscriptions, customers) | `~/.openclaw/skill-data/gws-reseller/SKILL.md` | Reseller API |
-| Google Slides (presentations) | `~/.openclaw/skill-data/gws-slides/SKILL.md` | Slides API |
-| Google Vault (holds, exports) | `~/.openclaw/skill-data/gws-vault/SKILL.md` | Vault API |
+| Request involves | Load (by name) | Covers |
+|-----------------|----------------|--------|
+| Gmail **read** / search / labels / filters | `gws-gmail` | Gmail API (read side; **send is not a gws job** — see below) |
+| **Sending** an email | `email-connect` (native SMTP) | gws cannot send Gmail as a user; use the connected inbox |
+| Email triage / inbox management | `gws-gmail-triage` | Bulk label, archive, filter |
+| Calendar (events, scheduling) | `gws-calendar` | Full Calendar API |
+| Checking agenda / free-busy | `gws-calendar-agenda` | Agenda views, availability |
+| Creating calendar events | `gws-calendar-insert` | Event creation |
+| Files, folders, sharing | `gws-drive` | Full Drive API |
+| Uploading files | `gws-drive-upload` | File upload |
+| Google Docs (create, read, edit) | `gws-docs` | Full Docs API |
+| Writing or editing a document | `gws-docs-write` | Document editing |
+| Google Sheets (create, read, edit) | `gws-sheets` | Full Sheets API |
+| Reading spreadsheet data | `gws-sheets-read` | Sheet reading |
+| Appending rows to a sheet | `gws-sheets-append` | Row append |
+| Google Chat (spaces, messages) | `gws-chat` | Full Chat API |
+| Sending a chat message | `gws-chat-send` | Message sending |
+| Google Meet (meetings, recordings) | `gws-meet` | Full Meet API |
+| Google Tasks (task lists, tasks) | `gws-tasks` | Full Tasks API |
+| Gmail push notifications / watch | `gws-gmail-watch` | Pub/Sub watch |
+| Admin (users, groups, orgunits) | `gws-admin` | Directory API |
+| Admin reports / audit logs | `gws-admin-reports` | Reports API |
+| Alert Center (security alerts) | `gws-alertcenter` | Alert Center API |
+| Apps Script (projects, deployments) | `gws-apps-script` | Apps Script API |
+| Apps Script push deploy | `gws-apps-script-push` | Push and deploy |
+| Classroom (courses, students) | `gws-classroom` | Classroom API |
+| Cloud Identity (groups, memberships) | `gws-cloudidentity` | Cloud Identity API |
+| Events (subscriptions, notifications) | `gws-events` | Google Events API |
+| Events renew subscription | `gws-events-renew` | Subscription renewal |
+| Events subscribe | `gws-events-subscribe` | Create subscription |
+| Google Forms (create, manage) | `gws-forms` | Forms API |
+| Groups settings | `gws-groupssettings` | Groups Settings API |
+| Google Keep (notes, lists) | `gws-keep` | Keep API |
+| Licensing (assign, manage) | `gws-licensing` | Licensing API |
+| Model Armor (AI safety) | `gws-modelarmor` | Model Armor API |
+| Model Armor create template | `gws-modelarmor-create-template` | Template creation |
+| Model Armor sanitise prompt | `gws-modelarmor-sanitize-prompt` | Prompt sanitisation |
+| Model Armor sanitise response | `gws-modelarmor-sanitize-response` | Response sanitisation |
+| People / Contacts | `gws-people` | People API |
+| Reseller (subscriptions, customers) | `gws-reseller` | Reseller API |
+| Google Slides (presentations) | `gws-slides` | Slides API |
+| Google Vault (holds, exports) | `gws-vault` | Vault API |
 
 ## Multiple services
 
