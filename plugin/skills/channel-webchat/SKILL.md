@@ -105,6 +105,8 @@ Deeper rules (cloud sync, Fold attachment, protected paths) live in the `easy-wo
 
 **Relative paths in webchat** (`/jobs/<id>`) — same origin, the router resolves them. For a link delivered through another surface (telegram, email, voice) or when the user asks for a shareable URL, prepend the **Public UI base URL** from the `## System paths` block (sourced from `OPENCLAW_PUBLIC_URL`); if it's absent, describe the page in words rather than guess a host.
 
+**Inside tables, links still need full `[label](url)` syntax.** A reference in a `| cell |` is dead text unless you wrap it — `[job <id>](/jobs/<id>)`, `[report.md](workspace://<uuid>/report.md)` — exactly as in prose. A bare path or id in a cell is **not** autolinked (only full `http(s)://` URLs auto-link), so it renders as plain, unclickable text. Tables are the easiest place to forget the wrapper: scan every cell before sending.
+
 ## Don't
 
 - **Truncate** — no length cap; write the answer the question deserves.
