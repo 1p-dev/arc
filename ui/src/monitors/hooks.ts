@@ -776,25 +776,66 @@ export function useSessionGroup(
     );
   }, [gw, sessionKey]);
 
+  // Coalesced refetch for the broad session_start trigger below. A job can
+  // spawn several workers at once, so a batch of session_start events would
+  // otherwise fire one read per event; this collapses a burst into a single
+  // read. doFetch only issues the read RPCs session_group.get + counts -- no
+  // writes, no events emitted -- so a refetch can never loop or cascade.
+  const fetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleFetch = useCallback(() => {
+    if (fetchTimer.current) return;
+    fetchTimer.current = setTimeout(() => {
+      fetchTimer.current = null;
+      doFetch();
+    }, 200);
+  }, [doFetch]);
+
   useEffect(() => {
     setGroup(null);
     memberKeysRef.current = new Set();
+    if (fetchTimer.current) {
+      clearTimeout(fetchTimer.current);
+      fetchTimer.current = null;
+    }
     if (!sessionKey) return;
     doFetch();
   }, [sessionKey, doFetch]);
 
-  // Refresh when a member's index row changes (new spawn, count tick, status
-  // change). entityId is the session key; refetch only for the active session
-  // or a known member to avoid storms from unrelated sessions.
+  // Drop any pending coalesced refetch on unmount.
+  useEffect(
+    () => () => {
+      if (fetchTimer.current) clearTimeout(fetchTimer.current);
+    },
+    [],
+  );
+
+  // Refresh when a member's index row changes (count tick, status change):
+  // entityId is the session key, so the active session or a known member
+  // refetches IMMEDIATELY (unchanged). Unrelated sessions are dropped to avoid
+  // storms.
+  //
+  // EXCEPT a brand-new session_start: a freshly spawned child carries its OWN
+  // key as entityId (not yet a known member), so the guard above would drop it
+  // and the tree would not show the spawn until a reload. The parent does NOT
+  // reliably emit afterwards either -- before_message_write only fires for
+  // messages with text, so a silent spawn (tool-call/tool-result, no prose)
+  // produces no parent event. session_start IS emitted for the child, so refetch
+  // on it -- but COALESCED (a job can spawn a burst of workers) -- and let
+  // session_group.get reconcile the new child into the tree.
   useOrchestrationEvents(
     useCallback(
       (event) => {
         if (event.type !== "session_index.updated") return;
         const id = event.entityId;
-        if (id && id !== sessionKey && !memberKeysRef.current.has(id)) return;
-        doFetch();
+        if (!id || id === sessionKey || memberKeysRef.current.has(id)) {
+          doFetch();
+          return;
+        }
+        const isSessionStart =
+          (event.payload as { action?: string } | undefined)?.action === "session_start";
+        if (isSessionStart) scheduleFetch();
       },
-      [sessionKey, doFetch],
+      [sessionKey, doFetch, scheduleFetch],
     ),
   );
 
