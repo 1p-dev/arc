@@ -103,6 +103,7 @@ import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { normalizeToolName } from "../../tool-policy.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
+import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
 import { DEFAULT_BOOTSTRAP_FILENAME } from "../../workspace.js";
 import { isRunnerAbortError, isSessionsYieldAbort } from "../abort.js";
 import { isCacheTtlEligibleProvider } from "../cache-ttl.js";
@@ -3368,6 +3369,13 @@ export async function runEmbeddedAttempt(
               assistantTexts,
               lastAssistant,
               usage: getUsageTotals(),
+              // True current context occupancy = the FINAL sub-call's prompt
+              // only. `getUsageTotals()` above sums every sub-call, which
+              // re-counts the cached prefix per call under prompt caching and
+              // overstates the window usage (mirrors run.ts:lastCallUsage).
+              lastCallPromptTokens: derivePromptTokens( // secret-scan-ok (function call, not a secret)
+                normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
+              ),
             },
             {
               agentId: hookAgentId,

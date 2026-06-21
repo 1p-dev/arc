@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+
+// getSessionContextUsage pulls the model/window from loadSessionMeta (which
+// reads the session store). Stub it so the test only exercises the index-row
+// token maths + the over-window guard, with a fixed 1M window.
+vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
+  loadSessionMeta: vi.fn(async () => ({
+    model: "claude-opus-4-8",
+    modelProvider: "anthropic",
+    contextTokens: 1_000_000,
+  })),
+}));
+
+import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { getSessionContextUsage } from "../../plugin/src/session-context-usage.js";
+import { derivePromptTokensFromRawUsage } from "../../plugin/src/hooks/last-call-usage.js";
+
+let tmpDir: string;
+
+beforeEach(() => {
+  tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "ctx-usage-"));
+  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+});
+
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+  try {
+    nodeFs.rmSync(tmpDir, { recursive: true, force: true });
+  } catch {}
+});
+
+function insertRow(params: {
+  sessionKey: string;
+  inputTokens: number;
+  lastTurnPromptTokens: number;
+}) {
+  getDb()
+    .prepare(
+      `INSERT INTO session_index
+         (sessionKey, sessionId, agentId, messageCount, createdAt, updatedAt, inputTokens, lastTurnPromptTokens)
+       VALUES (?, 'sid', 'main', 10, ?, ?, ?, ?)`,
+    )
+    .run(
+      params.sessionKey,
+      "2026-06-22T00:00:00.000Z",
+      "2026-06-22T00:00:00.000Z",
+      params.inputTokens,
+      params.lastTurnPromptTokens,
+    );
+}
+
+describe("getSessionContextUsage over-window guard", () => {
+  // The live ai.host.example.com bug: a multi-call turn stored a cache-summed
+  // lastTurnPromptTokens (1,068,381) that exceeds the 1M window. The gauge must
+  // NOT fall back to min(cumulative, window) = 100% ("1M/1M"); it must report
+  // "unknown" and let the next turn self-heal the row.
+  it("returns unknown (not a false 100%) when lastTurn exceeds the window", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:over-window",
+      inputTokens: 2_243_210,
+      lastTurnPromptTokens: 1_068_381,
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:over-window");
+    expect(usage).not.toBeNull();
+    expect(usage!.source).toBe("none");
+    expect(usage!.effective).toBe(0);
+    expect(usage!.pct).toBeNull();
+    expect(usage!.bucket).toBe("unknown");
+    // It must NOT have substituted the cumulative figure capped at the window.
+    expect(usage!.pct).not.toBe(100);
+  });
+
+  it("reports the true ~36% when lastTurn is the real last-call size", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:healthy",
+      inputTokens: 2_243_210,
+      lastTurnPromptTokens: 357_075, // final sub-call only
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:healthy");
+    expect(usage!.source).toBe("last-turn");
+    expect(usage!.effective).toBe(357_075);
+    expect(usage!.pct).toBeCloseTo(35.7, 1);
+    expect(usage!.bucket).toBe("ok");
+  });
+
+  it("still uses cumulative-capped when there is NO per-turn figure at all", async () => {
+    // Pre-#82 row (no per-turn tracking). The cumulative fallback is preserved
+    // for this genuine "no last-turn data" case only.
+    insertRow({
+      sessionKey: "agent:main:aa:legacy",
+      inputTokens: 2_243_210,
+      lastTurnPromptTokens: 0,
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:legacy");
+    expect(usage!.source).toBe("cumulative-capped");
+    expect(usage!.effective).toBe(1_000_000);
+    expect(usage!.pct).toBe(100);
+  });
+});
+
+describe("derivePromptTokensFromRawUsage (gateway-predating fallback)", () => {
+  it("sums input + cacheRead + cacheWrite of a single camelCase usage", () => {
+    expect(
+      derivePromptTokensFromRawUsage({ input: 2, output: 331, cacheRead: 356_323, cacheWrite: 750 }),
+    ).toBe(357_075);
+  });
+
+  it("tolerates raw snake_case provider usage", () => {
+    expect(
+      derivePromptTokensFromRawUsage({
+        input_tokens: 2,
+        cache_read_input_tokens: 356_323,
+        cache_creation_input_tokens: 750,
+      }),
+    ).toBe(357_075);
+  });
+
+  it("handles the prompt_tokens_details.cached_tokens variant", () => {
+    expect(
+      derivePromptTokensFromRawUsage({
+        prompt_tokens: 1_000,
+        prompt_tokens_details: { cached_tokens: 5_000 },
+      }),
+    ).toBe(6_000);
+  });
+
+  it("returns 0 for missing / non-object usage", () => {
+    expect(derivePromptTokensFromRawUsage(undefined)).toBe(0);
+    expect(derivePromptTokensFromRawUsage(null)).toBe(0);
+    expect(derivePromptTokensFromRawUsage({})).toBe(0);
+  });
+});

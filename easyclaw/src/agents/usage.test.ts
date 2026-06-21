@@ -181,6 +181,48 @@ describe("derivePromptTokens", () => {
   });
 });
 
+describe("current context size = final sub-call only (gauge fix)", () => {
+  // The llm_output hook used to derive `lastTurnPromptTokens` from the
+  // per-turn SUMMED usage. The runner emits the FINAL sub-call's usage as
+  // `lastCallPromptTokens` = derivePromptTokens(normalizeUsage(lastAssistant.usage)).
+  // This locks that the final-call figure is the true ~357k context, while the
+  // summed figure (~1.07M) is what falsely tripped the gauge to 100% on a 1M
+  // window. Numbers are the live ai.host.example.com session.
+  const subCalls = [
+    { input: 2, cacheRead: 0, cacheWrite: 354_979 },
+    { input: 2, cacheRead: 354_979, cacheWrite: 1_344 },
+    { input: 2, cacheRead: 356_323, cacheWrite: 750 },
+  ];
+
+  it("uses ONLY the final sub-call, not the per-turn sum", () => {
+    const lastCall = subCalls[subCalls.length - 1];
+    expect(derivePromptTokens(normalizeUsage(lastCall))).toBe(357_075);
+
+    const summed = subCalls.reduce(
+      (acc, c) => ({
+        input: acc.input + c.input,
+        cacheRead: acc.cacheRead + c.cacheRead,
+        cacheWrite: acc.cacheWrite + c.cacheWrite,
+      }),
+      { input: 0, cacheRead: 0, cacheWrite: 0 },
+    );
+    // The old (wrong) summed figure exceeds a 1M window -> what pinned the gauge.
+    expect(derivePromptTokens(normalizeUsage(summed))).toBe(1_068_381);
+  });
+
+  it("derives the final-call figure from raw snake_case provider usage", () => {
+    expect(
+      derivePromptTokens(
+        normalizeUsage({
+          input_tokens: 2,
+          cache_read_input_tokens: 356_323,
+          cache_creation_input_tokens: 750,
+        }),
+      ),
+    ).toBe(357_075);
+  });
+});
+
 describe("deriveSessionTotalTokens", () => {
   it("includes cache tokens in total calculation", () => {
     const totalTokens = deriveSessionTotalTokens({

@@ -169,7 +169,11 @@ export function ContextUsageIndicator({
     // Authoritative path: window = what the GATEWAY resolved for THIS session,
     // numerator = model-reported last-turn prompt size. Render nothing until it
     // resolves -- a one-time settle on load, never a flicker afterwards.
-    if (!usage || !usage.contextWindow || usage.contextWindow <= 0) return null;
+    // `effective <= 0` means the server couldn't trust any figure (e.g. it
+    // rejected an over-window/stale last-turn value -> source "none"); hide the
+    // gauge rather than show a misleading 0%. It self-heals on the next turn.
+    if (!usage || !usage.contextWindow || usage.contextWindow <= 0 || usage.effective <= 0)
+      return null;
     contextWindow = usage.contextWindow;
     effective = usage.effective;
   } else {

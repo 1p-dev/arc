@@ -136,15 +136,35 @@ export async function getSessionContextUsage(
 
   let effective = 0;
   let source: SessionContextUsage["source"] = "none";
-  if (lastTurn > 0 && (!contextWindow || lastTurn <= contextWindow * 1.05)) {
-    effective = lastTurn;
-    source = "last-turn";
+  if (lastTurn > 0) {
+    // We HAVE a per-turn figure. Use it when it physically fits the window
+    // (+5% slack for system-prompt/overhead drift). If it EXCEEDS the window it
+    // is stale or wrong (a row from an older build, or a pre-fix cache-summed
+    // value), so the honest answer is "unknown" -- fall through to source
+    // "none". We deliberately do NOT substitute the cumulative figure here:
+    // cumulative `inputTokens` is a per-session running total that answers a
+    // different question and, capped at the window, would falsely pin the gauge
+    // to 100%. (The value self-heals on the next turn's llm_output.)
+    if (!contextWindow || lastTurn <= contextWindow * 1.05) {
+      effective = lastTurn;
+      source = "last-turn";
+    }
   } else if (cumulative > 0) {
+    // No per-turn figure at all (brand-new session, or a row written before
+    // per-turn tracking existed). Cumulative input is the only signal we have;
+    // cap it at the window so the gauge still shows something sensible.
     effective = contextWindow ? Math.min(cumulative, contextWindow) : cumulative;
     source = contextWindow ? "cumulative-capped" : "cumulative";
   }
 
-  const pct = contextWindow ? Math.min(100, (effective / contextWindow) * 100) : null;
+  // pct is null (=> bucket "unknown") when there is no usable figure: either no
+  // window, or we rejected an over-window last-turn and had nothing to fall
+  // back to. The UI hides the gauge in that case rather than rendering a
+  // misleading 0%.
+  const pct =
+    contextWindow && effective > 0
+      ? Math.min(100, (effective / contextWindow) * 100)
+      : null;
   const bucket: SessionContextUsage["bucket"] =
     pct == null
       ? "unknown"

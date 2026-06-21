@@ -14,6 +14,7 @@ import {
   emitSessionIndexUpdated,
 } from "../events/publishers.js";
 import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
+import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
 
 /**
  * Install the four hooks that keep the per-session SQLite index in sync
@@ -131,20 +132,34 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     if (!sessionKey) return;
     const usage = _event.usage;
     if (!usage) return;
+    // `usage` is the per-turn TOTAL accumulated across every model sub-call of
+    // the agentic tool loop (`getUsageTotals()`). Its `input`/`output` are the
+    // right thing to ADD to the CUMULATIVE columns -- those are meant to grow.
     const input = typeof usage.input === "number" ? usage.input : 0;
     const output = typeof usage.output === "number" ? usage.output : 0;
-    // Last-turn outgoing prompt size = fresh input + cached prompt prefix
-    // (read + write). This is what actually has to fit a candidate model's
-    // window when the user is offered a /model switch -- the cumulative
-    // `inputTokens` figure is per-session and grows past any window on long
-    // chats even when the real prompt has been compacted down. The model
-    // picker (UI side) prefers `lastTurnPromptTokens` over the cumulative.
-    const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
-    const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
-    const lastTurnPromptTokens = input + cacheRead + cacheWrite;
+    // `lastTurnPromptTokens` must be the TRUE current context-window occupancy
+    // = the FINAL sub-call's outgoing prompt only, NOT the summed `usage`. With
+    // prompt caching each sub-call re-reports the cached prefix in `cacheRead`,
+    // so `input + cacheRead + cacheWrite` over the SUM triple-counts it and
+    // balloons a ~357k context to ~1M on a 3-call turn -- which then trips the
+    // gauge's over-window guard and falsely pins it to 100%. The gateway
+    // computes the last-call figure for us and ships it as
+    // `lastCallPromptTokens`; fall back to normalising the raw
+    // `lastAssistant.usage` for gateways that predate that field.
+    let lastTurnPromptTokens =
+      typeof _event.lastCallPromptTokens === "number" && _event.lastCallPromptTokens > 0
+        ? _event.lastCallPromptTokens
+        : 0;
+    if (lastTurnPromptTokens === 0) {
+      lastTurnPromptTokens = derivePromptTokensFromRawUsage( // secret-scan-ok (function call, not a secret)
+        (_event.lastAssistant as { usage?: unknown } | undefined)?.usage,
+      );
+    }
     if (input === 0 && output === 0 && lastTurnPromptTokens === 0) return;
     try {
-      sessionIndexAddTokens(sessionKey, input, output, lastTurnPromptTokens);
+      // Pass `undefined` (not 0) when we have no last-call figure so the column
+      // KEEPS its previous good value rather than being clobbered.
+      sessionIndexAddTokens(sessionKey, input, output, lastTurnPromptTokens || undefined);
     } catch (err) {
       api.logger.warn(`session-index: llm_output failed: ${err}`);
     }

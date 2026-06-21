@@ -1633,6 +1633,13 @@ export type PluginHookLlmOutputEvent = {
   model: string;
   assistantTexts: string[];
   lastAssistant?: unknown;
+  /**
+   * `usage` is the per-turn TOTAL accumulated across every model sub-call in
+   * the agentic tool loop (`getUsageTotals()`). With prompt caching each
+   * sub-call re-reports the cached prefix in `cacheRead`, so this SUM
+   * over-counts the actual context size on a multi-call turn -- do NOT use it
+   * as "current context window occupancy".
+   */
   usage?: {
     input?: number;
     output?: number;
@@ -1640,6 +1647,16 @@ export type PluginHookLlmOutputEvent = {
     cacheWrite?: number;
     total?: number;
   };
+  /**
+   * Outgoing prompt size of the FINAL sub-call only (`input + cacheRead +
+   * cacheWrite` of `lastAssistant.usage`). Unlike `usage` this is the true
+   * current context-window occupancy -- it does not re-count the cached prefix
+   * across sub-calls. Consumers that gauge "how full is the window" (the
+   * session-index `lastTurnPromptTokens` column, the context-usage gauge)
+   * should use THIS, not `usage`. `undefined` when the final assistant message
+   * carried no usage.
+   */
+  lastCallPromptTokens?: number;
 };
 
 // agent_end hook
