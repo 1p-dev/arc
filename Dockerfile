@@ -152,6 +152,26 @@ RUN CI=true pnpm prune --prod && \
     find dist -type f \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' \) -delete
 
 # ============================================
+# Stage 3b: Email channel plugin (ISOLATED build)
+# ============================================
+# email's package.json declares `openclaw` (the whole ~2.5GB gateway) as a
+# devDependency. Installing it inline in the final stage baked a ~2.5GB dev layer
+# that `npm prune --omit=dev` could NOT reclaim (a later layer cannot shrink an
+# earlier one), bloating the runtime image. The bundle externalises openclaw
+# (esbuild `external`) and there is no tsc step, so openclaw is only ever
+# installed-then-discarded. Build it here; COPY only the pruned prod result.
+FROM ${EASYCLAW_NODE_IMAGE} AS email-build
+WORKDIR /email
+COPY plugin-email-channel/package.json plugin-email-channel/package-lock.json ./
+RUN --mount=type=cache,id=npm-cache,target=/root/.npm NODE_ENV=development npm ci
+COPY plugin-email-channel/ ./
+RUN node scripts/build.mjs \
+    && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
+    && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \
+    && sed -i 's|"./index.ts"|"./dist/index.js"|g' package.json \
+    && npm prune --omit=dev
+
+# ============================================
 # Stage 4: Final Runtime
 # ============================================
 FROM ${EASYCLAW_NODE_IMAGE}
@@ -283,8 +303,8 @@ RUN chmod 755 /usr/local/bin/sandbox-agent \
 # (every release) don't reinstall the dep trees.
 COPY --chown=node:node plugin/package.json plugin/package-lock.json /app/team-orchestration/
 RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/team-orchestration && NODE_ENV=development npm ci
-COPY --chown=node:node plugin-email-channel/package.json plugin-email-channel/package-lock.json /app/email/
-RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/email && NODE_ENV=development npm ci
+# (email channel is built in the isolated `email-build` stage above, so its
+#  ~2.5GB `openclaw` devDep never lands in a runtime-image layer.)
 
 # ── Volatile content (changes every release; keep LAST) ─────────────
 
@@ -361,22 +381,14 @@ COPY --chown=node:node plugin/extensions/easy-models /app/easy-models
 RUN mkdir -p /app/easy-models/node_modules \
     && ln -s /app/team-orchestration/node_modules/openclaw /app/easy-models/node_modules/openclaw
 
-# Build the email channel bundle (source copied over the npm-ci layer, same
-# pattern as the plugin above). imapflow / mailparser / nodemailer are kept
-# external (dynamic-require + iconv-lite tables don't bundle cleanly) so we
-# retain production node_modules for them after build.
-# The package.json `openclaw.extensions` entry MUST be repointed at the built
-# bundle: discovery takes the package-extensions branch when that field
-# exists, and a declared-but-missing entry (index.ts is deleted below) drops
-# the plugin SILENTLY -- this is what broke the email channel on Docker
-# deployments (bare metal ships the TS source, so it never hit this).
-COPY --chown=node:node plugin-email-channel /app/email
-RUN cd /app/email \
-    && node scripts/build.mjs \
-    && rm -rf src/ index.ts test/ scripts/ docs/ tsconfig.json vitest.config.ts zod-repro*.mjs \
-    && sed -i 's|"entry": "index.ts"|"entry": "dist/index.js"|' openclaw.plugin.json \
-    && sed -i 's|"./index.ts"|"./dist/index.js"|g' package.json \
-    && npm prune --omit=dev
+# Email channel: copy the prod-only, already-built result from the isolated
+# `email-build` stage (its dev deps -- incl. the ~2.5GB `openclaw` devDep -- never
+# reach this image). imapflow / mailparser / nodemailer stay external + retained as
+# prod node_modules. The openclaw.plugin.json `entry` is repointed to dist/index.js
+# IN THAT STAGE: a declared-but-missing entry drops the plugin SILENTLY (bare metal
+# ships TS source so it never hit this) -- this is what broke the email channel on
+# Docker deployments, so the rewrite must happen before this copy.
+COPY --from=email-build --chown=node:node /email /app/email
 
 # Stamp build info (version + commit from build args; no .git in context)
 ARG BUILD_COMMIT
