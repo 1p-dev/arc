@@ -4,6 +4,7 @@ import { useOrchestrationEvents } from "./useOrchestrationEvents";
 import { useVisiblePolling } from "./useVisiblePolling";
 import { getWorkspaceList, invalidateWorkspaceList } from "./workspaceCache";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
+import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { toast } from "sonner";
 import {
   clearAccountCooldown,
@@ -984,7 +985,7 @@ export function useJobsApi() {
         } else {
           const text = extractChatText(msg);
           if (!text) continue;
-          if (msg.role === "user" && isForgeBootstrapMessage(text)) continue;
+          if (msg.role === "user" && (isForgeBootstrapMessage(text) || isHiddenKickoffMessage(text))) continue;
           content = text;
         }
 

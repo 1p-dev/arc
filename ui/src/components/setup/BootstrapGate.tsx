@@ -7,6 +7,11 @@ import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorks
 import type { RunCompleteInfo } from "@/hooks/useChatSync";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
+import {
+  ONBOARDING_SESSION_KEY,
+  ONBOARDING_SESSION_PATH,
+  ONBOARDING_KICKOFF,
+} from "@/lib/onboardingSession";
 
 type OnboardingStatusPayload = {
   onboarded?: boolean;
@@ -165,40 +170,29 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
   const { status } = useGatewayStatus();
   const sawDisconnect = useRef(false);
   const transitioned = useRef(false);
-  const handoffArmed = useRef(false);
-  const handoffPath = useRef<string | undefined>(undefined);
   const [providerError, setProviderError] = useState<string | null>(null);
   const [showModal, setShowModal] = useState(false);
 
-  // Hand off to the app exactly once. No full reload: onboarding completes
-  // while the gateway stays up, so we just drop the overlay (handleOnboarded
-  // sets the URL to the navigated path and flips the gate, so the full app
-  // remounts straight onto that chat); the live connection is reused.
+  // Hand off into the full app exactly once, on the onboarding session's own
+  // (fixed, known) URL. No reload: the providers + live connection above the
+  // gate are reused; handleOnboarded sets the URL and flips the gate so the app
+  // remounts straight onto this same conversation.
   const finish = useCallback(() => {
     if (transitioned.current) return;
     transitioned.current = true;
-    onOnboarded(handoffPath.current);
+    onOnboarded(ONBOARDING_SESSION_PATH);
   }, [onOnboarded]);
 
-  // The agent drives the hand-off: when it's done it calls the `page.navigate`
-  // panel command (the same agent-driven navigation Site Assist uses), passing
-  // its own chat URL. We don't move the overlay's router or flip mid-stream --
-  // just record the target and arm it, so the turn (its marker write AND its
-  // "where do you want to begin" opener) finishes first.
-  const handlePageNavigate = useCallback((path: string) => {
-    handoffPath.current = path;
-    handoffArmed.current = true;
-  }, []);
-
-  // On the turn where the agent armed the hand-off, confirm the completion
-  // marker really landed (defence-in-depth -- onboarding_complete sets it
-  // first), give the opener a beat to read, then drop the overlay.
+  // Drop the overlay once setup is recorded. onboarding_complete sets the
+  // completion marker on the agent's final turn; the next run-complete sees it
+  // (status onboarded) and, after a beat for the opener to read, transitions.
+  // This does NOT depend on the agent's page.navigate firing -- the session path
+  // is fixed and known, so the UI can always land it.
   const handleRunComplete = useCallback((info: RunCompleteInfo) => {
     if (!info.success) {
       if (info.error) setProviderError(info.error);
       return;
     }
-    if (!handoffArmed.current) return;
     gw.request("onboarding.status", {})
       .then((res) => {
         const payload = res.payload as OnboardingStatusPayload | undefined;
@@ -236,13 +230,13 @@ function BootstrapChat({ onOnboarded }: { onOnboarded: (path?: string) => void }
       )}
       <ChatArtifactWorkspace
         agentName="main"
-        autoSendMessage="Hello, where do I begin?"
+        sessionKey={ONBOARDING_SESSION_KEY}
+        autoSendMessage={ONBOARDING_KICKOFF}
         placeholder="Type a message..."
         centerOnEmpty
         hideAttachments
         hideVoiceCall
         onRunComplete={handleRunComplete}
-        onPageNavigate={handlePageNavigate}
         welcomeMessage={
           <div className="w-full max-w-[795px] mx-auto px-3 pb-4 text-center">
             <h2 className="text-lg font-semibold text-foreground">

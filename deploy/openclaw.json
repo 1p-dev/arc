@@ -73,7 +73,7 @@
       {
         "id": "main",
         "default": true,
-        "name": "Agency",
+        "name": "Easy",
         "workspace": "/home/node/.openclaw/workspaces/main",
         "subagents": {
           "allowAgents": [
@@ -81,7 +81,7 @@
           ]
         },
         "identity": {
-          "name": "Agency",
+          "name": "Easy",
           "emoji": "\ud83e\udd16"
         }
       }

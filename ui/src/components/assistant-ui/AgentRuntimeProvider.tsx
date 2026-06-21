@@ -164,6 +164,10 @@ export interface AutoSendMessageConfig {
   displayText?: string;
   extraSystemPrompt?: string;
   suppressPreview?: boolean;
+  /** Only fire if the session's history is empty once it has loaded. Used by the
+   *  onboarding kickoff so it triggers the first turn on a fresh session but
+   *  never re-fires when an existing onboarding session is reopened. */
+  onlyWhenEmpty?: boolean;
 }
 
 interface ChatUploadProgressState {
@@ -324,27 +328,57 @@ export function AgentRuntimeProvider({
   const isMobile = useIsMobile();
   useWakeLock(isMobile && isRunning);
 
-  // Auto-send a message once after mount (used by skill import drag-drop)
+  // Auto-send a message once after mount. Two effects share one consumed-ref so
+  // exactly one fires: the first handles the normal callers (skill-import drag-
+  // drop, forge bootstrap, replay); the second handles `onlyWhenEmpty` (the
+  // onboarding kickoff), which must wait for history and fire only on an empty
+  // session, so reopening an existing onboarding session resumes it instead of
+  // re-triggering the agent's first turn.
   const autoSendConsumedRef = useRef(false);
+  const messagesLenRef = useRef(messages.length);
+  messagesLenRef.current = messages.length;
+  const runAutoSend = useCallback(() => {
+    if (!autoSendMessage) return;
+    if (typeof autoSendMessage === "string") {
+      void sendMessage(autoSendMessage);
+      return;
+    }
+    void sendMessage(
+      autoSendMessage.text,
+      autoSendMessage.extraSystemPrompt,
+      undefined,
+      autoSendMessage.displayText,
+      { suppressPreview: autoSendMessage.suppressPreview },
+    );
+  }, [autoSendMessage, sendMessage]);
+
+  // Normal callers: fire once, 150ms after mount. Deps deliberately EXCLUDE
+  // isLoadingHistory/messages -- a history-load flip mid-window must not cancel
+  // the armed timer (the cleanup would clear it and the re-run would early-out
+  // on the latched consumed-ref, silently dropping the send).
   useEffect(() => {
     if (!autoSendMessage || autoSendConsumedRef.current) return;
+    if (typeof autoSendMessage === "object" && autoSendMessage.onlyWhenEmpty) return; // handled below
     autoSendConsumedRef.current = true;
-    // Small delay to let the chat UI render first
-    const timer = setTimeout(() => {
-      if (typeof autoSendMessage === "string") {
-        void sendMessage(autoSendMessage);
-        return;
-      }
-      void sendMessage(
-        autoSendMessage.text,
-        autoSendMessage.extraSystemPrompt,
-        undefined,
-        autoSendMessage.displayText,
-        { suppressPreview: autoSendMessage.suppressPreview },
-      );
-    }, 150);
+    const timer = setTimeout(runAutoSend, 150);
     return () => clearTimeout(timer);
-  }, [autoSendMessage, sendMessage]);
+  }, [autoSendMessage, runAutoSend]);
+
+  // onlyWhenEmpty (onboarding kickoff): wait for history to resolve, then fire
+  // only if the session is empty. Re-runs when isLoadingHistory flips; reads the
+  // message count via a ref so a later count change can't cancel the armed timer.
+  useEffect(() => {
+    if (!autoSendMessage || autoSendConsumedRef.current) return;
+    if (!(typeof autoSendMessage === "object" && autoSendMessage.onlyWhenEmpty)) return;
+    if (isLoadingHistory) return;
+    if (messagesLenRef.current > 0) {
+      autoSendConsumedRef.current = true;
+      return;
+    }
+    autoSendConsumedRef.current = true;
+    const timer = setTimeout(runAutoSend, 150);
+    return () => clearTimeout(timer);
+  }, [autoSendMessage, runAutoSend, isLoadingHistory]);
 
   // Wire model selector send function so it can send /model commands directly
   useEffect(() => {

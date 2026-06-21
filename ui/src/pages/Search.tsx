@@ -16,6 +16,8 @@ import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
 import type { SearchHit } from "@/gateway/jobsApi";
 import { GatewayContext } from "@/gateway/store";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
+import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
+import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { sessionTitle, formatAge } from "@/components/session-helpers";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
 
@@ -125,6 +127,9 @@ function hitTitle(hit: SearchHit): string {
 }
 
 function hitBody(hit: SearchHit): string {
+  // Don't leak a hidden bootstrap turn's prose as a body snippet.
+  const rawUnformatted = hit.body ?? "";
+  if (isHiddenKickoffMessage(rawUnformatted) || isForgeBootstrapMessage(rawUnformatted)) return "";
   const raw = hit._formatted?.body
     ? stripHtml(hit._formatted.body)
     : (hit.body ?? "");
@@ -162,6 +167,10 @@ function buildChatSerp(hits: SearchHit[]): ChatSerpResult[] {
     if (hit.type === "session") {
       sessionHits.set(key, hit);
     } else if (hit.type === "session_message") {
+      // Hidden UI bootstrap turns (onboarding kickoff, forge bootstrap) are
+      // persisted user messages -- never surface them as search hits.
+      const body = hit.body ?? "";
+      if (isHiddenKickoffMessage(body) || isForgeBootstrapMessage(body)) continue;
       const arr = messagesByKey.get(key) ?? [];
       arr.push(hit);
       messagesByKey.set(key, arr);

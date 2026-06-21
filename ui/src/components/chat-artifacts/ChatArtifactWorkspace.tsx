@@ -18,6 +18,7 @@ import { GatewayContext } from "@/gateway/store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { buildForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isSafeUiPath } from "@/lib/safe-ui-path";
+import { ONBOARDING_SESSION_KEY } from "@/lib/onboardingSession";
 import { isSilentReplyStreamingPrefix } from "@/lib/sanitize-text";
 import { cn } from "@/lib/utils";
 import {
@@ -1915,11 +1916,13 @@ export default function ChatArtifactWorkspace({
   // Check for a pending replay message (stored before remount by the replay handler).
   const [replayAutoSend] = useState<string | undefined>(() => {
     const pending = sessionStorage.getItem("aa:replayMessage");
-    if (pending) {
-      sessionStorage.removeItem("aa:replayMessage");
-      return pending;
-    }
-    return undefined;
+    if (!pending) return undefined;
+    sessionStorage.removeItem("aa:replayMessage");
+    // The onboarding kickoff must win on the fixed onboarding session: never let
+    // a stale replay string post a visible user turn there (it would bypass the
+    // hidden/empty-only kickoff). Consume the key either way so it can't leak on.
+    if (sessionKey === ONBOARDING_SESSION_KEY) return undefined;
+    return pending;
   });
   const effectiveAutoSend = replayAutoSend ?? autoSendMessage;
 

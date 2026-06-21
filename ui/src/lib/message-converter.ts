@@ -7,6 +7,7 @@
 import { parseAssistantTaggedText } from "./sanitize-text";
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
+import { isHiddenKickoffMessage } from "./hiddenKickoff";
 
 // ---------------------------------------------------------------------------
 // Gateway types (matches the shapes returned by `chat.history`)
@@ -206,7 +207,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         : Array.isArray(msg.content)
           ? (msg.content as ChatContentBlock[]).filter((b) => b.type === "text").map((b) => b.text ?? "").join("\n")
           : "";
-    if (role === "user" && rawContentStr && isForgeBootstrapMessage(rawContentStr)) continue;
+    if (role === "user" && rawContentStr && (isForgeBootstrapMessage(rawContentStr) || isHiddenKickoffMessage(rawContentStr))) continue;
     const clientIdMatch = rawContentStr.match(/<!-- clientId:([\w-]+) -->/);
 
     // Strip hidden machine markers (<!-- clientId:... -->, the site-assist

@@ -49,6 +49,7 @@ export const SYNTHETIC_USER_MESSAGE_PREFIXES: readonly string[] = [
   "[[oc:worker-task-init]]",   // task_spawn_worker boot header
   "[[oc:task-event]]",         // task_complete/fail/drop wake nudge
   "[[e:job-needs-input]]",     // coordinator asking the operator a question
+  "[[oc:hidden-kickoff]]",     // UI hidden kickoff (onboarding etc.; ui/src/lib/hiddenKickoff.ts)
   // Add new prefixes here when new self-injections land.
 ];
 
