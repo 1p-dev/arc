@@ -98,6 +98,11 @@ interface ThreadProps {
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
   topRight?: ReactNode;
+  /** Rendered in-flow directly above the composer (the agent-card slider). Its
+   *  height changes (0 <-> N as cards appear/disappear) push the chat content
+   *  up; the viewport is re-pinned to the bottom across the change when the
+   *  operator is already at the bottom. */
+  aboveComposer?: ReactNode;
   onArtifactOpen?: (artifactId: string) => void;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   /** Called when the user clicks a `preview-url://...` markdown link --
@@ -352,6 +357,7 @@ const Thread = ({
   compact,
   squeezed,
   topRight,
+  aboveComposer,
   onArtifactOpen,
   onWorkspaceOpen,
   onPreviewUrlOpen,
@@ -447,6 +453,51 @@ const Thread = ({
     if (!el) return;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2) return;
     el.scrollTo({ top: el.scrollHeight, behavior: "auto" });
+  }, []);
+
+  // The agent-card slider (`aboveComposer`) sits in-flow above the composer, so
+  // its height change (0 <-> N when cards appear/disappear) shrinks/grows the
+  // viewport's clientHeight. The viewport's own observers watch its content, not
+  // this sibling, so we re-pin to the bottom ourselves when the operator is
+  // already pinned -- otherwise the newest message slides out of view as the
+  // slider opens. `stickToBottomRef` is read off scroll position and is NOT
+  // updated by a resize (no scroll event fires), so it still reflects the
+  // pre-change state when the slider's ResizeObserver fires.
+  const aboveComposerRef = useRef<HTMLDivElement>(null);
+  const stickToBottomRef = useRef(true);
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const update = () => {
+      stickToBottomRef.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 0.2;
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    return () => el.removeEventListener("scroll", update);
+  }, []);
+  useEffect(() => {
+    const slot = aboveComposerRef.current;
+    if (!slot || !viewportRef.current) return;
+    let lastH = slot.offsetHeight;
+    const ro = new ResizeObserver(() => {
+      const h = slot.offsetHeight;
+      if (h === lastH) return;
+      lastH = h;
+      if (!stickToBottomRef.current) return;
+      // Hold the bottom across the ~300ms height transition (same rAF-pin
+      // pattern as the settle / on-user-send loops).
+      const start = Date.now();
+      const tick = () => {
+        const el = viewportRef.current;
+        if (!el) return;
+        el.scrollTop = el.scrollHeight;
+        if (Date.now() - start < 360) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    ro.observe(slot);
+    return () => ro.disconnect();
   }, []);
 
   // Settle-then-reveal: once content first appears, keep the thread hidden
@@ -557,11 +608,14 @@ const Thread = ({
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
-      <div className={`w-full ${squeezed ? "px-1 pt-2" : compact ? "px-1 pt-2" : "max-w-[720px] mx-auto pt-2"}`}>
-        <div className="flex justify-end items-center gap-2">
+      {topRight != null && (
+        // Floats over the top-right of the chat. pointer-events-none so the
+        // wrapper never absorbs clicks meant for the chat behind it -- only the
+        // button inside (pointer-events-auto) is clickable.
+        <div className="pointer-events-none absolute top-2 right-3 z-20 flex items-center gap-2">
           {topRight}
         </div>
-      </div>
+      )}
       {/* Settle skeleton -- only for a slow settle (>100ms), faded in, absolute
           so it never affects layout. The content underneath is already laid out
           at opacity 0; this just covers the brief hidden window without a jump. */}
@@ -632,6 +686,23 @@ const Thread = ({
       <ScrollOnUserSend viewportRef={viewportRef} />
       <div className="relative">
         <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
+        {aboveComposer != null && (
+          // Match the composer's width + position exactly (same flat/compact/
+          // centred-max-width logic as composer.tsx) so the agent bar lines up
+          // with the chat input.
+          <div
+            ref={aboveComposerRef}
+            className={cn(
+              sidebarHidden || squeezed || isMobile
+                ? "px-0 w-full"
+                : compact
+                  ? "px-1 w-full"
+                  : "px-3 w-full max-w-[795px] mx-auto",
+            )}
+          >
+            {aboveComposer}
+          </div>
+        )}
         {/* homeQuickActions gates the mobile quick-action row on the NEW-CHAT
             LANDING -- the keyless surface, same signal that shows the welcome
             hero. NOT `centered`: that's forced off on mobile (Index passes

@@ -24,7 +24,6 @@ import { NotesButton } from "./notes/NotesButton";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
-import { SessionTree } from "./chat/SessionTree";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
@@ -1335,22 +1334,6 @@ export default function Layout() {
 
   const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
 
-  // The floating SessionTree must mount as soon as we're viewing a chat -- i.e.
-  // the moment the URL carries a session key -- not only when `activeSession`
-  // catches up. In the new-chat first-message flow (Index.tsx handleChatStarted)
-  // the URL is set immediately but continueSession is deliberately skipped (it
-  // would remount the chat), so `activeSession` stays null until a reload -- which
-  // is why a freshly spawned child only appeared after refreshing. Derive the key
-  // from the path so the tree mounts right away; activeSession is the fallback for
-  // surfaces that set it without a /chat/<key> path.
-  const chatSessionKey = (() => {
-    if (location.pathname.startsWith("/chat/")) {
-      const segs = location.pathname.slice("/chat/".length).split("/").filter(Boolean);
-      if (segs[0] === "agent" && segs.length >= 3) return segs.join(":");
-    }
-    return activeSession?.key ?? null;
-  })();
-
   // Pin spinner state -- stays true until pinnedKeys actually changes
   const [pinBusy, setPinBusy] = useState(false);
   const pinBusyRef = useRef(false);
@@ -1859,9 +1842,6 @@ export default function Layout() {
         <div className="flex flex-1 min-h-0 overflow-hidden">
           {!isMobile && <Sidebar />}
           <div className="flex-1 flex flex-col min-w-0 relative">
-            {isChatRoute && chatSessionKey && (
-              <SessionTree sessionKey={chatSessionKey} />
-            )}
         {isOnSearch && (
           <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
             <div className="flex gap-1.5 shrink-0">

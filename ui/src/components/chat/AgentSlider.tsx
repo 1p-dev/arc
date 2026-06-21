@@ -1,0 +1,300 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  useAgentList,
+  useSessionGroup,
+  type SessionGroupMemberRow,
+} from "@/monitors/hooks";
+import type { AgentEntry } from "@/monitors/agents";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
+import { loadSliderScroll, saveSliderScroll } from "@/lib/agentSliderScroll";
+
+/** Fixed slider height (px): card (~48) + vertical breathing room for the count
+ *  badge overhang and card shadow. The container animates 0 <-> this. */
+const SLIDER_H = 72;
+
+/** Chevron scroll step: ~4 cards (w-44 = 176px + gap-2.5 = 10px). */
+const SLIDER_SCROLL_STEP = 4 * (176 + 10);
+
+/** Session key (colon-delimited) -> chat route path (slash-delimited). */
+function keyToPath(key: string): string {
+  return `/chat/${key.replaceAll(":", "/")}`;
+}
+
+/**
+ * A single session card. Module-scope (NOT inline) so it stays a stable
+ * component type across the slider's live re-renders -- an inline component
+ * would remount the DOM each render and swallow clicks.
+ */
+function SessionCard({
+  m,
+  agent,
+  name,
+  upArrow,
+  subtitle,
+  accent,
+  onOpen,
+}: {
+  m: SessionGroupMemberRow;
+  agent: AgentEntry;
+  name: string;
+  upArrow?: boolean;
+  /** Overrides the description line under the name (e.g. the parent card). */
+  subtitle?: string;
+  /** Left-edge colour splash: blue marks the parent, amber marks a child. */
+  accent?: "parent" | "child";
+  onOpen: (key: string) => void;
+}) {
+  const accentClass =
+    accent === "parent"
+      ? "border-l-4 border-l-blue-400 dark:border-l-blue-500"
+      : accent === "child"
+        ? "border-l-4 border-l-amber-400 dark:border-l-amber-500"
+        : "";
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(m.key)}
+      title={m.task || m.label || name}
+      className={`pointer-events-auto relative flex items-center gap-2 rounded-xl bg-card shadow-[0_1px_4px_-1px_rgba(0,0,0,0.12)] px-2.5 py-2 w-44 shrink-0 text-left transition-shadow hover:shadow-[0_2px_8px_-2px_rgba(0,0,0,0.18)] ${accentClass}`}
+    >
+      <img
+        src={getAgentAvatarUrl(agent)}
+        onError={handleAvatarError(agent)}
+        alt={name}
+        className="w-8 h-8 rounded-full object-cover shrink-0"
+      />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1">
+          <span className="font-medium truncate">{name}</span>
+          {m.status === "running" && (
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+          )}
+        </span>
+        {(subtitle ?? m.label) && (
+          <span className="block text-[10px] text-muted-foreground truncate">
+            {subtitle ?? m.label}
+          </span>
+        )}
+      </span>
+      {upArrow && (
+        <svg
+          className="shrink-0 text-muted-foreground"
+          width="15"
+          height="15"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.25"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M19 12H5M12 19l-7-7 7-7" />
+        </svg>
+      )}
+      {typeof m.count === "number" && m.count > 0 && (
+        <span
+          key={m.count}
+          className="absolute -top-2 -right-2 min-w-[1.45rem] h-[1.45rem] px-1.5 rounded-full bg-primary text-[11px] font-semibold leading-[1.45rem] text-center text-primary-foreground shadow-[0_2px_6px_-1px_rgba(0,0,0,0.25)] animate-[sessionTreePop_0.35s_ease-out]"
+        >
+          {m.count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * Horizontal agent-card slider docked above the chat composer. Shows the active
+ * session's spawned children (newest on the LEFT, oldest on the right) plus, when
+ * the active session is itself a spawned child, its parent pinned at the far left
+ * (distinct, OUTSIDE the scrolling children so it never drifts off). The panel
+ * animates its height 0 <-> SLIDER_H so it pushes the chat content up when cards
+ * appear. Right-edge fade + left/right chevrons (only when scrollable) hint at
+ * cut-off cards. Horizontal scroll position is remembered per session.
+ *
+ * Renders an empty (0-height) shell when there are no cards.
+ */
+export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefined }) {
+  const group = useSessionGroup(sessionKey);
+  const agents = useAgentList();
+  const navigate = useNavigate();
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [atStart, setAtStart] = useState(true);
+  const [atEnd, setAtEnd] = useState(true);
+
+  const byKey = useMemo(() => {
+    const map = new Map<string, SessionGroupMemberRow>();
+    for (const member of group?.members ?? []) map.set(member.key, member);
+    return map;
+  }, [group]);
+
+  const agentOf = useCallback(
+    (id: string): AgentEntry =>
+      agents.find((a) => a.id === id) ?? ({ id, isDefault: false } as AgentEntry),
+    [agents],
+  );
+  const nameOf = useCallback(
+    (m: SessionGroupMemberRow): string => {
+      const a = agentOf(m.agentId);
+      return a.identity?.name || a.name || m.agentId;
+    },
+    [agentOf],
+  );
+
+  const activeKey = group?.activeKey;
+  const active = activeKey ? byKey.get(activeKey) : undefined;
+  const parent = active?.parentKey ? byKey.get(active.parentKey) : undefined;
+
+  // Children of the active session, newest first (leftmost). A missing startedAt
+  // sorts to the oldest end.
+  const children = useMemo(() => {
+    if (!activeKey) return [] as SessionGroupMemberRow[];
+    return (group?.members ?? [])
+      .filter((m) => m.parentKey === activeKey)
+      .slice()
+      .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  }, [group, activeKey]);
+
+  const hasCards = !!parent || children.length > 0;
+
+  const openSession = useCallback((key: string) => navigate(keyToPath(key)), [navigate]);
+
+  // Overflow state -> drives the right fade + the chevrons.
+  const measure = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) {
+      setAtStart(true);
+      setAtEnd(true);
+      return;
+    }
+    setAtStart(el.scrollLeft <= 1);
+    setAtEnd(el.scrollLeft + el.clientWidth >= el.scrollWidth - 1);
+  }, []);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      ro.disconnect();
+    };
+  }, [measure, hasCards, children.length]);
+
+  // Restore the per-session scroll position when the session changes or cards
+  // first appear.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !sessionKey || !hasCards) return;
+    el.scrollLeft = loadSliderScroll(sessionKey);
+    measure();
+  }, [sessionKey, hasCards, measure]);
+
+  // Persist scroll position (debounced).
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !sessionKey) return;
+    let t: number | undefined;
+    const onScroll = () => {
+      window.clearTimeout(t);
+      t = window.setTimeout(() => saveSliderScroll(sessionKey, el.scrollLeft), 250);
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      window.clearTimeout(t);
+    };
+  }, [sessionKey]);
+
+  const scrollByDir = (dir: -1 | 1) =>
+    scrollRef.current?.scrollBy({ left: dir * SLIDER_SCROLL_STEP, behavior: "smooth" });
+
+  return (
+    <div
+      className="overflow-hidden transition-[height] duration-300 ease-out"
+      style={{ height: hasCards ? SLIDER_H : 0 }}
+      aria-hidden={!hasCards}
+    >
+      <style>{`@keyframes sessionTreePop{0%{transform:scale(0.4)}55%{transform:scale(1.3)}100%{transform:scale(1)}}`}</style>
+      <div className="flex items-stretch gap-2.5" style={{ height: SLIDER_H }}>
+        {parent && (
+          <div className="shrink-0 flex items-center">
+            <SessionCard
+              m={parent}
+              agent={agentOf(parent.agentId)}
+              name={nameOf(parent)}
+              upArrow
+              subtitle="Created here"
+              accent="parent"
+              onOpen={openSession}
+            />
+          </div>
+        )}
+        <div className="relative flex-1 min-w-0">
+          <div
+            ref={scrollRef}
+            className={`flex items-center gap-2.5 overflow-x-auto scrollbar-none scroll-smooth h-full ${
+              !atEnd
+                ? "[mask-image:linear-gradient(to_right,black_85%,transparent)] [-webkit-mask-image:linear-gradient(to_right,black_85%,transparent)]"
+                : ""
+            }`}
+          >
+            {children.map((c) => (
+              <SessionCard
+                key={c.key}
+                m={c}
+                agent={agentOf(c.agentId)}
+                name={nameOf(c)}
+                accent="child"
+                onOpen={openSession}
+              />
+            ))}
+          </div>
+          {!atStart && (
+            <button
+              type="button"
+              onClick={() => scrollByDir(-1)}
+              aria-label="Scroll agents left"
+              className="absolute left-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-card border border-border shadow-md flex items-center justify-center text-foreground hover:border-brand-icon/40 hover:text-brand-icon transition-all"
+            >
+              <ChevronLeft className="w-6 h-6" strokeWidth={2.25} />
+            </button>
+          )}
+          {!atEnd && (
+            <button
+              type="button"
+              onClick={() => scrollByDir(1)}
+              aria-label="Scroll agents right"
+              className="absolute right-0 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-card border border-border shadow-md flex items-center justify-center text-foreground hover:border-brand-icon/40 hover:text-brand-icon transition-all"
+            >
+              <ChevronRight className="w-6 h-6" strokeWidth={2.25} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The "Subagent chats: shown/hidden" inline toggle, floated at the top-right of
+ * the chat. Only rendered once the active session has spawned at least one child
+ * (so it doesn't clutter a plain chat that has no subagent transcripts).
+ */
+export function SubagentInlineIndicator({
+  sessionKey,
+}: {
+  sessionKey: string | null | undefined;
+}) {
+  const group = useSessionGroup(sessionKey);
+  const activeKey = group?.activeKey;
+  const hasSubagents = (group?.members ?? []).some((m) => m.parentKey === activeKey);
+  if (!hasSubagents) return null;
+  return <SubagentInlineToggle />;
+}

@@ -737,7 +737,7 @@ export function SubagentInlineToggle() {
     <button
       type="button"
       onClick={toggle}
-      className={`inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer border ${
+      className={`pointer-events-auto inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer border ${
         showInline
           ? "bg-brand-icon/10 text-brand-icon border-brand-icon/30 hover:bg-brand-icon/20"
           : "bg-muted text-muted-foreground border-border hover:bg-muted/70"

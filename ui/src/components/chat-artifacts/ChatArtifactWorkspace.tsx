@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, MessageSquareText, RefreshCw } from "lucide-
 import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
+import { AgentSlider, SubagentInlineIndicator } from "@/components/chat/AgentSlider";
 import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
 import {
   type TransformAssistantText,
@@ -1720,6 +1721,8 @@ function ChatArtifactWorkspaceView({
                 <TabsContent value="chat" className="mt-0 flex-1 min-h-0">
                   <Thread
                     compact
+                    aboveComposer={<AgentSlider sessionKey={sessionKey} />}
+                    topRight={<SubagentInlineIndicator sessionKey={sessionKey} />}
                     welcomeMessage={welcomeMessage}
                     composerExtra={composerExtra}
                     placeholder={placeholder}
@@ -1758,6 +1761,8 @@ function ChatArtifactWorkspaceView({
                   <div className="flex h-full min-h-0 flex-col">
                     <Thread
                       squeezed={isWidePreview}
+                      aboveComposer={<AgentSlider sessionKey={sessionKey} />}
+                      topRight={<SubagentInlineIndicator sessionKey={sessionKey} />}
                       welcomeMessage={welcomeMessage}
                       composerExtra={composerExtra}
                       placeholder={placeholder}

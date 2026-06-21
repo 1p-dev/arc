@@ -1,7 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { FlowShape } from "@flowdown/types.js";
-import { setSessionTreeHiddenByPanel } from "@/lib/session-tree-visibility-store";
 
 export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown" | "forge" | "provider-approval";
 
@@ -455,17 +454,6 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const refreshPreview = useCallback(() => {
     setPreviewRefreshNonce((current) => current + 1);
   }, []);
-
-  // Bridge "a wide preview or the workspace panel is open" up to the floating
-  // session tree (which sits above this provider in Layout and can't read this
-  // context). The tree hides itself when the chat is squeezed by a wide panel
-  // or the workspace panel. Mirrors mobile-preview-store.
-  useEffect(() => {
-    const hide =
-      state.mode === "active" && (previewMode === "wide" || state.tool === "workspace");
-    setSessionTreeHiddenByPanel(hide);
-  }, [state, previewMode]);
-  useEffect(() => () => setSessionTreeHiddenByPanel(false), []);
 
   const value = useMemo<RightPanelContextValue>(() => ({
     state,
