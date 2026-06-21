@@ -243,6 +243,13 @@ RUN npm install -g playwright-core \
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
+# Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
+# HTTP with no first-run install or PATH/hash flakiness. Baked into /usr/local
+# HERE, BEFORE the EASY_TOOLS npm-prefix redirect below (~line 439): an install
+# after that point lands under /data/state, which the PVC mounts over at runtime
+# and hides. Usage lives in the `context7` and `mcporter` skills.
+RUN npm install -g mcporter && npm cache clean --force
+
 # ── Sandbox agent runtime ───────────────────────────────────────────
 # Supports per-agent Linux users with their own SSH keys and workspaces,
 # plus shared workspaces via Linux groups. See
