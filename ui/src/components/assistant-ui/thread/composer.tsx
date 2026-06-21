@@ -404,7 +404,7 @@ const SystemMessageGuard = () => {
   return null;
 };
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; homeQuickActions?: boolean }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onSend, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
@@ -436,6 +436,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const [compactConfirmOpen, setCompactConfirmOpen] = useState(false);
   const { queuedCount, sessionKey: composerSessionKey, agentName: composerAgentName } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
+  // Every send from the input funnels through here (form submit / Enter, Enter-
+  // to-queue while running, mobile keyboard-dismiss). On any of them, jump the
+  // thread to the bottom (onSend == the "scroll to end" pill) so the scroll lock
+  // re-engages and follows the reply -- even when the message is only queued.
+  const handleSend = useCallback(() => {
+    onSend?.();
+    queueComposerDraft();
+  }, [onSend, queueComposerDraft]);
   // Look up the current session's input-token usage so the model picker can
   // hard-disable models whose context window can't hold this thread. Reads
   // from the agent's recent sessions list (page 1, ordered by lastTextAt
@@ -478,15 +486,14 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Allow Enter to queue messages while the LLM is running.
   // The library's ComposerInput blocks Enter when isRunning, so we intercept first.
   const handleComposerKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // No scroll-to-bottom here: typing must not yank the thread down. The jump
-    // happens only when a message is actually sent (ScrollOnUserSend), so the
-    // operator can read history while composing.
+    // No scroll-to-bottom on plain typing -- that must not yank the thread down.
+    // The jump happens only on an actual send (handleSend), below.
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey && isRunning && !composerIsEmpty) {
       e.preventDefault();
-      queueComposerDraft();
+      handleSend();
     }
-  }, [isRunning, composerIsEmpty, queueComposerDraft]);
+  }, [isRunning, composerIsEmpty, handleSend]);
 
   // Mobile: submit when the keyboard is dismissed (iOS checkmark / swipe-down).
   // These fire blur with no relatedTarget. Ignore blur when focus moves to
@@ -495,8 +502,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     if (composerIsEmpty) return;
     if (!window.matchMedia("(max-width: 768px)").matches) return;
     if (e.relatedTarget && composerRef.current?.contains(e.relatedTarget as Node)) return;
-    queueComposerDraft();
-  }, [composerIsEmpty, queueComposerDraft]);
+    handleSend();
+  }, [composerIsEmpty, handleSend]);
 
   // Convert large plain-text clipboard pastes into a synthetic text-file
   // attachment rather than dumping sprawling text into the composer.
@@ -609,8 +616,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const handleComposerSubmit = useCallback((event: FormEvent<HTMLFormElement>) => {
     if (composerIsEmpty) return;
     event.preventDefault();
-    queueComposerDraft();
-  }, [composerIsEmpty, queueComposerDraft]);
+    handleSend();
+  }, [composerIsEmpty, handleSend]);
 
   // Sending: audio sent, waiting for transcription / upload
   if (recorderState.phase === "sending") {
