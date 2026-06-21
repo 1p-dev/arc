@@ -1,8 +1,29 @@
 import { bindAbortRelay } from "../utils/fetch-timeout.js";
+import { describeAbortReason, readAbortReason } from "./abort-reason.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 
-function throwAbortError(): never {
-  const err = new Error("Aborted");
+/**
+ * Thrown when a tool is invoked while the run's abort signal is already tripped
+ * (the run was torn down before/around this tool ran). The name MUST stay
+ * "AbortError" so the runtime's abort recognition (isRunnerAbortError et al.) is
+ * intact -- only the MESSAGE changes. A bare "Aborted" read as a hard failure and
+ * sent agents flailing (most often the tools_load auto-bump yields the turn, so
+ * the next tool call is pre-empted and should simply be re-run). Tailor the
+ * message to the abort reason so the agent knows to retry rather than diagnose.
+ */
+function throwAbortError(reason?: unknown): never {
+  const abortReason = readAbortReason(reason);
+  let message: string;
+  if (abortReason === "sessions_yield") {
+    message =
+      "Not run: the turn yielded to attach newly loaded tools and continue. " +
+      "Re-run this tool now if you still need it.";
+  } else if (abortReason !== "unknown") {
+    message = `Not run: ${describeAbortReason(abortReason)} Re-run if still needed.`;
+  } else {
+    message = "Aborted";
+  }
+  const err = new Error(message);
   err.name = "AbortError";
   throw err;
 }
@@ -59,7 +80,7 @@ export function wrapToolWithAbortSignal(
     execute: async (toolCallId, params, signal, onUpdate) => {
       const combined = combineAbortSignals(signal, abortSignal);
       if (combined?.aborted) {
-        throwAbortError();
+        throwAbortError((combined as AbortSignal & { reason?: unknown }).reason);
       }
       return await execute(toolCallId, params, combined, onUpdate);
     },
