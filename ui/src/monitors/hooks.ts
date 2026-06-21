@@ -809,33 +809,39 @@ export function useSessionGroup(
     [],
   );
 
-  // Refresh when a member's index row changes (count tick, status change):
-  // entityId is the session key, so the active session or a known member
-  // refetches IMMEDIATELY (unchanged). Unrelated sessions are dropped to avoid
-  // storms.
+  // Refetch when an event is relevant to THIS tree:
+  //   - the active session itself,
+  //   - a session already in the tree (count tick, status, completion),
+  //   - or an UNKNOWN subagent session that may be a freshly spawned child.
   //
-  // EXCEPT a brand-new session_start: a freshly spawned child carries its OWN
-  // key as entityId (not yet a known member), so the guard above would drop it
-  // and the tree would not show the spawn until a reload. The parent does NOT
-  // reliably emit afterwards either -- before_message_write only fires for
-  // messages with text, so a silent spawn (tool-call/tool-result, no prose)
-  // produces no parent event. session_start IS emitted for the child, so refetch
-  // on it -- but COALESCED (a job can spawn a burst of workers) -- and let
-  // session_group.get reconcile the new child into the tree.
+  // The last clause is the spawn fix. A freshly spawned child (a delegate helper
+  // or a job's coordinator) carries its OWN session key as the event entityId,
+  // so it is neither the active session nor a known member yet. Subagents also do
+  // NOT fire session_start -- they only emit action:"message" -- and the parent
+  // emits nothing useful around a silent spawn (before_message_write only fires
+  // for messages that contain text). Without this clause the new child would not
+  // appear until the active session next writes a message (for a job, the
+  // announce ~a minute later) or a reload. session_group.get then reconciles the
+  // new child in. Unrelated top-level / passthrough / auto-title activity
+  // (non-subagent keys) is ignored so it never churns the tree.
+  //
+  // ALL refetches are COALESCED to at most one read per ~200ms: a busy job's
+  // burst of subagent message events collapses to a single read. doFetch only
+  // issues read RPCs (session_group.get + counts) -- no writes, no events -- so a
+  // refetch can never loop or cascade.
   useOrchestrationEvents(
     useCallback(
       (event) => {
         if (event.type !== "session_index.updated") return;
         const id = event.entityId;
-        if (!id || id === sessionKey || memberKeysRef.current.has(id)) {
-          doFetch();
-          return;
-        }
-        const isSessionStart =
-          (event.payload as { action?: string } | undefined)?.action === "session_start";
-        if (isSessionStart) scheduleFetch();
+        const relevant =
+          !id ||
+          id === sessionKey ||
+          memberKeysRef.current.has(id) ||
+          id.includes(":subagent:");
+        if (relevant) scheduleFetch();
       },
-      [sessionKey, doFetch, scheduleFetch],
+      [sessionKey, scheduleFetch],
     ),
   );
 
