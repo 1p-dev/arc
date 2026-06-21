@@ -89,6 +89,22 @@ export function SetupForm({ initialError }: SetupFormProps) {
         setForm(config);
         saveConfig(config);
         gateway.connect(config);
+
+        // Nudge the browser's password manager to offer to save these
+        // credentials. An SPA login never navigates, so Chromium's heuristic
+        // usually misses it -- store the credential explicitly. Other browsers
+        // (Safari/Firefox) rely on the autocomplete="username"/"current-password"
+        // hints on the inputs above. Best-effort: unsupported or declined is fine.
+        try {
+          const w = window as unknown as {
+            PasswordCredential?: new (data: { id: string; password: string; name?: string }) => Credential;
+          };
+          if (w.PasswordCredential && navigator.credentials?.store) {
+            await navigator.credentials.store(new w.PasswordCredential({ id: username, password, name: username }));
+          }
+        } catch {
+          /* password manager unsupported or the save was declined */
+        }
       }
     } catch (err) {
       setLoginError(err ?? new Error("Login failed"));
@@ -193,8 +209,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
             </>) : (<>
             {/* Sidecar mode: Username + Password */}
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Username</label>
+              <label htmlFor="login-username" className="text-sm font-medium text-foreground">Username</label>
               <input
+                id="login-username"
+                name="username"
+                autoComplete="username"
                 className={inputCls}
                 placeholder="Enter your username"
                 value={username}
@@ -204,9 +223,12 @@ export function SetupForm({ initialError }: SetupFormProps) {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground">Password</label>
+              <label htmlFor="login-password" className="text-sm font-medium text-foreground">Password</label>
               <div className="relative">
                 <input
+                  id="login-password"
+                  name="password"
+                  autoComplete="current-password"
                   className={inputCls + " pr-11"}
                   placeholder="Enter your password"
                   type={showPassword ? "text" : "password"}
