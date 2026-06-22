@@ -18,6 +18,7 @@ import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
 import { resolveAgentSkillRole } from "./agent-role.js";
 import { readFileCached } from "./file-cache.js";
 import { getStateDir } from "./tools/debug-utils.js";
+import { getCustomSkillsDir } from "./openclaw-paths.js";
 import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
 
 // ---------------------------------------------------------------------------
@@ -182,11 +183,18 @@ export async function resolveSkillVisibility(
   // Resolve force-loaded: read SKILL.md content. Role-specific dir wins
   // over universal -- matches the resolution order used by skills_load
   // and searchSkills.
+  const customSkillsDir = getCustomSkillsDir();
   const forceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
   for (const name of forceLoadedNames) {
-    // Try role-specific dir first, then universal.
+    // Resolution order mirrors skills_load / searchSkills: role > custom >
+    // universal. custom-skills MUST be here -- the v0.2.65 migration moved forge
+    // pack skills (which forged agents force-load) out of the global dir into
+    // custom-skills; without this candidate their force-loaded bodies silently
+    // vanish from the prompt. (Workspace-local force-load comes with the
+    // forge->workspace change; see planning/forge-skills-workspace-migration.)
     const candidatePaths: string[] = [];
     if (roleSkillsDir) candidatePaths.push(path.join(roleSkillsDir, name, "SKILL.md"));
+    candidatePaths.push(path.join(customSkillsDir, name, "SKILL.md"));
     candidatePaths.push(path.join(skillsDir, name, "SKILL.md"));
 
     for (const skillPath of candidatePaths) {
@@ -231,10 +239,12 @@ export async function readSkillContent(skillName: string): Promise<string | null
   // worker). Skills that live in skills-agent/<role>/ sync to
   // ~/.openclaw/skills-<role>/ and won't be found via the universal path.
   const candidates = [
-    path.join(os.homedir(), ".openclaw", "skills", skillName, "SKILL.md"),
     path.join(os.homedir(), ".openclaw", "skills-main", skillName, "SKILL.md"),
     path.join(os.homedir(), ".openclaw", "skills-sandbox", skillName, "SKILL.md"),
     path.join(os.homedir(), ".openclaw", "skills-worker", skillName, "SKILL.md"),
+    // custom-skills before universal: forge packs + operator customs live here.
+    path.join(getCustomSkillsDir(), skillName, "SKILL.md"),
+    path.join(os.homedir(), ".openclaw", "skills", skillName, "SKILL.md"),
   ];
   for (const p of candidates) {
     const content = await readFileCached(p);
