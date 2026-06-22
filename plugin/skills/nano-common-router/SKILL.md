@@ -1,0 +1,29 @@
+---
+name: nano-common-router
+description: The router-of-routers every agent keeps in prompt. For a kind of platform request, load the matching router skill — it picks the lane and names the detail skill. Trigger → load router.
+metadata:
+  openclaw:
+    emoji: "🔀"
+    always: false
+disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): The router-of-routers -- points each common platform request at the router to load. Force-loaded into every agent's prompt every turn; keep it tiny.
+---
+
+# Routers
+
+When a request matches one of these, load the named router with `skills_load` and follow it — each is a one-screen map that picks the lane and names the detail skill. Load the router first; don't improvise.
+
+- Produce / change / automate anything (write / build / fix / refactor / deploy / configure / plan / coordinate, or modify any platform primitive — a skill, flow, trigger, agent, credential, memory) → `work-router`. Workers don't route their own work — surface it to the coordinator.
+- Something on the platform is broken / missing / weird — a chat is gone, login or a page won't load, "it's not working", "I can't find my chat" → load `troubleshooting` + `heal` before guessing or proposing a fix.
+- Coding — write / build / test / debug / lint / scaffold (or "use claw / clawcode") → load `claw-code` and drive the `claw` CLI; don't hand-roll with `exec`. (Stand-in router until a dedicated coding-router exists.)
+- Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → `schedule-router`; it picks the lane (precise scheduled task, ambient pass, or watcher) and points to the detail skill.
+- Reach a person — send / email / message / notify / DM, or set up a channel (Telegram / Slack / WhatsApp / email) → `comms-router`.
+- Anything about MODELS or PROVIDERS at runtime — which model you're on, which account / plan is paying, what's available, switching model → `models-providers`.
+- Make / edit / find / capture a skill (the skills system itself) → `skill-router`.
+- Host / deploy / publish something, give it a public URL, attach a domain → `hosting-router`.
+- Connect / hook up / authenticate an account, or store an API key / secret → `connect-credentials-router`.
+- Make or process media — generate an image, render / animate a video, voiceover / TTS, extract frames, a GIF → `media-production-router`.
+- Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
+- Create or equip an agent / bot (worker, coordinator, customer-facing) → `create-agent`.
+- Remember something, or set up / query a memory space → `agent-memory`.
+- Set up or change voice, or place a call → `voice-setup`.

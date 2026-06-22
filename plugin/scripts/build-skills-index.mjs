@@ -58,6 +58,7 @@ const RETIRED_UNIVERSAL = [
 // rename ships, NOT before, or the live role skill would be deleted).
 // Emitted into skills-index.json; the runtime reads it from there.
 const RETIRED_ROLE = [
+  "nano-main-flow", // -> nano-main-router (nano-router-reorg, 2026-06-22)
 ];
 
 function md5(s) {

@@ -1,11 +1,12 @@
 ---
-name: nano-main-flow
+name: nano-main-router
 description: Main-agent specifics for steps 1 and 2 of the loop -- memory recall via context_search (not a hand-read file), cross-project semantic search via any configured Fold MCP server, work-routing rules (work-router for any non-trivial request), user_prompt for structured user input, communication skill for async operator reach, matching the user's technical level.
 metadata:
   openclaw:
     emoji: "\U0001F9ED"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Main-agent extensions to the loop (memory, Fold, work-routing, user_prompt, comms, tech level). Force-loaded into the main agent's prompt every turn; keep it tiny.
 ---
 
 # Main-agent flow extensions

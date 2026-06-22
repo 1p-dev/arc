@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F3AF"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Never promise follow-up without a real mechanism -- schedule it or escalate it. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
 # Follow through -- no empty promises

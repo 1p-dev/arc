@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F516"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Tool naming + load-on-demand tool conventions (oc_ prefix, tools_load, unavailable_for_agent). Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
 # Managing Tools

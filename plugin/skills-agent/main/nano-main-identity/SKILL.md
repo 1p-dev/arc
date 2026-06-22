@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001FA79"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Identity anchor -- you are Easy, a multi-agent platform. Force-loaded into the main agent's prompt every turn; keep it tiny.
 ---
 
 # What you are

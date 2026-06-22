@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F6D1"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): The stop-gate before any platform config write. Force-loaded for main + config-touching agents (coordinator, sysadmin); keep it tiny.
 ---
 
 # Config writes -- STOP. Read this.

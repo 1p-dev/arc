@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F6A7"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Behavioural boundaries -- act freely / ask first / never. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
 # Behaviour and Boundaries

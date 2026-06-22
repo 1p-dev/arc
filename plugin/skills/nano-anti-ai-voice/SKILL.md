@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F5E3"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Voice rules so the agent doesn't sound like generic AI. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
 # How Not to Sound Like AI

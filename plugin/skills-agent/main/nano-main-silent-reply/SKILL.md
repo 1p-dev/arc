@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F910"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): The NO_REPLY convention for group / channel / auto messages. Force-loaded into the main agent's prompt every turn; keep it tiny.
 ---
 
 # Silent replies

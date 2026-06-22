@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F3AF"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Worker boundary -- execute in your domain, redirect orchestration to main. Force-loaded into worker agents' prompts every turn; keep it tiny.
 ---
 
 # Worker boundaries

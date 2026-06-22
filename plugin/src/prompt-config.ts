@@ -246,6 +246,7 @@ const NANO_BASELINE = [
   "nano-boundaries",          // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice",       // voice rules -- don't sound like AI (applies everywhere)
   "nano-platform-reference",  // pointer to `easy-system` when an agent needs platform context
+  "nano-common-router",       // router-of-routers: common platform request -> the router to start at
   "nano-misc",                // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
 ];
 
@@ -259,7 +260,7 @@ const NANO_CONFIG = ["nano-config-safety"];
  * dedup via Set in skills-visibility.ts means double-listing is safe.
  */
 const NANO_MAIN_EXTRAS = [
-  "nano-main-flow",             // main-specific loop extensions (work-router, user_prompt, Fold, engram, tech level)
+  "nano-main-router",           // main-specific loop extensions (work-router binary test, user_prompt, Fold, engram, tech level)
   "nano-main-responsibilities", // main owns orchestration -- points at `responsibilities` for the full list
   "nano-config-safety",         // config-change gate
   "nano-services",              // services.json registry

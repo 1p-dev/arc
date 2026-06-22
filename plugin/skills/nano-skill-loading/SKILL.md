@@ -6,6 +6,7 @@ metadata:
     emoji: "📚"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): The rule for loading skills correctly (skills_load, never a file read). Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
 # Skill Loading

@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F501"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): The universal Search -> Work -> Save operating loop every active agent runs. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
 # Your loop -- at every new beat

@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F5DD\uFE0F"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): What the main agent owns (orchestration) and how workers redirect to it. Force-loaded into the main agent's prompt every turn; keep it tiny.
 ---
 
 # Your responsibilities

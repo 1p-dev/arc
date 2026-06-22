@@ -1,0 +1,45 @@
+---
+name: hosting-router
+description: "Routes any 'put it on the internet / make it reachable / give it a public URL' request to the one skill that owns the lane. Use whenever the operator says host / deploy / publish / put online / go live / public link / public URL / custom domain -- 'host this site', 'give me a public URL for my app', 'deploy this', 'put my app online', 'attach my domain', or 'my hosted site is down'. The #1 job: 'host my app' is the operator's own self-service hosting (host_site + sidecar), NEVER the platform-admin control plane. Load this first; it names the skill to load next."
+tier: core
+tags: [hosting, deploy, publish, routing, map, site, app, url, domain, online, sidecar, host, public, go-live]
+metadata:
+  openclaw:
+    emoji: "🌐"
+    always: false
+disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): The map for putting something on the internet. Load-on-demand router (not force-loaded), reached from nano-common-router.
+---
+
+# Hosting Router — put something on the internet
+
+A thin map. When a request is about hosting, publishing, or deploying something so it is reachable, this names the one skill that owns it. Load that skill with `skills_load` and stop here; this router holds none of their steps. Hosting is a tool (`host_site`) driven by several skills, which is why this map exists.
+
+## First split: a new publish, or a broken host?
+
+If something already hosted is **down** -- the public link 404s after a restart, the app won't stay up, the page is unreachable -- that is recovery, not a fresh host. Load `heal-hosting` and stop. Everything below is for a **new** publish.
+
+## The rule that fixes the common failure
+
+**"Host my app" is the operator's own self-service hosting** -- the `host_site` tool and the per-tenant `sidecar` API. It is **not** the platform-admin control plane. Only route to `easy-admin-api` when a platform **super-admin** holding a UAT is managing *other tenants'* custom-domain bindings. A normal "put my site online" never goes there.
+
+## Which skill owns what
+
+| The request | Load |
+|---|---|
+| "Host this", "give me a public URL", "put my app online", and the keep-it-running-vs-just-testing decision | `website-builder` |
+| Attach the operator's own domain, manage port↔domain bindings (self-service) | `sidecar` |
+| A page that must post results back into the chat (picker, form, dropzone) -- not a public site | `interactive-page` |
+| An already-hosted site is down / 404s after a restart / won't stay up | `heal-hosting` |
+| Platform super-admin managing tenants' custom-domain bindings (UAT) | `easy-admin-api` |
+
+Whatever you host, record it in `nano-services` (the registry) so health checks can find it.
+
+## Not hosting (fence these out)
+
+- "Where's my X page in the platform UI?" -> a deep-link to an existing page, `web-ui-pages`. Nothing is being published.
+- "How does Easy itself deploy / update?" -> `easy-deploy`, a platform explainer. Never the path for hosting the operator's own app.
+
+## One disambiguation
+
+A `host_site` static mount is temporary until it is **promoted**; a running server needs **host-app** to stay alive across restarts. `website-builder` owns that permanent-vs-testing decision -- load it and follow it rather than improvising shell.

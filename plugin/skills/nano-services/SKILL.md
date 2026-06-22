@@ -6,6 +6,7 @@ metadata:
     emoji: "\U0001F4CB"
     always: false
 disable-model-invocation: true
+# dev (not loaded -- frontmatter comment): Keep the services registry current for anything hosted/deployed. Force-loaded for main + sysadmin; keep it tiny.
 ---
 
 # Service registry
