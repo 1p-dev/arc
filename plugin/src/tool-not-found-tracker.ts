@@ -35,7 +35,11 @@
  * an in-flight failing run hold an entry.
  */
 
-import { policyDeniedRemedy, type NotFoundCase } from "./agent-tool-allowlist.js";
+import {
+  policyDeniedRemedy,
+  TOOL_NOT_FOUND_CAPTURE_REGEX,
+  type NotFoundCase,
+} from "./agent-tool-allowlist.js";
 
 type FailureKind = "not_found" | "generic";
 
@@ -99,15 +103,14 @@ const MAX_TRACKED_SESSIONS = 1000;
 /** Back-compat alias for the original export name (imported by prompt-builder). */
 export const NOT_FOUND_WARN_THRESHOLD = NOT_FOUND_THRESHOLD;
 
-const NOT_FOUND_REGEX = /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not found|is not available)/i;
-
 /**
  * If `text` is a "Tool X not found / is not available" result, return the tool
  * name; otherwise null. Lets the result-channel hook detect a not-found failure
- * and recover the tool name to classify, without duplicating the regex.
+ * and recover the tool name to classify, without duplicating the regex (the
+ * shape lives in agent-tool-allowlist.ts, the not-found home).
  */
 export function matchNotFoundTool(text: string): string | null {
-  const m = text.match(NOT_FOUND_REGEX);
+  const m = text.match(TOOL_NOT_FOUND_CAPTURE_REGEX);
   return m ? (m[1] ?? null) : null;
 }
 
@@ -166,7 +169,7 @@ export function recordToolCallOutcome(params: {
   }
 
   const text = params.resultText ?? "";
-  const notFound = text.match(NOT_FOUND_REGEX);
+  const notFound = text.match(TOOL_NOT_FOUND_CAPTURE_REGEX);
   const toolName =
     (params.toolName && params.toolName.trim()) || (notFound ? notFound[1] : "") || "tool";
 

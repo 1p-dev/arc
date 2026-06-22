@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  clearFailures,
+  consumeSuccessHint,
+  detectToolFailure,
+  recordToolFailure,
+} from "../../plugin/src/turn-failures.js";
+
+describe("detectToolFailure — structured details envelope", () => {
+  it("treats a RETURNED {status:'error'} (isError false) as a failure", () => {
+    // The bug: a failed oc_message send returns isError=false with the payload in
+    // details; the content body is a JSON blob the text-scan can't read. Before
+    // the envelope fix this returned null (== success) and mis-fired the
+    // success-after-failure hint.
+    const failure = detectToolFailure({
+      isError: false,
+      content: [{ type: "text", text: JSON.stringify({ status: "error", error: "send failed" }) }],
+      details: { status: "error", error: "send failed" },
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(false);
+  });
+
+  it("reads errorContext.kind and marks 'missing' exploratory (loop tracker owns it)", () => {
+    const failure = detectToolFailure({
+      isError: false,
+      details: { status: "error", error: "no such tool", errorContext: { kind: "missing" } },
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(true);
+  });
+
+  it("a non-'missing' kind is a non-exploratory failure (gets the save-the-lesson hint)", () => {
+    const failure = detectToolFailure({
+      isError: false,
+      details: { status: "error", errorContext: { kind: "config" }, error: "not configured" },
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(false);
+  });
+
+  it("reads the envelope from a nested result.details too", () => {
+    const failure = detectToolFailure({
+      isError: false,
+      result: { output: "...", details: { status: "error", error: "boom" } },
+    });
+    expect(failure).not.toBeNull();
+  });
+
+  it("ignores a non-failure status (success is not a failure)", () => {
+    expect(detectToolFailure({ isError: false, details: { status: "ok" } })).toBeNull();
+    expect(
+      detectToolFailure({ isError: false, details: { status: "approval-pending" } }),
+    ).toBeNull();
+  });
+
+  it("ignores an unknown/invalid errorContext kind on an ok result", () => {
+    expect(
+      detectToolFailure({ isError: false, details: { status: "ok", errorContext: { kind: "bogus" } } }),
+    ).toBeNull();
+  });
+
+  it("a bare {status:'failed'} with no errorContext falls through (matches easyclaw: only error/timeout)", () => {
+    // exec timeout / process-inspection results are status:"failed" with no
+    // errorContext and benign bodies — they must NOT arm the save-the-lesson
+    // ceremony via the envelope. (They fall through to the text scan, which a
+    // benign body does not match.)
+    expect(
+      detectToolFailure({
+        isError: false,
+        details: { status: "failed" },
+        content: [{ type: "text", text: "Command timed out after 30 seconds" }],
+      }),
+    ).toBeNull();
+    expect(
+      detectToolFailure({ isError: false, details: { status: "failed", error: "No active session found" } }),
+    ).toBeNull();
+  });
+
+  it("a {status:'failed'} that DOES carry an errorContext.kind is still a failure", () => {
+    const failure = detectToolFailure({
+      isError: false,
+      details: { status: "failed", errorContext: { kind: "config" }, error: "not configured" },
+    });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(false);
+  });
+
+  it("status 'timeout' is still a failure", () => {
+    expect(detectToolFailure({ isError: false, details: { status: "timeout" } })).not.toBeNull();
+  });
+});
+
+describe("detectToolFailure — envelope-absent fallback is unchanged", () => {
+  it("still flags a thrown not-found (isError true) as exploratory", () => {
+    const failure = detectToolFailure({ isError: true, result: "Tool process not found" });
+    expect(failure?.exploratory).toBe(true);
+  });
+
+  it("still flags a shell-style text error as a non-exploratory failure", () => {
+    const failure = detectToolFailure({ content: [{ type: "text", text: "error: boom" }] });
+    expect(failure).not.toBeNull();
+    expect(failure?.exploratory).toBe(false);
+  });
+
+  it("still returns null for a plain successful text result", () => {
+    expect(detectToolFailure({ content: [{ type: "text", text: "done, 3 rows updated" }] })).toBeNull();
+  });
+});
+
+describe("success-after-failure hint gating (the mis-fire)", () => {
+  it("a returned {status:'error'} is a failure, so the success hint never arms on it", () => {
+    const sessionKey = "test:mis-fire";
+    clearFailures(sessionKey);
+    // an earlier failure is on record (agent has been retrying)
+    recordToolFailure(sessionKey, "oc_message", "send failed");
+    // the NEXT call is ALSO a failure (returned status:error). The hook only
+    // calls consumeSuccessHint when detectToolFailure returns null — which it no
+    // longer does for this shape, so the hint is preserved for a real success.
+    const failure = detectToolFailure({
+      isError: false,
+      details: { status: "error", error: "send failed again" },
+    });
+    expect(failure).not.toBeNull();
+    // a genuine later success still gets exactly one hint
+    expect(consumeSuccessHint(sessionKey)).toBe(true);
+    expect(consumeSuccessHint(sessionKey)).toBe(false);
+    clearFailures(sessionKey);
+  });
+});

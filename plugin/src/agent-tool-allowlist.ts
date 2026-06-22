@@ -100,6 +100,22 @@ export function __clearAllowlistCache(): void {
 
 // ── Not-found classification ────────────────────────────────────────────────
 
+/**
+ * The "Tool X not found / is not available" message shape, in the two forms the
+ * plugin's failure trackers need. Single plugin-side home so the literal isn't
+ * copy-pasted across turn-failures.ts and tool-not-found-tracker.ts. (The
+ * easyclaw circuit breaker keeps its own copy in tools/tool-error-context.ts —
+ * the plugin bundle cannot import from easyclaw/src.)
+ *
+ * - CAPTURE form: anchored on a literal `Tool `, group 1 = the tool name. Used
+ *   where the name has to be recovered to classify the failure.
+ * - TEST form: quote-aware (`Tool \`x\` is not available`), word-boundary
+ *   anchored, no capture. Used for a boolean "is this a not-found failure" check.
+ */
+export const TOOL_NOT_FOUND_CAPTURE_REGEX = /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not found|is not available)/i;
+export const TOOL_NOT_FOUND_MESSAGE_REGEX =
+  /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
+
 export type NotFoundCase = "unknown" | "not_loaded" | "policy_denied";
 
 export type NotFoundClassification = {

@@ -191,6 +191,10 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
           isError: (msg as any).isError,
           error: (msg as any).error,
           result: msg.content,
+          // Pass details so a RETURNED failure ({status:"error"} with isError
+          // false — e.g. a failed oc_message send) is seen as a failure. Without
+          // this the success-after-failure hint mis-fired on a real failure.
+          details: (msg as any).details,
         });
         let prefix: string | null = null;
         // Priority 1: loop-break STOP. If the agent is stuck retrying an unloaded

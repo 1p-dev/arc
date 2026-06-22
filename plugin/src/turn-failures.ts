@@ -17,6 +17,8 @@
  * within the same conversation, not across cold boots.
  */
 
+import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "./agent-tool-allowlist.js";
+
 interface FailureRecord {
   toolName: string;
   errorSummary: string;
@@ -104,9 +106,34 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * exploratory here suppresses the redundant "read agent-memory and save the
  * lesson" ceremony that otherwise fired on every iteration of a not-found loop
  * (it both wasted Opus turns and competed with the real STOP message). See the
- * 440x `process`-not-found incident.
+ * 440x `process`-not-found incident. The regex shape now lives in
+ * agent-tool-allowlist.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), the plugin's
+ * not-found home, so it is not copy-pasted across the failure trackers.
  */
-const UNKNOWN_TOOL_ERROR_REGEX = /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
+
+/** The structured failure kinds the easyclaw producer attaches to a tool result.
+ *  Mirrored here (not imported) because the plugin bundle cannot reach
+ *  easyclaw/src — see tools/tool-error-context.ts for the source of truth. */
+const TOOL_ERROR_KINDS: ReadonlySet<string> = new Set([
+  "missing",
+  "unsupported",
+  "policy",
+  "transient",
+  "config",
+]);
+
+function asPlainObject(value: unknown): Record<string, any> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, any>)
+    : undefined;
+}
+
+/** Read the structured kind off a result's `errorContext`, if present + valid. */
+function coerceErrorKind(value: unknown): string | undefined {
+  const obj = asPlainObject(value);
+  const kind = obj?.kind;
+  return typeof kind === "string" && TOOL_ERROR_KINDS.has(kind) ? kind : undefined;
+}
 
 const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Resource probes: file/path doesn't exist, search returned nothing.
@@ -156,6 +183,10 @@ export function detectToolFailure(input: {
   result?: unknown;
   content?: unknown;
   error?: unknown;
+  /** The tool-result message `details` (or a nested result.details). Tools that
+   *  RETURN a failure keep isError=false and carry { status, error, errorContext }
+   *  here — invisible to the content/text scan below (the body is a JSON blob). */
+  details?: unknown;
 }): FailureDetection | null {
   if (input?.isError === true) {
     const r = input.result ?? input.content;
@@ -164,10 +195,50 @@ export function detectToolFailure(input: {
     // "Tool X not found" / "is not available", which is owned by the
     // loop tracker, not the save-the-lesson ceremony (see regex note above).
     const summary = summariseError(typeof r === "string" ? r : JSON.stringify(r ?? "isError flag"));
-    return { summary, exploratory: UNKNOWN_TOOL_ERROR_REGEX.test(summary) };
+    return { summary, exploratory: TOOL_NOT_FOUND_MESSAGE_REGEX.test(summary) };
   }
   if (input?.error) {
     return { summary: summariseError(input.error), exploratory: false };
+  }
+  // Structured details envelope — the authoritative discriminator for tools that
+  // RETURN a failure ({status:"error"}) rather than throw. The content/text scan
+  // further down can't see it (the result body is a JSON blob), which is why the
+  // success-after-failure hint used to mis-fire on a failed oc_message send. Read
+  // it from wherever it sits: the message's own details, or a nested
+  // result.details / content.details.
+  const envelope =
+    asPlainObject(input?.details) ??
+    asPlainObject((input?.result as Record<string, unknown> | undefined)?.details) ??
+    asPlainObject((input?.content as Record<string, unknown> | undefined)?.details);
+  if (envelope) {
+    const errorKind = coerceErrorKind(envelope.errorContext);
+    const status = typeof envelope.status === "string" ? envelope.status.toLowerCase() : "";
+    // Match easyclaw's own isToolResultError, which counts only "error"/"timeout"
+    // as a tool error — NOT "failed". A bare {status:"failed"} (exec timeout,
+    // process-inspection result like "No active session found") with no
+    // errorContext falls through to the text-scan fallback, exactly as before, so
+    // we don't re-arm the save-the-lesson ceremony on benign command failures.
+    const isFailureStatus = status === "error" || status === "timeout";
+    if (errorKind || isFailureStatus) {
+      const code =
+        typeof envelope.error === "string"
+          ? envelope.error
+          : typeof envelope.error?.code === "string"
+            ? envelope.error.code
+            : typeof envelope.code === "string"
+              ? envelope.code
+              : "";
+      // "missing" (unloaded/unknown tool) is owned by the loop tracker — keep it
+      // exploratory so it does not also fire the save-the-lesson hint, matching
+      // the not-found regex case above.
+      const exploratory = errorKind === "missing" || EXPLORATORY_ERROR_CODES.has(code);
+      return {
+        summary: summariseError(
+          envelope.error?.message ?? envelope.message ?? envelope.error ?? status ?? "error",
+        ),
+        exploratory,
+      };
+    }
   }
   const result = input?.result ?? input?.content;
   if (result && typeof result === "object" && !Array.isArray(result)) {
@@ -205,11 +276,11 @@ export function detectToolFailure(input: {
       .join("\n");
   }
   if (text && /^\s*error\b|unexpected EOF|command not found|permission denied|connection refused|HTTP\/[\d.]+\s+[45]\d\d|\(Command exited with code [^0]/i.test(text)) {
-    return { summary: summariseError(text), exploratory: UNKNOWN_TOOL_ERROR_REGEX.test(text) };
+    return { summary: summariseError(text), exploratory: TOOL_NOT_FOUND_MESSAGE_REGEX.test(text) };
   }
   // "Tool X not found" on its own doesn't match the shell-error markers above,
   // but it IS a failure the loop tracker must see surfaced as exploratory.
-  if (text && UNKNOWN_TOOL_ERROR_REGEX.test(text)) {
+  if (text && TOOL_NOT_FOUND_MESSAGE_REGEX.test(text)) {
     return { summary: summariseError(text), exploratory: true };
   }
   return null;

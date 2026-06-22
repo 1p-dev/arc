@@ -69,6 +69,9 @@ export function installLlmCaptureHooks(api: OpenClawPluginApi): void {
           isError: event?.isError,
           error: event?.error,
           result: rawResult,
+          // Carry the structured details envelope so a RETURNED {status:"error"}
+          // failure is recorded (it would otherwise read as a success here too).
+          details: event?.details ?? (rawResult as any)?.details,
         });
         // Skip recording exploratory failures (resource probes returning
         // not_found, idempotent task lifecycle retries, dependency waits).
