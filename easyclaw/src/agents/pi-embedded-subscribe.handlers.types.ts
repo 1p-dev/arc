@@ -11,6 +11,7 @@ import type {
   SubscribeEmbeddedPiSessionParams,
 } from "./pi-embedded-subscribe.types.js";
 import type { ToolFailureBreakerState } from "./tool-failure-circuit-breaker.js";
+import type { ToolErrorContext } from "./tools/tool-error-context.js";
 import type { NormalizedUsage } from "./usage.js";
 
 export type EmbeddedSubscribeLogger = {
@@ -22,6 +23,9 @@ export type ToolErrorSummary = {
   toolName: string;
   meta?: string;
   error?: string;
+  /** Structured failure kind + remedy, when known. Populated at handleToolExecutionEnd;
+   *  consumers (breaker / trackers / user warning) read this in phase 2. */
+  errorContext?: ToolErrorContext;
   mutatingAction?: boolean;
   actionFingerprint?: string;
 };

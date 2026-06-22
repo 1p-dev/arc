@@ -4,6 +4,7 @@ import { detectMime } from "../../media/mime.js";
 import { readSnakeCaseParamRaw } from "../../param-key.js";
 import type { ImageSanitizationLimits } from "../image-sanitization.js";
 import { sanitizeToolResultImages } from "../tool-images.js";
+import type { ToolErrorContext, ToolErrorKind } from "./tool-error-context.js";
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export type AnyAgentTool = AgentTool<any, unknown> & {
@@ -254,6 +255,36 @@ export function payloadTextResult<TDetails>(payload: TDetails): AgentToolResult<
 
 export function jsonResult(payload: unknown): AgentToolResult<unknown> {
   return textResult(JSON.stringify(payload, null, 2), payload);
+}
+
+/**
+ * Deliberate failure result that carries a structured {@link ToolErrorContext} on
+ * the details, so the agent/runtime gets WHAT KIND of failure + a remedy instead
+ * of guessing from the string. Use this (with the precise `kind`) at sites that
+ * know their own failure shape — e.g. "channel present but doesn't support this
+ * action" should be `kind: "unsupported"`, not a generic "not loaded". See
+ * tool-error-context.ts. Mirrors `jsonResult({ status: "error", ... })`.
+ */
+export function errorResult(params: {
+  message: string;
+  kind: ToolErrorKind;
+  remedy?: string;
+  retriable?: boolean;
+  tool?: string;
+  details?: Record<string, unknown>;
+}): AgentToolResult<unknown> {
+  const errorContext: ToolErrorContext = {
+    kind: params.kind,
+    ...(params.remedy ? { remedy: params.remedy } : {}),
+    ...(params.retriable !== undefined ? { retriable: params.retriable } : {}),
+  };
+  return jsonResult({
+    status: "error",
+    ...(params.tool ? { tool: params.tool } : {}),
+    error: params.message,
+    errorContext,
+    ...params.details,
+  });
 }
 
 export function wrapOwnerOnlyToolExecution(

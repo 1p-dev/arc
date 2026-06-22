@@ -5,6 +5,7 @@ import { truncateUtf16Safe } from "../utils.js";
 import { collectTextContentBlocks } from "./content-blocks.js";
 import { type MessagingToolSend } from "./pi-embedded-messaging.js";
 import { normalizeToolName } from "./tool-policy.js";
+import type { ToolErrorContext, ToolErrorKind } from "./tools/tool-error-context.js";
 
 const TOOL_RESULT_MAX_CHARS = 100000;
 const TOOL_ERROR_MAX_CHARS = 400;
@@ -356,6 +357,62 @@ export function extractToolErrorMessage(result: unknown): string | undefined {
     // Fall through to first-line text fallback.
   }
   return normalizeToolErrorText(text);
+}
+
+const TOOL_ERROR_KINDS: ReadonlySet<string> = new Set<ToolErrorKind>([
+  "missing",
+  "unsupported",
+  "policy",
+  "transient",
+  "config",
+]);
+
+function coerceToolErrorContext(value: unknown): ToolErrorContext | undefined {
+  if (!value || typeof value !== "object") {
+    return undefined;
+  }
+  const v = value as Record<string, unknown>;
+  if (typeof v.kind !== "string" || !TOOL_ERROR_KINDS.has(v.kind)) {
+    return undefined;
+  }
+  const out: ToolErrorContext = { kind: v.kind as ToolErrorKind };
+  if (typeof v.remedy === "string") {
+    out.remedy = v.remedy;
+  }
+  if (typeof v.retriable === "boolean") {
+    out.retriable = v.retriable;
+  }
+  return out;
+}
+
+/** Read a structured {@link ToolErrorContext} off a tool result (details, root, or
+ *  JSON text), mirroring extractToolErrorMessage. Undefined when none is present. */
+export function extractToolErrorContext(result: unknown): ToolErrorContext | undefined {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const record = result as Record<string, unknown>;
+  const fromDetails = coerceToolErrorContext(readToolResultDetails(result)?.errorContext);
+  if (fromDetails) {
+    return fromDetails;
+  }
+  const fromRoot = coerceToolErrorContext(record.errorContext);
+  if (fromRoot) {
+    return fromRoot;
+  }
+  const text = extractToolResultText(result);
+  if (text) {
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown> | null;
+      const fromJson = coerceToolErrorContext(parsed?.errorContext);
+      if (fromJson) {
+        return fromJson;
+      }
+    } catch {
+      // not JSON — no structured context to read.
+    }
+  }
+  return undefined;
 }
 
 function resolveMessageToolTarget(args: Record<string, unknown>): string | undefined {

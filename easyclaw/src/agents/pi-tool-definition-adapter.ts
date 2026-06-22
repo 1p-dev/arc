@@ -14,6 +14,7 @@ import {
 } from "./pi-tools.before-tool-call.js";
 import { normalizeToolName } from "./tool-policy.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
+import { classifyToolError } from "./tools/tool-error-context.js";
 
 type AnyAgentTool = AgentTool;
 
@@ -83,10 +84,15 @@ function buildToolExecutionErrorResult(params: {
   toolName: string;
   message: string;
 }): AgentToolResult<unknown> {
+  // Universal producer: every thrown tool error gets a best-effort structured
+  // kind, even when the tool author did nothing. Conservative — only attached
+  // when classification is confident. See tools/tool-error-context.ts.
+  const errorContext = classifyToolError(params.message);
   return jsonResult({
     status: "error",
     tool: params.toolName,
     error: params.message,
+    ...(errorContext ? { errorContext } : {}),
   });
 }
 

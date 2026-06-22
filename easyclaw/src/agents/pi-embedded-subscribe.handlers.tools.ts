@@ -17,6 +17,7 @@ import type {
 import {
   extractToolResultMediaArtifact,
   extractMessagingToolSend,
+  extractToolErrorContext,
   extractToolErrorMessage,
   extractToolResultText,
   filterToolResultMediaUrls,
@@ -31,6 +32,7 @@ import {
 } from "./tool-failure-circuit-breaker.js";
 import { buildToolMutationState, isSameToolMutationAction } from "./tool-mutation.js";
 import { normalizeToolName } from "./tool-policy.js";
+import { classifyToolError } from "./tools/tool-error-context.js";
 
 type ToolStartRecord = {
   startTime: number;
@@ -482,10 +484,16 @@ export async function handleToolExecutionEnd(
   ctx.state.toolSummaryById.delete(toolCallId);
   if (isToolError) {
     const errorMessage = extractToolErrorMessage(sanitizedResult);
+    // Carry the structured failure kind: prefer one the tool set explicitly,
+    // else best-effort classify the message. Additive — consumers read it in
+    // phase 2. See tools/tool-error-context.ts.
+    const errorContext =
+      extractToolErrorContext(sanitizedResult) ?? classifyToolError(errorMessage);
     ctx.state.lastToolError = {
       toolName,
       meta,
       error: errorMessage,
+      ...(errorContext ? { errorContext } : {}),
       mutatingAction: callSummary?.mutatingAction,
       actionFingerprint: callSummary?.actionFingerprint,
     };
