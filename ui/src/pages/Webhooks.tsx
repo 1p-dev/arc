@@ -26,6 +26,8 @@ type WebhookEntry = {
   signed: boolean;
   revocable: boolean;
   // unified-registry rows (notify / agent_turn) only:
+  id?: string;
+  enabled?: boolean;
   source?: string;
   lastError?: string | null;
   // one-shot only:
@@ -88,14 +90,18 @@ function endpointToEntry(e: EndpointListRow): WebhookEntry {
     fireCount: e.fireCount,
     signed: e.auth?.mode === "hmac",
     signingHeader: e.auth?.signingHeader ?? null,
-    // Phase 1 is visibility-only for the unified-registry rows; enable/disable/
-    // revoke RPCs land in Phase 2, so keep them read-only in the UI for now.
-    revocable: false,
+    id: e.id,
+    enabled: e.enabled,
+    // Config-source rows are disabled (override), not revoked -- the reconcile
+    // would re-add a revoked config row. Agent/runtime rows are revocable.
+    revocable: e.revocable && e.source !== "config",
     source: e.source,
     lastError: e.lastError,
     ownerTag: e.owner ?? e.creator ?? e.source,
   };
 }
+
+const REGISTRY_KINDS: ReadonlySet<WebhookKind> = new Set(["notify", "agent_turn"]);
 
 type Capabilities = { webhooks: { available: boolean; reason?: string } };
 
@@ -209,19 +215,35 @@ export default function Webhooks() {
     const ok = window.confirm(
       entry.kind === "one_shot"
         ? `Revoke one-shot webhook "${entry.name}"? Future POSTs to this URL will return 404.`
-        : `Disable consumer subscription "${entry.name}"? You'll need to re-register it from plugin code to bring it back.`,
+        : entry.kind === "consumer"
+          ? `Revoke consumer subscription "${entry.name}"? It stops firing until something re-registers it.`
+          : `Revoke webhook "${entry.name}"? Future POSTs to this URL stop being handled.`,
     );
     if (!ok) return;
     try {
       if (entry.kind === "one_shot") {
         await gwCall(gw, "webhook.revoke", { name: entry.name, reason: "explicit" });
+      } else if (entry.kind === "consumer") {
+        if (!entry.subscriptionId) throw new Error("consumer has no subscription id");
+        await gwCall(gw, "webhook.consumer.revoke", { id: entry.subscriptionId });
       } else {
-        // No public RPC for consumer-subscription revoke yet — degrade
-        // gracefully and ask the operator to do it from plugin code or
-        // the database. Surfaced as a clear message rather than a
-        // silent no-op.
-        throw new Error("consumer subscriptions revoke via plugin code (registerSubscription owners) — UI revoke is not wired");
+        // notify / agent_turn registry rows revoke by id.
+        if (!entry.id) throw new Error("endpoint has no id");
+        await gwCall(gw, "webhook.endpoint.revoke", { id: entry.id, reason: "explicit" });
       }
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, [gw, refresh]);
+
+  // Enable/disable a unified-registry row. For config-declared hooks this writes
+  // a DB override that survives the next config reconcile (so the operator's
+  // "off" sticks without editing openclaw.json).
+  const setEnabled = useCallback(async (entry: WebhookEntry, enabled: boolean) => {
+    if (!entry.id) return;
+    try {
+      await gwCall(gw, "webhook.setEnabled", { id: entry.id, enabled });
       await refresh();
     } catch (e) {
       setError((e as Error).message);
@@ -426,20 +448,40 @@ export default function Webhooks() {
                     )}
                   </td>
                   <td className="px-3 py-2 text-right">
-                    {r.revocable && (
-                      <button
-                        onClick={() => revoke(r)}
-                        className="text-red-500 hover:text-red-700"
-                        title="Revoke"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
-                    {!r.revocable && r.kind === "flow_trigger" && (
-                      <span className="text-xs text-slate-400" title="Owned by flow.build lifecycle — remove the flow to revoke">
-                        flow-owned
-                      </span>
-                    )}
+                    <div className="inline-flex items-center gap-2 justify-end">
+                      {REGISTRY_KINDS.has(r.kind) && r.id && (
+                        <button
+                          onClick={() => setEnabled(r, r.enabled === false)}
+                          className={`text-xs font-medium rounded-full px-2 py-0.5 border transition-colors ${
+                            r.enabled === false
+                              ? "border-slate-300 text-slate-500 hover:bg-slate-100"
+                              : "border-emerald-300 text-emerald-700 hover:bg-emerald-50"
+                          }`}
+                          title={r.enabled === false ? "Enable this endpoint" : "Disable this endpoint (stops handling POSTs)"}
+                        >
+                          {r.enabled === false ? "Disabled" : "On"}
+                        </button>
+                      )}
+                      {r.revocable && (
+                        <button
+                          onClick={() => revoke(r)}
+                          className="text-red-500 hover:text-red-700"
+                          title="Revoke"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      )}
+                      {!r.revocable && r.kind === "flow_trigger" && (
+                        <span className="text-xs text-slate-400" title="Owned by flow.build lifecycle — remove the flow to revoke">
+                          flow-owned
+                        </span>
+                      )}
+                      {!r.revocable && r.source === "config" && (
+                        <span className="text-xs text-slate-400" title="Declared in hooks.mappings — disable here (a DB override that survives reload) or edit config to remove">
+                          config
+                        </span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

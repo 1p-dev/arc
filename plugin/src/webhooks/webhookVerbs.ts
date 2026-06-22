@@ -25,9 +25,14 @@ import { setWebhookRegistryBridge } from "openclaw/plugin-sdk/infra-runtime";
 import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
-import { listSubscriptions } from "./subscriptions.js";
+import { listSubscriptions, unregisterSubscription } from "./subscriptions.js";
 import { getPublicBaseUrl } from "../runtime/capabilities.js";
-import { listEndpoints, recordEndpointFireByName } from "./endpoints.js";
+import {
+  listEndpoints,
+  recordEndpointFireByName,
+  revokeEndpoint,
+  setEndpointEnabled,
+} from "./endpoints.js";
 import { reconcileEndpoints, type EndpointSpec } from "./endpoints-reconcile.js";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {
@@ -53,6 +58,36 @@ export function registerWebhookVerbs(api: OpenClawPluginApi): void {
       ? revokeWebhook(name, reason as "explicit" | "run_terminated")
       : revokeWebhook(name, "explicit");
     return { ok: true, revoked: ok };
+  });
+
+  // --- Unified-registry lifecycle (Plan 04, slice 2.1) ---------------------
+  // Manage `webhook_endpoints` rows (the gateway /hooks + agent/flow endpoints)
+  // from the UI. setEnabled is the operator override that survives a config
+  // reconcile (so disabling a config-declared hook sticks without editing
+  // openclaw.json). Revoke is for non-config rows; config rows should be
+  // disabled, not revoked, since the reconcile re-adds them.
+
+  registerRuntimeMethod(api, "webhook.setEnabled", async (params) => {
+    const id = requiredString(params.id, "id");
+    const enabled = params.enabled !== false;
+    const changed = setEndpointEnabled(id, enabled);
+    return { ok: true, id, enabled, changed };
+  });
+
+  registerRuntimeMethod(api, "webhook.endpoint.revoke", async (params) => {
+    const id = requiredString(params.id, "id");
+    const reason = params.reason === "run_terminated" ? "run_terminated" : "explicit";
+    const revoked = revokeEndpoint(id, reason);
+    return { ok: true, id, revoked };
+  });
+
+  // Consumer (non-flow subscription) revoke -- the UI previously had no wired
+  // RPC for this (it threw "not wired"). Removes the subscription_registrations
+  // row by id (section 10, gap 15).
+  registerRuntimeMethod(api, "webhook.consumer.revoke", async (params) => {
+    const id = requiredString(params.id, "id");
+    const removed = unregisterSubscription(id);
+    return { ok: true, id, removed };
   });
 
   // Unified list across the three webhook surfaces the ingress dispatches to:
