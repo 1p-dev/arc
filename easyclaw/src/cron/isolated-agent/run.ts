@@ -259,16 +259,26 @@ export async function runCronIsolatedAgentTurn(params: {
     // updateSessionStore() parsed every session row just to set one or two
     // entries and rewrote the entire map back (a latent data-loss footgun on a
     // store mutated concurrently by other turns). Both keys carry the same entry.
+    //
+    // preserveLoadState: a `sessionTarget:"current"` cron job writes the LIVE
+    // agent session's key while that session may be mid-run. This snapshot is the
+    // cron run's state, NOT the agent's tool/skill load state — without preserve
+    // it reverts a tool the agent just loaded out-of-band (the loadedTools
+    // clobber: a near-immediate reminder firing mid-session made `gateway` fail
+    // to attach first time). A brand-new isolated row has no live load state, so
+    // preserve falls back to the incoming value — safe.
     await upsertSessionStoreEntry({
       storePath: cronSession.storePath,
       sessionKey: agentSessionKey,
       entry: cronSession.sessionEntry,
+      preserveLoadState: true,
     });
     if (runSessionKey !== agentSessionKey) {
       await upsertSessionStoreEntry({
         storePath: cronSession.storePath,
         sessionKey: runSessionKey,
         entry: cronSession.sessionEntry,
+        preserveLoadState: true,
       });
     }
   };

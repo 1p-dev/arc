@@ -950,11 +950,56 @@ export function archiveRemovedSessionTranscripts(params: {
   return archivedDirs;
 }
 
+/**
+ * Diagnostic chokepoint for the loadedTools/loadedSkills lost-update clobber.
+ * EVERY session write funnels through persistResolvedSessionEntry, so this is the
+ * one place that sees a write SHRINK load state vs the live row. Only the
+ * partial-update path (`tools_load`/`skills_load`) and intentional resets should
+ * ever drop a loaded name; any OTHER writer that shrinks it is the clobber that
+ * makes a just-loaded tool fail to attach (a snapshot writer that forgot
+ * `preserveLoadState`). The trimmed stack names the culprit. Reset/clear writers
+ * legitimately shrink and will also log — read the stack to tell them apart.
+ */
+function warnIfLoadStateShrinks(
+  key: string,
+  existing: SessionEntry | undefined,
+  next: SessionEntry,
+): void {
+  if (!existing) {
+    return;
+  }
+  const droppedOf = (field: "loadedTools" | "loadedSkills"): string[] => {
+    const before = existing[field];
+    if (!Array.isArray(before) || before.length === 0) {
+      return [];
+    }
+    const after = next[field];
+    const afterSet = new Set(Array.isArray(after) ? after : []);
+    return before.filter((name) => !afterSet.has(name));
+  };
+  const droppedTools = droppedOf("loadedTools");
+  const droppedSkills = droppedOf("loadedSkills");
+  if (droppedTools.length === 0 && droppedSkills.length === 0) {
+    return;
+  }
+  const stack = (new Error().stack ?? "")
+    .split("\n")
+    .slice(2, 7)
+    .map((line) => line.trim().replace(/^at\s+/, ""))
+    .join(" <- ");
+  console.warn(
+    `[loadedTools-clobber-guard] session write shrinks load state key=${key} ` +
+      `tools[-${droppedTools.join(",") || "·"}] skills[-${droppedSkills.join(",") || "·"}] ` +
+      `— if this caller is not a reset/clear it must pass preserveLoadState. via ${stack}`,
+  );
+}
+
 async function persistResolvedSessionEntry(params: {
   storePath: string;
-  resolved: { normalizedKey: string; legacyKeys: string[] };
+  resolved: { normalizedKey: string; existing?: SessionEntry | undefined; legacyKeys: string[] };
   next: SessionEntry;
 }): Promise<SessionEntry> {
+  warnIfLoadStateShrinks(params.resolved.normalizedKey, params.resolved.existing, params.next);
   const normalized = normalizeSessionEntryDelivery(normalizeSessionRuntimeModelFields(params.next));
   if (dbActiveFor(params.storePath)) {
     // O(1) hot-path write: one row, plus collapse any legacy-cased key.
