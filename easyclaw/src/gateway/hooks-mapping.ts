@@ -496,7 +496,7 @@ function renderOptional(value: string | undefined, ctx: HookMappingContext) {
   return rendered ? rendered : undefined;
 }
 
-function renderTemplate(template: string, ctx: HookMappingContext) {
+export function renderTemplate(template: string, ctx: HookMappingContext) {
   if (!template) {
     return "";
   }

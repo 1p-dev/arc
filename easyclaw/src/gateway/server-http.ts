@@ -54,7 +54,17 @@ import {
   resolveHookChannel,
   resolveHookDeliver,
 } from "./hooks.js";
-import { recordEndpointFireByName } from "../infra/webhook-endpoints.js";
+import {
+  recordEndpointFireByName,
+  resolveEndpoint,
+  type WebhookEndpoint,
+} from "../infra/webhook-endpoints.js";
+import { dispatchRegistryEndpoint } from "./webhook-dispatch.js";
+import {
+  isRequestBodyLimitError,
+  readRequestBodyWithLimit,
+  requestBodyErrorToText,
+} from "../infra/http-body.js";
 import { sendGatewayAuthFailure, setDefaultSecurityHeaders } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
 import { resolveRequestClientIp } from "./net.js";
@@ -488,6 +498,83 @@ export function createHooksRequestHandler(
     pruneHookReplayCache(now);
   };
 
+  // Plan 04 slice 2.3b: serve an agent/runtime registry endpoint. Reads the raw
+  // body (HMAC needs the exact bytes), resolves the trusted-proxy client IP, then
+  // delegates the auth/replay/dispatch decision to dispatchRegistryEndpoint (pure
+  // + unit-tested). This shim only does IO + the rate-limit accounting that
+  // mirrors the shared-bearer path.
+  const handleRegistryEndpoint = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+    endpoint: WebhookEndpoint,
+    requestName: string,
+    url: URL,
+    hooksConfig: HooksConfigResolved,
+  ): Promise<boolean> => {
+    let rawText: string;
+    try {
+      rawText = await readRequestBodyWithLimit(req, { maxBytes: endpoint.maxBytes });
+    } catch (err) {
+      if (isRequestBodyLimitError(err)) {
+        const status =
+          err.code === "PAYLOAD_TOO_LARGE" ? 413 : err.code === "REQUEST_BODY_TIMEOUT" ? 408 : 400;
+        sendJson(res, status, { ok: false, error: requestBodyErrorToText(err.code) });
+        return true;
+      }
+      sendJson(res, 400, { ok: false, error: "could not read request body" });
+      return true;
+    }
+
+    const headers = normalizeHookHeaders(req);
+    const token = extractHookToken(req); // secret-scan-ok: reads the request auth header, not a literal secret
+    const clientKey = resolveHookClientKey(req);
+    const clientIpConfig = getClientIpConfig?.();
+    const clientIp =
+      resolveRequestClientIp(
+        req,
+        clientIpConfig?.trustedProxies,
+        clientIpConfig?.allowRealIpFallback === true,
+      ) ??
+      req.socket?.remoteAddress ??
+      null;
+    const now = Date.now();
+
+    const result = await dispatchRegistryEndpoint(
+      { endpoint, requestName, rawBody: Buffer.from(rawText, "utf8"), headers, token, clientIp, url },
+      {
+        hooksConfig,
+        dispatchNotify: dispatchNotifyHook,
+        dispatchAgent: dispatchAgentHook,
+        replay: {
+          check: (key) => resolveCachedHookRunId(key, now),
+          remember: (key, runId) => rememberHookRunId(key, runId, now),
+        },
+      },
+    );
+
+    // Mirror the shared-bearer path: throttle repeated auth failures per client.
+    if (result.status === 401 || result.status === 403) {
+      const throttle = hookAuthLimiter.check(clientKey, AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH);
+      if (!throttle.allowed) {
+        const retryAfter = throttle.retryAfterMs > 0 ? Math.ceil(throttle.retryAfterMs / 1000) : 1;
+        res.statusCode = 429;
+        res.setHeader("Retry-After", String(retryAfter));
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        res.end("Too Many Requests");
+        return true;
+      }
+      hookAuthLimiter.recordFailure(clientKey, AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH);
+    } else {
+      hookAuthLimiter.reset(clientKey, AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH);
+    }
+
+    if (result.fire) {
+      recordEndpointFireByName(endpoint.name, result.fire);
+    }
+    sendJson(res, result.status, result.body);
+    return true;
+  };
+
   return async (req, res) => {
     const hooksConfig = getHooksConfig();
     if (!hooksConfig) {
@@ -518,7 +605,30 @@ export function createHooksRequestHandler(
       return true;
     }
 
-    const token = extractHookToken(req);
+    const subPath = url.pathname.slice(basePath.length).replace(/^\/+/, "");
+    if (!subPath) {
+      res.statusCode = 404;
+      res.setHeader("Content-Type", "text/plain; charset=utf-8");
+      res.end("Not Found");
+      return true;
+    }
+
+    // Registry fall-through (Plan 04 slice 2.3b): agent/runtime-created endpoints
+    // carry their OWN auth (path-as-secret / HMAC / per-endpoint bearer), so they
+    // must NOT be gated by the shared hooks bearer below. Resolve by name first;
+    // the wake/agent built-ins and config-source rows (which also have a
+    // hooks.mappings entry) are intentionally left to the existing path.
+    if (subPath !== "wake" && subPath !== "agent") {
+      const registryEndpoint = resolveEndpoint(subPath);
+      if (
+        registryEndpoint &&
+        (registryEndpoint.source === "agent" || registryEndpoint.source === "runtime")
+      ) {
+        return await handleRegistryEndpoint(req, res, registryEndpoint, subPath, url, hooksConfig);
+      }
+    }
+
+    const token = extractHookToken(req); // secret-scan-ok: reads the request auth header, not a literal secret
     const clientKey = resolveHookClientKey(req);
     if (!safeEqualSecret(token, hooksConfig.token)) {
       const throttle = hookAuthLimiter.check(clientKey, AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH);
@@ -538,14 +648,6 @@ export function createHooksRequestHandler(
       return true;
     }
     hookAuthLimiter.reset(clientKey, AUTH_RATE_LIMIT_SCOPE_HOOK_AUTH);
-
-    const subPath = url.pathname.slice(basePath.length).replace(/^\/+/, "");
-    if (!subPath) {
-      res.statusCode = 404;
-      res.setHeader("Content-Type", "text/plain; charset=utf-8");
-      res.end("Not Found");
-      return true;
-    }
 
     const body = await readJsonBody(req, hooksConfig.maxBodyBytes);
     if (!body.ok) {
