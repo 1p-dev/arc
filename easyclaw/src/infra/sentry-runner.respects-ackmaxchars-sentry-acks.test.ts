@@ -114,7 +114,7 @@ describe("runSentryOnce ack handling", () => {
     return sendTelegram;
   }
 
-  function createWhatsAppHeartbeatConfig(params: {
+  function createWhatsAppSentryConfig(params: {
     tmpDir: string;
     storePath: string;
     sentry?: Record<string, unknown>;
@@ -137,13 +137,13 @@ describe("runSentryOnce ack handling", () => {
     });
   }
 
-  async function createSeededWhatsAppHeartbeatConfig(params: {
+  async function createSeededWhatsAppSentryConfig(params: {
     tmpDir: string;
     storePath: string;
     sentry?: Record<string, unknown>;
     visibility?: Record<string, unknown>;
   }): Promise<OpenClawConfig> {
-    const cfg = createWhatsAppHeartbeatConfig(params);
+    const cfg = createWhatsAppSentryConfig(params);
     await seedMainSessionStore(params.storePath, cfg, {
       lastChannel: "whatsapp",
       lastProvider: "whatsapp",
@@ -154,7 +154,7 @@ describe("runSentryOnce ack handling", () => {
 
   it("respects ackMaxChars for sentry acks", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
-      const cfg = createWhatsAppHeartbeatConfig({
+      const cfg = createWhatsAppSentryConfig({
         tmpDir,
         storePath,
         sentry: { ackMaxChars: 0 },
@@ -178,9 +178,9 @@ describe("runSentryOnce ack handling", () => {
     });
   });
 
-  it("sends HEARTBEAT_OK when visibility.showOk is true", async () => {
+  it("sends SENTRY_OK when visibility.showOk is true", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
-      const cfg = createWhatsAppHeartbeatConfig({
+      const cfg = createWhatsAppSentryConfig({
         tmpDir,
         storePath,
         visibility: { showOk: true },
@@ -201,7 +201,7 @@ describe("runSentryOnce ack handling", () => {
       });
 
       expect(sendWhatsApp).toHaveBeenCalledTimes(1);
-      expect(sendWhatsApp).toHaveBeenCalledWith(WHATSAPP_GROUP, "HEARTBEAT_OK", expect.any(Object));
+      expect(sendWhatsApp).toHaveBeenCalledWith(WHATSAPP_GROUP, "SENTRY_OK", expect.any(Object));
     });
   });
 
@@ -243,7 +243,7 @@ describe("runSentryOnce ack handling", () => {
 
   it("skips sentry LLM calls when visibility disables all output", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
-      const cfg = createWhatsAppHeartbeatConfig({
+      const cfg = createWhatsAppSentryConfig({
         tmpDir,
         storePath,
         visibility: { showOk: false, showAlerts: false, useIndicator: false },
@@ -270,7 +270,7 @@ describe("runSentryOnce ack handling", () => {
 
   it("skips delivery for markup-wrapped HEARTBEAT_OK", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
-      const cfg = await createSeededWhatsAppHeartbeatConfig({
+      const cfg = await createSeededWhatsAppSentryConfig({
         tmpDir,
         storePath,
       });
@@ -291,7 +291,7 @@ describe("runSentryOnce ack handling", () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
       const originalUpdatedAt = 1000;
       const bumpedUpdatedAt = 2000;
-      const cfg = createWhatsAppHeartbeatConfig({
+      const cfg = createWhatsAppSentryConfig({
         tmpDir,
         storePath,
       });
@@ -330,7 +330,7 @@ describe("runSentryOnce ack handling", () => {
 
   it("skips WhatsApp delivery when not linked or running", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
-      const cfg = await createSeededWhatsAppHeartbeatConfig({
+      const cfg = await createSeededWhatsAppSentryConfig({
         tmpDir,
         storePath,
       });

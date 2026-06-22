@@ -4,9 +4,9 @@ import type { OpenClawConfig } from "../../config/config.js";
 const loadSessionStoreMock = vi.hoisted(() => vi.fn());
 const readChannelAllowFromStoreSyncMock = vi.hoisted(() => vi.fn<() => string[]>(() => []));
 
-type WhatsAppHeartbeatModule = typeof import("./whatsapp-heartbeat.js");
+type WhatsAppSentryModule = typeof import("./whatsapp-sentry.js");
 
-let resolveWhatsAppHeartbeatRecipients: WhatsAppHeartbeatModule["resolveWhatsAppHeartbeatRecipients"];
+let resolveWhatsAppSentryRecipients: WhatsAppSentryModule["resolveWhatsAppSentryRecipients"];
 
 function makeCfg(overrides?: Partial<OpenClawConfig>): OpenClawConfig {
   return {
@@ -16,7 +16,7 @@ function makeCfg(overrides?: Partial<OpenClawConfig>): OpenClawConfig {
   } as OpenClawConfig;
 }
 
-describe("resolveWhatsAppHeartbeatRecipients", () => {
+describe("resolveWhatsAppSentryRecipients", () => {
   function setSessionStore(store: Record<string, unknown>) {
     loadSessionStoreMock.mockReturnValue(store);
   }
@@ -27,9 +27,9 @@ describe("resolveWhatsAppHeartbeatRecipients", () => {
 
   function resolveWith(
     cfgOverrides: Partial<OpenClawConfig> = {},
-    opts?: Parameters<typeof resolveWhatsAppHeartbeatRecipients>[1],
+    opts?: Parameters<typeof resolveWhatsAppSentryRecipients>[1],
   ) {
-    return resolveWhatsAppHeartbeatRecipients(makeCfg(cfgOverrides), opts);
+    return resolveWhatsAppSentryRecipients(makeCfg(cfgOverrides), opts);
   }
 
   function setSingleUnauthorizedSessionWithAllowFrom() {
@@ -52,7 +52,7 @@ describe("resolveWhatsAppHeartbeatRecipients", () => {
     vi.doMock("../../pairing/pairing-store.js", () => ({
       readChannelAllowFromStoreSync: readChannelAllowFromStoreSyncMock,
     }));
-    ({ resolveWhatsAppHeartbeatRecipients } = await import("./whatsapp-heartbeat.js"));
+    ({ resolveWhatsAppSentryRecipients } = await import("./whatsapp-sentry.js"));
     setAllowFromStore([]);
   });
 

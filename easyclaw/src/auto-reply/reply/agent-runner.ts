@@ -131,11 +131,11 @@ export async function runReplyAgent(params: {
   const activeSessionStore = sessionStore;
   let activeIsNewSession = isNewSession;
 
-  const isHeartbeat = opts?.isHeartbeat === true;
+  const isSentry = opts?.isSentry === true;
   const typingSignals = createTypingSignaler({
     typing,
     mode: typingMode,
-    isHeartbeat,
+    isSentry,
   });
 
   const shouldEmitToolResult = createShouldEmitToolResult({
@@ -214,7 +214,7 @@ export async function runReplyAgent(params: {
 
   const activeRunQueueAction = resolveActiveRunQueueAction({
     isActive,
-    isHeartbeat,
+    isSentry,
     shouldFollowup,
     queueMode: resolvedQueue.mode,
   });
@@ -270,7 +270,7 @@ export async function runReplyAgent(params: {
     sessionStore: activeSessionStore,
     sessionKey,
     storePath,
-    isHeartbeat,
+    isSentry,
   });
 
   const runFollowupTurn = createFollowupRunner({
@@ -404,7 +404,7 @@ export async function runReplyAgent(params: {
       pendingToolTasks,
       resetSessionAfterCompactionFailure,
       resetSessionAfterRoleOrderingConflict,
-      isHeartbeat,
+      isSentry,
       sessionKey,
       getActiveSessionEntry: () => activeSessionEntry,
       activeSessionStore,
@@ -424,7 +424,7 @@ export async function runReplyAgent(params: {
       fallbackAttempts,
       directlySentBlockKeys,
     } = runOutcome;
-    let { didLogHeartbeatStrip, autoCompactionCount } = runOutcome;
+    let { didLogSentryStrip, autoCompactionCount } = runOutcome;
 
     if (
       shouldInjectGroupIntro &&
@@ -580,8 +580,8 @@ export async function runReplyAgent(params: {
 
     const payloadResult = await buildReplyPayloads({
       payloads: payloadArray,
-      isHeartbeat,
-      didLogHeartbeatStrip,
+      isSentry,
+      didLogSentryStrip,
       blockStreamingEnabled,
       blockReplyPipeline,
       directlySentBlockKeys,
@@ -601,7 +601,7 @@ export async function runReplyAgent(params: {
       normalizeMediaPaths: normalizeReplyMediaPaths,
     });
     const { replyPayloads } = payloadResult;
-    didLogHeartbeatStrip = payloadResult.didLogHeartbeatStrip;
+    didLogSentryStrip = payloadResult.didLogSentryStrip;
 
     if (replyPayloads.length === 0) {
       return finalizeWithFollowup(undefined, queueKey, runFollowupTurn);

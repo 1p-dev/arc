@@ -286,7 +286,7 @@ describe("resolveTypingMode", () => {
           configured: undefined,
           isGroupChat: false,
           wasMentioned: false,
-          isHeartbeat: false,
+          isSentry: false,
         },
         expected: "instant",
       },
@@ -296,7 +296,7 @@ describe("resolveTypingMode", () => {
           configured: undefined,
           isGroupChat: true,
           wasMentioned: false,
-          isHeartbeat: false,
+          isSentry: false,
         },
         expected: "message",
       },
@@ -306,7 +306,7 @@ describe("resolveTypingMode", () => {
           configured: undefined,
           isGroupChat: true,
           wasMentioned: true,
-          isHeartbeat: false,
+          isSentry: false,
         },
         expected: "instant",
       },
@@ -316,7 +316,7 @@ describe("resolveTypingMode", () => {
           configured: "thinking" as const,
           isGroupChat: false,
           wasMentioned: false,
-          isHeartbeat: false,
+          isSentry: false,
         },
         expected: "thinking",
       },
@@ -326,7 +326,7 @@ describe("resolveTypingMode", () => {
           configured: "message" as const,
           isGroupChat: true,
           wasMentioned: true,
-          isHeartbeat: false,
+          isSentry: false,
         },
         expected: "message",
       },
@@ -336,7 +336,7 @@ describe("resolveTypingMode", () => {
           configured: "instant" as const,
           isGroupChat: false,
           wasMentioned: false,
-          isHeartbeat: true,
+          isSentry: true,
         },
         expected: "never",
       },
@@ -346,7 +346,7 @@ describe("resolveTypingMode", () => {
           configured: "instant" as const,
           isGroupChat: false,
           wasMentioned: false,
-          isHeartbeat: false,
+          isSentry: false,
           suppressTyping: true,
         },
         expected: "never",
@@ -357,7 +357,7 @@ describe("resolveTypingMode", () => {
           configured: "instant" as const,
           isGroupChat: false,
           wasMentioned: false,
-          isHeartbeat: false,
+          isSentry: false,
           typingPolicy: "system_event" as const,
         },
         expected: "never",
@@ -518,7 +518,7 @@ describe("createTypingSignaler", () => {
       const signaler = createTypingSignaler({
         typing,
         mode: testCase.mode,
-        isHeartbeat: false,
+        isSentry: false,
       });
 
       await signaler.signalRunStart();
@@ -533,7 +533,7 @@ describe("createTypingSignaler", () => {
     const signaler = createTypingSignaler({
       typing,
       mode: "message",
-      isHeartbeat: false,
+      isSentry: false,
     });
 
     await signaler.signalMessageStart();
@@ -549,7 +549,7 @@ describe("createTypingSignaler", () => {
     const signaler = createTypingSignaler({
       typing,
       mode: "thinking",
-      isHeartbeat: false,
+      isSentry: false,
     });
 
     await signaler.signalReasoningDelta();
@@ -565,7 +565,7 @@ describe("createTypingSignaler", () => {
     const signaler = createTypingSignaler({
       typing,
       mode: "message",
-      isHeartbeat: false,
+      isSentry: false,
     });
 
     await signaler.signalToolStart();
@@ -587,7 +587,7 @@ describe("createTypingSignaler", () => {
     const signaler = createTypingSignaler({
       typing,
       mode: "instant",
-      isHeartbeat: true,
+      isSentry: true,
     });
 
     await signaler.signalRunStart();

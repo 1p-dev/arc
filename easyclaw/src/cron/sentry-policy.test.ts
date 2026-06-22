@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
   shouldEnqueueCronMainSummary,
-  shouldSkipHeartbeatOnlyDelivery,
-} from "./heartbeat-policy.js";
+  shouldSkipSentryOnlyDelivery,
+} from "./sentry-policy.js";
 
-describe("shouldSkipHeartbeatOnlyDelivery", () => {
+describe("shouldSkipSentryOnlyDelivery", () => {
   it("suppresses empty payloads", () => {
-    expect(shouldSkipHeartbeatOnlyDelivery([], 300)).toBe(true);
+    expect(shouldSkipSentryOnlyDelivery([], 300)).toBe(true);
   });
 
   it("suppresses when any payload is a heartbeat ack and no media is present", () => {
     expect(
-      shouldSkipHeartbeatOnlyDelivery(
+      shouldSkipSentryOnlyDelivery(
         [{ text: "Checked inbox and calendar." }, { text: "HEARTBEAT_OK" }],
         300,
       ),
@@ -20,7 +20,7 @@ describe("shouldSkipHeartbeatOnlyDelivery", () => {
 
   it("does not suppress when media is present", () => {
     expect(
-      shouldSkipHeartbeatOnlyDelivery(
+      shouldSkipSentryOnlyDelivery(
         [{ text: "HEARTBEAT_OK", mediaUrl: "https://example.com/image.png" }],
         300,
       ),

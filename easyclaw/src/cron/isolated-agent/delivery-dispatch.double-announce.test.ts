@@ -48,7 +48,7 @@ vi.mock("./subagent-followup.js", () => ({
 // Import after mocks
 import { countActiveDescendantRunsSince } from "../../agents/subagent-registry.js";
 import { deliverOutboundPayloads } from "../../infra/outbound/deliver.js";
-import { shouldEnqueueCronMainSummary } from "../heartbeat-policy.js";
+import { shouldEnqueueCronMainSummary } from "../sentry-policy.js";
 import {
   dispatchCronDelivery,
   getCompletedDirectCronDeliveriesCountForTests,

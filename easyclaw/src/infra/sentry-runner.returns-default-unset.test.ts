@@ -39,6 +39,10 @@ let fixtureCount = 0;
 const createCaseDir = async (prefix: string) => {
   const dir = path.join(fixtureRoot, `${prefix}-${fixtureCount++}`);
   await fs.mkdir(dir, { recursive: true });
+  // Arm Sentry: a workspace with an actionable SENTRY.md so an interval beat
+  // runs. An empty/missing SENTRY.md is the dormant "off" state (skips the LLM);
+  // tests that exercise that state use their own workspace subdir.
+  await fs.writeFile(path.join(dir, "SENTRY.md"), "- Check status\n", "utf-8");
   return dir;
 };
 
@@ -133,7 +137,7 @@ afterAll(async () => {
 
 describe("resolveSentryIntervalMs", () => {
   it("returns default when unset", () => {
-    expect(resolveSentryIntervalMs({})).toBe(30 * 60_000);
+    expect(resolveSentryIntervalMs({})).toBe(60 * 60_000);
   });
 
   it("returns null when invalid or zero", () => {
@@ -661,7 +665,7 @@ describe("runSentryOnce", () => {
           OriginatingTo: "120363401234567890@g.us",
           Provider: "heartbeat",
         }),
-        expect.objectContaining({ isHeartbeat: true, suppressToolErrorWarnings: false }),
+        expect.objectContaining({ isSentry: true, suppressToolErrorWarnings: false }),
         cfg,
       );
     } finally {
@@ -746,7 +750,7 @@ describe("runSentryOnce", () => {
           To: "120363401234567890@g.us",
           Provider: "heartbeat",
         }),
-        expect.objectContaining({ isHeartbeat: true, suppressToolErrorWarnings: false }),
+        expect.objectContaining({ isSentry: true, suppressToolErrorWarnings: false }),
         cfg,
       );
     } finally {
@@ -867,7 +871,7 @@ describe("runSentryOnce", () => {
             To: testCase.peerId,
             Provider: "heartbeat",
           }),
-          expect.objectContaining({ isHeartbeat: true, suppressToolErrorWarnings: false }),
+          expect.objectContaining({ isSentry: true, suppressToolErrorWarnings: false }),
           cfg,
         );
       }
@@ -1092,19 +1096,19 @@ describe("runSentryOnce", () => {
 
     if (params.fileState === "empty") {
       await fs.writeFile(
-        path.join(workspaceDir, "HEARTBEAT.md"),
-        "# HEARTBEAT.md\n\n## Tasks\n\n",
+        path.join(workspaceDir, "SENTRY.md"),
+        "# SENTRY.md\n\n## Tasks\n\n",
         "utf-8",
       );
     } else if (params.fileState === "actionable") {
       await fs.writeFile(
-        path.join(workspaceDir, "HEARTBEAT.md"),
-        "# HEARTBEAT.md\n\n- Check server logs\n- Review pending PRs\n",
+        path.join(workspaceDir, "SENTRY.md"),
+        "# SENTRY.md\n\n- Check server logs\n- Review pending PRs\n",
         "utf-8",
       );
     } else if (params.fileState === "read-error") {
       // readFile on a directory triggers EISDIR.
-      await fs.mkdir(path.join(workspaceDir, "HEARTBEAT.md"), { recursive: true });
+      await fs.mkdir(path.join(workspaceDir, "SENTRY.md"), { recursive: true });
     }
 
     const cfg: OpenClawConfig = {
@@ -1151,7 +1155,7 @@ describe("runSentryOnce", () => {
     return { res, replySpy, sendWhatsApp, workspaceDir };
   }
 
-  it("adds explicit workspace HEARTBEAT.md path guidance to sentry prompts", async () => {
+  it("adds explicit workspace SENTRY.md path guidance to sentry prompts", async () => {
     const { res, replySpy, sendWhatsApp, workspaceDir } = await runHeartbeatFileScenario({
       fileState: "actionable",
       reason: "interval",
@@ -1162,7 +1166,7 @@ describe("runSentryOnce", () => {
       expect(sendWhatsApp).toHaveBeenCalledTimes(1);
       expect(replySpy).toHaveBeenCalledTimes(1);
       const calledCtx = replySpy.mock.calls[0]?.[0] as { Body?: string };
-      const expectedPath = path.join(workspaceDir, "HEARTBEAT.md").replace(/\\/g, "/");
+      const expectedPath = path.join(workspaceDir, "SENTRY.md").replace(/\\/g, "/");
       expect(calledCtx.Body).toContain(`use workspace file ${expectedPath} (exact case)`);
       expect(calledCtx.Body).toContain("Do not read docs/sentry.md.");
     } finally {
@@ -1170,7 +1174,7 @@ describe("runSentryOnce", () => {
     }
   });
 
-  it("applies HEARTBEAT.md gating rules across file states and triggers", async () => {
+  it("applies SENTRY.md gating rules across file states and triggers", async () => {
     const cases: Array<{
       name: string;
       fileState: HeartbeatFileState;

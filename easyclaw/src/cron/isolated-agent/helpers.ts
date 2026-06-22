@@ -2,7 +2,7 @@ import { hasOutboundReplyContent } from "openclaw/plugin-sdk/reply-payload";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS } from "../../auto-reply/sentry.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { truncateUtf16Safe } from "../../utils.js";
-import { shouldSkipHeartbeatOnlyDelivery } from "../heartbeat-policy.js";
+import { shouldSkipSentryOnlyDelivery } from "../sentry-policy.js";
 
 type DeliveryPayload = Pick<
   ReplyPayload,
@@ -97,8 +97,8 @@ export function pickLastDeliverablePayload(payloads: DeliveryPayload[]) {
  * Check if delivery should be skipped because the agent signaled no user-visible update.
  * Returns true when any payload is a heartbeat ack token and no payload contains media.
  */
-export function isHeartbeatOnlyResponse(payloads: DeliveryPayload[], ackMaxChars: number) {
-  return shouldSkipHeartbeatOnlyDelivery(payloads, ackMaxChars);
+export function isSentryOnlyResponse(payloads: DeliveryPayload[], ackMaxChars: number) {
+  return shouldSkipSentryOnlyDelivery(payloads, ackMaxChars);
 }
 
 export function resolveSentryAckMaxChars(agentCfg?: { sentry?: { ackMaxChars?: number } }) {

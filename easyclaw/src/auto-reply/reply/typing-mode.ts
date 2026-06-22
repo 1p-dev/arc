@@ -7,7 +7,7 @@ export type TypingModeContext = {
   configured?: TypingMode;
   isGroupChat: boolean;
   wasMentioned: boolean;
-  isHeartbeat: boolean;
+  isSentry: boolean;
   typingPolicy?: TypingPolicy;
   suppressTyping?: boolean;
 };
@@ -18,12 +18,12 @@ export function resolveTypingMode({
   configured,
   isGroupChat,
   wasMentioned,
-  isHeartbeat,
+  isSentry,
   typingPolicy,
   suppressTyping,
 }: TypingModeContext): TypingMode {
   if (
-    isHeartbeat ||
+    isSentry ||
     typingPolicy === "heartbeat" ||
     typingPolicy === "system_event" ||
     typingPolicy === "internal_webchat" ||
@@ -56,14 +56,14 @@ export type TypingSignaler = {
 export function createTypingSignaler(params: {
   typing: TypingController;
   mode: TypingMode;
-  isHeartbeat: boolean;
+  isSentry: boolean;
 }): TypingSignaler {
-  const { typing, mode, isHeartbeat } = params;
+  const { typing, mode, isSentry } = params;
   const shouldStartImmediately = mode === "instant";
   const shouldStartOnMessageStart = mode === "message";
   const shouldStartOnText = mode === "message" || mode === "instant";
   const shouldStartOnReasoning = mode === "thinking";
-  const disabled = isHeartbeat || mode === "never";
+  const disabled = isSentry || mode === "never";
   let hasRenderableText = false;
 
   const isRenderableText = (text?: string): boolean => {

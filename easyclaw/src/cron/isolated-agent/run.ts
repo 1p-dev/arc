@@ -57,7 +57,7 @@ import {
 } from "./delivery-dispatch.js";
 import { resolveDeliveryTarget } from "./delivery-target.js";
 import {
-  isHeartbeatOnlyResponse,
+  isSentryOnlyResponse,
   resolveCronPayloadOutcome,
   resolveSentryAckMaxChars,
 } from "./helpers.js";
@@ -734,7 +734,7 @@ export async function runCronIsolatedAgentTurn(params: {
 
   // Skip delivery for sentry-only responses (HEARTBEAT_OK with no real content).
   const ackMaxChars = resolveSentryAckMaxChars(agentCfg);
-  const skipHeartbeatDelivery = deliveryRequested && isHeartbeatOnlyResponse(payloads, ackMaxChars);
+  const skipHeartbeatDelivery = deliveryRequested && isSentryOnlyResponse(payloads, ackMaxChars);
   const skipMessagingToolDelivery =
     deliveryContract === "shared" &&
     deliveryRequested &&

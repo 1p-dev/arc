@@ -63,7 +63,7 @@ export function createFollowupRunner(params: {
   const typingSignals = createTypingSignaler({
     typing,
     mode: typingMode,
-    isHeartbeat: opts?.isHeartbeat === true,
+    isSentry: opts?.isSentry === true,
   });
 
   /**

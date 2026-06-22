@@ -8,7 +8,7 @@ export type * from "../channels/plugins/types.js";
 export * from "../channels/plugins/normalize/signal.js";
 export * from "../channels/plugins/normalize/whatsapp.js";
 export * from "../channels/plugins/outbound/interactive.js";
-export * from "../channels/plugins/whatsapp-heartbeat.js";
+export * from "../channels/plugins/whatsapp-sentry.js";
 export * from "../polls.js";
 export {
   isWhatsAppGroupJid,

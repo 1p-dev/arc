@@ -123,7 +123,7 @@ export async function resolveReplyDirectives(params: {
   aliasIndex: ModelAliasIndex;
   provider: string;
   model: string;
-  hasResolvedHeartbeatModelOverride: boolean;
+  hasResolvedSentryModelOverride: boolean;
   typing: TypingController;
   opts?: GetReplyOptions;
   skillFilter?: string[];
@@ -149,7 +149,7 @@ export async function resolveReplyDirectives(params: {
     defaultModel,
     provider: initialProvider,
     model: initialModel,
-    hasResolvedHeartbeatModelOverride,
+    hasResolvedSentryModelOverride,
     typing,
     opts,
     skillFilter,
@@ -425,7 +425,7 @@ export async function resolveReplyDirectives(params: {
     provider,
     model,
     hasModelDirective: directives.hasModelDirective,
-    hasResolvedHeartbeatModelOverride,
+    hasResolvedSentryModelOverride,
   });
   provider = modelState.provider;
   model = modelState.model;

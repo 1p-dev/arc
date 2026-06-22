@@ -5,7 +5,7 @@ describe("resolveRunTypingPolicy", () => {
   it("forces heartbeat policy for heartbeat runs", () => {
     const resolved = resolveRunTypingPolicy({
       requestedPolicy: "user_message",
-      isHeartbeat: true,
+      isSentry: true,
     });
     expect(resolved).toEqual({
       typingPolicy: "heartbeat",

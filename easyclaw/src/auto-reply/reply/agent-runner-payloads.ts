@@ -89,8 +89,8 @@ async function normalizeSentMediaUrlsForDedupe(params: {
 
 export async function buildReplyPayloads(params: {
   payloads: ReplyPayload[];
-  isHeartbeat: boolean;
-  didLogHeartbeatStrip: boolean;
+  isSentry: boolean;
+  didLogSentryStrip: boolean;
   blockStreamingEnabled: boolean;
   blockReplyPipeline: BlockReplyPipeline | null;
   /** Payload keys sent directly (not via pipeline) during tool flush. */
@@ -106,9 +106,9 @@ export async function buildReplyPayloads(params: {
   originatingTo?: string;
   accountId?: string;
   normalizeMediaPaths?: (payload: ReplyPayload) => Promise<ReplyPayload>;
-}): Promise<{ replyPayloads: ReplyPayload[]; didLogHeartbeatStrip: boolean }> {
-  let didLogHeartbeatStrip = params.didLogHeartbeatStrip;
-  const sanitizedPayloads = params.isHeartbeat
+}): Promise<{ replyPayloads: ReplyPayload[]; didLogSentryStrip: boolean }> {
+  let didLogSentryStrip = params.didLogSentryStrip;
+  const sanitizedPayloads = params.isSentry
     ? params.payloads
     : params.payloads.flatMap((payload) => {
         let text = payload.text;
@@ -121,8 +121,8 @@ export async function buildReplyPayloads(params: {
           return [{ ...payload, text }];
         }
         const stripped = stripSentryToken(text, { mode: "message" });
-        if (stripped.didStrip && !didLogHeartbeatStrip) {
-          didLogHeartbeatStrip = true;
+        if (stripped.didStrip && !didLogSentryStrip) {
+          didLogSentryStrip = true;
           logVerbose("Stripped stray HEARTBEAT_OK token from reply");
         }
         const hasMedia = resolveSendableOutboundReplyParts(payload).hasMedia;
@@ -225,6 +225,6 @@ export async function buildReplyPayloads(params: {
 
   return {
     replyPayloads,
-    didLogHeartbeatStrip,
+    didLogSentryStrip,
   };
 }

@@ -4,14 +4,14 @@ export type ActiveRunQueueAction = "run-now" | "enqueue-followup" | "drop";
 
 export function resolveActiveRunQueueAction(params: {
   isActive: boolean;
-  isHeartbeat: boolean;
+  isSentry: boolean;
   shouldFollowup: boolean;
   queueMode: QueueSettings["mode"];
 }): ActiveRunQueueAction {
   if (!params.isActive) {
     return "run-now";
   }
-  if (params.isHeartbeat) {
+  if (params.isSentry) {
     return "drop";
   }
   if (params.shouldFollowup || params.queueMode === "steer") {

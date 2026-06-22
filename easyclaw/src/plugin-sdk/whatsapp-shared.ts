@@ -10,7 +10,7 @@ export {
   normalizeWhatsAppAllowFromEntries,
   normalizeWhatsAppMessagingTarget,
 } from "../channels/plugins/normalize/whatsapp.js";
-export { resolveWhatsAppHeartbeatRecipients } from "../channels/plugins/whatsapp-heartbeat.js";
+export { resolveWhatsAppSentryRecipients } from "../channels/plugins/whatsapp-sentry.js";
 export {
   isWhatsAppGroupJid,
   isWhatsAppUserTarget,

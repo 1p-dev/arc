@@ -24,11 +24,11 @@ async function loadConfigForHome(config: unknown) {
 
 function expectAnthropicPruningDefaults(
   cfg: ReturnType<typeof loadConfig>,
-  heartbeatEvery = "30m",
+  sentryEvery = "1h",
 ) {
   expect(cfg.agents?.defaults?.contextPruning?.mode).toBe("cache-ttl");
   expect(cfg.agents?.defaults?.contextPruning?.ttl).toBe("1h");
-  expect(cfg.agents?.defaults?.sentry?.every).toBe(heartbeatEvery);
+  expect(cfg.agents?.defaults?.sentry?.every).toBe(sentryEvery);
 }
 
 describe("config pruning defaults", () => {

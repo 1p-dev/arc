@@ -460,10 +460,16 @@ export function applyContextPruningDefaults(cfg: OpenClawConfig): OpenClawConfig
     mutated = true;
   }
 
-  if (defaults.sentry?.every === undefined) {
+  // Sentry defaults: a coarse 1h interval, and isolated sessions so each beat is
+  // cheap (a fresh session that does not carry the whole transcript). Both are
+  // applied only when the operator has not set them explicitly.
+  const sentryNeedsEvery = defaults.sentry?.every === undefined;
+  const sentryNeedsIsolated = defaults.sentry?.isolatedSession === undefined;
+  if (sentryNeedsEvery || sentryNeedsIsolated) {
     nextDefaults.sentry = {
       ...sentry,
-      every: authMode === "oauth" ? "1h" : "30m",
+      ...(sentryNeedsEvery ? { every: "1h" } : {}),
+      ...(sentryNeedsIsolated ? { isolatedSession: true } : {}),
     };
     mutated = true;
   }

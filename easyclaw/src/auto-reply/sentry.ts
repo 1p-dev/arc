@@ -5,7 +5,7 @@ import { LEGACY_SENTRY_TOKEN, SENTRY_TOKEN } from "./tokens.js";
 // Keep it tight and avoid encouraging the model to invent/rehash "open loops" from prior chat context.
 export const SENTRY_PROMPT =
   "Read SENTRY.md if it exists (workspace context). Follow it strictly. Do not infer or repeat old tasks from prior chats. If nothing requires action, respond with the Sentry ack token only.";
-export const DEFAULT_SENTRY_EVERY = "30m";
+export const DEFAULT_SENTRY_EVERY = "1h";
 export const DEFAULT_SENTRY_ACK_MAX_CHARS = 300;
 
 // Ack tokens accepted on input. The new canonical token comes first; the legacy

@@ -22,7 +22,7 @@ export {
   looksLikeWhatsAppTargetId,
   normalizeWhatsAppAllowFromEntries,
   normalizeWhatsAppMessagingTarget,
-  resolveWhatsAppHeartbeatRecipients,
+  resolveWhatsAppSentryRecipients,
   resolveWhatsAppMentionStripRegexes,
   type ChannelMessageActionName,
   type DmPolicy,

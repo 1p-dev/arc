@@ -23,13 +23,13 @@ import { normalizeMainKey } from "openclaw/plugin-sdk/routing";
 import { getChildLogger } from "openclaw/plugin-sdk/runtime-env";
 import { redactIdentifier } from "openclaw/plugin-sdk/text-runtime";
 import { newConnectionId } from "../reconnect.js";
-import { resolveWhatsAppHeartbeatRecipients } from "../runtime-api.js";
+import { resolveWhatsAppSentryRecipients } from "../runtime-api.js";
 import { sendMessageWhatsApp } from "../send.js";
 import { formatError } from "../session.js";
 import { whatsappHeartbeatLog } from "./loggers.js";
 import { getSessionSnapshot } from "./session-snapshot.js";
 
-export async function runWebHeartbeatOnce(opts: {
+export async function runWebSentryOnce(opts: {
   cfg?: ReturnType<typeof loadConfig>;
   to: string;
   verbose?: boolean;
@@ -166,7 +166,7 @@ export async function runWebHeartbeatOnce(opts: {
         To: to,
         MessageSid: sessionId ?? sessionSnapshot.entry?.sessionId,
       },
-      { isHeartbeat: true },
+      { isSentry: true },
       cfg,
     );
     const replyPayload = resolveSentryReplyPayload(replyResult);
@@ -292,9 +292,9 @@ export async function runWebHeartbeatOnce(opts: {
   }
 }
 
-export function resolveHeartbeatRecipients(
+export function resolveSentryRecipients(
   cfg: ReturnType<typeof loadConfig>,
   opts: { to?: string; all?: boolean } = {},
 ) {
-  return resolveWhatsAppHeartbeatRecipients(cfg, opts);
+  return resolveWhatsAppSentryRecipients(cfg, opts);
 }

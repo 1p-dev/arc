@@ -24,7 +24,7 @@ import {
   readStringParam,
   resolveWhatsAppGroupIntroHint,
   resolveWhatsAppOutboundTarget,
-  resolveWhatsAppHeartbeatRecipients,
+  resolveWhatsAppSentryRecipients,
   resolveWhatsAppMentionStripRegexes,
   type ChannelMessageActionName,
   type ChannelPlugin,
@@ -208,7 +208,7 @@ export const whatsappPlugin: ChannelPlugin<ResolvedWhatsAppAccount> =
           }
           return { ok: true, reason: "ok" };
         },
-        resolveRecipients: ({ cfg, opts }) => resolveWhatsAppHeartbeatRecipients(cfg, opts),
+        resolveRecipients: ({ cfg, opts }) => resolveWhatsAppSentryRecipients(cfg, opts),
       },
       status: createAsyncComputedAccountStatusAdapter<ResolvedWhatsAppAccount>({
         defaultRuntime: createDefaultChannelRuntimeState(DEFAULT_ACCOUNT_ID, {

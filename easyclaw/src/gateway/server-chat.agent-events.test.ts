@@ -920,7 +920,7 @@ describe("agent event handler", () => {
     });
     registerAgentRunContext("run-heartbeat", {
       sessionKey: "session-heartbeat",
-      isHeartbeat: true,
+      isSentry: true,
       verboseLevel: "off",
     });
 
@@ -956,7 +956,7 @@ describe("agent event handler", () => {
     });
     registerAgentRunContext("run-sentry-alert", {
       sessionKey: "session-sentry-alert",
-      isHeartbeat: true,
+      isSentry: true,
       verboseLevel: "off",
     });
 

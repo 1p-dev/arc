@@ -59,7 +59,7 @@ export {
   resolveWhatsAppGroupIntroHint,
   resolveWhatsAppMentionStripRegexes,
 } from "../channels/plugins/whatsapp-shared.js";
-export { resolveWhatsAppHeartbeatRecipients } from "../channels/plugins/whatsapp-heartbeat.js";
+export { resolveWhatsAppSentryRecipients } from "../channels/plugins/whatsapp-sentry.js";
 export { WhatsAppConfigSchema } from "../config/zod-schema.providers-whatsapp.js";
 
 export { createActionGate, readStringParam } from "../agents/tools/common.js";
@@ -82,8 +82,8 @@ export {
   logoutWeb,
   monitorWebChannel,
   pickWebChannel,
-  resolveHeartbeatRecipients,
-  runWebHeartbeatOnce,
+  resolveSentryRecipients,
+  runWebSentryOnce,
   sendMessageWhatsApp,
   sendReactionWhatsApp,
   waitForWaConnection,

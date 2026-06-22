@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { buildReplyPayloads } from "./agent-runner-payloads.js";
 
 const baseParams = {
-  isHeartbeat: false,
-  didLogHeartbeatStrip: false,
+  isSentry: false,
+  didLogSentryStrip: false,
   blockStreamingEnabled: false,
   blockReplyPipeline: null,
   replyToMode: "off" as const,

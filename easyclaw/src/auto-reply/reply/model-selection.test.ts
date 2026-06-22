@@ -190,7 +190,7 @@ describe("createModelSelectionState parent inheritance", () => {
     });
   }
 
-  async function resolveHeartbeatStoredOverrideState(hasResolvedHeartbeatModelOverride: boolean) {
+  async function resolveHeartbeatStoredOverrideState(hasResolvedSentryModelOverride: boolean) {
     const cfg = {} as OpenClawConfig;
     const sessionKey = "agent:main:discord:channel:c1";
     const sessionEntry = makeEntry({
@@ -210,7 +210,7 @@ describe("createModelSelectionState parent inheritance", () => {
       provider: "anthropic",
       model: "claude-opus-4-5",
       hasModelDirective: false,
-      hasResolvedHeartbeatModelOverride,
+      hasResolvedSentryModelOverride,
     });
   }
 

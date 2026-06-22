@@ -100,13 +100,13 @@ describe("agent-events sequencing", () => {
     });
     registerAgentRunContext("run-ctx", {
       verboseLevel: "full",
-      isHeartbeat: true,
+      isSentry: true,
     });
 
     expect(getAgentRunContext("run-ctx")).toEqual({
       sessionKey: "session-main",
       verboseLevel: "full",
-      isHeartbeat: true,
+      isSentry: true,
       isControlUiVisible: true,
     });
   });

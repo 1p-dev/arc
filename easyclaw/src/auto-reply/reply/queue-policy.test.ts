@@ -6,7 +6,7 @@ describe("resolveActiveRunQueueAction", () => {
     expect(
       resolveActiveRunQueueAction({
         isActive: false,
-        isHeartbeat: false,
+        isSentry: false,
         shouldFollowup: true,
         queueMode: "collect",
       }),
@@ -17,7 +17,7 @@ describe("resolveActiveRunQueueAction", () => {
     expect(
       resolveActiveRunQueueAction({
         isActive: true,
-        isHeartbeat: true,
+        isSentry: true,
         shouldFollowup: true,
         queueMode: "collect",
       }),
@@ -28,7 +28,7 @@ describe("resolveActiveRunQueueAction", () => {
     expect(
       resolveActiveRunQueueAction({
         isActive: true,
-        isHeartbeat: false,
+        isSentry: false,
         shouldFollowup: true,
         queueMode: "collect",
       }),
@@ -39,7 +39,7 @@ describe("resolveActiveRunQueueAction", () => {
     expect(
       resolveActiveRunQueueAction({
         isActive: true,
-        isHeartbeat: false,
+        isSentry: false,
         shouldFollowup: false,
         queueMode: "steer",
       }),

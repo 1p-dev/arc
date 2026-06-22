@@ -45,7 +45,7 @@ function getSessionRecipients(cfg: OpenClawConfig) {
   });
 }
 
-export function resolveWhatsAppHeartbeatRecipients(
+export function resolveWhatsAppSentryRecipients(
   cfg: OpenClawConfig,
   opts: HeartbeatRecipientsOpts = {},
 ): HeartbeatRecipientsResult {

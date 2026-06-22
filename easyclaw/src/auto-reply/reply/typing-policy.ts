@@ -4,7 +4,7 @@ import type { TypingPolicy } from "../types.js";
 export type ResolveRunTypingPolicyParams = {
   requestedPolicy?: TypingPolicy;
   suppressTyping?: boolean;
-  isHeartbeat?: boolean;
+  isSentry?: boolean;
   originatingChannel?: string;
   systemEvent?: boolean;
 };
@@ -17,7 +17,7 @@ export type ResolvedRunTypingPolicy = {
 export function resolveRunTypingPolicy(
   params: ResolveRunTypingPolicyParams,
 ): ResolvedRunTypingPolicy {
-  const typingPolicy = params.isHeartbeat
+  const typingPolicy = params.isSentry
     ? "heartbeat"
     : params.originatingChannel === INTERNAL_MESSAGE_CHANNEL
       ? "internal_webchat"

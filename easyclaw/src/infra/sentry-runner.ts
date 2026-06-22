@@ -463,10 +463,15 @@ async function resolveSentryPreflight(params: {
     }
   }
 
-  // Neither SENTRY.md nor a legacy HEARTBEAT.md exists. A missing checklist is
-  // intentional in some setups (instructions may live outside the file), so
-  // keep the run active. The prompt already says "if it exists".
-  return basePreflight;
+  // Neither SENTRY.md nor a legacy HEARTBEAT.md exists. SENTRY.md is the on/off
+  // switch: with no checklist and no queued trigger (cron/exec/wake bypass this
+  // gate above), there is nothing for an interval beat to do, so skip the LLM
+  // call entirely instead of burning a turn on an ack. An agent or operator arms
+  // Sentry by writing a task into SENTRY.md; it auto-resumes on the next beat.
+  return {
+    ...basePreflight,
+    skipReason: "empty-sentry-file",
+  };
 }
 
 type SentryPromptResolution = {
@@ -712,17 +717,17 @@ export async function runSentryOnce(opts: {
     const suppressToolErrorWarnings = sentry?.suppressToolErrorWarnings === true;
     const bootstrapContextMode: "lightweight" | undefined =
       sentry?.lightContext === true ? "lightweight" : undefined;
-    // The reply pipeline's run-class option keys (isHeartbeat / heartbeatModelOverride)
+    // The reply pipeline's run-class option keys (isSentry / sentryModelOverride)
     // are the stable internal contract the model router keys off; only the
     // operator-facing config field is renamed (sentry.model -> sentryModelOverride here).
     const replyOpts = sentryModelOverride
       ? {
-          isHeartbeat: true,
-          heartbeatModelOverride: sentryModelOverride,
+          isSentry: true,
+          sentryModelOverride: sentryModelOverride,
           suppressToolErrorWarnings,
           bootstrapContextMode,
         }
-      : { isHeartbeat: true, suppressToolErrorWarnings, bootstrapContextMode };
+      : { isSentry: true, suppressToolErrorWarnings, bootstrapContextMode };
     const replyResult = await getReplyFromConfig(ctx, replyOpts, cfg);
     const replyPayload = resolveSentryReplyPayload(replyResult);
     const includeReasoning = sentry?.includeReasoning === true;

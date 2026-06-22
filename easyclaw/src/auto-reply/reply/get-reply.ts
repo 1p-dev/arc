@@ -130,12 +130,12 @@ export async function getReplyFromConfig(
   });
   let provider = defaultProvider;
   let model = defaultModel;
-  let hasResolvedHeartbeatModelOverride = false;
-  if (opts?.isHeartbeat) {
+  let hasResolvedSentryModelOverride = false;
+  if (opts?.isSentry) {
     // Prefer the resolved per-agent sentry model passed from the sentry runner,
     // fall back to the global defaults sentry model for backward compatibility.
     const heartbeatRaw =
-      opts.heartbeatModelOverride?.trim() ?? agentCfg?.sentry?.model?.trim() ?? "";
+      opts.sentryModelOverride?.trim() ?? agentCfg?.sentry?.model?.trim() ?? "";
     const heartbeatRef = heartbeatRaw
       ? resolveModelRefFromString({
           raw: heartbeatRaw,
@@ -146,7 +146,7 @@ export async function getReplyFromConfig(
     if (heartbeatRef) {
       provider = heartbeatRef.ref.provider;
       model = heartbeatRef.ref.model;
-      hasResolvedHeartbeatModelOverride = true;
+      hasResolvedSentryModelOverride = true;
     }
   }
 
@@ -255,7 +255,7 @@ export async function getReplyFromConfig(
   const hasSessionModelOverride = Boolean(
     sessionEntry.modelOverride?.trim() || sessionEntry.providerOverride?.trim(),
   );
-  if (!hasResolvedHeartbeatModelOverride && !hasSessionModelOverride && channelModelOverride) {
+  if (!hasResolvedSentryModelOverride && !hasSessionModelOverride && channelModelOverride) {
     const resolved = resolveModelRefFromString({
       raw: channelModelOverride.model,
       defaultProvider,
@@ -289,7 +289,7 @@ export async function getReplyFromConfig(
     aliasIndex,
     provider,
     model,
-    hasResolvedHeartbeatModelOverride,
+    hasResolvedSentryModelOverride,
     typing,
     opts: resolvedOpts,
     skillFilter: mergedSkillFilter,

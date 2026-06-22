@@ -107,12 +107,12 @@ describe("runSentryOnce – sentry model override", () => {
     });
   }
 
-  it("passes heartbeatModelOverride from defaults sentry config", async () => {
+  it("passes sentryModelOverride from defaults sentry config", async () => {
     const replyOpts = await runDefaultsHeartbeat({ model: "ollama/llama3.2:1b" });
     expect(replyOpts).toEqual(
       expect.objectContaining({
-        isHeartbeat: true,
-        heartbeatModelOverride: "ollama/llama3.2:1b",
+        isSentry: true,
+        sentryModelOverride: "ollama/llama3.2:1b",
         suppressToolErrorWarnings: false,
       }),
     );
@@ -122,7 +122,7 @@ describe("runSentryOnce – sentry model override", () => {
     const replyOpts = await runDefaultsHeartbeat({ suppressToolErrorWarnings: true });
     expect(replyOpts).toEqual(
       expect.objectContaining({
-        isHeartbeat: true,
+        isSentry: true,
         suppressToolErrorWarnings: true,
       }),
     );
@@ -132,7 +132,7 @@ describe("runSentryOnce – sentry model override", () => {
     const replyOpts = await runDefaultsHeartbeat({ lightContext: true });
     expect(replyOpts).toEqual(
       expect.objectContaining({
-        isHeartbeat: true,
+        isSentry: true,
         bootstrapContextMode: "lightweight",
       }),
     );
@@ -229,19 +229,19 @@ describe("runSentryOnce – sentry model override", () => {
       expect(result.replySpy).toHaveBeenCalledWith(
         expect.any(Object),
         expect.objectContaining({
-          isHeartbeat: true,
-          heartbeatModelOverride: "ollama/llama3.2:1b",
+          isSentry: true,
+          sentryModelOverride: "ollama/llama3.2:1b",
         }),
         cfg,
       );
     });
   });
 
-  it("does not pass heartbeatModelOverride when no sentry model is configured", async () => {
+  it("does not pass sentryModelOverride when no sentry model is configured", async () => {
     const replyOpts = await runDefaultsHeartbeat({ model: undefined });
     expect(replyOpts).toEqual(
       expect.objectContaining({
-        isHeartbeat: true,
+        isSentry: true,
       }),
     );
   });
@@ -250,8 +250,8 @@ describe("runSentryOnce – sentry model override", () => {
     const replyOpts = await runDefaultsHeartbeat({ model: "  ollama/llama3.2:1b  " });
     expect(replyOpts).toEqual(
       expect.objectContaining({
-        isHeartbeat: true,
-        heartbeatModelOverride: "ollama/llama3.2:1b",
+        isSentry: true,
+        sentryModelOverride: "ollama/llama3.2:1b",
       }),
     );
   });

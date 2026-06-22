@@ -28,7 +28,7 @@ afterEach(() => {
 });
 
 describe("getReplyFromConfig typing (heartbeat)", () => {
-  async function runReplyFlow(isHeartbeat: boolean): Promise<ReturnType<typeof vi.fn>> {
+  async function runReplyFlow(isSentry: boolean): Promise<ReturnType<typeof vi.fn>> {
     const onReplyStart = vi.fn();
     await withTempHome(async (home) => {
       runEmbeddedPiAgentMock.mockResolvedValueOnce({
@@ -38,7 +38,7 @@ describe("getReplyFromConfig typing (heartbeat)", () => {
 
       await getReplyFromConfig(
         { Body: "hi", From: "+1000", To: "+2000", Provider: "whatsapp" },
-        { onReplyStart, isHeartbeat },
+        { onReplyStart, isSentry },
         makeReplyConfig(home) as unknown as OpenClawConfig,
       );
     });

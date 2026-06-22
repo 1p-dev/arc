@@ -37,12 +37,12 @@ function resolveSentryAckMaxChars(): number {
 
 function resolveHeartbeatContext(runId: string, sourceRunId?: string) {
   const primary = getAgentRunContext(runId);
-  if (primary?.isHeartbeat) {
+  if (primary?.isSentry) {
     return primary;
   }
   if (sourceRunId && sourceRunId !== runId) {
     const source = getAgentRunContext(sourceRunId);
-    if (source?.isHeartbeat) {
+    if (source?.isSentry) {
       return source;
     }
   }
@@ -54,7 +54,7 @@ function resolveHeartbeatContext(runId: string, sourceRunId?: string) {
  */
 function shouldHideHeartbeatChatOutput(runId: string, sourceRunId?: string): boolean {
   const runContext = resolveHeartbeatContext(runId, sourceRunId);
-  if (!runContext?.isHeartbeat) {
+  if (!runContext?.isSentry) {
     return false;
   }
 

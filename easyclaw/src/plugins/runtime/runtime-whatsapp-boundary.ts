@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createJiti } from "jiti";
-import { resolveWhatsAppHeartbeatRecipients } from "../../channels/plugins/whatsapp-heartbeat.js";
+import { resolveWhatsAppSentryRecipients } from "../../channels/plugins/whatsapp-sentry.js";
 import { loadConfig } from "../../config/config.js";
 import {
   getDefaultLocalRoots as getDefaultLocalRootsImpl,
@@ -295,10 +295,10 @@ export async function optimizeImageToJpeg(
   return await optimizeImageToJpegImpl(...args);
 }
 
-export async function runWebHeartbeatOnce(
-  ...args: Parameters<WhatsAppHeavyModule["runWebHeartbeatOnce"]>
-): ReturnType<WhatsAppHeavyModule["runWebHeartbeatOnce"]> {
-  return (await getHeavyExport("runWebHeartbeatOnce"))(...args);
+export async function runWebSentryOnce(
+  ...args: Parameters<WhatsAppHeavyModule["runWebSentryOnce"]>
+): ReturnType<WhatsAppHeavyModule["runWebSentryOnce"]> {
+  return (await getHeavyExport("runWebSentryOnce"))(...args);
 }
 
 export async function startWebLoginWithQr(
@@ -332,8 +332,8 @@ export function getDefaultLocalRoots(
   return getDefaultLocalRootsImpl(...args);
 }
 
-export function resolveHeartbeatRecipients(
-  ...args: Parameters<typeof resolveWhatsAppHeartbeatRecipients>
-): ReturnType<typeof resolveWhatsAppHeartbeatRecipients> {
-  return resolveWhatsAppHeartbeatRecipients(...args);
+export function resolveSentryRecipients(
+  ...args: Parameters<typeof resolveWhatsAppSentryRecipients>
+): ReturnType<typeof resolveWhatsAppSentryRecipients> {
+  return resolveWhatsAppSentryRecipients(...args);
 }

@@ -37,8 +37,8 @@ vi.mock("openclaw/plugin-sdk/reply-runtime", async (importOriginal) => {
   };
 });
 
-vi.mock("../../../../src/channels/plugins/whatsapp-heartbeat.js", () => ({
-  resolveWhatsAppHeartbeatRecipients: () => [],
+vi.mock("../../../../src/channels/plugins/whatsapp-sentry.js", () => ({
+  resolveWhatsAppSentryRecipients: () => [],
 }));
 
 vi.mock("openclaw/plugin-sdk/config-runtime", async (importOriginal) => {
@@ -145,12 +145,12 @@ vi.mock("../session.js", () => ({
   formatError: (err: unknown) => `ERR:${String(err)}`,
 }));
 
-describe("runWebHeartbeatOnce", () => {
+describe("runWebSentryOnce", () => {
   let senderMock: ReturnType<typeof vi.fn>;
   let sender: typeof sendMessageWhatsApp;
   let replyResolverMock: ReturnType<typeof vi.fn>;
   let replyResolver: typeof getReplyFromConfig;
-  let runWebHeartbeatOnce: typeof import("./sentry-runner.js").runWebHeartbeatOnce;
+  let runWebSentryOnce: typeof import("./sentry-runner.js").runWebSentryOnce;
 
   const buildRunArgs = (overrides: Record<string, unknown> = {}) => ({
     cfg: { agents: { defaults: {} }, session: {} } as never,
@@ -182,17 +182,17 @@ describe("runWebHeartbeatOnce", () => {
     sender = senderMock as unknown as typeof sendMessageWhatsApp;
     replyResolverMock = vi.fn(async () => undefined);
     replyResolver = replyResolverMock as unknown as typeof getReplyFromConfig;
-    ({ runWebHeartbeatOnce } = await import("./sentry-runner.js"));
+    ({ runWebSentryOnce } = await import("./sentry-runner.js"));
   });
 
   it("supports manual override body dry-run without sending", async () => {
-    await runWebHeartbeatOnce(buildRunArgs({ overrideBody: "hello", dryRun: true }));
+    await runWebSentryOnce(buildRunArgs({ overrideBody: "hello", dryRun: true }));
     expect(senderMock).not.toHaveBeenCalled();
     expect(state.events).toHaveLength(0);
   });
 
   it("sends HEARTBEAT_OK when reply is empty and showOk is enabled", async () => {
-    await runWebHeartbeatOnce(buildRunArgs());
+    await runWebSentryOnce(buildRunArgs());
     expect(senderMock).toHaveBeenCalledWith("+123", SENTRY_TOKEN, { verbose: false });
     expect(state.events).toEqual(
       expect.arrayContaining([expect.objectContaining({ status: "ok-empty", silent: false })]),
@@ -200,7 +200,7 @@ describe("runWebHeartbeatOnce", () => {
   });
 
   it("injects a cron-style Current time line into the heartbeat prompt", async () => {
-    await runWebHeartbeatOnce(
+    await runWebSentryOnce(
       buildRunArgs({
         cfg: { agents: { defaults: { heartbeat: { prompt: "Ops check" } } }, session: {} } as never,
         dryRun: true,
@@ -214,7 +214,7 @@ describe("runWebHeartbeatOnce", () => {
 
   it("treats heartbeat token-only replies as ok-token and preserves session updatedAt", async () => {
     replyResolverMock.mockResolvedValue({ text: SENTRY_TOKEN });
-    await runWebHeartbeatOnce(buildRunArgs());
+    await runWebSentryOnce(buildRunArgs());
     expect(state.store.k?.updatedAt).toBe(123);
     expect(senderMock).toHaveBeenCalledWith("+123", SENTRY_TOKEN, { verbose: false });
     expect(state.events).toEqual(
@@ -225,7 +225,7 @@ describe("runWebHeartbeatOnce", () => {
   it("skips sending alerts when showAlerts is disabled but still emits a skipped event", async () => {
     state.visibility = { showAlerts: false, showOk: true, useIndicator: true };
     replyResolverMock.mockResolvedValue({ text: "ALERT" });
-    await runWebHeartbeatOnce(buildRunArgs());
+    await runWebSentryOnce(buildRunArgs());
     expect(senderMock).not.toHaveBeenCalled();
     expect(state.events).toEqual(
       expect.arrayContaining([
@@ -237,7 +237,7 @@ describe("runWebHeartbeatOnce", () => {
   it("emits failed events when sending throws and rethrows the error", async () => {
     replyResolverMock.mockResolvedValue({ text: "ALERT" });
     senderMock.mockRejectedValueOnce(new Error("nope"));
-    await expect(runWebHeartbeatOnce(buildRunArgs())).rejects.toThrow("nope");
+    await expect(runWebSentryOnce(buildRunArgs())).rejects.toThrow("nope");
     expect(state.events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ status: "failed", reason: "ERR:Error: nope" }),
@@ -247,7 +247,7 @@ describe("runWebHeartbeatOnce", () => {
 
   it("redacts recipient and omits body preview in heartbeat logs", async () => {
     replyResolverMock.mockResolvedValue({ text: "sensitive heartbeat body" });
-    await runWebHeartbeatOnce(buildRunArgs({ dryRun: true }));
+    await runWebSentryOnce(buildRunArgs({ dryRun: true }));
 
     const expected = redactIdentifier("+123");
     const heartbeatLogs = state.heartbeatInfoLogs.join("\n");
