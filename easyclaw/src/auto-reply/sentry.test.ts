@@ -236,4 +236,40 @@ Check the server logs
 `;
     expect(isSentryContentEffectivelyEmpty(content)).toBe(true);
   });
+
+  it("treats HTML comments as empty (single-line)", () => {
+    expect(isSentryContentEffectivelyEmpty("<!-- example task: check inbox -->")).toBe(true);
+    expect(isSentryContentEffectivelyEmpty("<!-- a -->\n<!-- b -->")).toBe(true);
+  });
+
+  it("treats a fully commented-out checklist as empty (multi-line HTML comment)", () => {
+    const commentedOut = `# SENTRY.md
+<!--
+- Check email for anything urgent
+- Glance at the calendar for the next 2h
+-->
+`;
+    expect(isSentryContentEffectivelyEmpty(commentedOut)).toBe(true);
+  });
+
+  it("returns false when actionable content sits outside an HTML comment", () => {
+    expect(isSentryContentEffectivelyEmpty("<!-- note --> Check email")).toBe(false);
+    expect(isSentryContentEffectivelyEmpty("Check email <!-- note -->")).toBe(false);
+  });
+
+  it("leaves an unclosed HTML comment as content (fail-open: arms)", () => {
+    expect(isSentryContentEffectivelyEmpty("<!-- no close\n- real task")).toBe(false);
+  });
+
+  // Pin: the shipped SENTRY.md workspace templates (plugin/workspace-templates/*/SENTRY.md)
+  // must read as dormant out of the box, or every new agent would burn tokens each beat.
+  // If a template ever changes, update these strings AND re-confirm they stay dormant.
+  it("treats the shipped SENTRY.md templates as dormant (off by default)", () => {
+    const mainTemplate =
+      "# SENTRY.md -- your ambient checklist. Empty (or comments only) means Sentry is off; add a task line to arm it.";
+    const workerCoordinatorTemplate =
+      "# SENTRY.md -- empty (off). Add a task line only if this agent needs ambient periodic checks.";
+    expect(isSentryContentEffectivelyEmpty(mainTemplate)).toBe(true);
+    expect(isSentryContentEffectivelyEmpty(workerCoordinatorTemplate)).toBe(true);
+  });
 });

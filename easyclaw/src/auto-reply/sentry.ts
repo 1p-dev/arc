@@ -18,8 +18,10 @@ const SENTRY_TOKENS = [SENTRY_TOKEN, LEGACY_SENTRY_TOKEN] as const;
  *
  * A file is considered effectively empty if it contains only:
  * - Whitespace
- * - Comment lines (lines starting with #)
- * - Empty lines
+ * - Markdown header / "#" lines (e.g. "# SENTRY.md ...")
+ * - HTML comments (`<!-- ... -->`, single- or multi-line) - so a checklist that
+ *   is entirely commented out reads as the "off but documented" default
+ * - Empty markdown list items (e.g. "- ", "- [ ]")
  *
  * Note: A missing file returns false (not effectively empty) so the LLM can still
  * decide what to do. This function is only for when the file exists but has no content.
@@ -32,7 +34,10 @@ export function isSentryContentEffectivelyEmpty(content: string | undefined | nu
     return false;
   }
 
-  const lines = content.split("\n");
+  // Strip HTML comments (single- and multi-line) before the line scan, so a
+  // commented-out example checklist counts as empty. Only closed `<!-- ... -->`
+  // blocks are removed; an unclosed `<!--` is left as-is (treated as content).
+  const lines = content.replace(/<!--[\s\S]*?-->/g, "").split("\n");
   for (const line of lines) {
     const trimmed = line.trim();
     // Skip empty lines
