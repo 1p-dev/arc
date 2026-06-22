@@ -13,6 +13,8 @@ disable-model-invocation: true
 
 When a request matches one of these, load the named router with `skills_load` and follow it — each is a one-screen map that picks the lane and names the detail skill. Load the router first; don't improvise.
 
+REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic systems are COMPLICATED. DO NOT IGNORE, The routers are there TO HELP.
+
 - Produce / change / automate anything (write / build / fix / refactor / deploy / configure / plan / coordinate, or modify any platform primitive — a skill, flow, trigger, agent, credential, memory) → `work-router`. Workers don't route their own work — surface it to the coordinator.
 - Something on the platform is broken / missing / weird — a chat is gone, login or a page won't load, "it's not working", "I can't find my chat" → load `troubleshooting` + `heal` before guessing or proposing a fix.
 - Coding — write / build / test / debug / lint / scaffold (or "use claw / clawcode") → load `claw-code` and drive the `claw` CLI; don't hand-roll with `exec`. (Stand-in router until a dedicated coding-router exists.)
