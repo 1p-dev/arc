@@ -272,7 +272,7 @@ export function createOpenClawTools(
 
   // [patch] Rename core tool names with oc_ prefix to avoid LLM confusion.
   // Keep list: gateway, web_search, web_fetch, image_generate stay unprefixed.
-  const KEEP_NAMES = new Set(["gateway", "web_search", "web_fetch", "image_generate"]);
+  const KEEP_NAMES = new Set(["gateway", "web_search", "web_fetch", "image_generate", "webhook"]);
   for (const tool of tools) {
     if (!KEEP_NAMES.has(tool.name)) {
       (tool as { name: string }).name = `oc_${tool.name}`;
