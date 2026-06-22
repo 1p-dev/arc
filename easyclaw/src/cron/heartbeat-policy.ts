@@ -1,5 +1,5 @@
 import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-payload";
-import { stripHeartbeatToken } from "../auto-reply/heartbeat.js";
+import { stripSentryToken } from "../auto-reply/sentry.js";
 
 export type HeartbeatDeliveryPayload = {
   text?: string;
@@ -21,8 +21,8 @@ export function shouldSkipHeartbeatOnlyDelivery(
     return false;
   }
   return payloads.some((payload) => {
-    const result = stripHeartbeatToken(payload.text, {
-      mode: "heartbeat",
+    const result = stripSentryToken(payload.text, {
+      mode: "sentry",
       maxAckChars: ackMaxChars,
     });
     return result.shouldSkip;

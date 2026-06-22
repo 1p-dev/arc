@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as replyModule from "../auto-reply/reply.js";
 import type { OpenClawConfig } from "../config/config.js";
-import { runHeartbeatOnce } from "./heartbeat-runner.js";
+import { runSentryOnce } from "./sentry-runner.js";
 import {
   seedMainSessionStore,
   setupTelegramHeartbeatPluginRuntimeForTests,
   withTempHeartbeatSandbox,
-} from "./heartbeat-runner.test-utils.js";
+} from "./sentry-runner.test-utils.js";
 import { enqueueSystemEvent, resetSystemEventsForTest } from "./system-events.js";
 
 beforeEach(() => {
@@ -40,7 +40,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
       agents: {
         defaults: {
           workspace: params.tmpDir,
-          heartbeat: {
+          sentry: {
             every: "5m",
             target: params.target ?? "telegram",
           },
@@ -77,7 +77,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
     tmpPrefix: string,
     enqueue: (sessionKey: string) => void,
   ): Promise<{
-    result: Awaited<ReturnType<typeof runHeartbeatOnce>>;
+    result: Awaited<ReturnType<typeof runSentryOnce>>;
     sendTelegram: ReturnType<typeof vi.fn>;
     calledCtx: { Provider?: string; Body?: string } | null;
   }> => {
@@ -96,7 +96,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
     enqueue: (sessionKey: string) => void;
     target?: "telegram" | "none";
   }): Promise<{
-    result: Awaited<ReturnType<typeof runHeartbeatOnce>>;
+    result: Awaited<ReturnType<typeof runSentryOnce>>;
     sendTelegram: ReturnType<typeof vi.fn>;
     calledCtx: { Provider?: string; Body?: string } | null;
     replyCallCount: number;
@@ -110,7 +110,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
           target: params.target,
         });
         params.enqueue(sessionKey);
-        const result = await runHeartbeatOnce({
+        const result = await runSentryOnce({
           cfg,
           agentId: "main",
           reason: params.reason,
@@ -162,7 +162,7 @@ describe("Ghost reminder bug (issue #13317)", () => {
     expect(sendTelegram).toHaveBeenCalled();
   });
 
-  it("uses CRON_EVENT_PROMPT when cron events are mixed with heartbeat noise", async () => {
+  it("uses CRON_EVENT_PROMPT when cron events are mixed with sentry noise", async () => {
     const { result, sendTelegram, calledCtx } = await runCronReminderCase(
       "openclaw-cron-mixed-",
       (sessionKey) => {

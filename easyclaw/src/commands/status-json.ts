@@ -1,4 +1,4 @@
-import type { HeartbeatEventPayload } from "../infra/heartbeat-events.js";
+import type { SentryEventPayload } from "../infra/sentry-events.js";
 import { normalizeUpdateChannel, resolveUpdateChannelDisplay } from "../infra/update-channels.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { getDaemonStatusSummary, getNodeDaemonStatusSummary } from "./status.daemon.js";
@@ -64,7 +64,7 @@ export async function statusJsonCommand(
       : undefined;
   const lastHeartbeat =
     gatewayCall != null && scan.gatewayReachable
-      ? await gatewayCall<HeartbeatEventPayload | null>({
+      ? await gatewayCall<SentryEventPayload | null>({
           method: "last-heartbeat",
           params: {},
           timeoutMs: opts.timeoutMs,

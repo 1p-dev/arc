@@ -37,8 +37,8 @@ const loadOrCreateDeviceIdentityMock = vi.hoisted(() =>
 vi.mock("../infra/system-events.js", () => ({
   enqueueSystemEvent: vi.fn(),
 }));
-vi.mock("../infra/heartbeat-wake.js", () => ({
-  requestHeartbeatNow: vi.fn(),
+vi.mock("../infra/sentry-wake.js", () => ({
+  requestSentryNow: vi.fn(),
 }));
 vi.mock("../commands/agent.js", () => ({
   agentCommand: ingressAgentCommandMock,
@@ -78,7 +78,7 @@ import { agentCommand } from "../commands/agent.js";
 import type { HealthSummary } from "../commands/health.js";
 import { loadConfig } from "../config/config.js";
 import { updateSessionStore } from "../config/sessions.js";
-import { requestHeartbeatNow } from "../infra/heartbeat-wake.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
@@ -86,7 +86,7 @@ import { handleNodeEvent } from "./server-node-events.js";
 import { loadSessionEntry } from "./session-utils.js";
 
 const enqueueSystemEventMock = vi.mocked(enqueueSystemEvent);
-const requestHeartbeatNowMock = vi.mocked(requestHeartbeatNow);
+const requestHeartbeatNowMock = vi.mocked(requestSentryNow);
 const loadConfigMock = vi.mocked(loadConfig);
 const agentCommandMock = vi.mocked(agentCommand);
 const updateSessionStoreMock = vi.mocked(updateSessionStore);

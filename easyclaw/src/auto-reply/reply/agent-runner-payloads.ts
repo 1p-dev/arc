@@ -2,7 +2,7 @@ import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-pay
 import type { MessagingToolSend } from "../../agents/pi-embedded-runner.js";
 import type { ReplyToMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
-import { stripHeartbeatToken } from "../heartbeat.js";
+import { stripSentryToken } from "../sentry.js";
 import type { OriginatingChannelType } from "../templating.js";
 import { SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { ReplyPayload } from "../types.js";
@@ -120,7 +120,7 @@ export async function buildReplyPayloads(params: {
         if (!text || !text.includes("HEARTBEAT_OK")) {
           return [{ ...payload, text }];
         }
-        const stripped = stripHeartbeatToken(text, { mode: "message" });
+        const stripped = stripSentryToken(text, { mode: "message" });
         if (stripped.didStrip && !didLogHeartbeatStrip) {
           didLogHeartbeatStrip = true;
           logVerbose("Stripped stray HEARTBEAT_OK token from reply");

@@ -217,8 +217,11 @@ export function parseAbortNoticeReason(text: string): string | null {
   if (!m) return null;
   return m[1]?.trim() ?? "You stopped this response.";
 }
-export const HEARTBEAT_OK_RE = /^\s*HEARTBEAT_OK\s*$/;
-export const HEARTBEAT_POLL_RE = /Read HEARTBEAT\.md if it exists/;
+// Sentry (formerly "heartbeat") ack + poll detection. Accept the legacy
+// HEARTBEAT_OK token / HEARTBEAT.md prompt as well as the new SENTRY ones so
+// in-flight messages from older gateways still render as the right badge.
+export const SENTRY_OK_RE = /^\s*(?:SENTRY_OK|HEARTBEAT_OK)\s*$/;
+export const SENTRY_POLL_RE = /Read (?:SENTRY|HEARTBEAT)\.md if it exists/;
 export const SCHEDULED_REMINDER_RE = /A scheduled reminder has been triggered/;
 export const ASYNC_COMMAND_RE = /An async command you ran earlier has completed/;
 const REMINDER_CONTENT_RE = /The reminder content is:\s*\n*([\s\S]*?)(?:\n\n(?:Handle this reminder|Please relay this reminder))/;

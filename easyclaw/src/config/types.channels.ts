@@ -9,10 +9,10 @@ import type { SlackConfig } from "./types.slack.js";
 import type { TelegramConfig } from "./types.telegram.js";
 import type { WhatsAppConfig } from "./types.whatsapp.js";
 
-export type ChannelHeartbeatVisibilityConfig = {
-  /** Show HEARTBEAT_OK acknowledgments in chat (default: false). */
+export type ChannelSentryVisibilityConfig = {
+  /** Show SENTRY_OK acknowledgments in chat (default: false). */
   showOk?: boolean;
-  /** Show heartbeat alerts with actual content (default: true). */
+  /** Show sentry alerts with actual content (default: true). */
   showAlerts?: boolean;
   /** Emit indicator events for UI status display (default: true). */
   useIndicator?: boolean;
@@ -28,8 +28,8 @@ export type ChannelHealthMonitorConfig = {
 
 export type ChannelDefaultsConfig = {
   groupPolicy?: GroupPolicy;
-  /** Default heartbeat visibility for all channels. */
-  heartbeat?: ChannelHeartbeatVisibilityConfig;
+  /** Default sentry visibility for all channels. */
+  sentry?: ChannelSentryVisibilityConfig;
 };
 
 export type ChannelModelByChannelConfig = Record<string, Record<string, string>>;

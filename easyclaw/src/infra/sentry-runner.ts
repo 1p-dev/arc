@@ -11,16 +11,16 @@ import {
 } from "../agents/agent-scope.js";
 import { appendCronStyleCurrentTimeLine } from "../agents/current-time.js";
 import { resolveEffectiveMessagesConfig } from "../agents/identity.js";
-import { DEFAULT_HEARTBEAT_FILENAME } from "../agents/workspace.js";
-import { resolveHeartbeatReplyPayload } from "../auto-reply/heartbeat-reply-payload.js";
+import { DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME } from "../agents/workspace.js";
+import { resolveSentryReplyPayload } from "../auto-reply/sentry-reply-payload.js";
 import {
-  DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
-  isHeartbeatContentEffectivelyEmpty,
-  resolveHeartbeatPrompt as resolveHeartbeatPromptText,
-  stripHeartbeatToken,
-} from "../auto-reply/heartbeat.js";
+  DEFAULT_SENTRY_ACK_MAX_CHARS,
+  isSentryContentEffectivelyEmpty,
+  resolveSentryPrompt as resolveSentryPromptText,
+  stripSentryToken,
+} from "../auto-reply/sentry.js";
 import { getReplyFromConfig } from "../auto-reply/reply.js";
-import { HEARTBEAT_TOKEN } from "../auto-reply/tokens.js";
+import { SENTRY_TOKEN } from "../auto-reply/tokens.js";
 import type { ReplyPayload } from "../auto-reply/types.js";
 import { getChannelPlugin } from "../channels/plugins/index.js";
 import type { ChannelHeartbeatDeps } from "../channels/plugins/types.js";
@@ -47,129 +47,129 @@ import {
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { escapeRegExp } from "../utils.js";
 import { formatErrorMessage, hasErrnoCode } from "./errors.js";
-import { isWithinActiveHours } from "./heartbeat-active-hours.js";
+import { isWithinActiveHours } from "./sentry-active-hours.js";
 import {
   buildExecEventPrompt,
   buildCronEventPrompt,
   isCronSystemEvent,
   isExecCompletionEvent,
-} from "./heartbeat-events-filter.js";
-import { emitHeartbeatEvent, resolveIndicatorType } from "./heartbeat-events.js";
-import { resolveHeartbeatReasonKind } from "./heartbeat-reason.js";
+} from "./sentry-events-filter.js";
+import { emitSentryEvent, resolveIndicatorType } from "./sentry-events.js";
+import { resolveSentryReasonKind } from "./sentry-reason.js";
 import {
-  isHeartbeatEnabledForAgent,
-  resolveHeartbeatIntervalMs,
-  resolveHeartbeatSummaryForAgent,
-  type HeartbeatSummary,
-} from "./heartbeat-summary.js";
-import { resolveHeartbeatVisibility } from "./heartbeat-visibility.js";
+  isSentryEnabledForAgent,
+  resolveSentryIntervalMs,
+  resolveSentrySummaryForAgent,
+  type SentrySummary,
+} from "./sentry-summary.js";
+import { resolveSentryVisibility } from "./sentry-visibility.js";
 import {
-  areHeartbeatsEnabled,
-  type HeartbeatRunResult,
-  type HeartbeatWakeHandler,
-  requestHeartbeatNow,
-  setHeartbeatsEnabled,
-  setHeartbeatWakeHandler,
-} from "./heartbeat-wake.js";
+  areSentryEnabled,
+  type SentryRunResult,
+  type SentryWakeHandler,
+  requestSentryNow,
+  setSentryEnabled,
+  setSentryWakeHandler,
+} from "./sentry-wake.js";
 import type { OutboundSendDeps } from "./outbound/deliver.js";
 import { deliverOutboundPayloads } from "./outbound/deliver.js";
 import { buildOutboundSessionContext } from "./outbound/session-context.js";
 import {
-  resolveHeartbeatDeliveryTarget,
-  resolveHeartbeatSenderContext,
+  resolveSentryDeliveryTarget,
+  resolveSentrySenderContext,
 } from "./outbound/targets.js";
 import { peekSystemEventEntries } from "./system-events.js";
 
-export type HeartbeatDeps = OutboundSendDeps &
+export type SentryDeps = OutboundSendDeps &
   ChannelHeartbeatDeps & {
     runtime?: RuntimeEnv;
     getQueueSize?: (lane?: string) => number;
     nowMs?: () => number;
   };
 
-const log = createSubsystemLogger("gateway/heartbeat");
+const log = createSubsystemLogger("gateway/sentry");
 
-export { areHeartbeatsEnabled, setHeartbeatsEnabled };
+export { areSentryEnabled, setSentryEnabled };
 export {
-  isHeartbeatEnabledForAgent,
-  resolveHeartbeatIntervalMs,
-  resolveHeartbeatSummaryForAgent,
-  type HeartbeatSummary,
-} from "./heartbeat-summary.js";
+  isSentryEnabledForAgent,
+  resolveSentryIntervalMs,
+  resolveSentrySummaryForAgent,
+  type SentrySummary,
+} from "./sentry-summary.js";
 
-type HeartbeatConfig = AgentDefaultsConfig["heartbeat"];
-type HeartbeatAgent = {
+type SentryConfig = AgentDefaultsConfig["sentry"];
+type SentryAgent = {
   agentId: string;
-  heartbeat?: HeartbeatConfig;
+  sentry?: SentryConfig;
 };
 
 export { isCronSystemEvent };
 
-type HeartbeatAgentState = {
+type SentryAgentState = {
   agentId: string;
-  heartbeat?: HeartbeatConfig;
+  sentry?: SentryConfig;
   intervalMs: number;
   lastRunMs?: number;
   nextDueMs: number;
 };
 
-export type HeartbeatRunner = {
+export type SentryRunner = {
   stop: () => void;
   updateConfig: (cfg: OpenClawConfig) => void;
 };
 
-function hasExplicitHeartbeatAgents(cfg: OpenClawConfig) {
+function hasExplicitSentryAgents(cfg: OpenClawConfig) {
   const list = cfg.agents?.list ?? [];
-  return list.some((entry) => Boolean(entry?.heartbeat));
+  return list.some((entry) => Boolean(entry?.sentry));
 }
 
-function resolveHeartbeatConfig(
+function resolveSentryConfig(
   cfg: OpenClawConfig,
   agentId?: string,
-): HeartbeatConfig | undefined {
-  const defaults = cfg.agents?.defaults?.heartbeat;
+): SentryConfig | undefined {
+  const defaults = cfg.agents?.defaults?.sentry;
   if (!agentId) {
     return defaults;
   }
-  const overrides = resolveAgentConfig(cfg, agentId)?.heartbeat;
+  const overrides = resolveAgentConfig(cfg, agentId)?.sentry;
   if (!defaults && !overrides) {
     return overrides;
   }
   return { ...defaults, ...overrides };
 }
 
-function resolveHeartbeatAgents(cfg: OpenClawConfig): HeartbeatAgent[] {
+function resolveSentryAgents(cfg: OpenClawConfig): SentryAgent[] {
   const list = cfg.agents?.list ?? [];
-  if (hasExplicitHeartbeatAgents(cfg)) {
+  if (hasExplicitSentryAgents(cfg)) {
     return list
-      .filter((entry) => entry?.heartbeat)
+      .filter((entry) => entry?.sentry)
       .map((entry) => {
         const id = normalizeAgentId(entry.id);
-        return { agentId: id, heartbeat: resolveHeartbeatConfig(cfg, id) };
+        return { agentId: id, sentry: resolveSentryConfig(cfg, id) };
       })
       .filter((entry) => entry.agentId);
   }
   const fallbackId = resolveDefaultAgentId(cfg);
-  return [{ agentId: fallbackId, heartbeat: resolveHeartbeatConfig(cfg, fallbackId) }];
+  return [{ agentId: fallbackId, sentry: resolveSentryConfig(cfg, fallbackId) }];
 }
 
-export function resolveHeartbeatPrompt(cfg: OpenClawConfig, heartbeat?: HeartbeatConfig) {
-  return resolveHeartbeatPromptText(heartbeat?.prompt ?? cfg.agents?.defaults?.heartbeat?.prompt);
+export function resolveSentryPrompt(cfg: OpenClawConfig, sentry?: SentryConfig) {
+  return resolveSentryPromptText(sentry?.prompt ?? cfg.agents?.defaults?.sentry?.prompt);
 }
 
-function resolveHeartbeatAckMaxChars(cfg: OpenClawConfig, heartbeat?: HeartbeatConfig) {
+function resolveSentryAckMaxChars(cfg: OpenClawConfig, sentry?: SentryConfig) {
   return Math.max(
     0,
-    heartbeat?.ackMaxChars ??
-      cfg.agents?.defaults?.heartbeat?.ackMaxChars ??
-      DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
+    sentry?.ackMaxChars ??
+      cfg.agents?.defaults?.sentry?.ackMaxChars ??
+      DEFAULT_SENTRY_ACK_MAX_CHARS,
   );
 }
 
-function resolveHeartbeatSession(
+function resolveSentrySession(
   cfg: OpenClawConfig,
   agentId?: string,
-  heartbeat?: HeartbeatConfig,
+  sentry?: SentryConfig,
   forcedSessionKey?: string,
 ) {
   const sessionCfg = cfg.session;
@@ -211,7 +211,7 @@ function resolveHeartbeatSession(
     }
   }
 
-  const trimmed = heartbeat?.session?.trim() ?? "";
+  const trimmed = sentry?.session?.trim() ?? "";
   if (!trimmed) {
     return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
   }
@@ -245,7 +245,7 @@ function resolveHeartbeatSession(
   return { sessionKey: mainSessionKey, storePath, entry: mainEntry };
 }
 
-function resolveHeartbeatReasoningPayloads(
+function resolveSentryReasoningPayloads(
   replyResult: ReplyPayload | ReplyPayload[] | undefined,
 ): ReplyPayload[] {
   const payloads = Array.isArray(replyResult) ? replyResult : replyResult ? [replyResult] : [];
@@ -255,7 +255,7 @@ function resolveHeartbeatReasoningPayloads(
   });
 }
 
-async function restoreHeartbeatUpdatedAt(params: {
+async function restoreSentryUpdatedAt(params: {
   storePath: string;
   sessionKey: string;
   updatedAt?: number;
@@ -282,23 +282,23 @@ async function restoreHeartbeatUpdatedAt(params: {
 }
 
 /**
- * Prune heartbeat transcript entries by truncating the file back to a previous size.
- * This removes the user+assistant turns that were written during a HEARTBEAT_OK run,
+ * Prune sentry transcript entries by truncating the file back to a previous size.
+ * This removes the user+assistant turns that were written during a SENTRY_OK run,
  * preventing context pollution from zero-information exchanges.
  */
-async function pruneHeartbeatTranscript(params: {
+async function pruneSentryTranscript(params: {
   transcriptPath?: string;
-  preHeartbeatSize?: number;
+  preSentrySize?: number;
 }) {
-  const { transcriptPath, preHeartbeatSize } = params;
-  if (!transcriptPath || typeof preHeartbeatSize !== "number" || preHeartbeatSize < 0) {
+  const { transcriptPath, preSentrySize } = params;
+  if (!transcriptPath || typeof preSentrySize !== "number" || preSentrySize < 0) {
     return;
   }
   try {
     const stat = await fs.stat(transcriptPath);
-    // Only truncate if the file has grown during the heartbeat run
-    if (stat.size > preHeartbeatSize) {
-      await fs.truncate(transcriptPath, preHeartbeatSize);
+    // Only truncate if the file has grown during the sentry run
+    if (stat.size > preSentrySize) {
+      await fs.truncate(transcriptPath, preSentrySize);
     }
   } catch {
     // File may not exist or may have been removed - ignore errors
@@ -306,14 +306,14 @@ async function pruneHeartbeatTranscript(params: {
 }
 
 /**
- * Get the transcript file path and its current size before a heartbeat run.
+ * Get the transcript file path and its current size before a sentry run.
  * Returns undefined values if the session or transcript doesn't exist yet.
  */
 async function captureTranscriptState(params: {
   storePath: string;
   sessionKey: string;
   agentId?: string;
-}): Promise<{ transcriptPath?: string; preHeartbeatSize?: number }> {
+}): Promise<{ transcriptPath?: string; preSentrySize?: number }> {
   const { storePath, sessionKey, agentId } = params;
   try {
     const entry = SessionStore.get(storePath, sessionKey);
@@ -325,14 +325,14 @@ async function captureTranscriptState(params: {
       sessionsDir: path.dirname(storePath),
     });
     const stat = await fs.stat(transcriptPath);
-    return { transcriptPath, preHeartbeatSize: stat.size };
+    return { transcriptPath, preSentrySize: stat.size };
   } catch {
     // Session or transcript doesn't exist yet - nothing to prune
     return {};
   }
 }
 
-function stripLeadingHeartbeatResponsePrefix(
+function stripLeadingSentryResponsePrefix(
   text: string,
   responsePrefix: string | undefined,
 ): string {
@@ -350,15 +350,15 @@ function stripLeadingHeartbeatResponsePrefix(
   return text.replace(prefixPattern, "");
 }
 
-function normalizeHeartbeatReply(
+function normalizeSentryReply(
   payload: ReplyPayload,
   responsePrefix: string | undefined,
   ackMaxChars: number,
 ) {
   const rawText = typeof payload.text === "string" ? payload.text : "";
-  const textForStrip = stripLeadingHeartbeatResponsePrefix(rawText, responsePrefix);
-  const stripped = stripHeartbeatToken(textForStrip, {
-    mode: "heartbeat",
+  const textForStrip = stripLeadingSentryResponsePrefix(rawText, responsePrefix);
+  const stripped = stripSentryToken(textForStrip, {
+    mode: "sentry",
     maxAckChars: ackMaxChars,
   });
   const hasMedia = resolveSendableOutboundReplyParts(payload).hasMedia;
@@ -376,24 +376,24 @@ function normalizeHeartbeatReply(
   return { shouldSkip: false, text: finalText, hasMedia };
 }
 
-type HeartbeatReasonFlags = {
+type SentryReasonFlags = {
   isExecEventReason: boolean;
   isCronEventReason: boolean;
   isWakeReason: boolean;
 };
 
-type HeartbeatSkipReason = "empty-heartbeat-file";
+type SentrySkipReason = "empty-sentry-file";
 
-type HeartbeatPreflight = HeartbeatReasonFlags & {
-  session: ReturnType<typeof resolveHeartbeatSession>;
+type SentryPreflight = SentryReasonFlags & {
+  session: ReturnType<typeof resolveSentrySession>;
   pendingEventEntries: ReturnType<typeof peekSystemEventEntries>;
   hasTaggedCronEvents: boolean;
   shouldInspectPendingEvents: boolean;
-  skipReason?: HeartbeatSkipReason;
+  skipReason?: SentrySkipReason;
 };
 
-function resolveHeartbeatReasonFlags(reason?: string): HeartbeatReasonFlags {
-  const reasonKind = resolveHeartbeatReasonKind(reason);
+function resolveSentryReasonFlags(reason?: string): SentryReasonFlags {
+  const reasonKind = resolveSentryReasonKind(reason);
   return {
     isExecEventReason: reasonKind === "exec-event",
     isCronEventReason: reasonKind === "cron",
@@ -401,18 +401,18 @@ function resolveHeartbeatReasonFlags(reason?: string): HeartbeatReasonFlags {
   };
 }
 
-async function resolveHeartbeatPreflight(params: {
+async function resolveSentryPreflight(params: {
   cfg: OpenClawConfig;
   agentId: string;
-  heartbeat?: HeartbeatConfig;
+  sentry?: SentryConfig;
   forcedSessionKey?: string;
   reason?: string;
-}): Promise<HeartbeatPreflight> {
-  const reasonFlags = resolveHeartbeatReasonFlags(params.reason);
-  const session = resolveHeartbeatSession(
+}): Promise<SentryPreflight> {
+  const reasonFlags = resolveSentryReasonFlags(params.reason);
+  const session = resolveSentrySession(
     params.cfg,
     params.agentId,
-    params.heartbeat,
+    params.sentry,
     params.forcedSessionKey,
   );
   const pendingEventEntries = peekSystemEventEntries(session.sessionKey);
@@ -432,60 +432,68 @@ async function resolveHeartbeatPreflight(params: {
     pendingEventEntries,
     hasTaggedCronEvents,
     shouldInspectPendingEvents,
-  } satisfies Omit<HeartbeatPreflight, "skipReason">;
+  } satisfies Omit<SentryPreflight, "skipReason">;
 
   if (shouldBypassFileGates) {
     return basePreflight;
   }
 
   const workspaceDir = resolveAgentWorkspaceDir(params.cfg, params.agentId);
-  const heartbeatFilePath = path.join(workspaceDir, DEFAULT_HEARTBEAT_FILENAME);
-  try {
-    const heartbeatFileContent = await fs.readFile(heartbeatFilePath, "utf-8");
-    if (isHeartbeatContentEffectivelyEmpty(heartbeatFileContent)) {
-      return {
-        ...basePreflight,
-        skipReason: "empty-heartbeat-file",
-      };
-    }
-  } catch (err: unknown) {
-    if (hasErrnoCode(err, "ENOENT")) {
-      // Missing HEARTBEAT.md is intentional in some setups (for example, when
-      // heartbeat instructions live outside the file), so keep the run active.
-      // The heartbeat prompt already says "if it exists".
+  // Read SENTRY.md for the empty-file gate, falling back to the legacy
+  // HEARTBEAT.md filename for workspaces created before the rename.
+  for (const filename of [DEFAULT_SENTRY_FILENAME, LEGACY_SENTRY_FILENAME]) {
+    const sentryFilePath = path.join(workspaceDir, filename);
+    try {
+      const sentryFileContent = await fs.readFile(sentryFilePath, "utf-8");
+      if (isSentryContentEffectivelyEmpty(sentryFileContent)) {
+        return {
+          ...basePreflight,
+          skipReason: "empty-sentry-file",
+        };
+      }
+      // File exists with actionable content -> run.
+      return basePreflight;
+    } catch (err: unknown) {
+      if (hasErrnoCode(err, "ENOENT")) {
+        // Try the next candidate filename (legacy) before deciding.
+        continue;
+      }
+      // For other read errors, proceed with the run as before.
       return basePreflight;
     }
-    // For other read errors, proceed with heartbeat as before.
   }
 
+  // Neither SENTRY.md nor a legacy HEARTBEAT.md exists. A missing checklist is
+  // intentional in some setups (instructions may live outside the file), so
+  // keep the run active. The prompt already says "if it exists".
   return basePreflight;
 }
 
-type HeartbeatPromptResolution = {
+type SentryPromptResolution = {
   prompt: string;
   hasExecCompletion: boolean;
   hasCronEvents: boolean;
 };
 
-function appendHeartbeatWorkspacePathHint(prompt: string, workspaceDir: string): string {
-  if (!/heartbeat\.md/i.test(prompt)) {
+function appendSentryWorkspacePathHint(prompt: string, workspaceDir: string): string {
+  if (!/sentry\.md/i.test(prompt)) {
     return prompt;
   }
-  const heartbeatFilePath = path.join(workspaceDir, DEFAULT_HEARTBEAT_FILENAME).replace(/\\/g, "/");
-  const hint = `When reading HEARTBEAT.md, use workspace file ${heartbeatFilePath} (exact case). Do not read docs/heartbeat.md.`;
+  const sentryFilePath = path.join(workspaceDir, DEFAULT_SENTRY_FILENAME).replace(/\\/g, "/");
+  const hint = `When reading SENTRY.md, use workspace file ${sentryFilePath} (exact case). Do not read docs/sentry.md.`;
   if (prompt.includes(hint)) {
     return prompt;
   }
   return `${prompt}\n${hint}`;
 }
 
-function resolveHeartbeatRunPrompt(params: {
+function resolveSentryRunPrompt(params: {
   cfg: OpenClawConfig;
-  heartbeat?: HeartbeatConfig;
-  preflight: HeartbeatPreflight;
+  sentry?: SentryConfig;
+  preflight: SentryPreflight;
   canRelayToUser: boolean;
   workspaceDir: string;
-}): HeartbeatPromptResolution {
+}): SentryPromptResolution {
   const pendingEventEntries = params.preflight.pendingEventEntries;
   const pendingEvents = params.preflight.shouldInspectPendingEvents
     ? pendingEventEntries.map((event) => event.text)
@@ -503,20 +511,20 @@ function resolveHeartbeatRunPrompt(params: {
     ? buildExecEventPrompt({ deliverToUser: params.canRelayToUser })
     : hasCronEvents
       ? buildCronEventPrompt(cronEvents, { deliverToUser: params.canRelayToUser })
-      : resolveHeartbeatPrompt(params.cfg, params.heartbeat);
-  const prompt = appendHeartbeatWorkspacePathHint(basePrompt, params.workspaceDir);
+      : resolveSentryPrompt(params.cfg, params.sentry);
+  const prompt = appendSentryWorkspacePathHint(basePrompt, params.workspaceDir);
 
   return { prompt, hasExecCompletion, hasCronEvents };
 }
 
-export async function runHeartbeatOnce(opts: {
+export async function runSentryOnce(opts: {
   cfg?: OpenClawConfig;
   agentId?: string;
   sessionKey?: string;
-  heartbeat?: HeartbeatConfig;
+  sentry?: SentryConfig;
   reason?: string;
-  deps?: HeartbeatDeps;
-}): Promise<HeartbeatRunResult> {
+  deps?: SentryDeps;
+}): Promise<SentryRunResult> {
   const cfg = opts.cfg ?? loadConfig();
   const explicitAgentId = typeof opts.agentId === "string" ? opts.agentId.trim() : "";
   const forcedSessionAgentId =
@@ -524,19 +532,19 @@ export async function runHeartbeatOnce(opts: {
   const agentId = normalizeAgentId(
     explicitAgentId || forcedSessionAgentId || resolveDefaultAgentId(cfg),
   );
-  const heartbeat = opts.heartbeat ?? resolveHeartbeatConfig(cfg, agentId);
-  if (!areHeartbeatsEnabled()) {
+  const sentry = opts.sentry ?? resolveSentryConfig(cfg, agentId);
+  if (!areSentryEnabled()) {
     return { status: "skipped", reason: "disabled" };
   }
-  if (!isHeartbeatEnabledForAgent(cfg, agentId)) {
+  if (!isSentryEnabledForAgent(cfg, agentId)) {
     return { status: "skipped", reason: "disabled" };
   }
-  if (!resolveHeartbeatIntervalMs(cfg, undefined, heartbeat)) {
+  if (!resolveSentryIntervalMs(cfg, undefined, sentry)) {
     return { status: "skipped", reason: "disabled" };
   }
 
   const startedAt = opts.deps?.nowMs?.() ?? Date.now();
-  if (!isWithinActiveHours(cfg, heartbeat, startedAt)) {
+  if (!isWithinActiveHours(cfg, sentry, startedAt)) {
     return { status: "skipped", reason: "quiet-hours" };
   }
 
@@ -545,16 +553,16 @@ export async function runHeartbeatOnce(opts: {
     return { status: "skipped", reason: "requests-in-flight" };
   }
 
-  // Preflight centralizes trigger classification, event inspection, and HEARTBEAT.md gating.
-  const preflight = await resolveHeartbeatPreflight({
+  // Preflight centralizes trigger classification, event inspection, and SENTRY.md gating.
+  const preflight = await resolveSentryPreflight({
     cfg,
     agentId,
-    heartbeat,
+    sentry,
     forcedSessionKey: opts.sessionKey,
     reason: opts.reason,
   });
   if (preflight.skipReason) {
-    emitHeartbeatEvent({
+    emitSentryEvent({
       status: "skipped",
       reason: preflight.skipReason,
       durationMs: Date.now() - startedAt,
@@ -565,15 +573,15 @@ export async function runHeartbeatOnce(opts: {
   const previousUpdatedAt = entry?.updatedAt;
 
   // When isolatedSession is enabled, create a fresh session via the same
-  // pattern as cron sessionTarget: "isolated". This gives the heartbeat
+  // pattern as cron sessionTarget: "isolated". This gives the sentry
   // a new session ID (empty transcript) each run, avoiding the cost of
   // sending the full conversation history (~100K tokens) to the LLM.
   // Delivery routing still uses the main session entry (lastChannel, lastTo).
-  const useIsolatedSession = heartbeat?.isolatedSession === true;
+  const useIsolatedSession = sentry?.isolatedSession === true;
   let runSessionKey = sessionKey;
   let runStorePath = storePath;
   if (useIsolatedSession) {
-    const isolatedKey = `${sessionKey}:heartbeat`;
+    const isolatedKey = `${sessionKey}:sentry`;
     const cronSession = resolveCronSession({
       cfg,
       sessionKey: isolatedKey,
@@ -581,9 +589,9 @@ export async function runHeartbeatOnce(opts: {
       nowMs: startedAt,
       forceNew: true,
     });
-    // Point-write the isolated heartbeat entry instead of saving the whole
+    // Point-write the isolated sentry entry instead of saving the whole
     // store back: the prior saveSessionStore(store) rewrote every session row
-    // each heartbeat and only survived data loss because resolveCronSession
+    // each sentry and only survived data loss because resolveCronSession
     // had read the entire map first -- both are the per-turn read-all we are
     // removing. upsert touches only this key, leaving sibling sessions intact.
     await SessionStore.upsert(cronSession.storePath, isolatedKey, cronSession.sessionEntry);
@@ -591,29 +599,29 @@ export async function runHeartbeatOnce(opts: {
     runStorePath = cronSession.storePath;
   }
 
-  const delivery = resolveHeartbeatDeliveryTarget({ cfg, entry, heartbeat });
-  const heartbeatAccountId = heartbeat?.accountId?.trim();
+  const delivery = resolveSentryDeliveryTarget({ cfg, entry, sentry });
+  const sentryAccountId = sentry?.accountId?.trim();
   if (delivery.reason === "unknown-account") {
-    log.warn("heartbeat: unknown accountId", {
-      accountId: delivery.accountId ?? heartbeatAccountId ?? null,
-      target: heartbeat?.target ?? "none",
+    log.warn("sentry: unknown accountId", {
+      accountId: delivery.accountId ?? sentryAccountId ?? null,
+      target: sentry?.target ?? "none",
     });
-  } else if (heartbeatAccountId) {
-    log.info("heartbeat: using explicit accountId", {
-      accountId: delivery.accountId ?? heartbeatAccountId,
-      target: heartbeat?.target ?? "none",
+  } else if (sentryAccountId) {
+    log.info("sentry: using explicit accountId", {
+      accountId: delivery.accountId ?? sentryAccountId,
+      target: sentry?.target ?? "none",
       channel: delivery.channel,
     });
   }
   const visibility =
     delivery.channel !== "none"
-      ? resolveHeartbeatVisibility({
+      ? resolveSentryVisibility({
           cfg,
           channel: delivery.channel,
           accountId: delivery.accountId,
         })
       : { showOk: false, showAlerts: true, useIndicator: true };
-  const { sender } = resolveHeartbeatSenderContext({ cfg, entry, delivery });
+  const { sender } = resolveSentrySenderContext({ cfg, entry, delivery });
   const responsePrefix = resolveEffectiveMessagesConfig(cfg, agentId, {
     channel: delivery.channel !== "none" ? delivery.channel : undefined,
     accountId: delivery.accountId,
@@ -623,9 +631,9 @@ export async function runHeartbeatOnce(opts: {
     delivery.channel !== "none" && delivery.to && visibility.showAlerts,
   );
   const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const { prompt, hasExecCompletion, hasCronEvents } = resolveHeartbeatRunPrompt({
+  const { prompt, hasExecCompletion, hasCronEvents } = resolveSentryRunPrompt({
     cfg,
-    heartbeat,
+    sentry,
     preflight,
     canRelayToUser,
     workspaceDir,
@@ -638,11 +646,13 @@ export async function runHeartbeatOnce(opts: {
     OriginatingTo: delivery.to,
     AccountId: delivery.accountId,
     MessageThreadId: delivery.threadId,
+    // Run-origin tag consumed by the reply/model-routing layer; kept as the
+    // stable internal "heartbeat" class so the model router still identifies it.
     Provider: hasExecCompletion ? "exec-event" : hasCronEvents ? "cron-event" : "heartbeat",
     SessionKey: runSessionKey,
   };
   if (!visibility.showAlerts && !visibility.showOk && !visibility.useIndicator) {
-    emitHeartbeatEvent({
+    emitSentryEvent({
       status: "skipped",
       reason: "alerts-disabled",
       durationMs: Date.now() - startedAt,
@@ -652,22 +662,22 @@ export async function runHeartbeatOnce(opts: {
     return { status: "skipped", reason: "alerts-disabled" };
   }
 
-  const heartbeatOkText = responsePrefix ? `${responsePrefix} ${HEARTBEAT_TOKEN}` : HEARTBEAT_TOKEN;
+  const sentryOkText = responsePrefix ? `${responsePrefix} ${SENTRY_TOKEN}` : SENTRY_TOKEN;
   const outboundSession = buildOutboundSessionContext({
     cfg,
     agentId,
     sessionKey,
   });
-  const canAttemptHeartbeatOk = Boolean(
+  const canAttemptSentryOk = Boolean(
     visibility.showOk && delivery.channel !== "none" && delivery.to,
   );
-  const maybeSendHeartbeatOk = async () => {
-    if (!canAttemptHeartbeatOk || delivery.channel === "none" || !delivery.to) {
+  const maybeSendSentryOk = async () => {
+    if (!canAttemptSentryOk || delivery.channel === "none" || !delivery.to) {
       return false;
     }
-    const heartbeatPlugin = getChannelPlugin(delivery.channel);
-    if (heartbeatPlugin?.heartbeat?.checkReady) {
-      const readiness = await heartbeatPlugin.heartbeat.checkReady({
+    const sentryPlugin = getChannelPlugin(delivery.channel);
+    if (sentryPlugin?.heartbeat?.checkReady) {
+      const readiness = await sentryPlugin.heartbeat.checkReady({
         cfg,
         accountId: delivery.accountId,
         deps: opts.deps,
@@ -682,7 +692,7 @@ export async function runHeartbeatOnce(opts: {
       to: delivery.to,
       accountId: delivery.accountId,
       threadId: delivery.threadId,
-      payloads: [{ text: heartbeatOkText }],
+      payloads: [{ text: sentryOkText }],
       session: outboundSession,
       deps: opts.deps,
     });
@@ -690,7 +700,7 @@ export async function runHeartbeatOnce(opts: {
   };
 
   try {
-    // Capture transcript state before the heartbeat run so we can prune if HEARTBEAT_OK.
+    // Capture transcript state before the sentry run so we can prune if SENTRY_OK.
     // For isolated sessions, capture the isolated transcript (not the main session's).
     const transcriptState = await captureTranscriptState({
       storePath: runStorePath,
@@ -698,35 +708,38 @@ export async function runHeartbeatOnce(opts: {
       agentId,
     });
 
-    const heartbeatModelOverride = heartbeat?.model?.trim() || undefined;
-    const suppressToolErrorWarnings = heartbeat?.suppressToolErrorWarnings === true;
+    const sentryModelOverride = sentry?.model?.trim() || undefined;
+    const suppressToolErrorWarnings = sentry?.suppressToolErrorWarnings === true;
     const bootstrapContextMode: "lightweight" | undefined =
-      heartbeat?.lightContext === true ? "lightweight" : undefined;
-    const replyOpts = heartbeatModelOverride
+      sentry?.lightContext === true ? "lightweight" : undefined;
+    // The reply pipeline's run-class option keys (isHeartbeat / heartbeatModelOverride)
+    // are the stable internal contract the model router keys off; only the
+    // operator-facing config field is renamed (sentry.model -> sentryModelOverride here).
+    const replyOpts = sentryModelOverride
       ? {
           isHeartbeat: true,
-          heartbeatModelOverride,
+          heartbeatModelOverride: sentryModelOverride,
           suppressToolErrorWarnings,
           bootstrapContextMode,
         }
       : { isHeartbeat: true, suppressToolErrorWarnings, bootstrapContextMode };
     const replyResult = await getReplyFromConfig(ctx, replyOpts, cfg);
-    const replyPayload = resolveHeartbeatReplyPayload(replyResult);
-    const includeReasoning = heartbeat?.includeReasoning === true;
+    const replyPayload = resolveSentryReplyPayload(replyResult);
+    const includeReasoning = sentry?.includeReasoning === true;
     const reasoningPayloads = includeReasoning
-      ? resolveHeartbeatReasoningPayloads(replyResult).filter((payload) => payload !== replyPayload)
+      ? resolveSentryReasoningPayloads(replyResult).filter((payload) => payload !== replyPayload)
       : [];
 
     if (!replyPayload || !hasOutboundReplyContent(replyPayload)) {
-      await restoreHeartbeatUpdatedAt({
+      await restoreSentryUpdatedAt({
         storePath,
         sessionKey,
         updatedAt: previousUpdatedAt,
       });
-      // Prune the transcript to remove HEARTBEAT_OK turns
-      await pruneHeartbeatTranscript(transcriptState);
-      const okSent = await maybeSendHeartbeatOk();
-      emitHeartbeatEvent({
+      // Prune the transcript to remove SENTRY_OK turns
+      await pruneSentryTranscript(transcriptState);
+      const okSent = await maybeSendSentryOk();
+      emitSentryEvent({
         status: "ok-empty",
         reason: opts.reason,
         durationMs: Date.now() - startedAt,
@@ -738,9 +751,9 @@ export async function runHeartbeatOnce(opts: {
       return { status: "ran", durationMs: Date.now() - startedAt };
     }
 
-    const ackMaxChars = resolveHeartbeatAckMaxChars(cfg, heartbeat);
-    const normalized = normalizeHeartbeatReply(replyPayload, responsePrefix, ackMaxChars);
-    // For exec completion events, don't skip even if the response looks like HEARTBEAT_OK.
+    const ackMaxChars = resolveSentryAckMaxChars(cfg, sentry);
+    const normalized = normalizeSentryReply(replyPayload, responsePrefix, ackMaxChars);
+    // For exec completion events, don't skip even if the response looks like SENTRY_OK.
     // The model should be responding with exec results, not ack tokens.
     // Also, if normalized.text is empty due to token stripping but we have exec completion,
     // fall back to the original reply text.
@@ -754,15 +767,15 @@ export async function runHeartbeatOnce(opts: {
     }
     const shouldSkipMain = normalized.shouldSkip && !normalized.hasMedia && !hasExecCompletion;
     if (shouldSkipMain && reasoningPayloads.length === 0) {
-      await restoreHeartbeatUpdatedAt({
+      await restoreSentryUpdatedAt({
         storePath,
         sessionKey,
         updatedAt: previousUpdatedAt,
       });
-      // Prune the transcript to remove HEARTBEAT_OK turns
-      await pruneHeartbeatTranscript(transcriptState);
-      const okSent = await maybeSendHeartbeatOk();
-      emitHeartbeatEvent({
+      // Prune the transcript to remove SENTRY_OK turns
+      await pruneSentryTranscript(transcriptState);
+      const okSent = await maybeSendSentryOk();
+      emitSentryEvent({
         status: "ok-token",
         reason: opts.reason,
         durationMs: Date.now() - startedAt,
@@ -776,29 +789,29 @@ export async function runHeartbeatOnce(opts: {
 
     const mediaUrls = resolveSendableOutboundReplyParts(replyPayload).mediaUrls;
 
-    // Suppress duplicate heartbeats (same payload) within a short window.
+    // Suppress duplicate sentrys (same payload) within a short window.
     // This prevents "nagging" when nothing changed but the model repeats the same items.
-    const prevHeartbeatText =
+    const prevSentryText =
       typeof entry?.lastHeartbeatText === "string" ? entry.lastHeartbeatText : "";
-    const prevHeartbeatAt =
+    const prevSentryAt =
       typeof entry?.lastHeartbeatSentAt === "number" ? entry.lastHeartbeatSentAt : undefined;
     const isDuplicateMain =
       !shouldSkipMain &&
       !mediaUrls.length &&
-      Boolean(prevHeartbeatText.trim()) &&
-      normalized.text.trim() === prevHeartbeatText.trim() &&
-      typeof prevHeartbeatAt === "number" &&
-      startedAt - prevHeartbeatAt < 24 * 60 * 60 * 1000;
+      Boolean(prevSentryText.trim()) &&
+      normalized.text.trim() === prevSentryText.trim() &&
+      typeof prevSentryAt === "number" &&
+      startedAt - prevSentryAt < 24 * 60 * 60 * 1000;
 
     if (isDuplicateMain) {
-      await restoreHeartbeatUpdatedAt({
+      await restoreSentryUpdatedAt({
         storePath,
         sessionKey,
         updatedAt: previousUpdatedAt,
       });
-      // Prune the transcript to remove duplicate heartbeat turns
-      await pruneHeartbeatTranscript(transcriptState);
-      emitHeartbeatEvent({
+      // Prune the transcript to remove duplicate sentry turns
+      await pruneSentryTranscript(transcriptState);
+      emitSentryEvent({
         status: "skipped",
         reason: "duplicate",
         preview: normalized.text.slice(0, 200),
@@ -819,7 +832,7 @@ export async function runHeartbeatOnce(opts: {
       : normalized.text;
 
     if (delivery.channel === "none" || !delivery.to) {
-      emitHeartbeatEvent({
+      emitSentryEvent({
         status: "skipped",
         reason: delivery.reason ?? "no-target",
         preview: previewText?.slice(0, 200),
@@ -831,12 +844,12 @@ export async function runHeartbeatOnce(opts: {
     }
 
     if (!visibility.showAlerts) {
-      await restoreHeartbeatUpdatedAt({
+      await restoreSentryUpdatedAt({
         storePath,
         sessionKey,
         updatedAt: previousUpdatedAt,
       });
-      emitHeartbeatEvent({
+      emitSentryEvent({
         status: "skipped",
         reason: "alerts-disabled",
         preview: previewText?.slice(0, 200),
@@ -850,15 +863,15 @@ export async function runHeartbeatOnce(opts: {
     }
 
     const deliveryAccountId = delivery.accountId;
-    const heartbeatPlugin = getChannelPlugin(delivery.channel);
-    if (heartbeatPlugin?.heartbeat?.checkReady) {
-      const readiness = await heartbeatPlugin.heartbeat.checkReady({
+    const sentryPlugin = getChannelPlugin(delivery.channel);
+    if (sentryPlugin?.heartbeat?.checkReady) {
+      const readiness = await sentryPlugin.heartbeat.checkReady({
         cfg,
         accountId: deliveryAccountId,
         deps: opts.deps,
       });
       if (!readiness.ok) {
-        emitHeartbeatEvent({
+        emitSentryEvent({
           status: "skipped",
           reason: readiness.reason,
           preview: previewText?.slice(0, 200),
@@ -867,7 +880,7 @@ export async function runHeartbeatOnce(opts: {
           channel: delivery.channel,
           accountId: delivery.accountId,
         });
-        log.info("heartbeat: channel not ready", {
+        log.info("sentry: channel not ready", {
           channel: delivery.channel,
           reason: readiness.reason,
         });
@@ -896,7 +909,7 @@ export async function runHeartbeatOnce(opts: {
       deps: opts.deps,
     });
 
-    // Record last delivered heartbeat payload for dedupe (O(1) point write;
+    // Record last delivered sentry payload for dedupe (O(1) point write;
     // update() no-ops when the session no longer exists).
     if (!shouldSkipMain && normalized.text.trim()) {
       await SessionStore.update(storePath, sessionKey, async () => ({
@@ -905,7 +918,7 @@ export async function runHeartbeatOnce(opts: {
       }));
     }
 
-    emitHeartbeatEvent({
+    emitSentryEvent({
       status: "sent",
       to: delivery.to,
       preview: previewText?.slice(0, 200),
@@ -918,7 +931,7 @@ export async function runHeartbeatOnce(opts: {
     return { status: "ran", durationMs: Date.now() - startedAt };
   } catch (err) {
     const reason = formatErrorMessage(err);
-    emitHeartbeatEvent({
+    emitSentryEvent({
       status: "failed",
       reason,
       durationMs: Date.now() - startedAt,
@@ -926,29 +939,29 @@ export async function runHeartbeatOnce(opts: {
       accountId: delivery.accountId,
       indicatorType: visibility.useIndicator ? resolveIndicatorType("failed") : undefined,
     });
-    log.error(`heartbeat failed: ${reason}`, { error: reason });
+    log.error(`sentry failed: ${reason}`, { error: reason });
     return { status: "failed", reason };
   }
 }
 
-export function startHeartbeatRunner(opts: {
+export function startSentryRunner(opts: {
   cfg?: OpenClawConfig;
   runtime?: RuntimeEnv;
   abortSignal?: AbortSignal;
-  runOnce?: typeof runHeartbeatOnce;
-}): HeartbeatRunner {
+  runOnce?: typeof runSentryOnce;
+}): SentryRunner {
   const runtime = opts.runtime ?? defaultRuntime;
-  const runOnce = opts.runOnce ?? runHeartbeatOnce;
+  const runOnce = opts.runOnce ?? runSentryOnce;
   const state = {
     cfg: opts.cfg ?? loadConfig(),
     runtime,
-    agents: new Map<string, HeartbeatAgentState>(),
+    agents: new Map<string, SentryAgentState>(),
     timer: null as NodeJS.Timeout | null,
     stopped: false,
   };
   let initialized = false;
 
-  const resolveNextDue = (now: number, intervalMs: number, prevState?: HeartbeatAgentState) => {
+  const resolveNextDue = (now: number, intervalMs: number, prevState?: SentryAgentState) => {
     if (typeof prevState?.lastRunMs === "number") {
       return prevState.lastRunMs + intervalMs;
     }
@@ -958,7 +971,7 @@ export function startHeartbeatRunner(opts: {
     return now + intervalMs;
   };
 
-  const advanceAgentSchedule = (agent: HeartbeatAgentState, now: number) => {
+  const advanceAgentSchedule = (agent: SentryAgentState, now: number) => {
     agent.lastRunMs = now;
     agent.nextDueMs = now + agent.intervalMs;
   };
@@ -987,7 +1000,7 @@ export function startHeartbeatRunner(opts: {
     const delay = Math.max(0, nextDue - now);
     state.timer = setTimeout(() => {
       state.timer = null;
-      requestHeartbeatNow({ reason: "interval", coalesceMs: 0 });
+      requestSentryNow({ reason: "interval", coalesceMs: 0 });
     }, delay);
     state.timer.unref?.();
   };
@@ -999,10 +1012,10 @@ export function startHeartbeatRunner(opts: {
     const now = Date.now();
     const prevAgents = state.agents;
     const prevEnabled = prevAgents.size > 0;
-    const nextAgents = new Map<string, HeartbeatAgentState>();
+    const nextAgents = new Map<string, SentryAgentState>();
     const intervals: number[] = [];
-    for (const agent of resolveHeartbeatAgents(cfg)) {
-      const intervalMs = resolveHeartbeatIntervalMs(cfg, undefined, agent.heartbeat);
+    for (const agent of resolveSentryAgents(cfg)) {
+      const intervalMs = resolveSentryIntervalMs(cfg, undefined, agent.sentry);
       if (!intervalMs) {
         continue;
       }
@@ -1011,7 +1024,7 @@ export function startHeartbeatRunner(opts: {
       const nextDueMs = resolveNextDue(now, intervalMs, prevState);
       nextAgents.set(agent.agentId, {
         agentId: agent.agentId,
-        heartbeat: agent.heartbeat,
+        sentry: agent.sentry,
         intervalMs,
         lastRunMs: prevState?.lastRunMs,
         nextDueMs,
@@ -1023,40 +1036,40 @@ export function startHeartbeatRunner(opts: {
     const nextEnabled = nextAgents.size > 0;
     if (!initialized) {
       if (!nextEnabled) {
-        log.info("heartbeat: disabled", { enabled: false });
+        log.info("sentry: disabled", { enabled: false });
       } else {
-        log.info("heartbeat: started", { intervalMs: Math.min(...intervals) });
+        log.info("sentry: started", { intervalMs: Math.min(...intervals) });
       }
       initialized = true;
     } else if (prevEnabled !== nextEnabled) {
       if (!nextEnabled) {
-        log.info("heartbeat: disabled", { enabled: false });
+        log.info("sentry: disabled", { enabled: false });
       } else {
-        log.info("heartbeat: started", { intervalMs: Math.min(...intervals) });
+        log.info("sentry: started", { intervalMs: Math.min(...intervals) });
       }
     }
 
     scheduleNext();
   };
 
-  const run: HeartbeatWakeHandler = async (params) => {
+  const run: SentryWakeHandler = async (params) => {
     if (state.stopped) {
       return {
         status: "skipped",
         reason: "disabled",
-      } satisfies HeartbeatRunResult;
+      } satisfies SentryRunResult;
     }
-    if (!areHeartbeatsEnabled()) {
+    if (!areSentryEnabled()) {
       return {
         status: "skipped",
         reason: "disabled",
-      } satisfies HeartbeatRunResult;
+      } satisfies SentryRunResult;
     }
     if (state.agents.size === 0) {
       return {
         status: "skipped",
         reason: "disabled",
-      } satisfies HeartbeatRunResult;
+      } satisfies SentryRunResult;
     }
 
     const reason = params?.reason;
@@ -1078,7 +1091,7 @@ export function startHeartbeatRunner(opts: {
         const res = await runOnce({
           cfg: state.cfg,
           agentId: targetAgent.agentId,
-          heartbeat: targetAgent.heartbeat,
+          sentry: targetAgent.sentry,
           reason,
           sessionKey: requestedSessionKey,
           deps: { runtime: state.runtime },
@@ -1090,7 +1103,7 @@ export function startHeartbeatRunner(opts: {
         return res.status === "ran" ? { status: "ran", durationMs: Date.now() - startedAt } : res;
       } catch (err) {
         const errMsg = formatErrorMessage(err);
-        log.error(`heartbeat runner: targeted runOnce threw unexpectedly: ${errMsg}`, {
+        log.error(`sentry runner: targeted runOnce threw unexpectedly: ${errMsg}`, {
           error: errMsg,
         });
         advanceAgentSchedule(targetAgent, now);
@@ -1104,20 +1117,20 @@ export function startHeartbeatRunner(opts: {
         continue;
       }
 
-      let res: HeartbeatRunResult;
+      let res: SentryRunResult;
       try {
         res = await runOnce({
           cfg: state.cfg,
           agentId: agent.agentId,
-          heartbeat: agent.heartbeat,
+          sentry: agent.sentry,
           reason,
           deps: { runtime: state.runtime },
         });
       } catch (err) {
         // If runOnce throws (e.g. during session compaction), we must still
-        // advance the timer and call scheduleNext so heartbeats keep firing.
+        // advance the timer and call scheduleNext so sentrys keep firing.
         const errMsg = formatErrorMessage(err);
-        log.error(`heartbeat runner: runOnce threw unexpectedly: ${errMsg}`, { error: errMsg });
+        log.error(`sentry runner: runOnce threw unexpectedly: ${errMsg}`, { error: errMsg });
         advanceAgentSchedule(agent, now);
         continue;
       }
@@ -1143,13 +1156,13 @@ export function startHeartbeatRunner(opts: {
     return { status: "skipped", reason: isInterval ? "not-due" : "disabled" };
   };
 
-  const wakeHandler: HeartbeatWakeHandler = async (params) =>
+  const wakeHandler: SentryWakeHandler = async (params) =>
     run({
       reason: params.reason,
       agentId: params.agentId,
       sessionKey: params.sessionKey,
     });
-  const disposeWakeHandler = setHeartbeatWakeHandler(wakeHandler);
+  const disposeWakeHandler = setSentryWakeHandler(wakeHandler);
   updateConfig(state.cfg);
 
   const cleanup = () => {

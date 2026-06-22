@@ -1,4 +1,4 @@
-export type HeartbeatReasonKind =
+export type SentryReasonKind =
   | "retry"
   | "interval"
   | "manual"
@@ -12,12 +12,12 @@ function trimReason(reason?: string): string {
   return typeof reason === "string" ? reason.trim() : "";
 }
 
-export function normalizeHeartbeatWakeReason(reason?: string): string {
+export function normalizeSentryWakeReason(reason?: string): string {
   const trimmed = trimReason(reason);
   return trimmed.length > 0 ? trimmed : "requested";
 }
 
-export function resolveHeartbeatReasonKind(reason?: string): HeartbeatReasonKind {
+export function resolveSentryReasonKind(reason?: string): SentryReasonKind {
   const trimmed = trimReason(reason);
   if (trimmed === "retry") {
     return "retry";
@@ -46,12 +46,12 @@ export function resolveHeartbeatReasonKind(reason?: string): HeartbeatReasonKind
   return "other";
 }
 
-export function isHeartbeatEventDrivenReason(reason?: string): boolean {
-  const kind = resolveHeartbeatReasonKind(reason);
+export function isSentryEventDrivenReason(reason?: string): boolean {
+  const kind = resolveSentryReasonKind(reason);
   return kind === "exec-event" || kind === "cron" || kind === "wake" || kind === "hook";
 }
 
-export function isHeartbeatActionWakeReason(reason?: string): boolean {
-  const kind = resolveHeartbeatReasonKind(reason);
+export function isSentryActionWakeReason(reason?: string): boolean {
+  const kind = resolveSentryReasonKind(reason);
   return kind === "manual" || kind === "exec-event" || kind === "hook";
 }

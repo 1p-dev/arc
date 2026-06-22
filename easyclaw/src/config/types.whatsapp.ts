@@ -6,7 +6,7 @@ import type {
 } from "./types.base.js";
 import type {
   ChannelHealthMonitorConfig,
-  ChannelHeartbeatVisibilityConfig,
+  ChannelSentryVisibilityConfig,
 } from "./types.channels.js";
 import type { DmConfig } from "./types.messages.js";
 import type { GroupToolPolicyBySenderConfig, GroupToolPolicyConfig } from "./types.tools.js";
@@ -79,8 +79,8 @@ type WhatsAppSharedConfig = {
   ackReaction?: WhatsAppAckReactionConfig;
   /** Debounce window (ms) for batching rapid consecutive messages from the same sender (0 to disable). */
   debounceMs?: number;
-  /** Heartbeat visibility settings. */
-  heartbeat?: ChannelHeartbeatVisibilityConfig;
+  /** Sentry visibility settings. */
+  sentry?: ChannelSentryVisibilityConfig;
   /** Channel health monitor overrides for this channel/account. */
   healthMonitor?: ChannelHealthMonitorConfig;
 };

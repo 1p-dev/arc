@@ -2,24 +2,24 @@ import fs from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { loadSessionStore, saveSessionStore } from "../config/sessions.js";
-import { runHeartbeatOnce, type HeartbeatDeps } from "./heartbeat-runner.js";
-import { installHeartbeatRunnerTestRuntime } from "./heartbeat-runner.test-harness.js";
+import { runSentryOnce, type SentryDeps } from "./sentry-runner.js";
+import { installHeartbeatRunnerTestRuntime } from "./sentry-runner.test-harness.js";
 import {
   seedMainSessionStore,
   withTempHeartbeatSandbox,
   withTempTelegramHeartbeatSandbox,
-} from "./heartbeat-runner.test-utils.js";
+} from "./sentry-runner.test-utils.js";
 
 installHeartbeatRunnerTestRuntime();
 
-describe("runHeartbeatOnce ack handling", () => {
+describe("runSentryOnce ack handling", () => {
   const WHATSAPP_GROUP = "120363140186826074@g.us";
   const TELEGRAM_GROUP = "-1001234567890";
 
   function createHeartbeatConfig(params: {
     tmpDir: string;
     storePath: string;
-    heartbeat: Record<string, unknown>;
+    sentry: Record<string, unknown>;
     channels: Record<string, unknown>;
     messages?: Record<string, unknown>;
   }): OpenClawConfig {
@@ -27,7 +27,7 @@ describe("runHeartbeatOnce ack handling", () => {
       agents: {
         defaults: {
           workspace: params.tmpDir,
-          heartbeat: params.heartbeat as never,
+          sentry: params.sentry as never,
         },
       },
       channels: params.channels as never,
@@ -51,7 +51,7 @@ describe("runHeartbeatOnce ack handling", () => {
       nowMs: params.nowMs ?? (() => 0),
       webAuthExists: params.webAuthExists ?? (async () => true),
       hasActiveWebListener: params.hasActiveWebListener ?? (() => true),
-    } satisfies HeartbeatDeps;
+    } satisfies SentryDeps;
   }
 
   function makeTelegramDeps(
@@ -65,7 +65,7 @@ describe("runHeartbeatOnce ack handling", () => {
       ...(params.sendTelegram ? { telegram: params.sendTelegram as unknown } : {}),
       getQueueSize: params.getQueueSize ?? (() => 0),
       nowMs: params.nowMs ?? (() => 0),
-    } satisfies HeartbeatDeps;
+    } satisfies SentryDeps;
   }
 
   function createMessageSendSpy(extra: Record<string, unknown> = {}) {
@@ -87,12 +87,12 @@ describe("runHeartbeatOnce ack handling", () => {
     const cfg = createHeartbeatConfig({
       tmpDir: params.tmpDir,
       storePath: params.storePath,
-      heartbeat: { every: "5m", target: "telegram" },
+      sentry: { every: "5m", target: "telegram" },
       channels: {
         telegram: {
           token: "test-token",
           allowFrom: ["*"],
-          heartbeat: { showOk: false },
+          sentry: { showOk: false },
           ...params.telegramOverrides,
         },
       },
@@ -107,7 +107,7 @@ describe("runHeartbeatOnce ack handling", () => {
 
     params.replySpy.mockResolvedValue({ text: params.replyText });
     const sendTelegram = createMessageSendSpy();
-    await runHeartbeatOnce({
+    await runSentryOnce({
       cfg,
       deps: makeTelegramDeps({ sendTelegram }),
     });
@@ -117,21 +117,21 @@ describe("runHeartbeatOnce ack handling", () => {
   function createWhatsAppHeartbeatConfig(params: {
     tmpDir: string;
     storePath: string;
-    heartbeat?: Record<string, unknown>;
+    sentry?: Record<string, unknown>;
     visibility?: Record<string, unknown>;
   }): OpenClawConfig {
     return createHeartbeatConfig({
       tmpDir: params.tmpDir,
       storePath: params.storePath,
-      heartbeat: {
+      sentry: {
         every: "5m",
         target: "whatsapp",
-        ...params.heartbeat,
+        ...params.sentry,
       },
       channels: {
         whatsapp: {
           allowFrom: ["*"],
-          ...(params.visibility ? { heartbeat: params.visibility } : {}),
+          ...(params.visibility ? { sentry: params.visibility } : {}),
         },
       },
     });
@@ -140,7 +140,7 @@ describe("runHeartbeatOnce ack handling", () => {
   async function createSeededWhatsAppHeartbeatConfig(params: {
     tmpDir: string;
     storePath: string;
-    heartbeat?: Record<string, unknown>;
+    sentry?: Record<string, unknown>;
     visibility?: Record<string, unknown>;
   }): Promise<OpenClawConfig> {
     const cfg = createWhatsAppHeartbeatConfig(params);
@@ -152,12 +152,12 @@ describe("runHeartbeatOnce ack handling", () => {
     return cfg;
   }
 
-  it("respects ackMaxChars for heartbeat acks", async () => {
+  it("respects ackMaxChars for sentry acks", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
       const cfg = createWhatsAppHeartbeatConfig({
         tmpDir,
         storePath,
-        heartbeat: { ackMaxChars: 0 },
+        sentry: { ackMaxChars: 0 },
       });
 
       await seedMainSessionStore(storePath, cfg, {
@@ -169,7 +169,7 @@ describe("runHeartbeatOnce ack handling", () => {
       replySpy.mockResolvedValue({ text: "HEARTBEAT_OK 🦞" });
       const sendWhatsApp = createMessageSendSpy();
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: makeWhatsAppDeps({ sendWhatsApp }),
       });
@@ -195,7 +195,7 @@ describe("runHeartbeatOnce ack handling", () => {
       replySpy.mockResolvedValue({ text: "HEARTBEAT_OK" });
       const sendWhatsApp = createMessageSendSpy();
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: makeWhatsAppDeps({ sendWhatsApp }),
       });
@@ -241,7 +241,7 @@ describe("runHeartbeatOnce ack handling", () => {
     });
   });
 
-  it("skips heartbeat LLM calls when visibility disables all output", async () => {
+  it("skips sentry LLM calls when visibility disables all output", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
       const cfg = createWhatsAppHeartbeatConfig({
         tmpDir,
@@ -257,7 +257,7 @@ describe("runHeartbeatOnce ack handling", () => {
 
       const sendWhatsApp = createMessageSendSpy();
 
-      const result = await runHeartbeatOnce({
+      const result = await runSentryOnce({
         cfg,
         deps: makeWhatsAppDeps({ sendWhatsApp }),
       });
@@ -278,7 +278,7 @@ describe("runHeartbeatOnce ack handling", () => {
       replySpy.mockResolvedValue({ text: "<b>HEARTBEAT_OK</b>" });
       const sendWhatsApp = createMessageSendSpy();
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: makeWhatsAppDeps({ sendWhatsApp }),
       });
@@ -287,7 +287,7 @@ describe("runHeartbeatOnce ack handling", () => {
     });
   });
 
-  it("does not regress updatedAt when restoring heartbeat sessions", async () => {
+  it("does not regress updatedAt when restoring sentry sessions", async () => {
     await withTempHeartbeatSandbox(async ({ tmpDir, storePath, replySpy }) => {
       const originalUpdatedAt = 1000;
       const bumpedUpdatedAt = 2000;
@@ -304,7 +304,7 @@ describe("runHeartbeatOnce ack handling", () => {
       });
 
       replySpy.mockImplementationOnce(async () => {
-        // Simulate a real user turn bumping updatedAt mid-heartbeat. Write through
+        // Simulate a real user turn bumping updatedAt mid-sentry. Write through
         // the store (SQLite-backed); a raw sessions.json write is no longer seen.
         const parsed = loadSessionStore(storePath);
         const entry = parsed[sessionKey];
@@ -315,7 +315,7 @@ describe("runHeartbeatOnce ack handling", () => {
         return { text: "" };
       });
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: makeWhatsAppDeps(),
       });
@@ -338,7 +338,7 @@ describe("runHeartbeatOnce ack handling", () => {
       replySpy.mockResolvedValue({ text: "Heartbeat alert" });
       const sendWhatsApp = createMessageSendSpy();
 
-      const res = await runHeartbeatOnce({
+      const res = await runSentryOnce({
         cfg,
         deps: makeWhatsAppDeps({
           sendWhatsApp,
@@ -354,7 +354,7 @@ describe("runHeartbeatOnce ack handling", () => {
   });
 
   async function expectTelegramHeartbeatAccountId(params: {
-    heartbeat: Record<string, unknown>;
+    sentry: Record<string, unknown>;
     telegram: Record<string, unknown>;
     expectedAccountId: string | undefined;
   }): Promise<void> {
@@ -362,7 +362,7 @@ describe("runHeartbeatOnce ack handling", () => {
       const cfg = createHeartbeatConfig({
         tmpDir,
         storePath,
-        heartbeat: params.heartbeat,
+        sentry: params.sentry,
         channels: { telegram: params.telegram },
       });
       await seedMainSessionStore(storePath, cfg, {
@@ -374,7 +374,7 @@ describe("runHeartbeatOnce ack handling", () => {
       replySpy.mockResolvedValue({ text: "Hello from heartbeat" });
       const sendTelegram = createMessageSendSpy({ chatId: TELEGRAM_GROUP });
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: makeTelegramDeps({ sendTelegram }),
       });
@@ -391,13 +391,13 @@ describe("runHeartbeatOnce ack handling", () => {
   it.each([
     {
       title: "passes through accountId for telegram heartbeats",
-      heartbeat: { every: "5m", target: "telegram" },
+      sentry: { every: "5m", target: "telegram" },
       telegram: { botToken: "test-bot-token-123" },
       expectedAccountId: undefined,
     },
     {
       title: "does not pre-resolve telegram accountId (allows config-only account tokens)",
-      heartbeat: { every: "5m", target: "telegram" },
+      sentry: { every: "5m", target: "telegram" },
       telegram: {
         accounts: {
           work: { botToken: "test-bot-token-123" },
@@ -406,8 +406,8 @@ describe("runHeartbeatOnce ack handling", () => {
       expectedAccountId: undefined,
     },
     {
-      title: "uses explicit heartbeat accountId for telegram delivery",
-      heartbeat: { every: "5m", target: "telegram", accountId: "work" },
+      title: "uses explicit sentry accountId for telegram delivery",
+      sentry: { every: "5m", target: "telegram", accountId: "work" },
       telegram: {
         accounts: {
           work: { botToken: "test-bot-token-123" },
@@ -415,7 +415,7 @@ describe("runHeartbeatOnce ack handling", () => {
       },
       expectedAccountId: "work",
     },
-  ])("$title", async ({ heartbeat, telegram, expectedAccountId }) => {
-    await expectTelegramHeartbeatAccountId({ heartbeat, telegram, expectedAccountId });
+  ])("$title", async ({ sentry, telegram, expectedAccountId }) => {
+    await expectTelegramHeartbeatAccountId({ sentry, telegram, expectedAccountId });
   });
 });

@@ -2,7 +2,7 @@ import { resolveUserTimezone } from "../agents/date-time.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
 
-type HeartbeatConfig = AgentDefaultsConfig["heartbeat"];
+type SentryConfig = AgentDefaultsConfig["sentry"];
 
 const ACTIVE_HOURS_TIME_PATTERN = /^(?:([01]\d|2[0-3]):([0-5]\d)|24:00)$/;
 
@@ -69,10 +69,10 @@ function resolveMinutesInTimeZone(nowMs: number, timeZone: string): number | nul
 
 export function isWithinActiveHours(
   cfg: OpenClawConfig,
-  heartbeat?: HeartbeatConfig,
+  sentry?: SentryConfig,
   nowMs?: number,
 ): boolean {
-  const active = heartbeat?.activeHours;
+  const active = sentry?.activeHours;
   if (!active) {
     return true;
   }

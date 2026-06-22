@@ -72,8 +72,8 @@ export {
   resolveWhatsAppAccount,
 } from "../../extensions/whatsapp/api.js";
 export {
-  HEARTBEAT_PROMPT,
-  HEARTBEAT_TOKEN,
+  SENTRY_PROMPT,
+  SENTRY_TOKEN,
   WA_WEB_AUTH_DIR,
   createWaSocket,
   formatError,

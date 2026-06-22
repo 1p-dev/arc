@@ -449,7 +449,7 @@ export function applyContextPruningDefaults(cfg: OpenClawConfig): OpenClawConfig
   let mutated = false;
   const nextDefaults = { ...defaults };
   const contextPruning = defaults.contextPruning ?? {};
-  const heartbeat = defaults.heartbeat ?? {};
+  const sentry = defaults.sentry ?? {};
 
   if (defaults.contextPruning?.mode === undefined) {
     nextDefaults.contextPruning = {
@@ -460,9 +460,9 @@ export function applyContextPruningDefaults(cfg: OpenClawConfig): OpenClawConfig
     mutated = true;
   }
 
-  if (defaults.heartbeat?.every === undefined) {
-    nextDefaults.heartbeat = {
-      ...heartbeat,
+  if (defaults.sentry?.every === undefined) {
+    nextDefaults.sentry = {
+      ...sentry,
       every: authMode === "oauth" ? "1h" : "30m",
     };
     mutated = true;

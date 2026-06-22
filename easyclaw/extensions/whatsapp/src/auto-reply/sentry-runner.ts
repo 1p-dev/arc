@@ -5,20 +5,20 @@ import {
   resolveStorePath,
   SessionStore,
 } from "openclaw/plugin-sdk/config-runtime";
-import { emitHeartbeatEvent, resolveIndicatorType } from "openclaw/plugin-sdk/infra-runtime";
-import { resolveHeartbeatVisibility } from "openclaw/plugin-sdk/infra-runtime";
+import { emitSentryEvent, resolveIndicatorType } from "openclaw/plugin-sdk/infra-runtime";
+import { resolveSentryVisibility } from "openclaw/plugin-sdk/infra-runtime";
 import {
   hasOutboundReplyContent,
   resolveSendableOutboundReplyParts,
 } from "openclaw/plugin-sdk/reply-payload";
-import { resolveHeartbeatReplyPayload } from "openclaw/plugin-sdk/reply-runtime";
+import { resolveSentryReplyPayload } from "openclaw/plugin-sdk/reply-runtime";
 import {
-  DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
-  resolveHeartbeatPrompt,
-  stripHeartbeatToken,
+  DEFAULT_SENTRY_ACK_MAX_CHARS,
+  resolveSentryPrompt,
+  stripSentryToken,
 } from "openclaw/plugin-sdk/reply-runtime";
 import { getReplyFromConfig } from "openclaw/plugin-sdk/reply-runtime";
-import { HEARTBEAT_TOKEN } from "openclaw/plugin-sdk/reply-runtime";
+import { SENTRY_TOKEN } from "openclaw/plugin-sdk/reply-runtime";
 import { normalizeMainKey } from "openclaw/plugin-sdk/routing";
 import { getChildLogger } from "openclaw/plugin-sdk/runtime-env";
 import { redactIdentifier } from "openclaw/plugin-sdk/text-runtime";
@@ -52,16 +52,16 @@ export async function runWebHeartbeatOnce(opts: {
 
   const cfg = cfgOverride ?? loadConfig();
 
-  // Resolve heartbeat visibility settings for WhatsApp
-  const visibility = resolveHeartbeatVisibility({ cfg, channel: "whatsapp" });
-  const heartbeatOkText = HEARTBEAT_TOKEN;
+  // Resolve sentry visibility settings for WhatsApp
+  const visibility = resolveSentryVisibility({ cfg, channel: "whatsapp" });
+  const heartbeatOkText = SENTRY_TOKEN;
 
   const maybeSendHeartbeatOk = async (): Promise<boolean> => {
     if (!visibility.showOk) {
       return false;
     }
     if (dryRun) {
-      whatsappHeartbeatLog.info(`[dry-run] heartbeat ok -> ${redactedTo}`);
+      whatsappHeartbeatLog.info(`[dry-run] sentry ok -> ${redactedTo}`);
       return false;
     }
     const sendResult = await sender(to, heartbeatOkText, { verbose });
@@ -74,7 +74,7 @@ export async function runWebHeartbeatOnce(opts: {
       },
       "heartbeat ok sent",
     );
-    whatsappHeartbeatLog.info(`heartbeat ok sent to ${redactedTo} (id ${sendResult.messageId})`);
+    whatsappHeartbeatLog.info(`sentry ok sent to ${redactedTo} (id ${sendResult.messageId})`);
     return true;
   };
 
@@ -121,7 +121,7 @@ export async function runWebHeartbeatOnce(opts: {
         return;
       }
       const sendResult = await sender(to, overrideBody, { verbose });
-      emitHeartbeatEvent({
+      emitSentryEvent({
         status: "sent",
         to,
         preview: overrideBody.slice(0, 160),
@@ -136,17 +136,17 @@ export async function runWebHeartbeatOnce(opts: {
           chars: overrideBody.length,
           reason: "manual-message",
         },
-        "manual heartbeat message sent",
+        "manual sentry message sent",
       );
       whatsappHeartbeatLog.info(
-        `manual heartbeat sent to ${redactedTo} (id ${sendResult.messageId})`,
+        `manual sentry sent to ${redactedTo} (id ${sendResult.messageId})`,
       );
       return;
     }
 
     if (!visibility.showAlerts && !visibility.showOk && !visibility.useIndicator) {
       heartbeatLogger.info({ to: redactedTo, reason: "alerts-disabled" }, "heartbeat skipped");
-      emitHeartbeatEvent({
+      emitSentryEvent({
         status: "skipped",
         to,
         reason: "alerts-disabled",
@@ -158,7 +158,7 @@ export async function runWebHeartbeatOnce(opts: {
     const replyResult = await replyResolver(
       {
         Body: appendCronStyleCurrentTimeLine(
-          resolveHeartbeatPrompt(cfg.agents?.defaults?.heartbeat?.prompt),
+          resolveSentryPrompt(cfg.agents?.defaults?.sentry?.prompt),
           cfg,
           Date.now(),
         ),
@@ -169,7 +169,7 @@ export async function runWebHeartbeatOnce(opts: {
       { isHeartbeat: true },
       cfg,
     );
-    const replyPayload = resolveHeartbeatReplyPayload(replyResult);
+    const replyPayload = resolveSentryReplyPayload(replyResult);
 
     if (!replyPayload || !hasOutboundReplyContent(replyPayload)) {
       heartbeatLogger.info(
@@ -181,7 +181,7 @@ export async function runWebHeartbeatOnce(opts: {
         "heartbeat skipped",
       );
       const okSent = await maybeSendHeartbeatOk();
-      emitHeartbeatEvent({
+      emitSentryEvent({
         status: "ok-empty",
         to,
         channel: "whatsapp",
@@ -195,10 +195,10 @@ export async function runWebHeartbeatOnce(opts: {
     const hasMedia = reply.hasMedia;
     const ackMaxChars = Math.max(
       0,
-      cfg.agents?.defaults?.heartbeat?.ackMaxChars ?? DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
+      cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS,
     );
-    const stripped = stripHeartbeatToken(replyPayload.text, {
-      mode: "heartbeat",
+    const stripped = stripSentryToken(replyPayload.text, {
+      mode: "sentry",
       maxAckChars: ackMaxChars,
     });
     if (stripped.shouldSkip && !hasMedia) {
@@ -216,7 +216,7 @@ export async function runWebHeartbeatOnce(opts: {
         "heartbeat skipped",
       );
       const okSent = await maybeSendHeartbeatOk();
-      emitHeartbeatEvent({
+      emitSentryEvent({
         status: "ok-token",
         to,
         channel: "whatsapp",
@@ -238,7 +238,7 @@ export async function runWebHeartbeatOnce(opts: {
     // Check if alerts are disabled for WhatsApp
     if (!visibility.showAlerts) {
       heartbeatLogger.info({ to: redactedTo, reason: "alerts-disabled" }, "heartbeat skipped");
-      emitHeartbeatEvent({
+      emitSentryEvent({
         status: "skipped",
         to,
         reason: "alerts-disabled",
@@ -255,12 +255,12 @@ export async function runWebHeartbeatOnce(opts: {
         { to: redactedTo, reason: "dry-run", chars: finalText.length },
         "heartbeat dry-run",
       );
-      whatsappHeartbeatLog.info(`[dry-run] heartbeat -> ${redactedTo} (${finalText.length} chars)`);
+      whatsappHeartbeatLog.info(`[dry-run] sentry -> ${redactedTo} (${finalText.length} chars)`);
       return;
     }
 
     const sendResult = await sender(to, finalText, { verbose });
-    emitHeartbeatEvent({
+    emitSentryEvent({
       status: "sent",
       to,
       preview: finalText.slice(0, 160),
@@ -276,12 +276,12 @@ export async function runWebHeartbeatOnce(opts: {
       },
       "heartbeat sent",
     );
-    whatsappHeartbeatLog.info(`heartbeat alert sent to ${redactedTo}`);
+    whatsappHeartbeatLog.info(`sentry alert sent to ${redactedTo}`);
   } catch (err) {
     const reason = formatError(err);
     heartbeatLogger.warn({ to: redactedTo, error: reason }, "heartbeat failed");
-    whatsappHeartbeatLog.warn(`heartbeat failed (${reason})`);
-    emitHeartbeatEvent({
+    whatsappHeartbeatLog.warn(`sentry failed (${reason})`);
+    emitSentryEvent({
       status: "failed",
       to,
       reason,

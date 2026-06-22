@@ -33,7 +33,7 @@ const hoisted = vi.hoisted(() => {
 
   const heartbeatStop = vi.fn();
   const heartbeatUpdateConfig = vi.fn();
-  const startHeartbeatRunner = vi.fn(() => ({
+  const startSentryRunner = vi.fn(() => ({
     stop: heartbeatStop,
     updateConfig: heartbeatUpdateConfig,
   }));
@@ -135,7 +135,7 @@ const hoisted = vi.hoisted(() => {
     startBrowserControlServerIfEnabled,
     heartbeatStop,
     heartbeatUpdateConfig,
-    startHeartbeatRunner,
+    startSentryRunner,
     startGmailWatcher,
     stopGmailWatcher,
     providerManager,
@@ -155,8 +155,8 @@ vi.mock("./server-browser.js", () => ({
   startBrowserControlServerIfEnabled: hoisted.startBrowserControlServerIfEnabled,
 }));
 
-vi.mock("../infra/heartbeat-runner.js", () => ({
-  startHeartbeatRunner: hoisted.startHeartbeatRunner,
+vi.mock("../infra/sentry-runner.js", () => ({
+  startSentryRunner: hoisted.startSentryRunner,
 }));
 
 vi.mock("../hooks/gmail-watcher.js", () => ({
@@ -506,7 +506,7 @@ describe("gateway hot reload", () => {
       expect(hoisted.browserStop).toHaveBeenCalledTimes(1);
       expect(hoisted.startBrowserControlServerIfEnabled).toHaveBeenCalledTimes(2);
 
-      expect(hoisted.startHeartbeatRunner).toHaveBeenCalledTimes(1);
+      expect(hoisted.startSentryRunner).toHaveBeenCalledTimes(1);
       expect(hoisted.heartbeatUpdateConfig).toHaveBeenCalledTimes(1);
       expect(hoisted.heartbeatUpdateConfig).toHaveBeenCalledWith(
         expect.objectContaining(nextConfig),

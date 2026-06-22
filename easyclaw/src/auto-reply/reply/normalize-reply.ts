@@ -1,8 +1,8 @@
 import { sanitizeUserFacingText } from "../../agents/pi-embedded-helpers.js";
 import { hasReplyPayloadContent } from "../../interactive/payload.js";
-import { stripHeartbeatToken } from "../heartbeat.js";
+import { stripSentryToken } from "../sentry.js";
 import {
-  HEARTBEAT_TOKEN,
+  SENTRY_TOKEN,
   isSilentReplyText,
   SILENT_REPLY_TOKEN,
   stripSilentToken,
@@ -73,8 +73,8 @@ export function normalizeReplyPayload(
   }
 
   const shouldStripHeartbeat = opts.stripHeartbeat ?? true;
-  if (shouldStripHeartbeat && text?.includes(HEARTBEAT_TOKEN)) {
-    const stripped = stripHeartbeatToken(text, { mode: "message" });
+  if (shouldStripHeartbeat && text?.includes(SENTRY_TOKEN)) {
+    const stripped = stripSentryToken(text, { mode: "message" });
     if (stripped.didStrip) {
       opts.onHeartbeatStrip?.();
     }
@@ -108,7 +108,7 @@ export function normalizeReplyPayload(
   if (
     effectivePrefix &&
     text &&
-    text.trim() !== HEARTBEAT_TOKEN &&
+    text.trim() !== SENTRY_TOKEN &&
     !text.startsWith(effectivePrefix)
   ) {
     text = `${effectivePrefix} ${text}`;

@@ -4,7 +4,7 @@ import { expectChannelInboundContextContract as expectInboundContextContract } f
 import type { OpenClawConfig } from "../../config/config.js";
 import { defaultRuntime } from "../../runtime.js";
 import type { MsgContext } from "../templating.js";
-import { HEARTBEAT_TOKEN, SILENT_REPLY_TOKEN } from "../tokens.js";
+import { SENTRY_TOKEN, SILENT_REPLY_TOKEN } from "../tokens.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import { normalizeInboundTextNewlines } from "./inbound-text.js";
 import { parseLineDirectives, hasLineDirectives } from "./line-directives.js";
@@ -1742,8 +1742,8 @@ describe("createReplyDispatcher", () => {
       onHeartbeatStrip,
     });
 
-    expect(dispatcher.sendFinalReply({ text: HEARTBEAT_TOKEN })).toBe(false);
-    expect(dispatcher.sendToolResult({ text: `${HEARTBEAT_TOKEN} hello` })).toBe(true);
+    expect(dispatcher.sendFinalReply({ text: SENTRY_TOKEN })).toBe(false);
+    expect(dispatcher.sendToolResult({ text: `${SENTRY_TOKEN} hello` })).toBe(true);
     await dispatcher.waitForIdle();
 
     expect(deliver).toHaveBeenCalledTimes(1);
@@ -1798,7 +1798,7 @@ describe("createReplyDispatcher", () => {
     ).toBe(true);
     expect(
       dispatcher.sendFinalReply({
-        text: HEARTBEAT_TOKEN,
+        text: SENTRY_TOKEN,
         mediaUrl: "file:///tmp/photo.jpg",
       }),
     ).toBe(true);

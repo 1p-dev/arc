@@ -10,7 +10,7 @@ import {
   resolveAcpThreadSessionDetailLines,
 } from "../acp/runtime/session-identifiers.js";
 import type { AcpRuntimeSessionMode } from "../acp/runtime/types.js";
-import { DEFAULT_HEARTBEAT_EVERY } from "../auto-reply/heartbeat.js";
+import { DEFAULT_SENTRY_EVERY } from "../auto-reply/sentry.js";
 import {
   resolveThreadBindingIntroText,
   resolveThreadBindingThreadName,
@@ -33,7 +33,7 @@ import {
 } from "../config/sessions.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { callGateway } from "../gateway/call.js";
-import { areHeartbeatsEnabled } from "../infra/heartbeat-wake.js";
+import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { resolveConversationIdFromTargets } from "../infra/outbound/conversation-id.js";
 import {
   getSessionBindingService,
@@ -188,7 +188,7 @@ function isHeartbeatEnabledForSessionAgent(params: {
   cfg: OpenClawConfig;
   sessionKey?: string;
 }): boolean {
-  if (!areHeartbeatsEnabled()) {
+  if (!areSentryEnabled()) {
     return false;
   }
   const requesterAgentId = parseAgentSessionKey(params.sessionKey)?.agentId;
@@ -197,10 +197,10 @@ function isHeartbeatEnabledForSessionAgent(params: {
   }
 
   const agentEntries = params.cfg.agents?.list ?? [];
-  const hasExplicitHeartbeatAgents = agentEntries.some((entry) => Boolean(entry?.heartbeat));
-  const enabledByPolicy = hasExplicitHeartbeatAgents
+  const hasExplicitSentryAgents = agentEntries.some((entry) => Boolean(entry?.sentry));
+  const enabledByPolicy = hasExplicitSentryAgents
     ? agentEntries.some(
-        (entry) => Boolean(entry?.heartbeat) && normalizeAgentId(entry?.id) === requesterAgentId,
+        (entry) => Boolean(entry?.sentry) && normalizeAgentId(entry?.id) === requesterAgentId,
       )
     : requesterAgentId === resolveDefaultAgentId(params.cfg);
   if (!enabledByPolicy) {
@@ -208,9 +208,9 @@ function isHeartbeatEnabledForSessionAgent(params: {
   }
 
   const heartbeatEvery =
-    resolveAgentConfig(params.cfg, requesterAgentId)?.heartbeat?.every ??
-    params.cfg.agents?.defaults?.heartbeat?.every ??
-    DEFAULT_HEARTBEAT_EVERY;
+    resolveAgentConfig(params.cfg, requesterAgentId)?.sentry?.every ??
+    params.cfg.agents?.defaults?.sentry?.every ??
+    DEFAULT_SENTRY_EVERY;
   const trimmedEvery = typeof heartbeatEvery === "string" ? heartbeatEvery.trim() : "";
   if (!trimmedEvery) {
     return false;
@@ -225,9 +225,9 @@ function isHeartbeatEnabledForSessionAgent(params: {
 function resolveHeartbeatConfigForAgent(params: {
   cfg: OpenClawConfig;
   agentId: string;
-}): NonNullable<NonNullable<OpenClawConfig["agents"]>["defaults"]>["heartbeat"] {
-  const defaults = params.cfg.agents?.defaults?.heartbeat;
-  const overrides = resolveAgentConfig(params.cfg, params.agentId)?.heartbeat;
+}): NonNullable<NonNullable<OpenClawConfig["agents"]>["defaults"]>["sentry"] {
+  const defaults = params.cfg.agents?.defaults?.sentry;
+  const overrides = resolveAgentConfig(params.cfg, params.agentId)?.sentry;
   if (!defaults && !overrides) {
     return undefined;
   }
@@ -247,20 +247,20 @@ function hasSessionLocalHeartbeatRelayRoute(params: {
     return false;
   }
 
-  const heartbeat = resolveHeartbeatConfigForAgent({
+  const sentry = resolveHeartbeatConfigForAgent({
     cfg: params.cfg,
     agentId: params.requesterAgentId,
   });
-  if ((heartbeat?.target ?? "none") !== "last") {
+  if ((sentry?.target ?? "none") !== "last") {
     return false;
   }
 
   // Explicit delivery overrides are not session-local and can route updates
   // to unrelated destinations (for example a pinned ops channel).
-  if (typeof heartbeat?.to === "string" && heartbeat.to.trim().length > 0) {
+  if (typeof sentry?.to === "string" && sentry.to.trim().length > 0) {
     return false;
   }
-  if (typeof heartbeat?.accountId === "string" && heartbeat.accountId.trim().length > 0) {
+  if (typeof sentry?.accountId === "string" && sentry.accountId.trim().length > 0) {
     return false;
   }
 
@@ -499,8 +499,8 @@ function resolveAcpSpawnStreamPlan(params: {
   requester: AcpSpawnRequesterState;
 }): AcpSpawnStreamPlan {
   // For mode=run without thread binding, implicitly route output to parent
-  // only for spawned subagent orchestrator sessions with heartbeat enabled
-  // AND a session-local heartbeat delivery route (target=last + usable last route).
+  // only for spawned subagent orchestrator sessions with sentry enabled
+  // AND a session-local sentry delivery route (target=last + usable last route).
   // Skip requester sessions that are thread-bound (or carrying thread context)
   // so user-facing threads do not receive unsolicited ACP progress chatter
   // unless streamTo="parent" is explicitly requested. Use resolved spawnMode
@@ -674,7 +674,7 @@ function resolveAcpSpawnBootstrapDeliveryPlan(params: {
 
   // Thread-bound session spawns always deliver inline to their bound thread.
   // Run-mode spawns use stream-to-parent when the requester is a subagent
-  // orchestrator with an active heartbeat relay route. For all other run-mode
+  // orchestrator with an active sentry relay route. For all other run-mode
   // spawns from non-subagent requester sessions, fall back to inline delivery
   // so the result reaches the originating channel.
   const useInlineDelivery =

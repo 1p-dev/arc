@@ -1,10 +1,10 @@
 import type { ImageContent } from "@mariozechner/pi-ai";
-import { resolveHeartbeatPrompt } from "../auto-reply/heartbeat.js";
+import { resolveSentryPrompt } from "../auto-reply/sentry.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { shouldLogVerbose } from "../globals.js";
 import { isTruthyEnvValue } from "../infra/env.js";
-import { requestHeartbeatNow } from "../infra/heartbeat-wake.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getProcessSupervisor } from "../process/supervisor/index.js";
@@ -145,7 +145,7 @@ export async function runCliAgent(params: {
   });
   const heartbeatPrompt =
     sessionAgentId === defaultAgentId
-      ? resolveHeartbeatPrompt(params.config?.agents?.defaults?.heartbeat?.prompt)
+      ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
       : undefined;
   const docsPath = await resolveOpenClawDocsPath({
     workspaceDir,
@@ -361,7 +361,7 @@ export async function runCliAgent(params: {
                 "For Claude Code, prefer --permission-mode bypassPermissions --print.",
               ].join(" ");
               enqueueSystemEvent(stallNotice, { sessionKey: params.sessionKey });
-              requestHeartbeatNow(
+              requestSentryNow(
                 scopedHeartbeatWakeOptions(params.sessionKey, { reason: "cli:watchdog:stall" }),
               );
             }

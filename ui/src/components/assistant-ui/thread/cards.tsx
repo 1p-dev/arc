@@ -1,6 +1,6 @@
 // Structured cards rendered in place of raw system-injected message text:
 // subagent context, internal task-completion events, and the small
-// system-event badges (heartbeat, reminder, job completion, cron, abort).
+// system-event badges (sentry, reminder, job completion, cron, abort).
 
 import { useContext, useMemo, useState } from "react";
 import {
@@ -29,8 +29,8 @@ import {
   ASYNC_COMMAND_RE,
   parseAbortNoticeReason,
   parseErrorBubble,
-  HEARTBEAT_OK_RE,
-  HEARTBEAT_POLL_RE,
+  SENTRY_OK_RE,
+  SENTRY_POLL_RE,
   SCHEDULED_REMINDER_RE,
   SYSTEM_EVENT_RE,
   breakSentences,
@@ -226,17 +226,17 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
 
 // ── System event badges / cards ──────────────────────────────────────
 
-const HeartbeatOkBadge = () => (
+const SentryOkBadge = () => (
   <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
     <Activity className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
-    <span className="text-xs font-medium text-muted-foreground">Heartbeat OK</span>
+    <span className="text-xs font-medium text-muted-foreground">Sentry OK</span>
   </div>
 );
 
-const HeartbeatPollBadge = () => (
+const SentryCheckBadge = () => (
   <div className="my-2 inline-flex items-center gap-1.5 rounded-xl border border-border bg-muted/50 px-3 py-1.5">
     <Activity className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-    <span className="text-xs font-medium text-muted-foreground">Heartbeat poll</span>
+    <span className="text-xs font-medium text-muted-foreground">Sentry check</span>
   </div>
 );
 
@@ -543,19 +543,19 @@ const ErrorBubbleCard = ({ message, model }: { message: string; model?: string }
   );
 };
 
-/** Detect system-injected heartbeat / cron / exec / job-completion / abort messages and render as cards. */
+/** Detect system-injected sentry / cron / exec / job-completion / abort messages and render as cards. */
 export function parseSystemEventCard(text: string): React.ReactNode | null {
   const errorBubble = parseErrorBubble(text);
   if (errorBubble) return <ErrorBubbleCard message={errorBubble.message} model={errorBubble.model} />;
   if (ABORT_NOTICE_RE.test(text)) return <AbortNoticeBadge reason={parseAbortNoticeReason(text)} />;
-  if (HEARTBEAT_OK_RE.test(text)) return <HeartbeatOkBadge />;
+  if (SENTRY_OK_RE.test(text)) return <SentryOkBadge />;
   const job = parseJobCompletion(text);
   if (job) return <JobCompletionCard title={job.title} summary={job.summary} />;
   const cron = parseCronTrigger(text);
   if (cron) return <CronTriggerCard name={cron.name} prompt={cron.prompt} />;
   if (SCHEDULED_REMINDER_RE.test(text)) return <ScheduledReminderCard content={parseReminderContent(text)} />;
   if (ASYNC_COMMAND_RE.test(text)) return <AsyncCommandCard />;
-  if (HEARTBEAT_POLL_RE.test(text)) return <HeartbeatPollBadge />;
+  if (SENTRY_POLL_RE.test(text)) return <SentryCheckBadge />;
   if (SYSTEM_EVENT_RE.test(text)) return <SystemEventCard content={parseSystemEventContent(text)} />;
   return null;
 }

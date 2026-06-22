@@ -8,7 +8,7 @@ const { logger, makeStorePath } = setupCronServiceSuite({
 });
 
 type RunHeartbeatOnce = NonNullable<
-  ConstructorParameters<typeof CronService>[0]["runHeartbeatOnce"]
+  ConstructorParameters<typeof CronService>[0]["runSentryOnce"]
 >;
 
 describe("cron main job passes heartbeat target=last", () => {
@@ -31,19 +31,19 @@ describe("cron main job passes heartbeat target=last", () => {
     };
   }
 
-  function createCronWithSpies(params: { storePath: string; runHeartbeatOnce: RunHeartbeatOnce }) {
+  function createCronWithSpies(params: { storePath: string; runSentryOnce: RunHeartbeatOnce }) {
     const enqueueSystemEvent = vi.fn();
-    const requestHeartbeatNow = vi.fn();
+    const requestSentryNow = vi.fn();
     const cron = new CronService({
       storePath: params.storePath,
       cronEnabled: true,
       log: logger,
       enqueueSystemEvent,
-      requestHeartbeatNow,
-      runHeartbeatOnce: params.runHeartbeatOnce,
+      requestSentryNow,
+      runSentryOnce: params.runSentryOnce,
       runIsolatedAgentJob: vi.fn(async () => ({ status: "ok" as const })),
     });
-    return { cron, requestHeartbeatNow };
+    return { cron, requestSentryNow };
   }
 
   async function runSingleTick(cron: CronService) {
@@ -53,7 +53,7 @@ describe("cron main job passes heartbeat target=last", () => {
     cron.stop();
   }
 
-  it("should pass heartbeat.target=last to runHeartbeatOnce for wakeMode=now main jobs", async () => {
+  it("should pass heartbeat.target=last to runSentryOnce for wakeMode=now main jobs", async () => {
     const { storePath } = await makeStorePath();
     const now = Date.now();
 
@@ -65,27 +65,27 @@ describe("cron main job passes heartbeat target=last", () => {
 
     await writeCronStoreSnapshot({ storePath, jobs: [job] });
 
-    const runHeartbeatOnce = vi.fn<RunHeartbeatOnce>(async () => ({
+    const runSentryOnce = vi.fn<RunHeartbeatOnce>(async () => ({
       status: "ran" as const,
       durationMs: 50,
     }));
 
     const { cron } = createCronWithSpies({
       storePath,
-      runHeartbeatOnce,
+      runSentryOnce,
     });
 
     await runSingleTick(cron);
 
-    // runHeartbeatOnce should have been called
-    expect(runHeartbeatOnce).toHaveBeenCalled();
+    // runSentryOnce should have been called
+    expect(runSentryOnce).toHaveBeenCalled();
 
     // The heartbeat config passed should include target: "last" so the
     // heartbeat runner delivers the response to the last active channel.
-    const callArgs = runHeartbeatOnce.mock.calls[0]?.[0];
+    const callArgs = runSentryOnce.mock.calls[0]?.[0];
     expect(callArgs).toBeDefined();
-    expect(callArgs?.heartbeat).toBeDefined();
-    expect(callArgs?.heartbeat?.target).toBe("last");
+    expect(callArgs?.sentry).toBeDefined();
+    expect(callArgs?.sentry?.target).toBe("last");
   });
 
   it("should not pass heartbeat target for wakeMode=next-heartbeat main jobs", async () => {
@@ -100,21 +100,21 @@ describe("cron main job passes heartbeat target=last", () => {
 
     await writeCronStoreSnapshot({ storePath, jobs: [job] });
 
-    const runHeartbeatOnce = vi.fn<RunHeartbeatOnce>(async () => ({
+    const runSentryOnce = vi.fn<RunHeartbeatOnce>(async () => ({
       status: "ran" as const,
       durationMs: 50,
     }));
 
-    const { cron, requestHeartbeatNow } = createCronWithSpies({
+    const { cron, requestSentryNow } = createCronWithSpies({
       storePath,
-      runHeartbeatOnce,
+      runSentryOnce,
     });
 
     await runSingleTick(cron);
 
-    // wakeMode=next-heartbeat uses requestHeartbeatNow, not runHeartbeatOnce
-    expect(requestHeartbeatNow).toHaveBeenCalled();
-    // runHeartbeatOnce should NOT have been called for next-heartbeat mode
-    expect(runHeartbeatOnce).not.toHaveBeenCalled();
+    // wakeMode=next-heartbeat uses requestSentryNow, not runSentryOnce
+    expect(requestSentryNow).toHaveBeenCalled();
+    // runSentryOnce should NOT have been called for next-heartbeat mode
+    expect(runSentryOnce).not.toHaveBeenCalled();
   });
 });

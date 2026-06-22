@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
-import { runHeartbeatOnce } from "./heartbeat-runner.js";
-import { installHeartbeatRunnerTestRuntime } from "./heartbeat-runner.test-harness.js";
-import { seedMainSessionStore, withTempHeartbeatSandbox } from "./heartbeat-runner.test-utils.js";
+import { runSentryOnce } from "./sentry-runner.js";
+import { installHeartbeatRunnerTestRuntime } from "./sentry-runner.test-harness.js";
+import { seedMainSessionStore, withTempHeartbeatSandbox } from "./sentry-runner.test-utils.js";
 
 installHeartbeatRunnerTestRuntime({ includeSlack: true });
 
-describe("runHeartbeatOnce", () => {
+describe("runSentryOnce", () => {
   it("uses the delivery target as sender when lastTo differs", async () => {
     await withTempHeartbeatSandbox(
       async ({ tmpDir, storePath, replySpy }) => {
@@ -14,7 +14,7 @@ describe("runHeartbeatOnce", () => {
           agents: {
             defaults: {
               workspace: tmpDir,
-              heartbeat: {
+              sentry: {
                 every: "5m",
                 target: "slack",
                 to: "C0A9P2N8QHY",
@@ -41,7 +41,7 @@ describe("runHeartbeatOnce", () => {
           channelId: "C0A9P2N8QHY",
         });
 
-        await runHeartbeatOnce({
+        await runSentryOnce({
           cfg,
           deps: {
             slack: sendSlack,

@@ -2,8 +2,8 @@
 // module keeps responsibilities small and testable.
 import { resolveWaWebAuthDir } from "./plugins/runtime/runtime-whatsapp-boundary.js";
 
-export { HEARTBEAT_PROMPT } from "./auto-reply/heartbeat.js";
-export { HEARTBEAT_TOKEN } from "./auto-reply/tokens.js";
+export { SENTRY_PROMPT } from "./auto-reply/sentry.js";
+export { SENTRY_TOKEN } from "./auto-reply/tokens.js";
 export { loadWebMedia, optimizeImageToJpeg } from "./media/web-media.js";
 export {
   createWaSocket,

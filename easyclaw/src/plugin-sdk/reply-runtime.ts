@@ -20,14 +20,14 @@ export {
   parseActivationCommand,
 } from "../auto-reply/group-activation.js";
 export {
-  HEARTBEAT_PROMPT,
-  DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
-  resolveHeartbeatPrompt,
-  stripHeartbeatToken,
-} from "../auto-reply/heartbeat.js";
-export { resolveHeartbeatReplyPayload } from "../auto-reply/heartbeat-reply-payload.js";
+  SENTRY_PROMPT,
+  DEFAULT_SENTRY_ACK_MAX_CHARS,
+  resolveSentryPrompt,
+  stripSentryToken,
+} from "../auto-reply/sentry.js";
+export { resolveSentryReplyPayload } from "../auto-reply/sentry-reply-payload.js";
 export { getReplyFromConfig } from "../auto-reply/reply.js";
-export { HEARTBEAT_TOKEN, isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
+export { SENTRY_TOKEN, isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 export { isAbortRequestText } from "../auto-reply/reply/abort.js";
 export { isBtwRequestText } from "../auto-reply/reply/btw-command.js";
 export { resetInboundDedupe } from "../auto-reply/reply/inbound-dedupe.js";

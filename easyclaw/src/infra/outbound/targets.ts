@@ -253,14 +253,14 @@ export function resolveOutboundTarget(params: {
   };
 }
 
-export function resolveHeartbeatDeliveryTarget(params: {
+export function resolveSentryDeliveryTarget(params: {
   cfg: OpenClawConfig;
   entry?: SessionEntry;
-  heartbeat?: AgentDefaultsConfig["heartbeat"];
+  sentry?: AgentDefaultsConfig["sentry"];
 }): OutboundTarget {
   const { cfg, entry } = params;
-  const heartbeat = params.heartbeat ?? cfg.agents?.defaults?.heartbeat;
-  const rawTarget = heartbeat?.target;
+  const sentry = params.sentry ?? cfg.agents?.defaults?.sentry;
+  const rawTarget = sentry?.target;
   let target: HeartbeatTarget = "none";
   if (rawTarget === "none" || rawTarget === "last") {
     target = rawTarget;
@@ -283,12 +283,12 @@ export function resolveHeartbeatDeliveryTarget(params: {
   const resolvedTarget = resolveSessionDeliveryTarget({
     entry,
     requestedChannel: target === "last" ? "last" : target,
-    explicitTo: heartbeat?.to,
+    explicitTo: sentry?.to,
     mode: "heartbeat",
   });
 
-  const heartbeatAccountId = heartbeat?.accountId?.trim();
-  // Use explicit accountId from heartbeat config if provided, otherwise fall back to session
+  const heartbeatAccountId = sentry?.accountId?.trim();
+  // Use explicit accountId from sentry config if provided, otherwise fall back to session
   let effectiveAccountId = heartbeatAccountId || resolvedTarget.accountId;
 
   if (heartbeatAccountId && resolvedTarget.channel) {
@@ -341,13 +341,13 @@ export function resolveHeartbeatDeliveryTarget(params: {
   }
 
   const sessionChatTypeHint =
-    target === "last" && !heartbeat?.to ? normalizeChatType(entry?.chatType) : undefined;
+    target === "last" && !sentry?.to ? normalizeChatType(entry?.chatType) : undefined;
   const deliveryChatType = resolveHeartbeatDeliveryChatType({
     channel: resolvedTarget.channel,
     to: resolved.to,
     sessionChatType: sessionChatTypeHint,
   });
-  if (deliveryChatType === "direct" && heartbeat?.directPolicy === "block") {
+  if (deliveryChatType === "direct" && sentry?.directPolicy === "block") {
     return buildNoHeartbeatDeliveryTarget({
       reason: "dm-blocked",
       accountId: effectiveAccountId,
@@ -472,7 +472,7 @@ function resolveHeartbeatSenderId(params: {
   return candidates[0] ?? "heartbeat";
 }
 
-export function resolveHeartbeatSenderContext(params: {
+export function resolveSentrySenderContext(params: {
   cfg: OpenClawConfig;
   entry?: SessionEntry;
   delivery: OutboundTarget;

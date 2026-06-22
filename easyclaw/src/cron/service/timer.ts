@@ -1,6 +1,6 @@
 import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
-import type { HeartbeatRunResult } from "../../infra/heartbeat-wake.js";
+import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { sweepCronRunSessions } from "../session-reaper.js";
@@ -283,7 +283,7 @@ function emitFailureAlert(
 
   state.deps.enqueueSystemEvent(text, { agentId: params.job.agentId });
   if (params.job.wakeMode === "now") {
-    state.deps.requestHeartbeatNow({ reason: `cron:${params.job.id}:failure-alert` });
+    state.deps.requestSentryNow({ reason: `cron:${params.job.id}:failure-alert` });
   }
 }
 
@@ -1061,18 +1061,18 @@ export async function executeJobCore(
       sessionKey: targetMainSessionKey,
       contextKey: `cron:${job.id}`,
     });
-    if (job.wakeMode === "now" && state.deps.runHeartbeatOnce) {
+    if (job.wakeMode === "now" && state.deps.runSentryOnce) {
       const reason = `cron:${job.id}`;
       const maxWaitMs = state.deps.wakeNowHeartbeatBusyMaxWaitMs ?? 2 * 60_000;
       const retryDelayMs = state.deps.wakeNowHeartbeatBusyRetryDelayMs ?? 250;
       const waitStartedAt = state.deps.nowMs();
 
-      let heartbeatResult: HeartbeatRunResult;
+      let heartbeatResult: SentryRunResult;
       for (;;) {
         if (abortSignal?.aborted) {
           return resolveAbortError();
         }
-        heartbeatResult = await state.deps.runHeartbeatOnce({
+        heartbeatResult = await state.deps.runSentryOnce({
           reason,
           agentId: job.agentId,
           sessionKey: targetMainSessionKey,
@@ -1080,7 +1080,7 @@ export async function executeJobCore(
           // Without this override, heartbeat target defaults to "none" (since
           // e2362d35) and cron main-session responses are silently swallowed.
           // See: https://github.com/openclaw/openclaw/issues/28508
-          heartbeat: { target: "last" },
+          sentry: { target: "last" },
         });
         if (
           heartbeatResult.status !== "skipped" ||
@@ -1095,7 +1095,7 @@ export async function executeJobCore(
           if (abortSignal?.aborted) {
             return resolveAbortError();
           }
-          state.deps.requestHeartbeatNow({
+          state.deps.requestSentryNow({
             reason,
             agentId: job.agentId,
             sessionKey: targetMainSessionKey,
@@ -1116,7 +1116,7 @@ export async function executeJobCore(
       if (abortSignal?.aborted) {
         return resolveAbortError();
       }
-      state.deps.requestHeartbeatNow({
+      state.deps.requestSentryNow({
         reason: `cron:${job.id}`,
         agentId: job.agentId,
         sessionKey: targetMainSessionKey,
@@ -1242,7 +1242,7 @@ export function wake(
   }
   state.deps.enqueueSystemEvent(text);
   if (opts.mode === "now") {
-    state.deps.requestHeartbeatNow({ reason: "wake" });
+    state.deps.requestSentryNow({ reason: "wake" });
   }
   return { ok: true } as const;
 }

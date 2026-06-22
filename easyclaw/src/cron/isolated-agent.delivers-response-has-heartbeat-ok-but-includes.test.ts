@@ -11,7 +11,7 @@ import { makeCfg, makeJob, writeSessionStore } from "./isolated-agent.test-harne
 import { setupIsolatedAgentTurnMocks } from "./isolated-agent.test-setup.js";
 
 async function withTempHome<T>(fn: (home: string) => Promise<T>): Promise<T> {
-  return withTempHomeBase(fn, { prefix: "openclaw-cron-heartbeat-suite-" });
+  return withTempHomeBase(fn, { prefix: "openclaw-cron-sentry-suite-" });
 }
 
 async function createTelegramDeliveryFixture(home: string): Promise<{
@@ -140,7 +140,7 @@ describe("runCronIsolatedAgentTurn", () => {
     });
   });
 
-  it("delivers media payloads even when heartbeat text is suppressed", async () => {
+  it("delivers media payloads even when sentry text is suppressed", async () => {
     await withTempHome(async (home) => {
       const { storePath, deps } = await createTelegramDeliveryFixture(home);
 
@@ -160,7 +160,7 @@ describe("runCronIsolatedAgentTurn", () => {
     });
   });
 
-  it("keeps non-empty heartbeat text when last-target ack suppression is disabled", async () => {
+  it("keeps non-empty sentry text when last-target ack suppression is disabled", async () => {
     await withTempHome(async (home) => {
       const { storePath, deps } = await createTelegramDeliveryFixture(home);
 
@@ -173,7 +173,7 @@ describe("runCronIsolatedAgentTurn", () => {
         ...cfg.agents,
         defaults: {
           ...cfg.agents?.defaults,
-          heartbeat: { ackMaxChars: 0 },
+          sentry: { ackMaxChars: 0 },
         },
       };
 
@@ -215,7 +215,7 @@ describe("runCronIsolatedAgentTurn", () => {
         ...cfg.agents,
         defaults: {
           ...cfg.agents?.defaults,
-          heartbeat: { ackMaxChars: 0 },
+          sentry: { ackMaxChars: 0 },
         },
       };
 

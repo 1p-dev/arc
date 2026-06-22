@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.js";
 import { registerAgentRunContext, resetAgentRunContextForTest } from "../infra/agent-events.js";
-import { resolveHeartbeatVisibility } from "../infra/heartbeat-visibility.js";
+import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 
 const persistGatewaySessionLifecycleEventMock = vi.fn();
 
@@ -25,8 +25,8 @@ vi.mock("../config/config.js", () => ({
   loadConfig: vi.fn(() => ({})),
 }));
 
-vi.mock("../infra/heartbeat-visibility.js", () => ({
-  resolveHeartbeatVisibility: vi.fn(() => ({
+vi.mock("../infra/sentry-visibility.js", () => ({
+  resolveSentryVisibility: vi.fn(() => ({
     showOk: false,
     showAlerts: true,
     useIndicator: true,
@@ -36,7 +36,7 @@ vi.mock("../infra/heartbeat-visibility.js", () => ({
 describe("agent event handler", () => {
   beforeEach(() => {
     vi.mocked(loadConfig).mockReturnValue({});
-    vi.mocked(resolveHeartbeatVisibility).mockReturnValue({
+    vi.mocked(resolveSentryVisibility).mockReturnValue({
       showOk: false,
       showAlerts: true,
       useIndicator: true,
@@ -910,7 +910,7 @@ describe("agent event handler", () => {
     resetAgentRunContextForTest();
   });
 
-  it("suppresses heartbeat ack-like chat output when showOk is false", () => {
+  it("suppresses sentry ack-like chat output when showOk is false", () => {
     const { broadcast, nodeSendToSession, chatRunState, handler } = createHarness({
       now: 2_000,
     });
@@ -944,24 +944,24 @@ describe("agent event handler", () => {
     expect(sessionChatCalls(nodeSendToSession)).toHaveLength(1);
   });
 
-  it("keeps heartbeat alert text in final chat output when remainder exceeds ackMaxChars", () => {
+  it("keeps sentry alert text in final chat output when remainder exceeds ackMaxChars", () => {
     vi.mocked(loadConfig).mockReturnValue({
-      agents: { defaults: { heartbeat: { ackMaxChars: 10 } } },
+      agents: { defaults: { sentry: { ackMaxChars: 10 } } },
     });
 
     const { broadcast, chatRunState, handler } = createHarness({ now: 3_000 });
-    chatRunState.registry.add("run-heartbeat-alert", {
-      sessionKey: "session-heartbeat-alert",
-      clientRunId: "client-heartbeat-alert",
+    chatRunState.registry.add("run-sentry-alert", {
+      sessionKey: "session-sentry-alert",
+      clientRunId: "client-sentry-alert",
     });
-    registerAgentRunContext("run-heartbeat-alert", {
-      sessionKey: "session-heartbeat-alert",
+    registerAgentRunContext("run-sentry-alert", {
+      sessionKey: "session-sentry-alert",
       isHeartbeat: true,
       verboseLevel: "off",
     });
 
     handler({
-      runId: "run-heartbeat-alert",
+      runId: "run-sentry-alert",
       seq: 1,
       stream: "assistant",
       ts: Date.now(),
@@ -970,7 +970,7 @@ describe("agent event handler", () => {
       },
     });
 
-    emitLifecycleEnd(handler, "run-heartbeat-alert");
+    emitLifecycleEnd(handler, "run-sentry-alert");
 
     const payload = expectSingleFinalChatPayload(broadcast) as {
       message?: { content?: Array<{ text?: string }> };

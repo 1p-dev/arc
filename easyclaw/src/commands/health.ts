@@ -12,9 +12,9 @@ import { info } from "../globals.js";
 import { isTruthyEnvValue } from "../infra/env.js";
 import { formatErrorMessage } from "../infra/errors.js";
 import {
-  type HeartbeatSummary,
-  resolveHeartbeatSummaryForAgent,
-} from "../infra/heartbeat-summary.js";
+  type SentrySummary,
+  resolveSentrySummaryForAgent,
+} from "../infra/sentry-summary.js";
 import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { buildChannelAccountBindings, resolvePreferredAccountId } from "../routing/bindings.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -36,7 +36,7 @@ export type ChannelHealthSummary = ChannelAccountHealthSummary & {
   accounts?: Record<string, ChannelAccountHealthSummary>;
 };
 
-export type AgentHeartbeatSummary = HeartbeatSummary;
+export type AgentHeartbeatSummary = SentrySummary;
 
 export type AgentHealthSummary = {
   agentId: string;
@@ -183,7 +183,7 @@ const formatDurationParts = (ms: number): string => {
 };
 
 const resolveHeartbeatSummary = (cfg: ReturnType<typeof loadConfig>, agentId: string) =>
-  resolveHeartbeatSummaryForAgent(cfg, agentId);
+  resolveSentrySummaryForAgent(cfg, agentId);
 
 const resolveAgentOrder = (cfg: ReturnType<typeof loadConfig>) => {
   const defaultAgentId = resolveDefaultAgentId(cfg);

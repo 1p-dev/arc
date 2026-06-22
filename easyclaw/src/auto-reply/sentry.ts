@@ -1,16 +1,20 @@
 import { escapeRegExp } from "../utils.js";
-import { HEARTBEAT_TOKEN } from "./tokens.js";
+import { LEGACY_SENTRY_TOKEN, SENTRY_TOKEN } from "./tokens.js";
 
-// Default heartbeat prompt (used when config.agents.defaults.heartbeat.prompt is unset).
+// Default Sentry prompt (used when config.agents.defaults.sentry.prompt is unset).
 // Keep it tight and avoid encouraging the model to invent/rehash "open loops" from prior chat context.
-export const HEARTBEAT_PROMPT =
-  "Read HEARTBEAT.md if it exists (workspace context). Follow it strictly. Do not infer or repeat old tasks from prior chats. If nothing requires action, respond with the heartbeat ack token only.";
-export const DEFAULT_HEARTBEAT_EVERY = "30m";
-export const DEFAULT_HEARTBEAT_ACK_MAX_CHARS = 300;
+export const SENTRY_PROMPT =
+  "Read SENTRY.md if it exists (workspace context). Follow it strictly. Do not infer or repeat old tasks from prior chats. If nothing requires action, respond with the Sentry ack token only.";
+export const DEFAULT_SENTRY_EVERY = "30m";
+export const DEFAULT_SENTRY_ACK_MAX_CHARS = 300;
+
+// Ack tokens accepted on input. The new canonical token comes first; the legacy
+// "HEARTBEAT_OK" token stays accepted during the deprecation window.
+const SENTRY_TOKENS = [SENTRY_TOKEN, LEGACY_SENTRY_TOKEN] as const;
 
 /**
- * Check if HEARTBEAT.md content is "effectively empty" - meaning it has no actionable tasks.
- * This allows skipping heartbeat API calls when no tasks are configured.
+ * Check if SENTRY.md content is "effectively empty" - meaning it has no actionable tasks.
+ * This allows skipping Sentry API calls when no tasks are configured.
  *
  * A file is considered effectively empty if it contains only:
  * - Whitespace
@@ -20,7 +24,7 @@ export const DEFAULT_HEARTBEAT_ACK_MAX_CHARS = 300;
  * Note: A missing file returns false (not effectively empty) so the LLM can still
  * decide what to do. This function is only for when the file exists but has no content.
  */
-export function isHeartbeatContentEffectivelyEmpty(content: string | undefined | null): boolean {
+export function isSentryContentEffectivelyEmpty(content: string | undefined | null): boolean {
   if (content === undefined || content === null) {
     return false;
   }
@@ -52,20 +56,19 @@ export function isHeartbeatContentEffectivelyEmpty(content: string | undefined |
   return true;
 }
 
-export function resolveHeartbeatPrompt(raw?: string): string {
+export function resolveSentryPrompt(raw?: string): string {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
-  return trimmed || HEARTBEAT_PROMPT;
+  return trimmed || SENTRY_PROMPT;
 }
 
-export type StripHeartbeatMode = "heartbeat" | "message";
+export type StripSentryMode = "sentry" | "message";
 
-function stripTokenAtEdges(raw: string): { text: string; didStrip: boolean } {
+function stripTokenAtEdges(raw: string, token: string): { text: string; didStrip: boolean } {
   let text = raw.trim();
   if (!text) {
     return { text: "", didStrip: false };
   }
 
-  const token = HEARTBEAT_TOKEN;
   const tokenAtEndWithOptionalTrailingPunctuation = new RegExp(
     `${escapeRegExp(token)}[^\\w]{0,4}$`,
   );
@@ -107,9 +110,9 @@ function stripTokenAtEdges(raw: string): { text: string; didStrip: boolean } {
   return { text: collapsed, didStrip };
 }
 
-export function stripHeartbeatToken(
+export function stripSentryToken(
   raw?: string,
-  opts: { mode?: StripHeartbeatMode; maxAckChars?: number } = {},
+  opts: { mode?: StripSentryMode; maxAckChars?: number } = {},
 ) {
   if (!raw) {
     return { shouldSkip: true, text: "", didStrip: false };
@@ -119,7 +122,7 @@ export function stripHeartbeatToken(
     return { shouldSkip: true, text: "", didStrip: false };
   }
 
-  const mode: StripHeartbeatMode = opts.mode ?? "message";
+  const mode: StripSentryMode = opts.mode ?? "message";
   const maxAckCharsRaw = opts.maxAckChars;
   const parsedAckChars =
     typeof maxAckCharsRaw === "string" ? Number(maxAckCharsRaw) : maxAckCharsRaw;
@@ -127,11 +130,11 @@ export function stripHeartbeatToken(
     0,
     typeof parsedAckChars === "number" && Number.isFinite(parsedAckChars)
       ? parsedAckChars
-      : DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
+      : DEFAULT_SENTRY_ACK_MAX_CHARS,
   );
 
-  // Normalize lightweight markup so HEARTBEAT_OK wrapped in HTML/Markdown
-  // (e.g., <b>HEARTBEAT_OK</b> or **HEARTBEAT_OK**) still strips.
+  // Normalize lightweight markup so SENTRY_OK wrapped in HTML/Markdown
+  // (e.g., <b>SENTRY_OK</b> or **SENTRY_OK**) still strips.
   const stripMarkup = (text: string) =>
     text
       // Drop HTML tags.
@@ -143,15 +146,25 @@ export function stripHeartbeatToken(
       .replace(/[*`~_]+$/, "");
 
   const trimmedNormalized = stripMarkup(trimmed);
-  const hasToken = trimmed.includes(HEARTBEAT_TOKEN) || trimmedNormalized.includes(HEARTBEAT_TOKEN);
+  const hasToken = SENTRY_TOKENS.some(
+    (token) => trimmed.includes(token) || trimmedNormalized.includes(token),
+  );
   if (!hasToken) {
     return { shouldSkip: false, text: trimmed, didStrip: false };
   }
 
-  const strippedOriginal = stripTokenAtEdges(trimmed);
-  const strippedNormalized = stripTokenAtEdges(trimmedNormalized);
-  const picked =
-    strippedOriginal.didStrip && strippedOriginal.text ? strippedOriginal : strippedNormalized;
+  // Try each accepted token (new first, then legacy) and use the first that strips.
+  let picked: { text: string; didStrip: boolean } = { text: trimmed, didStrip: false };
+  for (const token of SENTRY_TOKENS) {
+    const strippedOriginal = stripTokenAtEdges(trimmed, token);
+    const strippedNormalized = stripTokenAtEdges(trimmedNormalized, token);
+    const candidate =
+      strippedOriginal.didStrip && strippedOriginal.text ? strippedOriginal : strippedNormalized;
+    if (candidate.didStrip) {
+      picked = candidate;
+      break;
+    }
+  }
   if (!picked.didStrip) {
     return { shouldSkip: false, text: trimmed, didStrip: false };
   }
@@ -161,7 +174,7 @@ export function stripHeartbeatToken(
   }
 
   const rest = picked.text.trim();
-  if (mode === "heartbeat") {
+  if (mode === "sentry") {
     if (rest.length <= maxAckChars) {
       return { shouldSkip: true, text: "", didStrip: true };
     }

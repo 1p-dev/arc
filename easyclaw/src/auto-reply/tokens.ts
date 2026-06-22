@@ -1,6 +1,13 @@
 import { escapeRegExp } from "../utils.js";
 
-export const HEARTBEAT_TOKEN = "HEARTBEAT_OK";
+export const SENTRY_TOKEN = "SENTRY_OK";
+/**
+ * Legacy Sentry ack token. The ambient lane was formerly called "heartbeat"
+ * and used "HEARTBEAT_OK"; we still accept it on input during the deprecation
+ * window so an older prompt, template, or model output keeps working. New runs
+ * emit and detect {@link SENTRY_TOKEN}.
+ */
+export const LEGACY_SENTRY_TOKEN = "HEARTBEAT_OK";
 export const SILENT_REPLY_TOKEN = "NO_REPLY";
 
 const silentExactRegexByToken = new Map<string, RegExp>();
@@ -83,7 +90,7 @@ export function isSilentReplyPrefixText(
     return true;
   }
   // Keep underscore guard for generic tokens to avoid suppressing unrelated
-  // uppercase words (e.g. HEART/HE with HEARTBEAT_OK). Only allow bare "NO"
+  // uppercase words (e.g. SENT/SE with SENTRY_OK). Only allow bare "NO"
   // because NO_REPLY streaming can transiently emit that fragment.
   return tokenUpper === SILENT_REPLY_TOKEN && normalized === "NO";
 }

@@ -1,5 +1,5 @@
 import type { CronConfig } from "../../config/types.cron.js";
-import type { HeartbeatRunResult } from "../../infra/heartbeat-wake.js";
+import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import type {
   CronDeliveryStatus,
   CronJob,
@@ -64,21 +64,21 @@ export type CronServiceDeps = {
     text: string,
     opts?: { agentId?: string; sessionKey?: string; contextKey?: string },
   ) => void;
-  requestHeartbeatNow: (opts?: { reason?: string; agentId?: string; sessionKey?: string }) => void;
-  runHeartbeatOnce?: (opts?: {
+  requestSentryNow: (opts?: { reason?: string; agentId?: string; sessionKey?: string }) => void;
+  runSentryOnce?: (opts?: {
     reason?: string;
     agentId?: string;
     sessionKey?: string;
     /** Optional heartbeat config override (e.g. target: "last" for cron-triggered heartbeats). */
-    heartbeat?: { target?: string };
-  }) => Promise<HeartbeatRunResult>;
+    sentry?: { target?: string };
+  }) => Promise<SentryRunResult>;
   /**
-   * WakeMode=now: max time to wait for runHeartbeatOnce to stop returning
+   * WakeMode=now: max time to wait for runSentryOnce to stop returning
    * { status:"skipped", reason:"requests-in-flight" } before falling back to
-   * requestHeartbeatNow.
+   * requestSentryNow.
    */
   wakeNowHeartbeatBusyMaxWaitMs?: number;
-  /** WakeMode=now: delay between runHeartbeatOnce retries while busy. */
+  /** WakeMode=now: delay between runSentryOnce retries while busy. */
   wakeNowHeartbeatBusyRetryDelayMs?: number;
   runIsolatedAgentJob: (params: {
     job: CronJob;

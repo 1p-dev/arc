@@ -15,7 +15,7 @@ function createStartedCron(storePath: string) {
     cronEnabled: true,
     log: noopLogger,
     enqueueSystemEvent: vi.fn(),
-    requestHeartbeatNow: vi.fn(),
+    requestSentryNow: vi.fn(),
     runIsolatedAgentJob: vi.fn(async () => ({ status: "ok" as const, summary: "ok" })),
   });
   return {

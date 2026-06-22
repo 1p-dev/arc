@@ -1,22 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  emitHeartbeatEvent,
-  getLastHeartbeatEvent,
-  onHeartbeatEvent,
-  resetHeartbeatEventsForTest,
+  emitSentryEvent,
+  getLastSentryEvent,
+  onSentryEvent,
+  resetSentryEventsForTest,
   resolveIndicatorType,
-} from "./heartbeat-events.js";
+} from "./sentry-events.js";
 
-type HeartbeatEventsModule = typeof import("./heartbeat-events.js");
+type HeartbeatEventsModule = typeof import("./sentry-events.js");
 
-const heartbeatEventsModuleUrl = new URL("./heartbeat-events.ts", import.meta.url).href;
+const heartbeatEventsModuleUrl = new URL("./sentry-events.ts", import.meta.url).href;
 
 async function importHeartbeatEventsModule(cacheBust: string): Promise<HeartbeatEventsModule> {
   return (await import(`${heartbeatEventsModuleUrl}?t=${cacheBust}`)) as HeartbeatEventsModule;
 }
 
 describe("resolveIndicatorType", () => {
-  it("maps heartbeat statuses to indicator types", () => {
+  it("maps sentry statuses to indicator types", () => {
     expect(resolveIndicatorType("ok-empty")).toBe("ok");
     expect(resolveIndicatorType("ok-token")).toBe("ok");
     expect(resolveIndicatorType("sent")).toBe("alert");
@@ -32,14 +32,14 @@ describe("heartbeat events", () => {
   });
 
   afterEach(() => {
-    resetHeartbeatEventsForTest();
+    resetSentryEventsForTest();
     vi.useRealTimers();
   });
 
   it("stores the last event and timestamps emitted payloads", () => {
-    emitHeartbeatEvent({ status: "sent", to: "+123", preview: "ping" });
+    emitSentryEvent({ status: "sent", to: "+123", preview: "ping" });
 
-    expect(getLastHeartbeatEvent()).toEqual({
+    expect(getLastSentryEvent()).toEqual({
       ts: 1767960000000,
       status: "sent",
       to: "+123",
@@ -49,38 +49,38 @@ describe("heartbeat events", () => {
 
   it("delivers events to listeners, isolates listener failures, and supports unsubscribe", () => {
     const seen: string[] = [];
-    const unsubscribeFirst = onHeartbeatEvent((evt) => {
+    const unsubscribeFirst = onSentryEvent((evt) => {
       seen.push(`first:${evt.status}`);
     });
-    onHeartbeatEvent(() => {
+    onSentryEvent(() => {
       throw new Error("boom");
     });
-    const unsubscribeThird = onHeartbeatEvent((evt) => {
+    const unsubscribeThird = onSentryEvent((evt) => {
       seen.push(`third:${evt.status}`);
     });
 
-    emitHeartbeatEvent({ status: "ok-empty" });
+    emitSentryEvent({ status: "ok-empty" });
     unsubscribeFirst();
     unsubscribeThird();
-    emitHeartbeatEvent({ status: "failed" });
+    emitSentryEvent({ status: "failed" });
 
     expect(seen).toEqual(["first:ok-empty", "third:ok-empty"]);
   });
 
-  it("shares heartbeat state across duplicate module instances", async () => {
+  it("shares sentry state across duplicate module instances", async () => {
     const first = await importHeartbeatEventsModule(`first-${Date.now()}`);
     const second = await importHeartbeatEventsModule(`second-${Date.now()}`);
 
-    first.resetHeartbeatEventsForTest();
+    first.resetSentryEventsForTest();
 
     const seen: string[] = [];
-    const stop = first.onHeartbeatEvent((evt) => {
+    const stop = first.onSentryEvent((evt) => {
       seen.push(evt.status);
     });
 
-    second.emitHeartbeatEvent({ status: "ok-token", preview: "pong" });
+    second.emitSentryEvent({ status: "ok-token", preview: "pong" });
 
-    expect(first.getLastHeartbeatEvent()).toEqual({
+    expect(first.getLastSentryEvent()).toEqual({
       ts: 1767960000000,
       status: "ok-token",
       preview: "pong",
@@ -88,6 +88,6 @@ describe("heartbeat events", () => {
     expect(seen).toEqual(["ok-token"]);
 
     stop();
-    first.resetHeartbeatEventsForTest();
+    first.resetSentryEventsForTest();
   });
 });

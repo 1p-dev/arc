@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../infra/heartbeat-wake.js", () => ({
-  requestHeartbeatNow: vi.fn(),
+vi.mock("../infra/sentry-wake.js", () => ({
+  requestSentryNow: vi.fn(),
 }));
 
 vi.mock("../infra/system-events.js", () => ({
   enqueueSystemEvent: vi.fn(),
 }));
 
-import { requestHeartbeatNow } from "../infra/heartbeat-wake.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import {
   buildExecExitOutcome,
@@ -16,7 +16,7 @@ import {
   formatExecFailureReason,
 } from "./bash-tools.exec-runtime.js";
 
-const requestHeartbeatNowMock = vi.mocked(requestHeartbeatNow);
+const requestHeartbeatNowMock = vi.mocked(requestSentryNow);
 const enqueueSystemEventMock = vi.mocked(enqueueSystemEvent);
 
 describe("emitExecSystemEvent", () => {

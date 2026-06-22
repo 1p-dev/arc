@@ -9,7 +9,7 @@ import {
 import * as sessionConfig from "../config/sessions.js";
 import * as sessionTranscript from "../config/sessions/transcript.js";
 import * as gatewayCall from "../gateway/call.js";
-import * as heartbeatWake from "../infra/heartbeat-wake.js";
+import * as heartbeatWake from "../infra/sentry-wake.js";
 import {
   __testing as sessionBindingServiceTesting,
   registerSessionBindingAdapter,
@@ -81,7 +81,7 @@ const getAcpSessionManagerSpy = vi.spyOn(acpSessionManager, "getAcpSessionManage
 const loadSessionStoreSpy = vi.spyOn(sessionConfig, "loadSessionStore");
 const resolveStorePathSpy = vi.spyOn(sessionConfig, "resolveStorePath");
 const resolveSessionTranscriptFileSpy = vi.spyOn(sessionTranscript, "resolveSessionTranscriptFile");
-const areHeartbeatsEnabledSpy = vi.spyOn(heartbeatWake, "areHeartbeatsEnabled");
+const areHeartbeatsEnabledSpy = vi.spyOn(heartbeatWake, "areSentryEnabled");
 const startAcpSpawnParentStreamRelaySpy = vi.spyOn(
   acpSpawnParentStream,
   "startAcpSpawnParentStreamRelay",
@@ -780,7 +780,7 @@ describe("spawnAcpDirect", () => {
       ...hoisted.state.cfg,
       agents: {
         defaults: {
-          heartbeat: {
+          sentry: {
             every: "30m",
             target: "last",
           },
@@ -853,12 +853,12 @@ describe("spawnAcpDirect", () => {
     expect(secondHandle.notifyStarted).toHaveBeenCalledTimes(1);
   });
 
-  it("does not implicitly stream when heartbeat target is not session-local", async () => {
+  it("does not implicitly stream when sentry target is not session-local", async () => {
     replaceSpawnConfig({
       ...hoisted.state.cfg,
       agents: {
         defaults: {
-          heartbeat: {
+          sentry: {
             every: "30m",
             target: "discord",
             to: "channel:ops-room",
@@ -892,7 +892,7 @@ describe("spawnAcpDirect", () => {
       },
       agents: {
         defaults: {
-          heartbeat: {
+          sentry: {
             every: "30m",
             target: "last",
           },
@@ -916,11 +916,11 @@ describe("spawnAcpDirect", () => {
     expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
   });
 
-  it("does not implicitly stream for subagent requester sessions when heartbeat is disabled", async () => {
+  it("does not implicitly stream for subagent requester sessions when sentry is disabled", async () => {
     replaceSpawnConfig({
       ...hoisted.state.cfg,
       agents: {
-        list: [{ id: "main", heartbeat: { every: "30m" } }, { id: "research" }],
+        list: [{ id: "main", sentry: { every: "30m" } }, { id: "research" }],
       },
     });
 
@@ -940,14 +940,14 @@ describe("spawnAcpDirect", () => {
     expect(hoisted.startAcpSpawnParentStreamRelayMock).not.toHaveBeenCalled();
   });
 
-  it("does not implicitly stream for subagent requester sessions when heartbeat cadence is invalid", async () => {
+  it("does not implicitly stream for subagent requester sessions when sentry cadence is invalid", async () => {
     replaceSpawnConfig({
       ...hoisted.state.cfg,
       agents: {
         list: [
           {
             id: "research",
-            heartbeat: { every: "0m" },
+            sentry: { every: "0m" },
           },
         ],
       },

@@ -4,7 +4,7 @@ import {
   buildExecEventPrompt,
   isCronSystemEvent,
   isExecCompletionEvent,
-} from "./heartbeat-events-filter.js";
+} from "./sentry-events-filter.js";
 
 describe("heartbeat event prompts", () => {
   it.each([
@@ -12,7 +12,7 @@ describe("heartbeat event prompts", () => {
       name: "builds user-relay cron prompt by default",
       events: ["Cron: rotate logs"],
       expected: ["Cron: rotate logs", "Please relay this reminder to the user"],
-      unexpected: ["Handle this reminder internally", "Reply HEARTBEAT_OK."],
+      unexpected: ["Handle this reminder internally", "Reply SENTRY_OK."],
     },
     {
       name: "builds internal-only cron prompt when delivery is disabled",
@@ -22,16 +22,16 @@ describe("heartbeat event prompts", () => {
       unexpected: ["Please relay this reminder to the user"],
     },
     {
-      name: "falls back to bare heartbeat reply when cron content is empty",
+      name: "falls back to bare sentry reply when cron content is empty",
       events: ["", "   "],
-      expected: ["Reply HEARTBEAT_OK."],
+      expected: ["Reply SENTRY_OK."],
       unexpected: ["Handle this reminder internally"],
     },
     {
       name: "uses internal empty-content fallback when delivery is disabled",
       events: ["", "   "],
       opts: { deliverToUser: false },
-      expected: ["Handle this internally", "HEARTBEAT_OK when nothing needs user-facing follow-up"],
+      expected: ["Handle this internally", "SENTRY_OK when nothing needs user-facing follow-up"],
       unexpected: ["Please relay this reminder to the user"],
     },
   ])("$name", ({ events, opts, expected, unexpected }) => {
@@ -82,6 +82,10 @@ describe("heartbeat event classification", () => {
     { value: "  Cron: rotate logs  ", expected: true },
     { value: "", expected: false },
     { value: "   ", expected: false },
+    { value: "SENTRY_OK", expected: false },
+    { value: "sentry poll: noop", expected: false },
+    { value: "sentry wake: noop", expected: false },
+    // Legacy "heartbeat" wording stays filtered for back-compat.
     { value: "HEARTBEAT_OK", expected: false },
     { value: "heartbeat_ok: already handled", expected: false },
     { value: "heartbeat poll: noop", expected: false },

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseTelegramTarget } from "../../extensions/telegram/src/targets.js";
 import { whatsappOutbound } from "../../test/channel-outbounds.js";
-import { HEARTBEAT_PROMPT } from "../auto-reply/heartbeat.js";
+import { SENTRY_PROMPT } from "../auto-reply/sentry.js";
 import * as replyModule from "../auto-reply/reply.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
@@ -18,15 +18,15 @@ import { buildAgentPeerSessionKey } from "../routing/session-key.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { typedCases } from "../test-utils/typed-cases.js";
 import {
-  type HeartbeatDeps,
-  isHeartbeatEnabledForAgent,
-  resolveHeartbeatIntervalMs,
-  resolveHeartbeatPrompt,
-  runHeartbeatOnce,
-} from "./heartbeat-runner.js";
+  type SentryDeps,
+  isSentryEnabledForAgent,
+  resolveSentryIntervalMs,
+  resolveSentryPrompt,
+  runSentryOnce,
+} from "./sentry-runner.js";
 import {
-  resolveHeartbeatDeliveryTarget,
-  resolveHeartbeatSenderContext,
+  resolveSentryDeliveryTarget,
+  resolveSentrySenderContext,
 } from "./outbound/targets.js";
 import { enqueueSystemEvent, resetSystemEventsForTest } from "./system-events.js";
 
@@ -112,7 +112,7 @@ beforeAll(async () => {
   ]);
   setActivePluginRegistry(testRegistry);
 
-  fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-heartbeat-suite-"));
+  fixtureRoot = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-sentry-suite-"));
 });
 
 beforeEach(() => {
@@ -131,46 +131,46 @@ afterAll(async () => {
   }
 });
 
-describe("resolveHeartbeatIntervalMs", () => {
+describe("resolveSentryIntervalMs", () => {
   it("returns default when unset", () => {
-    expect(resolveHeartbeatIntervalMs({})).toBe(30 * 60_000);
+    expect(resolveSentryIntervalMs({})).toBe(30 * 60_000);
   });
 
   it("returns null when invalid or zero", () => {
     expect(
-      resolveHeartbeatIntervalMs({
-        agents: { defaults: { heartbeat: { every: "0m" } } },
+      resolveSentryIntervalMs({
+        agents: { defaults: { sentry: { every: "0m" } } },
       }),
     ).toBeNull();
     expect(
-      resolveHeartbeatIntervalMs({
-        agents: { defaults: { heartbeat: { every: "oops" } } },
+      resolveSentryIntervalMs({
+        agents: { defaults: { sentry: { every: "oops" } } },
       }),
     ).toBeNull();
   });
 
   it("parses duration strings with minute defaults", () => {
     expect(
-      resolveHeartbeatIntervalMs({
-        agents: { defaults: { heartbeat: { every: "5m" } } },
+      resolveSentryIntervalMs({
+        agents: { defaults: { sentry: { every: "5m" } } },
       }),
     ).toBe(5 * 60_000);
     expect(
-      resolveHeartbeatIntervalMs({
-        agents: { defaults: { heartbeat: { every: "5" } } },
+      resolveSentryIntervalMs({
+        agents: { defaults: { sentry: { every: "5" } } },
       }),
     ).toBe(5 * 60_000);
     expect(
-      resolveHeartbeatIntervalMs({
-        agents: { defaults: { heartbeat: { every: "2h" } } },
+      resolveSentryIntervalMs({
+        agents: { defaults: { sentry: { every: "2h" } } },
       }),
     ).toBe(2 * 60 * 60_000);
   });
 
-  it("uses explicit heartbeat overrides when provided", () => {
+  it("uses explicit sentry overrides when provided", () => {
     expect(
-      resolveHeartbeatIntervalMs(
-        { agents: { defaults: { heartbeat: { every: "30m" } } } },
+      resolveSentryIntervalMs(
+        { agents: { defaults: { sentry: { every: "30m" } } } },
         undefined,
         { every: "5m" },
       ),
@@ -178,48 +178,48 @@ describe("resolveHeartbeatIntervalMs", () => {
   });
 });
 
-describe("resolveHeartbeatPrompt", () => {
+describe("resolveSentryPrompt", () => {
   it("uses default or trimmed override prompts", () => {
     const cases = [
-      { cfg: {} as OpenClawConfig, expected: HEARTBEAT_PROMPT },
+      { cfg: {} as OpenClawConfig, expected: SENTRY_PROMPT },
       {
         cfg: {
-          agents: { defaults: { heartbeat: { prompt: "  ping  " } } },
+          agents: { defaults: { sentry: { prompt: "  ping  " } } },
         } as OpenClawConfig,
         expected: "ping",
       },
     ] as const;
     for (const testCase of cases) {
-      expect(resolveHeartbeatPrompt(testCase.cfg)).toBe(testCase.expected);
+      expect(resolveSentryPrompt(testCase.cfg)).toBe(testCase.expected);
     }
   });
 });
 
-describe("isHeartbeatEnabledForAgent", () => {
-  it("enables only explicit heartbeat agents when configured", () => {
+describe("isSentryEnabledForAgent", () => {
+  it("enables only explicit sentry agents when configured", () => {
     const cfg: OpenClawConfig = {
       agents: {
-        defaults: { heartbeat: { every: "30m" } },
-        list: [{ id: "main" }, { id: "ops", heartbeat: { every: "1h" } }],
+        defaults: { sentry: { every: "30m" } },
+        list: [{ id: "main" }, { id: "ops", sentry: { every: "1h" } }],
       },
     };
-    expect(isHeartbeatEnabledForAgent(cfg, "main")).toBe(false);
-    expect(isHeartbeatEnabledForAgent(cfg, "ops")).toBe(true);
+    expect(isSentryEnabledForAgent(cfg, "main")).toBe(false);
+    expect(isSentryEnabledForAgent(cfg, "ops")).toBe(true);
   });
 
-  it("falls back to default agent when no explicit heartbeat entries", () => {
+  it("falls back to default agent when no explicit sentry entries", () => {
     const cfg: OpenClawConfig = {
       agents: {
-        defaults: { heartbeat: { every: "30m" } },
+        defaults: { sentry: { every: "30m" } },
         list: [{ id: "main" }, { id: "ops" }],
       },
     };
-    expect(isHeartbeatEnabledForAgent(cfg, "main")).toBe(true);
-    expect(isHeartbeatEnabledForAgent(cfg, "ops")).toBe(false);
+    expect(isSentryEnabledForAgent(cfg, "main")).toBe(true);
+    expect(isSentryEnabledForAgent(cfg, "ops")).toBe(false);
   });
 });
 
-describe("resolveHeartbeatDeliveryTarget", () => {
+describe("resolveSentryDeliveryTarget", () => {
   const baseEntry = {
     sessionId: "sid",
     updatedAt: Date.now(),
@@ -233,11 +233,11 @@ describe("resolveHeartbeatDeliveryTarget", () => {
         lastChannel?: "whatsapp" | "telegram" | "webchat";
         lastTo?: string;
       };
-      expected: ReturnType<typeof resolveHeartbeatDeliveryTarget>;
+      expected: ReturnType<typeof resolveSentryDeliveryTarget>;
     }> = [
       {
         name: "target none",
-        cfg: { agents: { defaults: { heartbeat: { target: "none" } } } },
+        cfg: { agents: { defaults: { sentry: { target: "none" } } } },
         entry: baseEntry,
         expected: {
           channel: "none",
@@ -263,7 +263,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
         name: "normalize explicit whatsapp target when allowFrom wildcard",
         cfg: {
           agents: {
-            defaults: { heartbeat: { target: "whatsapp", to: "whatsapp:120363401234567890@G.US" } },
+            defaults: { sentry: { target: "whatsapp", to: "whatsapp:120363401234567890@G.US" } },
           },
           channels: { whatsapp: { allowFrom: ["*"] } },
         },
@@ -291,7 +291,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
       {
         name: "reject explicit whatsapp target outside allowFrom",
         cfg: {
-          agents: { defaults: { heartbeat: { target: "whatsapp", to: "+1999" } } },
+          agents: { defaults: { sentry: { target: "whatsapp", to: "+1999" } } },
           channels: { whatsapp: { allowFrom: ["120363401234567890@g.us", "+1666"] } },
         },
         entry: { ...baseEntry, lastChannel: "whatsapp", lastTo: "+1222" },
@@ -306,7 +306,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
       {
         name: "normalize prefixed whatsapp group targets",
         cfg: {
-          agents: { defaults: { heartbeat: { target: "last" } } },
+          agents: { defaults: { sentry: { target: "last" } } },
           channels: { whatsapp: { allowFrom: ["120363401234567890@g.us"] } },
         },
         entry: {
@@ -324,7 +324,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
       },
       {
         name: "keep explicit telegram target",
-        cfg: { agents: { defaults: { heartbeat: { target: "telegram", to: "-100123" } } } },
+        cfg: { agents: { defaults: { sentry: { target: "telegram", to: "-100123" } } } },
         entry: baseEntry,
         expected: {
           channel: "telegram",
@@ -336,7 +336,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
       },
       {
         name: "allow direct target by default",
-        cfg: { agents: { defaults: { heartbeat: { target: "last" } } } },
+        cfg: { agents: { defaults: { sentry: { target: "last" } } } },
         entry: { ...baseEntry, lastChannel: "telegram", lastTo: "5232990709" },
         expected: {
           channel: "telegram",
@@ -348,7 +348,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
       },
       {
         name: "block direct target when directPolicy is block",
-        cfg: { agents: { defaults: { heartbeat: { target: "last", directPolicy: "block" } } } },
+        cfg: { agents: { defaults: { sentry: { target: "last", directPolicy: "block" } } } },
         entry: { ...baseEntry, lastChannel: "telegram", lastTo: "5232990709" },
         expected: {
           channel: "none",
@@ -361,7 +361,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
     ];
     for (const testCase of cases) {
       expect(
-        resolveHeartbeatDeliveryTarget({ cfg: testCase.cfg, entry: testCase.entry }),
+        resolveSentryDeliveryTarget({ cfg: testCase.cfg, entry: testCase.entry }),
         testCase.name,
       ).toEqual(testCase.expected);
     }
@@ -376,18 +376,18 @@ describe("resolveHeartbeatDeliveryTarget", () => {
       const cfg: OpenClawConfig = {
         agents: {
           defaults: {
-            heartbeat: { target: "telegram", to: testCase.to },
+            sentry: { target: "telegram", to: testCase.to },
           },
         },
       };
-      const result = resolveHeartbeatDeliveryTarget({ cfg, entry: baseEntry });
+      const result = resolveSentryDeliveryTarget({ cfg, entry: baseEntry });
       expect(result.channel).toBe("telegram");
       expect(result.to).toBe(testCase.expectedTo);
       expect(result.threadId).toBe(testCase.expectedThreadId);
     }
   });
 
-  it("handles explicit heartbeat accountId allow/deny", () => {
+  it("handles explicit sentry accountId allow/deny", () => {
     const cases = [
       {
         accountId: "work",
@@ -415,25 +415,25 @@ describe("resolveHeartbeatDeliveryTarget", () => {
       const cfg: OpenClawConfig = {
         agents: {
           defaults: {
-            heartbeat: { target: "telegram", to: "-100123", accountId: testCase.accountId },
+            sentry: { target: "telegram", to: "-100123", accountId: testCase.accountId },
           },
         },
         channels: { telegram: { accounts: { work: { botToken: "token" } } } },
       };
-      expect(resolveHeartbeatDeliveryTarget({ cfg, entry: baseEntry })).toEqual(testCase.expected);
+      expect(resolveSentryDeliveryTarget({ cfg, entry: baseEntry })).toEqual(testCase.expected);
     }
   });
 
-  it("prefers per-agent heartbeat overrides when provided", () => {
+  it("prefers per-agent sentry overrides when provided", () => {
     const cfg: OpenClawConfig = {
-      agents: { defaults: { heartbeat: { target: "telegram", to: "-100123" } } },
+      agents: { defaults: { sentry: { target: "telegram", to: "-100123" } } },
     };
-    const heartbeat = { target: "whatsapp", to: "120363401234567890@g.us" } as const;
+    const sentry = { target: "whatsapp", to: "120363401234567890@g.us" } as const;
     expect(
-      resolveHeartbeatDeliveryTarget({
+      resolveSentryDeliveryTarget({
         cfg,
         entry: { ...baseEntry, lastChannel: "whatsapp", lastTo: "+1999" },
-        heartbeat,
+        sentry,
       }),
     ).toEqual({
       channel: "whatsapp",
@@ -445,7 +445,7 @@ describe("resolveHeartbeatDeliveryTarget", () => {
   });
 });
 
-describe("resolveHeartbeatSenderContext", () => {
+describe("resolveSentrySenderContext", () => {
   it("prefers delivery accountId for allowFrom resolution", () => {
     const cfg: OpenClawConfig = {
       channels: {
@@ -472,13 +472,13 @@ describe("resolveHeartbeatSenderContext", () => {
       lastAccountId: "default",
     };
 
-    const ctx = resolveHeartbeatSenderContext({ cfg, entry, delivery });
+    const ctx = resolveSentrySenderContext({ cfg, entry, delivery });
 
     expect(ctx.allowFrom).toEqual(["222"]);
   });
 });
 
-describe("runHeartbeatOnce", () => {
+describe("runSentryOnce", () => {
   const createHeartbeatDeps = (
     sendWhatsApp: (
       to: string,
@@ -486,7 +486,7 @@ describe("runHeartbeatOnce", () => {
       opts?: unknown,
     ) => Promise<{ messageId: string; toJid: string }>,
     nowMs = 0,
-  ): HeartbeatDeps => ({
+  ): SentryDeps => ({
     whatsapp: sendWhatsApp,
     getQueueSize: () => 0,
     nowMs: () => nowMs,
@@ -494,15 +494,15 @@ describe("runHeartbeatOnce", () => {
     hasActiveWebListener: () => true,
   });
 
-  it("skips when agent heartbeat is not enabled", async () => {
+  it("skips when agent sentry is not enabled", async () => {
     const cfg: OpenClawConfig = {
       agents: {
-        defaults: { heartbeat: { every: "30m" } },
-        list: [{ id: "main" }, { id: "ops", heartbeat: { every: "1h" } }],
+        defaults: { sentry: { every: "30m" } },
+        list: [{ id: "main" }, { id: "ops", sentry: { every: "1h" } }],
       },
     };
 
-    const res = await runHeartbeatOnce({ cfg, agentId: "main" });
+    const res = await runSentryOnce({ cfg, agentId: "main" });
     expect(res.status).toBe("skipped");
     if (res.status === "skipped") {
       expect(res.reason).toBe("disabled");
@@ -514,7 +514,7 @@ describe("runHeartbeatOnce", () => {
       agents: {
         defaults: {
           userTimezone: "UTC",
-          heartbeat: {
+          sentry: {
             every: "30m",
             activeHours: { start: "08:00", end: "24:00", timezone: "user" },
           },
@@ -522,7 +522,7 @@ describe("runHeartbeatOnce", () => {
       },
     };
 
-    const res = await runHeartbeatOnce({
+    const res = await runSentryOnce({
       cfg,
       deps: { nowMs: () => Date.UTC(2025, 0, 1, 7, 0, 0) },
     });
@@ -542,7 +542,7 @@ describe("runHeartbeatOnce", () => {
         agents: {
           defaults: {
             workspace: tmpDir,
-            heartbeat: { every: "5m", target: "whatsapp" },
+            sentry: { every: "5m", target: "whatsapp" },
           },
         },
         channels: { whatsapp: { allowFrom: ["*"] } },
@@ -576,7 +576,7 @@ describe("runHeartbeatOnce", () => {
           toJid: "jid",
         });
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: createHeartbeatDeps(sendWhatsApp),
       });
@@ -592,7 +592,7 @@ describe("runHeartbeatOnce", () => {
     }
   });
 
-  it("uses per-agent heartbeat overrides and session keys", async () => {
+  it("uses per-agent sentry overrides and session keys", async () => {
     const tmpDir = await createCaseDir("hb-agent-overrides");
     const storePath = path.join(tmpDir, "sessions.json");
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
@@ -600,14 +600,14 @@ describe("runHeartbeatOnce", () => {
       const cfg: OpenClawConfig = {
         agents: {
           defaults: {
-            heartbeat: { every: "30m", prompt: "Default prompt" },
+            sentry: { every: "30m", prompt: "Default prompt" },
           },
           list: [
             { id: "main", default: true },
             {
               id: "ops",
               workspace: tmpDir,
-              heartbeat: { every: "5m", target: "whatsapp", prompt: "Ops check" },
+              sentry: { every: "5m", target: "whatsapp", prompt: "Ops check" },
             },
           ],
         },
@@ -640,7 +640,7 @@ describe("runHeartbeatOnce", () => {
           messageId: "m1",
           toJid: "jid",
         });
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         agentId: "ops",
         deps: createHeartbeatDeps(sendWhatsApp),
@@ -678,14 +678,14 @@ describe("runHeartbeatOnce", () => {
       const cfg: OpenClawConfig = {
         agents: {
           defaults: {
-            heartbeat: { every: "30m", prompt: "Default prompt" },
+            sentry: { every: "30m", prompt: "Default prompt" },
           },
           list: [
             { id: "main", default: true },
             {
               id: agentId,
               workspace: tmpDir,
-              heartbeat: { every: "5m", target: "whatsapp", prompt: "Ops check" },
+              sentry: { every: "5m", target: "whatsapp", prompt: "Ops check" },
             },
           ],
         },
@@ -726,7 +726,7 @@ describe("runHeartbeatOnce", () => {
           messageId: "m1",
           toJid: "jid",
         });
-      const result = await runHeartbeatOnce({
+      const result = await runSentryOnce({
         cfg,
         agentId,
         deps: createHeartbeatDeps(sendWhatsApp),
@@ -773,8 +773,8 @@ describe("runHeartbeatOnce", () => {
           peerId: "120363401234567890@g.us",
           message: "Group alert",
           applyOverride: ({ cfg, sessionKey }: { cfg: OpenClawConfig; sessionKey: string }) => {
-            if (cfg.agents?.defaults?.heartbeat) {
-              cfg.agents.defaults.heartbeat.session = sessionKey;
+            if (cfg.agents?.defaults?.sentry) {
+              cfg.agents.defaults.sentry.session = sessionKey;
             }
           },
           runOptions: ({ sessionKey: _sessionKey }: { sessionKey: string }) => ({
@@ -782,7 +782,7 @@ describe("runHeartbeatOnce", () => {
           }),
         },
         {
-          name: "runHeartbeatOnce sessionKey arg",
+          name: "runSentryOnce sessionKey arg",
           caseDir: "hb-forced-session-override",
           peerKind: "group" as const,
           peerId: "120363401234567891@g.us",
@@ -799,7 +799,7 @@ describe("runHeartbeatOnce", () => {
           agents: {
             defaults: {
               workspace: tmpDir,
-              heartbeat: {
+              sentry: {
                 every: "5m",
                 target: "last",
               },
@@ -848,7 +848,7 @@ describe("runHeartbeatOnce", () => {
           >()
           .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
-        await runHeartbeatOnce({
+        await runSentryOnce({
           cfg,
           ...testCase.runOptions({ sessionKey: overrideSessionKey }),
           deps: createHeartbeatDeps(sendWhatsApp),
@@ -876,7 +876,7 @@ describe("runHeartbeatOnce", () => {
     }
   });
 
-  it("suppresses duplicate heartbeat payloads within 24h", async () => {
+  it("suppresses duplicate sentry payloads within 24h", async () => {
     const tmpDir = await createCaseDir("hb-dup-suppress");
     const storePath = path.join(tmpDir, "sessions.json");
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
@@ -885,7 +885,7 @@ describe("runHeartbeatOnce", () => {
         agents: {
           defaults: {
             workspace: tmpDir,
-            heartbeat: { every: "5m", target: "whatsapp" },
+            sentry: { every: "5m", target: "whatsapp" },
           },
         },
         channels: { whatsapp: { allowFrom: ["*"] } },
@@ -918,7 +918,7 @@ describe("runHeartbeatOnce", () => {
         >()
         .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: createHeartbeatDeps(sendWhatsApp, 60_000),
       });
@@ -946,7 +946,7 @@ describe("runHeartbeatOnce", () => {
         },
         {
           name: "reasoning + HEARTBEAT_OK",
-          caseDir: "hb-reasoning-heartbeat-ok",
+          caseDir: "hb-reasoning-sentry-ok",
           replies: [{ text: "Reasoning:\n_Because it helps_" }, { text: "HEARTBEAT_OK" }],
           expectedTexts: ["Reasoning:\n_Because it helps_"],
         },
@@ -959,7 +959,7 @@ describe("runHeartbeatOnce", () => {
           agents: {
             defaults: {
               workspace: tmpDir,
-              heartbeat: {
+              sentry: {
                 every: "5m",
                 target: "whatsapp",
                 includeReasoning: true,
@@ -996,7 +996,7 @@ describe("runHeartbeatOnce", () => {
           >()
           .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
-        await runHeartbeatOnce({
+        await runSentryOnce({
           cfg,
           deps: createHeartbeatDeps(sendWhatsApp),
         });
@@ -1023,7 +1023,7 @@ describe("runHeartbeatOnce", () => {
     try {
       const cfg: OpenClawConfig = {
         agents: {
-          defaults: { workspace: tmpDir, heartbeat: { every: "5m", target: "whatsapp" } },
+          defaults: { workspace: tmpDir, sentry: { every: "5m", target: "whatsapp" } },
           list: [{ id: "work", default: true }],
         },
         channels: { whatsapp: { allowFrom: ["*"] } },
@@ -1061,7 +1061,7 @@ describe("runHeartbeatOnce", () => {
           toJid: "jid",
         });
 
-      await runHeartbeatOnce({
+      await runSentryOnce({
         cfg,
         deps: createHeartbeatDeps(sendWhatsApp),
       });
@@ -1111,7 +1111,7 @@ describe("runHeartbeatOnce", () => {
       agents: {
         defaults: {
           workspace: workspaceDir,
-          heartbeat: { every: "5m", target: "whatsapp" },
+          sentry: { every: "5m", target: "whatsapp" },
         },
       },
       channels: { whatsapp: { allowFrom: ["*"] } },
@@ -1143,7 +1143,7 @@ describe("runHeartbeatOnce", () => {
         (to: string, text: string, opts?: unknown) => Promise<{ messageId: string; toJid: string }>
       >()
       .mockResolvedValue({ messageId: "m1", toJid: "jid" });
-    const res = await runHeartbeatOnce({
+    const res = await runSentryOnce({
       cfg,
       reason: params.reason,
       deps: createHeartbeatDeps(sendWhatsApp),
@@ -1151,7 +1151,7 @@ describe("runHeartbeatOnce", () => {
     return { res, replySpy, sendWhatsApp, workspaceDir };
   }
 
-  it("adds explicit workspace HEARTBEAT.md path guidance to heartbeat prompts", async () => {
+  it("adds explicit workspace HEARTBEAT.md path guidance to sentry prompts", async () => {
     const { res, replySpy, sendWhatsApp, workspaceDir } = await runHeartbeatFileScenario({
       fileState: "actionable",
       reason: "interval",
@@ -1164,7 +1164,7 @@ describe("runHeartbeatOnce", () => {
       const calledCtx = replySpy.mock.calls[0]?.[0] as { Body?: string };
       const expectedPath = path.join(workspaceDir, "HEARTBEAT.md").replace(/\\/g, "/");
       expect(calledCtx.Body).toContain(`use workspace file ${expectedPath} (exact case)`);
-      expect(calledCtx.Body).toContain("Do not read docs/heartbeat.md.");
+      expect(calledCtx.Body).toContain("Do not read docs/sentry.md.");
     } finally {
       replySpy.mockRestore();
     }
@@ -1177,7 +1177,7 @@ describe("runHeartbeatOnce", () => {
       reason?: "interval" | "wake";
       queueCronEvent?: boolean;
       expectedStatus: "ran" | "skipped";
-      expectedSkipReason?: "empty-heartbeat-file";
+      expectedSkipReason?: "empty-sentry-file";
       expectedSendCalls: number;
       expectedReplyCalls: number;
       expectCronContext?: boolean;
@@ -1187,7 +1187,7 @@ describe("runHeartbeatOnce", () => {
         name: "empty file + interval skips",
         fileState: "empty",
         expectedStatus: "skipped",
-        expectedSkipReason: "empty-heartbeat-file",
+        expectedSkipReason: "empty-sentry-file",
         expectedSendCalls: 0,
         expectedReplyCalls: 0,
       },
@@ -1274,14 +1274,14 @@ describe("runHeartbeatOnce", () => {
     }
   });
 
-  it("uses an internal-only cron prompt when heartbeat delivery target is none", async () => {
+  it("uses an internal-only cron prompt when sentry delivery target is none", async () => {
     const tmpDir = await createCaseDir("hb-cron-target-none");
     const storePath = path.join(tmpDir, "sessions.json");
     const cfg: OpenClawConfig = {
       agents: {
         defaults: {
           workspace: tmpDir,
-          heartbeat: { every: "5m", target: "none" },
+          sentry: { every: "5m", target: "none" },
         },
       },
       channels: { whatsapp: { allowFrom: ["*"] } },
@@ -1313,7 +1313,7 @@ describe("runHeartbeatOnce", () => {
       .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
     try {
-      const res = await runHeartbeatOnce({
+      const res = await runSentryOnce({
         cfg,
         reason: "interval",
         deps: createHeartbeatDeps(sendWhatsApp),
@@ -1329,14 +1329,14 @@ describe("runHeartbeatOnce", () => {
     }
   });
 
-  it("uses an internal-only exec prompt when heartbeat delivery target is none", async () => {
+  it("uses an internal-only exec prompt when sentry delivery target is none", async () => {
     const tmpDir = await createCaseDir("hb-exec-target-none");
     const storePath = path.join(tmpDir, "sessions.json");
     const cfg: OpenClawConfig = {
       agents: {
         defaults: {
           workspace: tmpDir,
-          heartbeat: { every: "5m", target: "none" },
+          sentry: { every: "5m", target: "none" },
         },
       },
       channels: { whatsapp: { allowFrom: ["*"] } },
@@ -1368,7 +1368,7 @@ describe("runHeartbeatOnce", () => {
       .mockResolvedValue({ messageId: "m1", toJid: "jid" });
 
     try {
-      const res = await runHeartbeatOnce({
+      const res = await runSentryOnce({
         cfg,
         reason: "exec-event",
         deps: createHeartbeatDeps(sendWhatsApp),

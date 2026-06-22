@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../../agents/defaults.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
-import { requestHeartbeatNow } from "../../infra/heartbeat-wake.js";
+import { requestSentryNow } from "../../infra/sentry-wake.js";
 import * as execModule from "../../process/exec.js";
 import { onSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import {
@@ -76,9 +76,9 @@ describe("plugin runtime command execution", () => {
     expect(typeof runtime.webSearch.search).toBe("function");
   });
 
-  it("exposes runtime.system.requestHeartbeatNow", () => {
+  it("exposes runtime.system.requestSentryNow", () => {
     const runtime = createPluginRuntime();
-    expect(runtime.system.requestHeartbeatNow).toBe(requestHeartbeatNow);
+    expect(runtime.system.requestSentryNow).toBe(requestSentryNow);
   });
 
   it("exposes runtime.agent host helpers", () => {

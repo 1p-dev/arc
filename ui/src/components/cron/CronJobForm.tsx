@@ -350,7 +350,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent>
-                        <p className="max-w-[200px] text-xs">Injects a system event into the main session heartbeat. Good for nudges and internal state updates.</p>
+                        <p className="max-w-[200px] text-xs">Injects a system event into the main session Sentry pass. Good for nudges and internal state updates.</p>
                       </TooltipContent>
                     </Tooltip>
                     <Tooltip>
@@ -526,7 +526,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="now">Wake immediately</SelectItem>
-                        <SelectItem value="next-heartbeat">Next heartbeat</SelectItem>
+                        <SelectItem value="next-heartbeat">Next Sentry pass</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

@@ -1,28 +1,28 @@
 import {
-  isHeartbeatActionWakeReason,
-  normalizeHeartbeatWakeReason,
-  resolveHeartbeatReasonKind,
-} from "./heartbeat-reason.js";
+  isSentryActionWakeReason,
+  normalizeSentryWakeReason,
+  resolveSentryReasonKind,
+} from "./sentry-reason.js";
 
-export type HeartbeatRunResult =
+export type SentryRunResult =
   | { status: "ran"; durationMs: number }
   | { status: "skipped"; reason: string }
   | { status: "failed"; reason: string };
 
-export type HeartbeatWakeHandler = (opts: {
+export type SentryWakeHandler = (opts: {
   reason?: string;
   agentId?: string;
   sessionKey?: string;
-}) => Promise<HeartbeatRunResult>;
+}) => Promise<SentryRunResult>;
 
-let heartbeatsEnabled = true;
+let sentryEnabled = true;
 
-export function setHeartbeatsEnabled(enabled: boolean) {
-  heartbeatsEnabled = enabled;
+export function setSentryEnabled(enabled: boolean) {
+  sentryEnabled = enabled;
 }
 
-export function areHeartbeatsEnabled(): boolean {
-  return heartbeatsEnabled;
+export function areSentryEnabled(): boolean {
+  return sentryEnabled;
 }
 
 type WakeTimerKind = "normal" | "retry";
@@ -34,7 +34,7 @@ type PendingWakeReason = {
   sessionKey?: string;
 };
 
-let handler: HeartbeatWakeHandler | null = null;
+let handler: SentryWakeHandler | null = null;
 let handlerGeneration = 0;
 const pendingWakes = new Map<string, PendingWakeReason>();
 let scheduled = false;
@@ -53,21 +53,21 @@ const REASON_PRIORITY = {
 } as const;
 
 function resolveReasonPriority(reason: string): number {
-  const kind = resolveHeartbeatReasonKind(reason);
+  const kind = resolveSentryReasonKind(reason);
   if (kind === "retry") {
     return REASON_PRIORITY.RETRY;
   }
   if (kind === "interval") {
     return REASON_PRIORITY.INTERVAL;
   }
-  if (isHeartbeatActionWakeReason(reason)) {
+  if (isSentryActionWakeReason(reason)) {
     return REASON_PRIORITY.ACTION;
   }
   return REASON_PRIORITY.DEFAULT;
 }
 
 function normalizeWakeReason(reason?: string): string {
-  return normalizeHeartbeatWakeReason(reason);
+  return normalizeSentryWakeReason(reason);
 }
 
 function normalizeWakeTarget(value?: string): string | undefined {
@@ -174,7 +174,7 @@ function schedule(coalesceMs: number, kind: WakeTimerKind = "normal") {
         }
       }
     } catch {
-      // Error is already logged by the heartbeat runner; schedule a retry.
+      // Error is already logged by the sentry runner; schedule a retry.
       for (const pendingWake of pendingBatch) {
         queuePendingWakeReason({
           reason: pendingWake.reason ?? "retry",
@@ -194,12 +194,12 @@ function schedule(coalesceMs: number, kind: WakeTimerKind = "normal") {
 }
 
 /**
- * Register (or clear) the heartbeat wake handler.
+ * Register (or clear) the sentry wake handler.
  * Returns a disposer function that clears this specific registration.
  * Stale disposers (from previous registrations) are no-ops, preventing
  * a race where an old runner's cleanup clears a newer runner's handler.
  */
-export function setHeartbeatWakeHandler(next: HeartbeatWakeHandler | null): () => void {
+export function setSentryWakeHandler(next: SentryWakeHandler | null): () => void {
   handlerGeneration += 1;
   const generation = handlerGeneration;
   handler = next;
@@ -215,7 +215,7 @@ export function setHeartbeatWakeHandler(next: HeartbeatWakeHandler | null): () =
     timerKind = null;
     // Reset module-level execution state that may be stale from interrupted
     // runs in the previous lifecycle. Without this, `running === true` from
-    // an interrupted heartbeat blocks all future schedule() attempts, and
+    // an interrupted sentry blocks all future schedule() attempts, and
     // `scheduled === true` can cause spurious immediate re-runs.
     running = false;
     scheduled = false;
@@ -235,7 +235,7 @@ export function setHeartbeatWakeHandler(next: HeartbeatWakeHandler | null): () =
   };
 }
 
-export function requestHeartbeatNow(opts?: {
+export function requestSentryNow(opts?: {
   reason?: string;
   coalesceMs?: number;
   agentId?: string;
@@ -249,15 +249,15 @@ export function requestHeartbeatNow(opts?: {
   schedule(opts?.coalesceMs ?? DEFAULT_COALESCE_MS, "normal");
 }
 
-export function hasHeartbeatWakeHandler() {
+export function hasSentryWakeHandler() {
   return handler !== null;
 }
 
-export function hasPendingHeartbeatWake() {
+export function hasPendingSentryWake() {
   return pendingWakes.size > 0 || Boolean(timer) || scheduled;
 }
 
-export function resetHeartbeatWakeStateForTests() {
+export function resetSentryWakeStateForTests() {
   if (timer) {
     clearTimeout(timer);
   }

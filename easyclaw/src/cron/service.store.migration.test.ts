@@ -20,7 +20,7 @@ async function migrateAndLoadFirstJob(storePath: string): Promise<Record<string,
     cronEnabled: true,
     log: noopLogger,
     enqueueSystemEvent: vi.fn(),
-    requestHeartbeatNow: vi.fn(),
+    requestSentryNow: vi.fn(),
     runIsolatedAgentJob: vi.fn(async () => ({ status: "ok" as const })),
   });
 

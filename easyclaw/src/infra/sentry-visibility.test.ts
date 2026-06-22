@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
-import { resolveHeartbeatVisibility } from "./heartbeat-visibility.js";
+import { resolveSentryVisibility } from "./sentry-visibility.js";
 
-describe("resolveHeartbeatVisibility", () => {
-  function createChannelDefaultsHeartbeatConfig(heartbeat: {
+describe("resolveSentryVisibility", () => {
+  function createChannelDefaultsHeartbeatConfig(sentry: {
     showOk?: boolean;
     showAlerts?: boolean;
     useIndicator?: boolean;
@@ -11,7 +11,7 @@ describe("resolveHeartbeatVisibility", () => {
     return {
       channels: {
         defaults: {
-          heartbeat,
+          sentry,
         },
       },
     } as OpenClawConfig;
@@ -21,12 +21,12 @@ describe("resolveHeartbeatVisibility", () => {
     return {
       channels: {
         telegram: {
-          heartbeat: {
+          sentry: {
             showOk: true,
           },
           accounts: {
             primary: {
-              heartbeat: {
+              sentry: {
                 showOk: false,
               },
             },
@@ -38,7 +38,7 @@ describe("resolveHeartbeatVisibility", () => {
 
   it("returns default values when no config is provided", () => {
     const cfg = {} as OpenClawConfig;
-    const result = resolveHeartbeatVisibility({ cfg, channel: "telegram" });
+    const result = resolveSentryVisibility({ cfg, channel: "telegram" });
 
     expect(result).toEqual({
       showOk: false,
@@ -54,7 +54,7 @@ describe("resolveHeartbeatVisibility", () => {
       useIndicator: false,
     });
 
-    const result = resolveHeartbeatVisibility({ cfg, channel: "telegram" });
+    const result = resolveSentryVisibility({ cfg, channel: "telegram" });
 
     expect(result).toEqual({
       showOk: true,
@@ -67,21 +67,21 @@ describe("resolveHeartbeatVisibility", () => {
     const cfg = {
       channels: {
         defaults: {
-          heartbeat: {
+          sentry: {
             showOk: false,
             showAlerts: true,
             useIndicator: true,
           },
         },
         telegram: {
-          heartbeat: {
+          sentry: {
             showOk: true,
           },
         },
       },
     } as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({ cfg, channel: "telegram" });
+    const result = resolveSentryVisibility({ cfg, channel: "telegram" });
 
     expect(result).toEqual({
       showOk: true,
@@ -94,20 +94,20 @@ describe("resolveHeartbeatVisibility", () => {
     const cfg = {
       channels: {
         defaults: {
-          heartbeat: {
+          sentry: {
             showOk: false,
             showAlerts: true,
             useIndicator: true,
           },
         },
         telegram: {
-          heartbeat: {
+          sentry: {
             showOk: false,
             showAlerts: false,
           },
           accounts: {
             primary: {
-              heartbeat: {
+              sentry: {
                 showOk: true,
                 showAlerts: true,
               },
@@ -117,7 +117,7 @@ describe("resolveHeartbeatVisibility", () => {
       },
     } as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({
+    const result = resolveSentryVisibility({
       cfg,
       channel: "telegram",
       accountId: "primary",
@@ -130,16 +130,16 @@ describe("resolveHeartbeatVisibility", () => {
     });
   });
 
-  it("falls through to defaults when account has no heartbeat config", () => {
+  it("falls through to defaults when account has no sentry config", () => {
     const cfg = {
       channels: {
         defaults: {
-          heartbeat: {
+          sentry: {
             showOk: false,
           },
         },
         telegram: {
-          heartbeat: {
+          sentry: {
             showAlerts: false,
           },
           accounts: {
@@ -149,7 +149,7 @@ describe("resolveHeartbeatVisibility", () => {
       },
     } as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({
+    const result = resolveSentryVisibility({
       cfg,
       channel: "telegram",
       accountId: "primary",
@@ -164,14 +164,14 @@ describe("resolveHeartbeatVisibility", () => {
 
   it("handles missing accountId gracefully", () => {
     const cfg = createTelegramAccountHeartbeatConfig();
-    const result = resolveHeartbeatVisibility({ cfg, channel: "telegram" });
+    const result = resolveSentryVisibility({ cfg, channel: "telegram" });
 
     expect(result.showOk).toBe(true);
   });
 
   it("handles non-existent account gracefully", () => {
     const cfg = createTelegramAccountHeartbeatConfig();
-    const result = resolveHeartbeatVisibility({
+    const result = resolveSentryVisibility({
       cfg,
       channel: "telegram",
       accountId: "nonexistent",
@@ -184,7 +184,7 @@ describe("resolveHeartbeatVisibility", () => {
     const cfg = {
       channels: {
         whatsapp: {
-          heartbeat: {
+          sentry: {
             showOk: true,
             showAlerts: false,
           },
@@ -192,7 +192,7 @@ describe("resolveHeartbeatVisibility", () => {
       },
     } as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({ cfg, channel: "whatsapp" });
+    const result = resolveSentryVisibility({ cfg, channel: "whatsapp" });
 
     expect(result).toEqual({
       showOk: true,
@@ -205,14 +205,14 @@ describe("resolveHeartbeatVisibility", () => {
     const cfg = {
       channels: {
         discord: {
-          heartbeat: {
+          sentry: {
             useIndicator: false,
           },
         },
       },
     } as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({ cfg, channel: "discord" });
+    const result = resolveSentryVisibility({ cfg, channel: "discord" });
 
     expect(result).toEqual({
       showOk: false,
@@ -225,7 +225,7 @@ describe("resolveHeartbeatVisibility", () => {
     const cfg = {
       channels: {
         slack: {
-          heartbeat: {
+          sentry: {
             showOk: true,
             showAlerts: true,
             useIndicator: true,
@@ -234,7 +234,7 @@ describe("resolveHeartbeatVisibility", () => {
       },
     } as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({ cfg, channel: "slack" });
+    const result = resolveSentryVisibility({ cfg, channel: "slack" });
 
     expect(result).toEqual({
       showOk: true,
@@ -250,7 +250,7 @@ describe("resolveHeartbeatVisibility", () => {
       useIndicator: false,
     });
 
-    const result = resolveHeartbeatVisibility({ cfg, channel: "webchat" });
+    const result = resolveSentryVisibility({ cfg, channel: "webchat" });
 
     expect(result).toEqual({
       showOk: true,
@@ -262,7 +262,7 @@ describe("resolveHeartbeatVisibility", () => {
   it("webchat returns defaults when no channel defaults configured", () => {
     const cfg = {} as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({ cfg, channel: "webchat" });
+    const result = resolveSentryVisibility({ cfg, channel: "webchat" });
 
     expect(result).toEqual({
       showOk: false,
@@ -275,14 +275,14 @@ describe("resolveHeartbeatVisibility", () => {
     const cfg = {
       channels: {
         defaults: {
-          heartbeat: {
+          sentry: {
             showOk: true,
           },
         },
       },
     } as OpenClawConfig;
 
-    const result = resolveHeartbeatVisibility({
+    const result = resolveSentryVisibility({
       cfg,
       channel: "webchat",
       accountId: "some-account",

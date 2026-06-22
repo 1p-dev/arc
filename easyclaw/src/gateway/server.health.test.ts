@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { emitAgentEvent } from "../infra/agent-events.js";
-import { emitHeartbeatEvent } from "../infra/heartbeat-events.js";
+import { emitSentryEvent } from "../infra/sentry-events.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../utils/message-channel.js";
 import { startGatewayServerHarness, type GatewayServerHarness } from "./server.e2e-ws-harness.js";
 import { installGatewayTestHooks, onceMessage } from "./test-helpers.js";
@@ -87,7 +87,7 @@ describe("gateway server health/presence", () => {
       ws,
       (o) => o.type === "event" && o.event === "heartbeat",
     );
-    emitHeartbeatEvent({ status: "sent", to: "+123", preview: "ping" });
+    emitSentryEvent({ status: "sent", to: "+123", preview: "ping" });
     const evt = await waitHeartbeat;
     expect(evt.payload?.status).toBe("sent");
     expect(typeof evt.payload?.ts).toBe("number");

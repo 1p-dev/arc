@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { getReplyFromConfig } from "../../../../src/auto-reply/reply.js";
-import { HEARTBEAT_TOKEN } from "../../../../src/auto-reply/tokens.js";
+import { SENTRY_TOKEN } from "../../../../src/auto-reply/tokens.js";
 import { redactIdentifier } from "../../../../src/logging/redact-identifier.js";
 import type { sendMessageWhatsApp } from "../send.js";
 
@@ -61,8 +61,8 @@ vi.mock("openclaw/plugin-sdk/infra-runtime", async (importOriginal) => {
   const actual = await importOriginal<typeof import("openclaw/plugin-sdk/infra-runtime")>();
   return {
     ...actual,
-    resolveHeartbeatVisibility: () => state.visibility,
-    emitHeartbeatEvent: (event: unknown) => state.events.push(event),
+    resolveSentryVisibility: () => state.visibility,
+    emitSentryEvent: (event: unknown) => state.events.push(event),
     resolveIndicatorType: (status: string) => `indicator:${status}`,
   };
 });
@@ -150,7 +150,7 @@ describe("runWebHeartbeatOnce", () => {
   let sender: typeof sendMessageWhatsApp;
   let replyResolverMock: ReturnType<typeof vi.fn>;
   let replyResolver: typeof getReplyFromConfig;
-  let runWebHeartbeatOnce: typeof import("./heartbeat-runner.js").runWebHeartbeatOnce;
+  let runWebHeartbeatOnce: typeof import("./sentry-runner.js").runWebHeartbeatOnce;
 
   const buildRunArgs = (overrides: Record<string, unknown> = {}) => ({
     cfg: { agents: { defaults: {} }, session: {} } as never,
@@ -182,7 +182,7 @@ describe("runWebHeartbeatOnce", () => {
     sender = senderMock as unknown as typeof sendMessageWhatsApp;
     replyResolverMock = vi.fn(async () => undefined);
     replyResolver = replyResolverMock as unknown as typeof getReplyFromConfig;
-    ({ runWebHeartbeatOnce } = await import("./heartbeat-runner.js"));
+    ({ runWebHeartbeatOnce } = await import("./sentry-runner.js"));
   });
 
   it("supports manual override body dry-run without sending", async () => {
@@ -193,7 +193,7 @@ describe("runWebHeartbeatOnce", () => {
 
   it("sends HEARTBEAT_OK when reply is empty and showOk is enabled", async () => {
     await runWebHeartbeatOnce(buildRunArgs());
-    expect(senderMock).toHaveBeenCalledWith("+123", HEARTBEAT_TOKEN, { verbose: false });
+    expect(senderMock).toHaveBeenCalledWith("+123", SENTRY_TOKEN, { verbose: false });
     expect(state.events).toEqual(
       expect.arrayContaining([expect.objectContaining({ status: "ok-empty", silent: false })]),
     );
@@ -213,10 +213,10 @@ describe("runWebHeartbeatOnce", () => {
   });
 
   it("treats heartbeat token-only replies as ok-token and preserves session updatedAt", async () => {
-    replyResolverMock.mockResolvedValue({ text: HEARTBEAT_TOKEN });
+    replyResolverMock.mockResolvedValue({ text: SENTRY_TOKEN });
     await runWebHeartbeatOnce(buildRunArgs());
     expect(state.store.k?.updatedAt).toBe(123);
-    expect(senderMock).toHaveBeenCalledWith("+123", HEARTBEAT_TOKEN, { verbose: false });
+    expect(senderMock).toHaveBeenCalledWith("+123", SENTRY_TOKEN, { verbose: false });
     expect(state.events).toEqual(
       expect.arrayContaining([expect.objectContaining({ status: "ok-token", silent: false })]),
     );

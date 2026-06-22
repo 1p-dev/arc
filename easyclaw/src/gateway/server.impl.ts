@@ -40,8 +40,8 @@ import {
 import { isDiagnosticsEnabled } from "../infra/diagnostic-events.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
-import { onHeartbeatEvent } from "../infra/heartbeat-events.js";
-import { startHeartbeatRunner, type HeartbeatRunner } from "../infra/heartbeat-runner.js";
+import { onSentryEvent } from "../infra/sentry-events.js";
+import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
 import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
 import {
@@ -967,7 +967,7 @@ export async function startGatewayServer(
 
   const heartbeatUnsub = minimalTestGateway
     ? null
-    : onHeartbeatEvent((evt) => {
+    : onSentryEvent((evt) => {
         broadcast("heartbeat", evt, { dropIfSlow: true });
       });
 
@@ -1111,12 +1111,12 @@ export async function startGatewayServer(
         );
       });
 
-  let heartbeatRunner: HeartbeatRunner = minimalTestGateway
+  let heartbeatRunner: SentryRunner = minimalTestGateway
     ? {
         stop: () => {},
         updateConfig: () => {},
       }
-    : startHeartbeatRunner({ cfg: cfgAtStart });
+    : startSentryRunner({ cfg: cfgAtStart });
 
   const healthCheckMinutes = cfgAtStart.gateway?.channelHealthCheckMinutes;
   const healthCheckDisabled = healthCheckMinutes === 0;

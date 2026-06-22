@@ -11,7 +11,7 @@ import {
   resolveTelegramInlineButtonsScope,
   resolveTelegramReactionLevel,
 } from "../../../../extensions/telegram/api.js";
-import { resolveHeartbeatPrompt } from "../../../auto-reply/heartbeat.js";
+import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
@@ -2110,7 +2110,7 @@ export async function runEmbeddedAttempt(
     const ttsHint = params.config ? buildTtsSystemPromptHint(params.config) : undefined;
     const ownerDisplay = resolveOwnerDisplaySetting(params.config);
     const heartbeatPrompt = isDefaultAgent
-      ? resolveHeartbeatPrompt(params.config?.agents?.defaults?.heartbeat?.prompt)
+      ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
       : undefined;
 
     const appendPrompt = buildEmbeddedSystemPrompt({

@@ -288,7 +288,7 @@ vi.mock("./helpers.js", () => ({
   pickSummaryFromOutput: vi.fn().mockReturnValue("summary"),
   pickSummaryFromPayloads: vi.fn().mockReturnValue("summary"),
   resolveCronPayloadOutcome: resolveCronPayloadOutcomeMock,
-  resolveHeartbeatAckMaxChars: vi.fn().mockReturnValue(100),
+  resolveSentryAckMaxChars: vi.fn().mockReturnValue(100),
 }));
 
 vi.mock("./session.js", () => ({

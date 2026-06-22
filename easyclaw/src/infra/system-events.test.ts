@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { drainFormattedSystemEvents } from "../auto-reply/reply/session-updates.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
-import { isCronSystemEvent } from "./heartbeat-runner.js";
+import { isCronSystemEvent } from "./sentry-runner.js";
 import {
   drainSystemEventEntries,
   enqueueSystemEvent,
@@ -136,8 +136,8 @@ describe("system events (session routing)", () => {
     first.resetSystemEventsForTest();
   });
 
-  it("filters heartbeat/noise lines, returning undefined", async () => {
-    const key = "agent:main:test-heartbeat-filter";
+  it("filters sentry/noise lines, returning undefined", async () => {
+    const key = "agent:main:test-sentry-filter";
     enqueueSystemEvent("Read HEARTBEAT.md before continuing", { sessionKey: key });
     enqueueSystemEvent("heartbeat poll: pending", { sessionKey: key });
     enqueueSystemEvent("reason periodic: 5m", { sessionKey: key });
@@ -191,7 +191,7 @@ describe("isCronSystemEvent", () => {
     expect(isCronSystemEvent("   ")).toBe(false);
   });
 
-  it("returns false for heartbeat ack markers", () => {
+  it("returns false for sentry ack markers", () => {
     expect(isCronSystemEvent("HEARTBEAT_OK")).toBe(false);
     expect(isCronSystemEvent("HEARTBEAT_OK 🦞")).toBe(false);
     expect(isCronSystemEvent("heartbeat_ok")).toBe(false);
@@ -199,7 +199,7 @@ describe("isCronSystemEvent", () => {
     expect(isCronSystemEvent("HEARTBEAT_OK, continue")).toBe(false);
   });
 
-  it("returns false for heartbeat poll and wake noise", () => {
+  it("returns false for sentry poll and wake noise", () => {
     expect(isCronSystemEvent("heartbeat poll: pending")).toBe(false);
     expect(isCronSystemEvent("heartbeat wake complete")).toBe(false);
   });

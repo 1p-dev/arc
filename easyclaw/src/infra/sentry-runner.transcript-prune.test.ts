@@ -3,12 +3,12 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
-import { runHeartbeatOnce } from "./heartbeat-runner.js";
+import { runSentryOnce } from "./sentry-runner.js";
 import {
   seedSessionStore,
   setupTelegramHeartbeatPluginRuntimeForTests,
   withTempTelegramHeartbeatSandbox,
-} from "./heartbeat-runner.test-utils.js";
+} from "./sentry-runner.test-utils.js";
 
 beforeEach(() => {
   setupTelegramHeartbeatPluginRuntimeForTests();
@@ -66,7 +66,7 @@ describe("heartbeat transcript pruning", () => {
           channels: { telegram: {} },
         } as unknown as OpenClawConfig;
 
-        await runHeartbeatOnce({
+        await runSentryOnce({
           agentId: undefined,
           reason: "test",
           cfg,
@@ -86,7 +86,7 @@ describe("heartbeat transcript pruning", () => {
     );
   }
 
-  it("prunes transcript when heartbeat returns HEARTBEAT_OK", async () => {
+  it("prunes transcript when sentry returns HEARTBEAT_OK", async () => {
     await runTranscriptScenario({
       sessionId: "test-session-prune",
       reply: {
@@ -97,7 +97,7 @@ describe("heartbeat transcript pruning", () => {
     });
   });
 
-  it("does not prune transcript when heartbeat returns meaningful content", async () => {
+  it("does not prune transcript when sentry returns meaningful content", async () => {
     await runTranscriptScenario({
       sessionId: "test-session-no-prune",
       reply: {

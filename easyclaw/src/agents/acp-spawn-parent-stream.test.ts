@@ -15,8 +15,8 @@ vi.mock("../infra/system-events.js", () => ({
   enqueueSystemEvent: (...args: unknown[]) => enqueueSystemEventMock(...args),
 }));
 
-vi.mock("../infra/heartbeat-wake.js", () => ({
-  requestHeartbeatNow: (...args: unknown[]) => requestHeartbeatNowMock(...args),
+vi.mock("../infra/sentry-wake.js", () => ({
+  requestSentryNow: (...args: unknown[]) => requestHeartbeatNowMock(...args),
 }));
 
 vi.mock("../acp/runtime/session-meta.js", () => ({

@@ -30,11 +30,11 @@ import {
   resolveMessageChannel,
 } from "../../utils/message-channel.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
-import { stripHeartbeatToken } from "../heartbeat.js";
+import { stripSentryToken } from "../sentry.js";
 import type { TemplateContext } from "../templating.js";
 import type { VerboseLevel } from "../thinking.js";
 import {
-  HEARTBEAT_TOKEN,
+  SENTRY_TOKEN,
   isSilentReplyPrefixText,
   isSilentReplyText,
   SILENT_REPLY_TOKEN,
@@ -151,7 +151,7 @@ export async function runAgentTurnWithFallback(params: {
         let text = payload.text;
         const reply = resolveSendableOutboundReplyParts(payload);
         if (!params.isHeartbeat && text?.includes("HEARTBEAT_OK")) {
-          const stripped = stripHeartbeatToken(text, {
+          const stripped = stripSentryToken(text, {
             mode: "message",
           });
           if (stripped.didStrip && !didLogHeartbeatStrip) {
@@ -168,7 +168,7 @@ export async function runAgentTurnWithFallback(params: {
         }
         if (
           isSilentReplyPrefixText(text, SILENT_REPLY_TOKEN) ||
-          isSilentReplyPrefixText(text, HEARTBEAT_TOKEN)
+          isSilentReplyPrefixText(text, SENTRY_TOKEN)
         ) {
           return { skip: true };
         }

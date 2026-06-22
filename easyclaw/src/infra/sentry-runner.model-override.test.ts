@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as replyModule from "../auto-reply/reply.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveAgentMainSessionKey, resolveMainSessionKey } from "../config/sessions.js";
-import { runHeartbeatOnce } from "./heartbeat-runner.js";
-import { seedSessionStore, withTempHeartbeatSandbox } from "./heartbeat-runner.test-utils.js";
+import { runSentryOnce } from "./sentry-runner.js";
+import { seedSessionStore, withTempHeartbeatSandbox } from "./sentry-runner.test-utils.js";
 
 vi.mock("./outbound/deliver.js", () => ({
   deliverOutboundPayloads: vi.fn().mockResolvedValue(undefined),
@@ -44,7 +44,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("runHeartbeatOnce – heartbeat model override", () => {
+describe("runSentryOnce – sentry model override", () => {
   async function runHeartbeatWithSeed(params: {
     seedSession: (sessionKey: string, input: SeedSessionInput) => Promise<void>;
     cfg: OpenClawConfig;
@@ -56,7 +56,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
     const replySpy = vi.spyOn(replyModule, "getReplyFromConfig");
     replySpy.mockResolvedValue({ text: "HEARTBEAT_OK" });
 
-    await runHeartbeatOnce({
+    await runSentryOnce({
       cfg: params.cfg,
       agentId: params.agentId,
       deps: {
@@ -84,7 +84,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
         agents: {
           defaults: {
             workspace: tmpDir,
-            heartbeat: {
+            sentry: {
               every: "5m",
               target: "whatsapp",
               model: params.model,
@@ -107,7 +107,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
     });
   }
 
-  it("passes heartbeatModelOverride from defaults heartbeat config", async () => {
+  it("passes heartbeatModelOverride from defaults sentry config", async () => {
     const replyOpts = await runDefaultsHeartbeat({ model: "ollama/llama3.2:1b" });
     expect(replyOpts).toEqual(
       expect.objectContaining({
@@ -128,7 +128,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
     );
   });
 
-  it("passes bootstrapContextMode when heartbeat lightContext is enabled", async () => {
+  it("passes bootstrapContextMode when sentry lightContext is enabled", async () => {
     const replyOpts = await runDefaultsHeartbeat({ lightContext: true });
     expect(replyOpts).toEqual(
       expect.objectContaining({
@@ -144,7 +144,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
         agents: {
           defaults: {
             workspace: tmpDir,
-            heartbeat: {
+            sentry: {
               every: "5m",
               target: "whatsapp",
               isolatedSession: true,
@@ -161,8 +161,8 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
         sessionKey,
       });
 
-      // Isolated heartbeat runs use a dedicated session key with :heartbeat suffix
-      expect(result.ctx?.SessionKey).toBe(`${sessionKey}:heartbeat`);
+      // Isolated sentry runs use a dedicated session key with :sentry suffix
+      expect(result.ctx?.SessionKey).toBe(`${sessionKey}:sentry`);
     });
   });
 
@@ -172,7 +172,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
         agents: {
           defaults: {
             workspace: tmpDir,
-            heartbeat: {
+            sentry: {
               every: "5m",
               target: "whatsapp",
             },
@@ -192,12 +192,12 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
     });
   });
 
-  it("passes per-agent heartbeat model override (merged with defaults)", async () => {
+  it("passes per-agent sentry model override (merged with defaults)", async () => {
     await withHeartbeatFixture(async ({ tmpDir, storePath, seedSession }) => {
       const cfg: OpenClawConfig = {
         agents: {
           defaults: {
-            heartbeat: {
+            sentry: {
               every: "30m",
               model: "openai/gpt-5.4",
             },
@@ -207,7 +207,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
             {
               id: "ops",
               workspace: tmpDir,
-              heartbeat: {
+              sentry: {
                 every: "5m",
                 target: "whatsapp",
                 model: "ollama/llama3.2:1b",
@@ -237,7 +237,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
     });
   });
 
-  it("does not pass heartbeatModelOverride when no heartbeat model is configured", async () => {
+  it("does not pass heartbeatModelOverride when no sentry model is configured", async () => {
     const replyOpts = await runDefaultsHeartbeat({ model: undefined });
     expect(replyOpts).toEqual(
       expect.objectContaining({
@@ -246,7 +246,7 @@ describe("runHeartbeatOnce – heartbeat model override", () => {
     );
   });
 
-  it("trims heartbeat model override before passing it downstream", async () => {
+  it("trims sentry model override before passing it downstream", async () => {
     const replyOpts = await runDefaultsHeartbeat({ model: "  ollama/llama3.2:1b  " });
     expect(replyOpts).toEqual(
       expect.objectContaining({

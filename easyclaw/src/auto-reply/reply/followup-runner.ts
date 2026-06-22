@@ -15,7 +15,7 @@ import { logVerbose } from "../../globals.js";
 import { registerAgentRunContext } from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
-import { stripHeartbeatToken } from "../heartbeat.js";
+import { stripSentryToken } from "../sentry.js";
 import type { OriginatingChannelType } from "../templating.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../tokens.js";
 import type { GetReplyOptions, ReplyPayload } from "../types.js";
@@ -292,7 +292,7 @@ export function createFollowupRunner(params: {
         if (!text || !text.includes("HEARTBEAT_OK")) {
           return [payload];
         }
-        const stripped = stripHeartbeatToken(text, { mode: "message" });
+        const stripped = stripSentryToken(text, { mode: "message" });
         const hasMedia = resolveSendableOutboundReplyParts(payload).hasMedia;
         if (stripped.shouldSkip && !hasMedia) {
           return [];

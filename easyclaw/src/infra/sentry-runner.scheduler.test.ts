@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
-import { startHeartbeatRunner } from "./heartbeat-runner.js";
-import { requestHeartbeatNow, resetHeartbeatWakeStateForTests } from "./heartbeat-wake.js";
+import { startSentryRunner } from "./sentry-runner.js";
+import { requestSentryNow, resetSentryWakeStateForTests } from "./sentry-wake.js";
 
-describe("startHeartbeatRunner", () => {
-  type RunOnce = Parameters<typeof startHeartbeatRunner>[0]["runOnce"];
+describe("startSentryRunner", () => {
+  type RunOnce = Parameters<typeof startSentryRunner>[0]["runOnce"];
 
   function useFakeHeartbeatTime() {
     vi.useFakeTimers();
@@ -12,7 +12,7 @@ describe("startHeartbeatRunner", () => {
   }
 
   function startDefaultRunner(runOnce: RunOnce) {
-    return startHeartbeatRunner({
+    return startSentryRunner({
       cfg: heartbeatConfig(),
       runOnce,
     });
@@ -23,7 +23,7 @@ describe("startHeartbeatRunner", () => {
   ): OpenClawConfig {
     return {
       agents: {
-        defaults: { heartbeat: { every: "30m" } },
+        defaults: { sentry: { every: "30m" } },
         ...(list ? { list } : {}),
       },
     } as OpenClawConfig;
@@ -46,12 +46,12 @@ describe("startHeartbeatRunner", () => {
     wake: { reason: string; agentId?: string; sessionKey?: string; coalesceMs: number };
     expectedCall: Record<string, unknown>;
   }) {
-    const runner = startHeartbeatRunner({
+    const runner = startSentryRunner({
       cfg: params.cfg,
       runOnce: params.runSpy,
     });
 
-    requestHeartbeatNow(params.wake);
+    requestSentryNow(params.wake);
     await vi.advanceTimersByTimeAsync(1);
 
     expect(params.runSpy).toHaveBeenCalledTimes(1);
@@ -61,7 +61,7 @@ describe("startHeartbeatRunner", () => {
   }
 
   afterEach(() => {
-    resetHeartbeatWakeStateForTests();
+    resetSentryWakeStateForTests();
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -82,10 +82,10 @@ describe("startHeartbeatRunner", () => {
 
     runner.updateConfig({
       agents: {
-        defaults: { heartbeat: { every: "30m" } },
+        defaults: { sentry: { every: "30m" } },
         list: [
-          { id: "main", heartbeat: { every: "10m" } },
-          { id: "ops", heartbeat: { every: "15m" } },
+          { id: "main", sentry: { every: "10m" } },
+          { id: "ops", sentry: { every: "15m" } },
         ],
       },
     } as OpenClawConfig);
@@ -94,14 +94,14 @@ describe("startHeartbeatRunner", () => {
 
     expect(runSpy).toHaveBeenCalledTimes(2);
     expect(runSpy.mock.calls[1]?.[0]).toEqual(
-      expect.objectContaining({ agentId: "main", heartbeat: { every: "10m" } }),
+      expect.objectContaining({ agentId: "main", sentry: { every: "10m" } }),
     );
 
     await vi.advanceTimersByTimeAsync(5 * 60_000 + 1_000);
 
     expect(runSpy).toHaveBeenCalledTimes(3);
     expect(runSpy.mock.calls[2]?.[0]).toEqual(
-      expect.objectContaining({ agentId: "ops", heartbeat: { every: "15m" } }),
+      expect.objectContaining({ agentId: "ops", sentry: { every: "15m" } }),
     );
 
     runner.stop();
@@ -122,11 +122,11 @@ describe("startHeartbeatRunner", () => {
 
     const runner = startDefaultRunner(runSpy);
 
-    // First heartbeat fires and throws
+    // First sentry fires and throws
     await vi.advanceTimersByTimeAsync(30 * 60_000 + 1_000);
     expect(runSpy).toHaveBeenCalledTimes(1);
 
-    // Second heartbeat should still fire (scheduler must not be dead)
+    // Second sentry should still fire (scheduler must not be dead)
     await vi.advanceTimersByTimeAsync(30 * 60_000 + 1_000);
     expect(runSpy).toHaveBeenCalledTimes(2);
 
@@ -140,14 +140,14 @@ describe("startHeartbeatRunner", () => {
     const runSpy2 = vi.fn().mockResolvedValue({ status: "ran", durationMs: 1 });
 
     const cfg = {
-      agents: { defaults: { heartbeat: { every: "30m" } } },
+      agents: { defaults: { sentry: { every: "30m" } } },
     } as OpenClawConfig;
 
     // Start runner A
-    const runnerA = startHeartbeatRunner({ cfg, runOnce: runSpy1 });
+    const runnerA = startSentryRunner({ cfg, runOnce: runSpy1 });
 
     // Start runner B (simulates lifecycle reload)
-    const runnerB = startHeartbeatRunner({ cfg, runOnce: runSpy2 });
+    const runnerB = startSentryRunner({ cfg, runOnce: runSpy2 });
 
     // Stop runner A (stale cleanup) — should NOT kill runner B's handler
     runnerA.stop();
@@ -182,12 +182,12 @@ describe("startHeartbeatRunner", () => {
 
     const runSpy = createRequestsInFlightRunSpy(1);
 
-    const runner = startHeartbeatRunner({
+    const runner = startSentryRunner({
       cfg: heartbeatConfig(),
       runOnce: runSpy,
     });
 
-    // First heartbeat returns requests-in-flight
+    // First sentry returns requests-in-flight
     await vi.advanceTimersByTimeAsync(30 * 60_000 + 1_000);
     expect(runSpy).toHaveBeenCalledTimes(1);
 
@@ -202,22 +202,22 @@ describe("startHeartbeatRunner", () => {
   it("does not push nextDueMs forward on repeated requests-in-flight skips", async () => {
     useFakeHeartbeatTime();
 
-    // Simulate a long-running heartbeat: the first 5 calls return
+    // Simulate a long-running sentry: the first 5 calls return
     // requests-in-flight (retries from the wake layer), then the 6th succeeds.
     const runSpy = createRequestsInFlightRunSpy(5);
 
-    const runner = startHeartbeatRunner({
+    const runner = startSentryRunner({
       cfg: heartbeatConfig(),
       runOnce: runSpy,
     });
 
-    // Trigger the first heartbeat at t=30m — returns requests-in-flight.
+    // Trigger the first sentry at t=30m — returns requests-in-flight.
     await vi.advanceTimersByTimeAsync(30 * 60_000 + 1_000);
     expect(runSpy).toHaveBeenCalledTimes(1);
 
     // Simulate 4 more retries at short intervals (wake layer retries).
     for (let i = 0; i < 4; i++) {
-      requestHeartbeatNow({ reason: "retry", coalesceMs: 0 });
+      requestSentryNow({ reason: "retry", coalesceMs: 0 });
       await vi.advanceTimersByTimeAsync(1_000);
     }
     expect(runSpy).toHaveBeenCalledTimes(5);
@@ -236,8 +236,8 @@ describe("startHeartbeatRunner", () => {
     const runner = await expectWakeDispatch({
       cfg: {
         ...heartbeatConfig([
-          { id: "main", heartbeat: { every: "30m" } },
-          { id: "ops", heartbeat: { every: "15m" } },
+          { id: "main", sentry: { every: "30m" } },
+          { id: "ops", sentry: { every: "15m" } },
         ]),
       } as OpenClawConfig,
       runSpy,
@@ -263,8 +263,8 @@ describe("startHeartbeatRunner", () => {
     const runner = await expectWakeDispatch({
       cfg: {
         ...heartbeatConfig([
-          { id: "main", heartbeat: { every: "30m" } },
-          { id: "finance", heartbeat: { every: "30m" } },
+          { id: "main", sentry: { every: "30m" } },
+          { id: "finance", sentry: { every: "30m" } },
         ]),
       } as OpenClawConfig,
       runSpy,

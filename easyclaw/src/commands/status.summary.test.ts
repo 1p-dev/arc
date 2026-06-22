@@ -43,8 +43,8 @@ vi.mock("../infra/channel-summary.js", () => ({
   buildChannelSummary: vi.fn(async () => ["ok"]),
 }));
 
-vi.mock("../infra/heartbeat-summary.js", () => ({
-  resolveHeartbeatSummaryForAgent: vi.fn(() => ({
+vi.mock("../infra/sentry-summary.js", () => ({
+  resolveSentrySummaryForAgent: vi.fn(() => ({
     enabled: true,
     every: "5m",
     everyMs: 300_000,

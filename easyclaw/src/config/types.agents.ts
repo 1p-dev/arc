@@ -76,8 +76,8 @@ export type AgentConfig = {
   memorySearch?: MemorySearchConfig;
   /** Human-like delay between block replies for this agent. */
   humanDelay?: HumanDelayConfig;
-  /** Optional per-agent heartbeat overrides. */
-  heartbeat?: AgentDefaultsConfig["heartbeat"];
+  /** Optional per-agent sentry overrides. */
+  sentry?: AgentDefaultsConfig["sentry"];
   identity?: IdentityConfig;
   groupChat?: GroupChatConfig;
   subagents?: {

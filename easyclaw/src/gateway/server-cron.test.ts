@@ -23,7 +23,7 @@ function enqueueSystemEvent(...args: unknown[]) {
   return enqueueSystemEventMock(...args);
 }
 
-function requestHeartbeatNow(...args: unknown[]) {
+function requestSentryNow(...args: unknown[]) {
   return requestHeartbeatNowMock(...args);
 }
 
@@ -31,8 +31,8 @@ vi.mock("../infra/system-events.js", () => ({
   enqueueSystemEvent,
 }));
 
-vi.mock("../infra/heartbeat-wake.js", () => ({
-  requestHeartbeatNow,
+vi.mock("../infra/sentry-wake.js", () => ({
+  requestSentryNow,
 }));
 
 vi.mock("../config/config.js", async () => {

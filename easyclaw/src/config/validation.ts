@@ -501,16 +501,16 @@ function validateConfigObjectWithPluginsBase(
     if (heartbeatChannelIds.has(normalized)) {
       return;
     }
-    issues.push({ path, message: `unknown heartbeat target: ${target}` });
+    issues.push({ path, message: `unknown sentry target: ${target}` });
   };
 
   validateHeartbeatTarget(
-    config.agents?.defaults?.heartbeat?.target,
-    "agents.defaults.heartbeat.target",
+    config.agents?.defaults?.sentry?.target,
+    "agents.defaults.sentry.target",
   );
   if (Array.isArray(config.agents?.list)) {
     for (const [index, entry] of config.agents.list.entries()) {
-      validateHeartbeatTarget(entry?.heartbeat?.target, `agents.list.${index}.heartbeat.target`);
+      validateHeartbeatTarget(entry?.sentry?.target, `agents.list.${index}.sentry.target`);
     }
   }
 

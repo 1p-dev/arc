@@ -3,8 +3,8 @@ import {
   loadOrCreateDeviceIdentity,
   publicKeyRawBase64UrlFromPem,
 } from "../../infra/device-identity.js";
-import { getLastHeartbeatEvent } from "../../infra/heartbeat-events.js";
-import { setHeartbeatsEnabled } from "../../infra/heartbeat-runner.js";
+import { getLastSentryEvent } from "../../infra/sentry-events.js";
+import { setSentryEnabled } from "../../infra/sentry-runner.js";
 import { enqueueSystemEvent, isSystemEventContextChanged } from "../../infra/system-events.js";
 import { listSystemPresence, updateSystemPresence } from "../../infra/system-presence.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -24,7 +24,7 @@ export const systemHandlers: GatewayRequestHandlers = {
     );
   },
   "last-heartbeat": ({ respond }) => {
-    respond(true, getLastHeartbeatEvent(), undefined);
+    respond(true, getLastSentryEvent(), undefined);
   },
   "set-heartbeats": ({ params, respond }) => {
     const enabled = params.enabled;
@@ -39,7 +39,7 @@ export const systemHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    setHeartbeatsEnabled(enabled);
+    setSentryEnabled(enabled);
     respond(true, { ok: true, enabled }, undefined);
   },
   "system-presence": ({ respond }) => {

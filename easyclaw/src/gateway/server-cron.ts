@@ -20,8 +20,8 @@ import { CronService } from "../cron/service.js";
 import { resolveCronStorePath } from "../cron/store.js";
 import { normalizeHttpWebhookUrl } from "../cron/webhook-url.js";
 import { formatErrorMessage } from "../infra/errors.js";
-import { runHeartbeatOnce } from "../infra/heartbeat-runner.js";
-import { requestHeartbeatNow } from "../infra/heartbeat-wake.js";
+import { runSentryOnce } from "../infra/sentry-runner.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
@@ -244,20 +244,20 @@ export function buildGatewayCronService(params: {
       });
       enqueueSystemEvent(text, { sessionKey, contextKey: opts?.contextKey });
     },
-    requestHeartbeatNow: (opts) => {
+    requestSentryNow: (opts) => {
       const { agentId, sessionKey } = resolveCronWakeTarget(opts);
-      requestHeartbeatNow({
+      requestSentryNow({
         reason: opts?.reason,
         agentId,
         sessionKey,
       });
     },
-    runHeartbeatOnce: async (opts) => {
+    runSentryOnce: async (opts) => {
       const { runtimeConfig, agentId, sessionKey } = resolveCronWakeTarget(opts);
-      // Merge cron-supplied heartbeat overrides (e.g. target: "last") with the
-      // fully resolved agent heartbeat config so cron-triggered heartbeats
-      // respect agent-specific overrides (agents.list[].heartbeat) before
-      // falling back to agents.defaults.heartbeat.
+      // Merge cron-supplied sentry overrides (e.g. target: "last") with the
+      // fully resolved agent sentry config so cron-triggered heartbeats
+      // respect agent-specific overrides (agents.list[].sentry) before
+      // falling back to agents.defaults.sentry.
       const agentEntry =
         Array.isArray(runtimeConfig.agents?.list) &&
         runtimeConfig.agents.list.find(
@@ -265,20 +265,20 @@ export function buildGatewayCronService(params: {
             entry && typeof entry.id === "string" && normalizeAgentId(entry.id) === agentId,
         );
       const agentHeartbeat =
-        agentEntry && typeof agentEntry === "object" ? agentEntry.heartbeat : undefined;
+        agentEntry && typeof agentEntry === "object" ? agentEntry.sentry : undefined;
       const baseHeartbeat = {
-        ...runtimeConfig.agents?.defaults?.heartbeat,
+        ...runtimeConfig.agents?.defaults?.sentry,
         ...agentHeartbeat,
       };
-      const heartbeatOverride = opts?.heartbeat
-        ? { ...baseHeartbeat, ...opts.heartbeat }
+      const heartbeatOverride = opts?.sentry
+        ? { ...baseHeartbeat, ...opts.sentry }
         : undefined;
-      return await runHeartbeatOnce({
+      return await runSentryOnce({
         cfg: runtimeConfig,
         reason: opts?.reason,
         agentId,
         sessionKey,
-        heartbeat: heartbeatOverride,
+        sentry: heartbeatOverride,
         deps: { ...params.deps, runtime: defaultRuntime },
       });
     },

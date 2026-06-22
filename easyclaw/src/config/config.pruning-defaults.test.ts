@@ -28,7 +28,7 @@ function expectAnthropicPruningDefaults(
 ) {
   expect(cfg.agents?.defaults?.contextPruning?.mode).toBe("cache-ttl");
   expect(cfg.agents?.defaults?.contextPruning?.ttl).toBe("1h");
-  expect(cfg.agents?.defaults?.heartbeat?.every).toBe(heartbeatEvery);
+  expect(cfg.agents?.defaults?.sentry?.every).toBe(heartbeatEvery);
 }
 
 describe("config pruning defaults", () => {
@@ -44,7 +44,7 @@ describe("config pruning defaults", () => {
     });
   });
 
-  it("enables cache-ttl pruning + 1h heartbeat for Anthropic OAuth", async () => {
+  it("enables cache-ttl pruning + 1h sentry for Anthropic OAuth", async () => {
     const cfg = await loadConfigForHome({
       auth: {
         profiles: {

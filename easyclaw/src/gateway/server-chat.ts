@@ -1,10 +1,10 @@
-import { DEFAULT_HEARTBEAT_ACK_MAX_CHARS, stripHeartbeatToken } from "../auto-reply/heartbeat.js";
+import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { type AgentEventPayload, getAgentRunContext } from "../infra/agent-events.js";
-import { resolveHeartbeatVisibility } from "../infra/heartbeat-visibility.js";
+import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
@@ -23,15 +23,15 @@ import { resolveSessionActivity } from "./session-activity.js";
 import { loadGatewaySessionRow, loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
 
-function resolveHeartbeatAckMaxChars(): number {
+function resolveSentryAckMaxChars(): number {
   try {
     const cfg = loadConfig();
     return Math.max(
       0,
-      cfg.agents?.defaults?.heartbeat?.ackMaxChars ?? DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
+      cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS,
     );
   } catch {
-    return DEFAULT_HEARTBEAT_ACK_MAX_CHARS;
+    return DEFAULT_SENTRY_ACK_MAX_CHARS;
   }
 }
 
@@ -50,7 +50,7 @@ function resolveHeartbeatContext(runId: string, sourceRunId?: string) {
 }
 
 /**
- * Check if heartbeat ACK/noise should be hidden from interactive chat surfaces.
+ * Check if sentry ACK/noise should be hidden from interactive chat surfaces.
  */
 function shouldHideHeartbeatChatOutput(runId: string, sourceRunId?: string): boolean {
   const runContext = resolveHeartbeatContext(runId, sourceRunId);
@@ -60,7 +60,7 @@ function shouldHideHeartbeatChatOutput(runId: string, sourceRunId?: string): boo
 
   try {
     const cfg = loadConfig();
-    const visibility = resolveHeartbeatVisibility({ cfg, channel: "webchat" });
+    const visibility = resolveSentryVisibility({ cfg, channel: "webchat" });
     return !visibility.showOk;
   } catch {
     // Default to suppressing if we can't load config
@@ -77,9 +77,9 @@ function normalizeHeartbeatChatFinalText(params: {
     return { suppress: false, text: params.text };
   }
 
-  const stripped = stripHeartbeatToken(params.text, {
-    mode: "heartbeat",
-    maxAckChars: resolveHeartbeatAckMaxChars(),
+  const stripped = stripSentryToken(params.text, {
+    mode: "sentry",
+    maxAckChars: resolveSentryAckMaxChars(),
   });
   if (!stripped.didStrip) {
     return { suppress: false, text: params.text };

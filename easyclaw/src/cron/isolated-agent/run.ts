@@ -59,7 +59,7 @@ import { resolveDeliveryTarget } from "./delivery-target.js";
 import {
   isHeartbeatOnlyResponse,
   resolveCronPayloadOutcome,
-  resolveHeartbeatAckMaxChars,
+  resolveSentryAckMaxChars,
 } from "./helpers.js";
 import { resolveCronModelSelection } from "./model-selection.js";
 import { buildCronAgentDefaultsConfig } from "./run-config.js";
@@ -732,8 +732,8 @@ export async function runCronIsolatedAgentTurn(params: {
       ...telemetry,
     });
 
-  // Skip delivery for heartbeat-only responses (HEARTBEAT_OK with no real content).
-  const ackMaxChars = resolveHeartbeatAckMaxChars(agentCfg);
+  // Skip delivery for sentry-only responses (HEARTBEAT_OK with no real content).
+  const ackMaxChars = resolveSentryAckMaxChars(agentCfg);
   const skipHeartbeatDelivery = deliveryRequested && isHeartbeatOnlyResponse(payloads, ackMaxChars);
   const skipMessagingToolDelivery =
     deliveryContract === "shared" &&

@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import { stripHeartbeatToken } from "../auto-reply/heartbeat.js";
+import { stripSentryToken } from "../auto-reply/sentry.js";
 import { isSilentReplyText } from "../auto-reply/tokens.js";
 
 export const TOOL_RESULT_REAL_CONVERSATION_LOOKBACK = 20;
@@ -19,7 +19,7 @@ function hasMeaningfulText(text: string): boolean {
   if (isSilentReplyText(trimmed)) {
     return false;
   }
-  const heartbeat = stripHeartbeatToken(trimmed, { mode: "message" });
+  const heartbeat = stripSentryToken(trimmed, { mode: "message" });
   if (heartbeat.didStrip) {
     return heartbeat.text.trim().length > 0;
   }

@@ -1,17 +1,17 @@
 import { resolveAgentConfig, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import {
-  DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
-  DEFAULT_HEARTBEAT_EVERY,
-  resolveHeartbeatPrompt as resolveHeartbeatPromptText,
-} from "../auto-reply/heartbeat.js";
+  DEFAULT_SENTRY_ACK_MAX_CHARS,
+  DEFAULT_SENTRY_EVERY,
+  resolveSentryPrompt as resolveSentryPromptText,
+} from "../auto-reply/sentry.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 
-type HeartbeatConfig = AgentDefaultsConfig["heartbeat"];
+type SentryConfig = AgentDefaultsConfig["sentry"];
 
-export type HeartbeatSummary = {
+export type SentrySummary = {
   enabled: boolean;
   every: string;
   everyMs: number | null;
@@ -21,35 +21,35 @@ export type HeartbeatSummary = {
   ackMaxChars: number;
 };
 
-const DEFAULT_HEARTBEAT_TARGET = "none";
+const DEFAULT_SENTRY_TARGET = "none";
 
-function hasExplicitHeartbeatAgents(cfg: OpenClawConfig) {
+function hasExplicitSentryAgents(cfg: OpenClawConfig) {
   const list = cfg.agents?.list ?? [];
-  return list.some((entry) => Boolean(entry?.heartbeat));
+  return list.some((entry) => Boolean(entry?.sentry));
 }
 
-export function isHeartbeatEnabledForAgent(cfg: OpenClawConfig, agentId?: string): boolean {
+export function isSentryEnabledForAgent(cfg: OpenClawConfig, agentId?: string): boolean {
   const resolvedAgentId = normalizeAgentId(agentId ?? resolveDefaultAgentId(cfg));
   const list = cfg.agents?.list ?? [];
-  const hasExplicit = hasExplicitHeartbeatAgents(cfg);
+  const hasExplicit = hasExplicitSentryAgents(cfg);
   if (hasExplicit) {
     return list.some(
-      (entry) => Boolean(entry?.heartbeat) && normalizeAgentId(entry?.id) === resolvedAgentId,
+      (entry) => Boolean(entry?.sentry) && normalizeAgentId(entry?.id) === resolvedAgentId,
     );
   }
   return resolvedAgentId === resolveDefaultAgentId(cfg);
 }
 
-export function resolveHeartbeatIntervalMs(
+export function resolveSentryIntervalMs(
   cfg: OpenClawConfig,
   overrideEvery?: string,
-  heartbeat?: HeartbeatConfig,
+  sentry?: SentryConfig,
 ) {
   const raw =
     overrideEvery ??
-    heartbeat?.every ??
-    cfg.agents?.defaults?.heartbeat?.every ??
-    DEFAULT_HEARTBEAT_EVERY;
+    sentry?.every ??
+    cfg.agents?.defaults?.sentry?.every ??
+    DEFAULT_SENTRY_EVERY;
   if (!raw) {
     return null;
   }
@@ -69,41 +69,41 @@ export function resolveHeartbeatIntervalMs(
   return ms;
 }
 
-export function resolveHeartbeatSummaryForAgent(
+export function resolveSentrySummaryForAgent(
   cfg: OpenClawConfig,
   agentId?: string,
-): HeartbeatSummary {
-  const defaults = cfg.agents?.defaults?.heartbeat;
-  const overrides = agentId ? resolveAgentConfig(cfg, agentId)?.heartbeat : undefined;
-  const enabled = isHeartbeatEnabledForAgent(cfg, agentId);
+): SentrySummary {
+  const defaults = cfg.agents?.defaults?.sentry;
+  const overrides = agentId ? resolveAgentConfig(cfg, agentId)?.sentry : undefined;
+  const enabled = isSentryEnabledForAgent(cfg, agentId);
 
   if (!enabled) {
     return {
       enabled: false,
       every: "disabled",
       everyMs: null,
-      prompt: resolveHeartbeatPromptText(defaults?.prompt),
-      target: defaults?.target ?? DEFAULT_HEARTBEAT_TARGET,
+      prompt: resolveSentryPromptText(defaults?.prompt),
+      target: defaults?.target ?? DEFAULT_SENTRY_TARGET,
       model: defaults?.model,
-      ackMaxChars: Math.max(0, defaults?.ackMaxChars ?? DEFAULT_HEARTBEAT_ACK_MAX_CHARS),
+      ackMaxChars: Math.max(0, defaults?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS),
     };
   }
 
   const merged = defaults || overrides ? { ...defaults, ...overrides } : undefined;
-  const every = merged?.every ?? defaults?.every ?? overrides?.every ?? DEFAULT_HEARTBEAT_EVERY;
-  const everyMs = resolveHeartbeatIntervalMs(cfg, undefined, merged);
-  const prompt = resolveHeartbeatPromptText(
+  const every = merged?.every ?? defaults?.every ?? overrides?.every ?? DEFAULT_SENTRY_EVERY;
+  const everyMs = resolveSentryIntervalMs(cfg, undefined, merged);
+  const prompt = resolveSentryPromptText(
     merged?.prompt ?? defaults?.prompt ?? overrides?.prompt,
   );
   const target =
-    merged?.target ?? defaults?.target ?? overrides?.target ?? DEFAULT_HEARTBEAT_TARGET;
+    merged?.target ?? defaults?.target ?? overrides?.target ?? DEFAULT_SENTRY_TARGET;
   const model = merged?.model ?? defaults?.model ?? overrides?.model;
   const ackMaxChars = Math.max(
     0,
     merged?.ackMaxChars ??
       defaults?.ackMaxChars ??
       overrides?.ackMaxChars ??
-      DEFAULT_HEARTBEAT_ACK_MAX_CHARS,
+      DEFAULT_SENTRY_ACK_MAX_CHARS,
   );
 
   return {

@@ -8,7 +8,7 @@ import { isWhatsAppGroupJid, normalizeWhatsAppTarget } from "../../plugin-sdk/wh
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import {
-  resolveHeartbeatDeliveryTarget,
+  resolveSentryDeliveryTarget,
   resolveOutboundTarget,
   resolveSessionDeliveryTarget,
 } from "./targets.js";
@@ -423,10 +423,10 @@ describe("resolveSessionDeliveryTarget", () => {
   });
 
   const resolveHeartbeatTarget = (entry: SessionEntry, directPolicy?: "allow" | "block") =>
-    resolveHeartbeatDeliveryTarget({
+    resolveSentryDeliveryTarget({
       cfg: {},
       entry,
-      heartbeat: {
+      sentry: {
         target: "last",
         ...(directPolicy ? { directPolicy } : {}),
       },
@@ -557,7 +557,7 @@ describe("resolveSessionDeliveryTarget", () => {
     },
   ] satisfies Array<{
     name: string;
-    entry: NonNullable<Parameters<typeof resolveHeartbeatDeliveryTarget>[0]["entry"]>;
+    entry: NonNullable<Parameters<typeof resolveSentryDeliveryTarget>[0]["entry"]>;
     directPolicy?: "allow" | "block";
     expectedChannel: string;
     expectedTo?: string;
@@ -575,7 +575,7 @@ describe("resolveSessionDeliveryTarget", () => {
 
   it("allows heartbeat delivery to Discord DMs by default", () => {
     const cfg: OpenClawConfig = {};
-    const resolved = resolveHeartbeatDeliveryTarget({
+    const resolved = resolveSentryDeliveryTarget({
       cfg,
       entry: {
         sessionId: "sess-heartbeat-discord-dm",
@@ -583,7 +583,7 @@ describe("resolveSessionDeliveryTarget", () => {
         lastChannel: "discord",
         lastTo: "user:12345",
       },
-      heartbeat: {
+      sentry: {
         target: "last",
       },
     });
@@ -594,7 +594,7 @@ describe("resolveSessionDeliveryTarget", () => {
 
   it("keeps heartbeat delivery to Discord channels", () => {
     const cfg: OpenClawConfig = {};
-    const resolved = resolveHeartbeatDeliveryTarget({
+    const resolved = resolveSentryDeliveryTarget({
       cfg,
       entry: {
         sessionId: "sess-heartbeat-discord-channel",
@@ -602,7 +602,7 @@ describe("resolveSessionDeliveryTarget", () => {
         lastChannel: "discord",
         lastTo: "channel:999",
       },
-      heartbeat: {
+      sentry: {
         target: "last",
       },
     });
@@ -633,9 +633,9 @@ describe("resolveSessionDeliveryTarget", () => {
 
   it("parses explicit heartbeat topic targets into threadId", () => {
     const cfg: OpenClawConfig = {};
-    const resolved = resolveHeartbeatDeliveryTarget({
+    const resolved = resolveSentryDeliveryTarget({
       cfg,
-      heartbeat: {
+      sentry: {
         target: "telegram",
         to: "-10063448508:topic:1008013",
       },

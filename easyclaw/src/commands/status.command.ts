@@ -4,7 +4,7 @@ import { resolveGatewayPort } from "../config/config.js";
 import { buildGatewayConnectionDetails, callGateway } from "../gateway/call.js";
 import { info } from "../globals.js";
 import { formatTimeAgo } from "../infra/format-time/format-relative.ts";
-import type { HeartbeatEventPayload } from "../infra/heartbeat-events.js";
+import type { SentryEventPayload } from "../infra/sentry-events.js";
 import { normalizeUpdateChannel, resolveUpdateChannelDisplay } from "../infra/update-channels.js";
 import { formatGitInstallLabel } from "../infra/update-check.js";
 import {
@@ -175,7 +175,7 @@ export async function statusCommand(
     : undefined;
   const lastHeartbeat =
     opts.deep && gatewayReachable
-      ? await callGateway<HeartbeatEventPayload | null>({
+      ? await callGateway<SentryEventPayload | null>({
           method: "last-heartbeat",
           params: {},
           timeoutMs: opts.timeoutMs,

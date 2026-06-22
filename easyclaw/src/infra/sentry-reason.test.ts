@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  isHeartbeatActionWakeReason,
-  isHeartbeatEventDrivenReason,
-  normalizeHeartbeatWakeReason,
-  resolveHeartbeatReasonKind,
-} from "./heartbeat-reason.js";
+  isSentryActionWakeReason,
+  isSentryEventDrivenReason,
+  normalizeSentryWakeReason,
+  resolveSentryReasonKind,
+} from "./sentry-reason.js";
 
 describe("heartbeat-reason", () => {
   it.each([
@@ -12,7 +12,7 @@ describe("heartbeat-reason", () => {
     { value: "  ", expected: "requested" },
     { value: undefined, expected: "requested" },
   ])("normalizes wake reasons for %j", ({ value, expected }) => {
-    expect(normalizeHeartbeatWakeReason(value)).toBe(expected);
+    expect(normalizeSentryWakeReason(value)).toBe(expected);
   });
 
   it.each([
@@ -31,7 +31,7 @@ describe("heartbeat-reason", () => {
     { value: "", expected: "other" },
     { value: undefined, expected: "other" },
   ])("classifies reason kinds for %j", ({ value, expected }) => {
-    expect(resolveHeartbeatReasonKind(value)).toBe(expected);
+    expect(resolveSentryReasonKind(value)).toBe(expected);
   });
 
   it.each([
@@ -44,7 +44,7 @@ describe("heartbeat-reason", () => {
     { value: "manual", expected: false },
     { value: "other", expected: false },
   ])("matches event-driven behavior for %j", ({ value, expected }) => {
-    expect(isHeartbeatEventDrivenReason(value)).toBe(expected);
+    expect(isSentryEventDrivenReason(value)).toBe(expected);
   });
 
   it.each([
@@ -55,6 +55,6 @@ describe("heartbeat-reason", () => {
     { value: "cron:job-1", expected: false },
     { value: "retry", expected: false },
   ])("matches action-priority wake behavior for %j", ({ value, expected }) => {
-    expect(isHeartbeatActionWakeReason(value)).toBe(expected);
+    expect(isSentryActionWakeReason(value)).toBe(expected);
   });
 });
