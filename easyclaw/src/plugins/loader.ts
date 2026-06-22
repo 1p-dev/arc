@@ -413,6 +413,15 @@ function createPluginRecord(params: {
   };
 }
 
+/**
+ * Plugins whose load/register failure must take the gateway DOWN rather than boot it into a
+ * broken state. Without team-orchestration every app RPC answers "unknown method" and the UI
+ * falls back to the onboarding screen, yet the process stays `active` -- a silent failure that
+ * hid a stale/version-skewed deploy for hours (2026-06-22). Fail loud: exit so systemd restarts
+ * and a bad deploy crash-loops visibly instead of presenting a dead shell.
+ */
+const CRITICAL_PLUGIN_IDS = new Set(["team-orchestration"]);
+
 function recordPluginError(params: {
   logger: PluginLogger;
   registry: PluginRegistry;
@@ -423,6 +432,9 @@ function recordPluginError(params: {
   error: unknown;
   logPrefix: string;
   diagnosticMessagePrefix: string;
+  /** True only on the real gateway activation pass (`shouldActivate && !validateOnly`); never
+   *  on validate/snapshot/scoped loads, where a recorded error must stay non-fatal. */
+  fatalOnCriticalActivation: boolean;
 }) {
   const errorText =
     process.env.OPENCLAW_PLUGIN_LOADER_DEBUG_STACKS === "1" &&
@@ -446,6 +458,21 @@ function recordPluginError(params: {
     source: params.record.source,
     message: `${params.diagnosticMessagePrefix}${displayError}`,
   });
+
+  if (
+    params.fatalOnCriticalActivation &&
+    CRITICAL_PLUGIN_IDS.has(params.record.id) &&
+    process.env.OPENCLAW_ALLOW_CRITICAL_PLUGIN_FAILURE !== "1"
+  ) {
+    params.logger.error(
+      `[plugins] FATAL: critical plugin "${params.record.id}" failed to load/register, so the ` +
+        `gateway cannot serve app RPCs -- every method would answer "unknown method" and the UI ` +
+        `would fall back to onboarding. Exiting so the failure is visible and systemd restarts; a ` +
+        `broken or version-skewed deploy must fail loud, not boot into a dead shell. Set ` +
+        `OPENCLAW_ALLOW_CRITICAL_PLUGIN_FAILURE=1 to boot anyway. Error: ${displayError}`,
+    );
+    process.exit(1);
+  }
 }
 
 function pushDiagnostics(diagnostics: PluginDiagnostic[], append: PluginDiagnostic[]) {
@@ -1199,6 +1226,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         error: err,
         logPrefix: `[plugins] ${record.id} failed to load from ${record.source}: `,
         diagnosticMessagePrefix: "failed to load plugin: ",
+        fatalOnCriticalActivation: shouldActivate && !validateOnly,
       });
       continue;
     }
@@ -1365,6 +1393,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
         error: err,
         logPrefix: `[plugins] ${record.id} failed during register from ${record.source}: `,
         diagnosticMessagePrefix: "plugin failed during register: ",
+        fatalOnCriticalActivation: shouldActivate && !validateOnly,
       });
     }
   }
