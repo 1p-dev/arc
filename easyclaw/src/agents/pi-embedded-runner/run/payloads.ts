@@ -20,12 +20,17 @@ import {
   formatReasoningMessage,
 } from "../../pi-embedded-utils.js";
 import { isLikelyMutatingToolName } from "../../tool-mutation.js";
+import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 
 type ToolMetaEntry = { toolName: string; meta?: string };
 type LastToolError = {
   toolName: string;
   meta?: string;
   error?: string;
+  /** Structured failure kind + remedy, when the producer attached one. Carried
+   *  at runtime via the shallow spread of state.lastToolError; used here to
+   *  append an agent-facing remedy to the warning. */
+  errorContext?: ToolErrorContext;
   mutatingAction?: boolean;
   actionFingerprint?: string;
 };
@@ -304,7 +309,13 @@ export function buildEmbeddedRunPayloads(params: {
         warningPolicy.includeDetails && params.lastToolError.error
           ? `: ${params.lastToolError.error}`
           : "";
-      const warningText = `⚠️ ${toolSummary} failed${errorSuffix}`;
+      // Append the structured remedy when the producer attached one, so the
+      // warning tells the agent what to do next (load / retry / use another
+      // action). Absent on the legacy/uncoerced path — then the text is exactly
+      // as before.
+      const remedy = params.lastToolError.errorContext?.remedy?.trim();
+      const remedySuffix = remedy ? ` (${remedy})` : "";
+      const warningText = `⚠️ ${toolSummary} failed${errorSuffix}${remedySuffix}`;
       const normalizedWarning = normalizeTextForComparison(warningText);
       const duplicateWarning = normalizedWarning
         ? replyItems.some((item) => {

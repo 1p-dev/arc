@@ -34,6 +34,20 @@ export interface ToolErrorContext {
 }
 
 /**
+ * The narrow "Tool X not found / is not available" message shape — quote-aware,
+ * no capture group. This is the canonical easyclaw home for the regex that was
+ * copy-pasted into the circuit breaker (and, across the package boundary, the
+ * plugin's turn-failures / tool-not-found tracker — those keep their own copy
+ * because the plugin bundle cannot import easyclaw/src). Kept deliberately
+ * NARROWER than `classifyToolError`'s `missing` branch (which also matches
+ * "unknown channel", "not registered", …) so a consumer can opt for the strict
+ * shape when it needs parity with the old behaviour. The breaker uses this as
+ * its fallback when no structured `errorContext` is present.
+ */
+export const TOOL_NOT_FOUND_MESSAGE_REGEX =
+  /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
+
+/**
  * Best-effort classification of a thrown tool-error MESSAGE into a kind. Deliberately
  * CONSERVATIVE: returns `undefined` when not confident, so the catch-all boundary
  * never mislabels. A tool that knows its own kind should set it explicitly via

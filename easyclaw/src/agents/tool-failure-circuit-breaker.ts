@@ -21,6 +21,9 @@
  * progress). A new user message / new turn starts a fresh run with fresh state.
  */
 
+import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "./tools/tool-error-context.js";
+import type { ToolErrorContext } from "./tools/tool-error-context.js";
+
 /** Consecutive `Tool X not found` / `is not available` failures before abort.
  *  Low — these are deterministically unrecoverable by retry. */
 export const NOT_FOUND_ABORT_THRESHOLD = 6;
@@ -32,9 +35,6 @@ export const SAME_FAILURE_ABORT_THRESHOLD = 16;
  *  "wiggles" arguments to dodge the identical-streak detector — every wiggle is
  *  still a failure, so this climbs regardless. */
 export const ANY_FAILURE_ABORT_THRESHOLD = 30;
-
-const UNKNOWN_TOOL_ERROR_REGEX =
-  /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
 
 export interface ToolFailureBreakerState {
   lastFingerprint?: string;
@@ -56,6 +56,10 @@ export interface ToolFailureBreakerInput {
   isError: boolean;
   toolName: string;
   errorMessage?: string;
+  /** Structured failure kind, when the producer attached one. When present it is
+   *  authoritative for the not-found decision (kind "missing"); when absent we
+   *  fall back to matching the message shape. */
+  errorContext?: ToolErrorContext;
 }
 
 export type ToolFailureBreakerDecision =
@@ -92,7 +96,19 @@ export function recordToolFailureForAbort(
 
   const toolName = (input.toolName || "tool").trim() || "tool";
   const errorMessage = input.errorMessage ?? "";
-  const isNotFound = UNKNOWN_TOOL_ERROR_REGEX.test(errorMessage);
+  // The fast not-found abort (threshold 6) is for a genuine unknown-TOOL loop —
+  // "Tool X not found / is not available" — which classifyToolError's "missing"
+  // kind is too COARSE to stand in for: it also covers "Session/Skill/Agent not
+  // found", "no such file" (ENOENT), and "channel not loaded", all recoverable
+  // exploration errors that belong on the slower generic streak (threshold 30).
+  // So the structured kind can only SUPPRESS a not-found (a tool that sets a
+  // non-"missing" kind on a not-found-shaped message opts out); the narrow
+  // message shape stays the gate that PROMOTES to the fast path. When no
+  // envelope is attached, behaviour is the byte-identical regex as before.
+  const matchesNotFoundShape = TOOL_NOT_FOUND_MESSAGE_REGEX.test(errorMessage);
+  const isNotFound = input.errorContext
+    ? input.errorContext.kind === "missing" && matchesNotFoundShape
+    : matchesNotFoundShape;
 
   state.anyStreak += 1;
   state.notFoundStreak = isNotFound ? state.notFoundStreak + 1 : 0;

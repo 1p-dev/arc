@@ -6,6 +6,7 @@ import type { SessionSystemPromptReport } from "../../../config/sessions/types.j
 import type { ContextEngine } from "../../../context-engine/types.js";
 import type { PluginHookBeforeAgentStartResult } from "../../../plugins/types.js";
 import type { MessagingToolSend } from "../../pi-embedded-messaging.js";
+import type { ToolErrorContext } from "../../tools/tool-error-context.js";
 import type { NormalizedUsage } from "../../usage.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
 
@@ -50,6 +51,7 @@ export type EmbeddedRunAttemptResult = {
     toolName: string;
     meta?: string;
     error?: string;
+    errorContext?: ToolErrorContext;
     mutatingAction?: boolean;
     actionFingerprint?: string;
   };

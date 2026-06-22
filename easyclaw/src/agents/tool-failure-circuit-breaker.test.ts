@@ -102,4 +102,57 @@ describe("tool-failure circuit breaker", () => {
     expect(decision.abort).toBe(true);
     if (decision.abort) expect(decision.kind).toBe("thrash");
   });
+
+  // Phase 2: the fast not-found path requires the genuine "Tool X not found"
+  // SHAPE. The coarse kind:"missing" (which also covers "Session/Skill not
+  // found", ENOENT, "channel not loaded") must NOT promote those recoverable
+  // exploration errors to the threshold-6 abort — they stay on the generic
+  // threshold-30 streak.
+  it("kind 'missing' WITHOUT the tool-not-found shape does NOT drop to the fast abort (stays on the generic streak)", () => {
+    const state = createToolFailureBreakerState();
+    // six DISTINCT recoverable "missing" errors (different targets) — pre-phase-2
+    // these had distinct fingerprints and never accumulated; they must not abort.
+    for (let i = 0; i < NOT_FOUND_ABORT_THRESHOLD; i += 1) {
+      const decision = recordToolFailureForAbort(state, {
+        isError: true,
+        toolName: "sessions_send",
+        errorMessage: `Session not found: s-${i}`,
+        errorContext: { kind: "missing" },
+      });
+      expect(decision.abort).toBe(false);
+    }
+    expect(state.notFoundStreak).toBe(0);
+    expect(state.anyStreak).toBe(NOT_FOUND_ABORT_THRESHOLD);
+  });
+
+  it("kind 'missing' WITH the tool-not-found shape still drops to the fast abort", () => {
+    const state = createToolFailureBreakerState();
+    let decision = { abort: false } as ReturnType<typeof recordToolFailureForAbort>;
+    for (let i = 0; i < NOT_FOUND_ABORT_THRESHOLD; i += 1) {
+      decision = recordToolFailureForAbort(state, {
+        isError: true,
+        toolName: "process",
+        errorMessage: "Tool process not found",
+        errorContext: { kind: "missing" },
+      });
+    }
+    expect(decision.abort).toBe(true);
+    if (decision.abort) expect(decision.kind).toBe("unknown_tool");
+  });
+
+  it("a non-'missing' errorContext kind suppresses the not-found path even when the message shape matches", () => {
+    const state = createToolFailureBreakerState();
+    // message DOES match the not-found regex, but the envelope says transient —
+    // the structured kind suppresses the fast path, so notFoundStreak never climbs.
+    for (let i = 0; i < NOT_FOUND_ABORT_THRESHOLD; i += 1) {
+      recordToolFailureForAbort(state, {
+        isError: true,
+        toolName: "process",
+        errorMessage: "Tool process not found",
+        errorContext: { kind: "transient", retriable: true },
+      });
+    }
+    expect(state.notFoundStreak).toBe(0);
+    expect(state.anyStreak).toBe(NOT_FOUND_ABORT_THRESHOLD);
+  });
 });

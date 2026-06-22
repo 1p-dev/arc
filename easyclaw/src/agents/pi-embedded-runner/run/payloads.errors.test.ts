@@ -237,6 +237,37 @@ describe("buildEmbeddedRunPayloads", () => {
     });
   });
 
+  it("appends the errorContext remedy to the warning (independent of the verbose detail gate)", () => {
+    // Mutating action -> warning always shows; verbose off -> the raw error
+    // detail is suppressed, but the structured remedy is still appended.
+    const payloads = buildPayloads({
+      lastToolError: {
+        toolName: "oc_message",
+        meta: "list",
+        error: "Channel email does not support the list action.",
+        errorContext: { kind: "unsupported", remedy: "use the send action" },
+        mutatingAction: true,
+      },
+      verboseLevel: "off",
+    });
+
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.isError).toBe(true);
+    expect(payloads[0]?.text).toContain("(use the send action)");
+    // detail stays gated behind verbose
+    expect(payloads[0]?.text).not.toContain("does not support the list action");
+  });
+
+  it("does not append a remedy suffix when no errorContext is present", () => {
+    const payloads = buildPayloads({
+      lastToolError: { toolName: "write", error: "disk full", mutatingAction: true },
+      verboseLevel: "off",
+    });
+
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]?.text).not.toContain("(");
+  });
+
   it("does not add tool error fallback when assistant text exists after tool calls", () => {
     const payloads = buildPayloads({
       assistantTexts: ["Checked the page and recovered with final answer."],

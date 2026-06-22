@@ -528,6 +528,10 @@ export async function handleToolExecutionEnd(
       isError: isToolError,
       toolName,
       errorMessage: breakerError,
+      // Reuse the structured kind computed above (set on lastToolError) so the
+      // breaker derives "not found" from errorContext.kind instead of re-matching
+      // the string. Only on an error result — a success clears lastToolError.
+      errorContext: isToolError ? ctx.state.lastToolError?.errorContext : undefined,
     });
     if (decision.abort && ctx.params.sessionId) {
       ctx.log.warn(
