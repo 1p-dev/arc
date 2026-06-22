@@ -39,7 +39,21 @@ export * from "../infra/system-events.js";
 export * from "../infra/system-message.ts";
 export * from "../infra/tmp-openclaw-dir.js";
 export * from "../infra/transport-ready.js";
-export * from "../infra/webhook-registry-bridge.js";
+// Unified inbound-webhook registry (Plan 04): gateway-owned, surfaced to plugins
+// for read (webhook.list) + lifecycle (enable/disable, revoke). Deliberately a
+// NARROW re-export -- CRUD/reconcile/fire-tracking + the test hook stay internal
+// to the gateway and are NOT public plugin-sdk API.
+export {
+  listEndpoints,
+  setEndpointEnabled,
+  revokeEndpoint,
+  type WebhookEndpoint,
+  type WebhookEndpointKind,
+  type WebhookEndpointSource,
+  type WebhookAuth,
+  type WebhookRevokeReason,
+  type ListEndpointsOptions,
+} from "../infra/webhook-endpoints.js";
 export * from "../infra/wsl.ts";
 export { createRuntimeOutboundDelegates } from "../channels/plugins/runtime-forwarders.js";
 export * from "./ssrf-policy.js";

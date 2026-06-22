@@ -54,7 +54,7 @@ import {
   resolveHookChannel,
   resolveHookDeliver,
 } from "./hooks.js";
-import { getWebhookRegistryBridge } from "../infra/webhook-registry-bridge.js";
+import { recordEndpointFireByName } from "../infra/webhook-endpoints.js";
 import { sendGatewayAuthFailure, setDefaultSecurityHeaders } from "./http-common.js";
 import { getBearerToken } from "./http-utils.js";
 import { resolveRequestClientIp } from "./net.js";
@@ -574,7 +574,7 @@ export function createHooksRequestHandler(
         return true;
       }
       dispatchWakeHook(normalized.value);
-      getWebhookRegistryBridge()?.recordFire("wake", { ok: true });
+      recordEndpointFireByName("wake", { ok: true });
       sendJson(res, 200, { ok: true, mode: normalized.value.mode });
       return true;
     }
@@ -635,7 +635,7 @@ export function createHooksRequestHandler(
         externalContentSource: "webhook",
       });
       rememberHookRunId(replayKey, runId, now);
-      getWebhookRegistryBridge()?.recordFire("agent", { ok: true });
+      recordEndpointFireByName("agent", { ok: true });
       sendJson(res, 200, { ok: true, runId });
       return true;
     }
@@ -663,7 +663,7 @@ export function createHooksRequestHandler(
               text: mapped.action.text,
               mode: mapped.action.mode,
             });
-            getWebhookRegistryBridge()?.recordFire(subPath, { ok: true });
+            recordEndpointFireByName(subPath, { ok: true });
             sendJson(res, 200, { ok: true, mode: mapped.action.mode });
             return true;
           }
@@ -692,12 +692,12 @@ export function createHooksRequestHandler(
               accountId: mapped.action.accountId,
             });
             if (!result.ok) {
-              getWebhookRegistryBridge()?.recordFire(subPath, { ok: false, error: result.error });
+              recordEndpointFireByName(subPath, { ok: false, error: result.error });
               sendJson(res, result.status, { ok: false, error: result.error });
               return true;
             }
             rememberHookRunId(replayKey, "notify", now);
-            getWebhookRegistryBridge()?.recordFire(subPath, { ok: true });
+            recordEndpointFireByName(subPath, { ok: true });
             sendJson(res, 200, { ok: true, delivered: true });
             return true;
           }
@@ -769,7 +769,7 @@ export function createHooksRequestHandler(
             }),
           });
           rememberHookRunId(replayKey, runId, now);
-          getWebhookRegistryBridge()?.recordFire(subPath, { ok: true });
+          recordEndpointFireByName(subPath, { ok: true });
           sendJson(res, 200, { ok: true, runId });
           return true;
         }

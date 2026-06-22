@@ -21,19 +21,15 @@
 // programmer errors throw.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { setWebhookRegistryBridge } from "openclaw/plugin-sdk/infra-runtime";
+// The unified-endpoint registry is gateway-owned (Plan 04); we read it via the
+// plugin-sdk re-export (plugin -> gateway, the allowed direction). webhook.list
+// surfaces it; the lifecycle RPCs manage it.
+import { listEndpoints, revokeEndpoint, setEndpointEnabled } from "openclaw/plugin-sdk/infra-runtime";
 import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import { listSubscriptions, unregisterSubscription } from "./subscriptions.js";
 import { getPublicBaseUrl } from "../runtime/capabilities.js";
-import {
-  listEndpoints,
-  recordEndpointFireByName,
-  revokeEndpoint,
-  setEndpointEnabled,
-} from "./endpoints.js";
-import { reconcileEndpoints, type EndpointSpec } from "./endpoints-reconcile.js";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {
@@ -208,23 +204,6 @@ export function registerWebhookVerbs(api: OpenClawPluginApi): void {
     };
   });
 
-  // Reverse capability seam (Plan 04): let the gateway record `/hooks` fires and
-  // reconcile config-declared hooks into the unified registry without importing
-  // plugin code. Fail-open on the gateway side -- if this is never called, the
-  // gateway behaves exactly as before. (Registration is idempotent; the plugin
-  // is evaluated in several gateway contexts and the last writer wins.)
-  setWebhookRegistryBridge({
-    recordFire: (name, outcome) => recordEndpointFireByName(name, outcome),
-    reconcileConfigHooks: (specs, opts) => {
-      try {
-        reconcileEndpoints("config", specs as EndpointSpec[], {
-          revokeMissing: opts?.revokeMissing,
-        });
-      } catch (err) {
-        console.warn(`[webhooks] config reconcile failed: ${(err as Error).message}`);
-      }
-    },
-  });
 }
 
 function requiredString(v: unknown, name: string): string {

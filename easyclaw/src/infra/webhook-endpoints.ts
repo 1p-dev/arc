@@ -1,18 +1,118 @@
-// Unified inbound-webhook registry (Plan 04, Phase 0).
+// Unified inbound-webhook registry (Plan 04) -- gateway-owned.
 //
-// One row per inbound endpoint in `webhook_endpoints`, whatever it dispatches
-// to. This is the single source of truth for "what endpoints exist" plus
-// per-endpoint fire tracking, so /manage/webhooks can list ALL of them (today
-// only the Flowdown surfaces are visible; the gateway `/hooks` ones are not).
+// One row per inbound endpoint, whatever it dispatches to (flow_trigger /
+// agent_turn / notify / one_shot / consumer). The single source of truth for
+// "what endpoints exist" + per-endpoint fire tracking, so /manage/webhooks can
+// show ALL of them -- including the gateway /hooks endpoints the Flowdown
+// webhook surfaces never saw.
 //
-// This module is pure registry CRUD -- no HTTP, no dispatch. The ingress
-// resolver, the gateway<->plugin record/resolve seam, the superset
-// `webhook.list`, and the config reconciler compose these primitives (Phase 1).
+// This lives in easyclaw (the gateway) rather than the plugin so the gateway
+// /hooks handler + config reconcile can call it DIRECTLY -- no cross-package
+// bridge. The table sits in the shared orchestration DB
+// (`<state>/jobs/orchestration.db`, the same file the plugin uses), opened on a
+// gateway-owned connection; the gateway OWNS the schema for this one table. The
+// plugin's `webhook.list` reads the same rows via the plugin-sdk re-export
+// (plugin -> easyclaw, the allowed direction).
 //
-// Build spec: planning/scheduling-automation/04-unified-webhooks.md section 10.
+// Build spec: planning/scheduling-automation/04-unified-webhooks.md section 11.
 
 import { createHash, randomBytes } from "node:crypto";
-import { getDb, sqlParams } from "../db.js";
+import { existsSync, mkdirSync } from "node:fs";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { resolveStateDir } from "../config/paths.js";
+
+const require = createRequire(import.meta.url);
+
+// ---------------------------------------------------------------------------
+// DB access (gateway-owned connection to the shared orchestration DB)
+// ---------------------------------------------------------------------------
+
+let _db: DatabaseSync | null = null;
+let _dbPathOverride: string | null = null;
+
+function dbPath(): string {
+  if (_dbPathOverride) return _dbPathOverride;
+  // Same file the plugin's db.ts uses: <state>/jobs/orchestration.db. Both
+  // packages resolve the canonical openclaw state dir, so this is identical.
+  return join(resolveStateDir(), "jobs", "orchestration.db");
+}
+
+/** Test-only: route the registry DB (e.g. ":memory:") and drop the cached handle. */
+export function setWebhookDbPathForTests(path: string | null): void {
+  if (_db) {
+    try {
+      _db.close();
+    } catch {
+      /* ignore */
+    }
+    _db = null;
+  }
+  _dbPathOverride = path;
+}
+
+function getDb(): DatabaseSync {
+  if (_db) return _db;
+  const p = dbPath();
+  if (p !== ":memory:") {
+    const dir = dirname(p);
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  }
+  const { DatabaseSync } = require("node:sqlite") as typeof import("node:sqlite");
+  _db = new DatabaseSync(p);
+  // Cooperate with the plugin's connection to the same file: WAL + a busy
+  // timeout so overlapping writers wait instead of failing SQLITE_BUSY.
+  try {
+    _db.exec("PRAGMA journal_mode = WAL");
+    _db.exec("PRAGMA busy_timeout = 5000");
+    _db.exec("PRAGMA synchronous = NORMAL");
+  } catch {
+    /* pragmas are advisory */
+  }
+  ensureSchema(_db);
+  return _db;
+}
+
+function ensureSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS webhook_endpoints (
+      id            TEXT PRIMARY KEY,
+      name          TEXT NOT NULL,
+      kind          TEXT NOT NULL,
+      target        TEXT NOT NULL DEFAULT '{}',
+      source        TEXT NOT NULL,
+      owner         TEXT,
+      creator       TEXT,
+      auth          TEXT NOT NULL DEFAULT '{"mode":"path"}',
+      enabled       INTEGER NOT NULL DEFAULT 1,
+      oneShot       INTEGER NOT NULL DEFAULT 0,
+      contentTypes  TEXT NOT NULL DEFAULT '[]',
+      maxBytes      INTEGER NOT NULL DEFAULT 1048576,
+      ipAllowlist   TEXT,
+      createdAt     INTEGER NOT NULL,
+      expiresAt     INTEGER,
+      revokedAt     INTEGER,
+      revokedReason TEXT,
+      lastFiredAt   INTEGER,
+      fireCount     INTEGER NOT NULL DEFAULT 0,
+      lastError     TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_whk_kind    ON webhook_endpoints(kind);
+    CREATE INDEX IF NOT EXISTS idx_whk_source  ON webhook_endpoints(source);
+    CREATE INDEX IF NOT EXISTS idx_whk_expires ON webhook_endpoints(expiresAt);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_whk_name_active
+      ON webhook_endpoints(name) WHERE revokedAt IS NULL;
+  `);
+}
+
+function sqlParams(...values: unknown[]): SQLInputValue[] {
+  return values.map((v) => (v === undefined ? null : v)) as SQLInputValue[];
+}
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
 
 export type WebhookEndpointKind =
   | "flow_trigger"
@@ -27,15 +127,9 @@ export type WebhookAuthMode = "path" | "hmac" | "bearer";
 
 export type WebhookAuth = {
   mode: WebhookAuthMode;
-  /** HMAC: the request header carrying the signature (e.g. x-hub-signature-256). */
   signingHeader?: string;
-  /** HMAC: the digest algorithm (e.g. sha256). */
   signingAlgorithm?: string;
-  /**
-   * HMAC: the NAME of the env var holding the shared secret -- never the secret
-   * itself. An agent/operator can reference one, but the endpoint is inert
-   * (fail-closed) until an operator provisions that env var (section 10, gap 10).
-   */
+  /** Env-var NAME holding the secret (never the secret itself). Fail-closed if unset. */
   secretRef?: string;
 };
 
@@ -48,7 +142,6 @@ export const REVOKE_REASONS = [
 ] as const;
 export type WebhookRevokeReason = (typeof REVOKE_REASONS)[number];
 
-/** A hydrated registry row. `target` is kind-specific; callers validate its shape. */
 export type WebhookEndpoint = {
   id: string;
   name: string;
@@ -73,7 +166,6 @@ export type WebhookEndpoint = {
 };
 
 export type CreateEndpointInput = {
-  /** Path segment. Omit to mint a 22-char random secret name (path-as-secret). */
   name?: string;
   kind: WebhookEndpointKind;
   target: Record<string, unknown>;
@@ -86,35 +178,27 @@ export type CreateEndpointInput = {
   maxBytes?: number;
   ipAllowlist?: string[] | null;
   expiresAt?: number | null;
-  /** Override the minted id (deterministic backfill/config rows). */
   id?: string;
 };
 
-/** Thrown by createEndpoint when an ACTIVE row already owns the name. */
 export class WebhookEndpointNameInUseError extends Error {
-  constructor(public readonly name: string) {
-    super(`webhook endpoint name in use: ${name}`);
+  constructor(public readonly endpointName: string) {
+    super(`webhook endpoint name in use: ${endpointName}`);
     this.name = "WebhookEndpointNameInUseError";
   }
 }
 
 const DEFAULT_MAX_BYTES = 1_048_576;
 
-/** Random opaque id for runtime/agent-minted rows. */
 export function mintEndpointId(): string {
   return `whk_${randomBytes(12).toString("hex")}`;
 }
 
-/**
- * Deterministic id for backfilled / config-reconciled rows, so re-running the
- * backfill or a config reload upserts the same row instead of duplicating it
- * (section 10, gap 13). Stable for a given (source, key).
- */
+/** Stable id for backfilled / config-reconciled rows (idempotent re-runs). */
 export function deriveEndpointId(source: WebhookEndpointSource, key: string): string {
   return `whk_${createHash("sha256").update(`${source}:${key}`, "utf-8").digest("hex").slice(0, 24)}`;
 }
 
-/** Mint a 22-char URL-safe random name that doubles as the path-as-secret. */
 export function mintEndpointName(): string {
   return randomBytes(16).toString("base64url");
 }
@@ -126,10 +210,10 @@ function normalizeAuth(auth: WebhookAuth | undefined): WebhookAuth {
   return auth;
 }
 
-/**
- * Insert a brand-new endpoint. Mints id + name if not supplied. Throws
- * WebhookEndpointNameInUseError if an active row already holds the name.
- */
+// ---------------------------------------------------------------------------
+// CRUD
+// ---------------------------------------------------------------------------
+
 export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
   const id = input.id ?? mintEndpointId();
   const name = input.name && input.name.trim() ? input.name.trim() : mintEndpointName();
@@ -142,7 +226,6 @@ export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
       : DEFAULT_MAX_BYTES;
   const ipAllowlist =
     Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
-
   try {
     getDb()
       .prepare(
@@ -170,25 +253,14 @@ export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
         ),
       );
   } catch (err) {
-    if (isUniqueNameViolation(err)) {
-      throw new WebhookEndpointNameInUseError(name);
-    }
+    if (isUniqueNameViolation(err)) throw new WebhookEndpointNameInUseError(name);
     throw err;
   }
   const row = getEndpointById(id);
-  if (!row) {
-    throw new Error(`webhook endpoint ${id} vanished immediately after insert`);
-  }
+  if (!row) throw new Error(`webhook endpoint ${id} vanished immediately after insert`);
   return row;
 }
 
-/**
- * Create-or-update by id, for deterministic backfill / config-reconcile rows.
- * PRESERVES the operator's `enabled` override and the fire counters; refreshes
- * the definitional fields; and reactivates a previously config-removed row
- * (clears revokedAt). The `enabled` preservation is load-bearing: a UI disable
- * must not silently re-enable on the next config reload (section 10, gap 6).
- */
 export function upsertEndpoint(input: CreateEndpointInput & { id: string }): WebhookEndpoint {
   const now = Date.now();
   const auth = normalizeAuth(input.auth);
@@ -200,7 +272,6 @@ export function upsertEndpoint(input: CreateEndpointInput & { id: string }): Web
       : DEFAULT_MAX_BYTES;
   const ipAllowlist =
     Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
-
   try {
     getDb()
       .prepare(
@@ -243,15 +314,11 @@ export function upsertEndpoint(input: CreateEndpointInput & { id: string }): Web
         ),
       );
   } catch (err) {
-    if (isUniqueNameViolation(err)) {
-      throw new WebhookEndpointNameInUseError(name);
-    }
+    if (isUniqueNameViolation(err)) throw new WebhookEndpointNameInUseError(name);
     throw err;
   }
   const row = getEndpointById(input.id);
-  if (!row) {
-    throw new Error(`webhook endpoint ${input.id} vanished immediately after upsert`);
-  }
+  if (!row) throw new Error(`webhook endpoint ${input.id} vanished immediately after upsert`);
   return row;
 }
 
@@ -262,10 +329,13 @@ export function getEndpointById(id: string): WebhookEndpoint | null {
   return row ? hydrate(row) : null;
 }
 
-/**
- * Resolve the single ACTIVE endpoint for a path name: not revoked, enabled, and
- * not expired. This is what the ingress calls per inbound POST.
- */
+export function getEndpointByName(name: string): WebhookEndpoint | null {
+  const row = getDb()
+    .prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE name = ? AND revokedAt IS NULL`)
+    .get(name) as RawRow | undefined;
+  return row ? hydrate(row) : null;
+}
+
 export function resolveEndpoint(name: string, nowMs: number = Date.now()): WebhookEndpoint | null {
   const row = getDb()
     .prepare(
@@ -277,44 +347,6 @@ export function resolveEndpoint(name: string, nowMs: number = Date.now()): Webho
   return row ? hydrate(row) : null;
 }
 
-/**
- * Look up the active (non-revoked) row for a name, IGNORING the enabled flag.
- * Used for fire recording: a fire may land on a tracking-only or disabled row
- * (during the bridge phase the gateway still serves config hooks regardless of
- * the registry's enabled flag), and we still want to count it. Distinct from
- * resolveEndpoint, which gates on enabled for *serving*.
- */
-export function getEndpointByName(name: string): WebhookEndpoint | null {
-  const row = getDb()
-    .prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE name = ? AND revokedAt IS NULL`)
-    .get(name) as RawRow | undefined;
-  return row ? hydrate(row) : null;
-}
-
-/** Record a fire by endpoint NAME (the gateway knows the path name, not the row id). */
-export function recordEndpointFireByName(
-  name: string,
-  outcome: { ok: boolean; error?: string | null },
-  nowMs: number = Date.now(),
-): void {
-  try {
-    const row = getEndpointByName(name);
-    if (row) {
-      recordEndpointFire(row.id, outcome, nowMs);
-    }
-  } catch (err) {
-    console.warn(
-      `[webhook-endpoints] recordEndpointFireByName failed for ${name}: ${(err as Error).message}`,
-    );
-  }
-}
-
-/**
- * Record an inbound fire. Best-effort: a counter write must NEVER fail the
- * delivery (section 10, gap 14), so this swallows DB errors. Bumps fireCount +
- * lastFiredAt always; sets/clears lastError by outcome; revokes a one-shot row
- * after a successful fire.
- */
 export function recordEndpointFire(
   id: string,
   outcome: { ok: boolean; error?: string | null },
@@ -332,8 +364,21 @@ export function recordEndpointFire(
       ).run(...sqlParams(nowMs, id));
     }
   } catch (err) {
+    console.warn(`[webhook-endpoints] recordEndpointFire failed for ${id}: ${(err as Error).message}`);
+  }
+}
+
+export function recordEndpointFireByName(
+  name: string,
+  outcome: { ok: boolean; error?: string | null },
+  nowMs: number = Date.now(),
+): void {
+  try {
+    const row = getEndpointByName(name);
+    if (row) recordEndpointFire(row.id, outcome, nowMs);
+  } catch (err) {
     console.warn(
-      `[webhook-endpoints] recordEndpointFire failed for ${id}: ${(err as Error).message}`,
+      `[webhook-endpoints] recordEndpointFireByName failed for ${name}: ${(err as Error).message}`,
     );
   }
 }
@@ -365,13 +410,10 @@ export type ListEndpointsOptions = {
   limit?: number;
 };
 
-/** List endpoints for the superset `webhook.list` / diagnostics. */
 export function listEndpoints(opts: ListEndpointsOptions = {}): WebhookEndpoint[] {
   const where: string[] = [];
   const params: unknown[] = [];
-  if (!opts.includeRevoked) {
-    where.push("revokedAt IS NULL");
-  }
+  if (!opts.includeRevoked) where.push("revokedAt IS NULL");
   if (opts.kinds && opts.kinds.length > 0) {
     where.push(`kind IN (${opts.kinds.map(() => "?").join(", ")})`);
     params.push(...opts.kinds);
@@ -392,9 +434,70 @@ export function listEndpoints(opts: ListEndpointsOptions = {}): WebhookEndpoint[
   return rows.map(hydrate);
 }
 
-/** Active endpoints created by a given source (e.g. all `config` rows), for the reconciler. */
 export function listActiveEndpointsBySource(source: WebhookEndpointSource): WebhookEndpoint[] {
   return listEndpoints({ source, includeRevoked: false });
+}
+
+// ---------------------------------------------------------------------------
+// Reconcile a whole source's set (config hooks) -- upsert present, revoke gone.
+// ---------------------------------------------------------------------------
+
+export type EndpointSpec = {
+  key: string;
+  name: string;
+  kind: WebhookEndpointKind;
+  target: Record<string, unknown>;
+  auth?: WebhookAuth;
+  owner?: string | null;
+  creator?: string | null;
+  oneShot?: boolean;
+  contentTypes?: string[];
+  maxBytes?: number;
+  ipAllowlist?: string[] | null;
+  expiresAt?: number | null;
+};
+
+export type ReconcileResult = { upserted: number; revoked: number; errors: string[] };
+
+export function reconcileEndpoints(
+  source: WebhookEndpointSource,
+  specs: EndpointSpec[],
+  opts: { revokeReason?: WebhookRevokeReason; revokeMissing?: boolean } = {},
+): ReconcileResult {
+  const revokeMissing = opts.revokeMissing !== false;
+  const revokeReason = opts.revokeReason ?? "config_removed";
+  const errors: string[] = [];
+  const keptIds = new Set<string>();
+  for (const spec of specs) {
+    const id = deriveEndpointId(source, spec.key);
+    try {
+      upsertEndpoint({
+        id,
+        name: spec.name,
+        kind: spec.kind,
+        target: spec.target,
+        source,
+        owner: spec.owner ?? null,
+        creator: spec.creator ?? null,
+        auth: spec.auth,
+        oneShot: spec.oneShot,
+        contentTypes: spec.contentTypes,
+        maxBytes: spec.maxBytes,
+        ipAllowlist: spec.ipAllowlist,
+        expiresAt: spec.expiresAt,
+      });
+      keptIds.add(id);
+    } catch (err) {
+      errors.push(`${spec.name}: ${(err as Error).message}`);
+    }
+  }
+  let revoked = 0;
+  if (revokeMissing) {
+    for (const row of listActiveEndpointsBySource(source)) {
+      if (!keptIds.has(row.id) && revokeEndpoint(row.id, revokeReason)) revoked += 1;
+    }
+  }
+  return { upserted: keptIds.size, revoked, errors };
 }
 
 // ---------------------------------------------------------------------------
@@ -464,7 +567,7 @@ function safeJsonObject(s: string): Record<string, unknown> {
       return parsed as Record<string, unknown>;
     }
   } catch {
-    // fall through
+    /* fall through */
   }
   return {};
 }
@@ -474,7 +577,7 @@ function safeJsonArray(s: string): string[] {
     const parsed = JSON.parse(s);
     if (Array.isArray(parsed)) return parsed.filter((v) => typeof v === "string");
   } catch {
-    // fall through
+    /* fall through */
   }
   return [];
 }

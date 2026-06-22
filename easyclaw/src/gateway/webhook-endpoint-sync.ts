@@ -1,8 +1,8 @@
-// Gateway side of the unified-webhook seam (Plan 04): turn config-declared hooks
-// (`hooks.mappings`) + the built-in /hooks endpoints into registry rows, so they
-// show up and get fire-tracked in /manage/webhooks alongside the Flowdown
-// webhooks. The registry lives in `plugin/`; we reach it only through the
-// fail-open bridge singleton (never importing plugin code).
+// Gateway side of the unified-webhook registry (Plan 04): turn config-declared
+// hooks (`hooks.mappings`) + the built-in /hooks endpoints into registry rows, so
+// they show up and get fire-tracked in /manage/webhooks alongside the Flowdown
+// webhooks. The registry is gateway-owned (`../infra/webhook-endpoints.js`), so we
+// call it directly -- no bridge.
 //
 // Called after the gateway resolves hooks config -- on boot (server-runtime-config)
 // AND on every hot-reload (server-reload-handlers). Config stays the source of
@@ -11,10 +11,7 @@
 // (section 10, gap 5: never block the reload; never mass-revoke on a parse miss).
 
 import type { OpenClawConfig } from "../config/config.js";
-import {
-  getWebhookRegistryBridge,
-  type WebhookConfigEndpointSpec,
-} from "../infra/webhook-registry-bridge.js";
+import { reconcileEndpoints, type EndpointSpec } from "../infra/webhook-endpoints.js";
 import { getChildLogger } from "../logging.js";
 import { resolveHookMappings } from "./hooks-mapping.js";
 
@@ -22,20 +19,16 @@ const log = getChildLogger({ module: "webhook-sync" });
 
 /**
  * Reconcile the registry's `config`-source rows to match the current
- * `hooks.mappings` (+ the two built-in endpoints). No-op when the plugin
- * registry is absent or hooks are disabled (we do NOT mass-revoke on a disable
- * toggle -- the rows simply stop being served by the gateway).
+ * `hooks.mappings` (+ the two built-in endpoints). No-op when hooks are disabled
+ * (we do NOT mass-revoke on a disable toggle -- the rows simply stop being served
+ * by the gateway).
  */
 export function reconcileWebhookEndpointsFromConfig(cfg: OpenClawConfig): void {
-  const bridge = getWebhookRegistryBridge();
-  if (!bridge) {
-    return; // unified registry not present in this build -- nothing to track
-  }
   if (cfg.hooks?.enabled !== true) {
     return; // hooks off: skip (avoid mass-revoking config rows on a toggle)
   }
   try {
-    const specs: WebhookConfigEndpointSpec[] = [
+    const specs: EndpointSpec[] = [
       // Built-in endpoints, always present when hooks are enabled.
       {
         key: "builtin:wake",
@@ -96,7 +89,7 @@ export function reconcileWebhookEndpointsFromConfig(cfg: OpenClawConfig): void {
       });
     }
 
-    bridge.reconcileConfigHooks(specs, { revokeMissing: true });
+    reconcileEndpoints("config", specs, { revokeMissing: true });
   } catch (err) {
     log.warn({ err: String(err) }, "webhook config reconcile failed (continuing)");
   }
