@@ -1209,7 +1209,6 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
   it("applies WhatsApp group reset authorization across sender variants", async () => {
     const sessionKey = "agent:main:whatsapp:group:120363406150318674@g.us";
     const existingSessionId = "existing-session-123";
-    const storePath = await createStorePath("openclaw-group-reset");
     const cases = [
       {
         name: "authorized sender",
@@ -1232,6 +1231,11 @@ describe("initSessionState reset triggers in WhatsApp groups", () => {
     ] as const;
 
     for (const testCase of cases) {
+      // Fresh store path per case. The legacy sessions.json -> SQLite import
+      // runs once per store path (gated by a migration marker, then renames
+      // sessions.json to .premigration.bak), so reusing one path would silently
+      // ignore the second case's reseed and read the first case's mutated row.
+      const storePath = await createStorePath("openclaw-group-reset");
       await seedSessionStore({
         storePath,
         sessionKey,
