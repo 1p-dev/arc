@@ -48,6 +48,9 @@ const PERMANENT_ERROR_PATTERNS: readonly RegExp[] = [
   /chat_id is empty/i,
   /recipient is not a valid/i,
   /outbound not configured for channel/i,
+  // Channel plugin not loaded on this instance — split out of the "not
+  // configured" message above; retrying won't make the plugin appear.
+  /is not loaded on this instance/i,
   /ambiguous discord recipient/i,
 ];
 

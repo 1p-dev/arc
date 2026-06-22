@@ -15,6 +15,7 @@ describe("delivery-queue policy", () => {
       "Forbidden: bot was kicked from the group chat",
       "chat_id is empty",
       "Outbound not configured for channel: msteams",
+      'Channel "msteams" is not loaded on this instance.',
     ])("returns true for permanent error: %s", (msg) => {
       expect(isPermanentDeliveryError(msg)).toBe(true);
     });

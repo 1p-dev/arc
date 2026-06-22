@@ -70,7 +70,7 @@ describe("resolveOutboundTarget channel resolution", () => {
     mocks.loadOpenClawPlugins.mockReset();
   });
 
-  it("recovers telegram plugin resolution so announce delivery does not fail with Unsupported channel: telegram", () => {
+  it("recovers telegram plugin resolution so announce delivery does not fail with 'Channel telegram is not loaded'", () => {
     const telegramPlugin = createTelegramPlugin();
     mocks.getChannelPlugin
       .mockReturnValueOnce(undefined)

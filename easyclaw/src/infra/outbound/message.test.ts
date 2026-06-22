@@ -102,7 +102,7 @@ describe("sendMessage", () => {
     );
   });
 
-  it("recovers telegram plugin resolution so message/send does not fail with Unknown channel: telegram", async () => {
+  it("recovers telegram plugin resolution so message/send does not fail with 'Channel telegram is not loaded'", async () => {
     const telegramPlugin = {
       outbound: { deliveryMode: "direct" },
     };

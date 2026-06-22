@@ -13,7 +13,11 @@ describe("classifyToolError", () => {
     ["task_spawn_worker is not available to this agent (tool policy).", "policy"],
     ["rate limit exceeded, try again later", "transient"],
     ["Gmail auth failed: no credentials found", "config"],
-    ["web_search is disabled or no provider is available.", "config"],
+    ["web_search is disabled in config.", "config"],
+    [
+      "web_search has no provider available (configure a web-search provider or API key).",
+      "config",
+    ],
     ["something totally generic happened", undefined],
     ["", undefined],
   ];

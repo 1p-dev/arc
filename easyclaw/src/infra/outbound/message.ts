@@ -148,7 +148,10 @@ async function resolveRequiredChannel(params: {
 function resolveRequiredPlugin(channel: string, cfg: OpenClawConfig) {
   const plugin = resolveOutboundChannelPlugin({ channel, cfg });
   if (!plugin) {
-    throw new Error(`Unknown channel: ${channel}`);
+    // The channel name resolved fine; the outbound plugin for it just isn't
+    // loaded on this instance. "Unknown channel" was misleading (it reads as a
+    // bad name). "not loaded" classifies to kind:"missing" — load/report case.
+    throw new Error(`Channel "${channel}" is not loaded on this instance.`);
   }
   return plugin;
 }
@@ -321,7 +324,9 @@ export async function sendPoll(params: MessagePollParams): Promise<MessagePollRe
   const plugin = resolveRequiredPlugin(channel, cfg);
   const outbound = plugin?.outbound;
   if (!outbound?.sendPoll) {
-    throw new Error(`Unsupported poll channel: ${channel}`);
+    // Plugin is loaded; it just has no poll transport. "does not support"
+    // classifies to kind:"unsupported" — use another action, don't reload.
+    throw new Error(`Channel "${channel}" does not support polls.`);
   }
   const normalized = outbound.pollMaxOptions
     ? normalizePollInput(pollInput, { maxOptions: outbound.pollMaxOptions })

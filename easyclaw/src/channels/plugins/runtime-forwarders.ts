@@ -23,7 +23,9 @@ async function resolveForwardedMethod<Runtime, Fn>(params: {
   if (method) {
     return method;
   }
-  throw new Error(params.unavailableMessage ?? "Runtime method is unavailable");
+  // The runtime resolved fine; it just doesn't implement this method. "does not
+  // support" classifies to kind:"unsupported" (the old default matched no kind).
+  throw new Error(params.unavailableMessage ?? "Runtime does not support this method.");
 }
 
 export function createRuntimeDirectoryLiveAdapter<Runtime>(params: {

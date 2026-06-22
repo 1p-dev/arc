@@ -203,9 +203,12 @@ export function resolveOutboundTarget(params: {
     cfg: params.cfg,
   });
   if (!plugin) {
+    // The outbound plugin isn't loaded — NOT "unsupported" (which mis-classifies
+    // to kind:"unsupported" and reads as "this channel can never work"). "not
+    // loaded" classifies to kind:"missing" — the genuine load/report case.
     return {
       ok: false,
-      error: new Error(`Unsupported channel: ${params.channel}`),
+      error: new Error(`Channel "${params.channel}" is not loaded on this instance.`),
     };
   }
 

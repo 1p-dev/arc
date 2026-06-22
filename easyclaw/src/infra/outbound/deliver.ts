@@ -147,6 +147,16 @@ async function createChannelHandler(params: ChannelHandlerParams): Promise<Chann
   const outbound = await loadChannelOutboundAdapter(params.channel);
   const handler = createPluginHandler({ ...params, outbound });
   if (!handler) {
+    // Two distinct causes were conflated here. Split them so the failure carries
+    // the right kind (and reads honestly), while keeping delivery-queue retry
+    // semantics identical — both strings are PERMANENT_ERROR_PATTERNS in
+    // delivery-queue-recovery.ts.
+    if (!outbound) {
+      // No adapter at all: the channel plugin isn't loaded -> kind:"missing".
+      throw new Error(`Channel "${params.channel}" is not loaded on this instance.`);
+    }
+    // Adapter loaded but no sendText transport -> kind:"config". Keep this exact
+    // wording: delivery-queue-recovery.ts and delivery-queue.policy.test.ts match it.
     throw new Error(`Outbound not configured for channel: ${params.channel}`);
   }
   return handler;

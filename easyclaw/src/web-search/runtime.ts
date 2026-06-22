@@ -218,7 +218,15 @@ export async function runWebSearch(
 ): Promise<{ provider: string; result: Record<string, unknown> }> {
   const resolved = resolveWebSearchDefinition({ ...params, preferRuntimeProviders: true });
   if (!resolved) {
-    throw new Error("web_search is disabled or no provider is available.");
+    // Split the two conflated causes so the agent knows what to fix. Both still
+    // classify to kind:"config" (the message contains "disabled" / "no provider").
+    const search = resolveSearchConfig(params.config);
+    const enabled = resolveWebSearchEnabled({ search, sandboxed: params.sandboxed });
+    throw new Error(
+      enabled
+        ? "web_search has no provider available (configure a web-search provider or API key)."
+        : "web_search is disabled in config.",
+    );
   }
   return {
     provider: resolved.provider.id,
