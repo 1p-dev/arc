@@ -39,9 +39,9 @@ git commit -m "Add agent workspace"
 - On session start, read today + yesterday if present.
 - Capture durable facts, preferences, and decisions; avoid secrets.
 
-## Heartbeats (optional)
+## Sentry (optional)
 
-- HEARTBEAT.md can hold a tiny checklist for heartbeat runs; keep it small.
+- SENTRY.md can hold a tiny checklist for Sentry passes; keep it small. It is also the on/off switch: empty or missing means Sentry is dormant.
 
 ## Customize
 
