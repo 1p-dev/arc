@@ -1,6 +1,6 @@
 ---
 name: webhooks
-description: "Set up and manage inbound HTTP webhooks for Easy. Use when: configuring GitHub webhooks, wiring external services (CI, monitoring, forms) into the agent, enabling/disabling the hooks endpoint, creating custom hook mappings with transforms, or debugging webhook delivery. Covers auth, mappings, transforms, GitHub-specific setup, and security hardening."
+description: "Set up and manage inbound HTTP webhooks for Easy. Use when: someone wants a URL they can POST to that messages them / runs an agent turn on the payload, wiring external services (GitHub, CI, monitoring, forms) into the agent, enabling/disabling the hooks endpoint, creating custom hook mappings with transforms, or debugging delivery. The fast path is the `webhook` tool (create/list/revoke a URL in one call); config `hooks.mappings` is the operator/declarative path. Covers the tool, auth, mappings, transforms, GitHub setup, and security."
 metadata:
   openclaw:
     emoji: "🪝"
@@ -11,6 +11,46 @@ disable-model-invocation: true
 # Webhooks Skill
 
 Manage inbound HTTP webhooks that let external services (GitHub, CI, monitoring, etc.) trigger agent actions in Easy.
+
+## The fast path: the `webhook` tool (use this first)
+
+When someone asks for an inbound webhook -- "give me a URL I can POST to that
+messages me" / "...that runs a turn on the payload" -- **use the `webhook` tool.
+Do NOT hand-edit `hooks.mappings` for this.** One call mints a persistent endpoint
+and returns the live URL.
+
+```
+webhook  action: "create"
+  kind:   "notify"        // render a message + deliver to a channel (no LLM)
+                          // or "agent_turn" — run one isolated agent turn on the POST body
+  target: {
+    channel: "telegram",  // a CONFIGURED channel (free-form recipients are rejected)
+    to:      "<chat/recipient id>",
+    messageTemplate: "{{payload.text}}"   // notify: what to send; supports {{payload.*}}, {{headers.*}}
+  }
+  // name?      omit it to get an unguessable path-as-secret URL (recommended)
+  // auth?      { mode: "hmac", secretRef: "ENV_VAR_NAME" } for signed providers (GitHub/Stripe)
+  // ipAllowlist?, expiresMs?
+```
+
+Returns `{ ok, name, url, kind, auth }` -- hand the user the `url`
+(`<public>/hooks/<name>`). A `POST` of `{"text":"..."}` to it delivers the text
+(notify) or runs a turn (agent_turn). Manage with `webhook action:"list"` and
+`webhook action:"revoke" id:"whk_..."`.
+
+Notes:
+- Requires `OPENCLAW_PUBLIC_URL` on the gateway; otherwise `feature_unavailable`.
+- The target must resolve to an already-configured channel/account -- the abuse
+  guard rejects free-form recipients. Default auth is `path` (the random name is
+  the secret); use `hmac` for external providers that sign requests.
+
+**When to use config `hooks.mappings` (the rest of this skill) instead of the tool:**
+- Operator-declared hooks that should live in `openclaw.json` as part of the tenant
+  config (e.g. a standing GitHub integration), not minted on demand.
+- You need a JavaScript transform module, or the `wake`/`agent` built-in endpoints.
+
+Both land in the same unified registry and are served at `/hooks/<name>`; the tool
+is the on-demand agent path, config mappings are the declarative operator path.
 
 ## Architecture Overview
 
