@@ -11,7 +11,10 @@ import EmptyState from "@/components/EmptyState";
 // Types
 // ---------------------------------------------------------------------------
 
-type WebhookKind = "one_shot" | "flow_trigger" | "consumer";
+// flow_trigger / one_shot / consumer are the legacy Flowdown surfaces; notify /
+// agent_turn are the gateway /hooks endpoints surfaced via the unified registry
+// (Plan 04). "wake" built-ins report as agent_turn.
+type WebhookKind = "one_shot" | "flow_trigger" | "consumer" | "notify" | "agent_turn";
 
 type WebhookEntry = {
   kind: WebhookKind;
@@ -22,6 +25,9 @@ type WebhookEntry = {
   fireCount: number;
   signed: boolean;
   revocable: boolean;
+  // unified-registry rows (notify / agent_turn) only:
+  source?: string;
+  lastError?: string | null;
   // one-shot only:
   runId?: string;
   correlationId?: string;
@@ -42,13 +48,54 @@ type WebhookEntry = {
   ownerTag?: string | null;
 };
 
+// Row shape of the unified-registry `endpoints` array from webhook.list (Plan 04).
+type EndpointListRow = {
+  id: string;
+  name: string;
+  url: string;
+  kind: WebhookKind;
+  source: string;
+  owner: string | null;
+  creator: string | null;
+  auth?: { mode?: string; signingHeader?: string | null };
+  enabled: boolean;
+  fireCount: number;
+  lastFiredAt: number | null;
+  lastError: string | null;
+  createdAt: number;
+  expiresAt: number | null;
+  revocable: boolean;
+};
+
 type WebhookListPayload = {
   publicUrl: string | null;
-  counts: { oneShot: number; flowTrigger: number; consumer: number };
+  counts: { oneShot: number; flowTrigger: number; consumer: number; endpoint?: number };
   oneShots: WebhookEntry[];
   flowTriggers: WebhookEntry[];
   consumers: WebhookEntry[];
+  // Present on newer gateways; absent on older ones (back-compat).
+  endpoints?: EndpointListRow[];
 };
+
+/** Map a unified-registry row to the table's WebhookEntry shape. */
+function endpointToEntry(e: EndpointListRow): WebhookEntry {
+  return {
+    kind: e.kind,
+    name: e.name,
+    url: e.url,
+    createdAt: e.createdAt,
+    lastFiredAt: e.lastFiredAt,
+    fireCount: e.fireCount,
+    signed: e.auth?.mode === "hmac",
+    signingHeader: e.auth?.signingHeader ?? null,
+    // Phase 1 is visibility-only for the unified-registry rows; enable/disable/
+    // revoke RPCs land in Phase 2, so keep them read-only in the UI for now.
+    revocable: false,
+    source: e.source,
+    lastError: e.lastError,
+    ownerTag: e.owner ?? e.creator ?? e.source,
+  };
+}
 
 type Capabilities = { webhooks: { available: boolean; reason?: string } };
 
@@ -125,10 +172,28 @@ export default function Webhooks() {
     return () => window.clearInterval(id);
   }, [refresh]);
 
+  const allEntries = useMemo<WebhookEntry[]>(() => {
+    if (!data) return [];
+    return [
+      ...data.oneShots,
+      ...data.flowTriggers,
+      ...data.consumers,
+      // Unified-registry rows (gateway /hooks notify/agent_turn) -- absent on
+      // older gateways; legacy arrays above never overlap these (different stores).
+      ...(data.endpoints ?? []).map(endpointToEntry),
+    ];
+  }, [data]);
+
+  const kindCounts = useMemo(() => {
+    const c: Record<WebhookKind, number> = {
+      one_shot: 0, flow_trigger: 0, consumer: 0, notify: 0, agent_turn: 0,
+    };
+    for (const r of allEntries) c[r.kind] = (c[r.kind] ?? 0) + 1;
+    return c;
+  }, [allEntries]);
+
   const rows = useMemo(() => {
-    if (!data) return [] as WebhookEntry[];
-    const all = [...data.oneShots, ...data.flowTriggers, ...data.consumers];
-    const byKind = filter === "all" ? all : all.filter((r) => r.kind === filter);
+    const byKind = filter === "all" ? allEntries : allEntries.filter((r) => r.kind === filter);
     if (!search) return byKind;
     const q = search.toLowerCase();
     return byKind.filter((r) =>
@@ -137,7 +202,7 @@ export default function Webhooks() {
       (r.flowName?.toLowerCase().includes(q) ?? false) ||
       (r.ownerTag?.toLowerCase().includes(q) ?? false),
     );
-  }, [data, filter, search]);
+  }, [allEntries, filter, search]);
 
   const revoke = useCallback(async (entry: WebhookEntry) => {
     if (!entry.revocable) return;
@@ -228,7 +293,7 @@ export default function Webhooks() {
                 outer container scrolls horizontally only when the four
                 labels don't fit. */}
             <div className="flex flex-1 min-w-0 items-center gap-1.5 sm:gap-2 overflow-x-auto scrollbar-none">
-              {(["all", "one_shot", "flow_trigger", "consumer"] as const).map((k) => (
+              {(["all", "notify", "agent_turn", "flow_trigger", "one_shot", "consumer"] as const).map((k) => (
                 <button
                   key={k}
                   onClick={() => setFilter(k)}
@@ -241,7 +306,7 @@ export default function Webhooks() {
                   {labelForKind(k)}
                   {data && k !== "all" && (
                     <span className={`text-[10px] sm:text-[11px] tabular-nums ${filter === k ? "text-primary-foreground/70" : "text-muted-foreground/50"}`}>
-                      {k === "one_shot" ? data.counts.oneShot : k === "flow_trigger" ? data.counts.flowTrigger : data.counts.consumer}
+                      {kindCounts[k]}
                     </span>
                   )}
                 </button>
@@ -329,6 +394,7 @@ export default function Webhooks() {
                     {r.kind === "flow_trigger" && r.flowName}
                     {r.kind === "one_shot" && (r.runId ? <span className="font-mono">run:{shortId(r.runId)}</span> : null)}
                     {r.kind === "consumer" && (r.ownerTag || (r.consumer ? renderConsumer(r.consumer) : null))}
+                    {(r.kind === "notify" || r.kind === "agent_turn") && (r.ownerTag ?? r.source ?? null)}
                   </td>
                   <td className="px-3 py-2 text-xs">
                     {r.signed ? (
@@ -343,7 +409,14 @@ export default function Webhooks() {
                     )}
                   </td>
                   <td className="px-3 py-2 text-right tabular-nums">{r.fireCount}</td>
-                  <td className="px-3 py-2 text-xs text-slate-500">{r.lastFiredAt ? relativeTime(r.lastFiredAt) : "never"}</td>
+                  <td className="px-3 py-2 text-xs text-slate-500">
+                    <div>{r.lastFiredAt ? relativeTime(r.lastFiredAt) : "never"}</div>
+                    {r.lastError && (
+                      <div className="text-red-500 truncate max-w-[160px]" title={r.lastError}>
+                        error: {r.lastError}
+                      </div>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-xs text-slate-500">
                     <div>created {relativeTime(r.createdAt)}</div>
                     {r.expiresAt && (
@@ -375,8 +448,10 @@ export default function Webhooks() {
         </div>
 
         <div className="text-xs text-slate-500 leading-relaxed">
-          <p className="font-medium text-slate-700 mb-1">About the three kinds</p>
+          <p className="font-medium text-slate-700 mb-1">About the kinds</p>
           <ul className="list-disc list-inside space-y-1 pl-1">
+            <li><span className="font-medium text-slate-700">notify</span>: a gateway <code className="font-mono">/hooks/&lt;name&gt;</code> POST that renders a message and delivers it straight to a channel — no agent turn, no flow. Declared in <code className="font-mono">hooks.mappings</code>.</li>
+            <li><span className="font-medium text-slate-700">agent turn</span>: a gateway <code className="font-mono">/hooks</code> endpoint (the built-in <code className="font-mono">wake</code>/<code className="font-mono">agent</code> or a mapping) that runs an isolated agent turn on the payload.</li>
             <li><span className="font-medium text-slate-700">one-shot</span>: per-run URL minted by <code className="font-mono">rt.webhook.register()</code> from inside a flow. Dies after one POST or expiry, whichever comes first.</li>
             <li><span className="font-medium text-slate-700">flow trigger</span>: persistent URL declared in a flow's <code className="font-mono">## Trigger</code>. Every POST starts a new flow run. Owned by <code className="font-mono">flow.build</code> — remove the flow to revoke.</li>
             <li><span className="font-medium text-slate-700">consumer</span>: non-flow callback or event-topic registered by another plugin / subsystem. Lifecycle owned by whatever subsystem registered it.</li>
@@ -391,6 +466,8 @@ const KIND_BADGE: Record<WebhookKind, string> = {
   one_shot:     "bg-blue-100 text-blue-700 border-blue-200",
   flow_trigger: "bg-emerald-100 text-emerald-700 border-emerald-200",
   consumer:     "bg-violet-100 text-violet-700 border-violet-200",
+  notify:       "bg-amber-100 text-amber-700 border-amber-200",
+  agent_turn:   "bg-sky-100 text-sky-700 border-sky-200",
 };
 
 function labelForKind(k: "all" | WebhookKind): string {
@@ -399,6 +476,8 @@ function labelForKind(k: "all" | WebhookKind): string {
     case "one_shot":     return "One-shot";
     case "flow_trigger": return "Flow trigger";
     case "consumer":     return "Consumer";
+    case "notify":       return "Notify";
+    case "agent_turn":   return "Agent turn";
   }
 }
 
