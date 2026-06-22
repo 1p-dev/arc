@@ -166,6 +166,8 @@ export const AgentDefaultsSchema = z
     typingIntervalSeconds: z.number().int().positive().optional(),
     typingMode: TypingModeSchema.optional(),
     sentry: SentrySchema,
+    // Legacy alias: accept old "heartbeat" key so pre-rename configs still load.
+    heartbeat: SentrySchema,
     maxConcurrent: z.number().int().positive().optional(),
     subagents: z
       .object({

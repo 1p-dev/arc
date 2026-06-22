@@ -780,6 +780,8 @@ export const AgentEntrySchema = z
     memorySearch: MemorySearchSchema,
     humanDelay: HumanDelaySchema.optional(),
     sentry: SentrySchema,
+    // Legacy alias: accept old "heartbeat" key so pre-rename configs still load.
+    heartbeat: SentrySchema,
     identity: IdentitySchema,
     groupChat: GroupChatSchema,
     subagents: z

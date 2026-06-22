@@ -28,6 +28,7 @@ export const ChannelsSchema = z
       .object({
         groupPolicy: GroupPolicySchema.optional(),
         sentry: ChannelSentryVisibilitySchema,
+        heartbeat: ChannelSentryVisibilitySchema,
       })
       .strict()
       .optional(),

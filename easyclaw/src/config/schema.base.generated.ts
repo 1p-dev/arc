@@ -2795,6 +2795,77 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 },
                 additionalProperties: false,
               },
+              heartbeat: {
+                type: "object",
+                properties: {
+                  every: {
+                    type: "string",
+                  },
+                  activeHours: {
+                    type: "object",
+                    properties: {
+                      start: {
+                        type: "string",
+                      },
+                      end: {
+                        type: "string",
+                      },
+                      timezone: {
+                        type: "string",
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                  model: {
+                    type: "string",
+                  },
+                  session: {
+                    type: "string",
+                  },
+                  includeReasoning: {
+                    type: "boolean",
+                  },
+                  target: {
+                    type: "string",
+                  },
+                  directPolicy: {
+                    anyOf: [
+                      {
+                        type: "string",
+                        const: "allow",
+                      },
+                      {
+                        type: "string",
+                        const: "block",
+                      },
+                    ],
+                  },
+                  to: {
+                    type: "string",
+                  },
+                  accountId: {
+                    type: "string",
+                  },
+                  prompt: {
+                    type: "string",
+                  },
+                  ackMaxChars: {
+                    type: "integer",
+                    minimum: 0,
+                    maximum: 9007199254740991,
+                  },
+                  suppressToolErrorWarnings: {
+                    type: "boolean",
+                  },
+                  lightContext: {
+                    type: "boolean",
+                  },
+                  isolatedSession: {
+                    type: "boolean",
+                  },
+                },
+                additionalProperties: false,
+              },
               maxConcurrent: {
                 type: "integer",
                 exclusiveMinimum: 0,
@@ -3926,6 +3997,77 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   additionalProperties: false,
                 },
                 sentry: {
+                  type: "object",
+                  properties: {
+                    every: {
+                      type: "string",
+                    },
+                    activeHours: {
+                      type: "object",
+                      properties: {
+                        start: {
+                          type: "string",
+                        },
+                        end: {
+                          type: "string",
+                        },
+                        timezone: {
+                          type: "string",
+                        },
+                      },
+                      additionalProperties: false,
+                    },
+                    model: {
+                      type: "string",
+                    },
+                    session: {
+                      type: "string",
+                    },
+                    includeReasoning: {
+                      type: "boolean",
+                    },
+                    target: {
+                      type: "string",
+                    },
+                    directPolicy: {
+                      anyOf: [
+                        {
+                          type: "string",
+                          const: "allow",
+                        },
+                        {
+                          type: "string",
+                          const: "block",
+                        },
+                      ],
+                    },
+                    to: {
+                      type: "string",
+                    },
+                    accountId: {
+                      type: "string",
+                    },
+                    prompt: {
+                      type: "string",
+                    },
+                    ackMaxChars: {
+                      type: "integer",
+                      minimum: 0,
+                      maximum: 9007199254740991,
+                    },
+                    suppressToolErrorWarnings: {
+                      type: "boolean",
+                    },
+                    lightContext: {
+                      type: "boolean",
+                    },
+                    isolatedSession: {
+                      type: "boolean",
+                    },
+                  },
+                  additionalProperties: false,
+                },
+                heartbeat: {
                   type: "object",
                   properties: {
                     every: {

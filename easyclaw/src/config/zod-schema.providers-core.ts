@@ -288,6 +288,7 @@ export const TelegramAccountSchemaBase = z
     reactionNotifications: z.enum(["off", "own", "all"]).optional(),
     reactionLevel: z.enum(["off", "ack", "minimal", "extensive"]).optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     linkPreview: z.boolean().optional(),
     silentErrorReplies: z.boolean().optional(),
@@ -532,6 +533,7 @@ export const DiscordAccountSchema = z
     dm: DiscordDmSchema.optional(),
     guilds: z.record(z.string(), DiscordGuildSchema.optional()).optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     execApprovals: z
       .object({
@@ -922,6 +924,7 @@ export const SlackAccountSchema = z
     dm: SlackDmSchema.optional(),
     channels: z.record(z.string(), SlackChannelSchema.optional()).optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     responsePrefix: z.string().optional(),
     ackReaction: z.string().optional(),
@@ -1057,6 +1060,7 @@ export const SignalAccountSchemaBase = z
       .optional(),
     reactionLevel: z.enum(["off", "ack", "minimal", "extensive"]).optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     responsePrefix: z.string().optional(),
   })
@@ -1171,6 +1175,7 @@ export const IrcAccountSchemaBase = z
     blockStreamingCoalesce: BlockStreamingCoalesceSchema.optional(),
     mediaMaxMb: z.number().positive().optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     responsePrefix: z.string().optional(),
   })
@@ -1299,6 +1304,7 @@ export const IMessageAccountSchemaBase = z
       )
       .optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     responsePrefix: z.string().optional(),
   })
@@ -1411,6 +1417,7 @@ export const BlueBubblesAccountSchemaBase = z
     blockStreamingCoalesce: BlockStreamingCoalesceSchema.optional(),
     groups: z.record(z.string(), BlueBubblesGroupConfigSchema.optional()).optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     responsePrefix: z.string().optional(),
   })
@@ -1528,6 +1535,7 @@ export const MSTeamsConfigSchema = z
     /** SharePoint site ID for file uploads in group chats/channels (e.g., "contoso.sharepoint.com,guid1,guid2") */
     sharePointSiteId: z.string().optional(),
     sentry: ChannelSentryVisibilitySchema,
+    heartbeat: ChannelSentryVisibilitySchema,
     healthMonitor: ChannelHealthMonitorSchema,
     responsePrefix: z.string().optional(),
   })

@@ -505,6 +505,21 @@ describe("config plugin validation", () => {
     expect(res.ok).toBe(true);
   });
 
+  it("accepts the legacy heartbeat key so pre-Sentry-rename configs still load", async () => {
+    // Regression: a tenant openclaw.json carrying agents.defaults.heartbeat must
+    // not fail strict validation (which would trigger config-recovery on boot).
+    const res = validateInSuite({
+      agents: {
+        defaults: { heartbeat: { every: "30m", target: "last", directPolicy: "block" } },
+        list: [{ id: "pi", heartbeat: { directPolicy: "allow" } }],
+      },
+      channels: {
+        defaults: { heartbeat: { showOk: true } },
+      },
+    });
+    expect(res.ok).toBe(true);
+  });
+
   it("accepts plugin sentry targets", async () => {
     const res = validateInSuite({
       agents: { defaults: { sentry: { target: "bluebubbles" } }, list: [{ id: "pi" }] },
