@@ -19,13 +19,13 @@ import {
   type WorkspaceBootstrapFile,
 } from "./workspace.js";
 
-// docs/reference/templates/BOOTSTRAP.md is a build-generated artifact (gitignored),
+// src/agents/bootstrap-templates/BOOTSTRAP.md is a build-generated artifact (gitignored),
 // copied from the canonical deploy/templates/BOOTSTRAP.md. Regenerate it before
 // these tests run so ensureAgentWorkspace's bootstrap-seed assertions have it.
 beforeAll(async () => {
   const easyclawRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   const src = path.join(easyclawRoot, "..", "deploy", "templates", "BOOTSTRAP.md");
-  const dest = path.join(easyclawRoot, "docs", "reference", "templates", "BOOTSTRAP.md");
+  const dest = path.join(easyclawRoot, "src", "agents", "bootstrap-templates", "BOOTSTRAP.md");
   try {
     await fs.mkdir(path.dirname(dest), { recursive: true });
     await fs.copyFile(src, dest);

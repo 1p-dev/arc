@@ -68,7 +68,7 @@ src/canvas-host/a2ui/*.map
 
 # Generated at build from the canonical deploy/templates/BOOTSTRAP.md
 # (scripts/sync-bootstrap-template.mjs). Not a source file -- edit deploy/templates.
-docs/reference/templates/BOOTSTRAP.md
+src/agents/bootstrap-templates/BOOTSTRAP.md
 
 # fastlane (iOS)
 apps/ios/fastlane/README.md

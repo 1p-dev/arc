@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Generates docs/reference/templates/BOOTSTRAP.md from the single canonical
+ * Generates src/agents/bootstrap-templates/BOOTSTRAP.md from the single canonical
  * onboarding playbook at <repo>/deploy/templates/BOOTSTRAP.md.
  *
  * Why this exists: BOOTSTRAP.md is the lead agent's first-run playbook. The
  * operator edits ONE copy (deploy/templates/BOOTSTRAP.md); docker-setup.mjs
  * seeds it into the workspace on the container (first-run only). The gateway's
  * own workspace bootstrap (ensureAgentWorkspace -> loadTemplate) needs a
- * BOOTSTRAP template in its packaged docs/reference/templates for bare-metal
+ * BOOTSTRAP template in its packaged bootstrap-templates dir for bare-metal
  * fresh installs, so we COPY the canonical one here at build time instead of
  * keeping a second, drift-prone committed file. The generated copy is gitignored.
  *
@@ -26,7 +26,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const easyclawRoot = path.resolve(here, "..");
 const repoRoot = path.resolve(easyclawRoot, "..");
 const SRC = path.join(repoRoot, "deploy", "templates", "BOOTSTRAP.md");
-const DEST = path.join(easyclawRoot, "docs", "reference", "templates", "BOOTSTRAP.md");
+const DEST = path.join(easyclawRoot, "src", "agents", "bootstrap-templates", "BOOTSTRAP.md");
 
 /** Copy the canonical BOOTSTRAP.md into the gateway template dir. Returns true
  *  when it copied, false when the source was missing (no-op). Never throws on a
@@ -45,7 +45,7 @@ export function syncBootstrapTemplate({ quiet = false } = {}) {
   copyFileSync(SRC, DEST);
   if (!quiet) {
     console.log(
-      "[sync-bootstrap-template] generated docs/reference/templates/BOOTSTRAP.md from deploy/templates/BOOTSTRAP.md",
+      "[sync-bootstrap-template] generated src/agents/bootstrap-templates/BOOTSTRAP.md from deploy/templates/BOOTSTRAP.md",
     );
   }
   return true;

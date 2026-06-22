@@ -31,11 +31,11 @@ export const DEFAULT_SENTRY_FILENAME = "SENTRY.md";
 /** Legacy Sentry checklist filename (pre-rename). Still read for back-compat. */
 export const LEGACY_SENTRY_FILENAME = "HEARTBEAT.md";
 /**
- * Seed content for a fresh SENTRY.md. Inlined (not loaded from
- * docs/reference/templates) on purpose: it is a one-line dormant stub, and a
- * runtime-critical template living under docs/ was fragile -- it broke agent
- * provisioning when the docs file was renamed/removed and a dist-only deploy
- * did not ship docs/. Keeping it in code means it always ships with the bundle.
+ * Seed content for a fresh SENTRY.md. Inlined (not loaded from the packaged
+ * bootstrap-templates dir) on purpose: it is a one-line dormant stub, and a
+ * runtime-critical template loaded from disk was fragile -- it broke agent
+ * provisioning when the template file was renamed/removed or a deploy did not
+ * ship it. Keeping it in code means it always ships with the bundle.
  */
 export const DEFAULT_SENTRY_TEMPLATE =
   "# SENTRY.md -- your ambient checklist. Empty (or comments only) means Sentry is off; add a task line to arm it.\n";
@@ -126,7 +126,7 @@ async function loadTemplate(name: string): Promise<string> {
       return stripFrontMatter(content);
     } catch {
       throw new Error(
-        `Missing workspace template: ${name} (${templatePath}). Ensure docs/reference/templates are packaged.`,
+        `Missing workspace template: ${name} (${templatePath}). Ensure the bootstrap-templates directory is packaged into dist.`,
       );
     }
   })();
