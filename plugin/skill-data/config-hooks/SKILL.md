@@ -28,7 +28,7 @@ Strict object. Top-level keys allowed:
     "source": "external-service-id"
   },
   "action": "wake",              // "wake" | "agent"
-  "wakeMode": "now",             // "now" | "next-heartbeat"
+  "wakeMode": "now",             // "now" | "next-sentry"
   "name": "...",
   "agentId": "main",             // for action: "agent"
   "sessionKey": "...",           // sensitive
@@ -67,7 +67,7 @@ agent    -- spawn or message an agent inline
 
 ```
 now              -- immediate wake
-next-heartbeat   -- wait for next scheduled heartbeat
+next-sentry   -- wait for next scheduled heartbeat
 ```
 
 ### `transform.module` -- safe relative path only

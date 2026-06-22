@@ -95,7 +95,7 @@ Injects a system event into the main session.
 | Field | Required | Description |
 |-------|----------|-------------|
 | `text` | yes | Event description the agent sees |
-| `mode` | no | `"now"` (default) = immediate heartbeat; `"next-heartbeat"` = wait for next periodic check |
+| `mode` | no | `"now"` (default) = immediate heartbeat; `"next-sentry"` = wait for next periodic check |
 
 ### POST /hooks/agent
 
@@ -121,7 +121,7 @@ Runs an isolated agent turn.
 | `name` | no | Human label (e.g. "GitHub") — prefixes session summaries |
 | `agentId` | no | Route to specific agent (must be in `allowedAgentIds`) |
 | `sessionKey` | no | Session key (rejected unless `allowRequestSessionKey: true`) |
-| `wakeMode` | no | `"now"` or `"next-heartbeat"` |
+| `wakeMode` | no | `"now"` or `"next-sentry"` |
 | `deliver` | no | Send response to chat channel (default `true`) |
 | `channel` | no | `last`, `telegram`, `whatsapp`, `discord`, `slack`, `signal`, etc. |
 | `to` | no | Recipient ID (phone, chat ID, channel ID) |
@@ -249,7 +249,7 @@ export default function transform(payload, headers) {
 | `name` | Human label for the hook |
 | `agentId` | Route to specific agent |
 | `sessionKey` | Fixed session key for agent runs |
-| `wakeMode` | `"now"` or `"next-heartbeat"` |
+| `wakeMode` | `"now"` or `"next-sentry"` |
 | `deliver` | Send response to chat (default `true` for agent action) |
 | `channel` | Target channel for delivery |
 | `to` | Recipient for delivery |
@@ -296,7 +296,7 @@ export default function transform(payload, headers) {
     return {
       action: 'wake',
       text: `🔀 PR #${pr.number} "${pr.title}" ${action} by ${pr.user.login} in \`${payload.repository.full_name}\``,
-      mode: 'next-heartbeat',
+      mode: 'next-sentry',
     };
   }
 
@@ -306,7 +306,7 @@ export default function transform(payload, headers) {
     return {
       action: 'wake',
       text: `📋 Issue #${issue.number} "${issue.title}" ${payload.action} by ${payload.sender.login} in \`${payload.repository.full_name}\``,
-      mode: 'next-heartbeat',
+      mode: 'next-sentry',
     };
   }
 
