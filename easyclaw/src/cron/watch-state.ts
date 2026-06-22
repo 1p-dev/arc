@@ -56,8 +56,18 @@ function normalizeKey(key: string | undefined): string {
 }
 
 async function loadWatchStateFile(filePath: string): Promise<WatchStateFile> {
+  let raw: string;
   try {
-    const raw = await fs.promises.readFile(filePath, "utf-8");
+    raw = await fs.promises.readFile(filePath, "utf-8");
+  } catch (err) {
+    if ((err as { code?: unknown })?.code === "ENOENT") {
+      return { version: 1, jobs: {} };
+    }
+    // A real filesystem error (EACCES/EIO/...) is not something we should
+    // silently paper over -- surface it.
+    throw err;
+  }
+  try {
     const parsed = JSON.parse(raw) as unknown;
     if (
       parsed &&
@@ -72,11 +82,12 @@ async function loadWatchStateFile(filePath: string): Promise<WatchStateFile> {
       };
     }
     return { version: 1, jobs: {} };
-  } catch (err) {
-    if ((err as { code?: unknown })?.code === "ENOENT") {
-      return { version: 1, jobs: {} };
-    }
-    throw err;
+  } catch {
+    // Corrupt/partial JSON (e.g. a torn write via the non-atomic Windows
+    // copyFile fallback). Self-heal: treat it as empty so the next
+    // compare-and-update rewrites a clean file, rather than throwing on every
+    // poll and bricking every watcher until someone deletes the file by hand.
+    return { version: 1, jobs: {} };
   }
 }
 

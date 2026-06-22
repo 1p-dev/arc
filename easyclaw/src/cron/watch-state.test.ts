@@ -120,4 +120,28 @@ describe("cron watch-state store (G4)", () => {
     });
     expect(result.firstObservation).toBe(true);
   });
+
+  it("accepts an empty observed value as a real state and detects transitions", async () => {
+    const baseline = await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "" });
+    expect(baseline.firstObservation).toBe(true);
+    expect(baseline.currentHash).toBe(hashSelector(""));
+    // empty -> empty is no change
+    expect((await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "" })).changed).toBe(
+      false,
+    );
+    // empty -> non-empty is a change (transition out of the empty state)
+    expect(
+      (await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "err" })).changed,
+    ).toBe(true);
+  });
+
+  it("self-heals from a corrupt store file instead of throwing", async () => {
+    fs.writeFileSync(filePath, "{ this is not valid json", "utf-8");
+    // Must not throw; the corrupt file is treated as empty and rewritten clean.
+    const result = await compareAndUpdateWatchState({ filePath, jobId: "job-1", value: "v1" });
+    expect(result.firstObservation).toBe(true);
+    expect((await readWatchState({ filePath, jobId: "job-1" }))?.hash).toBe(hashSelector("v1"));
+    // The file is now valid JSON again.
+    expect(() => JSON.parse(fs.readFileSync(filePath, "utf-8"))).not.toThrow();
+  });
 });

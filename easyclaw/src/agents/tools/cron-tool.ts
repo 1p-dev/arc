@@ -317,7 +317,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
     label: "Cron",
     name: "cron",
     ownerOnly: true,
-    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake, disable-self, watch-state. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir. WATCHER actions (call only from inside a recurring poll job; they resolve the calling job from its own session key, no jobId needed): disable-self turns the current job off once its condition is met; watch-state{value,key?,update?} compares the current observed value against the last run's (stored as a hash) and returns {changed,firstObservation,...} so a poll delivers only when the value actually changes -- the recipe is fetch -> watch-state(value) -> deliver only if changed.`,
+    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake, disable-self, watch-state. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir. WATCHER actions (call only from inside a recurring poll job; they resolve the calling job from its own session key, no jobId needed): disable-self turns the current job off once its condition is met; watch-state{value,key?,update?} compares the current observed value against the last run's (stored as a hash) and returns {changed,firstObservation,...} so a poll delivers only when the value actually changes -- the recipe is fetch -> watch-state(value) -> deliver only when changed is true AND firstObservation is false (the very first call records a baseline and returns changed+firstObservation both true, so do not alert on it).`,
     parameters: CronToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -669,7 +669,15 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               "watch-state is only valid from inside a cron job run; the calling job id could not be resolved from the session key.",
             );
           }
-          const value = readStringParam(params, "value", { required: true });
+          // An empty/whitespace observed value is a legitimate watch state (e.g.
+          // "no error line" or an empty API list), so require the key to be
+          // present but allow an empty value and do not trim (whitespace can be
+          // significant to a change). G4.
+          const value = readStringParam(params, "value", {
+            required: true,
+            allowEmpty: true,
+            trim: false,
+          });
           const key = readNonEmptyString(params.key);
           const update = params.update !== false;
           const cfg = loadConfig();

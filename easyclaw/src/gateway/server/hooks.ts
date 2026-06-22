@@ -24,13 +24,16 @@ type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
 
 export type HookNotifyDispatchPayload = {
   message: string;
-  name?: string;
   channel?: HookMessageChannel;
   to?: string;
   accountId?: string;
 };
 
 export type HookNotifyResult = { ok: true } | { ok: false; error: string; status: number };
+
+// Bound the awaited notify delivery so a slow/hung channel API cannot hold the
+// inbound HTTP request open indefinitely (gap G8 hardening).
+const NOTIFY_DELIVERY_TIMEOUT_MS = 15_000;
 
 export function resolveHookClientIpConfig(cfg: OpenClawConfig): HookClientIpConfig {
   return {
@@ -69,10 +72,14 @@ export function createGatewayHooksRequestHandler(params: {
       accountId: value.accountId,
     });
     if (!target.ok) {
-      const error = formatErrorMessage(target.error);
-      logHooks.warn(`hook notify: could not resolve delivery target: ${error}`);
-      return { ok: false, error, status: 400 };
+      // Keep the detailed resolution error (channel/account/config topology) in
+      // the log only; return a generic message so a token holder cannot probe
+      // deployment topology via crafted notify POSTs.
+      logHooks.warn(`hook notify: could not resolve delivery target: ${formatErrorMessage(target.error)}`);
+      return { ok: false, error: "could not resolve a delivery target", status: 400 };
     }
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), NOTIFY_DELIVERY_TIMEOUT_MS);
     try {
       await deliverOutboundPayloads({
         cfg,
@@ -82,12 +89,19 @@ export function createGatewayHooksRequestHandler(params: {
         threadId: target.threadId,
         payloads: [{ text: value.message }],
         deps: createOutboundSendDeps(deps),
+        abortSignal: abort.signal,
       });
       return { ok: true };
     } catch (err) {
-      const error = formatErrorMessage(err);
-      logHooks.warn(`hook notify delivery failed: ${error}`);
-      return { ok: false, error: "notify delivery failed", status: 502 };
+      const timedOut = abort.signal.aborted;
+      logHooks.warn(
+        `hook notify delivery ${timedOut ? "timed out" : "failed"}: ${formatErrorMessage(err)}`,
+      );
+      return timedOut
+        ? { ok: false, error: "notify delivery timed out", status: 504 }
+        : { ok: false, error: "notify delivery failed", status: 502 };
+    } finally {
+      clearTimeout(timer);
     }
   };
 

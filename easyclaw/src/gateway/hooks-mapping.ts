@@ -64,7 +64,6 @@ export type HookAction =
       // channel, no agent turn and no flow.
       kind: "notify";
       message: string;
-      name?: string;
       channel?: HookMessageChannel;
       to?: string;
       accountId?: string;
@@ -271,7 +270,6 @@ function buildActionFromMapping(
       action: {
         kind: "notify",
         message,
-        name: renderOptional(mapping.name, ctx),
         channel: mapping.channel,
         to: renderOptional(mapping.to, ctx),
         accountId: renderOptional(mapping.accountId, ctx),
@@ -321,7 +319,6 @@ function mergeAction(
     return validateAction({
       kind: "notify",
       message,
-      name: override.name ?? baseNotify?.name,
       channel: override.channel ?? baseNotify?.channel,
       to: override.to ?? baseNotify?.to,
       accountId: override.accountId ?? baseNotify?.accountId,
@@ -363,11 +360,17 @@ function validateAction(action: HookAction): HookMappingResult {
     if (!action.message?.trim()) {
       return { ok: false, error: "hook notify mapping requires a rendered message" };
     }
-    if (!action.to?.trim() && (!action.channel || action.channel === "last")) {
+    // Require a concrete, deterministic destination: an inbound webhook has no
+    // session context for "last" to resolve against, and a fixed channel/to also
+    // keeps the dedup scope identical to the resolved delivery target.
+    if (!action.channel || action.channel === "last") {
       return {
         ok: false,
-        error: "hook notify mapping requires a delivery target (channel + to)",
+        error: 'hook notify mapping requires an explicit channel (not "last")',
       };
+    }
+    if (!action.to?.trim()) {
+      return { ok: false, error: "hook notify mapping requires a recipient (to)" };
     }
     return { ok: true, action };
   }

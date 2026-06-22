@@ -87,7 +87,6 @@ type HookDispatchers = {
   dispatchAgentHook: (value: HookAgentDispatchPayload) => string;
   dispatchNotifyHook: (value: {
     message: string;
-    name?: string;
     channel?: HookMessageChannel;
     to?: string;
     accountId?: string;
@@ -673,7 +672,6 @@ export function createHooksRequestHandler(
               dispatchScope: {
                 kind: "notify",
                 message: mapped.action.message,
-                name: mapped.action.name ?? "Hook",
                 channel: mapped.action.channel ?? null,
                 to: mapped.action.to ?? null,
                 accountId: mapped.action.accountId ?? null,
@@ -685,7 +683,6 @@ export function createHooksRequestHandler(
             }
             const result = await dispatchNotifyHook({
               message: mapped.action.message,
-              name: mapped.action.name,
               channel: mapped.action.channel,
               to: mapped.action.to,
               accountId: mapped.action.accountId,

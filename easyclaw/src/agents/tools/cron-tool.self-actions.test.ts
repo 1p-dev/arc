@@ -80,11 +80,21 @@ describe("cron tool self-reference actions (G1, G4)", () => {
       });
     });
 
-    it("throws when value is missing", async () => {
+    it("throws when value key is missing entirely", async () => {
       const compareWatchState = vi.fn();
       const { tool } = makeTool({ agentSessionKey: "agent:main:cron:job-poll", compareWatchState });
       await expect(tool.execute("c1", { action: "watch-state" })).rejects.toThrow();
       expect(compareWatchState).not.toHaveBeenCalled();
+    });
+
+    it("accepts an empty-string value (a real observation, not missing)", async () => {
+      const compareWatchState = vi
+        .fn()
+        .mockResolvedValue({ changed: true, firstObservation: true, currentHash: "h" });
+      const { tool } = makeTool({ agentSessionKey: "agent:main:cron:job-poll", compareWatchState });
+      await tool.execute("c1", { action: "watch-state", value: "" });
+      expect(compareWatchState).toHaveBeenCalledTimes(1);
+      expect(compareWatchState.mock.calls[0]?.[0]).toMatchObject({ jobId: "job-poll", value: "" });
     });
 
     it("throws when not called from inside a cron run", async () => {

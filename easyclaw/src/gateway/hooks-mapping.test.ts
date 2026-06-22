@@ -574,7 +574,7 @@ describe("hook notify mapping (G8)", () => {
     );
   });
 
-  it("rejects a notify mapping with no delivery target", async () => {
+  it("requires an explicit channel (omitted channel is rejected)", async () => {
     const result = await applyNotify(
       {
         mappings: [
@@ -582,6 +582,7 @@ describe("hook notify mapping (G8)", () => {
             id: "deploy",
             match: { path: "deploy" },
             action: "notify",
+            to: "12345",
             messageTemplate: "hi",
           },
         ],
@@ -590,7 +591,50 @@ describe("hook notify mapping (G8)", () => {
     );
     expect(result?.ok).toBe(false);
     if (result && !result.ok) {
-      expect(result.error).toMatch(/delivery target/);
+      expect(result.error).toMatch(/explicit channel/);
+    }
+  });
+
+  it('rejects channel "last" for an inbound notify (no session context)', async () => {
+    const result = await applyNotify(
+      {
+        mappings: [
+          {
+            id: "deploy",
+            match: { path: "deploy" },
+            action: "notify",
+            channel: "last",
+            to: "12345",
+            messageTemplate: "hi",
+          },
+        ],
+      },
+      {},
+    );
+    expect(result?.ok).toBe(false);
+    if (result && !result.ok) {
+      expect(result.error).toMatch(/explicit channel/);
+    }
+  });
+
+  it("requires a recipient (to) once a channel is set", async () => {
+    const result = await applyNotify(
+      {
+        mappings: [
+          {
+            id: "deploy",
+            match: { path: "deploy" },
+            action: "notify",
+            channel: "telegram",
+            messageTemplate: "hi",
+          },
+        ],
+      },
+      {},
+    );
+    expect(result?.ok).toBe(false);
+    if (result && !result.ok) {
+      expect(result.error).toMatch(/recipient/);
     }
   });
 

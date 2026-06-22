@@ -21,7 +21,7 @@ A watcher is built from two halves: **detect** (notice the event/condition) and 
 Before you background anything, send the notification **once in the foreground** and assert it succeeded. A backgrounded watcher's errors go to a log nobody reads; a bad recipient or flag then fails silently forever. The self-test is also the "armed" confirmation the user sees.
 
 ```bash
-openclaw message send --channel telegram -t <chat_id> "👁️ watcher armed: <what it watches>" \
+openclaw message send --channel telegram -t <chat_id> -m "👁️ watcher armed: <what it watches>" \
   || { echo "notify self-test FAILED -- not arming"; exit 1; }
 # only reach here if the notification actually went out -- now arm the watcher
 ```
@@ -36,7 +36,7 @@ For "tell me the moment this file changes", use a one-shot `inotifywait` (on the
 # self-test first (see above), then:
 nohup sh -c '
   inotifywait -e close_write,delete,modify,moved_to "<path>" &&
-  openclaw message send --channel telegram -t <chat_id> "<path> changed"
+  openclaw message send --channel telegram -t <chat_id> -m "<path> changed"
 ' >> ~/.openclaw/watch-<name>.log 2>&1 &
 echo "$!" > ~/.openclaw/watch-<name>.pid   # recoverable PID, not a discarded $!
 ```
@@ -52,9 +52,9 @@ For "watch this until the condition is met" or anything that must outlive a rest
 The job's prompt does three things each fire: re-check, deliver only on change, and disable itself once the condition is permanently met. Two `oc_cron` actions make a poll work without hardcoding the job's own id -- both resolve the **calling** job from its run context:
 
 - **`oc_cron action:"disable-self"`** -- turns the current job off. Use it the moment the watched condition is met so the task stops spending. (A recurring task is otherwise never auto-disabled; it just backs off and keeps firing -- see `cron-scheduling`.)
-- **`oc_cron action:"watch-state"`** with `{ value: "<current observed value>" }` -- compares the current value against the previous run's and records the new one (it stores only a hash, never the raw value). It returns `{ changed, firstObservation, ... }`. **This is how a stateless isolated run detects a *change*:** without it, every fire looks new and re-announces. Pass an optional `key` if the job watches more than one thing, and `update: false` to peek without recording.
+- **`oc_cron action:"watch-state"`** with `{ value: "<current observed value>" }` -- compares the current value against the previous run's and records the new one (it stores only a hash, never the raw value; an empty value is a valid observation). It returns `{ changed, firstObservation, ... }`. **This is how a stateless isolated run detects a *change*:** without it, every fire looks new and re-announces. The **first** ever call returns `changed: true` AND `firstObservation: true` -- that is the baseline being recorded, not a real change, so do not notify on it. Pass an optional `key` if the job watches more than one thing, and `update: false` to peek without recording.
 
-So the poll prompt pattern is: **fetch the value -> `watch-state(value)` -> if `changed` is true, notify the user -> if the condition is now permanently satisfied, `disable-self`; otherwise exit quietly.** Deliver via the task's own `announce` delivery (see `cron-scheduling`), or `message send -t` inside the run.
+So the poll prompt pattern is: **fetch the value -> `watch-state(value)` -> notify the user only if `changed` is true AND `firstObservation` is false -> if the condition is now permanently satisfied, `disable-self`; otherwise exit quietly.** (On the very first run, `firstObservation` is true: record the baseline silently, do not alert.) Deliver via the task's own `announce` delivery (see `cron-scheduling`), or `message send -t -m` inside the run.
 
 A shell command inside a scheduled run can also read **`$OPENCLAW_CRON_JOB_ID`** (injected into the run's exec environment) -- so a shell-driven poll can self-disable with `openclaw cron edit "$OPENCLAW_CRON_JOB_ID" --disable`. Prefer the `disable-self` action when the agent is doing the checking; the env var is for watchers written as raw shell.
 
