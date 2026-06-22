@@ -14,6 +14,8 @@ Read this whenever you create, edit, or advise on a scheduled task. It covers th
 
 This is the **CRON tier** in `work-router`: one agent runs one self-contained prompt on a schedule, at low overhead, with no compile lifecycle. If the recurring work needs ordering, state across steps, approvals, branching, or multi-party steps -- or it runs often enough that building the logic once is cheaper than re-running an agent every time -- it is a flow, not a scheduled task. See `work-router` for the boundary.
 
+Whether a deferred request belongs on this precise lane at all -- versus the approximate, coarse-interval Sentry lane ("remind me sometime later", recurring ambient checks) -- is decided in `schedule-router`. This skill is the contract for the precise lane once you are already here; it does not re-make that lane choice.
+
 **Call it a "scheduled task" when talking to users, never "cron".** "Cron" / "cron job" is fine in your own reasoning and throughout this skill, but it is internal jargon to an operator -- say "scheduled task" or "schedule".
 
 ## Cost and safeguards -- read before creating any recurring task
@@ -23,10 +25,10 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 - **Warn the operator about the running cost** in plain terms before you create it ("this runs about N times a day and uses tokens each run"). Confirm they want the standing commitment, not just the one-off outcome.
 - **Keep the interval as long as the goal allows.** Default to the least frequent schedule that still works: a `cron` expression at a set time (daily, weekly) beats an `every` interval; hourly beats sub-hourly. **Never default to minute-level intervals** -- only use them on an explicit, stated need. They are the quickest way to drain a token budget.
 - **One-shot for one-time needs.** "Remind me at 3pm" is a single `at` job with `deleteAfterRun`, not a schedule that fires forever.
-- **Pin down where it runs and where output goes.** Confirm the `agentId` (a missing or wrong one silently falls back to the default agent, which often lacks the task's skills and context) and the delivery target (channel + recipient). A task that runs but delivers nowhere, or to the wrong chat, is pure waste -- see the announce rule below.
-- **Cheap nudges go on `main`, not `isolated`.** A `main` + `systemEvent` rides the next heartbeat instead of spawning a fresh agent turn; reserve the costlier `isolated` + `agentTurn` for tasks that must produce output.
+- **Pin down where it runs and where output goes.** Confirm the `agentId`: a *missing* one falls back to the default agent, and a *wrong/unknown* one runs under that bad id with only the global default config (no per-agent skills) -- either way the task can run as a generic agent that lacks its own skills and context, with nothing flagging it. Confirm the delivery target too (channel + recipient). A task that runs but delivers nowhere, or to the wrong chat, is pure waste -- see the announce rule below.
+- **Cheap nudges go on `main`, not `isolated`.** A `main` + `systemEvent` rides the next Sentry pass instead of spawning a fresh agent turn; reserve the costlier `isolated` + `agentTurn` for tasks that must produce output.
 - **Don't pin an expensive model on a frequent task** -- the pin multiplies every run. Leave `model` unset unless the task genuinely needs a specific one.
-- **Set a `failureAlert` on anything recurring -- and know it only notifies, it does not stop the task.** A one-shot `at` job disables itself when it errors out, but a recurring `every`/`cron` job that fails on *every* run is **never auto-disabled** -- it just slows via backoff (a floor of about one run an hour for sub-hourly tasks; longer intervals keep their natural cadence) and keeps spending a full agent turn on every failed attempt forever. The alert is your only signal: when it fires, fix or disable the task promptly.
+- **Set a `failureAlert` on anything recurring -- and know it only notifies, it does not stop the task.** A one-shot `at` job disables itself when it errors out (after retrying a *transient* error -- rate-limit, network, 5xx -- a few times first), but a recurring `every`/`cron` job that fails on *every* run is **never auto-disabled** -- it just slows via backoff (a floor of about one run an hour for sub-hourly tasks; longer intervals keep their natural cadence) and keeps spending a full agent turn on every failed attempt forever. The alert is your only signal: when it fires, fix or disable the task promptly.
 - **Bound long runs with `payload.timeoutSeconds`.** Left unset, an agent turn is capped only by a 60-minute safety ceiling -- a wedged provider call or tool loop bills for up to an hour, and since the cron lane runs one task at a time it also blocks every other due task behind it. Set a positive value sized to the task. **Never pass `0` or a negative number** -- that does not mean "default", it removes the cap entirely and lets the turn run unbounded.
 - **Don't let the prompt trigger a double run.** If an isolated task's first turn returns only a short status ack ("on it", "working on it") with no real result, the runner automatically fires a *second* full turn to force a completion -- roughly doubling the per-fire cost. Tell the task to return the final answer directly, not a status update.
 - **Disable or delete stale tasks.** An enabled task keeps spending whether or not anyone reads its output.
@@ -47,7 +49,7 @@ A recurring task spends tokens **every time it fires, and keeps firing until som
 | `announce` | Agent output is delivered to a messaging channel | Briefings, reports, digests -- anything the user should see |
 | `webhook` | Agent output is POSTed to a URL | External integrations, pipelines |
 
-`webhook` validates only that `delivery.to` is an http(s) URL -- there is no host allowlist and no block on internal / localhost / cloud-metadata addresses, so it will POST the task's output anywhere the gateway can reach. Point webhook jobs only at endpoints you control, and never let a webhook task's prompt emit secrets.
+`webhook` requires `delivery.to` to be an http(s) URL, and the POST runs through an SSRF guard: it blocks private, loopback, link-local and other special-use IPs plus cloud-metadata hosts (e.g. `metadata.google.internal`), checking both the literal host and where its DNS resolves, including across redirects. A blocked target is logged and the delivery is dropped, not sent. There is no positive *allowlist* though -- any reachable public endpoint is allowed -- so still point webhook jobs only at endpoints you control, and never let a webhook task's prompt emit secrets.
 
 ## `announce` needs an explicit channel on multi-channel gateways
 
@@ -68,13 +70,22 @@ What to do:
 
 **`"last"` also drifts when it does resolve.** On a multi-channel gateway it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel gateway, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel gateways.
 
+## Delivering to a person or channel
+
+Once `delivery.channel` is pinned, `delivery.to` is the recipient on that channel -- and the cron delivery path resolves it against the **channel/provider**, not the Easy address book. So `to` must be something that channel can address directly:
+
+- **Email** (`channel: "email"`): `to` is a raw address -- `name@example.com`, and you can comma- or semicolon-separate several. There is no separate subject field: with none given, the **first line of the run's output becomes the subject** (trimmed to ~78 chars), so write the task's prompt to lead with a real subject line, not a greeting. On a gateway with more than one email account, set `delivery.accountId` explicitly -- otherwise it sends from whichever account the cron path resolves (session-bound, agent-bound, or failing those the first configured account), which may be the wrong address.
+- **Telegram** (`channel: "telegram"`): `to` is a chat id or a peer the gateway already knows.
+
+**A saved contact's name does not resolve on this path.** The scheduled-task delivery path resolves `delivery.to` only against the channel/provider (raw addresses and channel id-like handles); it never consults the contacts directory. A bare name like `delivery.to: "Frank"` is **not rejected at resolution time** on this path -- for email it is passed through verbatim and then fails at send (not with a clean "Unknown target"); for channels that enforce an allow-list it fails with a channel-specific error. The contacts directory is reached only through the agent's own tools, and even there by **id**, not free-text name: `notify_human` / `ask_human` take `target:{kind:"contact", id:"..."}` or the list's primary operator (`target:{kind:"operator"}`). So to send a scheduled task to a saved person: look them up first via `contacts-manage`, take their address or handle for the chosen channel, and pass that raw value as `delivery.to`. If they are not in the directory, add them first with `contacts_manage` (`contact.create` + `channel.add`) -- see `contacts-manage` -- then deliver. (A bridge that resolves a saved name directly on this path is planned; until it lands, pass the raw address/handle.)
+
 ## Session targets
 
 | Target | Typical payload | What it does |
 |--------|-----------------|--------------|
 | `isolated` | `agentTurn` | Fresh session each run, no conversation carry-over. Produces output to deliver (briefings, reports). **Default.** |
-| `main` | `systemEvent` | Injects a nudge / state update into the main agent session; acts on the next heartbeat (or immediately, per `wakeMode`). |
-| `main` | `agentTurn` | Agent responds in the main session. Can interrupt the user mid-conversation -- use sparingly. |
+| `main` | `systemEvent` | Injects a nudge / state update into the main agent session; acts on the next Sentry pass (or immediately, per `wakeMode`). |
+| `main` | `agentTurn` | **Not supported** -- skipped at run time with `main job requires payload.kind="systemEvent"`. To nudge the main session use `main` + `systemEvent`; for an agent turn that produces output use `isolated` / `current` / `session:<id>`. |
 | `current` | `agentTurn` | Binds to the chat the task was created in (resolved to that session at creation time). |
 | `session:<id>` | `agentTurn` | A persistent named session reused across runs, so context carries between runs (unlike `isolated`). |
 
@@ -95,7 +106,7 @@ What to do:
 
 An `isolated` run is a fresh session, and that has consequences worth designing around:
 
-- **No skills are loaded.** The session starts with an empty loaded-skill list. The workspace bootstrap (AGENTS.md etc.) is injected by default, but the agent's project/domain skills are not -- a payload that just says "triage the email" runs as a generic agent with none of the behaviour rules or skill tools, and nothing flags the omission. The `agentTurn` payload has no skills field, so the only way to load one is the message text: if the task depends on a skill, open `payload.message` with an explicit load, e.g. `MANDATORY FIRST STEP: skills_load(["email-triage"])`.
+- **No skills are pre-loaded.** The session starts with an empty loaded-skill list. The workspace bootstrap (AGENTS.md etc.) is injected by default, and the workspace's skills are *advertised* (filtered by the agent's skills config) so the run can `skills_load` them on demand -- but none is loaded up front, and the `agentTurn` payload has no skills field to declare one. A payload that just says "triage the email" may run without the behaviour rules or skill tools it needs, and nothing flags the omission. If the task *depends* on a skill, force it from the message text, e.g. `MANDATORY FIRST STEP: skills_load({ skills: ["email-triage"] })` -- the tool takes an object (`{ skill: "name" }` or `{ skills: ["a", "b"] }`), not a bare array.
 - **`lightContext` strips project identity, not just tokens.** `payload.lightContext: true` drops the entire workspace bootstrap, so the run no longer knows which project or tenant it is in and behaves like a generic agent. It is not a free token-saver -- use it only for trivial, self-contained nudges whose prompt already carries everything the turn needs. (An empty skill list and `lightContext` are the two causes of the "my scheduled task ran like a limited/passthrough agent" complaint.)
 - **It runs as the owner.** An isolated run executes with full owner privileges and the owner toolset -- it can reach owner-only tools like `cron`, `gateway`, and `nodes`. That is fine for trusted automation, but it makes any untrusted text the task ingests (webhook bodies, scraped pages, inbox content) a *privileged* injection surface -- see External content safety.
 
@@ -135,7 +146,12 @@ A job that fails **every** fire with a timeout (`durationMs` pinned at ~`timeout
 
 ## One-shot tasks and reminders
 
-For a single timed action, use schedule kind `"at"` with `deleteAfterRun: true` so the job removes itself after firing (the **One-shot reminder** preset does this). For a `main` + `systemEvent` reminder, `contextMessages` (1-10) folds that many recent chat messages into the reminder text, so a later "remind me about the thing" still makes sense out of context.
+For a single timed action, use schedule kind `"at"` with `deleteAfterRun: true` so the job removes itself **after a successful fire** (the **One-shot reminder** preset does this). On a *transient* error it retries with backoff first; on a permanent failure it is disabled but left in the list, not deleted -- so a failed one-shot can linger until you remove it.
+
+- **Timezone lives inside the `at` value, not `schedule.tz`.** An `at` schedule has no `tz` field (`schedule.tz` is silently ignored for `at`), and a bare datetime with no offset is read as **UTC** -- `"2026-06-22T15:00:00"` fires at 3pm UTC, and a bare date `"2026-06-22"` fires at midnight UTC. For "remind me at 3pm", confirm the operator's zone and bake an explicit offset into the value (`"2026-06-22T15:00:00+01:00"` for London) or convert their wall-clock time to UTC yourself before saving.
+- **A past `at` time is not rejected -- it fires immediately.** The gateway accepts any datetime, and a past instant is due on the next tick, so a "3pm" reminder created after 3pm (or one pushed into the past by a timezone slip) goes off at once, then deletes itself. Compute the target instant and confirm it is in the future before saving.
+- **An isolated `at` with no `delivery` defaults to `announce`.** A one-shot built as `isolated` + `agentTurn` with no `delivery` set gets `delivery.mode: "announce"` filled in, so on a multi-channel gateway it fails the run with `errorKind: "delivery-target"` for want of a channel. Decide the destination explicitly: `delivery: { mode: "none" }` if it should just run, `main` + `systemEvent` to nudge the chat, or pin `delivery.channel` + `delivery.to` to message someone.
+- **`contextMessages` (0-10, default 0)** folds that many recent chat messages into a `systemEvent` reminder's text (and `systemEvent` only runs on `main`), so a later "remind me about the thing" still makes sense out of context.
 
 ## External content safety
 
@@ -143,7 +159,7 @@ For a single timed action, use schedule kind `"at"` with `deleteAfterRun: true` 
 
 ## Wake vs scheduled task
 
-`oc_cron action:"wake"` is **not** a job -- it sends a one-off nudge to the main agent, either `now` or at the `next-heartbeat`. Reach for it to prompt the agent immediately; use a scheduled job for anything recurring or future-dated.
+`oc_cron action:"wake"` is **not** a job -- it sends a one-off nudge to the main agent, either `now` or at the next Sentry pass. The `wakeMode` wire value for the latter is still the literal `"next-heartbeat"` (unchanged by the heartbeat->Sentry rename -- pass it verbatim). Reach for it to prompt the agent immediately; use a scheduled job for anything recurring or future-dated.
 
 ## Presets
 
@@ -154,7 +170,7 @@ Starting points -- always validate delivery before saving:
 
 ## Before saving
 
-1. Schedule is valid: future datetime for `at`, interval > 0 for `every`, a valid expression for `cron` -- and a wall-clock `cron` has `schedule.tz` set to the operator's zone (a tz-less schedule uses the gateway's zone).
+1. Schedule is valid and in the intended zone: an `at` resolves to a **future** instant with its timezone baked into the value (a bare `at` is UTC; `schedule.tz` is ignored for `at`, and a past `at` fires immediately); `every` has interval > 0; `cron` has a valid expression, and a wall-clock `cron` has `schedule.tz` set to the operator's zone (a tz-less schedule uses the gateway's zone).
 2. **Recurring task:** the operator has been warned about the running cost, the interval is as long as the goal allows (not minute-level without a stated reason), and a `failureAlert` is set.
 3. **Destination and runner are pinned:** which agent runs it, and which channel + recipient (or `none`) receives the output.
 4. `announce`: `delivery.channel` is set (or the gateway has one channel, or `bestEffort` is on).
