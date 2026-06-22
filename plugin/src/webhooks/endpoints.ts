@@ -278,6 +278,38 @@ export function resolveEndpoint(name: string, nowMs: number = Date.now()): Webho
 }
 
 /**
+ * Look up the active (non-revoked) row for a name, IGNORING the enabled flag.
+ * Used for fire recording: a fire may land on a tracking-only or disabled row
+ * (during the bridge phase the gateway still serves config hooks regardless of
+ * the registry's enabled flag), and we still want to count it. Distinct from
+ * resolveEndpoint, which gates on enabled for *serving*.
+ */
+export function getEndpointByName(name: string): WebhookEndpoint | null {
+  const row = getDb()
+    .prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE name = ? AND revokedAt IS NULL`)
+    .get(name) as RawRow | undefined;
+  return row ? hydrate(row) : null;
+}
+
+/** Record a fire by endpoint NAME (the gateway knows the path name, not the row id). */
+export function recordEndpointFireByName(
+  name: string,
+  outcome: { ok: boolean; error?: string | null },
+  nowMs: number = Date.now(),
+): void {
+  try {
+    const row = getEndpointByName(name);
+    if (row) {
+      recordEndpointFire(row.id, outcome, nowMs);
+    }
+  } catch (err) {
+    console.warn(
+      `[webhook-endpoints] recordEndpointFireByName failed for ${name}: ${(err as Error).message}`,
+    );
+  }
+}
+
+/**
  * Record an inbound fire. Best-effort: a counter write must NEVER fail the
  * delivery (section 10, gap 14), so this swallows DB errors. Bumps fireCount +
  * lastFiredAt always; sets/clears lastError by outcome; revokes a one-shot row
