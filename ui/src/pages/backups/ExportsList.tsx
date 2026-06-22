@@ -19,7 +19,7 @@ import { downloadZip } from "client-zip";
 // skills, Flows & Jobs): the candidate picker, the exports list + row, the
 // create helper, and the category classifier used to filter the list per tab.
 
-export type ExportCategory = "agents" | "sharedSkills" | "flowsJobs" | "other";
+export type ExportCategory = "agents" | "sharedSkills" | "flowsJobs" | "workspaces" | "other";
 
 /** Which tab an export belongs to, inferred from its selection. Skills and
  *  system notes both live under the Skills tab. */
@@ -27,6 +27,7 @@ export function categoryOf(s: Selection): ExportCategory {
   if (s.agents) return "agents";
   if (s.skills || s.systemNotes) return "sharedSkills";
   if (s.jobs || s.flows || s.flowProviders) return "flowsJobs";
+  if (s.workspaces) return "workspaces";
   return "other";
 }
 

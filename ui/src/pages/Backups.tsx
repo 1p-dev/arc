@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import AgentExportPanel from "./backups/AgentExportPanel";
 import SharedSkillsPanel from "./backups/SharedSkillsPanel";
 import FlowsJobsPanel from "./backups/FlowsJobsPanel";
+import WorkspacesPanel from "./backups/WorkspacesPanel";
 import ImportsPanel from "./backups/ImportsPanel";
 import AuditPanel from "./backups/AuditPanel";
 
@@ -59,13 +60,14 @@ export default function Backups() {
         <PageHeader
           icon={Archive}
           title="Export / Import"
-          description="Export and restore agents, shared skills, flows and jobs as zip archives. Imports merge and show a pre-flight before anything is written."
+          description="Export and restore agents, skills, flows & jobs, and workspaces as zip archives. Imports merge and show a pre-flight before anything is written."
         />
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList>
             <TabsTrigger value="agents">Agents</TabsTrigger>
             <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="flowsJobs">Flows &amp; Jobs</TabsTrigger>
+            <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
             <TabsTrigger value="imports">Import</TabsTrigger>
             <TabsTrigger value="audit">Audit Log</TabsTrigger>
           </TabsList>
@@ -77,6 +79,9 @@ export default function Backups() {
           </TabsContent>
           <TabsContent value="flowsJobs" className="mt-6">
             <FlowsJobsPanel />
+          </TabsContent>
+          <TabsContent value="workspaces" className="mt-6">
+            <WorkspacesPanel />
           </TabsContent>
           <TabsContent value="imports" className="mt-6">
             <ImportsPanel />
