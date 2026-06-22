@@ -68,6 +68,8 @@ What to do:
 { "delivery": { "mode": "announce", "channel": "discord", "to": "general" } }
 ```
 
+**The web UI is not a reminder destination.** A reminder only works if it reaches the operator where they will actually notice it, and the web chat does not notify them -- there is no web push, so a reminder delivered "back to the web UI" goes unseen unless something else pings them. `webchat` is not an outbound `announce` channel either: a reminder raised in the web UI and `announce`d to the current web surface fails with the delivery-target error above (a real case -- the configured channels were `telegram, email`, and "the current channel" resolved to `webchat`, which is none of them). So when the operator asks for a reminder *from* the web UI and names no channel, **ask which messaging channel to ping them on** (telegram, email, …) -- never default to the web surface.
+
 **`"last"` also drifts when it does resolve.** On a multi-channel gateway it re-resolves every run to whatever channel and recipient last touched the bound session, so an unrelated inbound message on another channel between runs silently redirects the task (a Telegram job starts posting to Discord, or to a stale recipient) with no error: `status: ok`, delivered, wrong chat. For any recurring `announce` on a multi-channel gateway, pin `delivery.channel` **and** `delivery.to` explicitly; reserve `"last"` for single-channel gateways.
 
 ## Delivering to a person or channel
