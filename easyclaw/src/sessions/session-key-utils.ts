@@ -74,6 +74,25 @@ export function isCronSessionKey(sessionKey: string | undefined | null): boolean
   return parsed.rest.toLowerCase().startsWith("cron:");
 }
 
+/**
+ * Extract the cron job id from a cron run's session key
+ * (`agent:<agentId>:cron:<jobId>[:run:<runId>|:subagent:...]`). Returns undefined
+ * when the key is not a cron run key. Parses the raw key (not the lowercasing
+ * parseAgentSessionKey) so the job id keeps its original case. Used by the cron
+ * self-reference actions and by the exec env injection (gap G1).
+ */
+export function extractCronJobIdFromSessionKey(
+  sessionKey: string | undefined | null,
+): string | undefined {
+  const raw = (sessionKey ?? "").trim();
+  if (!raw) {
+    return undefined;
+  }
+  const match = /^agent:[^:]+:cron:([^:]+)/i.exec(raw);
+  const jobId = match?.[1]?.trim();
+  return jobId ? jobId : undefined;
+}
+
 export function isSubagentSessionKey(sessionKey: string | undefined | null): boolean {
   const raw = (sessionKey ?? "").trim();
   if (!raw) {

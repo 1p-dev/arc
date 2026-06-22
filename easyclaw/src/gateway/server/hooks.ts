@@ -1,20 +1,36 @@
 import { randomUUID } from "node:crypto";
+import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import type { CliDeps } from "../../cli/deps.js";
+import { createOutboundSendDeps } from "../../cli/outbound-send-deps.js";
 import { loadConfig, type OpenClawConfig } from "../../config/config.js";
 import { resolveMainSessionKeyFromConfig } from "../../config/sessions.js";
 import { runCronIsolatedAgentTurn } from "../../cron/isolated-agent.js";
+import { resolveDeliveryTarget } from "../../cron/isolated-agent/delivery-target.js";
 import type { CronJob } from "../../cron/types.js";
-import { requestHeartbeatNow } from "../../infra/heartbeat-wake.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { deliverOutboundPayloads } from "../../infra/outbound/deliver.js";
+import { requestSentryNow } from "../../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   normalizeHookDispatchSessionKey,
   type HookAgentDispatchPayload,
+  type HookMessageChannel,
   type HooksConfigResolved,
 } from "../hooks.js";
 import { createHooksRequestHandler, type HookClientIpConfig } from "../server-http.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
+
+export type HookNotifyDispatchPayload = {
+  message: string;
+  name?: string;
+  channel?: HookMessageChannel;
+  to?: string;
+  accountId?: string;
+};
+
+export type HookNotifyResult = { ok: true } | { ok: false; error: string; status: number };
 
 export function resolveHookClientIpConfig(cfg: OpenClawConfig): HookClientIpConfig {
   return {
@@ -37,7 +53,41 @@ export function createGatewayHooksRequestHandler(params: {
     const sessionKey = resolveMainSessionKeyFromConfig();
     enqueueSystemEvent(value.text, { sessionKey });
     if (value.mode === "now") {
-      requestHeartbeatNow({ reason: "hook:wake" });
+      requestSentryNow({ reason: "hook:wake" });
+    }
+  };
+
+  // Lightweight inbound webhook -> notification (gap G8). Deliver a rendered
+  // message straight to a channel using the same outbound resolution cron uses --
+  // no agent turn, no flow. Awaited so the POST gets a real delivery verdict.
+  const dispatchNotifyHook = async (value: HookNotifyDispatchPayload): Promise<HookNotifyResult> => {
+    const cfg = loadConfig();
+    const agentId = resolveDefaultAgentId(cfg);
+    const target = await resolveDeliveryTarget(cfg, agentId, {
+      channel: value.channel,
+      to: value.to,
+      accountId: value.accountId,
+    });
+    if (!target.ok) {
+      const error = formatErrorMessage(target.error);
+      logHooks.warn(`hook notify: could not resolve delivery target: ${error}`);
+      return { ok: false, error, status: 400 };
+    }
+    try {
+      await deliverOutboundPayloads({
+        cfg,
+        channel: target.channel,
+        to: target.to,
+        accountId: target.accountId,
+        threadId: target.threadId,
+        payloads: [{ text: value.message }],
+        deps: createOutboundSendDeps(deps),
+      });
+      return { ok: true };
+    } catch (err) {
+      const error = formatErrorMessage(err);
+      logHooks.warn(`hook notify delivery failed: ${error}`);
+      return { ok: false, error: "notify delivery failed", status: 502 };
     }
   };
 
@@ -95,7 +145,7 @@ export function createGatewayHooksRequestHandler(params: {
             sessionKey: mainSessionKey,
           });
           if (value.wakeMode === "now") {
-            requestHeartbeatNow({ reason: `hook:${jobId}` });
+            requestSentryNow({ reason: `hook:${jobId}` });
           }
         }
       } catch (err) {
@@ -104,7 +154,7 @@ export function createGatewayHooksRequestHandler(params: {
           sessionKey: mainSessionKey,
         });
         if (value.wakeMode === "now") {
-          requestHeartbeatNow({ reason: `hook:${jobId}:error` });
+          requestSentryNow({ reason: `hook:${jobId}:error` });
         }
       }
     })();
@@ -120,5 +170,6 @@ export function createGatewayHooksRequestHandler(params: {
     getClientIpConfig,
     dispatchAgentHook,
     dispatchWakeHook,
+    dispatchNotifyHook,
   });
 }

@@ -8,7 +8,7 @@ export type HookMappingResolved = {
   id: string;
   matchPath?: string;
   matchSource?: string;
-  action: "wake" | "agent";
+  action: "wake" | "agent" | "notify";
   wakeMode?: "now" | "next-heartbeat";
   name?: string;
   agentId?: string;
@@ -19,6 +19,7 @@ export type HookMappingResolved = {
   allowUnsafeExternalContent?: boolean;
   channel?: HookMessageChannel;
   to?: string;
+  accountId?: string;
   model?: string;
   thinking?: string;
   timeoutSeconds?: number;
@@ -57,6 +58,16 @@ export type HookAction =
       model?: string;
       thinking?: string;
       timeoutSeconds?: number;
+    }
+  | {
+      // Lightweight relay (gap G8): deliver a rendered message straight to a
+      // channel, no agent turn and no flow.
+      kind: "notify";
+      message: string;
+      name?: string;
+      channel?: HookMessageChannel;
+      to?: string;
+      accountId?: string;
     };
 
 export type HookMappingResult =
@@ -94,6 +105,7 @@ type HookTransformResult = Partial<{
   allowUnsafeExternalContent: boolean;
   channel: HookMessageChannel;
   to: string;
+  accountId: string;
   model: string;
   thinking: string;
   timeoutSeconds: number;
@@ -214,6 +226,7 @@ function normalizeHookMapping(
     allowUnsafeExternalContent: mapping.allowUnsafeExternalContent,
     channel: mapping.channel,
     to: mapping.to,
+    accountId: mapping.accountId,
     model: mapping.model,
     thinking: mapping.thinking,
     timeoutSeconds: mapping.timeoutSeconds,
@@ -251,6 +264,20 @@ function buildActionFromMapping(
       },
     };
   }
+  if (mapping.action === "notify") {
+    const message = renderTemplate(mapping.messageTemplate ?? mapping.textTemplate ?? "", ctx);
+    return {
+      ok: true,
+      action: {
+        kind: "notify",
+        message,
+        name: renderOptional(mapping.name, ctx),
+        channel: mapping.channel,
+        to: renderOptional(mapping.to, ctx),
+        accountId: renderOptional(mapping.accountId, ctx),
+      },
+    };
+  }
   const message = renderTemplate(mapping.messageTemplate ?? "", ctx);
   return {
     ok: true,
@@ -275,7 +302,7 @@ function buildActionFromMapping(
 function mergeAction(
   base: HookAction,
   override: HookTransformResult,
-  defaultAction: "wake" | "agent",
+  defaultAction: "wake" | "agent" | "notify",
 ): HookMappingResult {
   if (!override) {
     return validateAction(base);
@@ -286,6 +313,19 @@ function mergeAction(
     const text = typeof override.text === "string" ? override.text : (baseWake?.text ?? "");
     const mode = override.mode === "next-heartbeat" ? "next-heartbeat" : (baseWake?.mode ?? "now");
     return validateAction({ kind: "wake", text, mode });
+  }
+  if (kind === "notify") {
+    const baseNotify = base.kind === "notify" ? base : undefined;
+    const message =
+      typeof override.message === "string" ? override.message : (baseNotify?.message ?? "");
+    return validateAction({
+      kind: "notify",
+      message,
+      name: override.name ?? baseNotify?.name,
+      channel: override.channel ?? baseNotify?.channel,
+      to: override.to ?? baseNotify?.to,
+      accountId: override.accountId ?? baseNotify?.accountId,
+    });
   }
   const baseAgent = base.kind === "agent" ? base : undefined;
   const message =
@@ -316,6 +356,18 @@ function validateAction(action: HookAction): HookMappingResult {
   if (action.kind === "wake") {
     if (!action.text?.trim()) {
       return { ok: false, error: "hook mapping requires text" };
+    }
+    return { ok: true, action };
+  }
+  if (action.kind === "notify") {
+    if (!action.message?.trim()) {
+      return { ok: false, error: "hook notify mapping requires a rendered message" };
+    }
+    if (!action.to?.trim() && (!action.channel || action.channel === "last")) {
+      return {
+        ok: false,
+        error: "hook notify mapping requires a delivery target (channel + to)",
+      };
     }
     return { ok: true, action };
   }

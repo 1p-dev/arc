@@ -514,3 +514,105 @@ describe("hooks mapping", () => {
     });
   });
 });
+
+describe("hook notify mapping (G8)", () => {
+  const url = new URL("http://127.0.0.1:18789/hooks/deploy");
+
+  async function applyNotify(
+    config: Parameters<typeof resolveHookMappings>[0],
+    payload: Record<string, unknown>,
+  ) {
+    const mappings = resolveHookMappings(config);
+    return applyHookMappings(mappings, { payload, headers: {}, url, path: "deploy" });
+  }
+
+  it("renders the message and carries the delivery target with no agent turn", async () => {
+    const result = await applyNotify(
+      {
+        mappings: [
+          {
+            id: "deploy",
+            match: { path: "deploy" },
+            action: "notify",
+            channel: "telegram",
+            to: "12345",
+            messageTemplate: "Deploy {{status}} for {{service}}",
+          },
+        ],
+      },
+      { status: "succeeded", service: "api" },
+    );
+    expect(result?.ok).toBe(true);
+    if (result?.ok && result.action?.kind === "notify") {
+      expect(result.action.kind).toBe("notify");
+      expect(result.action.message).toBe("Deploy succeeded for api");
+      expect(result.action.channel).toBe("telegram");
+      expect(result.action.to).toBe("12345");
+    } else {
+      throw new Error("expected a notify action");
+    }
+  });
+
+  it("falls back to textTemplate when messageTemplate is absent", async () => {
+    const result = await applyNotify(
+      {
+        mappings: [
+          {
+            id: "deploy",
+            match: { path: "deploy" },
+            action: "notify",
+            channel: "slack",
+            to: "ops",
+            textTemplate: "ping: {{event}}",
+          },
+        ],
+      },
+      { event: "boom" },
+    );
+    expect(result?.ok && result.action?.kind === "notify" && result.action.message).toBe(
+      "ping: boom",
+    );
+  });
+
+  it("rejects a notify mapping with no delivery target", async () => {
+    const result = await applyNotify(
+      {
+        mappings: [
+          {
+            id: "deploy",
+            match: { path: "deploy" },
+            action: "notify",
+            messageTemplate: "hi",
+          },
+        ],
+      },
+      {},
+    );
+    expect(result?.ok).toBe(false);
+    if (result && !result.ok) {
+      expect(result.error).toMatch(/delivery target/);
+    }
+  });
+
+  it("rejects a notify mapping whose rendered message is empty", async () => {
+    const result = await applyNotify(
+      {
+        mappings: [
+          {
+            id: "deploy",
+            match: { path: "deploy" },
+            action: "notify",
+            channel: "telegram",
+            to: "12345",
+            messageTemplate: "{{missing}}",
+          },
+        ],
+      },
+      {},
+    );
+    expect(result?.ok).toBe(false);
+    if (result && !result.ok) {
+      expect(result.error).toMatch(/message/);
+    }
+  });
+});

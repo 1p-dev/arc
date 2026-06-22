@@ -16,9 +16,21 @@ export type MessageCliHelpers = {
 };
 
 function normalizeMessageOptions(opts: Record<string, unknown>): Record<string, unknown> {
-  const { account, ...rest } = opts;
+  const { account, to, target, ...rest } = opts;
+  // `--to` is a back-compat alias for `-t/--target` (the canonical recipient flag).
+  // `cron edit` historically used `--to`, so accept it here too and fold it into
+  // `target` before dispatch (#108 flag divergence, gap G2).
+  const resolvedTarget =
+    typeof target === "string" && target.trim()
+      ? target
+      : typeof to === "string" && to.trim()
+        ? to
+        : typeof target === "string"
+          ? target
+          : undefined;
   return {
     ...rest,
+    target: resolvedTarget,
     accountId: typeof account === "string" ? account : undefined,
   };
 }
@@ -44,9 +56,26 @@ export function createMessageCliHelpers(
       .option("--verbose", "Verbose logging", false);
 
   const withMessageTarget = (command: Command) =>
-    command.option("-t, --target <dest>", CHANNEL_TARGET_DESCRIPTION);
+    command
+      .option("-t, --target <dest>", CHANNEL_TARGET_DESCRIPTION)
+      .option("--to <dest>", "Alias for -t/--target (recipient)");
+  // We cannot use commander's `requiredOption` here because the recipient may be
+  // supplied via either `-t/--target` (canonical) or the `--to` alias. Declare
+  // both as plain options and enforce presence in a preAction hook using the same
+  // `command.error()` path commander uses for missing required options (gap G2).
   const withRequiredMessageTarget = (command: Command) =>
-    command.requiredOption("-t, --target <dest>", CHANNEL_TARGET_DESCRIPTION);
+    command
+      .option("-t, --target <dest>", CHANNEL_TARGET_DESCRIPTION)
+      .option("--to <dest>", "Alias for -t/--target (recipient)")
+      .hook("preAction", (_thisCommand, actionCommand) => {
+        const opts = actionCommand.opts();
+        if (!opts.target && !opts.to) {
+          actionCommand.error(
+            "error: required option '-t, --target <dest>' not specified (alias: --to)",
+            { exitCode: 1, code: "commander.missingMandatoryOptionValue" },
+          );
+        }
+      });
 
   const runMessageAction = async (action: string, opts: Record<string, unknown>) => {
     setVerbose(Boolean(opts.verbose));

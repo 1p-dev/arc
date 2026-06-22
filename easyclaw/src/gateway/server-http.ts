@@ -40,6 +40,7 @@ import {
   getHookAgentPolicyError,
   getHookChannelError,
   type HookAgentDispatchPayload,
+  type HookMessageChannel,
   type HooksConfigResolved,
   isHookAgentAllowed,
   normalizeAgentPayload,
@@ -84,6 +85,13 @@ const HOOK_AUTH_FAILURE_WINDOW_MS = 60_000;
 type HookDispatchers = {
   dispatchWakeHook: (value: { text: string; mode: "now" | "next-heartbeat" }) => void;
   dispatchAgentHook: (value: HookAgentDispatchPayload) => string;
+  dispatchNotifyHook: (value: {
+    message: string;
+    name?: string;
+    channel?: HookMessageChannel;
+    to?: string;
+    accountId?: string;
+  }) => Promise<{ ok: true } | { ok: false; error: string; status: number }>;
 };
 
 function resolveMappedHookExternalContentSource(params: {
@@ -391,7 +399,14 @@ export function createHooksRequestHandler(
     getClientIpConfig?: () => HookClientIpConfig;
   } & HookDispatchers,
 ): HooksRequestHandler {
-  const { getHooksConfig, logHooks, dispatchAgentHook, dispatchWakeHook, getClientIpConfig } = opts;
+  const {
+    getHooksConfig,
+    logHooks,
+    dispatchAgentHook,
+    dispatchWakeHook,
+    dispatchNotifyHook,
+    getClientIpConfig,
+  } = opts;
   const hookReplayCache = new Map<string, HookReplayEntry>();
   const hookAuthLimiter = createAuthRateLimiter({
     maxAttempts: HOOK_AUTH_FAILURE_LIMIT,
@@ -647,6 +662,40 @@ export function createHooksRequestHandler(
               mode: mapped.action.mode,
             });
             sendJson(res, 200, { ok: true, mode: mapped.action.mode });
+            return true;
+          }
+          if (mapped.action.kind === "notify") {
+            // Lightweight relay: deliver straight to a channel, no agent turn (G8).
+            const replayKey = buildHookReplayCacheKey({
+              pathKey: subPath || "mapping",
+              token,
+              idempotencyKey,
+              dispatchScope: {
+                kind: "notify",
+                message: mapped.action.message,
+                name: mapped.action.name ?? "Hook",
+                channel: mapped.action.channel ?? null,
+                to: mapped.action.to ?? null,
+                accountId: mapped.action.accountId ?? null,
+              },
+            });
+            if (resolveCachedHookRunId(replayKey, now)) {
+              sendJson(res, 200, { ok: true, delivered: true, deduped: true });
+              return true;
+            }
+            const result = await dispatchNotifyHook({
+              message: mapped.action.message,
+              name: mapped.action.name,
+              channel: mapped.action.channel,
+              to: mapped.action.to,
+              accountId: mapped.action.accountId,
+            });
+            if (!result.ok) {
+              sendJson(res, result.status, { ok: false, error: result.error });
+              return true;
+            }
+            rememberHookRunId(replayKey, "notify", now);
+            sendJson(res, 200, { ok: true, delivered: true });
             return true;
           }
           const channel = resolveHookChannel(mapped.action.channel);

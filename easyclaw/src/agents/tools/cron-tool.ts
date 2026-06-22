@@ -2,8 +2,12 @@ import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import type { CronDelivery, CronMessageChannel } from "../../cron/types.js";
+import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
-import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import {
+  extractCronJobIdFromSessionKey,
+  parseAgentSessionKey,
+} from "../../sessions/session-key-utils.js";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -17,7 +21,21 @@ import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-h
 // contain nested unions. Tool schemas need to stay provider-friendly, so we
 // accept "any object" here and validate at runtime.
 
-const CRON_ACTIONS = ["status", "list", "add", "update", "remove", "run", "runs", "wake"] as const;
+const CRON_ACTIONS = [
+  "status",
+  "list",
+  "add",
+  "update",
+  "remove",
+  "run",
+  "runs",
+  "wake",
+  // Self-reference actions for watcher/poll jobs (gaps G1, G4). These resolve the
+  // *calling* job from the run's own session key, so a poll-watcher needs no
+  // hardcoded job id.
+  "disable-self",
+  "watch-state",
+] as const;
 
 const CRON_WAKE_MODES = ["now", "next-heartbeat"] as const;
 const CRON_RUN_MODES = ["due", "force"] as const;
@@ -109,6 +127,12 @@ const CronToolSchema = Type.Object(
     statuses: Type.Optional(Type.Array(stringEnum(CRON_RUN_STATUS_VALUES))),
     deliveryStatus: optionalStringEnum(CRON_DELIVERY_STATUS_VALUES),
     deliveryStatuses: Type.Optional(Type.Array(stringEnum(CRON_DELIVERY_STATUS_VALUES))),
+    // watch-state only: the current observed selector value (hashed, never stored
+    // raw), an optional sub-key for jobs that watch more than one thing, and
+    // whether to record the new value (default true; pass false to peek).
+    value: Type.Optional(Type.String()),
+    key: Type.Optional(Type.String()),
+    update: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: true },
 );
@@ -121,6 +145,8 @@ type GatewayToolCaller = typeof callGatewayTool;
 
 type CronToolDeps = {
   callGatewayTool?: GatewayToolCaller;
+  /** Injected for tests; defaults to the real durable watch-state store (G4). */
+  compareWatchState?: typeof compareAndUpdateWatchState;
 };
 
 type ChatMessage = {
@@ -208,6 +234,19 @@ async function buildReminderContextLines(params: {
   }
 }
 
+/**
+ * Resolve the id of the cron job whose run is calling this tool, from the run's
+ * own session key (`agent:<agentId>:cron:<jobId>[:run:<runId>]`). Used by the
+ * self-reference actions (disable-self, watch-state) so a poll-watcher does not
+ * have to hardcode its own id (gap G1). Returns undefined when the caller is not
+ * an isolated cron run (e.g. a custom `session:` target, or a main-session call).
+ * Parses the raw key (not the lowercasing parseAgentSessionKey) to preserve the
+ * job id's original case.
+ */
+function resolveCallingCronJobId(agentSessionKey?: string): string | undefined {
+  return extractCronJobIdFromSessionKey(agentSessionKey);
+}
+
 function stripThreadSuffixFromSessionKey(sessionKey: string): string {
   const normalized = sessionKey.toLowerCase();
   const idx = normalized.lastIndexOf(":thread:");
@@ -273,11 +312,12 @@ function inferDeliveryFromSessionKey(agentSessionKey?: string): CronDelivery | n
 
 export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): AnyAgentTool {
   const callGateway = deps?.callGatewayTool ?? callGatewayTool;
+  const compareWatchState = deps?.compareWatchState ?? compareAndUpdateWatchState;
   return {
     label: "Cron",
     name: "cron",
     ownerOnly: true,
-    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir.`,
+    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake, disable-self, watch-state. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir. WATCHER actions (call only from inside a recurring poll job; they resolve the calling job from its own session key, no jobId needed): disable-self turns the current job off once its condition is met; watch-state{value,key?,update?} compares the current observed value against the last run's (stored as a hash) and returns {changed,firstObservation,...} so a poll delivers only when the value actually changes -- the recipe is fetch -> watch-state(value) -> deliver only if changed.`,
     parameters: CronToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -601,6 +641,46 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           return jsonResult(
             await callGateway("wake", gatewayOpts, { mode, text }, { expectFinal: false }),
           );
+        }
+        case "disable-self": {
+          // Self-disable for poll-watchers (gap G1). Resolve the calling job from
+          // the run's own session key so no hardcoded id is needed, then disable
+          // it via the existing cron.update RPC.
+          const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
+          if (!jobId) {
+            throw new Error(
+              "disable-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:\"update\" with an explicit jobId instead.",
+            );
+          }
+          return jsonResult(
+            await callGateway("cron.update", gatewayOpts, {
+              id: jobId,
+              patch: { enabled: false },
+            }),
+          );
+        }
+        case "watch-state": {
+          // Durable change detection for poll-watchers (gap G4). Compare the
+          // current observed value against the last recorded one for this job and
+          // (by default) record the new value. Only the hash is stored.
+          const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
+          if (!jobId) {
+            throw new Error(
+              "watch-state is only valid from inside a cron job run; the calling job id could not be resolved from the session key.",
+            );
+          }
+          const value = readStringParam(params, "value", { required: true });
+          const key = readNonEmptyString(params.key);
+          const update = params.update !== false;
+          const cfg = loadConfig();
+          const result = await compareWatchState({
+            filePath: resolveCronWatchStatePath(cfg.cron?.store),
+            jobId,
+            key,
+            value,
+            update,
+          });
+          return jsonResult(result);
         }
         default:
           throw new Error(`Unknown action: ${action}`);

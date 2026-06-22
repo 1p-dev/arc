@@ -2,11 +2,14 @@ import path from "node:path";
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { type ExecHost } from "../infra/exec-approvals.js";
-import { requestHeartbeatNow } from "../infra/heartbeat-wake.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
-import { scopedHeartbeatWakeOptions } from "../routing/session-key.js";
+import {
+  extractCronJobIdFromSessionKey,
+  scopedHeartbeatWakeOptions,
+} from "../routing/session-key.js";
 import type { ProcessSession } from "./bash-process-registry.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import type { BashSandboxConfig } from "./bash-tools.shared.js";
@@ -243,7 +246,7 @@ function maybeNotifyOnExit(session: ProcessSession, status: "completed" | "faile
     ? `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
     : `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel})`;
   enqueueSystemEvent(summary, { sessionKey });
-  requestHeartbeatNow(
+  requestSentryNow(
     scopedHeartbeatWakeOptions(sessionKey, { reason: `exec:${session.id}:exit` }),
   );
 }
@@ -305,7 +308,7 @@ export function emitExecSystemEvent(
     return;
   }
   enqueueSystemEvent(text, { sessionKey, contextKey: opts.contextKey });
-  requestHeartbeatNow(scopedHeartbeatWakeOptions(sessionKey, { reason: "exec-event" }));
+  requestSentryNow(scopedHeartbeatWakeOptions(sessionKey, { reason: "exec-event" }));
 }
 
 function joinExecFailureOutput(aggregated: string, reason: string) {
@@ -446,6 +449,16 @@ export async function runExecProcess(opts: {
     ...opts.env,
     OPENCLAW_SHELL: "exec",
   };
+  // Expose the calling cron job id to shell watchers (gap G1) so a shell-driven
+  // poll can self-disable with `openclaw cron edit "$OPENCLAW_CRON_JOB_ID"
+  // --disable` instead of hardcoding its id. Derived from the run's own session
+  // key (`agent:<agentId>:cron:<jobId>`); empty for non-cron runs. Injected after
+  // env sanitization like OPENCLAW_SHELL -- the value is gateway-derived, not
+  // caller-supplied, and OPENCLAW_CRON_JOB_ID is not a blocked env name.
+  const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
+  if (cronJobId) {
+    shellRuntimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
+  }
 
   const session: ProcessSession = {
     id: sessionId,

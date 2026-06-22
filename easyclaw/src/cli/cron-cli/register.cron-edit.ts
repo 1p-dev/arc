@@ -63,6 +63,10 @@ export function registerCronEditCommand(cron: Command) {
         "--to <dest>",
         "Delivery destination (E.164, Telegram chatId, or Discord channel/user)",
       )
+      .option(
+        "-t, --target <dest>",
+        "Alias for --to (delivery destination) -- matches `message send` (gap G2)",
+      )
       .option("--account <id>", "Channel account id for delivery (multi-account setups)")
       .option("--best-effort-deliver", "Do not fail job if delivery fails")
       .option("--no-best-effort-deliver", "Fail job when delivery fails")
@@ -82,6 +86,11 @@ export function registerCronEditCommand(cron: Command) {
       )
       .action(async (id, opts) => {
         try {
+          // `-t/--target` is an alias for `--to` (gap G2). Fold it in before the
+          // delivery-flag logic below reads `opts.to`.
+          if (typeof opts.to !== "string" && typeof opts.target === "string") {
+            opts.to = opts.target;
+          }
           if (opts.session === "main" && opts.message) {
             throw new Error(
               "Main jobs cannot use --message; use --system-event or --session isolated.",

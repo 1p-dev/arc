@@ -11,7 +11,14 @@ export type HookMappingTransform = {
 export type HookMappingConfig = {
   id?: string;
   match?: HookMappingMatch;
-  action?: "wake" | "agent";
+  /**
+   * `wake` enqueues a system event, `agent` runs an isolated agent turn, and
+   * `notify` delivers a rendered message straight to a channel with NO agent turn
+   * and NO flow -- the lightweight "POST here, message me" binding (gap G8). A
+   * `notify` mapping renders `messageTemplate` (or `textTemplate`) against the
+   * payload and sends it to `channel`/`to`/`accountId`.
+   */
+  action?: "wake" | "agent" | "notify";
   wakeMode?: "now" | "next-heartbeat";
   name?: string;
   /** Route this hook to a specific agent (unknown ids fall back to the default agent). */
@@ -34,6 +41,8 @@ export type HookMappingConfig = {
     | "imessage"
     | "msteams";
   to?: string;
+  /** Channel account id for delivery (multi-account setups); used by `notify` mappings. */
+  accountId?: string;
   /** Override model for this hook (provider/model or alias). */
   model?: string;
   thinking?: string;

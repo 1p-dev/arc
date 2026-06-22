@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   deriveSessionChatType,
+  extractCronJobIdFromSessionKey,
   getSubagentDepth,
   isCronSessionKey,
 } from "../sessions/session-key-utils.js";
@@ -10,6 +11,31 @@ import {
   parseAgentSessionKey,
   toAgentStoreSessionKey,
 } from "./session-key.js";
+
+describe("extractCronJobIdFromSessionKey (G1)", () => {
+  it("extracts the job id from an isolated cron run key", () => {
+    expect(extractCronJobIdFromSessionKey("agent:main:cron:job-abc123")).toBe("job-abc123");
+  });
+
+  it("ignores a trailing run/subagent suffix", () => {
+    expect(extractCronJobIdFromSessionKey("agent:main:cron:job-abc123:run:r1")).toBe("job-abc123");
+    expect(extractCronJobIdFromSessionKey("agent:main:cron:job-abc123:subagent:w1")).toBe(
+      "job-abc123",
+    );
+  });
+
+  it("preserves the original case of the job id", () => {
+    expect(extractCronJobIdFromSessionKey("agent:Main:cron:Job-AbC")).toBe("Job-AbC");
+  });
+
+  it("returns undefined for non-cron and malformed keys", () => {
+    expect(extractCronJobIdFromSessionKey("agent:main:main")).toBeUndefined();
+    expect(extractCronJobIdFromSessionKey("agent:main:discord:direct:alice")).toBeUndefined();
+    expect(extractCronJobIdFromSessionKey("cron:job-1")).toBeUndefined();
+    expect(extractCronJobIdFromSessionKey(undefined)).toBeUndefined();
+    expect(extractCronJobIdFromSessionKey("")).toBeUndefined();
+  });
+});
 
 describe("classifySessionKeyShape", () => {
   it("classifies empty keys as missing", () => {
