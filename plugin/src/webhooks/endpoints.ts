@@ -1,0 +1,448 @@
+// Unified inbound-webhook registry (Plan 04, Phase 0).
+//
+// One row per inbound endpoint in `webhook_endpoints`, whatever it dispatches
+// to. This is the single source of truth for "what endpoints exist" plus
+// per-endpoint fire tracking, so /manage/webhooks can list ALL of them (today
+// only the Flowdown surfaces are visible; the gateway `/hooks` ones are not).
+//
+// This module is pure registry CRUD -- no HTTP, no dispatch. The ingress
+// resolver, the gateway<->plugin record/resolve seam, the superset
+// `webhook.list`, and the config reconciler compose these primitives (Phase 1).
+//
+// Build spec: planning/scheduling-automation/04-unified-webhooks.md section 10.
+
+import { createHash, randomBytes } from "node:crypto";
+import { getDb, sqlParams } from "../db.js";
+
+export type WebhookEndpointKind =
+  | "flow_trigger"
+  | "agent_turn"
+  | "notify"
+  | "one_shot"
+  | "consumer";
+
+export type WebhookEndpointSource = "config" | "flow_build" | "runtime" | "agent" | "plugin";
+
+export type WebhookAuthMode = "path" | "hmac" | "bearer";
+
+export type WebhookAuth = {
+  mode: WebhookAuthMode;
+  /** HMAC: the request header carrying the signature (e.g. x-hub-signature-256). */
+  signingHeader?: string;
+  /** HMAC: the digest algorithm (e.g. sha256). */
+  signingAlgorithm?: string;
+  /**
+   * HMAC: the NAME of the env var holding the shared secret -- never the secret
+   * itself. An agent/operator can reference one, but the endpoint is inert
+   * (fail-closed) until an operator provisions that env var (section 10, gap 10).
+   */
+  secretRef?: string;
+};
+
+export const REVOKE_REASONS = [
+  "one_shot_fired",
+  "expired",
+  "explicit",
+  "run_terminated",
+  "config_removed",
+] as const;
+export type WebhookRevokeReason = (typeof REVOKE_REASONS)[number];
+
+/** A hydrated registry row. `target` is kind-specific; callers validate its shape. */
+export type WebhookEndpoint = {
+  id: string;
+  name: string;
+  kind: WebhookEndpointKind;
+  target: Record<string, unknown>;
+  source: WebhookEndpointSource;
+  owner: string | null;
+  creator: string | null;
+  auth: WebhookAuth;
+  enabled: boolean;
+  oneShot: boolean;
+  contentTypes: string[];
+  maxBytes: number;
+  ipAllowlist: string[] | null;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  revokedReason: string | null;
+  lastFiredAt: number | null;
+  fireCount: number;
+  lastError: string | null;
+};
+
+export type CreateEndpointInput = {
+  /** Path segment. Omit to mint a 22-char random secret name (path-as-secret). */
+  name?: string;
+  kind: WebhookEndpointKind;
+  target: Record<string, unknown>;
+  source: WebhookEndpointSource;
+  owner?: string | null;
+  creator?: string | null;
+  auth?: WebhookAuth;
+  oneShot?: boolean;
+  contentTypes?: string[];
+  maxBytes?: number;
+  ipAllowlist?: string[] | null;
+  expiresAt?: number | null;
+  /** Override the minted id (deterministic backfill/config rows). */
+  id?: string;
+};
+
+/** Thrown by createEndpoint when an ACTIVE row already owns the name. */
+export class WebhookEndpointNameInUseError extends Error {
+  constructor(public readonly name: string) {
+    super(`webhook endpoint name in use: ${name}`);
+    this.name = "WebhookEndpointNameInUseError";
+  }
+}
+
+const DEFAULT_MAX_BYTES = 1_048_576;
+
+/** Random opaque id for runtime/agent-minted rows. */
+export function mintEndpointId(): string {
+  return `whk_${randomBytes(12).toString("hex")}`;
+}
+
+/**
+ * Deterministic id for backfilled / config-reconciled rows, so re-running the
+ * backfill or a config reload upserts the same row instead of duplicating it
+ * (section 10, gap 13). Stable for a given (source, key).
+ */
+export function deriveEndpointId(source: WebhookEndpointSource, key: string): string {
+  return `whk_${createHash("sha256").update(`${source}:${key}`, "utf-8").digest("hex").slice(0, 24)}`;
+}
+
+/** Mint a 22-char URL-safe random name that doubles as the path-as-secret. */
+export function mintEndpointName(): string {
+  return randomBytes(16).toString("base64url");
+}
+
+function normalizeAuth(auth: WebhookAuth | undefined): WebhookAuth {
+  if (!auth || typeof auth !== "object" || !auth.mode) {
+    return { mode: "path" };
+  }
+  return auth;
+}
+
+/**
+ * Insert a brand-new endpoint. Mints id + name if not supplied. Throws
+ * WebhookEndpointNameInUseError if an active row already holds the name.
+ */
+export function createEndpoint(input: CreateEndpointInput): WebhookEndpoint {
+  const id = input.id ?? mintEndpointId();
+  const name = input.name && input.name.trim() ? input.name.trim() : mintEndpointName();
+  const now = Date.now();
+  const auth = normalizeAuth(input.auth);
+  const contentTypes = Array.isArray(input.contentTypes) ? input.contentTypes : [];
+  const maxBytes =
+    Number.isFinite(input.maxBytes) && (input.maxBytes as number) > 0
+      ? Math.floor(input.maxBytes as number)
+      : DEFAULT_MAX_BYTES;
+  const ipAllowlist =
+    Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
+
+  try {
+    getDb()
+      .prepare(
+        `INSERT INTO webhook_endpoints
+           (id, name, kind, target, source, owner, creator, auth, enabled, oneShot,
+            contentTypes, maxBytes, ipAllowlist, createdAt, expiresAt, fireCount)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 0)`,
+      )
+      .run(
+        ...sqlParams(
+          id,
+          name,
+          input.kind,
+          JSON.stringify(input.target ?? {}),
+          input.source,
+          input.owner ?? null,
+          input.creator ?? null,
+          JSON.stringify(auth),
+          input.oneShot ? 1 : 0,
+          JSON.stringify(contentTypes),
+          maxBytes,
+          ipAllowlist ? JSON.stringify(ipAllowlist) : null,
+          now,
+          input.expiresAt ?? null,
+        ),
+      );
+  } catch (err) {
+    if (isUniqueNameViolation(err)) {
+      throw new WebhookEndpointNameInUseError(name);
+    }
+    throw err;
+  }
+  const row = getEndpointById(id);
+  if (!row) {
+    throw new Error(`webhook endpoint ${id} vanished immediately after insert`);
+  }
+  return row;
+}
+
+/**
+ * Create-or-update by id, for deterministic backfill / config-reconcile rows.
+ * PRESERVES the operator's `enabled` override and the fire counters; refreshes
+ * the definitional fields; and reactivates a previously config-removed row
+ * (clears revokedAt). The `enabled` preservation is load-bearing: a UI disable
+ * must not silently re-enable on the next config reload (section 10, gap 6).
+ */
+export function upsertEndpoint(input: CreateEndpointInput & { id: string }): WebhookEndpoint {
+  const now = Date.now();
+  const auth = normalizeAuth(input.auth);
+  const name = input.name && input.name.trim() ? input.name.trim() : mintEndpointName();
+  const contentTypes = Array.isArray(input.contentTypes) ? input.contentTypes : [];
+  const maxBytes =
+    Number.isFinite(input.maxBytes) && (input.maxBytes as number) > 0
+      ? Math.floor(input.maxBytes as number)
+      : DEFAULT_MAX_BYTES;
+  const ipAllowlist =
+    Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null;
+
+  try {
+    getDb()
+      .prepare(
+        `INSERT INTO webhook_endpoints
+           (id, name, kind, target, source, owner, creator, auth, enabled, oneShot,
+            contentTypes, maxBytes, ipAllowlist, createdAt, expiresAt, fireCount)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, 0)
+         ON CONFLICT(id) DO UPDATE SET
+           name          = excluded.name,
+           kind          = excluded.kind,
+           target        = excluded.target,
+           source        = excluded.source,
+           owner         = excluded.owner,
+           creator       = excluded.creator,
+           auth          = excluded.auth,
+           oneShot       = excluded.oneShot,
+           contentTypes  = excluded.contentTypes,
+           maxBytes      = excluded.maxBytes,
+           ipAllowlist   = excluded.ipAllowlist,
+           expiresAt     = excluded.expiresAt,
+           revokedAt     = NULL,
+           revokedReason = NULL`,
+      )
+      .run(
+        ...sqlParams(
+          input.id,
+          name,
+          input.kind,
+          JSON.stringify(input.target ?? {}),
+          input.source,
+          input.owner ?? null,
+          input.creator ?? null,
+          JSON.stringify(auth),
+          input.oneShot ? 1 : 0,
+          JSON.stringify(contentTypes),
+          maxBytes,
+          ipAllowlist ? JSON.stringify(ipAllowlist) : null,
+          now,
+          input.expiresAt ?? null,
+        ),
+      );
+  } catch (err) {
+    if (isUniqueNameViolation(err)) {
+      throw new WebhookEndpointNameInUseError(name);
+    }
+    throw err;
+  }
+  const row = getEndpointById(input.id);
+  if (!row) {
+    throw new Error(`webhook endpoint ${input.id} vanished immediately after upsert`);
+  }
+  return row;
+}
+
+export function getEndpointById(id: string): WebhookEndpoint | null {
+  const row = getDb()
+    .prepare(`SELECT ${COLS} FROM webhook_endpoints WHERE id = ?`)
+    .get(id) as RawRow | undefined;
+  return row ? hydrate(row) : null;
+}
+
+/**
+ * Resolve the single ACTIVE endpoint for a path name: not revoked, enabled, and
+ * not expired. This is what the ingress calls per inbound POST.
+ */
+export function resolveEndpoint(name: string, nowMs: number = Date.now()): WebhookEndpoint | null {
+  const row = getDb()
+    .prepare(
+      `SELECT ${COLS} FROM webhook_endpoints
+       WHERE name = ? AND revokedAt IS NULL AND enabled = 1
+         AND (expiresAt IS NULL OR expiresAt > ?)`,
+    )
+    .get(...sqlParams(name, nowMs)) as RawRow | undefined;
+  return row ? hydrate(row) : null;
+}
+
+/**
+ * Record an inbound fire. Best-effort: a counter write must NEVER fail the
+ * delivery (section 10, gap 14), so this swallows DB errors. Bumps fireCount +
+ * lastFiredAt always; sets/clears lastError by outcome; revokes a one-shot row
+ * after a successful fire.
+ */
+export function recordEndpointFire(
+  id: string,
+  outcome: { ok: boolean; error?: string | null },
+  nowMs: number = Date.now(),
+): void {
+  try {
+    const db = getDb();
+    db.prepare(
+      `UPDATE webhook_endpoints SET fireCount = fireCount + 1, lastFiredAt = ?, lastError = ? WHERE id = ?`,
+    ).run(...sqlParams(nowMs, outcome.ok ? null : String(outcome.error ?? "error").slice(0, 2000), id));
+    if (outcome.ok) {
+      db.prepare(
+        `UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = 'one_shot_fired'
+         WHERE id = ? AND oneShot = 1 AND revokedAt IS NULL`,
+      ).run(...sqlParams(nowMs, id));
+    }
+  } catch (err) {
+    console.warn(
+      `[webhook-endpoints] recordEndpointFire failed for ${id}: ${(err as Error).message}`,
+    );
+  }
+}
+
+export function setEndpointEnabled(id: string, enabled: boolean): boolean {
+  const res = getDb()
+    .prepare(`UPDATE webhook_endpoints SET enabled = ? WHERE id = ?`)
+    .run(...sqlParams(enabled ? 1 : 0, id));
+  return Number(res.changes ?? 0) > 0;
+}
+
+export function revokeEndpoint(
+  id: string,
+  reason: WebhookRevokeReason,
+  nowMs: number = Date.now(),
+): boolean {
+  const res = getDb()
+    .prepare(
+      `UPDATE webhook_endpoints SET revokedAt = ?, revokedReason = ? WHERE id = ? AND revokedAt IS NULL`,
+    )
+    .run(...sqlParams(nowMs, reason, id));
+  return Number(res.changes ?? 0) > 0;
+}
+
+export type ListEndpointsOptions = {
+  includeRevoked?: boolean;
+  kinds?: WebhookEndpointKind[];
+  source?: WebhookEndpointSource;
+  limit?: number;
+};
+
+/** List endpoints for the superset `webhook.list` / diagnostics. */
+export function listEndpoints(opts: ListEndpointsOptions = {}): WebhookEndpoint[] {
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (!opts.includeRevoked) {
+    where.push("revokedAt IS NULL");
+  }
+  if (opts.kinds && opts.kinds.length > 0) {
+    where.push(`kind IN (${opts.kinds.map(() => "?").join(", ")})`);
+    params.push(...opts.kinds);
+  }
+  if (opts.source) {
+    where.push("source = ?");
+    params.push(opts.source);
+  }
+  const limit = Math.max(1, Math.min(opts.limit ?? 1000, 5000));
+  const rows = getDb()
+    .prepare(
+      `SELECT ${COLS} FROM webhook_endpoints
+       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+       ORDER BY createdAt DESC
+       LIMIT ?`,
+    )
+    .all(...sqlParams(...params, limit)) as RawRow[];
+  return rows.map(hydrate);
+}
+
+/** Active endpoints created by a given source (e.g. all `config` rows), for the reconciler. */
+export function listActiveEndpointsBySource(source: WebhookEndpointSource): WebhookEndpoint[] {
+  return listEndpoints({ source, includeRevoked: false });
+}
+
+// ---------------------------------------------------------------------------
+
+const COLS = `id, name, kind, target, source, owner, creator, auth, enabled, oneShot,
+              contentTypes, maxBytes, ipAllowlist, createdAt, expiresAt, revokedAt,
+              revokedReason, lastFiredAt, fireCount, lastError`;
+
+type RawRow = {
+  id: string;
+  name: string;
+  kind: string;
+  target: string;
+  source: string;
+  owner: string | null;
+  creator: string | null;
+  auth: string;
+  enabled: number;
+  oneShot: number;
+  contentTypes: string;
+  maxBytes: number;
+  ipAllowlist: string | null;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+  revokedReason: string | null;
+  lastFiredAt: number | null;
+  fireCount: number;
+  lastError: string | null;
+};
+
+function hydrate(row: RawRow): WebhookEndpoint {
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind as WebhookEndpointKind,
+    target: safeJsonObject(row.target),
+    source: row.source as WebhookEndpointSource,
+    owner: row.owner,
+    creator: row.creator,
+    auth: normalizeAuth(safeJsonObject(row.auth) as WebhookAuth),
+    enabled: row.enabled === 1,
+    oneShot: row.oneShot === 1,
+    contentTypes: safeJsonArray(row.contentTypes),
+    maxBytes: row.maxBytes,
+    ipAllowlist: row.ipAllowlist ? safeJsonArray(row.ipAllowlist) : null,
+    createdAt: row.createdAt,
+    expiresAt: row.expiresAt,
+    revokedAt: row.revokedAt,
+    revokedReason: row.revokedReason,
+    lastFiredAt: row.lastFiredAt,
+    fireCount: row.fireCount,
+    lastError: row.lastError,
+  };
+}
+
+function isUniqueNameViolation(err: unknown): boolean {
+  const code = (err as { code?: string }).code;
+  const msg = (err as { message?: string }).message ?? "";
+  return code === "SQLITE_CONSTRAINT_UNIQUE" || /idx_whk_name_active|UNIQUE constraint/i.test(msg);
+}
+
+function safeJsonObject(s: string): Record<string, unknown> {
+  try {
+    const parsed = JSON.parse(s);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // fall through
+  }
+  return {};
+}
+
+function safeJsonArray(s: string): string[] {
+  try {
+    const parsed = JSON.parse(s);
+    if (Array.isArray(parsed)) return parsed.filter((v) => typeof v === "string");
+  } catch {
+    // fall through
+  }
+  return [];
+}
