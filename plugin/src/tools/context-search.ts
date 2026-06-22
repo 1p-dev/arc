@@ -808,7 +808,11 @@ async function searchSkillsProvider(
   return results.map((s: SearchableSkill) => ({
     provider: "skills",
     path: `${s.name} -> ${s.path}`,
-    snippet: truncate(s.description, 200),
+    // Skill descriptions are the agent's signal for whether to load the skill --
+    // truncating them mid-sentence drops the trigger criteria ("Load when X")
+    // and forces a wasteful skills_load round-trip just to read what would
+    // have decided the call. Show the full text; whitespace still collapsed.
+    snippet: (s.description ?? "").replace(/\s+/g, " ").trim(),
   }));
 }
 
