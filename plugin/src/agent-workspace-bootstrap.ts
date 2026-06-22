@@ -66,7 +66,7 @@ function interpolate(template: string, vars: Record<string, string>): string {
 // ---------------------------------------------------------------------------
 
 const WORKSPACE_FILES = [
-  "AGENTS.md", "USER.md", "HEARTBEAT.md",
+  "AGENTS.md", "USER.md", "SENTRY.md",
 ] as const;
 
 /**
@@ -351,7 +351,7 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 /** Bootstrap filenames that should not exist in a passthrough workspace. */
 const BOOTSTRAP_FILES = [
   "AGENTS.md", "ROLE.md", "USER.md",
-  "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
+  "SENTRY.md", "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
   ...DEPRECATED_CORE_FILES,
 ];
 

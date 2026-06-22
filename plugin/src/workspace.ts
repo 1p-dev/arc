@@ -565,6 +565,7 @@ const AGENT_PROTECTED_PATHS = [
   "AGENTS.md",
   "ROLE.md",
   "USER.md",
+  "SENTRY.md",
   "HEARTBEAT.md",
   "MEMORY.md",
   "CREDENTIALS.md",
