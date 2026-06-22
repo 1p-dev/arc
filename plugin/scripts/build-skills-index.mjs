@@ -49,6 +49,17 @@ const RETIRED_UNIVERSAL = [
   "fold-manage",              // -> fold-api router + fold-tools child
 ];
 
+// Retired ROLE skills -- names the plugin USED to bundle under
+// plugin/skills-agent/<role>/ (synced to ~/.openclaw/skills-<role>/) and has
+// since renamed or removed. The boot prune removes ONLY these exact names from
+// the role dirs (a NARROW, list-based prune -- never a full-set sweep). Add the
+// OLD name here when you rename/remove one of OUR role skills, e.g. the pending
+// `nano-main-flow` -> `nano-main-router` rename (add "nano-main-flow" once that
+// rename ships, NOT before, or the live role skill would be deleted).
+// Emitted into skills-index.json; the runtime reads it from there.
+const RETIRED_ROLE = [
+];
+
 function md5(s) {
   return crypto.createHash("md5").update(s).digest("hex");
 }
@@ -136,7 +147,7 @@ for (const role of ROLES) {
 
 skills.sort((a, b) => (a.kind + a.name).localeCompare(b.kind + b.name));
 
-const index = { version: 1, retired: RETIRED_UNIVERSAL, skills };
+const index = { version: 1, retired: RETIRED_UNIVERSAL, retiredRole: RETIRED_ROLE, skills };
 await fs.writeFile(outputPath, JSON.stringify(index, null, 2) + "\n", "utf8");
 
 const counts = skills.reduce((m, s) => ((m[s.kind] = (m[s.kind] || 0) + 1), m), {});
