@@ -43,7 +43,7 @@ async function addIsolatedAgentTurnJob(
   cron: CronService,
   params: {
     name: string;
-    wakeMode: "next-heartbeat" | "now";
+    wakeMode: "next-sentry" | "now";
     payload?: { deliver?: boolean };
     delivery?: DeliveryOverride;
   },
@@ -76,7 +76,7 @@ describe("CronService delivery plan consistency", () => {
     await withCronService({}, async ({ cron, enqueueSystemEvent }) => {
       const job = await addIsolatedAgentTurnJob(cron, {
         name: "legacy-off",
-        wakeMode: "next-heartbeat",
+        wakeMode: "next-sentry",
         payload: { deliver: false },
       });
 
@@ -90,7 +90,7 @@ describe("CronService delivery plan consistency", () => {
     await withCronService({}, async ({ cron, enqueueSystemEvent }) => {
       const job = await addIsolatedAgentTurnJob(cron, {
         name: "partial-delivery",
-        wakeMode: "next-heartbeat",
+        wakeMode: "next-sentry",
         delivery: { channel: "telegram", to: "123" } as DeliveryOverride,
       });
 

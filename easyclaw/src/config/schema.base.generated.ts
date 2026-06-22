@@ -9448,7 +9448,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                     },
                     {
                       type: "string",
-                      const: "next-heartbeat",
+                      const: "next-sentry",
                     },
                   ],
                 },
@@ -14739,7 +14739,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "hooks.mappings[].wakeMode": {
       label: "Hook Mapping Wake Mode",
-      help: 'Wake scheduling mode: "now" wakes immediately, while "next-heartbeat" defers until the next heartbeat cycle. Use deferred mode for lower-priority automations that can tolerate slight delay.',
+      help: 'Wake scheduling mode: "now" wakes immediately, while "next-sentry" defers until the next heartbeat cycle. Use deferred mode for lower-priority automations that can tolerate slight delay.',
       tags: ["advanced"],
     },
     "hooks.mappings[].name": {

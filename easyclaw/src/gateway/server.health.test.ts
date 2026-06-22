@@ -65,8 +65,8 @@ describe("gateway server health/presence", () => {
     },
   );
 
-  test("broadcasts heartbeat events and serves last-heartbeat", async () => {
-    type HeartbeatPayload = {
+  test("broadcasts sentry events and serves last-sentry", async () => {
+    type SentryPayload = {
       ts: number;
       status: string;
       to?: string;
@@ -78,17 +78,17 @@ describe("gateway server health/presence", () => {
     type EventFrame = {
       type: "event";
       event: string;
-      payload?: HeartbeatPayload | null;
+      payload?: SentryPayload | null;
     };
 
     const { ws } = await harness.openClient();
 
-    const waitHeartbeat = onceMessage<EventFrame>(
+    const waitSentry = onceMessage<EventFrame>(
       ws,
-      (o) => o.type === "event" && o.event === "heartbeat",
+      (o) => o.type === "event" && o.event === "sentry",
     );
     emitSentryEvent({ status: "sent", to: "+123", preview: "ping" });
-    const evt = await waitHeartbeat;
+    const evt = await waitSentry;
     expect(evt.payload?.status).toBe("sent");
     expect(typeof evt.payload?.ts).toBe("number");
 
@@ -96,12 +96,12 @@ describe("gateway server health/presence", () => {
       JSON.stringify({
         type: "req",
         id: "hb-last",
-        method: "last-heartbeat",
+        method: "last-sentry",
       }),
     );
     const last = await onceMessage<GatewayFrame>(ws, (o) => o.type === "res" && o.id === "hb-last");
     expect(last.ok).toBe(true);
-    const lastPayload = last.payload as HeartbeatPayload | null | undefined;
+    const lastPayload = last.payload as SentryPayload | null | undefined;
     expect(lastPayload?.status).toBe("sent");
     expect(lastPayload?.ts).toBe(evt.payload?.ts);
 
@@ -109,7 +109,7 @@ describe("gateway server health/presence", () => {
       JSON.stringify({
         type: "req",
         id: "hb-toggle-off",
-        method: "set-heartbeats",
+        method: "set-sentry",
         params: { enabled: false },
       }),
     );

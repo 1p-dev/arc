@@ -19,7 +19,7 @@ export type HookMappingConfig = {
    * payload and sends it to `channel`/`to`/`accountId`.
    */
   action?: "wake" | "agent" | "notify";
-  wakeMode?: "now" | "next-heartbeat";
+  wakeMode?: "now" | "next-sentry";
   name?: string;
   /** Route this hook to a specific agent (unknown ids fall back to the default agent). */
   agentId?: string;

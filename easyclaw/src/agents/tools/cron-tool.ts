@@ -37,7 +37,7 @@ const CRON_ACTIONS = [
   "watch-state",
 ] as const;
 
-const CRON_WAKE_MODES = ["now", "next-heartbeat"] as const;
+const CRON_WAKE_MODES = ["now", "next-sentry"] as const;
 const CRON_RUN_MODES = ["due", "force"] as const;
 
 // Filter/pagination enums mirror the gateway cron.list / cron.runs schemas
@@ -635,9 +635,9 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
         case "wake": {
           const text = readStringParam(params, "text", { required: true });
           const mode =
-            params.mode === "now" || params.mode === "next-heartbeat"
+            params.mode === "now" || params.mode === "next-sentry"
               ? params.mode
-              : "next-heartbeat";
+              : "next-sentry";
           return jsonResult(
             await callGateway("wake", gatewayOpts, { mode, text }, { expectFinal: false }),
           );

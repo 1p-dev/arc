@@ -1262,7 +1262,7 @@ export const FIELD_HELP: Record<string, string> = {
   "hooks.mappings[].action":
     'Mapping action type: "wake" triggers agent wake flow, while "agent" sends directly to agent handling. Use "agent" for immediate execution and "wake" when heartbeat-driven processing is preferred.',
   "hooks.mappings[].wakeMode":
-    'Wake scheduling mode: "now" wakes immediately, while "next-heartbeat" defers until the next heartbeat cycle. Use deferred mode for lower-priority automations that can tolerate slight delay.',
+    'Wake scheduling mode: "now" wakes immediately, while "next-sentry" defers until the next heartbeat cycle. Use deferred mode for lower-priority automations that can tolerate slight delay.',
   "hooks.mappings[].name":
     "Human-readable mapping display name used in diagnostics and operator-facing config UIs. Keep names concise and descriptive so routing intent is obvious during incident review.",
   "hooks.mappings[].agentId":

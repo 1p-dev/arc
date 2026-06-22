@@ -65,7 +65,7 @@ function createLegacyIsolatedAgentTurnJob(
     updatedAtMs: Date.parse("2026-02-05T12:00:00.000Z"),
     schedule: { kind: "cron", expr: "0 23 * * *", tz: "UTC" },
     sessionTarget: "isolated",
-    wakeMode: "next-heartbeat",
+    wakeMode: "next-sentry",
     payload: { kind: "agentTurn", message: "legacy payload fields" },
     ...overrides,
   };

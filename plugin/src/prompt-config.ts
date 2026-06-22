@@ -101,7 +101,7 @@ const ALWAYS_LOADED_FILES = [
 const USER_TOGGLEABLE_FILES = [
   "AGENTS.md",
   "ROLE.md",
-  "HEARTBEAT.md",
+  "SENTRY.md",
   "SOUL.md",
   "IDENTITY.md",
   "TOOLS.md",
@@ -111,7 +111,7 @@ const USER_TOGGLEABLE_FILES = [
 ] as const;
 
 /** Files that are OFF by default (EasyClaw core injects these but we strip them). */
-const DEFAULT_OFF_FILES: readonly string[] = ["HEARTBEAT.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"];
+const DEFAULT_OFF_FILES: readonly string[] = ["SENTRY.md", "SOUL.md", "IDENTITY.md", "TOOLS.md"];
 
 /**
  * Files that are ALWAYS stripped from bootstrap, regardless of config.
@@ -933,7 +933,7 @@ export const DEFAULT_CONFIGS: Record<AgentRoleHint, PromptConfig> = {
  *
  * - Base: "minimal" -- no EasyClaw built-in base; the force-loaded block
  *   is the entire system prompt (plus bootstrap files).
- * - Bootstrap: AGENTS.md + ROLE.md enabled. HEARTBEAT / SOUL / IDENTITY /
+ * - Bootstrap: AGENTS.md + ROLE.md enabled. SENTRY / SOUL / IDENTITY /
  *   TOOLS / USER / MEMORY all off. SUGGESTIONS.md is *not* in the allow-
  *   list (it's agent-write-only; loading it back would let prompt-
  *   injection persist).
@@ -951,7 +951,7 @@ function defaultSandboxConfig(): PromptConfig {
       standard: {
         "AGENTS.md": true,
         "ROLE.md": true,
-        "HEARTBEAT.md": false,
+        "SENTRY.md": false,
         "SOUL.md": false,
         "IDENTITY.md": false,
         "TOOLS.md": false,

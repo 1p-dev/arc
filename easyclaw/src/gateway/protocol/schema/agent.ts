@@ -172,7 +172,7 @@ export const AgentWaitParamsSchema = Type.Object(
 
 export const WakeParamsSchema = Type.Object(
   {
-    mode: Type.Union([Type.Literal("now"), Type.Literal("next-heartbeat")]),
+    mode: Type.Union([Type.Literal("now"), Type.Literal("next-sentry")]),
     text: NonEmptyString,
   },
   { additionalProperties: false },

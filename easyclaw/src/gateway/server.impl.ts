@@ -968,7 +968,7 @@ export async function startGatewayServer(
   const heartbeatUnsub = minimalTestGateway
     ? null
     : onSentryEvent((evt) => {
-        broadcast("heartbeat", evt, { dropIfSlow: true });
+        broadcast("sentry", evt, { dropIfSlow: true });
       });
 
   const transcriptUnsub = minimalTestGateway

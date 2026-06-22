@@ -9,7 +9,7 @@ export type HookMappingResolved = {
   matchPath?: string;
   matchSource?: string;
   action: "wake" | "agent" | "notify";
-  wakeMode?: "now" | "next-heartbeat";
+  wakeMode?: "now" | "next-sentry";
   name?: string;
   agentId?: string;
   sessionKey?: string;
@@ -42,14 +42,14 @@ export type HookAction =
   | {
       kind: "wake";
       text: string;
-      mode: "now" | "next-heartbeat";
+      mode: "now" | "next-sentry";
     }
   | {
       kind: "agent";
       message: string;
       name?: string;
       agentId?: string;
-      wakeMode: "now" | "next-heartbeat";
+      wakeMode: "now" | "next-sentry";
       sessionKey?: string;
       deliver?: boolean;
       allowUnsafeExternalContent?: boolean;
@@ -94,10 +94,10 @@ const transformCache = new Map<string, HookTransformFn>();
 type HookTransformResult = Partial<{
   kind: HookAction["kind"];
   text: string;
-  mode: "now" | "next-heartbeat";
+  mode: "now" | "next-sentry";
   message: string;
   agentId: string;
-  wakeMode: "now" | "next-heartbeat";
+  wakeMode: "now" | "next-sentry";
   name: string;
   sessionKey: string;
   deliver: boolean;
@@ -309,7 +309,7 @@ function mergeAction(
   if (kind === "wake") {
     const baseWake = base.kind === "wake" ? base : undefined;
     const text = typeof override.text === "string" ? override.text : (baseWake?.text ?? "");
-    const mode = override.mode === "next-heartbeat" ? "next-heartbeat" : (baseWake?.mode ?? "now");
+    const mode = override.mode === "next-sentry" ? "next-sentry" : (baseWake?.mode ?? "now");
     return validateAction({ kind: "wake", text, mode });
   }
   if (kind === "notify") {
@@ -328,7 +328,7 @@ function mergeAction(
   const message =
     typeof override.message === "string" ? override.message : (baseAgent?.message ?? "");
   const wakeMode =
-    override.wakeMode === "next-heartbeat" ? "next-heartbeat" : (baseAgent?.wakeMode ?? "now");
+    override.wakeMode === "next-sentry" ? "next-sentry" : (baseAgent?.wakeMode ?? "now");
   return validateAction({
     kind: "agent",
     message,

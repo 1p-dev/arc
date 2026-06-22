@@ -254,7 +254,7 @@ function normalizeWakeMode(raw: unknown) {
     return undefined;
   }
   const trimmed = raw.trim().toLowerCase();
-  if (trimmed === "now" || trimmed === "next-heartbeat") {
+  if (trimmed === "now" || trimmed === "next-sentry") {
     return trimmed;
   }
   return undefined;

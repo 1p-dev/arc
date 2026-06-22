@@ -12,12 +12,12 @@ type SystemGatewayOpts = GatewayRpcOpts & { json?: boolean };
 const normalizeWakeMode = (raw: unknown) => {
   const mode = typeof raw === "string" ? raw.trim() : "";
   if (!mode) {
-    return "next-heartbeat" as const;
+    return "next-sentry" as const;
   }
-  if (mode === "now" || mode === "next-heartbeat") {
+  if (mode === "now" || mode === "next-sentry") {
     return mode;
   }
-  throw new Error("--mode must be now or next-heartbeat");
+  throw new Error("--mode must be now or next-sentry");
 };
 
 async function runSystemGatewayCommand(
@@ -41,7 +41,7 @@ async function runSystemGatewayCommand(
 export function registerSystemCli(program: Command) {
   const system = program
     .command("system")
-    .description("System tools (events, heartbeat, presence)")
+    .description("System tools (events, sentry, presence)")
     .addHelpText(
       "after",
       () =>
@@ -51,9 +51,9 @@ export function registerSystemCli(program: Command) {
   addGatewayClientOptions(
     system
       .command("event")
-      .description("Enqueue a system event and optionally trigger a heartbeat")
+      .description("Enqueue a system event and optionally trigger a sentry")
       .requiredOption("--text <text>", "System event text")
-      .option("--mode <mode>", "Wake mode (now|next-heartbeat)", "next-heartbeat")
+      .option("--mode <mode>", "Wake mode (now|next-sentry)", "next-sentry")
       .option("--json", "Output JSON", false),
   ).action(async (opts: SystemEventOpts) => {
     await runSystemGatewayCommand(
@@ -70,30 +70,30 @@ export function registerSystemCli(program: Command) {
     );
   });
 
-  const heartbeat = system.command("heartbeat").description("Heartbeat controls");
+  const sentry = system.command("sentry").description("Sentry controls");
 
   addGatewayClientOptions(
-    heartbeat
+    sentry
       .command("last")
-      .description("Show the last heartbeat event")
+      .description("Show the last sentry event")
       .option("--json", "Output JSON", false),
   ).action(async (opts: SystemGatewayOpts) => {
     await runSystemGatewayCommand(opts, async () => {
-      return await callGatewayFromCli("last-heartbeat", opts, undefined, {
+      return await callGatewayFromCli("last-sentry", opts, undefined, {
         expectFinal: false,
       });
     });
   });
 
   addGatewayClientOptions(
-    heartbeat
+    sentry
       .command("enable")
-      .description("Enable heartbeats")
+      .description("Enable Sentry")
       .option("--json", "Output JSON", false),
   ).action(async (opts: SystemGatewayOpts) => {
     await runSystemGatewayCommand(opts, async () => {
       return await callGatewayFromCli(
-        "set-heartbeats",
+        "set-sentry",
         opts,
         { enabled: true },
         { expectFinal: false },
@@ -102,14 +102,14 @@ export function registerSystemCli(program: Command) {
   });
 
   addGatewayClientOptions(
-    heartbeat
+    sentry
       .command("disable")
-      .description("Disable heartbeats")
+      .description("Disable Sentry")
       .option("--json", "Output JSON", false),
   ).action(async (opts: SystemGatewayOpts) => {
     await runSystemGatewayCommand(opts, async () => {
       return await callGatewayFromCli(
-        "set-heartbeats",
+        "set-sentry",
         opts,
         { enabled: false },
         { expectFinal: false },

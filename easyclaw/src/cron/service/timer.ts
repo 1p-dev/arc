@@ -1234,7 +1234,7 @@ function emitJobFinished(
 
 export function wake(
   state: CronServiceState,
-  opts: { mode: "now" | "next-heartbeat"; text: string },
+  opts: { mode: "now" | "next-sentry"; text: string },
 ) {
   const text = opts.text.trim();
   if (!text) {

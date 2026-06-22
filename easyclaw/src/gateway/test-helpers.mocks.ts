@@ -708,6 +708,9 @@ vi.mock("/src/agents/pi-embedded-runner/runs.js", async () => {
 
 vi.mock("../commands/health.js", () => ({
   getHealthSnapshot: vi.fn().mockResolvedValue({ ok: true, stub: true }),
+  // health-state.ts slims the snapshot for the broadcast/connect path (af254fc2);
+  // the stub has no full shape, so pass it through unchanged.
+  toSlimHealth: (snap: unknown) => snap,
 }));
 vi.mock("../commands/status.js", () => ({
   getStatusSummary: vi.fn().mockResolvedValue({ ok: true }),

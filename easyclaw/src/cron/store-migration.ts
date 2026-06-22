@@ -256,9 +256,9 @@ export function normalizeStoredCronJobs(
     }
 
     const wakeModeRaw = typeof raw.wakeMode === "string" ? raw.wakeMode.trim().toLowerCase() : "";
-    if (wakeModeRaw === "next-heartbeat") {
-      if (raw.wakeMode !== "next-heartbeat") {
-        raw.wakeMode = "next-heartbeat";
+    if (wakeModeRaw === "next-sentry") {
+      if (raw.wakeMode !== "next-sentry") {
+        raw.wakeMode = "next-sentry";
         mutated = true;
       }
     } else if (wakeModeRaw === "now") {

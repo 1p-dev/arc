@@ -23,10 +23,10 @@ export const systemHandlers: GatewayRequestHandlers = {
       undefined,
     );
   },
-  "last-heartbeat": ({ respond }) => {
+  "last-sentry": ({ respond }) => {
     respond(true, getLastSentryEvent(), undefined);
   },
-  "set-heartbeats": ({ params, respond }) => {
+  "set-sentry": ({ params, respond }) => {
     const enabled = params.enabled;
     if (typeof enabled !== "boolean") {
       respond(
@@ -34,7 +34,7 @@ export const systemHandlers: GatewayRequestHandlers = {
         undefined,
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          "invalid set-heartbeats params: enabled (boolean) required",
+          "invalid set-sentry params: enabled (boolean) required",
         ),
       );
       return;

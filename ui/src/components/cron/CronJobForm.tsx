@@ -526,7 +526,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="now">Wake immediately</SelectItem>
-                        <SelectItem value="next-heartbeat">Next Sentry pass</SelectItem>
+                        <SelectItem value="next-sentry">Next Sentry pass</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

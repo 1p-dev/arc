@@ -88,14 +88,14 @@ describe("cron main job passes heartbeat target=last", () => {
     expect(callArgs?.sentry?.target).toBe("last");
   });
 
-  it("should not pass heartbeat target for wakeMode=next-heartbeat main jobs", async () => {
+  it("should not pass heartbeat target for wakeMode=next-sentry main jobs", async () => {
     const { storePath } = await makeStorePath();
     const now = Date.now();
 
     const job = createMainCronJob({
       now,
-      id: "test-next-heartbeat",
-      wakeMode: "next-heartbeat",
+      id: "test-next-sentry",
+      wakeMode: "next-sentry",
     });
 
     await writeCronStoreSnapshot({ storePath, jobs: [job] });
@@ -112,9 +112,9 @@ describe("cron main job passes heartbeat target=last", () => {
 
     await runSingleTick(cron);
 
-    // wakeMode=next-heartbeat uses requestSentryNow, not runSentryOnce
+    // wakeMode=next-sentry uses requestSentryNow, not runSentryOnce
     expect(requestSentryNow).toHaveBeenCalled();
-    // runSentryOnce should NOT have been called for next-heartbeat mode
+    // runSentryOnce should NOT have been called for next-sentry mode
     expect(runSentryOnce).not.toHaveBeenCalled();
   });
 });

@@ -15,7 +15,7 @@ export type CronSessionTarget = "main" | "isolated" | "current" | `session:${str
 // from a chat: the form preserves it but does not offer it for brand-new jobs (there
 // is no "current chat" on the Scheduled Jobs page).
 export type CronSessionTargetKind = "isolated" | "main" | "current" | "session";
-export type CronWakeMode = "next-heartbeat" | "now";
+export type CronWakeMode = "next-sentry" | "now";
 export type CronRunStatus = "ok" | "error" | "skipped";
 export type CronDeliveryStatus = "delivered" | "not-delivered" | "unknown" | "not-requested";
 export type CronDeliveryMode = "none" | "announce" | "webhook";
@@ -495,7 +495,7 @@ export const PRESETS: CronPreset[] = [
       everyAmount: "30",
       everyUnit: "minutes",
       sessionTargetKind: "main",
-      wakeMode: "next-heartbeat",
+      wakeMode: "next-sentry",
       payloadKind: "systemEvent",
       payloadText: "Run your periodic health check. Report any anomalies.",
     },
