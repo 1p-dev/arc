@@ -48,7 +48,7 @@ It's **experience**, written down. Not the fundamentals the model already owns, 
 - **Do document what's specific.** What's available here? How does it behave? What does *done* look like? What's the failure mode, the thing that goes wrong?
 - **Do capture the way.** The non-obvious convention, the order things must happen in, the preference, the quirk, the judgement that only makes sense once you've been burned by getting it wrong.
 - **Trust the model to compose.** Given what's available and a clear goal, it can plan and execute. Don't pre-chew the plan unless the plan itself is the non-obvious part.
-- **Refer to skills and resources by NAME, not by file path.** To point at another skill, name it (`skills_load skill="the-name"`) and let the runtime find it. Hardcoded paths (`~/.openclaw/skill-data/...`, `/data/state/...`) are brittle: they differ across hosts (bare-metal vs k8s), go stale on a move, and tempt the agent to read a file directly instead of loading the skill (which attaches its accumulated NOTES). Name the thing; trust the tooling to resolve it.
+- **Refer to skills and resources by NAME, not by file path.** To point at another skill, name it (`the-name`) and let the runtime find it. Hardcoded paths (`~/.openclaw/skill-data/...`, `/data/state/...`) are brittle: they differ across hosts (bare-metal vs k8s), go stale on a move, and tempt the agent to read a file directly instead of loading the skill (which attaches its accumulated NOTES). Name the thing; trust the tooling to resolve it.
 
 ## The test
 

@@ -9,7 +9,7 @@ tags: [video, image, higgsfield, seedance, banana-pro, nano-banana, soul-cinema,
 
 Routes AI video/image production prompt work to the right child skill. Both child skills below are by **Joey @ Noisy Group** ([YouTube: @noisygroup](https://www.youtube.com/@noisygroup)) — locked prompt grammars for getting consistent, photoreal output out of Higgsfield's image and video models without burning credits on rerolls.
 
-These children are hidden from the search index — this router is the only way agents find them. Load the relevant skill **by name** (below) with `skills_load` before writing any prompt.
+These children are hidden from the search index — this router is the only way agents find them.
 
 ## Dispatch table
 
