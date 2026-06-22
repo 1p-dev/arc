@@ -6,8 +6,8 @@ import { DEFAULT_ACCOUNT_ID } from "../../routing/session-key.js";
 import { normalizeE164 } from "../../utils.js";
 import { normalizeChatChannelId } from "../registry.js";
 
-type HeartbeatRecipientsResult = { recipients: string[]; source: string };
-type HeartbeatRecipientsOpts = { to?: string; all?: boolean };
+type SentryRecipientsResult = { recipients: string[]; source: string };
+type SentryRecipientsOpts = { to?: string; all?: boolean };
 
 function getSessionRecipients(cfg: OpenClawConfig) {
   const sessionCfg = cfg.session;
@@ -47,8 +47,8 @@ function getSessionRecipients(cfg: OpenClawConfig) {
 
 export function resolveWhatsAppSentryRecipients(
   cfg: OpenClawConfig,
-  opts: HeartbeatRecipientsOpts = {},
-): HeartbeatRecipientsResult {
+  opts: SentryRecipientsOpts = {},
+): SentryRecipientsResult {
   if (opts.to) {
     return { recipients: [normalizeE164(opts.to)], source: "flag" };
   }

@@ -1478,7 +1478,7 @@
           }
         },
         {
-          "declaration": "export function resolveWhatsAppSentryRecipients(cfg: OpenClawConfig, opts?: HeartbeatRecipientsOpts): HeartbeatRecipientsResult;",
+          "declaration": "export function resolveWhatsAppSentryRecipients(cfg: OpenClawConfig, opts?: SentryRecipientsOpts): SentryRecipientsResult;",
           "exportName": "resolveWhatsAppSentryRecipients",
           "kind": "function",
           "source": {
