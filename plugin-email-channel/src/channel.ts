@@ -255,6 +255,17 @@ export const emailChannelPlugin = {
     },
   },
   outbound: emailOutbound,
+  messaging: {
+    targetResolver: {
+      // An email address IS a direct recipient -- accept it as-is rather than
+      // falling through to the contacts directory (which only knows SAVED
+      // contacts, so a raw address errors "Unknown target"). Input WITHOUT an
+      // @-address (e.g. "Frank") stays a contact-name lookup against the
+      // directory, so `to: "Frank"` still resolves a saved contact's email.
+      looksLikeId: (raw: string) => /[^@\s]+@[^@\s]+\.[^@\s]+/.test(raw),
+      hint: "an email address (name@example.com; comma-separate several), or a saved contact name",
+    },
+  },
   lifecycle: {
     // The framework calls onAccountConfigChanged once per configured
     // account on initial boot (with prevCfg lacking the account) and

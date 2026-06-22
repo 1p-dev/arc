@@ -641,8 +641,13 @@ async function handlePluginAction(ctx: ResolvedActionContext): Promise<MessageAc
   }
 
   const plugin = resolveOutboundChannelPlugin({ channel, cfg });
-  if (!plugin?.actions?.handleAction) {
-    throw new Error(`Channel ${channel} is unavailable for message actions (plugin not loaded).`);
+  if (!plugin) {
+    throw new Error(`Channel "${channel}" is not loaded on this instance.`);
+  }
+  if (!plugin.actions?.handleAction) {
+    throw new Error(
+      `Channel "${channel}" does not support the "${action}" action. This channel can send and reply to messages (use action "send"), but not channel/message-management actions like list, read, react, edit or delete.`,
+    );
   }
 
   const handled = await dispatchChannelMessageAction({

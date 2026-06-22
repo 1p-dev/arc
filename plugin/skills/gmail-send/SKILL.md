@@ -20,7 +20,7 @@ If you're unsure, it's a plain send.
 
 ## Send via the connected inbox
 
-The `message` tool is your standard cross-channel send tool; if it isn't already attached, `tools_load` it (its schema documents every field). Email send:
+The `message` tool (it surfaces at runtime as `oc_message`) is your standard cross-channel send tool; if it isn't already attached, `tools_load` it (its schema documents every field). Email send:
 
 ```
 message({ action: "send", channel: "email",
@@ -32,8 +32,13 @@ message({ action: "send", channel: "email",
 Email-specific, on top of the tool's generic fields:
 
 - **`to` / `cc` / `bcc`** each take one or more addresses, comma-separated (`"a@example.com, B West <b@example.org>"`). The send reads **`to`**, not `target`.
+- **`to` also accepts a saved contact's name** (e.g. `"Frank"`): an `@`-address is sent as-is, anything else resolves through the operator's **contacts** directory. A bare name that isn't a saved contact errors `Unknown target` -- if you're not sure they're saved, use the address.
 - **`subject`** is optional -- leave it off and the first line of the body is used.
 - It goes out over SMTP from the operator's connected account, so it lands in their Sent and replies return to them.
+
+### Offer to save a new recipient as a contact
+
+After successfully sending to a **new** address that isn't already a saved contact, offer to keep it: *"Want me to save <name/address> so you can just say their name next time?"* If yes, load `contacts-manage` and add them (name + email). Don't auto-save without asking, and don't offer for the operator's own address.
 
 ### Preflight: is an inbox connected?
 
