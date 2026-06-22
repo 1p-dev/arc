@@ -196,8 +196,8 @@ const HINT_CAP = 13;
  * once role-specific hints are prepended.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
-  main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
-  coordinator: ["work-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
+  main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
+  coordinator: ["work-router", "schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
   general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
   "flowdown-compiler": [
     "flowdown-compiler-system",

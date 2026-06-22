@@ -16,6 +16,8 @@ disable-model-invocation: true
 
 - Anything involving a **sub-agent** / background helper — spawn a slice off this session, reuse a helper for a follow-up ("also do Y"), or check on / steer / stop one → load the `delegate` skill (the **Spawn** move in `nano-loop` has the surface). Coordinators and job workers don't fan out their own — route extra work to the coordinator.
 
+- Scheduling / reminder / "remind me" / "every…" / watch a file / poll an API / webhook → load the `schedule-router` skill; it picks the lane (precise scheduled task, ambient pass, or watcher) and points to the detail skill.
+
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
