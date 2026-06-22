@@ -30,6 +30,15 @@ export const DEFAULT_USER_FILENAME = "USER.md";
 export const DEFAULT_SENTRY_FILENAME = "SENTRY.md";
 /** Legacy Sentry checklist filename (pre-rename). Still read for back-compat. */
 export const LEGACY_SENTRY_FILENAME = "HEARTBEAT.md";
+/**
+ * Seed content for a fresh SENTRY.md. Inlined (not loaded from
+ * docs/reference/templates) on purpose: it is a one-line dormant stub, and a
+ * runtime-critical template living under docs/ was fragile -- it broke agent
+ * provisioning when the docs file was renamed/removed and a dist-only deploy
+ * did not ship docs/. Keeping it in code means it always ships with the bundle.
+ */
+export const DEFAULT_SENTRY_TEMPLATE =
+  "# SENTRY.md -- your ambient checklist. Empty (or comments only) means Sentry is off; add a task line to arm it.\n";
 export const DEFAULT_BOOTSTRAP_FILENAME = "BOOTSTRAP.md";
 export const DEFAULT_MEMORY_FILENAME = "MEMORY.md";
 export const DEFAULT_MEMORY_ALT_FILENAME = "memory.md";
@@ -407,7 +416,7 @@ export async function ensureAgentWorkspace(params?: {
 
   const agentsTemplate = await loadTemplate(DEFAULT_AGENTS_FILENAME);
   const userTemplate = await loadTemplate(DEFAULT_USER_FILENAME);
-  const heartbeatTemplate = await loadTemplate(DEFAULT_SENTRY_FILENAME);
+  const heartbeatTemplate = DEFAULT_SENTRY_TEMPLATE;
   const legacyPlaceholder = "<!-- Deprecated: use ROLE.md and AGENTS.md instead -->\n";
   await writeFileIfMissing(agentsPath, agentsTemplate);
   await writeFileIfMissing(soulPath, legacyPlaceholder);
