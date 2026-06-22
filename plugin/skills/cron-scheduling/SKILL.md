@@ -159,7 +159,7 @@ For a single timed action, use schedule kind `"at"` with `deleteAfterRun: true` 
 
 ## Wake vs scheduled task
 
-`oc_cron action:"wake"` is **not** a job -- it sends a one-off nudge to the main agent, either `now` or at the next Sentry pass. The `wakeMode` wire value for the latter is still the literal `"next-heartbeat"` (unchanged by the heartbeat->Sentry rename -- pass it verbatim). Reach for it to prompt the agent immediately; use a scheduled job for anything recurring or future-dated.
+`oc_cron action:"wake"` is **not** a job -- it sends a one-off nudge to the main agent, either `now` or at the next Sentry pass. The `wakeMode` value for that is `next-heartbeat`; a rename to `next-sentry` is in progress, but `next-heartbeat` is retained as an accepted alias, so it is always safe to pass. Reach for it to prompt the agent immediately; use a scheduled job for anything recurring or future-dated.
 
 ## Presets
 
