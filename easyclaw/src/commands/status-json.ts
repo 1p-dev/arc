@@ -65,7 +65,7 @@ export async function statusJsonCommand(
   const lastHeartbeat =
     gatewayCall != null && scan.gatewayReachable
       ? await gatewayCall<SentryEventPayload | null>({
-          method: "last-heartbeat",
+          method: "last-sentry",
           params: {},
           timeoutMs: opts.timeoutMs,
           config: scan.cfg,

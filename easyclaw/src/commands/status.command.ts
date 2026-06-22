@@ -176,7 +176,7 @@ export async function statusCommand(
   const lastHeartbeat =
     opts.deep && gatewayReachable
       ? await callGateway<SentryEventPayload | null>({
-          method: "last-heartbeat",
+          method: "last-sentry",
           params: {},
           timeoutMs: opts.timeoutMs,
           config: scan.cfg,
