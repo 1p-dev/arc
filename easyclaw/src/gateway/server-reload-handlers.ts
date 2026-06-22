@@ -23,6 +23,7 @@ import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
 import type { ChannelKind } from "./config-reload-plan.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
 import { resolveHooksConfig } from "./hooks.js";
+import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { buildGatewayCronService, type GatewayCronState } from "./server-cron.js";
 import type { HookClientIpConfig } from "./server-http.js";
@@ -116,6 +117,9 @@ export function createGatewayReloadHandlers(params: {
       } catch (err) {
         params.logHooks.warn(`hooks config reload failed: ${String(err)}`);
       }
+      // Re-reflect config hooks into the unified webhook registry (Plan 04).
+      // Fail-open inside; never blocks the reload.
+      reconcileWebhookEndpointsFromConfig(nextConfig);
     }
     nextState.hookClientIpConfig = resolveHookClientIpConfig(nextConfig);
 

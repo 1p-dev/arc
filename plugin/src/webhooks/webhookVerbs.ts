@@ -21,11 +21,14 @@
 // programmer errors throw.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
+import { setWebhookRegistryBridge } from "openclaw/plugin-sdk/infra-runtime";
 import { registerRuntimeMethod } from "../runtime/registerRuntimeMethod.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "./webhook.js";
 import { getAllFlowTriggerSubscriptions } from "../flowTriggerRuntime.js";
 import { listSubscriptions } from "./subscriptions.js";
 import { getPublicBaseUrl } from "../runtime/capabilities.js";
+import { listEndpoints, recordEndpointFireByName } from "./endpoints.js";
+import { reconcileEndpoints, type EndpointSpec } from "./endpoints-reconcile.js";
 
 export function registerWebhookVerbs(api: OpenClawPluginApi): void {
   registerRuntimeMethod(api, "webhook.register", async (params) => {
@@ -131,13 +134,61 @@ export function registerWebhookVerbs(api: OpenClawPluginApi): void {
         };
       });
 
+    // Unified registry view (Plan 04): every inbound endpoint as one trackable
+    // row, including the gateway `/hooks` ones the legacy arrays above cannot see.
+    // Populated by the config reconcile (gateway->plugin seam) + agent/flow
+    // registration. The UI prefers this; the three arrays remain for back-compat.
+    const endpoints = listEndpoints().map((e) => ({
+      id: e.id,
+      name: e.name,
+      url: urlFor(e.name),
+      kind: e.kind,
+      target: e.target,
+      source: e.source,
+      owner: e.owner,
+      creator: e.creator,
+      auth: e.auth,
+      enabled: e.enabled,
+      fireCount: e.fireCount,
+      lastFiredAt: e.lastFiredAt,
+      lastError: e.lastError,
+      createdAt: e.createdAt,
+      expiresAt: e.expiresAt,
+      // flow-build rows are owned by the flow lifecycle; the rest can be revoked.
+      revocable: e.source !== "flow_build",
+    }));
+
     return {
       publicUrl: baseUrl,
-      counts: { oneShot: oneShots.length, flowTrigger: flowTriggers.length, consumer: consumers.length },
+      counts: {
+        oneShot: oneShots.length,
+        flowTrigger: flowTriggers.length,
+        consumer: consumers.length,
+        endpoint: endpoints.length,
+      },
       oneShots,
       flowTriggers,
       consumers,
+      endpoints,
     };
+  });
+
+  // Reverse capability seam (Plan 04): let the gateway record `/hooks` fires and
+  // reconcile config-declared hooks into the unified registry without importing
+  // plugin code. Fail-open on the gateway side -- if this is never called, the
+  // gateway behaves exactly as before. (Registration is idempotent; the plugin
+  // is evaluated in several gateway contexts and the last writer wins.)
+  setWebhookRegistryBridge({
+    recordFire: (name, outcome) => recordEndpointFireByName(name, outcome),
+    reconcileConfigHooks: (specs, opts) => {
+      try {
+        reconcileEndpoints("config", specs as EndpointSpec[], {
+          revokeMissing: opts?.revokeMissing,
+        });
+      } catch (err) {
+        console.warn(`[webhooks] config reconcile failed: ${(err as Error).message}`);
+      }
+    },
   });
 }
 

@@ -11,6 +11,7 @@ import {
 } from "./auth.js";
 import { normalizeControlUiBasePath } from "./control-ui-shared.js";
 import { resolveHooksConfig } from "./hooks.js";
+import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 import {
   isLoopbackHost,
   isTrustedProxyAddress,
@@ -111,6 +112,10 @@ export async function resolveGatewayRuntimeConfig(params: {
   const hasSharedSecret =
     (authMode === "token" && hasToken) || (authMode === "password" && hasPassword);
   const hooksConfig = resolveHooksConfig(params.cfg);
+  // Reflect config-declared hooks into the unified webhook registry for the UI
+  // (Plan 04). Runs after plugins are loaded (so the registry bridge is set) and
+  // is fail-open: a failure here never affects gateway startup.
+  reconcileWebhookEndpointsFromConfig(params.cfg);
   const canvasHostEnabled =
     process.env.OPENCLAW_SKIP_CANVAS_HOST !== "1" && params.cfg.canvasHost?.enabled !== false;
 
