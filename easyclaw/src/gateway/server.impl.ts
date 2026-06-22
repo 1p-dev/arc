@@ -1111,7 +1111,7 @@ export async function startGatewayServer(
         );
       });
 
-  let heartbeatRunner: SentryRunner = minimalTestGateway
+  let sentryRunner: SentryRunner = minimalTestGateway
     ? {
         stop: () => {},
         updateConfig: () => {},
@@ -1371,7 +1371,7 @@ export async function startGatewayServer(
           getState: () => ({
             hooksConfig,
             hookClientIpConfig,
-            heartbeatRunner,
+            sentryRunner,
             cronState,
             browserControl,
             channelHealthMonitor,
@@ -1379,7 +1379,7 @@ export async function startGatewayServer(
           setState: (nextState) => {
             hooksConfig = nextState.hooksConfig;
             hookClientIpConfig = nextState.hookClientIpConfig;
-            heartbeatRunner = nextState.heartbeatRunner;
+            sentryRunner = nextState.sentryRunner;
             cronState = nextState.cronState;
             cron = cronState.cron;
             cronStorePath = cronState.storePath;
@@ -1452,7 +1452,7 @@ export async function startGatewayServer(
     stopChannel,
     pluginServices,
     cron,
-    heartbeatRunner,
+    sentryRunner,
     updateCheckStop: stopGatewayUpdateCheck,
     nodePresenceTimers,
     broadcast,

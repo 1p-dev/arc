@@ -2,7 +2,7 @@ import { z } from "zod";
 import { ToolPolicySchema } from "./zod-schema.agent-runtime.js";
 import {
   ChannelHealthMonitorSchema,
-  ChannelHeartbeatVisibilitySchema,
+  ChannelSentryVisibilitySchema,
 } from "./zod-schema.channels.js";
 import {
   BlockStreamingCoalesceSchema,
@@ -58,7 +58,7 @@ const WhatsAppSharedSchema = z.object({
   groups: WhatsAppGroupsSchema,
   ackReaction: WhatsAppAckReactionSchema,
   debounceMs: z.number().int().nonnegative().optional().default(0),
-  heartbeat: ChannelHeartbeatVisibilitySchema,
+  sentry: ChannelSentryVisibilitySchema,
   healthMonitor: ChannelHealthMonitorSchema,
 });
 

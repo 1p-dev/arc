@@ -20,7 +20,7 @@ describe("createGatewayCloseHandler", () => {
       stopChannel: vi.fn(async () => undefined),
       pluginServices: null,
       cron: { stop: vi.fn() },
-      heartbeatRunner: { stop: vi.fn() } as never,
+      sentryRunner: { stop: vi.fn() } as never,
       updateCheckStop: null,
       nodePresenceTimers: new Map(),
       broadcast: vi.fn(),

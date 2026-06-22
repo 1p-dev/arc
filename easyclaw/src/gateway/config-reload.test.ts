@@ -153,7 +153,7 @@ describe("buildGatewayReloadPlan", () => {
       "agents.defaults.model",
     ]);
     expect(plan.restartGateway).toBe(false);
-    expect(plan.restartHeartbeat).toBe(true);
+    expect(plan.restartSentry).toBe(true);
     expect(plan.hotReasons).toEqual(
       expect.arrayContaining(["models.providers.openai.models", "agents.defaults.model"]),
     );
@@ -162,7 +162,7 @@ describe("buildGatewayReloadPlan", () => {
   it("restarts heartbeat when agents.defaults.models allowlist changes", () => {
     const plan = buildGatewayReloadPlan(["agents.defaults.models"]);
     expect(plan.restartGateway).toBe(false);
-    expect(plan.restartHeartbeat).toBe(true);
+    expect(plan.restartSentry).toBe(true);
     expect(plan.hotReasons).toContain("agents.defaults.models");
     expect(plan.noopPaths).toEqual([]);
   });
@@ -171,7 +171,7 @@ describe("buildGatewayReloadPlan", () => {
     const plan = buildGatewayReloadPlan(["models.providers.cloud-ollama"]);
     expect(plan.restartGateway).toBe(false);
     expect(plan.resetModelCatalog).toBe(true);
-    expect(plan.restartHeartbeat).toBe(true);
+    expect(plan.restartSentry).toBe(true);
     expect(plan.hotReasons).toContain("models.providers.cloud-ollama");
   });
 

@@ -276,7 +276,7 @@ describe("legacy config detection", () => {
   });
   it("flags top-level heartbeat as legacy in snapshot", async () => {
     await withSnapshotForConfig(
-      { heartbeat: { model: "anthropic/claude-3-5-haiku-20241022", every: "30m" } },
+      { heartbeat: { model: "anthropic/claude-haiku-4-5-20251001", every: "30m" } },
       async (ctx) => {
         expect(ctx.snapshot.valid).toBe(false);
         expect(ctx.snapshot.legacyIssues.some((issue) => issue.path === "heartbeat")).toBe(true);

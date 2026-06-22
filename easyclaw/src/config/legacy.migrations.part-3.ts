@@ -358,6 +358,69 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     },
   },
   {
+    // The mechanism formerly called "heartbeat" is now "Sentry". This runs AFTER
+    // the top-level move above, so old configs land in agents.defaults.heartbeat
+    // first (preserving the agent.heartbeat-wins-over-top-level merge order) and
+    // are then renamed here to the canonical sentry key.
+    // In-place rename for configs that already carry the (post-first-migration)
+    // `heartbeat` key under agents/channels: agents.defaults, agents.list[],
+    // channels.defaults, channels.<id>, and per-account channel overrides.
+    id: "heartbeat->sentry-inplace",
+    describe: "Rename heartbeat -> sentry across agents/channels config (mechanism renamed to Sentry)",
+    apply: (raw, changes) => {
+      const renameHeartbeatToSentry = (
+        rec: Record<string, unknown> | null | undefined,
+        label: string,
+      ) => {
+        if (!isRecord(rec) || rec.heartbeat === undefined) {
+          return;
+        }
+        const legacy = rec.heartbeat;
+        if (isRecord(rec.sentry) && isRecord(legacy)) {
+          mergeMissing(rec.sentry, legacy);
+          changes.push(`Merged ${label}.heartbeat → ${label}.sentry (kept explicit sentry values).`);
+        } else if (rec.sentry === undefined) {
+          rec.sentry = legacy;
+          changes.push(`Renamed ${label}.heartbeat → ${label}.sentry.`);
+        } else {
+          changes.push(`Removed ${label}.heartbeat (sentry already set).`);
+        }
+        delete rec.heartbeat;
+      };
+
+      const agents = getRecord(raw.agents);
+      if (agents) {
+        renameHeartbeatToSentry(getRecord(agents.defaults), "agents.defaults");
+        for (const entry of getAgentsList(agents)) {
+          if (isRecord(entry)) {
+            const id = typeof entry.id === "string" ? entry.id : "?";
+            renameHeartbeatToSentry(entry, `agents.list[${id}]`);
+          }
+        }
+      }
+
+      const channels = getRecord(raw.channels);
+      if (channels) {
+        renameHeartbeatToSentry(getRecord(channels.defaults), "channels.defaults");
+        for (const [channelKey, channelValue] of Object.entries(channels)) {
+          if (channelKey === "defaults" || isBlockedObjectKey(channelKey) || !isRecord(channelValue)) {
+            continue;
+          }
+          renameHeartbeatToSentry(channelValue, `channels.${channelKey}`);
+          const accounts = getRecord(channelValue.accounts);
+          if (accounts) {
+            for (const [accountKey, accountValue] of Object.entries(accounts)) {
+              if (isBlockedObjectKey(accountKey) || !isRecord(accountValue)) {
+                continue;
+              }
+              renameHeartbeatToSentry(accountValue, `channels.${channelKey}.accounts.${accountKey}`);
+            }
+          }
+        }
+      }
+    },
+  },
+  {
     id: "identity->agents.list",
     describe: "Move identity to agents.list[].identity",
     apply: (raw, changes) => {

@@ -12,7 +12,7 @@ import {
 } from "./zod-schema.core.js";
 import { sensitive } from "./zod-schema.sensitive.js";
 
-export const HeartbeatSchema = z
+export const SentrySchema = z
   .object({
     every: z.string().optional(),
     activeHours: z
@@ -779,7 +779,7 @@ export const AgentEntrySchema = z
     skills: z.array(z.string()).optional(),
     memorySearch: MemorySearchSchema,
     humanDelay: HumanDelaySchema.optional(),
-    heartbeat: HeartbeatSchema,
+    sentry: SentrySchema,
     identity: IdentitySchema,
     groupChat: GroupChatSchema,
     subagents: z

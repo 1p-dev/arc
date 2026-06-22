@@ -41,7 +41,7 @@ const CATALOG_RESET_DEBOUNCE_MS = (() => {
 type GatewayHotReloadState = {
   hooksConfig: ReturnType<typeof resolveHooksConfig>;
   hookClientIpConfig: HookClientIpConfig;
-  heartbeatRunner: SentryRunner;
+  sentryRunner: SentryRunner;
   cronState: GatewayCronState;
   browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> | null;
   channelHealthMonitor: ChannelHealthMonitor | null;
@@ -119,8 +119,8 @@ export function createGatewayReloadHandlers(params: {
     }
     nextState.hookClientIpConfig = resolveHookClientIpConfig(nextConfig);
 
-    if (plan.restartHeartbeat) {
-      nextState.heartbeatRunner.updateConfig(nextConfig);
+    if (plan.restartSentry) {
+      nextState.sentryRunner.updateConfig(nextConfig);
     }
 
     if (plan.flushModelProviderCaches) {

@@ -12,7 +12,7 @@ export type GatewayReloadPlan = {
   restartGmailWatcher: boolean;
   restartBrowserControl: boolean;
   restartCron: boolean;
-  restartHeartbeat: boolean;
+  restartSentry: boolean;
   restartHealthMonitor: boolean;
   resetModelCatalog: boolean;
   flushModelProviderCaches: boolean;
@@ -31,7 +31,7 @@ type ReloadAction =
   | "restart-gmail-watcher"
   | "restart-browser-control"
   | "restart-cron"
-  | "restart-heartbeat"
+  | "restart-sentry"
   | "restart-health-monitor"
   | "reset-model-catalog"
   | "flush-model-provider-caches"
@@ -60,24 +60,24 @@ const BASE_RELOAD_RULES: ReloadRule[] = [
   { prefix: "hooks.gmail", kind: "hot", actions: ["restart-gmail-watcher"] },
   { prefix: "hooks", kind: "hot", actions: ["reload-hooks"] },
   {
-    prefix: "agents.defaults.heartbeat",
+    prefix: "agents.defaults.sentry",
     kind: "hot",
-    actions: ["restart-heartbeat"],
+    actions: ["restart-sentry"],
   },
   {
     prefix: "agents.defaults.models",
     kind: "hot",
-    actions: ["restart-heartbeat"],
+    actions: ["restart-sentry"],
   },
   {
     prefix: "agents.defaults.model",
     kind: "hot",
-    actions: ["restart-heartbeat"],
+    actions: ["restart-sentry"],
   },
   {
     prefix: "models",
     kind: "hot",
-    actions: ["restart-heartbeat", "reset-model-catalog"],
+    actions: ["restart-sentry", "reset-model-catalog"],
   },
   // Auth profile / failover config (e.g. connecting or removing a provider
   // writes auth.profiles.<id>). Hot: flush the model/provider caches so the
@@ -88,7 +88,7 @@ const BASE_RELOAD_RULES: ReloadRule[] = [
     kind: "hot",
     actions: ["flush-model-provider-caches"],
   },
-  { prefix: "agent.heartbeat", kind: "hot", actions: ["restart-heartbeat"] },
+  { prefix: "agent.sentry", kind: "hot", actions: ["restart-sentry"] },
   { prefix: "cron", kind: "hot", actions: ["restart-cron"] },
   {
     prefix: "browser",
@@ -172,7 +172,7 @@ export function buildGatewayReloadPlan(changedPaths: string[]): GatewayReloadPla
     restartGmailWatcher: false,
     restartBrowserControl: false,
     restartCron: false,
-    restartHeartbeat: false,
+    restartSentry: false,
     restartHealthMonitor: false,
     resetModelCatalog: false,
     flushModelProviderCaches: false,
@@ -199,8 +199,8 @@ export function buildGatewayReloadPlan(changedPaths: string[]): GatewayReloadPla
       case "restart-cron":
         plan.restartCron = true;
         break;
-      case "restart-heartbeat":
-        plan.restartHeartbeat = true;
+      case "restart-sentry":
+        plan.restartSentry = true;
         break;
       case "restart-health-monitor":
         plan.restartHealthMonitor = true;

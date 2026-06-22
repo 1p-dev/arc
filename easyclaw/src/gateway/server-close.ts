@@ -15,7 +15,7 @@ export function createGatewayCloseHandler(params: {
   stopChannel: (name: ChannelId, accountId?: string) => Promise<void>;
   pluginServices: PluginServicesHandle | null;
   cron: { stop: () => void };
-  heartbeatRunner: SentryRunner;
+  sentryRunner: SentryRunner;
   updateCheckStop?: (() => void) | null;
   nodePresenceTimers: Map<string, ReturnType<typeof setInterval>>;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
@@ -76,7 +76,7 @@ export function createGatewayCloseHandler(params: {
       }
       await stopGmailWatcher();
       params.cron.stop();
-      params.heartbeatRunner.stop();
+      params.sentryRunner.stop();
       try {
         params.updateCheckStop?.();
       } catch {

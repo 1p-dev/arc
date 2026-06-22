@@ -482,9 +482,9 @@ export const FIELD_LABELS: Record<string, string> = {
   "agents.defaults.compaction.memoryFlush.systemPrompt": "Compaction Memory Flush System Prompt",
   "agents.defaults.embeddedPi": "Embedded Pi",
   "agents.defaults.embeddedPi.projectSettingsPolicy": "Embedded Pi Project Settings Policy",
-  "agents.defaults.heartbeat.directPolicy": "Heartbeat Direct Policy",
-  "agents.list.*.heartbeat.directPolicy": "Heartbeat Direct Policy",
-  "agents.defaults.heartbeat.suppressToolErrorWarnings": "Heartbeat Suppress Tool Error Warnings",
+  "agents.defaults.sentry.directPolicy": "Sentry Direct Policy",
+  "agents.list.*.sentry.directPolicy": "Sentry Direct Policy",
+  "agents.defaults.sentry.suppressToolErrorWarnings": "Sentry Suppress Tool Error Warnings",
   "agents.defaults.sandbox.browser.network": "Sandbox Browser Network",
   "agents.defaults.sandbox.browser.cdpSourceRange": "Sandbox Browser CDP Source Port Range",
   "agents.defaults.sandbox.docker.dangerouslyAllowContainerNamespaceJoin":
@@ -707,10 +707,10 @@ export const FIELD_LABELS: Record<string, string> = {
   channels: "Channels",
   "channels.defaults": "Channel Defaults",
   "channels.defaults.groupPolicy": "Default Group Policy",
-  "channels.defaults.heartbeat": "Default Heartbeat Visibility",
-  "channels.defaults.heartbeat.showOk": "Heartbeat Show OK",
-  "channels.defaults.heartbeat.showAlerts": "Heartbeat Show Alerts",
-  "channels.defaults.heartbeat.useIndicator": "Heartbeat Use Indicator",
+  "channels.defaults.sentry": "Default Sentry Visibility",
+  "channels.defaults.sentry.showOk": "Sentry Show OK",
+  "channels.defaults.sentry.showAlerts": "Sentry Show Alerts",
+  "channels.defaults.sentry.useIndicator": "Sentry Use Indicator",
   "channels.whatsapp": "WhatsApp",
   "channels.telegram": "Telegram",
   "channels.telegram.customCommands": "Telegram Custom Commands",
@@ -839,8 +839,8 @@ export const FIELD_LABELS: Record<string, string> = {
   "channels.imessage.cliPath": "iMessage CLI Path",
   "agents.list[].skills": "Agent Skill Filter",
   "agents.list[].identity.avatar": "Agent Avatar",
-  "agents.list[].heartbeat.suppressToolErrorWarnings":
-    "Agent Heartbeat Suppress Tool Error Warnings",
+  "agents.list[].sentry.suppressToolErrorWarnings":
+    "Agent Sentry Suppress Tool Error Warnings",
   "agents.list[].sandbox.browser.network": "Agent Sandbox Browser Network",
   "agents.list[].sandbox.browser.cdpSourceRange": "Agent Sandbox Browser CDP Source Port Range",
   "agents.list[].sandbox.docker.dangerouslyAllowContainerNamespaceJoin":

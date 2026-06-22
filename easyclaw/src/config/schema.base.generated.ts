@@ -2724,7 +2724,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                 ],
               },
-              heartbeat: {
+              sentry: {
                 type: "object",
                 properties: {
                   every: {
@@ -3925,7 +3925,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   },
                   additionalProperties: false,
                 },
-                heartbeat: {
+                sentry: {
                   type: "object",
                   properties: {
                     every: {
@@ -11820,7 +11820,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Channels",
       group: "Messaging Channels",
       order: 150,
-      help: "Channel provider configurations plus shared defaults that control access policies, heartbeat visibility, and per-surface behavior. Keep defaults centralized and override per provider only where required.",
+      help: "Channel provider configurations plus shared defaults that control access policies, sentry visibility, and per-surface behavior. Keep defaults centralized and override per provider only where required.",
       tags: ["advanced"],
     },
     skills: {
@@ -12749,7 +12749,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.exec.notifyOnExit": {
       label: "Exec Notify On Exit",
-      help: "When true (default), backgrounded exec sessions on exit and node exec lifecycle events enqueue a system event and request a heartbeat.",
+      help: "When true (default), backgrounded exec sessions on exit and node exec lifecycle events enqueue a system event and request a sentry.",
       tags: ["tools"],
     },
     "tools.exec.notifyOnExitEmptySuccess": {
@@ -14184,19 +14184,19 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: 'How embedded Pi handles workspace-local `.pi/config/settings.json`: "sanitize" (default) strips shellPath/shellCommandPrefix, "ignore" disables project settings entirely, and "trusted" applies project settings as-is.',
       tags: ["access"],
     },
-    "agents.defaults.heartbeat.directPolicy": {
-      label: "Heartbeat Direct Policy",
-      help: 'Controls whether heartbeat delivery may target direct/DM chats: "allow" (default) permits DM delivery and "block" suppresses direct-target sends.',
+    "agents.defaults.sentry.directPolicy": {
+      label: "Sentry Direct Policy",
+      help: 'Controls whether sentry delivery may target direct/DM chats: "allow" (default) permits DM delivery and "block" suppresses direct-target sends.',
       tags: ["access", "storage", "automation"],
     },
-    "agents.list.*.heartbeat.directPolicy": {
-      label: "Heartbeat Direct Policy",
-      help: 'Per-agent override for heartbeat direct/DM delivery policy; use "block" for agents that should only send heartbeat alerts to non-DM destinations.',
+    "agents.list.*.sentry.directPolicy": {
+      label: "Sentry Direct Policy",
+      help: 'Per-agent override for sentry direct/DM delivery policy; use "block" for agents that should only send sentry alerts to non-DM destinations.',
       tags: ["access", "storage", "automation"],
     },
-    "agents.defaults.heartbeat.suppressToolErrorWarnings": {
-      label: "Heartbeat Suppress Tool Error Warnings",
-      help: "Suppress tool error warning payloads during heartbeat runs.",
+    "agents.defaults.sentry.suppressToolErrorWarnings": {
+      label: "Sentry Suppress Tool Error Warnings",
+      help: "Suppress tool error warning payloads during sentry runs.",
       tags: ["automation"],
     },
     "agents.defaults.sandbox.browser.network": {
@@ -14986,8 +14986,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "web.heartbeatSeconds": {
       label: "Web Channel Heartbeat Interval (sec)",
-      help: "Heartbeat interval in seconds for web channel connectivity and liveness maintenance. Use shorter intervals for faster detection, or longer intervals to reduce keepalive chatter.",
-      tags: ["automation"],
+      help: "Sentry interval in seconds for web channel connectivity and liveness maintenance. Use shorter intervals for faster detection, or longer intervals to reduce keepalive chatter.",
+      tags: ["advanced"],
     },
     "web.reconnect": {
       label: "Web Channel Reconnect Policy",
@@ -15266,24 +15266,24 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: 'Default group policy across channels: "open", "disabled", or "allowlist". Keep "allowlist" for safer production setups unless broad group participation is intentional.',
       tags: ["access", "network", "channels"],
     },
-    "channels.defaults.heartbeat": {
-      label: "Default Heartbeat Visibility",
-      help: "Default heartbeat visibility settings for status messages emitted by providers/channels. Tune this globally to reduce noisy healthy-state updates while keeping alerts visible.",
+    "channels.defaults.sentry": {
+      label: "Default Sentry Visibility",
+      help: "Default sentry visibility settings for status messages emitted by providers/channels. Tune this globally to reduce noisy healthy-state updates while keeping alerts visible.",
       tags: ["network", "automation", "channels"],
     },
-    "channels.defaults.heartbeat.showOk": {
-      label: "Heartbeat Show OK",
-      help: "Shows healthy/OK heartbeat status entries when true in channel status outputs. Keep false in noisy environments and enable only when operators need explicit healthy confirmations.",
+    "channels.defaults.sentry.showOk": {
+      label: "Sentry Show OK",
+      help: "Shows healthy/OK sentry status entries when true in channel status outputs. Keep false in noisy environments and enable only when operators need explicit healthy confirmations.",
       tags: ["network", "automation", "channels"],
     },
-    "channels.defaults.heartbeat.showAlerts": {
-      label: "Heartbeat Show Alerts",
-      help: "Shows degraded/error heartbeat alerts when true so operator channels surface problems promptly. Keep enabled in production so broken channel states are visible.",
+    "channels.defaults.sentry.showAlerts": {
+      label: "Sentry Show Alerts",
+      help: "Shows degraded/error sentry alerts when true so operator channels surface problems promptly. Keep enabled in production so broken channel states are visible.",
       tags: ["network", "automation", "channels"],
     },
-    "channels.defaults.heartbeat.useIndicator": {
-      label: "Heartbeat Use Indicator",
-      help: "Enables concise indicator-style heartbeat rendering instead of verbose status text where supported. Use indicator mode for dense dashboards with many active channels.",
+    "channels.defaults.sentry.useIndicator": {
+      label: "Sentry Use Indicator",
+      help: "Enables concise indicator-style sentry rendering instead of verbose status text where supported. Use indicator mode for dense dashboards with many active channels.",
       tags: ["network", "automation", "channels"],
     },
     "channels.whatsapp": {
@@ -15965,9 +15965,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       placeholder: "avatars/openclaw.png",
       tags: ["advanced"],
     },
-    "agents.list[].heartbeat.suppressToolErrorWarnings": {
-      label: "Agent Heartbeat Suppress Tool Error Warnings",
-      help: "Suppress tool error warning payloads during heartbeat runs.",
+    "agents.list[].sentry.suppressToolErrorWarnings": {
+      label: "Agent Sentry Suppress Tool Error Warnings",
+      help: "Suppress tool error warning payloads during sentry runs.",
       tags: ["automation"],
     },
     "agents.list[].sandbox.browser.network": {

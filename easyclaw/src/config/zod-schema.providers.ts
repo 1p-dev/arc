@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ChannelHeartbeatVisibilitySchema } from "./zod-schema.channels.js";
+import { ChannelSentryVisibilitySchema } from "./zod-schema.channels.js";
 import { GroupPolicySchema } from "./zod-schema.core.js";
 import {
   BlueBubblesConfigSchema,
@@ -16,7 +16,7 @@ import { WhatsAppConfigSchema } from "./zod-schema.providers-whatsapp.js";
 
 export * from "./zod-schema.providers-core.js";
 export * from "./zod-schema.providers-whatsapp.js";
-export { ChannelHeartbeatVisibilitySchema } from "./zod-schema.channels.js";
+export { ChannelSentryVisibilitySchema } from "./zod-schema.channels.js";
 
 const ChannelModelByChannelSchema = z
   .record(z.string(), z.record(z.string(), z.string()))
@@ -27,7 +27,7 @@ export const ChannelsSchema = z
     defaults: z
       .object({
         groupPolicy: GroupPolicySchema.optional(),
-        heartbeat: ChannelHeartbeatVisibilitySchema,
+        sentry: ChannelSentryVisibilitySchema,
       })
       .strict()
       .optional(),

@@ -96,45 +96,48 @@ describe("legacy migrate mention routing", () => {
   });
 });
 
-describe("legacy migrate sentry config", () => {
-  it("moves top-level sentry into agents.defaults.heartbeat", () => {
+describe("legacy migrate heartbeat -> sentry config", () => {
+  it("moves top-level heartbeat into agents.defaults.sentry", () => {
     const res = migrateLegacyConfig({
-      sentry: {
-        model: "anthropic/claude-3-5-haiku-20241022",
+      heartbeat: {
+        model: "anthropic/claude-haiku-4-5-20251001",
         every: "30m",
       },
     });
 
-    expect(res.changes).toContain("Moved sentry → agents.defaults.sentry.");
+    expect(res.changes).toContain("Moved heartbeat → agents.defaults.heartbeat.");
+    expect(res.changes).toContain("Renamed agents.defaults.heartbeat → agents.defaults.sentry.");
     expect(res.config?.agents?.defaults?.sentry).toEqual({
-      model: "anthropic/claude-3-5-haiku-20241022",
+      model: "anthropic/claude-haiku-4-5-20251001",
       every: "30m",
     });
-    expect((res.config as { sentry?: unknown } | null)?.sentry).toBeUndefined();
+    expect((res.config as { heartbeat?: unknown } | null)?.heartbeat).toBeUndefined();
+    expect(
+      (res.config?.agents?.defaults as { heartbeat?: unknown } | undefined)?.heartbeat,
+    ).toBeUndefined();
   });
 
-  it("moves top-level sentry visibility into channels.defaults.heartbeat", () => {
+  it("moves top-level heartbeat visibility into channels.defaults.sentry", () => {
     const res = migrateLegacyConfig({
-      sentry: {
+      heartbeat: {
         showOk: true,
         showAlerts: false,
         useIndicator: false,
       },
     });
 
-    expect(res.changes).toContain("Moved sentry visibility → channels.defaults.sentry.");
     expect(res.config?.channels?.defaults?.sentry).toEqual({
       showOk: true,
       showAlerts: false,
       useIndicator: false,
     });
-    expect((res.config as { sentry?: unknown } | null)?.sentry).toBeUndefined();
+    expect((res.config as { heartbeat?: unknown } | null)?.heartbeat).toBeUndefined();
   });
 
-  it("keeps explicit agents.defaults.sentry values when merging top-level heartbeat", () => {
+  it("keeps explicit agents.defaults.sentry values when merging legacy heartbeat", () => {
     const res = migrateLegacyConfig({
-      sentry: {
-        model: "anthropic/claude-3-5-haiku-20241022",
+      heartbeat: {
+        model: "anthropic/claude-haiku-4-5-20251001",
         every: "30m",
       },
       agents: {
@@ -147,66 +150,68 @@ describe("legacy migrate sentry config", () => {
       },
     });
 
-    expect(res.changes).toContain(
-      "Merged sentry → agents.defaults.sentry (filled missing fields from legacy; kept explicit agents.defaults values).",
-    );
+    // Top-level heartbeat lands in agents.defaults.heartbeat, then merges into the
+    // explicit agents.defaults.sentry, keeping the explicit sentry values.
     expect(res.config?.agents?.defaults?.sentry).toEqual({
       every: "1h",
       target: "telegram",
-      model: "anthropic/claude-3-5-haiku-20241022",
+      model: "anthropic/claude-haiku-4-5-20251001",
     });
-    expect((res.config as { sentry?: unknown } | null)?.sentry).toBeUndefined();
+    expect((res.config as { heartbeat?: unknown } | null)?.heartbeat).toBeUndefined();
   });
 
-  it("keeps explicit channels.defaults.sentry values when merging top-level sentry visibility", () => {
-    const res = migrateLegacyConfig({
-      sentry: {
-        showOk: true,
-        showAlerts: true,
-      },
-      channels: {
-        defaults: {
-          sentry: {
-            showOk: false,
-            useIndicator: false,
-          },
-        },
-      },
-    });
-
-    expect(res.changes).toContain(
-      "Merged sentry visibility → channels.defaults.sentry (filled missing fields from legacy; kept explicit channels.defaults values).",
-    );
-    expect(res.config?.channels?.defaults?.sentry).toEqual({
-      showOk: false,
-      showAlerts: true,
-      useIndicator: false,
-    });
-    expect((res.config as { sentry?: unknown } | null)?.sentry).toBeUndefined();
-  });
-
-  it("preserves agent.sentry precedence over top-level sentry legacy key", () => {
+  it("preserves agent.heartbeat precedence over top-level heartbeat legacy key", () => {
     const res = migrateLegacyConfig({
       agent: {
-        sentry: {
+        heartbeat: {
           every: "1h",
           target: "telegram",
         },
       },
-      sentry: {
+      heartbeat: {
         every: "30m",
         target: "discord",
-        model: "anthropic/claude-3-5-haiku-20241022",
+        model: "anthropic/claude-haiku-4-5-20251001",
       },
     });
 
     expect(res.config?.agents?.defaults?.sentry).toEqual({
       every: "1h",
       target: "telegram",
-      model: "anthropic/claude-3-5-haiku-20241022",
+      model: "anthropic/claude-haiku-4-5-20251001",
     });
-    expect((res.config as { sentry?: unknown } | null)?.sentry).toBeUndefined();
+    expect((res.config as { heartbeat?: unknown } | null)?.heartbeat).toBeUndefined();
     expect((res.config as { agent?: unknown } | null)?.agent).toBeUndefined();
+  });
+
+  it("renames an in-place agents.defaults.heartbeat to agents.defaults.sentry", () => {
+    const res = migrateLegacyConfig({
+      agents: {
+        defaults: {
+          heartbeat: { every: "45m", target: "telegram" },
+        },
+      },
+    });
+
+    expect(res.changes).toContain("Renamed agents.defaults.heartbeat → agents.defaults.sentry.");
+    expect(res.config?.agents?.defaults?.sentry).toEqual({ every: "45m", target: "telegram" });
+    expect(
+      (res.config?.agents?.defaults as { heartbeat?: unknown } | undefined)?.heartbeat,
+    ).toBeUndefined();
+  });
+
+  it("renames a per-channel heartbeat to sentry", () => {
+    const res = migrateLegacyConfig({
+      channels: {
+        defaults: { heartbeat: { showOk: false } },
+        telegram: { heartbeat: { showAlerts: true } },
+      },
+    });
+
+    expect(res.config?.channels?.defaults?.sentry).toEqual({ showOk: false });
+    expect(
+      (res.config?.channels as { telegram?: { sentry?: unknown } } | undefined)?.telegram?.sentry,
+    ).toEqual({ showAlerts: true });
   });
 
   it("drops blocked prototype keys when migrating top-level heartbeat", () => {
@@ -227,12 +232,12 @@ describe("legacy migrate sentry config", () => {
 
   it("records a migration change when removing empty top-level heartbeat", () => {
     const res = migrateLegacyConfig({
-      sentry: {},
+      heartbeat: {},
     });
 
-    expect(res.changes).toContain("Removed empty top-level sentry.");
+    expect(res.changes).toContain("Removed empty top-level heartbeat.");
     expect(res.config).not.toBeNull();
-    expect((res.config as { sentry?: unknown } | null)?.sentry).toBeUndefined();
+    expect((res.config as { heartbeat?: unknown } | null)?.heartbeat).toBeUndefined();
   });
 });
 

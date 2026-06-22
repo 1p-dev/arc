@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isValidNonNegativeByteSizeString } from "./byte-size.js";
 import {
-  HeartbeatSchema,
+  SentrySchema,
   AgentSandboxSchema,
   AgentModelSchema,
   MemorySearchSchema,
@@ -165,7 +165,7 @@ export const AgentDefaultsSchema = z
     imageMaxDimensionPx: z.number().int().positive().optional(),
     typingIntervalSeconds: z.number().int().positive().optional(),
     typingMode: TypingModeSchema.optional(),
-    heartbeat: HeartbeatSchema,
+    sentry: SentrySchema,
     maxConcurrent: z.number().int().positive().optional(),
     subagents: z
       .object({
