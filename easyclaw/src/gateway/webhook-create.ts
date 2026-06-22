@@ -1,0 +1,185 @@
+// Agent/operator-created inbound webhooks (Plan 04, slice 2.3).
+//
+// `webhook.create` mints a persistent registry endpoint that the gateway /hooks
+// route serves (resolved by name, authenticated by the endpoint's OWN auth --
+// see webhook-auth.ts + the /hooks registry fall-through). This is the "any
+// agent can make a webhook" half of the plan; it is gateway-native (not a plugin
+// verb) because the abuse guard needs cfg + resolveDeliveryTarget, which are
+// gateway-internal.
+//
+// ABUSE GUARD (operator-agreed policy): an agent-created endpoint must NOT be
+// able to deliver to an arbitrary recipient. The delivery target must resolve
+// against CONFIGURED channels + per-channel allowlists -- enforced by reusing
+// resolveDeliveryTarget (the exact resolver the dispatch path uses), so there is
+// no second, weaker code path. agent_turn additionally honours
+// hooks.allowedAgents via isHookAgentAllowed. Capability-gated on
+// OPENCLAW_PUBLIC_URL and on hooks being enabled; fails closed otherwise.
+
+import { resolveDefaultAgentId } from "../agents/agent-scope.js";
+import type { OpenClawConfig } from "../config/config.js";
+import { resolveDeliveryTarget } from "../cron/isolated-agent/delivery-target.js";
+import {
+  createEndpoint,
+  type WebhookAuth,
+  type WebhookEndpoint,
+  WebhookEndpointNameInUseError,
+} from "../infra/webhook-endpoints.js";
+import { isHookAgentAllowed, resolveHooksConfig } from "./hooks.js";
+
+export type WebhookCreateKind = "notify" | "agent_turn";
+
+export type WebhookCreateInput = {
+  name?: string;
+  kind: WebhookCreateKind;
+  target: Record<string, unknown>;
+  auth?: WebhookAuth;
+  creator?: string;
+  expiresMs?: number;
+  ipAllowlist?: string[];
+  contentTypes?: string[];
+  maxBytes?: number;
+};
+
+export type WebhookCreateResult =
+  | {
+      ok: true;
+      id: string;
+      name: string;
+      url: string;
+      kind: WebhookCreateKind;
+      expiresAt: number | null;
+      auth: WebhookAuth;
+    }
+  | { ok: false; error: string; reason: string };
+
+export type WebhookCreateDeps = {
+  cfg: OpenClawConfig;
+  /** The creating agent (delivery resolution + provenance). Defaults to the gateway default agent. */
+  agentId?: string;
+  now?: number;
+  resolveTarget?: typeof resolveDeliveryTarget;
+  create?: typeof createEndpoint;
+  publicBaseUrl?: () => string | null;
+};
+
+const AGENT_CREATABLE_KINDS = new Set<WebhookCreateKind>(["notify", "agent_turn"]);
+
+/** Externally-reachable base URL, or null if unset (capability gate). */
+export function webhookPublicBaseUrl(): string | null {
+  const raw = process.env.OPENCLAW_PUBLIC_URL?.trim();
+  if (!raw) return null;
+  return raw.replace(/\/+$/, "");
+}
+
+export async function createWebhookEndpoint(
+  input: WebhookCreateInput,
+  deps: WebhookCreateDeps,
+): Promise<WebhookCreateResult> {
+  const baseUrl = (deps.publicBaseUrl ?? webhookPublicBaseUrl)();
+  if (!baseUrl) {
+    return {
+      ok: false,
+      error: "feature_unavailable",
+      reason:
+        "OPENCLAW_PUBLIC_URL is not configured on this gateway; set it to the externally-reachable base URL to enable inbound webhooks.",
+    };
+  }
+
+  const cfg = deps.cfg;
+  // resolveHooksConfig returns null when hooks are disabled and THROWS when they
+  // are enabled but misconfigured (e.g. no token). Either way the endpoint could
+  // not be served, so treat both as "unavailable" rather than 500.
+  let hooksConfig: ReturnType<typeof resolveHooksConfig> = null;
+  try {
+    hooksConfig = resolveHooksConfig(cfg);
+  } catch (err) {
+    return {
+      ok: false,
+      error: "feature_unavailable",
+      reason: `inbound hooks are misconfigured: ${(err as Error).message}`,
+    };
+  }
+  if (!hooksConfig) {
+    return {
+      ok: false,
+      error: "feature_unavailable",
+      reason: "inbound hooks are disabled on this gateway (set hooks.enabled=true).",
+    };
+  }
+
+  if (!AGENT_CREATABLE_KINDS.has(input.kind)) {
+    return {
+      ok: false,
+      error: "invalid_kind",
+      reason: `webhook.create supports notify and agent_turn, not "${String(input.kind)}"`,
+    };
+  }
+
+  const agentId = deps.agentId?.trim() || resolveDefaultAgentId(cfg);
+  const resolveTarget = deps.resolveTarget ?? resolveDeliveryTarget;
+  const target = input.target ?? {};
+  const channel = typeof target.channel === "string" ? target.channel : undefined;
+  const to = typeof target.to === "string" ? target.to : undefined;
+  const accountId = typeof target.accountId === "string" ? target.accountId : undefined;
+
+  if (input.kind === "agent_turn") {
+    const targetAgentId = typeof target.agentId === "string" ? target.agentId : undefined;
+    if (!isHookAgentAllowed(hooksConfig, targetAgentId)) {
+      return {
+        ok: false,
+        error: "agent_not_allowed",
+        reason: `target agent "${String(targetAgentId)}" is not permitted by hooks.allowedAgents`,
+      };
+    }
+  }
+
+  // Abuse guard: validate the delivery target against configured channels +
+  // allowlists. notify always delivers; agent_turn only when it asks to deliver.
+  const wantsDelivery = input.kind === "notify" || (target.deliver !== false && Boolean(channel));
+  if (wantsDelivery) {
+    const resolved = await resolveTarget(cfg, agentId, {
+      channel: channel as never,
+      to,
+      accountId,
+    });
+    if (!resolved.ok) {
+      return {
+        ok: false,
+        error: "target_not_allowed",
+        reason: `delivery target is not a configured/allowed channel or recipient: ${resolved.error.message}`,
+      };
+    }
+  }
+
+  const now = deps.now ?? Date.now();
+  try {
+    const ep: WebhookEndpoint = (deps.create ?? createEndpoint)({
+      name: input.name,
+      kind: input.kind,
+      target,
+      source: "agent",
+      creator: input.creator ?? agentId,
+      auth: input.auth,
+      expiresAt:
+        typeof input.expiresMs === "number" && input.expiresMs > 0 ? now + input.expiresMs : null,
+      ipAllowlist:
+        Array.isArray(input.ipAllowlist) && input.ipAllowlist.length > 0 ? input.ipAllowlist : null,
+      contentTypes: input.contentTypes,
+      maxBytes: input.maxBytes,
+    });
+    return {
+      ok: true,
+      id: ep.id,
+      name: ep.name,
+      url: `${baseUrl}${hooksConfig.basePath}/${ep.name}`,
+      kind: ep.kind as WebhookCreateKind,
+      expiresAt: ep.expiresAt,
+      auth: ep.auth,
+    };
+  } catch (err) {
+    if (err instanceof WebhookEndpointNameInUseError) {
+      return { ok: false, error: "name_in_use", reason: `webhook name already in use: ${err.endpointName}` };
+    }
+    throw err;
+  }
+}
