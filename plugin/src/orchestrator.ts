@@ -27,6 +27,7 @@ import {
   lastOperatorMessageMs,
   wasSessionInterruptedByOperator,
 } from "./operator-engagement.js";
+import { runDbMaintenance } from "./events/store.js";
 import type { CompletionDelivery, Job, Task, TaskResumeNudge } from "./types.js";
 
 const POLL_INTERVAL_MS = 30_000;
@@ -1135,6 +1136,9 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
 
       timer = setInterval(async () => {
         try {
+          // Throttled (self-limiting to hourly) DB maintenance: prune the
+          // domain_events outbox and truncate the WAL. Best-effort, never throws.
+          await runDbMaintenance(log);
           await pollRunningSyncOperations(ctx.logger);
           const jobs = await listJobs();
           for (const job of jobs) {
