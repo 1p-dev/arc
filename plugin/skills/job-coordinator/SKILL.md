@@ -105,6 +105,15 @@ not that.
 Examples that skip planning: write three haikus, summarise this paragraph,
 list five candidate names, add a comment to file X.
 
+### Recall before you plan
+
+Before deciding, run `context_search` for prior jobs of this shape, common
+problems, and guide files -- one call fans across your memory, FTS5 (jobs /
+tasks / sessions / files), and the skill / tool / flow catalogues. If a guide
+matches, read it. Compile anything useful into `context.md` at the job
+`basePath` -- workers you spawn receive it automatically, so you don't re-explain
+the same context in every brief.
+
 ## Step 0.6: on resume, clear any stale "Needs attention" flag
 
 If you are waking up to a job that was **already in flight** (it has runs
@@ -450,6 +459,33 @@ Operator-confirmed precedent (job df80a3df, 2026-05-17): a planner was failed
 at 3m 53s but the worker session kept streaming for another 3 min. Match the
 orchestrator's 15-minute server-side window.
 
+### Monitor and steer a running worker
+
+Your spawned workers sit in your session tree -- you can watch them and correct
+them WITHOUT killing and re-dispatching. Do this at phase boundaries and on
+trouble signals (a `task_log` that flags a problem, a missing output from the
+gate below), NOT turn-by-turn -- busy-polling burns your own context.
+
+- **See what a worker actually did:** `oc_sessions_history({ sessionKey,
+  includeTools: true })` shows its real tool calls -- e.g. a raw `write` to a
+  `workspaces/<uuid>/...` path (wrong; the id is a handle, see § Workspace) or
+  no workspace write at all. `oc_sessions_list` / `oc_session_status` give the
+  lighter alive / busy / ended view; `worker_list({ jobId, runId })` is the
+  job-scoped ledger.
+- **Correct a worker that is going wrong WHILE it runs:** `oc_sessions_send({
+  sessionKey, message: "<the correction>" })` injects guidance into the running
+  session and keeps its context -- far cheaper than a fresh re-dispatch that
+  re-reads every skill. Use it the moment you see a worker heading for a wrong
+  path or a misplaced output: tell it the exact
+  `workspace_write_file(workspaceId, basePath, path)` call to make before it
+  finishes.
+- **Re-dispatch only once the worker has ended** (`oc_session_status` shows it
+  closed) -- `task_retry`. Sending into an ended session does nothing.
+
+Keep it light: a single `oc_sessions_history` at the phase boundary catches a
+misplaced output before the synthesis step inherits it. Mechanism detail:
+`easyclaw/docs/concepts/session-tool.md`.
+
 ### Operator-engaged tasks: hands off
 
 `job_status` annotates each claimed task with two fields:
@@ -518,6 +554,27 @@ raised loop is one operator interrupt. Err toward the interrupt.
 ---
 
 ## Verification + closing the job
+
+### Output-existence gate -- never trust `task_complete` blindly
+
+`task_complete` is the worker's CLAIM that it finished -- not proof the file
+exists where the next step needs it. A worker can report success having written
+to the wrong path, or nowhere. Before you depend on a worker's output --
+spawning a synthesis / aggregation worker that reads it, marking a phase done,
+or `run_complete` -- verify the expected files are actually there:
+
+```
+workspace_list_files(workspaceId, basePath + "/findings")
+// one file per dispatched worker? count them. missing or empty
+// -> that task did NOT really succeed, whatever task_complete said.
+```
+
+If an expected output is missing or empty, do NOT proceed: `task_retry` (or
+re-dispatch) the producing task -- or, if its worker is still running, steer it
+back on course (see § Monitor and steer a running worker). Spawning the
+downstream step against missing inputs is how a job ends up with a confident
+report built on nothing -- the failure that motivated this rule had the
+coordinator make ZERO output reads and trust `task_complete` for every worker.
 
 ### Verify inline (default for small deliverables)
 
