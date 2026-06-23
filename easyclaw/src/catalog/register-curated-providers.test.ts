@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
 import { CURATED } from "./curated-models.js";
 import { registerCuratedProviders } from "./register-curated-providers.js";
@@ -53,6 +54,26 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     // Empty temp dir => no google/cloud-ollama credential => gates are off.
     const registry = discoverModels(discoverAuthStorage(dir), dir);
     expect(registry.find("cloud-ollama", CURATED.cloudOllama[0].id)).toBeFalsy();
+  });
+
+  it("registers cloud-ollama from an auth-profile credential", () => {
+    const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), "curated-cloud-ollama-"));
+    try {
+      upsertAuthProfile({
+        profileId: "cloud-ollama:default",
+        credential: {
+          type: "api_key",
+          provider: "cloud-ollama",
+          key: "ollama-key", // pragma: allowlist secret
+        },
+        agentDir,
+      });
+      const registry = discoverModels(discoverAuthStorage(agentDir), agentDir);
+      const flagship = CURATED.cloudOllama[0].id;
+      expect(registry.find("cloud-ollama", flagship)).toBeTruthy();
+    } finally {
+      fs.rmSync(agentDir, { recursive: true, force: true });
+    }
   });
 });
 

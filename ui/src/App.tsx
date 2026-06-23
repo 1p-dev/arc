@@ -79,6 +79,7 @@ const App = () => (
       <GatewayProvider>
         <SiteSettingsProvider>
         <PageSubtitleProvider>
+        <SiteAssistProvider>
         <ReadinessProvider>
         <ConnectionManager />
         <SetupGate>
@@ -91,10 +92,9 @@ const App = () => (
               <BootstrapGate>
               <UpdateGate>
               <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
-                {/* SiteAssistProvider wraps the routes so any page, tab, or
-                    modal can register an assist definition while mounted;
-                    the button + panel render as siblings of the routes. */}
-                <SiteAssistProvider>
+                {/* Pages, tabs, modals, and setup gates can register assist
+                    definitions while mounted; the button + panel render as
+                    siblings of the routes. */}
                 <ClipboardProvider>
                 <HeaderSearchProvider>
                 <SubagentInlineProvider>
@@ -160,7 +160,6 @@ const App = () => (
                 </ClipboardProvider>
                 <SiteAssistButton />
                 <SiteAssistPanel />
-                </SiteAssistProvider>
                 <ChatDebugPanel />
                 <StickyLayer />
               </BrowserRouter>
@@ -172,6 +171,7 @@ const App = () => (
         </OnboardingGate>
         </SetupGate>
         </ReadinessProvider>
+        </SiteAssistProvider>
         </PageSubtitleProvider>
         </SiteSettingsProvider>
       </GatewayProvider>

@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, type ReactNode } from "react";
 import { useGatewayReadiness, type GatewayReadiness } from "@/gateway/useGatewayReadiness";
-import { ProviderSetupScreen } from "./ProviderSetupScreen";
+import { ProvidersSection } from "@/components/settings/ProvidersSection";
 
 // ---------------------------------------------------------------------------
 // Readiness context -- lifted above both the gates and the ConnectionManager so
@@ -43,13 +43,18 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
     return null;
   }
 
-  // No credentials configured -- block with provider setup.
+  // No credentials configured -- block with the same provider manager Settings uses.
   if (hasModels === false) {
-    return <ProviderSetupScreen recheck={readiness.recheck} />;
+    return (
+      <div className="min-h-screen bg-background p-4 flex items-center justify-center">
+        <div className="w-full max-w-4xl">
+          <ProvidersSection onProviderAdded={readiness.recheck} />
+        </div>
+      </div>
+    );
   }
 
-  // Credentials available -- render the app. The onboarding model-defaults /
-  // routing step was removed deliberately: connecting a provider already seeds
-  // a sensible default model, and routing lives on in Settings -> Models.
+  // Credentials available -- render the app. Model choice is handled by the
+  // router/catalogue path, not by onboarding-specific defaults.
   return <>{children}</>;
 }

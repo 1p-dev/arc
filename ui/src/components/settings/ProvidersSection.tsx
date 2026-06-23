@@ -281,7 +281,13 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
 // Component
 // ---------------------------------------------------------------------------
 
-export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConnect?: boolean } = {}) {
+type ProvidersSectionProps = {
+  onProviderAdded?: () => void;
+};
+
+export function ProvidersSection({
+  onProviderAdded,
+}: ProvidersSectionProps = {}) {
   useAssistDefinition(PROVIDERS_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { status } = useGatewayStatus();
@@ -738,8 +744,12 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
     closeModal();
     modelsRef.current = null;
     notifyProvidersChanged();
-    setTimeout(() => void loadProviders(), 2000);
-  }, [loadProviders, closeModal]);
+    onProviderAdded?.();
+    setTimeout(() => {
+      void loadProviders();
+      onProviderAdded?.();
+    }, 2000);
+  }, [loadProviders, closeModal, onProviderAdded]);
 
   return (
     <div className="bg-card border border-border rounded-xl p-6 space-y-4">
@@ -1062,7 +1072,6 @@ export function ProvidersSection({ forceDefaultOnConnect }: { forceDefaultOnConn
               onSuccess={handleAddSuccess}
               onSelectedNameChange={setAddingName}
               initialProviderId={modalProviderId}
-              forceDefaultOnConnect={forceDefaultOnConnect}
             />
           </div>
         </div>

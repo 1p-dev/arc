@@ -164,8 +164,8 @@ function readCloudOllamaApiKey(): string | undefined {
 // behaviour-neutral on instances that never configured them (matching the boot
 // injector). google: env key or a google/gemini auth-profile (the store read is
 // mtime-cached, so cheap on the per-run dispatch path). cloud-ollama: the key
-// from the credentials file (resolved through the authStorage fallback at
-// dispatch). Fail-open: any error => fixed providers only.
+// from auth-profiles (providers.connect) or, for older tenants, the legacy
+// credentials file. Fail-open: any error => fixed providers only.
 function resolveCuratedProviderGates(agentDir: string): {
   registerGoogle: boolean;
   registerXai: boolean;
@@ -205,6 +205,15 @@ function resolveCuratedProviderGates(agentDir: string): {
     if (!registerZai && (credentials.zai || credentials["z-ai"])) {
       registerZai = true;
     }
+    const cloudOllamaCredential = credentials["cloud-ollama"]; // secret-scan-ok: credential object read, not a literal secret
+    const cloudOllamaKey =
+      cloudOllamaCredential?.type === "api_key" ? cloudOllamaCredential.key.trim() : "";
+    return {
+      registerGoogle,
+      registerXai,
+      registerZai,
+      cloudOllamaApiKey: cloudOllamaKey || readCloudOllamaApiKey(), // secret-scan-ok: value is read from auth storage
+    };
   } catch {
     // fail-open: fall back to the env-only gates
   }

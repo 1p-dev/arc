@@ -78,11 +78,10 @@ const CURATED_REGISTRY_PROVIDERS: readonly CuratedRegistryProvider[] = [
 // The boot injector matches this -- it only writes google rows when a credential
 // is present, and only reconciles cloud-ollama when the operator added it.
 //
-// cloud-ollama: its operator key lives in openclaw.json today; the scrub
-// migrates it into a credentials file (<state>/credentials/cloud-ollama-api-key)
-// and the caller passes it here as cloudOllamaApiKey. It is registered as the
-// provider's real apiKey, so the authStorage fallback resolver uses it for
-// dispatch -- the key comes from the file, never from config.
+// cloud-ollama: the caller passes the operator key as cloudOllamaApiKey. New
+// connects read it from auth-profiles; older tenants may still use the
+// scrub-created credentials file. It is registered as the provider's real
+// apiKey, so the authStorage fallback resolver uses it for dispatch.
 // google: a pi-ai bundled provider; auth resolves via auth-profiles / env, so
 // its registered apiKey stays the inert sentinel. toRegistryModels filters to
 // api+cost rows, so google's display-only specialists (image / live-translate)
@@ -133,8 +132,7 @@ export interface CuratedProviderRegistrationOptions {
   /** Register the curated Z.AI GLM models. Gate on a real zai credential. */
   registerZai?: boolean;
   /**
-   * The operator's cloud-ollama API key, read from the credentials file (the
-   * scrub migrates it out of openclaw.json). When non-empty, the curated
+   * The operator's cloud-ollama API key. When non-empty, the curated
    * cloud-ollama models are registered with this real key so the authStorage
    * fallback resolver uses it for dispatch; absent => cloud-ollama not
    * registered (behaviour-neutral on instances that never configured it).

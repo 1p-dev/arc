@@ -1,5 +1,5 @@
 // KNOWN built-in providers -- THE ONE PLACE that maps a built-in provider id to
-// its connection facts (type / api / base URL / default model). It lets the UI
+// its connection facts (type / api / base URL). It lets the UI
 // key-entry path and the agent `providers` tool mint a first-class store
 // connection from a KEY ALONE: the operator (or agent) supplies the api key and
 // picks the provider; the base URL, api adapter and store type are filled from
@@ -31,8 +31,6 @@ export interface KnownProvider {
   api: string;
   /** Default connection base URL. */
   baseUrl: string;
-  /** The provider's default model ref (for seeding the active model on connect). */
-  defaultModel?: string;
   /** See the file header: true => curated list (discovery off); false => live /models. */
   curated: boolean;
   /** Env var(s) that also carry this provider's key (display/help only). */
@@ -46,7 +44,6 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     type: "anthropic",
     api: "anthropic-messages",
     baseUrl: "https://api.anthropic.com",
-    defaultModel: "claude-opus-4-8",
     curated: true,
     envVars: ["ANTHROPIC_API_KEY"],
   },
@@ -56,7 +53,6 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     type: "openai",
     api: "openai-responses",
     baseUrl: "https://api.openai.com/v1",
-    defaultModel: "gpt-5.5",
     curated: true,
     envVars: ["OPENAI_API_KEY"],
   },
@@ -66,7 +62,6 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     type: "openai-codex",
     api: "openai-codex-responses",
     baseUrl: "https://chatgpt.com/backend-api",
-    defaultModel: "gpt-5.5",
     curated: true,
   },
   google: {
@@ -75,7 +70,6 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     type: "google",
     api: "google-generative-ai",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",
-    defaultModel: "gemini-3.1-pro-preview",
     curated: true,
     envVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
   },
@@ -85,9 +79,16 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     type: "xai",
     api: "openai-completions",
     baseUrl: "https://api.x.ai/v1",
-    defaultModel: "grok-4.3",
     curated: true,
     envVars: ["XAI_API_KEY"],
+  },
+  "cloud-ollama": {
+    id: "cloud-ollama",
+    displayName: "Ollama Cloud",
+    type: "cloud-ollama",
+    api: "ollama",
+    baseUrl: "https://ollama.com",
+    curated: true,
   },
   zai: {
     id: "zai",
@@ -95,7 +96,6 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     type: "openai_compat",
     api: "openai-completions",
     baseUrl: "https://api.z.ai/api/paas/v4",
-    defaultModel: "glm-5",
     curated: true,
     envVars: ["ZAI_API_KEY", "Z_AI_API_KEY"],
   },

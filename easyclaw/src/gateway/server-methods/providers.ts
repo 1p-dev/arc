@@ -502,7 +502,6 @@ export const providersHandlers: GatewayRequestHandlers = {
           // The agent can paste a key/token; oauth + device_code need the browser.
           connectableByAgent: authKinds.some((kind) => kind === "api_key" || kind === "token"),
           ...(known?.baseUrl ? { baseUrl: known.baseUrl } : {}),
-          ...(known?.defaultModel ? { defaultModel: known.defaultModel } : {}),
         });
       }
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));

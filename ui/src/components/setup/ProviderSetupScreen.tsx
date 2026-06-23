@@ -54,13 +54,6 @@ interface ProviderDef {
   /** For cli-only providers: CLI commands the user must run on the gateway host. */
   cliCommands?: string[];
   cliHint?: string;
-  /** Default model to set as agents.defaults.model.primary when this is the first provider connected. */
-  defaultModel?: string;
-  /** For providers that need a models.providers config entry (e.g. Ollama Cloud). */
-  providerConfig?: {
-    baseUrl: string;
-    api: string;
-  };
   /**
    * Connect through the CENTRALISED providers store (providers.connect) instead
    * of an env var: the key goes to auth-profiles and the connection to the
@@ -74,32 +67,6 @@ interface ProviderDef {
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
 const SUBSCRIPTION_PROVIDER_IDS = new Set(["claude-code", "codex"]);
-
-/** Fallback models when the browser can't fetch the catalogue (CORS). */
-// Cloud Ollama is a curated STATIC subset -- we do NOT discover it live (no
-// /api/tags call). This list is what the add flow writes; the gateway's
-// the gateway then reconciles it to the canonical curated set (same ids, with
-// full context/reasoning metadata) on the flush after save. Keep these ids in
-// sync with CLOUD_OLLAMA in easyclaw/src/catalog/curated-models.ts (the curated
-// source of truth -- the gateway registers those rows for dispatch + display).
-const CLOUD_OLLAMA_FALLBACK_MODELS = [
-  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro" },
-  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash" },
-  { id: "gemini-3-flash-preview", name: "Gemini 3 Flash" },
-  { id: "minimax-m3", name: "MiniMax M3" },
-  { id: "kimi-k2.7-code", name: "Kimi K2.7 Code" },
-  { id: "kimi-k2.6", name: "Kimi K2.6" },
-  { id: "qwen3.5:397b", name: "Qwen 3.5 397B" },
-  { id: "qwen3-vl:235b", name: "Qwen 3 VL 235B" },
-  { id: "qwen3-coder:480b", name: "Qwen 3 Coder 480B" },
-  { id: "qwen3-next:80b", name: "Qwen 3 Next 80B" },
-  { id: "mistral-large-3:675b", name: "Mistral Large 3 675B" },
-  { id: "devstral-2:123b", name: "Devstral 2 123B" },
-  { id: "nemotron-3-ultra", name: "Nemotron 3 Ultra" },
-  { id: "nemotron-3-super", name: "Nemotron 3 Super" },
-  { id: "gemma4:31b", name: "Gemma 4 31B" },
-  { id: "glm-5.1", name: "GLM 5.1" },
-];
 
 const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
   {
@@ -135,7 +102,6 @@ const PROVIDERS_SUBSCRIPTION: ProviderDef[] = [
     color: "bg-neutral-500/10 text-neutral-600",
     auth: "browser-oauth",
     oauthProvider: "xai",
-    defaultModel: "xai/grok-4.3",
     // Short pre-connect note: a subscription with fuzzy limits, plus the
     // sign-in quirk (the localhost redirect fails; copy the code).
     subscriptionWarning:
@@ -152,11 +118,7 @@ const PROVIDERS_OTHER: ProviderDef[] = [
     color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
     auth: "api-key",
     placeholder: "Ollama API key",
-    defaultModel: "cloud-ollama/deepseek-v3.2",
-    providerConfig: {
-      baseUrl: "https://ollama.com",
-      api: "ollama",
-    },
+    connect: { type: "cloud-ollama" },
   },
   {
     id: "openrouter",
@@ -166,7 +128,6 @@ const PROVIDERS_OTHER: ProviderDef[] = [
     auth: "api-key",
     envVar: "OPENROUTER_API_KEY",
     placeholder: "sk-or-...",
-    defaultModel: "openrouter/anthropic/claude-opus-4-8",
   },
 ];
 
@@ -181,7 +142,6 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "ANTHROPIC_API_KEY",
     placeholder: "sk-ant-...",
-    defaultModel: "anthropic/claude-opus-4-8",
   },
   {
     id: "openai-api",
@@ -191,7 +151,6 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "OPENAI_API_KEY",
     placeholder: "sk-...",
-    defaultModel: "openai/gpt-5.4",
   },
   {
     id: "google-api",
@@ -201,7 +160,6 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "GEMINI_API_KEY",
     placeholder: "AI...",
-    defaultModel: "google/gemini-3.1-pro-preview",
   },
   {
     id: "xai-api",
@@ -211,21 +169,19 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     auth: "api-key",
     envVar: "XAI_API_KEY",
     placeholder: "xai-...",
-    defaultModel: "xai/grok-4.3",
   },
   {
     // Built-in Z.AI provider. Connects through the centralised providers store
     // (providers.connect), so the gateway registers the CURATED GLM catalogue
-    // (glm-5 + the graded older tiers) rather than the operator hand-typing a
-    // base URL. To get the FULL live model list instead, add z.ai as a custom
-    // "Other" OpenAI-compatible provider (that path discovers all of /models).
+    // rather than the operator hand-typing a base URL. To get the FULL live
+    // model list instead, add z.ai as a custom "Other" OpenAI-compatible
+    // provider (that path discovers all of /models).
     id: "zai",
     name: "Z.AI (GLM)",
     description: "Built-in Z.AI — curated GLM models (GLM-5, GLM-4.x)",
     color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]",
     auth: "api-key",
     placeholder: "Z.AI API key",
-    defaultModel: "zai/glm-5",
     connect: { type: "openai_compat" },
     apiKeyWarning:
       "Each Z.AI API key can be used on one instance only. Use a separate key for each instance you connect.",
@@ -253,13 +209,6 @@ interface Props {
   onSelectedNameChange?: (name: string | null) => void;
   /** Auto-select a provider on mount by its ProviderDef id (e.g. "claude-code", "codex", "openrouter"). */
   initialProviderId?: string;
-  /** Force the just-connected provider to become the default model even in
-   *  embedded mode. Used by the bootstrap "Fix your provider connection" recovery
-   *  modal: after the onboarding chat fails on a dead provider, adding a working
-   *  one must repoint the (broken) default BEFORE the add-triggered restart --
-   *  otherwise the reload just re-runs the dead model. Settings leaves this off so
-   *  adding a 2nd provider there doesn't hijack the operator's routing. */
-  forceDefaultOnConnect?: boolean;
 }
 
 type Phase =
@@ -319,7 +268,7 @@ type DiscoverResult = {
   error?: string;
 };
 
-export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId, forceDefaultOnConnect }: Props) {
+export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId }: Props) {
   const gw = useGateway();
 
   const [phase, setPhase] = useState<Phase>("select");
@@ -358,7 +307,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
   const isOther = selected?.id === "__other";
   const envVarName = isOther ? customEnvVar.trim() : selected?.envVar ?? "";
   const canSaveKey =
-    (envVarName.length > 0 || !!selected?.providerConfig || !!selected?.connect) &&
+    (envVarName.length > 0 || !!selected?.connect) &&
     apiKey.trim().length > 0;
   const canSaveToken = tokenValue.trim().length > 0;
 
@@ -426,28 +375,18 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     setErrorMsg(null);
   };
 
-  // Save API key via config.patch (env var injection).
-  // When the provider has a providerConfig, write a models.providers entry
-  // with the API key, base URL, and fetched model catalogue instead.
+  // Save API keys either through the central provider store or legacy env vars.
   const handleSaveKey = useCallback(async () => {
     if (!canSaveKey) return;
     setPhase("saving");
     setErrorMsg(null);
 
     try {
-      const configRes = await gw.request("config.get", {});
-      if (!configRes.ok) {
-        throw new Error(configRes.error?.message ?? "Failed to read gateway config");
-      }
-      const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
-      const baseHash = configPayload.hash;
-
       // Centralised connection path (providers.connect): key -> auth-profiles +
       // connection -> providers store, in one admin-gated call. The gateway
       // fills base URL / api and picks the discovery mode (curated built-ins =>
       // discovery:false, curated catalogue) from KNOWN_PROVIDERS, so the UI
-      // passes only the id + store type. Used by the built-in Z.AI card; the
-      // env-var path below stays for the legacy direct-API cards.
+      // passes only the id + store type.
       if (selected?.connect) {
         const connectRes = await gw.request("providers.connect", {
           provider: { id: selected.id, type: selected.connect.type },
@@ -456,25 +395,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         if (!connectRes.ok) {
           throw new Error(connectRes.error?.message ?? "Failed to connect provider");
         }
-        // Point the default model at the just-connected provider under the same
-        // rule as the env-var path below.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
-        if (selected.defaultModel && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
-          const patchParams: Record<string, unknown> = {
-            raw: JSON.stringify({
-              agents: { defaults: { model: { primary: selected.defaultModel } } },
-            }),
-            acknowledged_skills_loaded: true,
-          };
-          if (baseHash) {
-            patchParams.baseHash = baseHash;
-          }
-          const patchRes = await gw.request("config.patch", patchParams);
-          if (!patchRes.ok) {
-            throw new Error(patchRes.error?.message ?? "Failed to set default model");
-          }
-        }
         // Flush so discovery/catalogue rebuilds and models.list exposes the
         // newly connected provider without a restart.
         await gw.request("models.flushCaches", {}).catch(() => {});
@@ -482,62 +402,15 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         return;
       }
 
+      const configRes = await gw.request("config.get", {});
+      if (!configRes.ok) {
+        throw new Error(configRes.error?.message ?? "Failed to read gateway config");
+      }
+      const configPayload = configRes.payload as { config?: Record<string, unknown>; hash?: string };
+      const baseHash = configPayload.hash;
+
       const patch: Record<string, unknown> = {};
-
-      if (selected?.providerConfig) {
-        const { baseUrl, api } = selected.providerConfig;
-        const providerId = selected.id;
-
-        let models: Array<{ id: string; name: string }> = [];
-        if (providerId === "cloud-ollama") {
-          // Curated STATIC subset -- no live discovery. Write the hardcoded list;
-          // the gateway's inject-curated-models reconciles it to the canonical
-          // curated set on the flush below. (No /api/tags call.)
-          models = [...CLOUD_OLLAMA_FALLBACK_MODELS];
-        } else {
-          // Other providers: discover available models via the gateway proxy
-          // (avoids CORS).
-          try {
-            const tagsUrl = api === "ollama" ? `${baseUrl}/api/tags` : `${baseUrl}/v1/models`;
-            const listRes = await gw.request("provider.test", { url: tagsUrl, authKey: apiKey.trim() || undefined });
-            if (listRes.ok) {
-              const listData = (listRes.payload as { data: Record<string, unknown> }).data;
-              if (api === "ollama" && Array.isArray(listData.models)) {
-                models = (listData.models as Array<{ name: string }>).map((m) => ({ id: m.name, name: m.name }));
-              } else if (Array.isArray((listData as { data?: unknown[] }).data)) {
-                models = ((listData as { data: Array<{ id: string }> }).data).map((m) => ({ id: m.id, name: m.id }));
-              }
-            }
-          } catch { /* fall through to empty */ }
-        }
-
-        patch.models = {
-          providers: {
-            [providerId]: {
-              baseUrl,
-              api,
-              apiKey: apiKey.trim(),
-              models,
-            },
-          },
-        };
-      } else {
-        patch.env = { vars: { [envVarName]: apiKey.trim() } };
-      }
-
-      // Point the default model at the provider the operator just connected.
-      // In the onboarding gate (not embedded) we OVERRIDE any existing primary:
-      // a default is seeded (anthropic/claude-opus-4-8), so "only if unset" never
-      // fires and re-selecting after a dead provider makes no difference -- the
-      // system stays pinned to the seeded model. The just-connected provider is
-      // the one they want. In embedded/settings mode we only fill an empty
-      // default (adding a 2nd provider there must not hijack routing -- the
-      // operator uses the Model Routing editor for that).
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
-      if (selected?.defaultModel && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
-        patch.agents = { defaults: { model: { primary: selected.defaultModel } } };
-      }
+      patch.env = { vars: { [envVarName]: apiKey.trim() } };
 
       const raw = JSON.stringify(patch);
       // [g1-patch] The gateway refuses config.patch unless the caller sets
@@ -557,19 +430,12 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
         throw new Error(patchRes.error?.message ?? "Failed to update gateway config");
       }
 
-      // Flush model/provider caches so discovery re-runs and models.list
-      // exposes the new provider -- no gateway restart. (config.patch already
-      // hot-applies + flushes; this is an explicit belt-and-suspenders flush.)
-      if (selected?.providerConfig) {
-        await gw.request("models.flushCaches", {}).catch(() => {});
-      }
-
       setPhase("restarting");
     } catch (err) {
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, envVarName, apiKey, selected, canSaveKey, embedded, forceDefaultOnConnect]);
+  }, [gw, envVarName, apiKey, selected, canSaveKey]);
 
   // Save custom provider (base URL + API key + model) via config.patch.
   const canSaveCustom = cpName.trim().length > 0 && cpBaseUrl.trim().length > 0;
@@ -668,17 +534,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const api = isOllama ? "ollama" : "openai-completions";
       const baseUrl = isOllama ? base : openaiBaseUrl(cpBaseUrl);
 
-      // Discover the live model list (fail-open). Used only to seed the default
-      // model -- the connection stores discovery:true, so the live list comes
-      // from the discovery cache, never a frozen list pinned into config.
-      const discRes = await gw.request("providers.discover", {
-        provider: { id: providerId || "custom-provider", type: isOllama ? "ollama" : "openai_compat", api, baseUrl },
-        ...(key ? { apiKey: key } : {}),
-      });
-      const discoveredIds = discRes.ok
-        ? ((discRes.payload as { result?: DiscoverResult }).result?.models ?? [])
-        : [];
-
       // 1) Durable CONNECTION in the gateway-owned providers store. discovery:true
       //    keeps the model list live; the store record is what survives the
       //    credential scrub and drives the v2 UI + ordering. Connection only --
@@ -698,15 +553,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const patch: Record<string, unknown> = {
         models: { providers: { [providerId]: { apiKey: storedApiKey, baseUrl, api, models: [] } } },
       };
-
-      // Point the default at this provider in the gate (override the seeded
-      // primary); only-if-unset in embedded/settings. See handleSaveKey above
-      // for the rationale.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const currentPrimary = (configPayload.config as any)?.agents?.defaults?.model?.primary;
-      if (discoveredIds.length > 0 && (!currentPrimary || !embedded || forceDefaultOnConnect)) {
-        patch.agents = { defaults: { model: { primary: `${providerId}/${discoveredIds[0]}` } } };
-      }
 
       const raw = JSON.stringify(patch);
       // [g1-patch] see comment in handleSaveKey above.
@@ -728,7 +574,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canSaveCustom, embedded, forceDefaultOnConnect]);
+  }, [gw, cpName, cpBaseUrl, cpApiKey, cpApiType, canSaveCustom]);
 
   // Save token via onboard.auth.token RPC (writes to auth-profiles.json).
   const handleSaveToken = useCallback(async () => {
@@ -740,11 +586,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const res = await gw.request("onboard.auth.token", {
         provider: selected.tokenProvider,
         token: tokenValue.trim(),
-        // In the first-run gate, make this the default model even if a primary
-        // is already seeded -- so re-selecting after a dead provider takes
-        // effect. Off in embedded/settings (don't hijack routing), EXCEPT the
-        // bootstrap recovery modal which sets forceDefaultOnConnect.
-        forceDefaultModel: !embedded || !!forceDefaultOnConnect,
       });
 
       if (!res.ok) {
@@ -757,7 +598,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, selected, tokenValue, canSaveToken, embedded, forceDefaultOnConnect]);
+  }, [gw, selected, tokenValue, canSaveToken]);
 
   // Start browser OAuth flow (ChatGPT / Anthropic).
   const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
@@ -804,10 +645,6 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       const res = await gw.request("onboard.oauth.callback", {
         sessionId: oauthSessionId,
         callbackUrl: url,
-        // First-run gate: make the just-connected provider the default model
-        // even if a primary is seeded. Off in embedded/settings, EXCEPT the
-        // bootstrap recovery modal (forceDefaultOnConnect).
-        forceDefaultModel: !embedded || !!forceDefaultOnConnect,
       });
       if (!res.ok) {
         throw new Error(res.error?.message ?? "OAuth callback failed");
@@ -817,7 +654,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       setPhase("error");
       setErrorMsg(err instanceof Error ? err.message : String(err));
     }
-  }, [gw, oauthSessionId, callbackUrl, embedded, forceDefaultOnConnect]);
+  }, [gw, oauthSessionId, callbackUrl]);
 
   const handleRetry = () => {
     if (selected?.auth === "paste-token") {
