@@ -26,7 +26,7 @@ skills_load({skills: ["job-coordinator"]})
 
 You also need the `flowdown-coordinator` toolset.
 
-`job-coordinator` owns the universal verb rules (`task_complete` / `task_fail` / `task_drop`), patience floor, recovery ladder, loop detection, task-worker enforcement, workspace-root-plan.md prohibition, **and the "you are a background process" contract — never ask into your own session; escalate operator-only decisions to the calling thread via `job_request_input` (pending-review), don't fail-and-close.** This skill covers only the compile-specific layer (two-spawn pipeline, Section 0 decision gates, plan verification HARD GATE, acceptance review). Where they overlap, `job-coordinator` wins. The HARD GATE's `awaiting_operator` handling below is the compile-specific application of that escalation contract.
+`job-coordinator` owns the universal verb rules (`task_complete` / `task_fail` / `task_drop`), patience floor, recovery ladder, loop detection, job-worker enforcement, workspace-root-plan.md prohibition, **and the "you are a background process" contract — never ask into your own session; escalate operator-only decisions to the calling thread via `job_request_input` (pending-review), don't fail-and-close.** This skill covers only the compile-specific layer (two-spawn pipeline, Section 0 decision gates, plan verification HARD GATE, acceptance review). Where they overlap, `job-coordinator` wins. The HARD GATE's `awaiting_operator` handling below is the compile-specific application of that escalation contract.
 
 ## Context you'll find
 
@@ -105,8 +105,8 @@ The brief MUST include:
 - **Absolute path to `<basePath>/plan.md`** — imperative: "Write your spec to this exact path."
 - **Absolute path to source `FLOW.md`**.
 - **Operator's stated intent** — verbatim brief from build chat + prior decisions (provider choices, contact ids, named services).
-- **Worker contract first** — "Call `skills_load(skills: ["task-worker"])` and read it first. It defines the five-step worker lifecycle and file-path/verb rules."
-- **First-action directive** — "After task-worker: load `flowdown-compile-plan`. It will tell you to load `flowdown-compiler-architect`. Follow its six-step pattern. Write the 8 sections + Learnings. Then `task_complete`."
+- **Worker contract first** — "Call `skills_load(skills: ["job-worker"])` and read it first. It defines the five-step worker lifecycle and file-path/verb rules."
+- **First-action directive** — "After job-worker: load `flowdown-compile-plan`. It will tell you to load `flowdown-compiler-architect`. Follow its six-step pattern. Write the 8 sections + Learnings. Then `task_complete`."
 - **Tool surface — explicit allow + deny**:
 
   > You are the PLAN agent. Your job is to WRITE `plan.md`. `flowdown-compile-plan` names the tools you need (`flowdown_check_capabilities`, `workspace_read_file`, `workspace_list_files`, `context_search`, `flow_compilation_notes`).
@@ -145,8 +145,8 @@ Brief MUST include:
 - **`workspaceId` and `basePath`** for path resolution.
 - **Absolute path to `<basePath>/plan.md`** — "Read this file BEFORE anything else. Treat it as your normative brief."
 - **Absolute path to source `FLOW.md`** — worker confirms it exists and matches plan's sourceHash.
-- **Worker contract first** — `skills_load(skills: ["task-worker"])`.
-- **First-action directive** — "After task-worker: read `<basePath>/plan.md` (and linked `plan-details/*.md`) from disk. Then load `flowdown-compiler-node` and follow it to build, smoke, and accept."
+- **Worker contract first** — `skills_load(skills: ["job-worker"])`.
+- **First-action directive** — "After job-worker: read `<basePath>/plan.md` (and linked `plan-details/*.md`) from disk. Then load `flowdown-compiler-node` and follow it to build, smoke, and accept."
 
 Do NOT inline plan.md in the spawn prompt — worker re-reads from disk so amendments propagate.
 

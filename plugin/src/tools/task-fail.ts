@@ -18,7 +18,7 @@ const log = getTaggedLogger("task-fail");
  * the coordinator (which has all tools) can either resolve it or escalate to
  * the calling thread via job_request_input. When this marker is present we
  * SKIP the operator-failure alert: it isn't a failure to surface, it's a
- * question for the coordinator to handle. See task-worker / job-coordinator
+ * question for the coordinator to handle. See job-worker / job-coordinator
  * skills + planning/coordinator-stability.
  */
 export const OPERATOR_INPUT_BUBBLE_MARKER = "OPERATOR INPUT NEEDED";

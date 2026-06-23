@@ -237,8 +237,8 @@ task_spawn_worker({
 
 The brief must include:
 
-- **First instruction: `skills_load(skills: ["task-worker"])` and READ
-  IT.** The `task-worker` skill is the worker contract -- five-step
+- **First instruction: `skills_load(skills: ["job-worker"])` and READ
+  IT.** The `job-worker` skill is the worker contract -- five-step
   lifecycle, verb rules, file-path rules, what to do when stuck.
   Workers that skip this skill miss `task_complete`/`task_fail`
   hygiene and waste retries.
@@ -252,7 +252,7 @@ The brief must include:
   the operator a question and wait. If you hit a decision only the operator
   can make, bubble it up: `task_fail(reason: \"OPERATOR INPUT NEEDED:
   <question + choices>\")`. I'll resolve it or escalate it, then re-dispatch
-  you with the answer." (The `task-worker` skill states this in full; include
+  you with the answer." (The `job-worker` skill states this in full; include
   the one-liner so it's salient even if the worker skims.)
 - "After completing or failing, update plan.md if one exists."
 

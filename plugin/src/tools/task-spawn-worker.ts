@@ -54,9 +54,10 @@ const log = getTaggedLogger("task-spawn-worker");
 
 const TASK_LINK_HEADER = (taskId: string, jobId: string) =>
   `[[oc:worker-task-init]] {"taskId":"${taskId}","jobId":"${jobId}"}\n\n` +
-  `IMPORTANT FIRST STEP: This task has already been claimed for you (delegated by the coordinator). Before doing ANY other work, call:\n\n` +
-  `  task_link_session({ taskId: "${taskId}", jobId: "${jobId}" })\n\n` +
-  `That transfers the claim from the coordinator's session to YOUR session so the UI and the task board point at the right place. The claim is already valid; you do NOT need to call task_claim. After linking, do the work and close with task_complete or task_fail.\n\n`;
+  `IMPORTANT FIRST STEPS, in order, before any other work:\n` +
+  `  1. skills_load(["job-worker"]) -- REQUIRED. This is your operating contract (claim/work/write/close, how to use the workspace tools). Follow it.\n` +
+  `  2. task_link_session({ taskId: "${taskId}", jobId: "${jobId}" }) -- this task is already claimed for you (delegated by the coordinator); do NOT call task_claim.\n\n` +
+  `Then do the work per that contract and the WORKSPACE CONTRACT below, and close with task_complete or task_fail.\n\n`;
 
 /**
  * Authoritative workspace contract, injected by the SERVER from the job's

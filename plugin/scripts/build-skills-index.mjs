@@ -38,6 +38,7 @@ const ROLES = ["main", "worker", "coordinator", "sandbox"];
 // place to maintain when you rename/move one of OUR bundled universal skills.
 // Emitted into skills-index.json; the runtime reads it from there.
 const RETIRED_UNIVERSAL = [
+  "task-worker",              // -> merged into job-worker (worker-contract consolidation, 2026-06-23)
   "universal-skills-manager", // -> skill-marketplace (child)
   "refactor-skill",           // -> skill-refactor (child)
   "skill-learning",           // -> moved to child; stale top-level shadows it
