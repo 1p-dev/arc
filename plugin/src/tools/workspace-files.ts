@@ -31,7 +31,7 @@ import {
 import { updatePlanTimestampForWorkspace } from "../registry.js";
 
 // ---------------------------------------------------------------------------
-// Shared helper
+// Shared helpers
 // ---------------------------------------------------------------------------
 
 async function resolveRef(workspaceId: string, basePath?: string): Promise<WorkspaceRef> {
@@ -39,6 +39,47 @@ async function resolveRef(workspaceId: string, basePath?: string): Promise<Works
   if (!ws) throw new Error("workspace_not_found");
   const uri = basePath ? path.join(ws.localPath, basePath) : ws.localPath;
   return { provider: "local", uri };
+}
+
+// Per-file mutex: serialises concurrent read-modify-write cycles on the same
+// workspace file so two agents writing the same path don't stomp each other.
+// Source of truth for this primitive is `createAsyncLock` in
+// easyclaw/src/infra/json-files.ts; it is inlined here because the plugin
+// deploys as a separate bundle and cannot import from the gateway package.
+// The lock is keyed on the resolved absolute file path (see lockKeyFor) so
+// that the same physical file is serialised regardless of how the
+// workspaceId/basePath/path split addresses it.
+function createKeyedAsyncLock() {
+  const locks = new Map<string, Promise<void>>();
+  return async function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = locks.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const next = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    locks.set(key, next);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (locks.get(key) === next) {
+        locks.delete(key);
+      }
+    }
+  };
+}
+
+// Shared by workspace_edit_file and workspace_write_file: a write and an edit
+// racing on the same file must wait for each other, not just two edits.
+const workspaceFileLock = createKeyedAsyncLock();
+
+// Canonical lock key for a workspace file. resolveRef has already folded the
+// basePath into ref.uri and workspaceGet resolves slug/UUID aliases to one
+// localPath, so path.resolve collapses every basePath/path split that points
+// at the same physical file onto a single key.
+function lockKeyFor(ref: WorkspaceRef, relPath: string): string {
+  return path.resolve(ref.uri, relPath);
 }
 
 function ok(data: unknown) {
@@ -375,13 +416,22 @@ export function createWorkspaceWriteFileTool(callerAgentId: string = "") {
 
         const ref = await resolveRef(effectiveWsId, effectiveBasePath);
 
+        // Hold the per-file lock across the actual write so a blind overwrite
+        // can't land between an in-flight workspace_edit_file's read and write
+        // (which would silently clobber the edit). Same key as the edit tool,
+        // so write-vs-edit and write-vs-write on one file serialise.
+        const lockKey = lockKeyFor(ref, relPath ?? "");
         let result: { path: string; size: number; modifiedAt: string };
         if (sourcePath) {
           const raw = await fs.readFile(sourcePath);
-          result = await writeWorkspaceFileFromBuffer(ref, relPath, Buffer.from(raw), true);
+          result = await workspaceFileLock(lockKey, () =>
+            writeWorkspaceFileFromBuffer(ref, relPath, Buffer.from(raw), true),
+          );
         } else {
           const contentBase64 = Buffer.from(content!, "utf-8").toString("base64");
-          result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
+          result = await workspaceFileLock(lockKey, () =>
+            writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true),
+          );
         }
 
         // Update planUpdatedAt when plan.md is written. Two shapes accepted:
@@ -473,72 +523,84 @@ export function createWorkspaceEditFileTool(callerAgentId: string = "") {
         } catch { /* fail open, same as write */ }
       }
 
+      // Resolve the ref BEFORE taking the lock so the key is the canonical
+      // absolute path (folds away basePath/path-split aliases of one file).
+      let ref: WorkspaceRef;
       try {
-        const ref = await resolveRef(rawWsId, rawBasePath);
-
-        // Read current content. readWorkspaceFileForDownload returns base64
-        // regardless of MIME -- decode as UTF-8 for editing. (Binary files are
-        // out of scope for this tool; an edit on a binary file would corrupt
-        // it on round-trip. We do not try to detect that here -- the agent
-        // should only point this tool at text files.)
-        let current: string;
-        try {
-          const fileResult = await readWorkspaceFileForDownload(ref, relPath);
-          current = Buffer.from(fileResult.contentBase64, "base64").toString("utf-8");
-        } catch (e) {
-          const msg = e instanceof Error ? e.message : String(e);
-          if (msg === "workspace_path_not_file" || msg === "workspace_path_outside") {
-            return err("file_not_found", `Cannot edit '${relPath}': ${msg}`);
-          }
-          return err("read_failed", `Could not read '${relPath}': ${msg}`);
-        }
-
-        // Count occurrences. indexOf-based scan avoids regex escaping pitfalls
-        // and is fine for the file sizes this tool handles.
-        let count = 0;
-        let pos = 0;
-        while (true) {
-          const idx = current.indexOf(oldString, pos);
-          if (idx === -1) break;
-          count += 1;
-          pos = idx + oldString.length;
-        }
-
-        if (count === 0) {
-          return err("not_found", `old_string not found in '${relPath}'. Whitespace, indentation, and line endings must match exactly. Read the file first to copy the substring verbatim.`);
-        }
-        if (count > 1 && !replaceAll) {
-          return err(
-            "not_unique",
-            `old_string occurs ${count} times in '${relPath}'. Either add more surrounding context to make it unique, or pass replace_all:true to replace every occurrence.`,
-          );
-        }
-
-        const updated = replaceAll
-          ? current.split(oldString).join(newString)
-          : current.replace(oldString, newString);
-
-        const replacements = replaceAll ? count : 1;
-
-        const contentBase64 = Buffer.from(updated, "utf-8").toString("base64");
-        const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
-
-        const linkPath = rawBasePath ? `${rawBasePath}/${relPath}` : relPath;
-        emitWorkspaceFilesUpdated(rawWsId, { action: "write", path: linkPath });
-        const workspaceLink = `[${path.basename(relPath)}](workspace://${rawWsId}/${linkPath})`;
-
-        return ok({
-          path: result.path,
-          size: result.size,
-          modifiedAt: result.modifiedAt,
-          replacements,
-          replaceAll: !!replaceAll,
-          workspaceLink,
-          message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
-        });
+        ref = await resolveRef(rawWsId, rawBasePath);
       } catch (error) {
         return err("workspace_edit_file_failed", (error as Error).message);
       }
+
+      return workspaceFileLock(lockKeyFor(ref, relPath), async () => {
+        try {
+          // Read current content. readWorkspaceFileForDownload returns base64
+          // regardless of MIME -- decode as UTF-8 for editing. (Binary files are
+          // out of scope for this tool; an edit on a binary file would corrupt
+          // it on round-trip. We do not try to detect that here -- the agent
+          // should only point this tool at text files.)
+          let current: string;
+          try {
+            const fileResult = await readWorkspaceFileForDownload(ref, relPath);
+            current = Buffer.from(fileResult.contentBase64, "base64").toString("utf-8");
+          } catch (e) {
+            const msg = e instanceof Error ? e.message : String(e);
+            if (msg === "workspace_path_not_file" || msg === "workspace_path_outside") {
+              return err("file_not_found", `Cannot edit '${relPath}' (in: ${ref.uri}): ${msg}`);
+            }
+            return err("read_failed", `Could not read '${relPath}' (in: ${ref.uri}): ${msg}`);
+          }
+
+          // Count occurrences. indexOf-based scan avoids regex escaping pitfalls
+          // and is fine for the file sizes this tool handles.
+          let count = 0;
+          let pos = 0;
+          while (true) {
+            const idx = current.indexOf(oldString, pos);
+            if (idx === -1) break;
+            count += 1;
+            pos = idx + oldString.length;
+          }
+
+          if (count === 0) {
+            return err(
+              "not_found",
+              `old_string not found in '${relPath}' (resolved base: ${ref.uri}). If working in a job basePath, ensure basePath is included in this call. Whitespace and line endings must match exactly -- read the file first to copy the substring verbatim.`,
+            );
+          }
+          if (count > 1 && !replaceAll) {
+            return err(
+              "not_unique",
+              `old_string occurs ${count} times in '${relPath}'. Either add more surrounding context to make it unique, or pass replace_all:true to replace every occurrence.`,
+            );
+          }
+
+          const updated = replaceAll
+            ? current.split(oldString).join(newString)
+            : current.replace(oldString, newString);
+
+          const replacements = replaceAll ? count : 1;
+
+          const contentBase64 = Buffer.from(updated, "utf-8").toString("base64");
+          const result = await writeWorkspaceFileFromBase64(ref, relPath, contentBase64, true);
+
+          const linkPath = rawBasePath ? `${rawBasePath}/${relPath}` : relPath;
+          emitWorkspaceFilesUpdated(rawWsId, { action: "write", path: linkPath });
+          const workspaceLink = `[${path.basename(relPath)}](workspace://${rawWsId}/${linkPath})`;
+
+          return ok({
+            path: result.path,
+            size: result.size,
+            modifiedAt: result.modifiedAt,
+            replacements,
+            replaceAll: !!replaceAll,
+            workspaceLink,
+            message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
+          });
+        } catch (error) {
+          return err("workspace_edit_file_failed", (error as Error).message);
+        }
+      });
     },
   };
 }

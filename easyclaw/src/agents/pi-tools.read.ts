@@ -603,6 +603,15 @@ export function createSandboxedWriteTool(params: SandboxToolParams) {
   return wrapToolParamNormalization(base, CLAUDE_PARAM_GROUPS.write);
 }
 
+// NOTE: no per-file lock is added here. Upstream `createEditTool`
+// (pi-coding-agent) already wraps its entire read-modify-write in a
+// per-file in-process mutex (`withFileMutationQueue`, keyed on the resolved
+// path), so concurrent `edit` calls on the same file are serialised by the
+// library. The post-write-recovery wrapper below is read-only, so it adds no
+// unsynchronised write. (Cross-process editors are not covered by any
+// in-process lock -- that would need the file-lock pattern in
+// session-write-lock.ts.)
+
 export function createSandboxedEditTool(params: SandboxToolParams) {
   const base = createEditTool(params.root, {
     operations: createSandboxEditOperations(params),
