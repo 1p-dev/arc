@@ -15,6 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 // ---------------------------------------------------------------------------
@@ -891,6 +892,10 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                 >
                   More providers (API key)&hellip;
                 </button>
+              </div>
+              {/* First-run help: not sure which to pick / how to connect one? */}
+              <div className="pt-2 border-t border-border mt-2">
+                <ProviderHelpVideo className="mt-3" />
               </div>
             </div>
           )}
