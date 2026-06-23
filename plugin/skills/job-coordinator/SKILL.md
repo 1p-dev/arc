@@ -267,9 +267,13 @@ you see the failure response, read `job_status` -- the task is already
 claimed (by the worker you just spawned, give it 5-30 seconds to call
 `task_link_session`).
 
-`oc_sessions_spawn` is still available for non-task spawns (debugger,
-ad-hoc helpers, jobs you orchestrate without a task board). Don't use
-it for worker dispatch.
+`oc_sessions_spawn` is still available for non-task spawns (the planner,
+debugger, ad-hoc helpers, jobs you orchestrate without a task board). Don't use
+it for worker dispatch. When you do use it, pass only `task`, `agentId`,
+`label`, and `thinking` -- do NOT pass `mode` or `thread`. Those bind a subagent
+to a human chat thread (e.g. Discord) and fail on a non-Discord channel
+(`thread=true is unavailable...`); the gateway strips them for coordinator calls
+as a safety net, but omit them rather than rely on it.
 
 After any task spawn, `worker_list({jobId, runId})` is the restart-safe
 ledger of spawned worker sessions. Use `worker_status({workerSessionKey})`
