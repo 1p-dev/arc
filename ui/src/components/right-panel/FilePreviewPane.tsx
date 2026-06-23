@@ -7,8 +7,9 @@ import { useJobsApi } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
-import type { PreviewMode, PreviewTarget } from "./RightPanelContext";
+import { useRightPanel, type PreviewMode, type PreviewTarget } from "./RightPanelContext";
 import { buildPreviewRefreshUrl, workspacePreviewPathsMatch } from "./preview-utils";
+import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
 
 // ---------------------------------------------------------------------------
 // MIME helpers (same logic as WorkspaceFileModal)
@@ -101,6 +102,7 @@ export default function FilePreviewPane({
   const gateway = useGateway();
   const api = useJobsApi();
   const isMobile = useIsMobile();
+  const { openPreview } = useRightPanel();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -129,6 +131,31 @@ export default function FilePreviewPane({
 
   const inferredMime = useMemo(() => inferMimeType(fileName), [fileName]);
   const useDirectStream = canStreamDirect(inferredMime);
+
+  // Relative-link resolution for markdown previews. Links and images are
+  // authored relative to the file's own directory, but the preview renders
+  // inside the SPA route -- so `./other.md` would 404. These resolve such hrefs
+  // back to workspace paths: links re-open the preview in place, images stream
+  // via a signed URL. See resolveMarkdownLink.ts.
+  const baseDir = useMemo(() => dirnameOf(target.path), [target.path]);
+
+  const handleOpenPath = useCallback((path: string) => {
+    openPreview({ workspaceId: target.workspaceId, path }, mode);
+  }, [openPreview, target.workspaceId, mode]);
+
+  const resolveAssetUrl = useCallback(async (assetPath: string) => {
+    const base = gateway.httpBaseUrl;
+    if (!base || !gateway.token) throw new Error("Gateway unavailable");
+    const u = new URL("/__jobs__/workspace-file", base);
+    u.searchParams.set("workspaceId", target.workspaceId);
+    u.searchParams.set("path", assetPath);
+    return gateway.signedUrl(u.toString());
+  }, [gateway, target.workspaceId]);
+
+  const mdLinkResolver = useMemo(
+    () => ({ baseDir, onOpenPath: handleOpenPath, resolveAssetUrl }),
+    [baseDir, handleOpenPath, resolveAssetUrl],
+  );
 
   // Build signed URL for direct-stream types
   useEffect(() => {
@@ -306,6 +333,7 @@ export default function FilePreviewPane({
             directUrl={signedUrl}
             className="h-full"
             wideMode={mode === "wide"}
+            mdLinkResolver={mdLinkResolver}
           />
         )}
       </div>

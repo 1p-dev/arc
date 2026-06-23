@@ -15,6 +15,7 @@ import WorkspaceEntry from "@/components/workspace/WorkspaceEntry";
 import WorkspaceDropZone, { type DroppedFile } from "@/components/workspace/WorkspaceDropZone";
 import WorkspaceFileModal from "@/components/workspace/WorkspaceFileModal";
 import CloudFolderModal from "@/components/workspace/CloudFolderModal";
+import { useBrowserBackStack } from "@/hooks/useBrowserBackStack";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -158,6 +159,22 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const [downloadingDirPath, setDownloadingDirPath] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [previewEntry, setPreviewEntry] = useState<WorkspaceDirEntry | null>(null);
+  // Browser Back/Forward for the fullscreen file modal: opening or navigating to
+  // a file pushes a same-URL history entry, so Back walks back through viewed
+  // files (incl. relative-link hops) and a final Back closes the modal.
+  const modalBack = useBrowserBackStack<WorkspaceDirEntry>({
+    key: "aaModalPreview",
+    onRestore: (entry) => setPreviewEntry(entry),
+    onClose: () => setPreviewEntry(null),
+  });
+  const openPreviewEntry = useCallback((entry: WorkspaceDirEntry) => {
+    modalBack.push(entry);
+    setPreviewEntry(entry);
+  }, [modalBack]);
+  const closePreviewModal = useCallback(() => {
+    modalBack.reset();
+    setPreviewEntry(null);
+  }, [modalBack]);
   const pendingFileOpenRef = useRef<string | null>(null);
   const [cloudEntry, setCloudEntry] = useState<WorkspaceDirEntry | null>(null);
   const [creatingFolder, setCreatingFolder] = useState(false);
@@ -330,9 +347,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     const match = entries.find((e) => e.kind === "file" && e.name === pending);
     if (match) {
       pendingFileOpenRef.current = null;
-      setPreviewEntry(match);
+      openPreviewEntry(match);
     }
-  }, [entries]);
+  }, [entries, openPreviewEntry]);
 
   useEffect(() => {
     setCurrentPath(initialPath ?? "");
@@ -512,7 +529,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       setCurrentPath(entry.path);
       return;
     }
-    setPreviewEntry(entry);
+    openPreviewEntry(entry);
   };
 
   const startCreateFolder = () => {
@@ -733,7 +750,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
           const match = entries.find((e) => e.kind === "file" && e.name === name);
           if (match) {
             pendingFileOpenRef.current = null;
-            setPreviewEntry(match);
+            openPreviewEntry(match);
             return;
           }
           // If the explorer is already open, currentPath may be unchanged while
@@ -1121,9 +1138,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
         namedWorkspaceId={namedWorkspaceId}
         entry={previewEntry}
         workspaceSelector={isNamed ? undefined : workspaceSelector}
-        onClose={() => setPreviewEntry(null)}
+        onClose={closePreviewModal}
         siblingFiles={sortedEntries.filter((e) => e.kind === "file")}
-        onNavigate={(e) => setPreviewEntry(e)}
+        onNavigate={openPreviewEntry}
       />
 
       {isNamed && namedWorkspaceId && remotes && (

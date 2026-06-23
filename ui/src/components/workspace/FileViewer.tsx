@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileX } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import CodeViewer from "@/components/workspace/CodeViewer";
+import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 
 // Heavy format viewers are lazy-loaded so their dependencies (wavesurfer.js,
 // plyr, react-zoom-pan-pinch) only download when a matching file is actually
@@ -31,6 +32,122 @@ interface FileViewerProps {
   visualiserEnabled?: boolean;
   /** When true, text-based content gets readable width constraints (max-width 60%, centred). */
   wideMode?: boolean;
+  /**
+   * Enables relative-link resolution when rendering a markdown file that lives
+   * in a workspace. Without it the markdown renderer leaves relative `./x.md`
+   * links and `![](./img.png)` images untouched -- which 404 against the SPA
+   * route the preview is shown at. See resolveMarkdownLink.ts.
+   */
+  mdLinkResolver?: MarkdownLinkResolver;
+}
+
+/**
+ * Hooks the markdown renderer up to the surrounding workspace so relative links
+ * resolve against the previewed file's own directory rather than the SPA URL.
+ * Supplied by preview contexts that know the file's workspace location
+ * (FilePreviewPane); omitted everywhere else (artifacts, ad-hoc content).
+ */
+export interface MarkdownLinkResolver {
+  /** Directory of the rendered file, workspace-relative (no leading slash). */
+  baseDir: string;
+  /** Open a resolved workspace-relative path in the preview. */
+  onOpenPath: (path: string) => void;
+  /** Resolve a workspace-relative asset path to a streamable URL (images). */
+  resolveAssetUrl: (path: string) => Promise<string>;
+}
+
+/** Async-resolving image for relative markdown image sources. The signed/
+ *  streamable URL is fetched on mount; a spinner holds the spot until it
+ *  arrives and an inline notice replaces a source that fails to load. */
+function WorkspaceAssetImage({
+  resolve,
+  path,
+  alt,
+  title,
+}: {
+  resolve: (path: string) => Promise<string>;
+  path: string;
+  alt?: string;
+  title?: string;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setErrored(false);
+    setSrc(null);
+    resolve(path)
+      .then((url) => { if (!cancelled) setSrc(url); })
+      .catch(() => { if (!cancelled) setErrored(true); });
+    return () => { cancelled = true; };
+  }, [resolve, path]);
+
+  if (errored) {
+    return (
+      <span className="not-prose my-2 inline-flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">
+        <FileX className="h-4 w-4 shrink-0" />
+        <span>Image failed to load.</span>
+      </span>
+    );
+  }
+  if (!src) {
+    return (
+      <span className="not-prose my-2 inline-flex items-center gap-2 text-sm text-muted-foreground">
+        <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
+        Loading image...
+      </span>
+    );
+  }
+  return <img src={src} alt={alt} title={title} onError={() => setErrored(true)} />;
+}
+
+const MD_LINK_CLASS = "text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80";
+
+/** Build the `a`/`img` overrides that reinterpret relative hrefs against the
+ *  previewed file's workspace directory. Relative links to other workspace
+ *  files re-open the preview in place; relative images stream via signed URLs;
+ *  external links, anchors, and absolute URLs behave normally. */
+function makeWorkspaceMarkdownComponents(resolver: MarkdownLinkResolver): Components {
+  const { baseDir, onOpenPath, resolveAssetUrl } = resolver;
+  return {
+    a: ({ href, children, node: _node, ...props }: ComponentPropsWithoutRef<"a"> & { node?: unknown }) => {
+      const link = typeof href === "string" ? classifyMarkdownLink(baseDir, href) : null;
+      if (link?.kind === "workspace") {
+        return (
+          <a
+            {...props}
+            href={href}
+            onClick={(e) => { e.preventDefault(); onOpenPath(link.path); }}
+            className={cn(MD_LINK_CLASS, "cursor-pointer")}
+          >
+            {children}
+          </a>
+        );
+      }
+      if (!href) {
+        return <span>{children}</span>;
+      }
+      if (link?.kind === "anchor") {
+        return <a {...props} href={href} className={MD_LINK_CLASS}>{children}</a>;
+      }
+      return (
+        <a {...props} href={href} target="_blank" rel="noreferrer" className={MD_LINK_CLASS}>
+          {children}
+        </a>
+      );
+    },
+    img: ({ src, alt, title, node: _node, ...props }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => {
+      const rawSrc = typeof src === "string" ? src : "";
+      const link = classifyMarkdownLink(baseDir, rawSrc);
+      const altText = typeof alt === "string" ? alt : undefined;
+      const titleText = typeof title === "string" ? title : undefined;
+      if (link?.kind === "workspace") {
+        return <WorkspaceAssetImage resolve={resolveAssetUrl} path={link.path} alt={altText} title={titleText} />;
+      }
+      return <img {...props} src={rawSrc} alt={altText} title={titleText} />;
+    },
+  };
 }
 
 function normalizeMime(mimeType: string): string {
@@ -430,11 +547,20 @@ export default function FileViewer({
   directUrlToken,
   visualiserEnabled = true,
   wideMode = false,
+  mdLinkResolver,
 }: FileViewerProps) {
   const mime = normalizeMime(mimeType);
   // Treat HTML by extension too -- a momentarily-wrong server mime must never
   // fall through to the raw `<pre>` text branch for an .html/.htm file.
   const isHtml = mime === "text/html" || /\.(html?|htm)$/i.test(fileName ?? "");
+
+  // Relative-link/image overrides for the markdown renderer, only when a
+  // resolver is supplied. Memoised so the async image effect isn't re-run on
+  // every render (the resolver is expected to be stable from the caller).
+  const mdComponents = useMemo<Components | undefined>(
+    () => (mdLinkResolver ? makeWorkspaceMarkdownComponents(mdLinkResolver) : undefined),
+    [mdLinkResolver],
+  );
 
   if (mime === "text/markdown") {
     if (editable) {
@@ -454,7 +580,7 @@ export default function FileViewer({
     return (
       <div className={cn("h-full overflow-auto p-4", className)}>
         <div className={cn("prose prose-base dark:prose-invert", wideMode ? "max-w-[720px] mx-auto" : "max-w-none")}>
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{content}</ReactMarkdown>
         </div>
       </div>
     );

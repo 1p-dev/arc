@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { FlowShape } from "@flowdown/types.js";
+import { useBrowserBackStack } from "@/hooks/useBrowserBackStack";
 
 export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "url-preview" | "flowdown" | "forge" | "provider-approval";
 
@@ -330,7 +331,9 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setForgeDraftState({ ...draft, version: draft.version + 1 });
   }, []);
 
-  const openPreview = useCallback((target: PreviewTarget, mode?: PreviewMode) => {
+  // Show a file in the preview pane WITHOUT touching browser history (used both
+  // by openPreview and by the Back/Forward restore path).
+  const applyPreview = useCallback((target: PreviewTarget, mode?: PreviewMode) => {
     setPreviewTarget(target);
     setPreviewUrl(null);
     setPreviewUrlBlock(null);
@@ -343,6 +346,28 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setPreviewRefreshNonce((current) => current + 1);
     activate({ mode: "active", tool: "preview" });
   }, [activate]);
+
+  // Close the preview pane state (no history side-effects -- the caller decides
+  // whether to also unwind history).
+  const closePreviewState = useCallback(() => {
+    setState({ mode: "closed" });
+    setPreviewMode((m) => (m === "wide" ? "standard" : m));
+  }, []);
+
+  // Back/Forward navigation for the preview pane. Each openPreview pushes a
+  // same-URL history entry carrying the target, so the browser Back button walks
+  // back through previewed files (e.g. after clicking relative links inside a
+  // markdown preview) and a final Back closes the pane.
+  const previewBack = useBrowserBackStack<{ target: PreviewTarget; mode?: PreviewMode }>({
+    key: "aaPreview",
+    onRestore: ({ target, mode }) => applyPreview(target, mode),
+    onClose: closePreviewState,
+  });
+
+  const openPreview = useCallback((target: PreviewTarget, mode?: PreviewMode) => {
+    previewBack.push({ target, mode });
+    applyPreview(target, mode);
+  }, [previewBack, applyPreview]);
 
   const openUrlPreview = useCallback(
     (
@@ -446,10 +471,13 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   }, [activate]);
 
   const close = useCallback(() => {
+    // Closing the preview by hand (X / Escape) rather than Back: unwind the
+    // history entries it pushed so a later Back doesn't re-open it.
+    if (state.mode === "active" && state.tool === "preview") previewBack.reset();
     setState({ mode: "closed" });
     // Reset preview mode when panel closes so sidebar re-expands
     if (previewMode === "wide") setPreviewMode("standard");
-  }, [previewMode]);
+  }, [previewMode, state, previewBack]);
 
   const refreshPreview = useCallback(() => {
     setPreviewRefreshNonce((current) => current + 1);
