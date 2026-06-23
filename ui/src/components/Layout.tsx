@@ -208,6 +208,12 @@ function AccountSummary({ account, onOpenDetails }: { account: ProviderAccount; 
         <span className="text-xs font-medium text-foreground truncate" title={primary}>
           {primary}
         </span>
+        {/* Branded plan tier -- a separate chip only when an email leads. */}
+        {tier && account.email && (
+          <span className="shrink-0 rounded-full bg-primary/10 text-primary text-[10px] font-semibold px-1.5 py-0.5 leading-none">
+            {tier}
+          </span>
+        )}
         <ChevronRight className="w-3.5 h-3.5 ml-auto shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground transition-colors" />
       </div>
       {account.orgName && (
