@@ -28,6 +28,8 @@ plugin/dist
 ui/dist
 easyclaw/dist
 easyclaw/dist-runtime
+# CI drift baselines: committed for release:check, never needed in the image.
+easyclaw/.generated/
 
 # Repo content no image needs
 tests/

@@ -235,10 +235,4 @@ updates. Terminal Gateway states map to ACP `done` with stop reasons:
 ## Testing
 
 - Unit: `src/acp/session.test.ts` covers run id lifecycle.
-- Full gate: `pnpm build && pnpm check && pnpm test && pnpm docs:build`.
-
-## Related Docs
-
-- CLI usage: `docs/cli/acp.md`
-- Session model: `docs/concepts/session.md`
-- Session management internals: `docs/reference/session-management-compaction.md`
+- Full gate: `pnpm build && pnpm check && pnpm test`.

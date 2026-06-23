@@ -131,10 +131,6 @@ vi.mock("../context-engine-maintenance.js", () => ({
   runContextEngineMaintenance: (params: unknown) => hoisted.runContextEngineMaintenanceMock(params),
 }));
 
-vi.mock("../../docs-path.js", () => ({
-  resolveOpenClawDocsPath: async () => undefined,
-}));
-
 vi.mock("../../pi-project-settings.js", () => ({
   createPreparedEmbeddedPiSettingsManager: () => ({}),
 }));

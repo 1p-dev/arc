@@ -64,11 +64,6 @@ export const SUB_CLI_DESCRIPTORS = [
     hasSubcommands: true,
   },
   {
-    name: "docs",
-    description: "Search the live OpenClaw docs",
-    hasSubcommands: false,
-  },
-  {
     name: "hooks",
     description: "Manage internal agent hooks",
     hasSubcommands: true,

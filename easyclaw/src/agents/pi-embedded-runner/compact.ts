@@ -46,7 +46,6 @@ import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
-import { resolveOpenClawDocsPath } from "../docs-path.js";
 import { resolveMemorySearchConfig } from "../memory-search.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -939,12 +938,6 @@ export async function compactEmbeddedPiSessionDirect(
       isSubagentSessionKey(params.sessionKey) || isCronSessionKey(params.sessionKey)
         ? "minimal"
         : "full";
-    const docsPath = await resolveOpenClawDocsPath({
-      workspaceDir: effectiveWorkspace,
-      argv1: process.argv[1],
-      cwd: effectiveWorkspace,
-      moduleUrl: import.meta.url,
-    });
     const ttsHint = params.config ? buildTtsSystemPromptHint(params.config) : undefined;
     const ownerDisplay = resolveOwnerDisplaySetting(params.config);
     const appendPrompt = buildEmbeddedSystemPrompt({
@@ -960,7 +953,6 @@ export async function compactEmbeddedPiSessionDirect(
         ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
         : undefined,
       skillsPrompt,
-      docsPath: docsPath ?? undefined,
       ttsHint,
       promptMode,
       acpEnabled: params.config?.acp?.enabled !== false,

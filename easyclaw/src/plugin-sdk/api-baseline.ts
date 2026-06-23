@@ -60,8 +60,8 @@ export type PluginSdkApiBaselineWriteResult = {
 };
 
 const GENERATED_BY = "scripts/generate-plugin-sdk-api-baseline.ts" as const;
-const DEFAULT_JSON_OUTPUT = "docs/.generated/plugin-sdk-api-baseline.json";
-const DEFAULT_STATEFILE_OUTPUT = "docs/.generated/plugin-sdk-api-baseline.jsonl";
+const DEFAULT_JSON_OUTPUT = ".generated/plugin-sdk-api-baseline.json";
+const DEFAULT_STATEFILE_OUTPUT = ".generated/plugin-sdk-api-baseline.jsonl";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) {

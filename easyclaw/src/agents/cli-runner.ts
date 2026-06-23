@@ -35,7 +35,6 @@ import {
   resolveSystemPromptUsage,
   writeCliImages,
 } from "./cli-runner/helpers.js";
-import { resolveOpenClawDocsPath } from "./docs-path.js";
 import { FailoverError, resolveFailoverStatus } from "./failover-error.js";
 import {
   classifyFailoverReason,
@@ -147,12 +146,6 @@ export async function runCliAgent(params: {
     sessionAgentId === defaultAgentId
       ? resolveSentryPrompt(params.config?.agents?.defaults?.sentry?.prompt)
       : undefined;
-  const docsPath = await resolveOpenClawDocsPath({
-    workspaceDir,
-    argv1: process.argv[1],
-    cwd: process.cwd(),
-    moduleUrl: import.meta.url,
-  });
   const systemPrompt = buildSystemPrompt({
     workspaceDir,
     config: params.config,
@@ -160,7 +153,6 @@ export async function runCliAgent(params: {
     extraSystemPrompt,
     ownerNumbers: params.ownerNumbers,
     heartbeatPrompt,
-    docsPath: docsPath ?? undefined,
     tools: [],
     contextFiles,
     modelDisplay,

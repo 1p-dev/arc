@@ -40,6 +40,8 @@ tmp
 # build artifacts
 dist
 **/dist
+# CI drift baselines: committed for release:check, never needed in the image.
+.generated/
 apps/macos/.build
 apps/ios/build
 **/*.trace

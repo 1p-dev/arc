@@ -321,10 +321,9 @@ RUN --mount=type=cache,id=npm-cache,target=/root/.npm cd /app/team-orchestration
 # so the plugin loader never compiles TS at runtime and no jiti warm-up is
 # needed. A compat symlink keeps any tenant config referencing
 # /app/extensions/<id> resolving into the compiled tree.
-# (node_modules/docs layers are content-addressed: they re-use cache unless
-# the lockfile/docs actually changed.)
+# (the node_modules layer is content-addressed: it re-uses cache unless
+# the lockfile actually changed.)
 COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
-COPY --from=runtime-assets --chown=node:node /app/docs ./docs
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
 COPY --from=runtime-assets --chown=node:node /app/openclaw.mjs .

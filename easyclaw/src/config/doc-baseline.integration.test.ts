@@ -12,11 +12,11 @@ describe("config doc baseline integration", () => {
   const tempRoots: string[] = [];
   const generatedBaselineJsonPath = path.resolve(
     process.cwd(),
-    "docs/.generated/config-baseline.json",
+    ".generated/config-baseline.json",
   );
   const generatedBaselineJsonlPath = path.resolve(
     process.cwd(),
-    "docs/.generated/config-baseline.jsonl",
+    ".generated/config-baseline.jsonl",
   );
   let sharedBaselinePromise: Promise<ConfigDocBaseline> | null = null;
   let sharedRenderedPromise: Promise<
@@ -155,36 +155,36 @@ describe("config doc baseline integration", () => {
 
     const initial = await writeConfigDocBaselineStatefile({
       repoRoot: tempRoot,
-      jsonPath: "docs/.generated/config-baseline.json",
-      statefilePath: "docs/.generated/config-baseline.jsonl",
+      jsonPath: ".generated/config-baseline.json",
+      statefilePath: ".generated/config-baseline.jsonl",
       rendered,
     });
     expect(initial.wrote).toBe(true);
 
     const current = await writeConfigDocBaselineStatefile({
       repoRoot: tempRoot,
-      jsonPath: "docs/.generated/config-baseline.json",
-      statefilePath: "docs/.generated/config-baseline.jsonl",
+      jsonPath: ".generated/config-baseline.json",
+      statefilePath: ".generated/config-baseline.jsonl",
       check: true,
       rendered,
     });
     expect(current.changed).toBe(false);
 
     await fs.writeFile(
-      path.join(tempRoot, "docs/.generated/config-baseline.json"),
+      path.join(tempRoot, ".generated/config-baseline.json"),
       '{"generatedBy":"broken","entries":[]}\n',
       "utf8",
     );
     await fs.writeFile(
-      path.join(tempRoot, "docs/.generated/config-baseline.jsonl"),
+      path.join(tempRoot, ".generated/config-baseline.jsonl"),
       '{"recordType":"meta","generatedBy":"broken","totalPaths":0}\n',
       "utf8",
     );
 
     const stale = await writeConfigDocBaselineStatefile({
       repoRoot: tempRoot,
-      jsonPath: "docs/.generated/config-baseline.json",
-      statefilePath: "docs/.generated/config-baseline.jsonl",
+      jsonPath: ".generated/config-baseline.json",
+      statefilePath: ".generated/config-baseline.jsonl",
       check: true,
       rendered,
     });

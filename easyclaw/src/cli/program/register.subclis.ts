@@ -173,15 +173,6 @@ const entries: SubCliEntry[] = [
     },
   },
   {
-    name: "docs",
-    description: "Search the live OpenClaw docs",
-    hasSubcommands: false,
-    register: async (program) => {
-      const mod = await import("../docs-cli.js");
-      mod.registerDocsCli(program);
-    },
-  },
-  {
     name: "hooks",
     description: "Manage internal agent hooks",
     hasSubcommands: true,

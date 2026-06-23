@@ -6,10 +6,7 @@ import { pluginSdkEntrypoints } from "./entrypoints.js";
 
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = resolve(ROOT_DIR, "..");
-const PUBLIC_CONTRACT_REFERENCE_FILES = [
-  "docs/plugins/architecture.md",
-  "src/plugin-sdk/subpaths.test.ts",
-] as const;
+const PUBLIC_CONTRACT_REFERENCE_FILES = ["src/plugin-sdk/subpaths.test.ts"] as const;
 const PLUGIN_SDK_SUBPATH_PATTERN = /openclaw\/plugin-sdk\/([a-z0-9][a-z0-9-]*)\b/g;
 
 function collectPluginSdkPackageExports(): string[] {
