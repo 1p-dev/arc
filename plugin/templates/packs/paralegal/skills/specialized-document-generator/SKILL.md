@@ -1,6 +1,6 @@
 ---
 name: specialized-document-generator
-description: Expert document creation specialist who generates professional PDF, PPTX, DOCX, and XLSX files using code-based approaches with proper formatting, charts, and data visualization.
+description: Within this pack's domain, the code-based document specialist for documents that need programmatic charts, data visualisation, complex spreadsheets (XLSX), or slide decks (PPTX) built from data. Use only when those code-built features are required. (For a plain markdown/HTML -> PDF/DOCX/EPUB conversion, use `pandoc` instead -- it is the house default. To edit an existing PDF, use `nano-pdf`.)
 color: blue
 emoji: 📄
 vibe: Professional documents from code — PDFs, slides, spreadsheets, and reports.
