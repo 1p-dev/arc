@@ -94,11 +94,11 @@ import {
   setRuntimeConfigSnapshot,
 } from "../config/config.js";
 import {
-  mergeSessionEntry,
   mutateSessionStoreEntry,
   resolveAgentIdFromSessionKey,
   type SessionEntry,
 } from "../config/sessions.js";
+import { mergeSessionEntryPreservingLoadState } from "../config/sessions/merge-load-state.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import {
   clearAgentRunContext,
@@ -161,7 +161,12 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
     storePath: params.storePath,
     sessionKey: params.sessionKey,
     mutate: (existing) => {
-      const merged = mergeSessionEntry(existing, params.entry);
+      // Preserve the live row's plugin-owned loadedTools/loadedSkills: params.entry
+      // is a run-start working copy, so a mid-run tools_load on this key must not be
+      // reverted by this snapshot spread (the mutate path isn't covered by upsert's
+      // round-4 auto-preserve). The OVERRIDE_FIELDS reflect-delete below is unaffected
+      // (it never touches load state).
+      const merged = mergeSessionEntryPreservingLoadState(existing, params.entry);
       // Preserve explicit `delete` clears done by session override helpers.
       for (const field of OVERRIDE_FIELDS_CLEARED_BY_DELETE) {
         if (!Object.hasOwn(params.entry, field)) {

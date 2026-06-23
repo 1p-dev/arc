@@ -1,6 +1,6 @@
 import type { OpenClawConfig } from "../../config/config.js";
+import { mergeSessionEntryPreservingLoadState } from "../../config/sessions/merge-load-state.js";
 import {
-  mergeSessionEntry,
   mutateSessionStoreEntry,
   setSessionRuntimeModel,
   type SessionEntry,
@@ -126,7 +126,11 @@ export async function updateSessionStoreAfterAgentRun(params: {
   const persisted = await mutateSessionStoreEntry({
     storePath,
     sessionKey,
-    mutate: (existing) => mergeSessionEntry(existing, next),
+    // `next` is the run-start snapshot, so its loadedTools/loadedSkills are stale
+    // vs any mid-run tools_load. Preserve the live row's plugin-owned load state
+    // so this post-run persist can't revert a just-attached tool (the mutate path
+    // isn't covered by upsert's round-4 auto-preserve). Mirrors session-file.ts.
+    mutate: (existing) => mergeSessionEntryPreservingLoadState(existing, next),
   });
   if (persisted) {
     sessionStore[sessionKey] = persisted;
