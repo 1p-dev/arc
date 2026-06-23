@@ -44,7 +44,9 @@ fi
 # /data/state at runtime (a build-time mkdir under it would be hidden).
 # /data/state/gws holds gws's persisted credentials (GOOGLE_WORKSPACE_CLI_CONFIG_DIR).
 mkdir -p /data/state/tools/bin /data/state/tools/npm /data/state/tools/pip \
-         /data/state/tools/cargo /data/state/tools/go /data/state/gws
+         /data/state/tools/cargo /data/state/tools/rustup /data/state/tools/go \
+         /data/state/tools/uv/tools /data/state/tools/uv/python /data/state/tools/uv/cache \
+         /data/state/gws
 chown -R node:node /data/state/tools /data/state/gws
 
 # Make the Flowdown runtime CLI available to generated flow artifacts and

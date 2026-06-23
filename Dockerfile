@@ -212,6 +212,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     poppler-utils \
     # Document format conversion
     pandoc \
+    # Markdown/HTML -> PDF engine for pandoc (--pdf-engine=weasyprint) + a base font
+    # the house stylesheet relies on (DejaVu Sans). See the `pandoc` skill.
+    weasyprint \
+    fonts-dejavu-core \
     # Diagram generation from dot/mermaid
     graphviz \
     # Data wrangling
@@ -249,6 +253,12 @@ RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 # after that point lands under /data/state, which the PVC mounts over at runtime
 # and hides. Usage lives in the `context7` and `mcporter` skills.
 RUN npm install -g mcporter && npm cache clean --force
+
+# Install uv (Astral) -- the fast Python tool installer that uv-based skills use
+# (nano-pdf, markitdown). Copied from the official image so it's always present,
+# like the CLIs above. uv tool installs are redirected onto the persistent tools
+# area via the UV_* env below, so installed tools survive restarts/image rolls.
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 # ── Sandbox agent runtime ───────────────────────────────────────────
 # Supports per-agent Linux users with their own SSH keys and workspaces,
@@ -448,8 +458,16 @@ ENV PYTHONPATH=${EASY_TOOLS}/pip
 ENV PIPX_HOME=${EASY_TOOLS}/pipx
 ENV PIPX_BIN_DIR=${EASY_TOOLS}/bin
 ENV CARGO_HOME=${EASY_TOOLS}/cargo
+ENV RUSTUP_HOME=${EASY_TOOLS}/rustup
 ENV GOPATH=${EASY_TOOLS}/go
 ENV GOBIN=${EASY_TOOLS}/bin
+# uv: tool environments, downloaded Pythons and cache all land on the PVC.
+# UV_TOOL_BIN_DIR reuses $EASY_TOOLS/bin (already on PATH below), so `uv tool
+# install <x>` puts a runnable, persistent binary straight onto PATH.
+ENV UV_TOOL_DIR=${EASY_TOOLS}/uv/tools
+ENV UV_TOOL_BIN_DIR=${EASY_TOOLS}/bin
+ENV UV_PYTHON_INSTALL_DIR=${EASY_TOOLS}/uv/python
+ENV UV_CACHE_DIR=${EASY_TOOLS}/uv/cache
 ENV PATH="${EASY_TOOLS}/bin:${EASY_TOOLS}/npm/bin:${EASY_TOOLS}/pip/bin:${EASY_TOOLS}/cargo/bin:${PATH}"
 ENV FLOWDOWN_CLI_PATH=/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
 # Google Workspace CLI (gws) is NOT baked -- the user installs it on demand (e.g.
@@ -469,7 +487,9 @@ RUN printf '%s\n' \
       'export NPM_CONFIG_PREFIX="$EASY_TOOLS/npm"' \
       'export PIP_TARGET="$EASY_TOOLS/pip" PYTHONPATH="$EASY_TOOLS/pip"' \
       'export PIPX_HOME="$EASY_TOOLS/pipx" PIPX_BIN_DIR="$EASY_TOOLS/bin"' \
-      'export CARGO_HOME="$EASY_TOOLS/cargo" GOPATH="$EASY_TOOLS/go" GOBIN="$EASY_TOOLS/bin"' \
+      'export CARGO_HOME="$EASY_TOOLS/cargo" RUSTUP_HOME="$EASY_TOOLS/rustup" GOPATH="$EASY_TOOLS/go" GOBIN="$EASY_TOOLS/bin"' \
+      'export UV_TOOL_DIR="$EASY_TOOLS/uv/tools" UV_TOOL_BIN_DIR="$EASY_TOOLS/bin"' \
+      'export UV_PYTHON_INSTALL_DIR="$EASY_TOOLS/uv/python" UV_CACHE_DIR="$EASY_TOOLS/uv/cache"' \
       'export GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file' \
       'export PATH="$EASY_TOOLS/bin:$EASY_TOOLS/npm/bin:$EASY_TOOLS/pip/bin:$EASY_TOOLS/cargo/bin:$PATH"' \
       > /etc/profile.d/easy-tools.sh
