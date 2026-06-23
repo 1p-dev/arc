@@ -102,7 +102,14 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
   });
 
-  it("a RAW snapshot spread WOULD have reverted it (documents the bug the helper prevents)", async () => {
+  it("a RAW snapshot spread via mutate is now AUTO-PRESERVED at the chokepoint (round-5, 2026-06-23)", async () => {
+    // Round-4 put auto-preserve in upsertSessionStoreEntry, but the live
+    // clobber came through mutateSessionStoreEntry (SessionStore.mutate),
+    // bypassing it. Round-5 moved the auto-preserve down to
+    // persistResolvedSessionEntry -- the true chokepoint that EVERY write
+    // path funnels through -- gated by allowLoadStateShrink. A raw stale
+    // snapshot spread via mutate does NOT declare intent to change load
+    // state, so the chokepoint rescues it.
     await SessionStore.upsert(storePath, KEY, {
       sessionId: "onboarding",
       updatedAt: 1,
@@ -115,14 +122,36 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
       updatedAt: 2,
     }));
 
-    // The old buggy behaviour: spread the stale snapshot raw.
+    // The previously-buggy pattern: spread the stale snapshot raw via mutate.
     await SessionStore.mutate(
       storePath,
       KEY,
       (existing) => ({ ...existing, ...staleSnapshot, updatedAt: 3 }) as SessionEntry,
     );
 
-    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual([]); // reverted -> the bug
+    // Auto-preserved: the just-loaded tool survives, the snapshot's other
+    // field (updatedAt) still lands.
+    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual(["panel_command"]);
+    expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
+  });
+
+  it("the partial-update path (tools_load unload) is STILL allowed to shrink", async () => {
+    // updateSessionStoreEntry is how tools_load / skills_load remove a tool
+    // mid-run. That shrink is INTENTIONAL and must not be auto-reverted --
+    // it opts into allowLoadStateShrink at the chokepoint.
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "onboarding",
+      updatedAt: 1,
+      loadedTools: ["web_search", "web_fetch"],
+    } as SessionEntry);
+
+    // tools_load unloads web_fetch via a partial patch.
+    await SessionStore.update(storePath, KEY, async () => ({
+      loadedTools: ["web_search"],
+      updatedAt: 2,
+    }));
+
+    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual(["web_search"]); // shrink honoured
   });
 
   it("upsert with preserveLoadState keeps a tool loaded between snapshot and persist", async () => {

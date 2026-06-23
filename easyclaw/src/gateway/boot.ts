@@ -129,6 +129,13 @@ async function restoreMainSessionMapping(
         storePath: snapshot.storePath,
         sessionKey: snapshot.sessionKey,
         entry: snapshot.entry,
+        // Faithful restore: put back the captured snapshot exactly, including
+        // its (possibly empty) loadedTools/loadedSkills. preserveLoadState:
+        // false opts out of the chokepoint auto-preserve so the restore is
+        // not contaminated by whatever the live row happened to carry. Safe
+        // here because boot restore runs once at startup with no concurrent
+        // mid-run tools_load racing it.
+        preserveLoadState: false,
       });
     } else {
       await deleteSessionStoreEntries({
