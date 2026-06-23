@@ -88,5 +88,15 @@ easyclaw/vendor/
 !easyclaw/apps/shared/OpenClawKit/Tools/CanvasA2UI/**
 !easyclaw/vendor/a2ui/
 !easyclaw/vendor/a2ui/renderers/
+# Only the lit renderer is used by the A2UI bundle. Re-exclude the other
+# renderers so their node_modules (which carry broken pnpm file: symlinks that
+# buildkit rejects with "invalid file request") stay out of the build context.
+easyclaw/vendor/a2ui/renderers/*
 !easyclaw/vendor/a2ui/renderers/lit/
 !easyclaw/vendor/a2ui/renderers/lit/**
+
+# node_modules is reinstalled inside the image, so a vendored copy is never
+# needed in the build context -- and some (e.g. the a2ui renderers') carry
+# broken pnpm `file:` symlinks that buildkit rejects ("invalid file request").
+# Keep this LAST so it wins over the source re-includes above.
+**/node_modules
