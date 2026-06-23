@@ -1,6 +1,6 @@
 ---
 name: understand-router
-description: "Routes any 'make sense of this input' request to the right reader or analyser. Use whenever the operator gives you something to read, analyse, extract from, summarise, transcribe, OCR, or answer questions about -- a PDF / Word / Excel / PowerPoint doc, a screenshot or photo, a pasted image, an audio or voice file, a web page or URL, a CSV / dataset, or a pile of uploaded files. The #1 job: don't try to read a binary file's raw bytes -- convert it first (markitdown), and analyse an image you can already see directly. Load this first; it names the skill or tool to use next."
+description: "Routes any 'make sense of this input' request to the right reader or analyser -- the READ side only. Use whenever the operator gives you something to read, analyse, extract from, summarise, transcribe, OCR, or answer questions about -- a PDF / Word / Excel / PowerPoint doc, a screenshot or photo, a pasted image, an audio or voice file, a web page or URL, a CSV / dataset, or a pile of uploaded files. The #1 job: don't try to read a binary file's raw bytes -- get it into markdown first (markitdown), and analyse an image you can already see directly. Load this first; it names the skill or tool to use next. (This is the input side. To GENERATE/export a document OUT -- markdown/HTML -> PDF/DOCX/EPUB -- use pandoc. To EDIT an existing PDF, use nano-pdf.)"
 tier: core
 tags: [understand, analyse, read, extract, summarise, ocr, transcribe, vision, pdf, document, spreadsheet, image, screenshot, audio, webpage, dataset, input, routing, map]
 metadata:
@@ -35,3 +35,4 @@ A thin map for "read / analyse / extract from / summarise this thing." Get the i
 
 - **Editing** a PDF (not reading it) -> `nano-pdf`. This router is read-only extraction.
 - **Generating** an image or video -> `media-production-router`. This is the input side, not the output side.
+- **Generating / exporting a document OUT** (markdown / HTML -> PDF / DOCX / EPUB) -> `pandoc`. This router is the read-in side, not the document-output side.

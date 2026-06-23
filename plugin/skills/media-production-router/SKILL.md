@@ -35,3 +35,5 @@ A thin map for making or processing any media asset -- image, video, motion grap
 | Visualise audio as a spectrogram image | `songsee` |
 
 The two sub-routers (`hyperframes-router`, `video-production-router`) own their own hidden child skills -- load the sub-router and follow its table.
+
+**Not this:** making a *document* from text -- a PDF / DOCX / EPUB from markdown or HTML -- is not media. Generate it with `pandoc`; edit an existing PDF with `nano-pdf`.

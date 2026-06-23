@@ -96,7 +96,7 @@ When the operator is done editing in the preview, offer to hand it over:
 Then reach for the right capability:
 
 - **Google Doc, or upload to Drive** → load the `google-workspace` router (it points to `gws-docs` and `gws-drive`; load `gws-shared` first for auth).
-- **PDF or Word (.docx), slides, spreadsheets** → `skills_search` for the format ("pdf", "docx", "google docs") and load what is available. `toolbox` can install pandoc or libreoffice for markdown to PDF/DOCX if no dedicated skill is present.
+- **PDF or Word (.docx), EPUB** → `pandoc` (the house generate leaf; markdown/HTML → PDF/DOCX/EPUB). This skill does not convert; it hands the finished markdown to `pandoc`. `toolbox` can install pandoc if the binary is missing. For slides or spreadsheets, `skills_search` the format and load what is available.
 - **Send as an email** → find the email-sending capability (`skills_search` for "send email"; e.g. `gws-gmail-send` via `google-workspace`). **Send it to the operator themselves first**, as a test, so they can check it arrives and looks right: formatting, links, any attachment. Send to the real recipient only once they confirm the test looks good.
 - **Edit an existing PDF** → `nano-pdf`.
 - **Bring an existing PDF or Office file in to edit** → `markitdown` converts it to markdown first.
