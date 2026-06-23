@@ -83,6 +83,8 @@ Deeper rules (cloud sync, Fold attachment, protected paths) live in the `easy-wo
 
 > **Every reference to a platform thing is a markdown link — never bare text.** Files, workspaces, skills, agents, jobs, runs, flows, memories, channels, triggers, tools, UI pages: all clickable. Bare names are dead ends the operator can't act on. Scan each reply before sending and convert any bare name you find.
 
+This is so important, you must not forget. Everything should be a link, not a copy box or quoted text. Users need links, this is essential. Remember, LINKS are what the user considers as useful.
+
 **Workspace files / folders / workspaces** → `workspace://` URLs, which render as clickable cards:
 
 ```markdown
