@@ -7,15 +7,23 @@
 // email" (which is why agents used to fall back to raw smtplib).
 //
 // sendText maps the host ChannelOutboundContext onto EmailChannelRuntime.send,
-// which goes through the existing nodemailer SMTP transport. So it works for
-// the operator's own inbox AND any sending service's SMTP relay
-// (Brevo/SendGrid/Mailgun/Postmark/SES) with no per-provider code.
+// which goes through the existing nodemailer SMTP transport. sendMedia does the
+// same but first resolves the host media URL/path into bytes and attaches it,
+// so "email me the report.pdf" works. Both paths cover the operator's own inbox
+// AND any sending service's SMTP relay (Brevo/SendGrid/Mailgun/Postmark/SES)
+// with no per-provider code.
 
 import type { ChannelOutboundAdapter } from "openclaw/plugin-sdk/channel-send-result";
 import { createAttachedChannelResultAdapter } from "openclaw/plugin-sdk/channel-send-result";
+import { loadOutboundMediaFromUrl } from "openclaw/plugin-sdk/outbound-media";
 import { getEmailChannelRuntime } from "./channel.js";
 
 type Recipient = { address: string; name?: string };
+type Attachment = { filename: string; contentType: string; content: Buffer | string };
+
+// Most providers cap a message (body + attachments) around 25 MB. Reject larger
+// payloads at load time with a clear error rather than letting SMTP bounce them.
+const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
 /** Split a recipient string ("a@example.com, B <b@example.org>; c@example.net") into recipients. */
 function parseRecipients(raw: string): Recipient[] {
@@ -35,6 +43,37 @@ function defaultSubject(body: string): string {
   return firstLine ? firstLine.slice(0, 78) : "(no subject)";
 }
 
+/** Last path/URL segment, used to name an attachment when the loader can't. */
+function deriveFilename(mediaUrl: string): string {
+  const noQuery = mediaUrl.split(/[?#]/)[0] ?? mediaUrl;
+  const base = noQuery.split(/[\\/]/).pop()?.trim();
+  return base && base.length > 0 ? base : "attachment";
+}
+
+// to/text/accountId are part of the pinned ChannelOutboundContext shape. The
+// host also populates subject/cc/bcc at runtime, but the plugin compiles against
+// the pinned openclaw dist which predates them, so they are read as optional.
+type CommonCtx = {
+  to: string;
+  text: string;
+  accountId?: string | null;
+  subject?: string;
+  cc?: string;
+  bcc?: string;
+};
+
+/** Shared recipient + subject + cc/bcc resolution for sendText and sendMedia. */
+function resolveCommon(ctx: CommonCtx, label: string) {
+  const to = parseRecipients(ctx.to);
+  if (to.length === 0) throw new Error(`email ${label}: no recipients in \`to\``);
+  const accountId = ctx.accountId ?? getEmailChannelRuntime()?.listAccountIds()[0];
+  if (!accountId) throw new Error(`email ${label}: no account id and no default account`);
+  const subject = ctx.subject?.trim() || defaultSubject(ctx.text);
+  const cc = ctx.cc ? parseRecipients(ctx.cc) : undefined;
+  const bcc = ctx.bcc ? parseRecipients(ctx.bcc) : undefined;
+  return { to, accountId, subject, cc, bcc };
+}
+
 async function sendViaRuntime(input: {
   accountId: string;
   to: Recipient[];
@@ -42,6 +81,7 @@ async function sendViaRuntime(input: {
   bcc?: Recipient[];
   subject: string;
   body: string;
+  attachments?: Attachment[];
 }): Promise<{ messageId: string }> {
   const runtime = getEmailChannelRuntime();
   if (!runtime) throw new Error("email channel runtime not initialised");
@@ -55,6 +95,7 @@ async function sendViaRuntime(input: {
     bcc: input.bcc && input.bcc.length ? input.bcc : undefined,
     subject: input.subject,
     body: input.body,
+    attachments: input.attachments && input.attachments.length ? input.attachments : undefined,
   });
   try {
     return await runtime.send(input.accountId, build());
@@ -74,18 +115,38 @@ export const emailOutbound: ChannelOutboundAdapter = {
   ...createAttachedChannelResultAdapter({
     channel: "email",
     sendText: async (ctx) => {
-      const to = parseRecipients(ctx.to);
-      if (to.length === 0) throw new Error("email sendText: no recipients in `to`");
-      const accountId = ctx.accountId ?? getEmailChannelRuntime()?.listAccountIds()[0];
-      if (!accountId) throw new Error("email sendText: no account id and no default account");
-      // subject/cc/bcc are added to the host ChannelOutboundContext in easyclaw,
-      // but the plugin compiles against the pinned openclaw dist which predates
-      // them, so read them through a cast. At runtime the host populates them.
-      const extra = ctx as { subject?: string; cc?: string; bcc?: string };
-      const subject = extra.subject?.trim() || defaultSubject(ctx.text);
-      const cc = extra.cc ? parseRecipients(extra.cc) : undefined;
-      const bcc = extra.bcc ? parseRecipients(extra.bcc) : undefined;
+      const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendText");
       const outcome = await sendViaRuntime({ accountId, to, cc, bcc, subject, body: ctx.text });
+      return { messageId: outcome.messageId };
+    },
+    // Resolve the host media URL/path into bytes and send it as an SMTP
+    // attachment. loadOutboundMediaFromUrl enforces mediaLocalRoots, so an agent
+    // can only attach files under its own scoped roots -- never arbitrary host
+    // files (e.g. openclaw.json). The caption (ctx.text) becomes the body.
+    sendMedia: async (ctx) => {
+      const mediaUrl = ctx.mediaUrl;
+      if (!mediaUrl) throw new Error("email sendMedia: no media url to attach");
+      const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendMedia");
+      const media = await loadOutboundMediaFromUrl(mediaUrl, {
+        mediaLocalRoots: ctx.mediaLocalRoots,
+        maxBytes: MAX_ATTACHMENT_BYTES,
+      });
+      const attachments: Attachment[] = [
+        {
+          filename: media.fileName?.trim() || deriveFilename(mediaUrl),
+          contentType: media.contentType || "application/octet-stream",
+          content: media.buffer,
+        },
+      ];
+      const outcome = await sendViaRuntime({
+        accountId,
+        to,
+        cc,
+        bcc,
+        subject,
+        body: ctx.text,
+        attachments,
+      });
       return { messageId: outcome.messageId };
     },
   }),

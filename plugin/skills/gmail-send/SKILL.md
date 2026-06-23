@@ -34,6 +34,7 @@ Email-specific, on top of the tool's generic fields:
 - **`to` / `cc` / `bcc`** each take one or more addresses, comma-separated (`"a@example.com, B West <b@example.org>"`). The send reads **`to`**, not `target`.
 - **`to` also accepts a saved contact's name** (e.g. `"Frank"`): an `@`-address is sent as-is, anything else resolves through the operator's **contacts** directory. A bare name that isn't a saved contact errors `Unknown target` -- if you're not sure they're saved, use the address.
 - **`subject`** is optional -- leave it off and the first line of the body is used.
+- **Attach a file** by pointing the tool at it (the `filePath` / media field) -- it's sent as an email attachment and `message` becomes the body. Only files under the workspace are attachable (e.g. a report you just generated).
 - It goes out over SMTP from the operator's connected account, so it lands in their Sent and replies return to them.
 
 ### Offer to save a new recipient as a contact
