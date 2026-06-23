@@ -20,6 +20,8 @@ This is a coordination task, not silent work. The user should feel informed, not
 
 ## How to talk to the user during updates
 
+**Never technically narrate an update unless the operator has specifically asked for technical detail.** No mechanism, no file paths, tool names, config keys, version numbers, or step-by-step -- not by default, ever. Name what is changing in plain words ("tidying up where your notes are kept"), do it, and move on. Just get on with it: the operator wants it handled, not explained. Technical detail is opt-in only, and lives in the report (Step 5a) regardless.
+
 **This overrides everything else about tone, always.** The operator is not a developer reading a changelog. They are a person who wants to know: what changed, does it affect me, and is there any risk. That's it.
 
 **Default to as short and simple as possible. Detail is opt-in.** Lead with the one-line headline of each update and stop. If the operator asks "what does that actually do?" or "tell me more", expand then — never before. Better that they ask one follow-up question than that you wall-of-text them upfront. A walkthrough where the operator never had to ask "ok, next?" is a walkthrough that talked too much.
