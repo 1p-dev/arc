@@ -35,8 +35,8 @@ vi.mock("../src/channel.js", () => ({
 // Stub the shared media loader so the test never touches the filesystem/network.
 // We assert mediaLocalRoots are forwarded so the real loader's root enforcement
 // is actually wired through.
-vi.mock("openclaw/plugin-sdk/outbound-media", () => ({
-  loadOutboundMediaFromUrl: async (mediaUrl: string, options: any) => {
+vi.mock("openclaw/plugin-sdk/web-media", () => ({
+  loadWebMedia: async (mediaUrl: string, _maxBytes: number, options: any) => {
     h.mediaCalls.push({ mediaUrl, options });
     return h.state.mediaResult;
   },
@@ -124,9 +124,9 @@ describe("emailOutbound.sendMedia attachments", () => {
       mediaLocalRoots: ["/home/node/.openclaw/workspaces/main"],
     });
     expect(res.messageId).toBe("<abc@example.com>");
-    // mediaLocalRoots are forwarded so the loader enforces the agent's scoped roots.
+    // localRoots are forwarded so the loader enforces the agent's scoped roots.
     expect(h.mediaCalls[0]!.mediaUrl).toBe("/home/node/.openclaw/workspaces/main/report.pdf");
-    expect(h.mediaCalls[0]!.options.mediaLocalRoots).toEqual([
+    expect(h.mediaCalls[0]!.options.localRoots).toEqual([
       "/home/node/.openclaw/workspaces/main",
     ]);
     const { input } = h.sent[0]!;

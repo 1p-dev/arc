@@ -15,7 +15,7 @@
 
 import type { ChannelOutboundAdapter } from "openclaw/plugin-sdk/channel-send-result";
 import { createAttachedChannelResultAdapter } from "openclaw/plugin-sdk/channel-send-result";
-import { loadOutboundMediaFromUrl } from "openclaw/plugin-sdk/outbound-media";
+import { loadWebMedia } from "openclaw/plugin-sdk/web-media";
 import { getEmailChannelRuntime } from "./channel.js";
 
 type Recipient = { address: string; name?: string };
@@ -120,16 +120,17 @@ export const emailOutbound: ChannelOutboundAdapter = {
       return { messageId: outcome.messageId };
     },
     // Resolve the host media URL/path into bytes and send it as an SMTP
-    // attachment. loadOutboundMediaFromUrl enforces mediaLocalRoots, so an agent
-    // can only attach files under its own scoped roots -- never arbitrary host
-    // files (e.g. openclaw.json). The caption (ctx.text) becomes the body.
+    // attachment. loadWebMedia enforces localRoots, so an agent can only attach
+    // files under its own scoped roots -- never arbitrary host files (e.g.
+    // openclaw.json). The caption (ctx.text) becomes the body. We import the
+    // exposed `web-media` subpath, not `outbound-media`, because only subpaths
+    // listed in the host package's exports resolve for an external plugin.
     sendMedia: async (ctx) => {
       const mediaUrl = ctx.mediaUrl;
       if (!mediaUrl) throw new Error("email sendMedia: no media url to attach");
       const { to, accountId, subject, cc, bcc } = resolveCommon(ctx, "sendMedia");
-      const media = await loadOutboundMediaFromUrl(mediaUrl, {
-        mediaLocalRoots: ctx.mediaLocalRoots,
-        maxBytes: MAX_ATTACHMENT_BYTES,
+      const media = await loadWebMedia(mediaUrl, MAX_ATTACHMENT_BYTES, {
+        localRoots: ctx.mediaLocalRoots,
       });
       const attachments: Attachment[] = [
         {
