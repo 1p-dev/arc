@@ -426,16 +426,48 @@ const Thread = ({
   // on a resize it still reflects the pre-change state -- a growing composer or
   // slider never spuriously releases the lock.
   const stickToBottomRef = useRef(true);
+  // A deliberate scroll-UP releases the lock at once, even inside the band:
+  // otherwise the next streamed chunk re-pins and drags the operator back down
+  // while they're trying to read up. The 300px band keeps a fast reply followed,
+  // but it must not override the operator's own intent. A programmatic pin only
+  // ever moves scrollTop DOWN (toward the bottom) and grows scrollHeight, so an
+  // upward move with no shrink is unambiguously the operator. The release latches
+  // until they're back at the very bottom (sending or tapping the pill both land
+  // there and re-arm it).
+  const lockReleasedRef = useRef(false);
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    const update = () => {
-      stickToBottomRef.current =
-        el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_LOCK_PX;
+    let lastTop = el.scrollTop;
+    let lastHeight = el.scrollHeight;
+    const dist = () => el.scrollHeight - el.scrollTop - el.clientHeight;
+    const recompute = () => {
+      stickToBottomRef.current = !lockReleasedRef.current && dist() <= SCROLL_LOCK_PX;
     };
-    update();
-    el.addEventListener("scroll", update, { passive: true });
-    return () => el.removeEventListener("scroll", update);
+    const onScroll = () => {
+      const top = el.scrollTop;
+      const height = el.scrollHeight;
+      // Content shrinking (a tool/reasoning card collapsing) clamps scrollTop down
+      // and fires a scroll event -- not an operator scroll-up, so ignore it.
+      const shrank = height < lastHeight;
+      if (top < lastTop - 1 && !shrank && dist() > 2) lockReleasedRef.current = true;
+      else if (dist() <= 2) lockReleasedRef.current = false; // back at bottom -> re-arm
+      lastTop = top;
+      lastHeight = height;
+      recompute();
+    };
+    // Wheel up is the operator's intent even before the scroll lands, so release a
+    // frame earlier and stop the band re-pinning them mid-gesture.
+    const onWheel = (e: WheelEvent) => {
+      if (e.deltaY < 0 && dist() > 2) { lockReleasedRef.current = true; recompute(); }
+    };
+    recompute();
+    el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("wheel", onWheel);
+    };
   }, []);
 
   // The streaming follow. assistant-ui's autoScroll only re-pins within 1px of
