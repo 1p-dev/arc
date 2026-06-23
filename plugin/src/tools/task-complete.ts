@@ -183,6 +183,12 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
           if (job && job.status === "active") {
             if (term.allClean) {
               job.status = "completed";
+              // NB: do NOT clear operator-attention flags here. A task completing
+              // does not mean a pending operator question is resolved -- clearing
+              // it from a worker/coordinator tool could wipe a still-needed reply.
+              // Attention-clearing is owned by the orchestrator + operator
+              // close/resume; the orchestrator also guards against setting a
+              // spurious "steering" flag on an all-tasks-terminal run.
               job.updatedAt = new Date().toISOString();
               await saveJob(job);
             } else if (term.hasFailures) {

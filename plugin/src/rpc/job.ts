@@ -38,7 +38,7 @@ import {
 } from "../coordination-context.js";
 import { withJobLock } from "../job-mutex.js";
 import { resumeJob } from "../orchestrator.js";
-import { resumeBudgetExhausted } from "../job-safety.js";
+import { resumeBudgetExhausted, clearOperatorAttention } from "../job-safety.js";
 import { createTaggedLogger } from "../log.js";
 import { buildJobResumePrompt } from "../job-prompt.js";
 import { getDb, sqlParams } from "../db.js";
@@ -234,24 +234,10 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
         }
       }
       job.status = "completed";
-      // Clear every operator-action flag. ui/src/lib/jobState.ts treats
-      // bailedOutAt / needsOperatorAt / pendingReview as ranking above the
-      // wire status, so a closed job that still has them set keeps showing
-      // "Needs attention" / "Needs input" in the UI. Engram 2026-06-19
-      // documents the rule (job_close tool got this same fix yesterday;
-      // RPC was the diverged duplicate).
-      job.orchestrator = {
-        ...job.orchestrator,
-        needsResume: false,
-        needsResumeReason: undefined,
-        needsResumeSince: undefined,
-        bailedOutAt: undefined,
-        needsOperatorAt: undefined,
-        needsOperatorReason: undefined,
-        operatorAlertedAt: undefined,
-        operatorBubbleAt: undefined,
-        pendingReview: undefined,
-      };
+      // Clear the operator-attention flags (they outrank wire status in the UI,
+      // so a closed job keeps showing "Needs attention" otherwise). Shared
+      // helper -- this RPC was previously a hand-copied duplicate of the tool.
+      job.orchestrator = clearOperatorAttention(job.orchestrator);
       job.updatedAt = nowIso;
       await saveJob(job);
       emitJobUpdated(jobId, { field: "status", status: "completed" });

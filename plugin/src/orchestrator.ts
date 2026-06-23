@@ -20,7 +20,7 @@ import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from 
 import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import { createTaggedLogger, type TaggedLogger } from "./log.js";
-import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal } from "./job-safety.js";
+import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal, clearOperatorAttention } from "./job-safety.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   isOperatorEngaged,
@@ -704,6 +704,9 @@ export async function checkJob(
     const term = classifyTerminal(runs);
     if (term.allClean) {
       job.status = "completed";
+      // Clean completion clears any stale operator-attention flag so the
+      // finished job does not keep showing "Needs attention" (dd90e750).
+      job.orchestrator = clearOperatorAttention(job.orchestrator);
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       log.info({ evt: "job-auto-completed", job: job.id }, "all runs done");
@@ -963,21 +966,23 @@ export async function checkJob(
         if (tsMs > latestActivityMs) latestActivityMs = tsMs;
       }
       if (latestActivityMs > 0 && now - latestActivityMs < STALE_RUN_GRACE_MS) continue;
-      if (run.coordinatorSessionKey && wasSessionInterruptedByOperator(run.coordinatorSessionKey)) {
-        await pauseForOperatorSteering(
-          job,
-          run.coordinatorSessionKey,
-          `Operator interrupted coordinator run ${run.id}; awaiting further instruction before auto-resume.`,
-          log,
-        );
-        return;
-      }
-      if (run.coordinatorSessionKey && isOperatorEngaged(run.coordinatorSessionKey)) {
-        await pauseForOperatorSteering(
-          job,
-          run.coordinatorSessionKey,
-          `Operator is steering coordinator run ${run.id}; auto-resume paused.`,
-          log,
+      // The run is finalising: all its tasks are terminal, it is just waiting for
+      // the coordinator to call run_complete. If the operator is engaged with /
+      // interrupting the coordinator, back off (don't reap or nudge under them) --
+      // but do NOT raise a needs-operator attention flag. There is no operator
+      // ACTION pending here, and a flag set in this window sticks on the job after
+      // it completes, leaving a finished job showing "Needs attention" (job
+      // dd90e750). Attention is owned by the orchestrator + operator close/resume;
+      // the cleanest fix is to never set the spurious flag. (The in-progress-task
+      // steering pauses above still flag, because there the work is NOT done.)
+      if (
+        run.coordinatorSessionKey &&
+        (wasSessionInterruptedByOperator(run.coordinatorSessionKey) ||
+          isOperatorEngaged(run.coordinatorSessionKey))
+      ) {
+        log.infoDedup(
+          { evt: "stale-active-operator-engaged", job: job.id, run: run.id, sig: `${job.id}:${run.id}` },
+          `Operator engaged with finalising run ${run.id}; deferring auto-resume without flagging.`,
         );
         return;
       }

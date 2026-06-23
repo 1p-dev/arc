@@ -66,6 +66,10 @@ export function createRunCompleteTool() {
         const term = classifyTerminal(runs);
         if (term.allClean && job.status === "active") {
           job.status = "completed";
+          // NB: do NOT clear operator-attention flags here -- a run completing
+          // must not wipe a still-pending operator question. The orchestrator
+          // owns attention (and guards against setting a spurious "steering" flag
+          // on an all-tasks-terminal run); the operator clears via close/resume.
           job.updatedAt = new Date().toISOString();
           await saveJob(job);
         } else if (term.allTerminal && term.hasFailures && job.status === "active") {

@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { JobIdInput } from "../tool-schemas.js";
 import { getJob, listMessages, listRuns, saveJob, saveMessages, updateRun } from "../registry.js";
+import { clearOperatorAttention } from "../job-safety.js";
 import { emitJobUpdated } from "../events/publishers.js";
 
 export function createJobCloseTool() {
@@ -53,25 +54,9 @@ export function createJobCloseTool() {
       }
 
       job.status = "completed";
-      // Clear every operator-action flag. The UI's deriveJobState
-      // (ui/src/lib/jobState.ts) treats bailedOutAt / needsOperatorAt /
-      // pendingReview as ranking ABOVE the wire status -- a closed job
-      // that still has any of these set keeps showing as "Needs attention"
-      // or "Needs input" in the list and detail views. job_cancel already
-      // does this; job_close has to as well or the operator can never
-      // make the badge go away short of archive.
-      job.orchestrator = {
-        ...job.orchestrator,
-        needsResume: false,
-        needsResumeReason: undefined,
-        needsResumeSince: undefined,
-        bailedOutAt: undefined,
-        needsOperatorAt: undefined,
-        needsOperatorReason: undefined,
-        operatorAlertedAt: undefined,
-        operatorBubbleAt: undefined,
-        pendingReview: undefined,
-      };
+      // Clear the operator-attention flags or the closed job keeps showing
+      // "Needs attention" (those flags outrank wire status in the UI).
+      job.orchestrator = clearOperatorAttention(job.orchestrator);
       job.updatedAt = new Date().toISOString();
       await saveJob(job);
       emitJobUpdated(jobId, { field: "status", status: "completed" });

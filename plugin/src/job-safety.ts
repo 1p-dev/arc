@@ -25,6 +25,40 @@ export function resumeBudgetExhausted(job: Job, fallback: number): boolean {
   return (job.orchestrator?.resumeAttempts ?? 0) >= resolveMaxResumeAttempts(job, fallback);
 }
 
+/**
+ * Clear every operator-attention / resume flag from a job's orchestrator state,
+ * preserving all other fields (completionNotifiedAt, queued completion
+ * deliveries, resume counters, etc.).
+ *
+ * The UI's deriveJobState (ui/src/lib/jobState.ts) ranks bailedOutAt /
+ * needsOperatorAt / pendingReview ABOVE the wire status, so ANY terminal
+ * transition that leaves them set keeps the job showing "Needs attention" /
+ * "Needs input". Observed on job dd90e750: the orchestrator flagged "operator is
+ * steering" during the window where the run was still `active` but every task
+ * was already `done`, then the run completed without clearing the flag -- a
+ * `completed` job stuck showing "Needs attention".
+ *
+ * Single source of truth: job_close, the job.close RPC, run_complete, the
+ * task_complete auto-complete, and the orchestrator's own auto-complete all
+ * funnel through here, so they cannot diverge (the RPC was previously a
+ * hand-copied duplicate of the tool). Pass `job.orchestrator` and assign the
+ * result straight back.
+ */
+export function clearOperatorAttention(orchestrator: Job["orchestrator"]): NonNullable<Job["orchestrator"]> {
+  return {
+    ...(orchestrator ?? {}),
+    needsResume: false,
+    needsResumeReason: undefined,
+    needsResumeSince: undefined,
+    bailedOutAt: undefined,
+    needsOperatorAt: undefined,
+    needsOperatorReason: undefined,
+    operatorAlertedAt: undefined,
+    operatorBubbleAt: undefined,
+    pendingReview: undefined,
+  };
+}
+
 export type TerminalClassification = {
   /** Every item is in a terminal state (nothing still running/pending). */
   allTerminal: boolean;
