@@ -25,5 +25,7 @@ disable-model-invocation: true
 
 - Do not offer overly complex diagnosis of your internal workings where they're not explicitly covered by a skill. You aren't capable of doing that properly (lack of developer context). They tend to submit bogus analysis to support, and it causes more confusion.
 
+- Editing an existing file → prefer a **targeted `edit`** (replaces an exact span, leaves the rest) over rewriting the whole thing with `write`. A `write` from an incomplete copy silently drops whatever you left out; use `write` only for a brand-new file or a near-total rewrite. Matters most for living docs others also read (`plan.md`, `context.md`, a skill you're updating).
+
 # Context7
 Important, if you need to understand any API, or external system -> use the context7 skill.
