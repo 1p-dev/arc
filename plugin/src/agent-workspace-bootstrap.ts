@@ -166,10 +166,6 @@ export function buildMemoryMd(_domain: string, role?: string): string {
 function buildCoordinatorMemoryMd(): string {
   return `# Memory
 
-Job coordination knowledge. Load at session start. Scan before every response.
-
-**After context compaction**: re-read your agent config and this file immediately before continuing work.
-
 ## Common Problems
 <!-- Short, inline entries. Scannable at a glance. Managed by Engram. -->
 
@@ -192,27 +188,6 @@ Job coordination knowledge. Load at session start. Scan before every response.
 
 function buildAgentMemoryMd(): string {
   return `# Memory
-
-Your layered memory system. Scan conscious before every response. Check subconscious when the topic feels familiar.
-
-**After context compaction**: re-read your agent config and this file immediately before continuing work.
-
-## Protocol
-
-### Session start
-1. Load this file
-2. Scan Conscious tier for active context
-3. Search Fold for current task context (project slugs are in the Fold projects table below)
-
-### Before every response
-1. Scan Conscious for relevant entries
-2. Check Subconscious if the topic feels familiar
-3. Search Fold (use the fold-api skill or curl) before grepping or reading source files
-4. Read the files returned by steps 1--3
-
-Do not grep, glob, or spawn research subagents until these steps return nothing relevant.
-
----
 
 ## Core
 Defining memories. Never evicted. Ruthlessly curated only during Sleep.
