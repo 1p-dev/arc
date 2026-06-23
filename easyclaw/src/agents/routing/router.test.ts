@@ -442,4 +442,19 @@ describe("session-key context derivation", () => {
     ).toEqual({ scope: "auto-title" });
     expect(deriveRoutingContextFromSessionKey("agent:main:aa:9d2e")).toEqual({ scope: "aa" });
   });
+
+  it("derives taskKind=job for the real task_spawn_worker key shape (hyphenated job/run/uuid)", () => {
+    // task_spawn_worker builds agent:<id>:subagent:job-<jobId>-<runId>-<uuid>
+    // with hyphenated UUIDs throughout. The captured jobId is imprecise for
+    // hyphenated ids, but taskKind MUST be "job" so the worker matches the
+    // operator's task=job routing rule (and its fallback chain) instead of
+    // falling through to the no-fallback default chain.
+    const workerKey =
+      "agent:general:subagent:job-6a7043f5-8980-4b36-a0a2-4ac49fc2ac21-" +
+      "831399df-0b8f-4c00-aa49-ed0dadbfc0b8-3973bdb4-6051-40dc-9e92-a61f4e6918a0";
+    expect(deriveRoutingContextFromSessionKey(workerKey)).toMatchObject({
+      scope: "subagent",
+      taskKind: "job",
+    });
+  });
 });

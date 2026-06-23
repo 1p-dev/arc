@@ -222,7 +222,18 @@ export function createTaskSpawnWorkerTool(
       // instruction; the brief follows it. The worker is expected to
       // call task_link_session on boot to transfer the claim from the
       // coordinator's session to its own.
-      const workerSessionKey = `agent:${agentId}:subagent:${randomUUID()}`;
+      //
+      // The key follows the platform's job-worker convention
+      // `agent:<id>:subagent:job-<jobId>-<runId>` (see
+      // deriveRoutingContextFromSessionKey in the gateway's
+      // agents/routing/providers.ts). That is what makes the worker run derive
+      // taskKind="job" so it matches the operator's `task=job` routing rule (and
+      // its fallback chain). A bare-uuid subagent key derives taskKind="run",
+      // which misses that rule and falls through to the single-model default
+      // chain with NO failover -- so a transient provider overload on the primary
+      // surfaces with nowhere to go and jams the worker. The trailing uuid keeps
+      // each worker session unique (multiple tasks per run).
+      const workerSessionKey = `agent:${agentId}:subagent:job-${jobId}-${claim.task.runId}-${randomUUID()}`;
       const spawnIdempotencyKey = `task-spawn:${jobId}:${taskId}:${randomUUID()}`;
       recordWorkerSpawn({
         jobId,
