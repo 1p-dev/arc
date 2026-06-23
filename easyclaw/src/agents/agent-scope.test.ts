@@ -177,6 +177,49 @@ describe("resolveAgentConfig", () => {
     ).toEqual(["openai/gpt-5.4"]);
   });
 
+  it("resolves a task=job rule's fallbacks for a job-worker key (derives taskKind from the key)", () => {
+    const cfg: OpenClawConfig = { agents: { list: [{ id: "general" }] } };
+    seedRoutingStore({
+      rules: [
+        {
+          id: "smart-jobs",
+          when: [{ provider: "task", value: "job" }],
+          use: {
+            models: [
+              "anthropic/claude-opus-4-8",
+              "anthropic/claude-sonnet-4-6",
+              "openai-codex/gpt-5.5",
+            ],
+          },
+        },
+      ],
+      // Single-model default with NO fallback -- what a job worker fell onto before.
+      default: { models: ["anthropic/claude-opus-4-8"] },
+    });
+
+    // A job worker's key (agent:<id>:subagent:job-<jobId>-<runId>-<uuid>) derives
+    // taskKind="job", so the fallback check must resolve the task=job rule's chain.
+    // Before the fix this resolved against an incomplete context (no taskKind), hit
+    // the no-fallback default, and reported [] -- so a transient overload surfaced
+    // instead of failing over.
+    const workerKey =
+      "agent:general:subagent:job-6a7043f5-8980-4b36-a0a2-4ac49fc2ac21-" +
+      "831399df-0b8f-4c00-aa49-ed0dadbfc0b8-f1ed31b2-8157-4abd-823f-8e03d6b161c5";
+    expect(
+      resolveRunModelFallbacksOverride({ cfg, agentId: "general", sessionKey: workerKey }),
+    ).toEqual(["anthropic/claude-sonnet-4-6", "openai-codex/gpt-5.5"]);
+
+    // A bare-uuid subagent key derives taskKind="run" -> misses the rule -> the
+    // no-fallback default -> no fallbacks (generic spawns stay correct).
+    expect(
+      resolveRunModelFallbacksOverride({
+        cfg,
+        agentId: "general",
+        sessionKey: "agent:general:subagent:f1ed31b2-8157-4abd-823f-8e03d6b161c5",
+      }),
+    ).toEqual([]);
+  });
+
   it("computes whether any model fallbacks are configured via shared helper", () => {
     const cfg: OpenClawConfig = { agents: { list: [{ id: "main" }, { id: "support" }] } };
 
