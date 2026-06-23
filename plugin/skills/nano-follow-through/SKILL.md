@@ -25,27 +25,12 @@ Three valid paths. Pick one. Do not improvise a fourth that starts with "I'll ju
 
 If the gap is about **a decision, preference, access, or domain knowledge only the operator can supply**, ask. Use `user_prompt` (see `user-prompt` skill) for structured choices or secrets; ask directly in chat for open questions. Ambiguity becomes information the moment you ask.
 
-### 2. Schedule the work -- the mechanism depends on your role
+### 2. Get it handled -- the mechanism depends on your role
 
-**If you are main or coordinator** (you own orchestration -- see `responsibilities`): schedule the investigation directly.
+**Workers don't schedule; main / coordinator do.**
 
-1. `job_create` with a crisp description: what you tried, what failed, what you need to know, what "done" looks like. Make the name searchable ("investigate-exec-tool-gating", not "research").
-2. `job_run` against the right worker role:
-   - **researcher** -- docs, upstream repos, web, API reference
-   - **debugger** -- gateway logs, session transcripts, token traces
-   - **sysadmin** -- live config, systemd, docker, network checks
-   - **coder** -- source-level answers about the platform itself
-3. Tell the operator in the SAME reply, concretely: _"I've spawned a job (`<job name>`) with the researcher agent to investigate. It'll message you via `operator_notify` when it has findings."_ Then answer their actual question with whatever you can deliver now. Do not block the current reply on the investigation finishing.
-4. The worker calls `operator_notify` with findings when the job completes. You don't have to track this manually -- the platform does it.
-
-For recurring checks, use `oc_cron` (see `cron-scheduling`). For multi-step diagnostic workflows, use a Flowdown flow (see `flowdown`). `work-router` picks the right tier.
-
-**If you are a worker** (you execute, you don't orchestrate -- see `nano-worker-responsibilities`): you can't `job_create` yourself. Two paths:
-
-- **Inside a task**: call `oc_message` to main (or the coordinator that spawned you) and ask them to schedule an investigation job. Give them the same crisp description (what you tried, what failed, what you need). Then continue / close your task with whatever you could deliver; don't block on the investigation.
-- **At task-complete time**: include the unknown in your `task_complete` / `task_fail` report. The coordinator decides whether it becomes a follow-up job.
-
-Either way, your task result must NOT end with "I'll look into it" -- the promise is either routed to main or recorded as a followup, never left dangling.
+- **Main / coordinator** (you own orchestration -- see `responsibilities`): schedule the investigation as a job. `job_create` with a crisp, searchable description (what you tried, what failed, what "done" looks like), `job_run` against the right worker role (researcher / debugger / sysadmin / coder), and tell the operator in the SAME reply that you've spawned it -- it `operator_notify`s when done. Check `job_list` first to avoid a duplicate; `work-router` has the full JOB tier (plus `cron-scheduling` / `flowdown` for recurring or multi-step work). Don't block the current reply on it.
+- **Worker** (you execute, you don't orchestrate -- see `nano-worker-responsibilities`): you can't `job_create`, so don't try to schedule. Surface the unknown to main -- `oc_message` the main / coordinator that spawned you with a crisp description (what you tried, what failed, what you need), or record it in your `task_complete` / `task_fail`. Then close with what you could deliver. Never end with "I'll look into it".
 
 ### 3. Honestly say you don't know
 
