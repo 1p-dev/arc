@@ -52,6 +52,14 @@ Notes:
 Both land in the same unified registry and are served at `/hooks/<name>`; the tool
 is the on-demand agent path, config mappings are the declarative operator path.
 
+> ⚠️ **The config `hooks.mappings` path below writes `openclaw.json`.** Before any
+> such edit, **load the `config-safety` skill first** (`skills_load config-safety`)
+> and write ONLY through the sanctioned path -- the `gateway` tool's config patch /
+> site-admin writer, which validates the candidate config against the strict schema
+> before committing (atomic write + backup). Never hand-edit the file: a bad write
+> crash-loops the gateway. (The `webhook` tool path above does not touch config, so
+> it needs no gate.)
+
 ## Architecture Overview
 
 ```
