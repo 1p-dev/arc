@@ -951,14 +951,41 @@ export function archiveRemovedSessionTranscripts(params: {
 }
 
 /**
+ * True when persisting `next` against `existing` would drop one or more
+ * loadedTools / loadedSkills entries. Pure data check, no side effects.
+ * Used by `upsertSessionStoreEntry` to auto-merge when the caller didn't
+ * pass an explicit `preserveLoadState`.
+ */
+function loadStateWouldShrink(
+  existing: SessionEntry | undefined,
+  next: SessionEntry,
+): boolean {
+  if (!existing) {
+    return false;
+  }
+  const dropsFrom = (field: "loadedTools" | "loadedSkills"): boolean => {
+    const before = existing[field];
+    if (!Array.isArray(before) || before.length === 0) {
+      return false;
+    }
+    const after = next[field];
+    const afterSet = new Set(Array.isArray(after) ? after : []);
+    return before.some((name) => !afterSet.has(name));
+  };
+  return dropsFrom("loadedTools") || dropsFrom("loadedSkills");
+}
+
+/**
  * Diagnostic chokepoint for the loadedTools/loadedSkills lost-update clobber.
- * EVERY session write funnels through persistResolvedSessionEntry, so this is the
- * one place that sees a write SHRINK load state vs the live row. Only the
- * partial-update path (`tools_load`/`skills_load`) and intentional resets should
- * ever drop a loaded name; any OTHER writer that shrinks it is the clobber that
- * makes a just-loaded tool fail to attach (a snapshot writer that forgot
- * `preserveLoadState`). The trimmed stack names the culprit. Reset/clear writers
- * legitimately shrink and will also log — read the stack to tell them apart.
+ * EVERY session write funnels through persistResolvedSessionEntry, so this is
+ * the one place that sees a write SHRINK load state vs the live row.
+ *
+ * NOTE: round-4 (2026-06-23) flipped the safety default in
+ * `upsertSessionStoreEntry` so a missing `preserveLoadState` means "preserve"
+ * (the clobber gets auto-merged). This guard still fires for explicit
+ * `preserveLoadState: false` resets and for the `saveSessionStoreUnlocked`
+ * fallback path that doesn't route through upsert -- any new shrink shows up
+ * here for triage.
  */
 function warnIfLoadStateShrinks(
   key: string,
@@ -982,15 +1009,18 @@ function warnIfLoadStateShrinks(
   if (droppedTools.length === 0 && droppedSkills.length === 0) {
     return;
   }
+  // 20-frame window: rounds 1-3 used a 5-frame slice and never escaped the
+  // bundled store module (every frame minified to Q / qt / Object.fn inside
+  // store-Bw0Q-1JI.js). Wider window surfaces the actual upstream caller.
   const stack = (new Error().stack ?? "")
     .split("\n")
-    .slice(2, 7)
+    .slice(2, 22)
     .map((line) => line.trim().replace(/^at\s+/, ""))
     .join(" <- ");
   console.warn(
     `[loadedTools-clobber-guard] session write shrinks load state key=${key} ` +
       `tools[-${droppedTools.join(",") || "·"}] skills[-${droppedSkills.join(",") || "·"}] ` +
-      `— if this caller is not a reset/clear it must pass preserveLoadState. via ${stack}`,
+      `— if this caller is not a reset/clear it must pass preserveLoadState: false. via ${stack}`,
   );
 }
 
@@ -1179,21 +1209,65 @@ export async function upsertSessionStoreEntry(params: {
   sessionKey: string;
   entry: SessionEntry;
   /**
-   * Preserve the LIVE row's `loadedTools`/`loadedSkills` instead of overwriting
-   * them from `entry`. Lifecycle writers that persist a run-start `sessionEntry`
-   * snapshot (model/directive/usage settings) must set this so they don't revert
-   * a tool/skill loaded out-of-band mid-run via the partial-update path. Reset /
-   * new-session writers leave it off (they legitimately set load state). See
-   * merge-load-state.ts.
+   * Controls `loadedTools` / `loadedSkills` merge behaviour:
+   *
+   *   undefined (default) -- AUTO-PRESERVE. If persisting `entry` would shrink
+   *                          the live row's load state, the dropped entries
+   *                          are merged back in and a clobber-guard warning
+   *                          fires with the caller stack. This is the safety
+   *                          default (round-4, 2026-06-23) -- 3 rounds of
+   *                          chasing individual writers that forgot the flag
+   *                          showed it was the wrong shape; the chokepoint
+   *                          now closes the bleed for callers that don't opt
+   *                          out, regardless of how many lifecycle writers
+   *                          exist. A WARN still surfaces the call site so
+   *                          the audit-then-fix loop can still tighten the
+   *                          contract over time.
+   *   true                -- Explicit preserve. Same merge as auto-preserve,
+   *                          no clobber warn. Lifecycle writers persisting
+   *                          a run-start snapshot use this.
+   *   false               -- Explicit clear. Reset / new-session writers
+   *                          that legitimately drop load state opt out via
+   *                          this flag. Clobber guard still WARNS so any
+   *                          accidental opt-out is visible.
+   *
+   * See merge-load-state.ts for the merge function and the round-1 / round-2
+   * / round-3 engram entries for the full history.
    */
   preserveLoadState?: boolean;
 }): Promise<SessionEntry> {
   const { storePath, sessionKey, entry, preserveLoadState } = params;
   return await withSessionStoreLock(storePath, async () => {
     const resolved = resolveEntryFromDb(storePath, sessionKey);
-    const next = preserveLoadState
-      ? mergeSessionEntryPreservingLoadState(resolved.existing, entry)
-      : entry;
+    let next: SessionEntry;
+    if (preserveLoadState === true) {
+      next = mergeSessionEntryPreservingLoadState(resolved.existing, entry);
+    } else if (preserveLoadState === false) {
+      // Caller explicitly opted into a clear (reset/new-session writer).
+      // Respect that; persistResolvedSessionEntry will still WARN so an
+      // accidental opt-out is visible in the logs.
+      next = entry;
+    } else {
+      // Default: auto-preserve to stop the bleed from any caller that
+      // forgot the flag. Only merge when the write actually shrinks --
+      // otherwise (longer-or-equal next) the entry is already correct.
+      if (loadStateWouldShrink(resolved.existing, entry)) {
+        const merged = mergeSessionEntryPreservingLoadState(resolved.existing, entry);
+        const stack = (new Error().stack ?? "")
+          .split("\n")
+          .slice(2, 22)
+          .map((line) => line.trim().replace(/^at\s+/, ""))
+          .join(" <- ");
+        console.warn(
+          `[loadedTools-clobber-guard] auto-preserved load state for key=${sessionKey} ` +
+            `-- caller did not pass preserveLoadState. Add preserveLoadState: true to silence ` +
+            `(or preserveLoadState: false to confirm an intentional reset). via ${stack}`,
+        );
+        next = merged;
+      } else {
+        next = entry;
+      }
+    }
     return await persistResolvedSessionEntry({ storePath, resolved, next });
   });
 }

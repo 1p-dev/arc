@@ -335,7 +335,10 @@ export async function runReplyAgent(params: {
     nextEntry.sessionFile = nextSessionFile;
     activeSessionStore[sessionKey] = nextEntry;
     try {
-      await upsertSessionStoreEntry({ storePath, sessionKey, entry: nextEntry });
+      // Failure-recovery session reset: a fresh sessionId is being adopted,
+      // so loadedTools / loadedSkills SHOULD be cleared along with the rest
+      // of the entry. Opt out of the round-4 auto-preserve default.
+      await upsertSessionStoreEntry({ storePath, sessionKey, entry: nextEntry, preserveLoadState: false });
     } catch (err) {
       defaultRuntime.error(
         `Failed to persist session reset after ${failureLabel} (${sessionKey}): ${String(err)}`,

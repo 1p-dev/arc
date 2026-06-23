@@ -152,7 +152,15 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)?.model).toBe("gpt-5.5"); // the lifecycle field still lands
   });
 
-  it("upsert WITHOUT preserveLoadState reverts it (a reset/new-session write still can)", async () => {
+  it("upsert WITHOUT preserveLoadState now AUTO-PRESERVES (round-4 default flip, 2026-06-23)", async () => {
+    // The clobber-guard catches a snapshot writer that forgot to pass
+    // `preserveLoadState: true`. Round-1 / round-2 / round-3 chased
+    // individual writers and missed at least one each round (the live
+    // task_log latency repro on 2026-06-22 was the trigger). Round-4
+    // flipped the chokepoint default so a missing `preserveLoadState` is
+    // treated as a forgotten flag: the load state is auto-merged AND a
+    // clobber-guard warn fires so the audit-then-fix loop can still
+    // tighten the contract over time.
     await upsertSessionStoreEntry({
       storePath,
       sessionKey: KEY,
@@ -168,8 +176,33 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
       storePath,
       sessionKey: KEY,
       entry: { ...stale, updatedAt: 3 } as SessionEntry,
+      // preserveLoadState intentionally omitted -- the auto-preserve safety
+      // net should rescue the mid-run tools_load from a stale-snapshot writer.
     });
 
-    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual([]); // full replace -> reverted
+    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual(["vault_resolve"]); // auto-preserved
+    expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3); // non-load fields still land
+  });
+
+  it("upsert with EXPLICIT preserveLoadState: false reverts (reset writers opt out)", async () => {
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { sessionId: "onboarding", updatedAt: 1, loadedTools: [] } as SessionEntry,
+    });
+    const stale = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({
+      loadedTools: ["vault_resolve"],
+      updatedAt: 2,
+    }));
+
+    await upsertSessionStoreEntry({
+      storePath,
+      sessionKey: KEY,
+      entry: { ...stale, updatedAt: 3 } as SessionEntry,
+      preserveLoadState: false, // explicit reset (e.g. agent-runner failure-recovery)
+    });
+
+    expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual([]); // explicit clear honoured
   });
 });
