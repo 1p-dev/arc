@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
@@ -161,6 +161,29 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
   const consumedSessionDeepLinkRef = useRef<string | null>(null);
 
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  // "Add task / revise" affordance next to the run selector: add a follow-up task
+  // to the SELECTED run and continue the job in that same run (re-opening it if it
+  // had completed), instead of forcing a brand-new run.
+  const [addOpen, setAddOpen] = useState(false);
+  const [addTitle, setAddTitle] = useState("");
+  const [addDesc, setAddDesc] = useState("");
+  const [adding, setAdding] = useState(false);
+  const submitAddTask = useCallback(async () => {
+    const title = addTitle.trim();
+    const description = addDesc.trim();
+    if (!title || !description || adding) return;
+    setAdding(true);
+    try {
+      const res = await api.addTaskToRun(jobId, title, description, selectedRunId ?? undefined);
+      if (res.ok) {
+        setAddTitle("");
+        setAddDesc("");
+        setAddOpen(false);
+      }
+    } finally {
+      setAdding(false);
+    }
+  }, [api, jobId, selectedRunId, addTitle, addDesc, adding]);
   useEffect(() => {
     // Deep-link: jump to the task's run, once per taskId. After consuming,
     // the operator can switch runs via the dropdown without being reset.
@@ -335,6 +358,50 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
                 </option>
               ))}
             </select>
+            <div className="mt-1.5">
+              {!addOpen ? (
+                <button
+                  type="button"
+                  onClick={() => setAddOpen(true)}
+                  className="text-[11px] text-primary hover:underline"
+                >
+                  + Add task / revise
+                </button>
+              ) : (
+                <div className="space-y-1.5 mt-1">
+                  <input
+                    value={addTitle}
+                    onChange={(e) => setAddTitle(e.target.value)}
+                    placeholder="Task title"
+                    className="w-full h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  />
+                  <textarea
+                    value={addDesc}
+                    onChange={(e) => setAddDesc(e.target.value)}
+                    placeholder="What should the worker do? (revision / follow-up)"
+                    rows={3}
+                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground resize-y focus:outline-none focus:ring-1 focus:ring-ring"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={submitAddTask}
+                      disabled={adding || !addTitle.trim() || !addDesc.trim()}
+                      className="text-[11px] px-2 py-1 rounded bg-primary/10 text-primary hover:bg-primary/20 transition-colors disabled:opacity-50"
+                    >
+                      {adding ? "Adding..." : "Add & continue"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddOpen(false)}
+                      className="text-[11px] px-2 py-1 rounded text-muted-foreground hover:bg-accent transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         )}
         <div className="flex-1 min-h-0 overflow-y-auto">

@@ -1510,6 +1510,34 @@ export function useJobsApi() {
       return res;
     },
 
+    // Add a task to an existing run (or the latest run if runId is omitted) and
+    // continue the job in the SAME run -- re-opens a completed run + job and
+    // resumes the coordinator. The operator's path to "revise / add more work"
+    // without forcing a new run.
+    addTaskToRun: async (jobId: string, title: string, description: string, runId?: string) => {
+      const res = await gw.request("job.taskAdd", { jobId, runId, title, description });
+      if (!res.ok) return res;
+
+      const payload = res.payload as {
+        task: unknown;
+        runId: string | null;
+        coordinatorAgentId?: string;
+        resumePrompt?: string;
+        sessionKey?: string;
+      };
+
+      if (payload.coordinatorAgentId && payload.resumePrompt) {
+        gw.request("agent", {
+          message: payload.resumePrompt,
+          agentId: payload.coordinatorAgentId,
+          sessionKey: payload.sessionKey,
+          idempotencyKey: crypto.randomUUID(),
+        });
+      }
+
+      return res;
+    },
+
     approvePlan: (taskId: string, jobId: string, notes?: string) =>
       gw.request("job.approvePlan", { taskId, jobId, notes }),
 

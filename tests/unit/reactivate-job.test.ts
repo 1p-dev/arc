@@ -1,0 +1,82 @@
+// Coverage for the "revise after completion without a new run" lifecycle.
+// reactivateJobIfNeeded re-opens a finished/parked job so a follow-up task can
+// continue it in the SAME run: status -> active, stale operator-attention flags
+// cleared, and the resume budget reset so the orchestrator will actually resume
+// the coordinator.
+
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
+import * as nodeOs from "node:os";
+import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { saveJob, getJob } from "../../plugin/src/registry.js";
+import { reactivateJobIfNeeded } from "../../plugin/src/tools/reactivate-job.js";
+import type { Job } from "../../plugin/src/types.js";
+
+function mkJob(over: Partial<Job> = {}): Job {
+  return {
+    id: "job-react-test",
+    title: "T",
+    description: "d",
+    status: "completed",
+    createdAt: "2026-06-24T00:00:00.000Z",
+    updatedAt: "2026-06-24T00:00:00.000Z",
+    workspaces: [],
+    // team is only JSON-serialised by saveJob; a minimal stub is enough here.
+    team: { coordinator: { agentId: "coordinator" }, members: [], config: {} } as unknown as Job["team"],
+    runs: [],
+    ...over,
+  };
+}
+
+let tmpDir: string;
+beforeEach(() => {
+  tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "reactivate-job-"));
+  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+});
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+  try { nodeFs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* best effort */ }
+});
+
+describe("reactivateJobIfNeeded", () => {
+  it("re-opens a completed job: active, attention cleared, resume budget reset", async () => {
+    await saveJob(mkJob({
+      status: "completed",
+      orchestrator: {
+        needsOperatorAt: "2026-06-23T13:32:00.000Z",
+        needsOperatorReason: "Operator is steering...",
+        bailedOutAt: "2026-06-23T13:00:00.000Z",
+        resumeAttempts: 3,
+        completionNotifiedAt: "2026-06-23T13:33:00.000Z",
+      } as NonNullable<Job["orchestrator"]>,
+    }));
+
+    const job = (await getJob("job-react-test"))!;
+    await reactivateJobIfNeeded(job);
+
+    const after = (await getJob("job-react-test"))!;
+    expect(after.status).toBe("active");
+    expect(after.orchestrator?.needsOperatorAt).toBeUndefined();
+    expect(after.orchestrator?.needsOperatorReason).toBeUndefined();
+    expect(after.orchestrator?.bailedOutAt).toBeUndefined();
+    expect(after.orchestrator?.resumeAttempts).toBe(0);
+    // unrelated orchestrator fields survive
+    expect(after.orchestrator?.completionNotifiedAt).toBe("2026-06-23T13:33:00.000Z");
+  });
+
+  it("is a no-op for an already-active job (does not touch its flags)", async () => {
+    await saveJob(mkJob({
+      status: "active",
+      orchestrator: { needsOperatorAt: "2026-06-23T13:32:00.000Z" } as NonNullable<Job["orchestrator"]>,
+    }));
+
+    const job = (await getJob("job-react-test"))!;
+    await reactivateJobIfNeeded(job);
+
+    const after = (await getJob("job-react-test"))!;
+    expect(after.status).toBe("active");
+    expect(after.orchestrator?.needsOperatorAt).toBe("2026-06-23T13:32:00.000Z");
+  });
+});

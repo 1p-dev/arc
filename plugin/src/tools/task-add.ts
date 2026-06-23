@@ -103,7 +103,12 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
           return { authRefused: auth } as const;
         }
 
-        if (run.status === "planned" || run.status === "pending") {
+        // Re-open the run for a follow-up / revision task so the job continues in
+        // the SAME run instead of forcing a new one. Any non-active, non-cancelled
+        // run (planned / pending / done / failed) goes back to active; the
+        // orchestrator then resumes the coordinator onto the new task. "cancelled"
+        // stays dead (the operator explicitly killed it); "active" is a no-op.
+        if (run.status !== "active" && run.status !== "cancelled") {
           await updateRun(run.id, { status: "active" });
         }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import type { MailboxMessage, Run, WorkspaceRef } from "../types.js";
+import type { Job, MailboxMessage, Run, Task, WorkspaceRef } from "../types.js";
 import {
   appendActivity,
   appendJobRunId,
@@ -60,6 +60,7 @@ import {
 } from "../events/publishers.js";
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
 import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
+import { createTaskAddTool } from "../tools/task-add.js";
 
 /**
  * Register every `job.*` gateway method plus the closely-related `agent.tasks`
@@ -85,6 +86,35 @@ import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js"
 const INBOX_BODY_PREVIEW_CHARS = 200;
 const INBOX_SESSION_KEY_RE = /\bagent:[^\s)\],;]+/;
 const INBOX_RUN_ID_RE = /\(([0-9a-fA-F-]{36})\)/g;
+
+/**
+ * Build the ordered run list for a job's UI surfaces (the Team run dropdown and
+ * job.runs). The denormalised `job.runs` array is the intended display order, but
+ * it can DRIFT: a `saveJob` that writes a stale `job.runs` over a concurrent
+ * `appendJobRunId` drops a run from the array (the same full-row lost-update shape
+ * as the task-store clobber), leaving a real run stranded in the `runs` table but
+ * invisible in the UI (observed: job ce85e594 run 13b308d1). To be robust against
+ * that drift, source from `listRuns` (the runs table, which carries the jobId FK
+ * and never drifts): keep the runs tracked in `job.runs` in their recorded order,
+ * then append any orphaned runs by creation time so nothing is ever hidden.
+ */
+function buildOrderedRuns(job: Job, runs: Run[], tasks: Task[]): Run[] {
+  const byId = new Map(runs.map((run) => [run.id, run]));
+  const seen = new Set<string>();
+  const ordered: Run[] = [];
+  for (const id of job.runs) {
+    const run = byId.get(id);
+    if (run) {
+      ordered.push(run);
+      seen.add(id);
+    }
+  }
+  const orphans = runs
+    .filter((run) => !seen.has(run.id))
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  ordered.push(...orphans);
+  return ordered.map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+}
 
 type MailboxAlert = {
   id: string;
@@ -312,11 +342,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     const messages = await listMessages(jobId);
     const runs = await listRuns(jobId);
     await backfillRunSessionKeys(job, runs);
-    const runsById = new Map(runs.map((run) => [run.id, run]));
-    const orderedRuns = job.runs
-      .map((runId) => runsById.get(runId))
-      .filter((run): run is Run => Boolean(run))
-      .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+    const orderedRuns = buildOrderedRuns(job, runs, tasks);
 
     const SKIP_AGENTS = new Set(["coordinator", "unknown"]);
     job.agents = [...new Set(tasks.map((t) => t.assignedTo).filter((a): a is string => !!a && !SKIP_AGENTS.has(a)))];
@@ -335,11 +361,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     const tasks = await listTasks(jobId);
     const runs = await listRuns(jobId);
     await backfillRunSessionKeys(job, runs);
-    const runsById = new Map(runs.map((run) => [run.id, run]));
-    const orderedRuns = job.runs
-      .map((runId) => runsById.get(runId))
-      .filter((run): run is Run => Boolean(run))
-      .map((run) => ({ ...run, status: deriveRunStatus(run, tasks) }));
+    const orderedRuns = buildOrderedRuns(job, runs, tasks);
 
     respond(true, orderedRuns);
   });
@@ -852,6 +874,58 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       coordinationSessionKey: sessionKey,
       runId: run.id,
     });
+  });
+
+  // Operator-driven "add a task / revise" from the Team UI. Adds a task to an
+  // existing run (or the latest run if runId is omitted) and -- via the task_add
+  // tool's reactivation -- re-opens a finished run + completed job so the
+  // coordinator continues in the SAME run instead of forcing a new run. Passing
+  // no session key makes authoriseRunMutation fall open (gateway-internal callers
+  // are trusted), so the operator may add to a completed run whose old
+  // coordinator session no longer matches.
+  api.registerGatewayMethod("job.taskAdd", async ({ params, respond }: any) => {
+    const { jobId, runId, title, description } = params as {
+      jobId: string;
+      runId?: string;
+      title: string;
+      description: string;
+    };
+    if (!jobId || !title?.trim() || !description?.trim()) {
+      respond(false, { error: "invalid", message: "jobId, title and description are required." });
+      return;
+    }
+    const tool = createTaskAddTool("operator", undefined);
+    const out = await tool.execute("job.taskAdd", { jobId, runId, title, description });
+    let parsed: any = {};
+    try {
+      parsed = JSON.parse(out.content?.[0]?.text ?? "{}");
+    } catch {
+      /* leave {} */
+    }
+    if (parsed?.error) {
+      respond(false, parsed);
+      return;
+    }
+    // The task_add tool returns the created task (which carries its runId) and has
+    // already re-opened the run + job. Build a resume prompt + the run's
+    // deterministic coordinator session key so the UI fires the coordinator
+    // immediately (resuming the SAME session that ran the original work, with full
+    // context) rather than waiting for the orchestrator's idle-coordinator tick.
+    const task = parsed;
+    const taskRunId: string | undefined = task?.runId ?? runId ?? undefined;
+    const job = await getJob(jobId);
+    let coordinatorAgentId: string | undefined;
+    let resumePrompt: string | undefined;
+    let sessionKey: string | undefined;
+    if (job && taskRunId) {
+      await ensureJobWorkspace(job);
+      const allTasks = await listTasks(jobId);
+      const pendingTasks = allTasks.filter((t) => ["pending", "approved"].includes(t.status));
+      coordinatorAgentId = job.team.coordinator.agentId;
+      sessionKey = makeCoordinationSessionKey(coordinatorAgentId, jobId, taskRunId);
+      resumePrompt = await buildJobResumePrompt(job, pendingTasks);
+    }
+    respond(true, { task, runId: taskRunId ?? null, coordinatorAgentId, resumePrompt, sessionKey });
   });
 
   api.registerGatewayMethod("job.usage", async ({ params, respond }: any) => {
