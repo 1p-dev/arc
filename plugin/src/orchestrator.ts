@@ -299,7 +299,7 @@ function isSessionBusy(sessionKey: string): boolean {
 
 /**
  * Build the directive-shaped completion nudge. Phrased as an instruction to
- * the LLM (not an auto-notification) so `nano-main-silent-reply` does not
+ * the LLM (not an auto-notification) so `nano-silent-reply` does not
  * suppress -- that skill is for "nothing to add" cases, this message has
  * explicit work to do. The "recap if already announced" line keeps the
  * response short when the LLM already surfaced the result via the natural

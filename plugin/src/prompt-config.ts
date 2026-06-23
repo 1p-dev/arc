@@ -245,6 +245,7 @@ const NANO_BASELINE = [
   "nano-good-citizen",        // rate-limit, respect shared systems
   "nano-boundaries",          // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice",       // voice rules -- don't sound like AI (applies everywhere)
+  "nano-silent-reply",        // NO_REPLY convention for group/channel/auto messages (every agent)
   "nano-platform-reference",  // pointer to `easy-system` when an agent needs platform context
   "nano-common-router",       // router-of-routers: common platform request -> the router to start at
   "nano-misc",                // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
@@ -264,7 +265,6 @@ const NANO_MAIN_EXTRAS = [
   "nano-main-responsibilities", // main owns orchestration -- points at `responsibilities` for the full list
   "nano-config-safety",         // config-change gate
   "nano-services",              // services.json registry
-  "nano-main-silent-reply",     // NO_REPLY convention
 ];
 
 /**
