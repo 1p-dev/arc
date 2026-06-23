@@ -105,6 +105,35 @@ not that.
 Examples that skip planning: write three haikus, summarise this paragraph,
 list five candidate names, add a comment to file X.
 
+## Step 0.6: on resume, clear any stale "Needs attention" flag
+
+If you are waking up to a job that was **already in flight** (it has runs
+/ tasks, not a fresh zero-task job), the orchestrator may have parked it
+with a "Needs attention" flag while you were away -- it gave up
+auto-resuming, or flagged a run that finished dirty. That flag is what
+keeps the job showing red in the operator's UI, and it does NOT clear
+itself when you start working again.
+
+So on a resuming turn, before you carry on:
+
+1. Call `job_status(jobId)` and read `attention.state`.
+2. If it is **`needs_attention`** (a `needs_operator` / `resume_budget_exhausted`
+   flag) AND you are taking ownership and continuing the work -> clear it
+   with `job_resume(jobId, reason: "<what you're now doing>")`. That clears
+   `bailedOutAt` / `needsOperatorAt` / `operatorAlertedAt` and returns the
+   job to a clean working state. `job_status`'s `recommendedActions` gives
+   you the exact call.
+3. If it is **`needs_input`** (a `pending_review` flag) -> do NOT call
+   job_resume; it refuses pending-review. That clears only when the operator
+   answers via `job_provide_input`. Just continue; it resolves itself.
+4. If there is **no attention flag** -> do nothing. Never call job_resume on
+   a clean job -- it re-arms a resume you don't need.
+
+Only clear the flag if you are genuinely picking the work back up. If you
+woke and hit the SAME wall the orchestrator parked you on, don't clear and
+walk away -- escalate it via `job_request_input` instead (see § background
+process). Clearing is "I own this again", not "make the badge go away".
+
 ### When you do create a Setup & Plan task
 
 Title: `Setup & Plan`. Delegate to a planner (default `general`). Tell the
