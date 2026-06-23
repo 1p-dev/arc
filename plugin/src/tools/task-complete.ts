@@ -1,5 +1,8 @@
+import * as fs from "fs/promises";
+import * as nodePath from "path";
 import { TaskCompleteInput } from "../tool-schemas.js";
-import { getJob, listRuns, listTasks, recordTaskSession, saveJob, saveTasks, appendActivity, buildActivity } from "../registry.js";
+import { getJob, listRuns, listTasks, recordTaskSession, saveJob, updateTaskFields, appendActivity, buildActivity } from "../registry.js";
+import type { Job } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { classifyTerminal } from "../job-safety.js";
@@ -8,6 +11,42 @@ import { clearWorkerInFlight } from "./worker-inflight-tracker.js";
 import { markWorkerTerminal, workerCancellationRequested } from "../worker-ledger.js";
 
 const log = getTaggedLogger("task-complete");
+
+/**
+ * Check that the `workspace://` links a worker declares in its result actually
+ * resolve to real files. A worker that bypassed the workspace tools and raw-wrote
+ * to a path built from the workspaceId lands in a phantom `workspaces/<uuid>/...`
+ * directory the workspace tools never read -- the file looks written to the worker
+ * but is invisible to the coordinator, the synthesis step, and the UI (job
+ * 005b8509). We only validate links into THIS job's own workspace (the worker's
+ * own claim of where it wrote), and only block on a genuine ENOENT, so a compliant
+ * worker -- whose `workspace_write_file` returns a canonical link that always
+ * resolves -- is never falsely rejected. Returns the list of declared-but-missing
+ * workspace-relative paths.
+ */
+export async function findMissingDeclaredOutputs(job: Job | null, result: string): Promise<string[]> {
+  const ws = job?.workspaces?.[0];
+  if (!ws || ws.provider !== "local" || !ws.uri || !ws.workspaceId) return [];
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  const re = /workspace:\/\/([^/\s)]+)\/([^\s)\]]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(result)) !== null) {
+    const wsId = m[1];
+    if (wsId !== ws.workspaceId) continue; // only the job's own workspace
+    const rel = m[2].replace(/[).,;]+$/, "");
+    if (!rel || seen.has(rel)) continue;
+    seen.add(rel);
+    try {
+      await fs.stat(nodePath.join(ws.uri, rel));
+    } catch (e) {
+      // Only a genuine "file not there" blocks; other stat errors must not
+      // falsely fail a legitimate completion.
+      if ((e as { code?: string }).code === "ENOENT") missing.push(rel);
+    }
+  }
+  return missing;
+}
 
 export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: SubagentRunFn) {
   return {
@@ -58,10 +97,43 @@ export function createTaskCompleteTool(ctxSessionKey?: string, subagentRun?: Sub
         };
       }
 
+      // Output validation (job 005b8509). If the result claims workspace files
+      // that do not actually resolve, the worker most likely wrote them with a
+      // raw tool to a phantom path instead of via workspace_write_file. Reject
+      // the completion so the worker re-writes them properly -- turning a silent
+      // data-loss into a loud, recoverable failure -- rather than marking the
+      // task done with no real deliverable.
+      {
+        const job = await getJob(jobId);
+        const missing = await findMissingDeclaredOutputs(job, result);
+        if (missing.length > 0) {
+          log.warn(
+            { evt: "task-complete-output-missing", job: jobId, task: taskId, session: ctxSessionKey, missing: missing.join(",") },
+            task.title,
+          );
+          return {
+            content: [{
+              type: "text",
+              text: JSON.stringify({
+                error: "output_not_found",
+                message:
+                  `Cannot complete: your result references ${missing.length} workspace file(s) that do not exist at the resolved workspace path: ${missing.join(", ")}. ` +
+                  `This usually means a file was written with a raw read/write/exec tool to a path built from the workspaceId (a phantom "workspaces/<uuid>/..." directory) instead of via the workspace tools. ` +
+                  `Re-write each file with workspace_write_file({ workspaceId, basePath, path }) using the workspaceId + basePath from your spawn brief's WORKSPACE CONTRACT, then call task_complete again.`,
+                missing,
+              }),
+            }],
+          };
+        }
+      }
+
       task.status = "done";
       task.completedAt = new Date().toISOString();
       task.result = result;
-      await saveTasks(jobId, tasks);
+      // Atomic single-row update -- mutate the in-memory copy for the
+      // downstream unblocked/terminal computation, but persist only this row's
+      // changed columns rather than rewriting the whole array.
+      await updateTaskFields(jobId, taskId, { status: "done", completedAt: task.completedAt, result });
       await appendActivity(jobId, buildActivity(jobId, taskId, "completed", task.assignedTo ?? "unknown", result.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "complete", agentId: task.assignedTo });
       markWorkerTerminal({ workerSessionKey: ctxSessionKey, status: "done" });

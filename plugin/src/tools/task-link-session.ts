@@ -1,5 +1,5 @@
 import { TaskLinkSessionInput } from "../tool-schemas.js";
-import { listTasks, saveTasks, appendActivity, buildActivity, recordTaskSession } from "../registry.js";
+import { listTasks, updateTaskFields, appendActivity, buildActivity, recordTaskSession } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 import { markWorkerLinked, workerCancellationRequested } from "../worker-ledger.js";
 
@@ -48,8 +48,11 @@ export function createTaskLinkSessionTool(agentId?: string, ctxSessionKey?: stri
         };
       }
 
-      task.sessionKey = resolvedKey;
-      await saveTasks(jobId, tasks);
+      // Atomic single-row update -- only the sessionKey column changes. The old
+      // `saveTasks(jobId, tasks)` rewrote the whole array, so two workers linking
+      // within seconds (job 005b8509) could overwrite each other's claim with a
+      // stale snapshot. This touches one row and cannot clobber siblings.
+      await updateTaskFields(jobId, taskId, { sessionKey: resolvedKey });
       await appendActivity(jobId, buildActivity(jobId, taskId, "session_linked", agentId ?? "unknown", `Session linked: ${resolvedKey}`, resolvedKey));
       recordTaskSession({ jobId, taskId, sessionKey: resolvedKey, role: "link" });
       markWorkerLinked({ jobId, taskId, workerSessionKey: resolvedKey, agentId });

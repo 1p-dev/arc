@@ -13,7 +13,7 @@ import {
   recordSessionNudge,
   saveJob,
   saveMessages,
-  saveTasks,
+  updateTaskFields,
   updateRun,
 } from "./registry.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "./coordination-context.js";
@@ -212,7 +212,7 @@ async function pauseForOperatorSteering(
   );
 }
 
-async function resetTask(job: Job, task: Task, tasks: Task[], reason: string, log: TaggedLogger): Promise<void> {
+async function resetTask(job: Job, task: Task, _tasks: Task[], reason: string, log: TaggedLogger): Promise<void> {
   const hadApprovedPlan = task.plan && task.planApprovedBy;
   const wasPlanning = task.status === "planning";
 
@@ -228,7 +228,19 @@ async function resetTask(job: Job, task: Task, tasks: Task[], reason: string, lo
   }
   task.recoveryAttempts = (task.recoveryAttempts ?? 0) + 1;
 
-  await saveTasks(job.id, tasks);
+  // Atomic single-row reset. The old `saveTasks(job.id, tasks)` rewrote the whole
+  // array; an orchestrator reset racing a worker's concurrent task_complete could
+  // reinsert a stale snapshot and clobber the completion (job 005b8509 class).
+  await updateTaskFields(job.id, task.id, {
+    status: task.status,
+    assignedTo: undefined,
+    claimedAt: undefined,
+    completedAt: undefined,
+    sessionKey: undefined,
+    result: undefined,
+    ...(wasPlanning ? { plan: undefined, planApprovedBy: undefined } : {}),
+    recoveryAttempts: task.recoveryAttempts,
+  });
   await appendActivity(job.id, buildActivity(job.id, task.id, "escalated", AGENT, reason));
 
   // The coordinator reacts to attempt count per the recovery ladder:

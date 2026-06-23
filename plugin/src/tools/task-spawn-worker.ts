@@ -44,6 +44,7 @@ import { randomUUID } from "node:crypto";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 import { getJob, listTasks } from "../registry.js";
+import type { Job } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
@@ -55,8 +56,56 @@ const TASK_LINK_HEADER = (taskId: string, jobId: string) =>
   `[[oc:worker-task-init]] {"taskId":"${taskId}","jobId":"${jobId}"}\n\n` +
   `IMPORTANT FIRST STEP: This task has already been claimed for you (delegated by the coordinator). Before doing ANY other work, call:\n\n` +
   `  task_link_session({ taskId: "${taskId}", jobId: "${jobId}" })\n\n` +
-  `That transfers the claim from the coordinator's session to YOUR session so the UI and the task board point at the right place. The claim is already valid; you do NOT need to call task_claim. After linking, do the work and close with task_complete or task_fail.\n\n` +
-  `--- BRIEF FOLLOWS ---\n`;
+  `That transfers the claim from the coordinator's session to YOUR session so the UI and the task board point at the right place. The claim is already valid; you do NOT need to call task_claim. After linking, do the work and close with task_complete or task_fail.\n\n`;
+
+/**
+ * Authoritative workspace contract, injected by the SERVER from the job's
+ * resolved workspace so it is always present and always correct -- not
+ * dependent on the coordinator remembering to type the workspaceId/basePath
+ * into the free-text brief.
+ *
+ * Why this exists: on job 005b8509 two workers reached for the always-available
+ * raw `read`/`write`/`exec` tools and treated the workspaceId UUID as a folder
+ * name (`workspaces/<uuid>/...`). The real workspace localPath is
+ * `workspaces/default`, so those writes landed in a phantom directory the
+ * workspace tools never read -- the synthesis step couldn't find their findings.
+ * The brief DID carry the ids; the gap was that nothing pinned the worker to the
+ * workspace tools or corrected the UUID-as-path assumption. This block does both.
+ */
+function buildWorkspaceContractBlock(job: Job | null): string {
+  const ws = job?.workspaces?.[0];
+  if (!ws || ws.provider !== "local" || !ws.workspaceId) return "";
+  const basePath = ws.path ?? "";
+  const absDir = ws.uri
+    ? basePath
+      ? `${ws.uri.replace(/[/\\]+$/, "")}/${basePath}`
+      : ws.uri
+    : "";
+  const lines = [
+    `--- WORKSPACE CONTRACT (authoritative -- read before writing anything) ---`,
+    `Read and write ALL job files with the workspace tools, using these EXACT values:`,
+    `  workspaceId: ${ws.workspaceId}`,
+    `  basePath:    ${basePath}`,
+    ``,
+    `  workspace_write_file({ workspaceId: "${ws.workspaceId}", basePath: "${basePath}", path: "findings/your-output.md", content })`,
+    `  workspace_read_file({ workspaceId: "${ws.workspaceId}", basePath: "${basePath}", path: "context.md" })`,
+    ``,
+    `The workspaceId is a HANDLE, not a folder name. Do NOT turn it into a filesystem`,
+    `path (there is no "workspaces/${ws.workspaceId}/..." directory) and do NOT use raw`,
+    `read/write/exec for job files -- those land outside the job workspace, are invisible`,
+    `to the coordinator and the other workers, and your output is lost.`,
+  ];
+  if (absDir) {
+    lines.push(
+      `(For shell inspection only, the real directory is ${absDir} -- note it is NOT`,
+      `named after the workspaceId.)`,
+    );
+  }
+  lines.push(``);
+  return lines.join("\n");
+}
+
+const BRIEF_MARKER = `--- BRIEF FOLLOWS ---\n`;
 
 type SpawnFn = (params: {
   sessionKey: string;
@@ -184,7 +233,13 @@ export function createTaskSpawnWorkerTool(
         coordinatorSessionKey: callerSessionKey,
         spawnIdempotencyKey,
       });
-      const message = `${TASK_LINK_HEADER(taskId, jobId)}${brief.trim()}`;
+      // Resolve the job's workspace and inject the authoritative workspace
+      // contract into the header. This pins the worker to the workspace tools
+      // with the correct workspaceId/basePath regardless of what the free-text
+      // brief says -- the server-side fix for the job 005b8509 phantom-dir bug.
+      const job = await getJob(jobId);
+      const workspaceBlock = buildWorkspaceContractBlock(job);
+      const message = `${TASK_LINK_HEADER(taskId, jobId)}${workspaceBlock}${BRIEF_MARKER}${brief.trim()}`;
       try {
         const result = await spawn({
           sessionKey: workerSessionKey,
@@ -204,8 +259,8 @@ export function createTaskSpawnWorkerTool(
 
         // Fetch the freshly claimed task so the response shows the
         // post-claim shape (assignedTo, claimedAt, etc.) without an
-        // extra job_status round-trip on the coordinator side.
-        const job = await getJob(jobId);
+        // extra job_status round-trip on the coordinator side. Reuse the
+        // `job` resolved above for the workspace contract.
         const refreshed = job
           ? (await import("../registry.js")).listTasks(jobId)
           : null;

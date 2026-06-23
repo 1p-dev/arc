@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { TaskClaimInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, recordTaskSession, saveJob, listTasks, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, saveJob, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
 import { getTaggedLogger } from "../log.js";
 import type { Job } from "../types.js";
@@ -143,7 +143,6 @@ export async function claimTaskInternal(input: {
     }
   }
 
-  task.status = "claimed";
   const resolvedAgentId = explicitAgentId || callerAgentId || "unknown";
   // `main` is the operator chat agent. Worker tasks claimed by `main`
   // typically result in the agent loading tools and chatting instead
@@ -156,8 +155,6 @@ export async function claimTaskInternal(input: {
       `main should only handle operator dialogue; coordinator should route worker tasks to general or a specialist.`,
     );
   }
-  task.assignedTo = resolvedAgentId;
-  task.claimedAt = new Date().toISOString();
   // Only stamp the caller's session onto the task when the caller is
   // actually the worker. Coordinators routinely call task_claim with
   // an explicit agentId to delegate -- in that case ctxSessionKey is
@@ -166,7 +163,28 @@ export async function claimTaskInternal(input: {
   // overwrites it. Leave sessionKey null until the worker links its
   // own session.
   const delegated = Boolean(explicitAgentId) && explicitAgentId !== callerAgentId;
-  if (callerSessionKey && !delegated) task.sessionKey = callerSessionKey;
+  const claimSessionKey = callerSessionKey && !delegated ? callerSessionKey : undefined;
+
+  // Atomic claim: flips pending/approved -> claimed only if the row is STILL
+  // unclaimed. Race-free at the SQL level -- if a concurrent caller (a
+  // duplicate spawn, a self-claim) already moved it, `won` is false and we
+  // report invalid_status rather than double-claiming. This replaces the old
+  // `task.status = "claimed"; ...; saveTasks(jobId, tasks)` cycle, whose
+  // full-array overwrite silently reverted *sibling* claims when several
+  // workers claimed/linked within seconds (job 005b8509).
+  const won = await claimTaskConditional(jobId, taskId, {
+    assignedTo: resolvedAgentId,
+    sessionKey: claimSessionKey,
+    claimedAt: new Date().toISOString(),
+  });
+  if (!won) {
+    const fresh = await getTask(taskId, jobId);
+    return {
+      ok: false,
+      error: "invalid_status",
+      message: `Task is in "${fresh?.status ?? "unknown"}" status; only pending or approved tasks can be claimed.`,
+    };
+  }
 
   // Always bump job.updatedAt when a task is claimed
   job.updatedAt = new Date().toISOString();
@@ -186,7 +204,6 @@ export async function claimTaskInternal(input: {
   }
   await saveJob(job);
 
-  await saveTasks(jobId, tasks);
   await appendActivity(jobId, buildActivity(jobId, taskId, "claimed", resolvedAgentId, task.title, callerSessionKey));
   recordTaskSession({
     jobId,
@@ -211,7 +228,10 @@ export async function claimTaskInternal(input: {
   // worker died after loading tools without writing the deliverable).
   const plan = await buildPlanContext(job);
 
-  return { ok: true, task, plan, delegated };
+  // Return the freshly persisted row (status=claimed, sessionKey stamped),
+  // not the pre-claim in-memory snapshot.
+  const claimedTask = (await getTask(taskId, jobId)) ?? task;
+  return { ok: true, task: claimedTask, plan, delegated };
 }
 
 /**
@@ -236,11 +256,14 @@ export async function rollbackClaim(input: {
   if (!task || task.status !== "claimed") return;
 
   const hadApprovedPlan = task.plan && task.planApprovedBy;
-  task.status = hadApprovedPlan ? "approved" : "pending";
-  task.assignedTo = undefined;
-  task.claimedAt = undefined;
-  task.sessionKey = undefined;
-  await saveTasks(jobId, tasks);
+  // Atomic single-row clear -- no full-array overwrite that could revert a
+  // concurrent sibling mutation.
+  await updateTaskFields(jobId, taskId, {
+    status: hadApprovedPlan ? "approved" : "pending",
+    assignedTo: undefined,
+    claimedAt: undefined,
+    sessionKey: undefined,
+  });
   await appendActivity(jobId, buildActivity(jobId, taskId, "escalated", callerAgentId ?? "coordinator", `claim rolled back: ${reason}`, callerSessionKey));
   log.warn(
     { evt: "task-claim-rolled-back", job: jobId, task: taskId, session: callerSessionKey },

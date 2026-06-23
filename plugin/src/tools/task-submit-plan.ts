@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskSubmitPlanInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskSubmitPlanTool(agentId?: string) {
@@ -41,7 +41,7 @@ export function createTaskSubmitPlanTool(agentId?: string) {
       task.status = "planning";
       task.plan = plan;
       task.assignedTo = agentId ?? "unknown";
-      await saveTasks(jobId, tasks);
+      await updateTaskFields(jobId, taskId, { status: "planning", plan, assignedTo: task.assignedTo });
       await appendActivity(jobId, buildActivity(jobId, taskId, "plan_submitted", agentId ?? "unknown", task.title));
 
       const msg: MailboxMessage = {

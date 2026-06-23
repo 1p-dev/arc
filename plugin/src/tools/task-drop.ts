@@ -1,5 +1,5 @@
 import { TaskDropInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listTasks, recordTaskSession, saveJob, updateTaskFields } from "../registry.js";
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
 import { authoriseTaskMutation, refusedContent } from "./task-authorise.js";
@@ -81,7 +81,7 @@ export function createTaskDropTool(agentId?: string, ctxSessionKey?: string, sub
       task.status = "dropped";
       task.completedAt = new Date().toISOString();
       task.result = reason;
-      await saveTasks(jobId, tasks);
+      await updateTaskFields(jobId, taskId, { status: "dropped", completedAt: task.completedAt, result: reason });
       const reporter = agentId ?? task.assignedTo ?? "unknown";
       await appendActivity(jobId, buildActivity(jobId, taskId, "dropped", reporter, reason.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "drop", agentId: reporter, message: reason.slice(0, 200) });

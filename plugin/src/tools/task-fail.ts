@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskFailInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { type SubagentRunFn, wakeCoordinatorForTaskEvent } from "../coordinator-wake.js";
@@ -68,7 +68,8 @@ export function createTaskFailTool(agentId?: string, ctxSessionKey?: string, sub
       task.status = "failed";
       task.completedAt = new Date().toISOString();
       task.result = reason;
-      await saveTasks(jobId, tasks);
+      // Atomic single-row update (in-memory copy mutated for the response body).
+      await updateTaskFields(jobId, taskId, { status: "failed", completedAt: task.completedAt, result: reason });
       const reporter = agentId ?? task.assignedTo ?? "unknown";
       await appendActivity(jobId, buildActivity(jobId, taskId, "failed", reporter, reason.slice(0, 120), ctxSessionKey));
       recordTaskSession({ jobId, taskId, sessionKey: ctxSessionKey, role: "fail", agentId: reporter, message: reason.slice(0, 200) });

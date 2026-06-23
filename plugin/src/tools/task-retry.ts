@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskRetryInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, recordTaskSession, saveJob, saveMessages, updateTaskFields } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 import { reactivateJobIfNeeded } from "./reactivate-job.js";
 import { getTaggedLogger } from "../log.js";
@@ -46,7 +46,14 @@ export function createTaskRetryTool(agentId?: string, ctxSessionKey?: string) {
       task.sessionKey = undefined;
       task.result = undefined;
 
-      await saveTasks(jobId, tasks);
+      await updateTaskFields(jobId, taskId, {
+        status: task.status,
+        assignedTo: undefined,
+        claimedAt: undefined,
+        completedAt: undefined,
+        sessionKey: undefined,
+        result: undefined,
+      });
       await appendActivity(
         jobId,
         buildActivity(jobId, taskId, "escalated", agentId ?? "operator", reason ?? "Task escalated for re-evaluation", ctxSessionKey),

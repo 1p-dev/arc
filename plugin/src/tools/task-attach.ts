@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskAttachInput } from "../tool-schemas.js";
-import { listTasks, saveTasks } from "../registry.js";
+import { listTasks, updateTaskFields } from "../registry.js";
 import type { TaskArtifact, TaskArtifactKind } from "../types.js";
 
 export function createTaskAttachTool(agentId?: string) {
@@ -40,7 +40,7 @@ export function createTaskAttachTool(agentId?: string) {
 
       task.artifacts = task.artifacts ?? [];
       task.artifacts.push(artifact);
-      await saveTasks(jobId, tasks);
+      await updateTaskFields(jobId, taskId, { artifacts: task.artifacts });
 
       return {
         content: [{ type: "text", text: JSON.stringify({ attached: true, artifactId: artifact.id, taskId }) }],

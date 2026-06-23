@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskAddInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listRuns, listTasks, insertRun, updateRun, appendJobRunId, insertTask } from "../registry.js";
 import { withJobLock } from "../job-mutex.js";
 import { getTaggedLogger } from "../log.js";
 import { authoriseRunMutation, refusedContent } from "./task-authorise.js";
@@ -120,8 +120,11 @@ export function createTaskAddTool(agentId?: string, ctxSessionKey?: string) {
           workspaceIndexes: input.workspaceIndexes?.length ? input.workspaceIndexes : [0],
         };
 
-        tasks.push(task);
-        await saveTasks(input.jobId, tasks);
+        // Insert just this new row. The old `tasks.push(task); saveTasks(...)`
+        // rewrote the WHOLE array (DELETE all + reinsert), so a task_add racing
+        // a worker's concurrent claim could reinsert a stale snapshot and revert
+        // that claim (job 005b8509). A single INSERT cannot clobber siblings.
+        await insertTask(input.jobId, task);
         await reactivateJobIfNeeded(job, task.createdAt);
 
         const newTasks = [...run.tasks, task.id];

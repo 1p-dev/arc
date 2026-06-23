@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 import { TaskApprovePlanInput } from "../tool-schemas.js";
-import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, saveTasks } from "../registry.js";
+import { appendActivity, buildActivity, getJob, listMessages, listTasks, saveMessages, updateTaskFields } from "../registry.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTaskApprovePlanTool(agentId?: string) {
@@ -40,7 +40,7 @@ export function createTaskApprovePlanTool(agentId?: string) {
 
       task.status = "approved";
       task.planApprovedBy = agentId ?? "operator";
-      await saveTasks(jobId, tasks);
+      await updateTaskFields(jobId, taskId, { status: "approved", planApprovedBy: task.planApprovedBy });
       await appendActivity(jobId, buildActivity(jobId, taskId, "plan_approved", agentId ?? "operator", task.title));
 
       if (notes && task.assignedTo) {
