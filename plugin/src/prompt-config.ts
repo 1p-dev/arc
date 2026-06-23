@@ -286,12 +286,14 @@ const SECURITY = ["agent-security"];
  * Because the force-loaded render is plain prompt text (no per-skill
  * header), the kernel appears to the LLM as ordinary system prompt
  * material rather than "a skill it was given". Sandboxed agents do NOT
- * inherit the nano baseline -- their operating contract lives entirely
- * in `sandbox-agent-core`. Individual sandboxed agents can override this
+ * inherit the full nano baseline -- their operating contract lives in
+ * `sandbox-agent-core`, plus `nano-silent-reply` (added explicitly so
+ * customer-facing bots honour the NO_REPLY convention). Individual sandboxed
+ * agents can override this
  * list via their own prompt-config.json so different customer-facing
  * bots can have different core instructions.
  */
-const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember"];
+const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember", "nano-silent-reply"];
 
 /**
  * Default force-loaded skills per agent role/id.
