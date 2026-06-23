@@ -1,5 +1,7 @@
+import type { AuthProfileFailureReason } from "../auth-profiles.js";
 import { describeFailoverError } from "../failover-error.js";
 import { isTransientProviderLimitMessage } from "../pi-embedded-helpers/failover-matches.js";
+import type { FailoverReason } from "../pi-embedded-helpers.js";
 
 /**
  * Should this failure count towards a GENERIC provider cooldown?
@@ -30,4 +32,44 @@ export function isCooldownWorthyRateLimit(err: unknown): boolean {
     return false;
   }
   return true;
+}
+
+/**
+ * Map a classified {@link FailoverReason} to the {@link AuthProfileFailureReason}
+ * recorded on the failing auth profile (the short transient `cooldownUntil` bench
+ * written by `markAuthProfileFailure`), or `null` to NOT bench the profile.
+ *
+ * The transient bench is for ACCOUNT-specific failures only -- a bad credential,
+ * or a GENUINE usage/rate ceiling (the account actually at 100%). It must NOT
+ * fire for transient, provider-side signals, which are not the account's fault:
+ * benching a healthy account on them poisons same-provider fallback models and
+ * can lock a single-profile run behind an "all in cooldown" failure for a problem
+ * that clears on its own. (The deliberate 100%-usage lock is the SEPARATE
+ * `usageCooldownUntil` store, gated by {@link isCooldownWorthyRateLimit}; this
+ * mirrors that gate for the transient store.) Excluded:
+ *   - `timeout` / `context_too_small` -- transport/model-path / pre-flight, not auth
+ *   - `overloaded`                    -- HTTP 529, provider-wide capacity
+ *   - a `rate_limit` whose message reads as a TRANSIENT throttle (e.g. Anthropic's
+ *     bare "Rate limited" high-demand throttle) -- not the caller's ceiling
+ *
+ * A GENUINE `rate_limit` (carries an "exceeded"/"reached"/throughput/retry-after
+ * hallmark) still benches the account. `overloaded`/transient signals still drive
+ * MODEL fallback via their FailoverReason; only the profile cooldown is skipped.
+ */
+export function resolveAuthProfileFailureReason(
+  failoverReason: FailoverReason | null,
+  message?: string,
+): AuthProfileFailureReason | null {
+  if (
+    !failoverReason ||
+    failoverReason === "timeout" ||
+    failoverReason === "context_too_small" ||
+    failoverReason === "overloaded"
+  ) {
+    return null;
+  }
+  if (failoverReason === "rate_limit" && isTransientProviderLimitMessage(message ?? "")) {
+    return null;
+  }
+  return failoverReason;
 }

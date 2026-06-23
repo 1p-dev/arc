@@ -70,6 +70,7 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
+import { resolveAuthProfileFailureReason } from "../cooldown/failure-signal.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -949,22 +950,6 @@ export async function runEmbeddedPiAgent(
           runId: params.runId,
         });
       };
-      const resolveAuthProfileFailureReason = (
-        failoverReason: FailoverReason | null,
-      ): AuthProfileFailureReason | null => {
-        // Timeouts are transport/model-path failures, and context_too_small is a
-        // pre-flight fallback skip -- neither is an auth health signal, so they
-        // must not persist auth-profile failure state. (Excluding them also
-        // narrows FailoverReason to AuthProfileFailureReason.)
-        if (
-          !failoverReason ||
-          failoverReason === "timeout" ||
-          failoverReason === "context_too_small"
-        ) {
-          return null;
-        }
-        return failoverReason;
-      };
       const maybeBackoffBeforeOverloadFailover = async (reason: FailoverReason | null) => {
         if (reason !== "overloaded") {
           return;
@@ -1556,7 +1541,7 @@ export async function runEmbeddedPiAgent(
             const promptFailoverReason =
               promptErrorDetails.reason ?? classifyFailoverReason(errorText);
             const promptProfileFailureReason =
-              resolveAuthProfileFailureReason(promptFailoverReason);
+              resolveAuthProfileFailureReason(promptFailoverReason, errorText);
             await maybeMarkAuthProfileFailure({
               profileId: lastProfileId,
               reason: promptProfileFailureReason,
@@ -1653,7 +1638,7 @@ export async function runEmbeddedPiAgent(
           const failoverFailure = isFailoverAssistantError(lastAssistant);
           const assistantFailoverReason = classifyFailoverReason(lastAssistant?.errorMessage ?? "");
           const assistantProfileFailureReason =
-            resolveAuthProfileFailureReason(assistantFailoverReason);
+            resolveAuthProfileFailureReason(assistantFailoverReason, lastAssistant?.errorMessage ?? "");
           const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
           const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
           // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.

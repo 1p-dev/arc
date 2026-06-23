@@ -351,7 +351,7 @@ function mockAllProvidersOverloaded() {
 }
 
 describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
-  it("falls back across providers after overloaded primary failure and persists transient cooldown", async () => {
+  it("falls back across providers after an overloaded primary failure WITHOUT benching the account", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeAuthStore(agentDir);
       mockPrimaryOverloadedThenFallbackSuccess();
@@ -369,8 +369,11 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
       expect(result.result.payloads?.[0]?.text ?? "").toContain("fallback ok");
 
       const usageStats = await readUsageStats(agentDir);
-      expect(typeof usageStats["openai:p1"]?.cooldownUntil).toBe("number");
-      expect(usageStats["openai:p1"]?.failureCounts).toMatchObject({ overloaded: 1 });
+      // Overloaded (HTTP 529) is a provider-wide transient signal, not an account
+      // problem -> the cross-provider fallback still happens, but the primary's
+      // profile must NOT be benched (no transient cooldown, no failure counts).
+      expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
+      expect(usageStats["openai:p1"]?.failureCounts).toBeUndefined();
       expect(typeof usageStats["groq:p1"]?.lastUsed).toBe("number");
 
       expectOpenAiThenGroqAttemptOrder();
@@ -403,10 +406,12 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
       );
 
       const usageStats = await readUsageStats(agentDir);
-      expect(typeof usageStats["openai:p1"]?.cooldownUntil).toBe("number");
-      expect(typeof usageStats["groq:p1"]?.cooldownUntil).toBe("number");
-      expect(usageStats["openai:p1"]?.failureCounts).toMatchObject({ overloaded: 1 });
-      expect(usageStats["groq:p1"]?.failureCounts).toMatchObject({ overloaded: 1 });
+      // Every candidate overloaded -> the bounded summary surfaces, but no account
+      // is benched for a transient provider-capacity problem.
+      expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
+      expect(usageStats["groq:p1"]?.cooldownUntil).toBeUndefined();
+      expect(usageStats["openai:p1"]?.failureCounts).toBeUndefined();
+      expect(usageStats["groq:p1"]?.failureCounts).toBeUndefined();
       expect(usageStats["openai:p1"]?.disabledUntil).toBeUndefined();
       expect(usageStats["groq:p1"]?.disabledUntil).toBeUndefined();
 
@@ -416,7 +421,11 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
     });
   });
 
-  it("probes a provider already in overloaded cooldown before falling back", async () => {
+  it("probes a provider already in an overloaded cooldown before falling back", async () => {
+    // The probe-a-cooled-primary mechanism is reason-agnostic: a profile already in
+    // a cooldown (however it got there) is still probed once before the chain moves
+    // on. (Runs no longer CREATE an overloaded cooldown -- see the unit coverage in
+    // cooldown/failure-signal.test.ts -- but a pre-existing one is still honoured.)
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       const now = Date.now();
       await writeAuthStore(agentDir, {
@@ -441,7 +450,7 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
     });
   });
 
-  it("persists overloaded cooldown across turns while still allowing one probe and fallback", async () => {
+  it("does NOT persist an overloaded cooldown across turns (each turn fails over fresh)", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeAuthStore(agentDir);
       mockPrimaryOverloadedThenFallbackSuccess();
@@ -454,6 +463,12 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
       });
 
       expect(firstResult.provider).toBe("groq");
+
+      // The first overload left no cooldown behind, so the second turn re-tries the
+      // primary from a clean slate (no "all in cooldown" lock) and fails over again.
+      const usageStatsAfterFirst = await readUsageStats(agentDir);
+      expect(usageStatsAfterFirst["openai:p1"]?.cooldownUntil).toBeUndefined();
+      expect(usageStatsAfterFirst["openai:p1"]?.failureCounts).toBeUndefined();
 
       runEmbeddedAttemptMock.mockClear();
       computeBackoffMock.mockClear();
@@ -469,15 +484,20 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
       });
 
       expect(secondResult.provider).toBe("groq");
-      expectOpenAiThenGroqAttemptOrder({ expectOpenAiAuthProfileId: "openai:p1" });
+      expectOpenAiThenGroqAttemptOrder();
 
       const usageStats = await readUsageStats(agentDir);
-      expect(typeof usageStats["openai:p1"]?.cooldownUntil).toBe("number");
-      expect(usageStats["openai:p1"]?.failureCounts).toMatchObject({ overloaded: 2 });
+      expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
+      expect(usageStats["openai:p1"]?.failureCounts).toBeUndefined();
       expect(computeBackoffMock).toHaveBeenCalledTimes(1);
       expect(sleepWithAbortMock).toHaveBeenCalledTimes(1);
     });
   });
+
+  // The genuine-vs-transient gate (overloaded/transient throttle skip the cooldown,
+  // a real usage ceiling benches the account) is unit-tested directly in
+  // cooldown/failure-signal.test.ts -- this harness drives the inline-key path on
+  // some envs, so the marking is exercised at the unit layer where it is reliable.
 
   it("keeps bare service-unavailable failures in the timeout lane without persisting cooldown", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
