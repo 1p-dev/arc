@@ -251,6 +251,7 @@ export function ModelPickerModal({
   onSelect,
   onClear,
   onCompactRequest,
+  excludeNonChat = true,
   onClose,
 }: {
   models: ModelChoice[];
@@ -274,6 +275,10 @@ export function ModelPickerModal({
    * omitted, those rows remain disabled (purely informational).
    */
   onCompactRequest?: () => void;
+  /** This is the CHAT / agent-model picker (routing, cron, voice). It excludes
+   *  image/translate specialists (capabilities.chat === "unsupported") by
+   *  default; pass false only for a context that should list them. */
+  excludeNonChat?: boolean;
   onClose: () => void;
 }) {
   const [search, setSearch] = useState("");
@@ -391,12 +396,17 @@ export function ModelPickerModal({
           resolveProviderFamily(m.provider).label.toLowerCase().includes(q),
       );
     }
+    if (excludeNonChat) {
+      // Chat/agent picker -- drop image/translate specialists
+      // (capabilities.chat === "unsupported") so they never appear here.
+      list = list.filter((m) => m.capabilities?.chat !== "unsupported");
+    }
     if (capabilityFilters.size > 0 || usageFilters.size > 0) {
       list = list.filter(matchesCapabilityFilters);
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- matchesCapabilityFilters reads only the filter sets + providerMetaMap below
-  }, [models, search, providerFilter, capabilityFilters, usageFilters, providerMetaMap]);
+  }, [models, search, providerFilter, capabilityFilters, usageFilters, providerMetaMap, excludeNonChat]);
 
   // The currently-active model -- used as the cap for `currentSessionTokens`
   // in getModelFitStatus. See the comment on that function for why this
@@ -557,7 +567,9 @@ export function ModelPickerModal({
             { key: "translate", label: "Translate" },
             { key: "image", label: "Image" },
           ] as const
-        ).map((f) => (
+        )
+          .filter((f) => !excludeNonChat || (f.key !== "image" && f.key !== "translate"))
+          .map((f) => (
           <button
             key={f.key}
             type="button"
