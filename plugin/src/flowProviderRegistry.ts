@@ -506,7 +506,11 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
   const createdAt = existing?.createdAt ?? discovered.createdAt;
   const approvedAt = existing?.approvedAt ?? null;
   const approvedBy = existing?.approvedBy ?? null;
-  const lastError = existing?.lastError ?? null;
+  // Use the freshly discovered error (normally none) rather than carrying the
+  // existing one forward: a successful re-discovery should clear a stale error
+  // so provider health can be judged by lastError, not state alone. Paired with
+  // the `lastError = excluded.lastError` clause below.
+  const lastError = discovered.lastError ?? null;
   const managedBy = existing?.managedBy ?? discovered.managedBy ?? "compiled-artifact";
   const updatedAt = nowIso();
   getDb().prepare(
@@ -524,7 +528,8 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
       manifestHash = excluded.manifestHash,
       manifestJson = excluded.manifestJson,
       artifactJson = excluded.artifactJson,
-      updatedAt = excluded.updatedAt`,
+      updatedAt = excluded.updatedAt,
+      lastError = excluded.lastError`,
   ).run(
     sql(discovered.id),
     sql(discovered.workspaceId),
@@ -579,6 +584,7 @@ export function upsertChannelAdapterProvider(provider: FlowProvider): FlowProvid
       manifestHash = excluded.manifestHash,
       manifestJson = excluded.manifestJson,
       updatedAt = excluded.updatedAt,
+      lastError = excluded.lastError,
       managedBy = excluded.managedBy`,
   ).run(
     sql(provider.id),

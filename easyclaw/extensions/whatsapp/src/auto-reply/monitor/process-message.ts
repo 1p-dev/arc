@@ -9,7 +9,14 @@ import { shouldComputeCommandAuthorized } from "openclaw/plugin-sdk/command-auth
 import type { loadConfig } from "openclaw/plugin-sdk/config-runtime";
 import { resolveMarkdownTableMode } from "openclaw/plugin-sdk/config-runtime";
 import { recordSessionMetaFromInbound } from "openclaw/plugin-sdk/config-runtime";
+import {
+  deriveInboundMessageHookContext,
+  fireAndForgetHook,
+  toPluginMessageContext,
+  toPluginMessageReceivedEvent,
+} from "openclaw/plugin-sdk/hook-runtime";
 import { getAgentScopedMediaLocalRoots } from "openclaw/plugin-sdk/media-runtime";
+import { getGlobalHookRunner } from "openclaw/plugin-sdk/plugin-runtime";
 import {
   buildHistoryContextFromEntries,
   type HistoryEntry,
@@ -124,6 +131,41 @@ function resolvePinnedMainDmRecipient(params: {
     allowFrom: account.allowFrom,
     normalizeEntry: (entry) => normalizeE164(entry),
   });
+}
+
+/**
+ * Emit the `message_received` plugin hook for a real WhatsApp inbound message.
+ *
+ * Both Flowdown inbound bridges (the channel.message trigger dispatcher and the
+ * flow-wait dispatcher) listen only on this hook. WhatsApp's bespoke inbound
+ * pipeline previously never emitted it, so no real WhatsApp message could fire a
+ * channel.message trigger. This mirrors Telegram's `emitTelegramMessageReceivedHook`
+ * — building the canonical context from the already-finalized inbound payload and
+ * reusing the shared SDK mappers, so the bridges see the identical event shape.
+ */
+function emitWhatsAppMessageReceivedHook(
+  ctxPayload: Parameters<typeof deriveInboundMessageHookContext>[0],
+  isGroup: boolean,
+): void {
+  const hookRunner = getGlobalHookRunner();
+  if (!hookRunner?.hasHooks("message_received")) {
+    return;
+  }
+
+  const canonical = deriveInboundMessageHookContext(ctxPayload);
+  const event = toPluginMessageReceivedEvent(canonical);
+  event.metadata = {
+    ...event.metadata,
+    accountId: canonical.accountId,
+    conversationId: canonical.conversationId,
+    chatId: canonical.conversationId,
+    isGroup,
+  };
+
+  fireAndForgetHook(
+    Promise.resolve(hookRunner.runMessageReceived(event, toPluginMessageContext(canonical))),
+    "whatsapp: message_received plugin hook failed",
+  );
 }
 
 export async function processMessage(params: {
@@ -335,6 +377,11 @@ export async function processMessage(params: {
     OriginatingChannel: "whatsapp",
     OriginatingTo: params.msg.from,
   });
+
+  // Surface real WhatsApp inbound to plugin observers (Flowdown channel.message
+  // triggers and flow waits both gate on this hook). Fire after the context is
+  // finalized and before dispatch, mirroring Telegram.
+  emitWhatsAppMessageReceivedHook(ctxPayload, params.msg.chatType === "group");
 
   // Only update main session's lastRoute when DM actually IS the main session.
   // When dmScope="per-channel-peer", the DM uses an isolated sessionKey,
