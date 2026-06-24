@@ -74,8 +74,15 @@ const SURFACE_DESCRIPTORS: Record<string, { label: string; entryWorthy: boolean;
   webchat: { label: "webchat (Easy web app, replies render as markdown)", entryWorthy: false },
   voice: { label: "live voice call (replies are spoken aloud)", entryWorthy: false },
   "site-assist": {
+    // Registry-only (NOT entry-worthy): the panel is a passive viewer that adds
+    // no new formatting contract, and the UI attaches/detaches it on every page
+    // change / panel remount. Writing a transcript entry per transition floods
+    // the session with hidden `[system] Surface attached/detached` messages
+    // (observed: 200+ in one session), which the chat UI then reads as endless
+    // incoming activity -- a permanently "loading" thread. The standing
+    // [Active surfaces: ...] line still reflects the panel via the registry.
     label: "site-assist panel (operator is browsing the Easy app with this chat alongside)",
-    entryWorthy: true,
+    entryWorthy: false,
   },
   "easy-rider": {
     label: "easy-rider browser extension (operator's live browser session)",
