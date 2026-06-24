@@ -889,8 +889,13 @@ export function useJobsApi() {
       gw.request("job.delete", { jobId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
 
     // Delete a single run (and its tasks/activity) from a job; the job + other runs stay.
-    deleteRun: (jobId: string, runId: string) =>
-      gw.request("job.runDelete", { jobId, runId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
+    // Refused (ok:false, error:"run_busy") when the run still has a live task running.
+    deleteRun: (jobId: string, runId: string): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
+      gw.request("job.runDelete", { jobId, runId }).then((r) => {
+        if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;
+        const p = (r.payload ?? {}) as { error?: string; message?: string };
+        return { ok: false, error: p.error ?? "delete_failed", message: p.message } as const;
+      }),
 
     closeJob: (jobId: string): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
       gw.request("job.close", { jobId }).then((r) => {

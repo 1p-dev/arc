@@ -239,13 +239,29 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("job.runDelete", async ({ params, respond }: any) => {
     const { jobId, runId } = params as { jobId: string; runId: string };
-    if (!jobId || !runId) { respond(false, { error: "invalid", message: "jobId and runId are required." }); return; }
+    if (!jobId || !runId) { respond(true, { ok: false, error: "invalid", message: "jobId and runId are required." }); return; }
     try {
+      // Refuse if a task in this run is still live -- deleting it would orphan an
+      // active worker/planner session. Queued (pending/approved) and terminal
+      // tasks are fine to remove; the operator must cancel or let a running task
+      // finish first.
+      const tasks = await listTasks(jobId);
+      const live = tasks.filter((t) => t.runId === runId && (t.status === "claimed" || t.status === "planning"));
+      if (live.length > 0) {
+        respond(true, {
+          ok: false,
+          error: "run_busy",
+          message:
+            `This run has ${live.length} task(s) still running (${live.slice(0, 3).map((t) => t.title).join(", ")}${live.length > 3 ? ", ..." : ""}). ` +
+            `Cancel them or let them finish before deleting the run.`,
+        });
+        return;
+      }
       const result = await deleteRun(jobId, runId);
-      if (!result.deleted) { respond(false, { error: "not_found", message: `Run ${runId} not found on job ${jobId}.` }); return; }
-      respond(true, { deleted: true, jobId, runId });
+      if (!result.deleted) { respond(true, { ok: false, error: "not_found", message: `Run ${runId} not found on job ${jobId}.` }); return; }
+      respond(true, { ok: true, jobId, runId });
     } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to delete run" });
+      respond(true, { ok: false, error: "delete_failed", message: err?.message ?? "Failed to delete run" });
     }
   });
 

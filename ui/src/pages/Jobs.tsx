@@ -853,9 +853,10 @@ export default function Jobs() {
               `Delete this run?\n\nThis removes the run and its tasks and activity from the job. The job and its other runs stay.`,
             );
             if (!confirmed) return;
-            const ok = await api.deleteRun(job.id, runId);
-            if (ok) refresh();
-            else window.alert("Couldn't delete the run.");
+            const res = await api.deleteRun(job.id, runId);
+            if (res.ok) { refresh(); return; }
+            const failed = res as { ok: false; error: string; message?: string };
+            window.alert(`Couldn't delete the run.${failed.message ? `\n\n${failed.message}` : ""}`);
           }}
           scrollElement={pageScrollRef.current}
         />
