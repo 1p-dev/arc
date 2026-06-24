@@ -56,6 +56,26 @@ change it" — it's the points below.
   yourself — tell the operator which provider to connect (Settings → Providers or
   Image Models); it then appears in the list.
 
+## A service we have no built-in for — adapter-bound, read this
+
+Image generation is **adapter-bound**: it dispatches only to providers with a
+registered adapter — **google, openai, fal, xai, openrouter**. So do NOT promise
+to "connect" an arbitrary service for *images* the way you can for chat — most
+custom connections are chat-only.
+
+The ONE exception is a service that speaks the **OpenAI Images API**
+(`POST /v1/images/generations`, `b64_json`). Connect it with the `providers` tool
+(name + baseUrl + key), then generate with `model: "<connection>/<model-id>"` — a
+generic OpenAI-compatible adapter handles it. The key is read from the connection
+(vault) or a derived `<CONNECTION>_API_KEY` env var, so it works even for a host
+we were never told the name of.
+
+Its limits: OpenAI Images shape **only** — `size` works, `aspectRatio` /
+`resolution` and editing do not, and you must pass an explicit `model`. Services
+with bespoke APIs (Google's `:generateContent`, fal's model-path API, OpenRouter's
+chat-modality images) are **not** covered by the generic adapter — they need
+their own.
+
 ## The gotchas that actually bite — this is why the skill exists
 
 - **Geometry differs by provider. Do not send `aspectRatio` to OpenAI.** OpenAI image gen takes `size` only and *rejects* `aspectRatio` ("openai generate does not support aspectRatio overrides"). Google and fal take `aspectRatio` + `resolution`. If you don't know the provider, run `action="list"` first, or use `size` for OpenAI and `aspectRatio` for Google/fal.

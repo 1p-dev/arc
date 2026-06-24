@@ -89,6 +89,12 @@ Only ever use a key the operator gave you here — never invent or look one up. 
 subscription providers (Claude, ChatGPT, etc.) still sign in through the browser; this
 tool is for API-key endpoints.
 
+A custom connection gives you that endpoint's **chat** models. **Image generation is
+adapter-bound** — a custom connection only does images if the service speaks the
+OpenAI Images API (then `image_generate` with `model: "<connection>/<model>"` works via
+a generic adapter); otherwise it's chat-only. Don't promise image gen for an arbitrary
+service — see the `image-generation` skill.
+
 ## Switching — the way we do it here
 
 - Switch only when the operator asks, or when the task clearly needs it (e.g.

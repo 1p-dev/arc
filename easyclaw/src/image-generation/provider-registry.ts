@@ -5,6 +5,7 @@ import { loadOpenClawPlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
 import { BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS } from "./bundled-providers.js";
+import { buildOpenAICompatibleImageGenerationProvider } from "./openai-compatible-provider.js";
 
 const UNSAFE_PROVIDER_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -76,5 +77,20 @@ export function getImageGenerationProvider(
   if (!normalized) {
     return undefined;
   }
-  return buildProviderMaps(cfg).aliases.get(normalized);
+  const found = buildProviderMaps(cfg).aliases.get(normalized);
+  if (found) {
+    return found;
+  }
+  // Fallback: a custom OpenAI-compatible connection -- a provider we have no
+  // built-in/plugin adapter for, but that the operator connected with a baseUrl
+  // (the providers tool). Synthesise a generic OpenAI-Images adapter so image gen
+  // can target any OpenAI-Images-compatible endpoint -- the image equivalent of
+  // the chat custom-connect. A non-image endpoint simply errors at call time.
+  const providers = cfg?.models?.providers as
+    | Record<string, { baseUrl?: string } | undefined>
+    | undefined;
+  if (providers?.[normalized]?.baseUrl?.trim()) {
+    return buildOpenAICompatibleImageGenerationProvider(normalized);
+  }
+  return undefined;
 }

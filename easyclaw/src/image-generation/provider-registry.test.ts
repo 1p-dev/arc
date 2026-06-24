@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OpenClawConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 
@@ -33,6 +34,20 @@ describe("image-generation provider registry", () => {
         .sort(),
     ).toEqual(["fal", "google", "openai", "openrouter", "xai"]);
     expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
+  });
+
+  it("synthesizes a generic OpenAI-compatible provider for a custom connection", () => {
+    const cfg = {
+      models: { providers: { myimg: { baseUrl: "https://example.com/v1" } } },
+    } as unknown as OpenClawConfig;
+    // A built-in still wins by id.
+    expect(getImageGenerationProvider("openai", cfg)?.id).toBe("openai");
+    // A custom connection (baseUrl present, no built-in) -> generic adapter.
+    const custom = getImageGenerationProvider("myimg", cfg);
+    expect(custom?.id).toBe("myimg");
+    expect(typeof custom?.generateImage).toBe("function");
+    // An unknown id with no connection -> nothing.
+    expect(getImageGenerationProvider("nope", cfg)).toBeUndefined();
   });
 
   it("uses active plugin providers without loading from disk", () => {
