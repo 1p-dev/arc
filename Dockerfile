@@ -224,8 +224,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     zip \
     # Network/sync
     rsync rclone \
-    # Python package manager (for pip-installable tools)
-    python3-pip \
+    # Python package managers: pip for libraries, pipx for isolated CLI tools.
+    # pipx installs land on the PVC via PIPX_HOME/PIPX_BIN_DIR (set below), so
+    # tools installed with it survive restarts; the pipx binary itself is baked
+    # into the image here, before the EASY_TOOLS redirect.
+    python3-pip pipx \
     && rm -rf /var/lib/apt/lists/*
 # Chrome Headless Shell (latest stable from Chrome for Testing)
 RUN CHROME_JSON=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json) \
@@ -468,7 +471,16 @@ ENV UV_TOOL_DIR=${EASY_TOOLS}/uv/tools
 ENV UV_TOOL_BIN_DIR=${EASY_TOOLS}/bin
 ENV UV_PYTHON_INSTALL_DIR=${EASY_TOOLS}/uv/python
 ENV UV_CACHE_DIR=${EASY_TOOLS}/uv/cache
-ENV PATH="${EASY_TOOLS}/bin:${EASY_TOOLS}/npm/bin:${EASY_TOOLS}/pip/bin:${EASY_TOOLS}/cargo/bin:${PATH}"
+# pnpm: PNPM_HOME holds the global bin AND the global package/store tree, so
+# `pnpm add -g <x>` survives restarts. pnpm v11 puts binaries in $PNPM_HOME/bin,
+# v10 (current) directly in $PNPM_HOME — both are on PATH below to be safe.
+ENV PNPM_HOME=${EASY_TOOLS}/pnpm
+# Yarn (Berry): no `yarn global add`, so there are no global binaries to persist,
+# but keep its global data + cache on the PVC. Classic yarn honours
+# YARN_CACHE_FOLDER too.
+ENV YARN_GLOBAL_FOLDER=${EASY_TOOLS}/yarn
+ENV YARN_CACHE_FOLDER=${EASY_TOOLS}/yarn/cache
+ENV PATH="${EASY_TOOLS}/bin:${EASY_TOOLS}/npm/bin:${EASY_TOOLS}/pip/bin:${EASY_TOOLS}/cargo/bin:${PNPM_HOME}/bin:${PNPM_HOME}:${PATH}"
 ENV FLOWDOWN_CLI_PATH=/app/team-orchestration/flowdown/runtime/cli/flowdown.mjs
 # Google Workspace CLI (gws) is NOT baked -- the user installs it on demand (e.g.
 # `npm i -g @googleworkspace/cli`, or the static musl binary into $EASY_TOOLS/bin)
@@ -490,8 +502,10 @@ RUN printf '%s\n' \
       'export CARGO_HOME="$EASY_TOOLS/cargo" RUSTUP_HOME="$EASY_TOOLS/rustup" GOPATH="$EASY_TOOLS/go" GOBIN="$EASY_TOOLS/bin"' \
       'export UV_TOOL_DIR="$EASY_TOOLS/uv/tools" UV_TOOL_BIN_DIR="$EASY_TOOLS/bin"' \
       'export UV_PYTHON_INSTALL_DIR="$EASY_TOOLS/uv/python" UV_CACHE_DIR="$EASY_TOOLS/uv/cache"' \
+      'export PNPM_HOME="$EASY_TOOLS/pnpm"' \
+      'export YARN_GLOBAL_FOLDER="$EASY_TOOLS/yarn" YARN_CACHE_FOLDER="$EASY_TOOLS/yarn/cache"' \
       'export GOOGLE_WORKSPACE_CLI_CONFIG_DIR=/data/state/gws GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file' \
-      'export PATH="$EASY_TOOLS/bin:$EASY_TOOLS/npm/bin:$EASY_TOOLS/pip/bin:$EASY_TOOLS/cargo/bin:$PATH"' \
+      'export PATH="$EASY_TOOLS/bin:$EASY_TOOLS/npm/bin:$EASY_TOOLS/pip/bin:$EASY_TOOLS/cargo/bin:$PNPM_HOME/bin:$PNPM_HOME:$PATH"' \
       > /etc/profile.d/easy-tools.sh
 
 # Jiti runtime cache dir (writable by the gateway user). With extensions

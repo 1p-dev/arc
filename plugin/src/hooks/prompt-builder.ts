@@ -224,9 +224,10 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           "Only the directories listed above persist across restarts and redeploys. In plain terms, only these folders persist:",
           "  - the State directory (and the Config directory inside it) — config, agents, skills, engram, jobs",
           "  - your Workspace directory — your own files and notes",
-          `  - the tools directory \`${toolsDir}\` — tools you install survive too (npm -g, pip, cargo, go, or a binary you drop in \`${toolsDir}/bin\`; npm/pip and your PATH already point here)`,
+          `  - the tools directory \`${toolsDir}\` — tools you install survive too (\`npm i -g\`, \`pnpm add -g\`, \`pip install\`, \`pipx install\`, \`uv tool install\`, or a binary you drop in \`${toolsDir}/bin\`; these managers and your PATH already point here)`,
           `Everything else is temporary scratch space, wiped on every restart: the home directory (including \`~/.config\`), the app code, \`/tmp\`, the legacy \`/data/tools\`, and anything you install or save outside the persistent directories above.`,
           `So install durable tools into \`${toolsDir}\`, and keep files you need under the State or Workspace directory. Anything written elsewhere disappears when the pod restarts.`,
+          `Don't use \`sudo\` or \`apt-get\` to install software — you don't have sudo, and those changes land on the ephemeral image layer and are wiped on the next restart, so they never persist. Use the package managers already supplied and wired to the tools dir above (all on your PATH): \`npm i -g\` / \`pnpm add -g\` for Node, \`pip install\` / \`pipx install\` / \`uv tool install\` for Python.`,
         );
       }
       const publicUrl = process.env.OPENCLAW_PUBLIC_URL?.trim().replace(/\/+$/, "");
