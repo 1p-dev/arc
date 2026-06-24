@@ -4,6 +4,8 @@ import { Check, Loader2 } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { groupModelsByFamily } from "@/components/modelProviders";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 // The image-generation default lives in gateway config at
 // `agents.defaults.imageGenerationModel` (a `provider/model` ref, accepted as a
@@ -40,7 +42,45 @@ function formatReleased(iso: string | undefined): string | undefined {
 
 type ImageOption = ModelChoice & { imported: boolean };
 
+const IMAGES_ASSIST_DEF = defineAssist({
+  id: "settings-images",
+  title: "Image Models",
+  coverage: {
+    level: "partial",
+    notes:
+      "The assistant generates images and can list and recommend image models; choosing the default " +
+      "on this tab is the operator's pick (a single config setting). Generating is a tool, not this page.",
+  },
+  summary:
+    "Settings → Images (the Image Models tab): pick the default model the image-generation tool uses, " +
+    "from the image-capable models of connected providers (plus an Automatic option). Image generation " +
+    "is billed per image. The assistant generates images and recommends models with its tools; setting " +
+    "the default here is the operator's pick.",
+  skills: ["ui-images"],
+  panel: {
+    title: "Image Models",
+    placeholder: "Ask about image models…",
+    greeting: "I can generate an image, or help you pick which model draws them by default.",
+  },
+  prompts: [
+    {
+      id: "pick-image-model",
+      label: "Which image model should I use?",
+      prompt:
+        "Help me choose a default image-generation model from the ones I have connected -- what each is " +
+        "good at, and the cost trade-off.",
+    },
+    {
+      id: "generate-image",
+      label: "Generate an image",
+      mode: "draft",
+      prompt: "Generate an image for me: ",
+    },
+  ],
+});
+
 export function ImagesSection() {
+  useAssistDefinition(IMAGES_ASSIST_DEF, "tab");
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const { models, loading: modelsLoading } = useConnectedModels();

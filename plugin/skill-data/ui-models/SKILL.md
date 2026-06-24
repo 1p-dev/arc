@@ -1,6 +1,6 @@
 ---
 name: ui-models
-description: "The Settings → Models page (the Model Router UI): what each tab shows (Default chain, Advanced Routing, Simulate), how the page maps to the routing and models tools, live-update and draft behaviour, and how to help the operator from the site-assist panel. The config-routing skill holds the routing semantics (precedence, predicates, capability grades, recipes)."
+description: "The Settings → Agent Models page (labelled 'Agent Models' in the tab bar; route /settings/models) -- the Model Router UI for the models agents run on: what each tab shows (Default chain, Advanced Routing, Simulate), how it maps to the routing and models tools, live-update and draft behaviour. Image-generation models are a separate tab (Image Models); the ui-images skill covers those. The config-routing skill holds the routing semantics (precedence, predicates, capability grades, recipes)."
 parent: ui-settings
 metadata:
   openclaw:
@@ -8,9 +8,11 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Settings → Models (the Model Router UI)
+# Settings → Agent Models (the Model Router UI)
 
-The Models page IS the model router. Three tabs, each its own route -- a marker for one of these surfaces means the operator is on that tab, not the page as a whole:
+The tab bar labels this **Agent Models** -- the models the operator's AGENTS run on (chat, jobs, flows). The route is still `/settings/models`. Image-generation models moved to a separate **Image Models** tab (Settings → Images); the `ui-images` skill covers those, not this one.
+
+This page IS the model router. Three tabs, each its own route -- a marker for one of these surfaces means the operator is on that tab, not the page as a whole:
 
 - `/settings/models` -- **Default** tab: the catch-all chain editor. First entry is the primary, the rest are ordered fallbacks. Model rows carry capability badges; a red "Not Agentic" marker on a chain means a member is graded non-agentic.
 - `/settings/models/routing` -- **Advanced Routing**: the ordered first-match rule list. Rules are edited in a modal; the human scenario names (Job workers, Voice calls, ...) are sugar that compiles to the raw conditions. A rule with an empty chain shows as disabled and never fires.
@@ -35,6 +37,7 @@ Common destinations from here, with the routes to build links from -- the route 
 - Advanced routing rules -- `/settings/models/routing`
 - Routing simulator -- `/settings/models/simulate`
 - Provider sign-in and auth order -- `/settings/providers`
+- Image-generation models -- `/settings/images`
 - Token and cost usage -- `/usage`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

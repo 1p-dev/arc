@@ -597,7 +597,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Providers tab.",
     },
     summary:
-      "Settings → Models, Default tab: the catch-all model chain editor. The first entry is the " +
+      "Settings → Agent Models, Default tab: the catch-all model chain editor. The first entry is the " +
       "primary model, the rest are ordered fallbacks tried when a provider fails. Rows carry " +
       "capability badges; changes auto-save and the page updates live when routing changes via tools.",
     skills: ["ui-models"],
@@ -621,7 +621,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Providers tab.",
     },
     summary:
-      "Settings → Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
+      "Settings → Agent Models, Advanced Routing tab: the ordered first-match rule list. Each rule ANDs " +
       "its conditions (agent, surface, task, job, flow, channel) and routes to its own model chain; " +
       "rules are edited in a modal and scenario names compile to raw predicates. Changes auto-save.",
     skills: ["ui-models"],
@@ -645,7 +645,7 @@ const MODELS_ASSIST_DEFS = [
       notes: "Provider sign-in and auth ordering live on the Providers tab.",
     },
     summary:
-      "Settings → Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
+      "Settings → Agent Models, Simulate tab: resolves which model chain a given context (agent, surface, " +
       "task, job, flow, channel) would get, mirroring the routing tool's simulate action. Use it to " +
       "verify rules after changes.",
     skills: ["ui-models"],
