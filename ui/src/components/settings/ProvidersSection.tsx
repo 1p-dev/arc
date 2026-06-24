@@ -1056,14 +1056,15 @@ export function ProvidersSection({
                             <span className="text-[11px] text-destructive truncate">{test.error}</span>
                           </div>
                         )}
-                        {/* Image-only provider (fal): no chat probe to run, so
-                            confirm the connection is set up and point at the real
-                            check rather than leaving it looking untested. */}
+                        {/* Image-only provider (fal): no chat probe runs, so the
+                            API was NOT called. Report the honest state -- the key
+                            is configured/stored -- and point at the real check
+                            (generate an image) rather than implying it's verified. */}
                         {test.status === "image" && (
                           <div className="flex items-center gap-1.5 min-w-0">
-                            <Check className="w-3 h-3 text-green-500 shrink-0" />
-                            <span className="text-[11px] text-green-600 truncate">
-                              Connected &middot; image generation (generate an image to verify)
+                            <ImageIcon className="w-3 h-3 text-sky-500 shrink-0" />
+                            <span className="text-[11px] text-sky-600 truncate">
+                              Configured: Generate an image to verify
                             </span>
                           </div>
                         )}
