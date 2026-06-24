@@ -1,7 +1,6 @@
 ---
 name: ui-assistant-sitemap
-description: "Index of the Easy web UI's main areas and their site-assist coverage: what each area is in one line, which surfaces publish assist definitions, and which ui-* skill serves them. Linked from ui-assistant; updated whenever a page gains coverage. For the full route-to-page map use web-ui-pages."
-parent: ui-assistant
+description: "Map of the Easy web UI: every main area (Agents, Settings, Workspaces, Jobs, Skills, Manage, Usage, Dashboard, Search, Backups, Devices) on one line with its route, what it does, and which ui-* skill covers it -- plus the page chrome (top bar, sidebar). Load it to find where a feature lives, decide which page to send the operator to, or check whether a surface has dedicated assist coverage. The web-ui-pages skill is the full route-to-page map; this is the coverage index over it."
 metadata:
   openclaw:
     emoji: "\U0001F5FA"
