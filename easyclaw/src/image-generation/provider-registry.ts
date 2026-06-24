@@ -5,7 +5,10 @@ import { loadOpenClawPlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
 import { BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS } from "./bundled-providers.js";
-import { buildOpenAICompatibleImageGenerationProvider } from "./openai-compatible-provider.js";
+import {
+  buildOpenAICompatibleImageGenerationProvider,
+  isOpenAiCompatibleImageConnection,
+} from "./openai-compatible-provider.js";
 
 const UNSAFE_PROVIDER_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -89,11 +92,7 @@ export function getImageGenerationProvider(
   const providers = cfg?.models?.providers as
     | Record<string, { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined>
     | undefined;
-  const entry = providers?.[normalized];
-  const openAiCompatible =
-    Boolean(entry?.imageBaseUrl?.trim()) ||
-    (Boolean(entry?.baseUrl?.trim()) && entry?.api === "openai-completions");
-  if (openAiCompatible) {
+  if (isOpenAiCompatibleImageConnection(providers?.[normalized])) {
     return buildOpenAICompatibleImageGenerationProvider(normalized);
   }
   return undefined;

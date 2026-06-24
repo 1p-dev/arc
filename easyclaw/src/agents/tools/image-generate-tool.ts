@@ -1,7 +1,10 @@
 import { Type } from "@sinclair/typebox";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import { discoverCustomImageModels } from "../../image-generation/openai-compatible-provider.js";
+import {
+  discoverCustomImageModels,
+  isOpenAiCompatibleImageConnection,
+} from "../../image-generation/openai-compatible-provider.js";
 import {
   generateImage,
   listRuntimeImageGenerationProviders,
@@ -607,16 +610,11 @@ export function createImageGenerateTool(options?: {
           string,
           { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined
         >;
-        // Only OpenAI-COMPATIBLE custom connections speak the OpenAI Images API.
-        // Skip ollama-native / anthropic / etc. unless an explicit imageBaseUrl
-        // opts them in.
-        const isOpenAiCompatibleImage = (
-          entry: { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined,
-        ): boolean =>
-          Boolean(entry?.imageBaseUrl?.trim()) ||
-          (Boolean(entry?.baseUrl?.trim()) && entry?.api === "openai-completions");
+        // Only OpenAI-compatible custom connections speak the OpenAI Images API
+        // (shared predicate with the registry fallback; skips ollama-native /
+        // anthropic / etc. unless an explicit imageBaseUrl opts them in).
         const customIds = Object.keys(cfgProviders).filter(
-          (id) => !builtInIds.has(id) && isOpenAiCompatibleImage(cfgProviders[id]),
+          (id) => !builtInIds.has(id) && isOpenAiCompatibleImageConnection(cfgProviders[id]),
         );
         const discoveries = await Promise.all(
           customIds.map(async (id) => ({

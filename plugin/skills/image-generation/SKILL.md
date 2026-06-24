@@ -76,6 +76,11 @@ discovers and returns the available image models — re-run with one.) The key i
 read from the connection (vault) or a derived `<CONNECTION>_API_KEY` env var, so it
 works even for a host we were never told the name of.
 
+**Just connected it and `action="list"` doesn't show it yet?** That's expected, not
+a broken connection. The agent's tools captured their config at the start of the
+turn, so a just-added provider isn't visible until the model caches refresh: run
+`oc_flush_model_caches` (or simply retry on the next turn) and it appears.
+
 Its limits: OpenAI Images shape **only** — `size` works, `aspectRatio` /
 `resolution` and editing do not. Services with bespoke APIs (Google's
 `:generateContent`, fal's model-path API, OpenRouter's chat-modality images) are

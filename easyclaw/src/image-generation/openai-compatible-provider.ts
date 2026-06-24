@@ -43,6 +43,29 @@ function resolveCustomBaseUrl(
   return direct || undefined;
 }
 
+/** apiTypes whose custom connections speak the OpenAI Images API
+ *  (POST {baseUrl}/images/generations). "openai-responses" also covers Azure
+ *  OpenAI custom connections, which onboard with that api and host gpt-image /
+ *  DALL-E. ollama-native / anthropic / google / etc. are NOT included -- they
+ *  use bespoke shapes (or expose no image API at all). */
+const IMAGE_OK_APIS = new Set(["openai-completions", "openai-responses"]);
+
+/** Is a custom connection eligible for the generic OpenAI-Images adapter? True
+ *  when it carries an explicit imageBaseUrl opt-in, OR a baseUrl plus an
+ *  OpenAI-compatible api. Single source of truth for the registry fallback AND
+ *  the action="list" discovery filter, so the two cannot drift. */
+export function isOpenAiCompatibleImageConnection(
+  entry: { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined,
+): boolean {
+  if (!entry) {
+    return false;
+  }
+  if (entry.imageBaseUrl?.trim()) {
+    return true;
+  }
+  return Boolean(entry.baseUrl?.trim()) && IMAGE_OK_APIS.has(entry.api ?? "");
+}
+
 async function resolveCustomApiKey(
   providerId: string,
   req: {
@@ -141,6 +164,13 @@ const modelDiscoveryCache = new Map<
   { value: { imageModels: string[]; otherModels: string[]; error?: string }; expires: number }
 >();
 
+/** Clear the live model-discovery cache. Wired into flushModelProviderCaches so
+ *  an operator flush after a key/connection change takes effect at once rather
+ *  than lingering for the 15s TTL. */
+export function clearImageModelDiscoveryCache(): void {
+  modelDiscoveryCache.clear();
+}
+
 /** Discover the image models a CUSTOM connection exposes -- resolve its baseUrl +
  *  key, then list /models (cached briefly so a repeated action="list" doesn't
  *  re-hammer the endpoint). Returns null when the id has no custom baseUrl. */
@@ -159,7 +189,11 @@ export async function discoverCustomImageModels(params: {
     return null;
   }
   const now = Date.now();
-  const cached = modelDiscoveryCache.get(baseUrl);
+  // Key on provider-id + baseUrl, NOT baseUrl alone: two distinct connections can
+  // share an endpoint (e.g. api.x.ai/v1) yet resolve DIFFERENT keys, so a
+  // baseUrl-only key would let one ride the other's model list + auth context.
+  const cacheKey = `${params.providerId}\u0000${baseUrl}`;
+  const cached = modelDiscoveryCache.get(cacheKey);
   if (cached && cached.expires > now) {
     return { baseUrl, ...cached.value };
   }
@@ -168,7 +202,7 @@ export async function discoverCustomImageModels(params: {
     agentDir: params.agentDir,
   });
   const result = await fetchOpenAICompatibleModels(baseUrl, apiKey);
-  modelDiscoveryCache.set(baseUrl, { value: result, expires: now + MODEL_DISCOVERY_TTL_MS });
+  modelDiscoveryCache.set(cacheKey, { value: result, expires: now + MODEL_DISCOVERY_TTL_MS });
   return { baseUrl, ...result };
 }
 

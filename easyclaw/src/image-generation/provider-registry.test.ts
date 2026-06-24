@@ -41,6 +41,7 @@ describe("image-generation provider registry", () => {
       models: {
         providers: {
           myimg: { baseUrl: "https://example.com/v1", api: "openai-completions" },
+          azureish: { baseUrl: "https://my.openai.azure.com/v1", api: "openai-responses" },
           ollamaish: { baseUrl: "https://ollama.com", api: "ollama" },
           imgoverride: {
             baseUrl: "https://chat.test",
@@ -56,6 +57,8 @@ describe("image-generation provider registry", () => {
     const custom = getImageGenerationProvider("myimg", cfg);
     expect(custom?.id).toBe("myimg");
     expect(typeof custom?.generateImage).toBe("function");
+    // openai-responses (Azure OpenAI) also speaks the Images API -> generic adapter.
+    expect(getImageGenerationProvider("azureish", cfg)?.id).toBe("azureish");
     // ollama-native (no imageBaseUrl) -> NOT an image provider.
     expect(getImageGenerationProvider("ollamaish", cfg)).toBeUndefined();
     // An explicit imageBaseUrl opts a connection in regardless of api.

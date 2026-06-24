@@ -1,7 +1,8 @@
 // Unified flush for every in-process cache that can make the gateway serve a
 // stale view of models or providers: auth-profile snapshots, the model
 // catalog, provider runtime hooks, the plugin manifest registry, model
-// pricing, and the per-provider model caches.
+// pricing, the per-provider model caches, and the custom-connection image
+// model discovery cache.
 //
 // Why this exists: after a token refresh, a catalogue edit, or a provider
 // add/remove, the on-disk truth changes but these in-memory caches keep
@@ -16,14 +17,15 @@
 // catalogue cache and the UI's snapshot caches are flushed by their own layers
 // alongside this (see plugin easy-models cache + UI invalidateProvider*).
 
-import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
-import { emitCatalogChanged } from "./providers/events.js";
-import { resetModelCatalogCache } from "./model-catalog.js";
-import { clearChutesModelCache } from "./chutes-models.js";
-import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
-import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
-import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
 import { clearGatewayModelPricingCache } from "../gateway/model-pricing-cache.js";
+import { clearImageModelDiscoveryCache } from "../image-generation/openai-compatible-provider.js";
+import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.js";
+import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
+import { clearChutesModelCache } from "./chutes-models.js";
+import { resetModelCatalogCache } from "./model-catalog.js";
+import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
+import { emitCatalogChanged } from "./providers/events.js";
 
 export type ModelProviderCacheFlushResult = {
   cleared: string[];
@@ -56,6 +58,7 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   run("model-pricing", clearGatewayModelPricingCache);
   run("chutes-models", clearChutesModelCache);
   run("opencode-zen-models", clearOpencodeZenModelCache);
+  run("image-model-discovery", clearImageModelDiscoveryCache);
 
   // The model/provider lists the UI pickers read just changed -- tell connected
   // clients to refetch without a page reload. Covers the models.flushCaches RPC +
