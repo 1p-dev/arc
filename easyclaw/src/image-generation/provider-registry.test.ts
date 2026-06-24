@@ -36,16 +36,30 @@ describe("image-generation provider registry", () => {
     expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
   });
 
-  it("synthesizes a generic OpenAI-compatible provider for a custom connection", () => {
+  it("synthesizes a generic provider only for OpenAI-compatible custom connections", () => {
     const cfg = {
-      models: { providers: { myimg: { baseUrl: "https://example.com/v1" } } },
+      models: {
+        providers: {
+          myimg: { baseUrl: "https://example.com/v1", api: "openai-completions" },
+          ollamaish: { baseUrl: "https://ollama.com", api: "ollama" },
+          imgoverride: {
+            baseUrl: "https://chat.test",
+            api: "ollama",
+            imageBaseUrl: "https://img.test/v1",
+          },
+        },
+      },
     } as unknown as OpenClawConfig;
     // A built-in still wins by id.
     expect(getImageGenerationProvider("openai", cfg)?.id).toBe("openai");
-    // A custom connection (baseUrl present, no built-in) -> generic adapter.
+    // OpenAI-compatible custom connection -> generic adapter.
     const custom = getImageGenerationProvider("myimg", cfg);
     expect(custom?.id).toBe("myimg");
     expect(typeof custom?.generateImage).toBe("function");
+    // ollama-native (no imageBaseUrl) -> NOT an image provider.
+    expect(getImageGenerationProvider("ollamaish", cfg)).toBeUndefined();
+    // An explicit imageBaseUrl opts a connection in regardless of api.
+    expect(getImageGenerationProvider("imgoverride", cfg)?.id).toBe("imgoverride");
     // An unknown id with no connection -> nothing.
     expect(getImageGenerationProvider("nope", cfg)).toBeUndefined();
   });

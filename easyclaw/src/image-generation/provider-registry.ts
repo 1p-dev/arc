@@ -81,15 +81,19 @@ export function getImageGenerationProvider(
   if (found) {
     return found;
   }
-  // Fallback: a custom OpenAI-compatible connection -- a provider we have no
-  // built-in/plugin adapter for, but that the operator connected with a baseUrl
-  // (the providers tool). Synthesise a generic OpenAI-Images adapter so image gen
-  // can target any OpenAI-Images-compatible endpoint -- the image equivalent of
-  // the chat custom-connect. A non-image endpoint simply errors at call time.
+  // Fallback: a custom OpenAI-COMPATIBLE connection (api "openai-completions", or
+  // an explicit imageBaseUrl opt-in) that we have no built-in adapter for.
+  // Synthesise a generic OpenAI-Images adapter -- the image equivalent of the chat
+  // custom-connect. Other apiTypes (ollama-native, anthropic, ...) do NOT speak the
+  // OpenAI Images API and are skipped (NOT treated as image providers).
   const providers = cfg?.models?.providers as
-    | Record<string, { baseUrl?: string } | undefined>
+    | Record<string, { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined>
     | undefined;
-  if (providers?.[normalized]?.baseUrl?.trim()) {
+  const entry = providers?.[normalized];
+  const openAiCompatible =
+    Boolean(entry?.imageBaseUrl?.trim()) ||
+    (Boolean(entry?.baseUrl?.trim()) && entry?.api === "openai-completions");
+  if (openAiCompatible) {
     return buildOpenAICompatibleImageGenerationProvider(normalized);
   }
   return undefined;

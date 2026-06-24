@@ -605,12 +605,18 @@ export function createImageGenerateTool(options?: {
         const builtInIds = new Set(providers.map((provider) => provider.id));
         const cfgProviders = (effectiveCfg?.models?.providers ?? {}) as Record<
           string,
-          { baseUrl?: string; imageBaseUrl?: string } | undefined
+          { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined
         >;
+        // Only OpenAI-COMPATIBLE custom connections speak the OpenAI Images API.
+        // Skip ollama-native / anthropic / etc. unless an explicit imageBaseUrl
+        // opts them in.
+        const isOpenAiCompatibleImage = (
+          entry: { baseUrl?: string; imageBaseUrl?: string; api?: string } | undefined,
+        ): boolean =>
+          Boolean(entry?.imageBaseUrl?.trim()) ||
+          (Boolean(entry?.baseUrl?.trim()) && entry?.api === "openai-completions");
         const customIds = Object.keys(cfgProviders).filter(
-          (id) =>
-            !builtInIds.has(id) &&
-            Boolean(cfgProviders[id]?.imageBaseUrl?.trim() || cfgProviders[id]?.baseUrl?.trim()),
+          (id) => !builtInIds.has(id) && isOpenAiCompatibleImage(cfgProviders[id]),
         );
         const discoveries = await Promise.all(
           customIds.map(async (id) => ({
