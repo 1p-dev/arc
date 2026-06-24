@@ -16,7 +16,6 @@ const XAI_DEFAULT_IMAGE_BASE_URL = "https://api.x.ai/v1";
 // image_generate `allowFallback` change made pinned-model failures report.
 const XAI_DEFAULT_IMAGE_MODEL = "grok-imagine-image-quality";
 const XAI_IMAGE_MODELS = [XAI_DEFAULT_IMAGE_MODEL];
-const DEFAULT_OUTPUT_MIME = "image/jpeg";
 const XAI_SUPPORTED_ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "2:3", "3:2"] as const;
 
 type XaiImageApiResponse = {
@@ -29,6 +28,40 @@ type XaiImageApiResponse = {
 function resolveXaiBaseUrl(cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"]): string {
   const direct = cfg?.models?.providers?.xai?.baseUrl?.trim();
   return direct || XAI_DEFAULT_IMAGE_BASE_URL;
+}
+
+// xAI returns base64 image bytes with no content-type, so detect the format from
+// the magic bytes (matching how fal/google derive the mime) rather than assuming.
+function sniffImageMime(buffer: Buffer): string {
+  if (
+    buffer.length >= 4 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47
+  ) {
+    return "image/png";
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.toString("ascii", 0, 4) === "RIFF" &&
+    buffer.toString("ascii", 8, 12) === "WEBP"
+  ) {
+    return "image/webp";
+  }
+  return "image/png";
+}
+
+function fileExtensionForMimeType(mimeType: string): string {
+  const normalized = mimeType.toLowerCase().trim();
+  if (normalized.includes("jpeg")) {
+    return "jpg";
+  }
+  const slashIndex = normalized.indexOf("/");
+  return slashIndex >= 0 ? normalized.slice(slashIndex + 1) || "png" : "png";
 }
 
 export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
@@ -116,10 +149,12 @@ export function buildXaiImageGenerationProvider(): ImageGenerationProvider {
           if (!entry.b64_json) {
             return null;
           }
+          const buffer = Buffer.from(entry.b64_json, "base64");
+          const mimeType = sniffImageMime(buffer);
           return {
-            buffer: Buffer.from(entry.b64_json, "base64"),
-            mimeType: DEFAULT_OUTPUT_MIME,
-            fileName: `image-${index + 1}.jpg`,
+            buffer,
+            mimeType,
+            fileName: `image-${index + 1}.${fileExtensionForMimeType(mimeType)}`,
             ...(entry.revised_prompt ? { revisedPrompt: entry.revised_prompt } : {}),
           };
         })
