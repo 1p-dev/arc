@@ -28,14 +28,14 @@ function resolveCurrentRef(value: string | { primary?: string } | undefined): st
   return value.primary?.trim() || null;
 }
 
-/** A trimmed one-liner from the curated description, for the picker row. */
-function trimDescription(text: string | undefined, max = 140): string | undefined {
-  const t = text?.trim();
-  if (!t) return undefined;
-  if (t.length <= max) return t;
-  const cut = t.slice(0, max);
-  const lastSpace = cut.lastIndexOf(" ");
-  return `${cut.slice(0, lastSpace > 0 ? lastSpace : max).trimEnd()}…`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2026-02-19" -> "Feb 2026", for the picker card. */
+function formatReleased(iso: string | undefined): string | undefined {
+  if (!iso) return undefined;
+  const [y, m] = iso.split("-");
+  const mi = Number(m) - 1;
+  return y && mi >= 0 && mi < 12 ? `${MONTHS[mi]} ${y}` : iso;
 }
 
 type ImageOption = ModelChoice & { imported: boolean };
@@ -180,36 +180,45 @@ export function ImagesSection() {
                 ) : null}
                 {family.label}
               </div>
-              <div className="space-y-1.5">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {famModels.map((m) => {
                   const ref = `${m.provider}/${m.id}`;
                   const selected = currentRef === ref;
-                  const desc = trimDescription(m.description ?? m.tagline);
+                  const released = formatReleased(m.releasedAt);
+                  const description = m.description ?? m.tagline;
                   return (
                     <button
                       key={ref}
                       type="button"
                       disabled={saving !== null}
                       onClick={() => apply(ref)}
-                      className={`w-full text-left rounded-md border p-3 text-sm flex items-start gap-3 ${
+                      className={`flex flex-col gap-1 rounded-md border p-3 text-left text-sm ${
                         selected ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"
                       }`}
                     >
-                      <span className="mt-0.5 h-4 w-4 shrink-0">
-                        {selected ? <Check className="h-4 w-4 text-primary" /> : null}
-                      </span>
-                      <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        {selected ? <Check className="h-4 w-4 shrink-0 text-primary" /> : null}
                         <span className="font-medium">{m.name}</span>
-                        {desc ? (
-                          <span className="mt-0.5 block text-xs text-muted-foreground">{desc}</span>
-                        ) : null}
-                        {m.imported ? (
-                          <span className="mt-0.5 block text-xs text-[hsl(var(--status-warn))]">
-                            Imported / uncurated — pick this only if it generates images.
+                        {m.recommended ? (
+                          <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                            Recommended
                           </span>
                         ) : null}
+                        {saving === ref ? <Loader2 className="ml-auto h-4 w-4 animate-spin" /> : null}
                       </span>
-                      {saving === ref ? <Loader2 className="mt-0.5 h-4 w-4 animate-spin" /> : null}
+                      {released ? (
+                        <span className="text-[11px] text-muted-foreground/70">
+                          Released {released}
+                        </span>
+                      ) : null}
+                      {description ? (
+                        <span className="text-xs text-muted-foreground">{description}</span>
+                      ) : null}
+                      {m.imported ? (
+                        <span className="text-xs text-[hsl(var(--status-warn))]">
+                          Imported / uncurated — pick this only if it generates images.
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}

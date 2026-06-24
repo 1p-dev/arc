@@ -44,7 +44,7 @@ type SettingsTab = (typeof settingsTabs)[number];
 // keys stay "Models"/"Images" so the /settings/models routing (RoutingSection
 // sub-tabs) and existing deep links keep working -- only the chip text changes.
 const TAB_LABELS: Partial<Record<SettingsTab, string>> = {
-  Models: "Chat Models",
+  Models: "Agent Models",
   Images: "Image Models",
 };
 
