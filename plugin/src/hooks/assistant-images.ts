@@ -254,6 +254,17 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     const content = msg.content;
     if (!Array.isArray(content)) return;
 
+    // This hook is the SOLE authority for <chat-attachments> manifests. Models
+    // sometimes parrot one into their OWN text (they see prior manifests in the
+    // transcript) pointing at a stale/renamed path that no longer exists on disk
+    // -- the UI then renders it as a broken placeholder beside the real image.
+    // Strip any model-written manifest before stamping the verified one below.
+    // NOTE: only strip in the media path (where we re-append the verified
+    // manifest). Stripping when there is no media is unsafe under the plugin's
+    // dual-eval -- a second pass would see THIS hook's own manifest and remove it.
+    const MANIFEST_RE = /\s*<chat-attachments>[\s\S]*?<\/chat-attachments>/g;
+    const stripManifest = (t: string): string => t.replace(MANIFEST_RE, "");
+
     // Collect all image attachments from both sources into one manifest.
     // Native images (llm_output cache) and tool images (toolMediaCache)
     // are unified so the UI gets a single <chat-attachments> block.
@@ -351,15 +362,27 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     });
     if (verified.length === 0) return;
 
+    // Dedupe verified attachments by path (defensive: the same file could arrive
+    // via both caches in a dual-eval race).
+    const seenPaths = new Set<string>();
+    const deduped = verified.filter((a: any) => {
+      if (seenPaths.has(a.path)) return false;
+      seenPaths.add(a.path);
+      return true;
+    });
+
     // Build a single manifest and strip native image blocks from content
-    const manifest = `\n<chat-attachments>${JSON.stringify(verified)}</chat-attachments>`;
+    const manifest = `\n<chat-attachments>${JSON.stringify(deduped)}</chat-attachments>`;
     const savedIndices = new Set(hasSaved ? saved.map((s: any) => s.blockIndex) : []);
     const newContent = content
       .filter((_b: any, i: number) => !savedIndices.has(i)) // Remove native image blocks
       .map((b: any, i: number, arr: any[]) => {
         if (b.type === "text" && typeof b.text === "string") {
+          // Strip any model-parroted manifest first, then stamp the one verified
+          // manifest onto the last text block.
+          const cleaned = stripManifest(b.text);
           const isLast = !arr.slice(i + 1).some((c: any) => c.type === "text");
-          if (isLast) return { ...b, text: b.text + manifest };
+          return { ...b, text: isLast ? cleaned + manifest : cleaned };
         }
         return b;
       });
