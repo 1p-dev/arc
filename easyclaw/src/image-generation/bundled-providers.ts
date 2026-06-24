@@ -20,10 +20,16 @@
 import { buildFalImageGenerationProvider } from "../../extensions/fal/image-generation-provider.js";
 import { buildGoogleImageGenerationProvider } from "../../extensions/google/image-generation-provider.js";
 import { buildOpenAIImageGenerationProvider } from "../../extensions/openai/image-generation-provider.js";
+import { buildOpenRouterImageGenerationProvider } from "../../extensions/openrouter/image-generation-provider.js";
+import { buildXaiImageGenerationProvider } from "../../extensions/xai/image-generation-provider.js";
 import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
 
 export const BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS = [
   buildFalImageGenerationProvider,
   buildGoogleImageGenerationProvider,
   buildOpenAIImageGenerationProvider,
+  // Aggregator/already-connectable providers: xai (Grok image, OpenAI-Images
+  // compatible) and openrouter (chat-modality image gen, fronts many backends).
+  buildOpenRouterImageGenerationProvider,
+  buildXaiImageGenerationProvider,
 ] as const satisfies readonly (() => ImageGenerationProviderPlugin)[];

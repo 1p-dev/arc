@@ -1,0 +1,233 @@
+import type {
+  GeneratedImageAsset,
+  ImageGenerationProvider,
+  ImageGenerationRequest,
+  ImageGenerationResult,
+  ImageGenerationSourceImage,
+} from "openclaw/plugin-sdk/image-generation";
+import { resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth";
+
+// OpenRouter generates images via the chat-completions endpoint with
+// `modalities: ["image", "text"]` (NOT an /images/generations endpoint), so the
+// image bytes come back inside the assistant message. openrouter is already a
+// connectable provider (chat) and is an aggregator that fronts many image
+// backends (Gemini image, GPT image, ...), which is the closest thing to
+// "coverage for providers we haven't explicitly added".
+const OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
+const DEFAULT_MODEL = "google/gemini-3.1-flash-image-preview";
+const SUPPORTED_MODELS = [
+  DEFAULT_MODEL,
+  "google/gemini-3-pro-image-preview",
+  "openai/gpt-5.4-image-2",
+];
+const DEFAULT_TIMEOUT_MS = 180_000;
+const MAX_IMAGE_RESULTS = 4;
+const SUPPORTED_ASPECT_RATIOS = [
+  "1:1",
+  "2:3",
+  "3:2",
+  "3:4",
+  "4:3",
+  "4:5",
+  "5:4",
+  "9:16",
+  "16:9",
+  "21:9",
+] as const;
+
+function resolveOpenRouterBaseUrl(
+  cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
+): string {
+  const direct = cfg?.models?.providers?.openrouter?.baseUrl?.trim();
+  return direct || OPENROUTER_DEFAULT_BASE_URL;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function extFromMime(mimeType: string): string {
+  if (mimeType.includes("png")) return "png";
+  if (mimeType.includes("webp")) return "webp";
+  return "jpg";
+}
+
+function toImageDataUrl(img: ImageGenerationSourceImage): string {
+  return `data:${img.mimeType};base64,${img.buffer.toString("base64")}`;
+}
+
+function dataUrlToAsset(dataUrl: string, index: number): GeneratedImageAsset | null {
+  const match = /^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl.trim());
+  if (!match) return null;
+  const mimeType = match[1] || "image/png";
+  return {
+    buffer: Buffer.from(match[2], "base64"),
+    mimeType,
+    fileName: `image-${index + 1}.${extFromMime(mimeType)}`,
+  };
+}
+
+/** Pull generated images out of an OpenRouter chat-completions response. They
+ *  arrive as data URLs under `message.images[].image_url.url`, as `data:` URLs
+ *  embedded in string content, or as image/inline-data parts in array content. */
+function extractOpenRouterImages(body: unknown): GeneratedImageAsset[] {
+  const images: GeneratedImageAsset[] = [];
+  if (!isRecord(body) || !Array.isArray(body.choices)) return images;
+  const pushDataUrl = (url: string | undefined) => {
+    if (!url) return;
+    const asset = dataUrlToAsset(url, images.length);
+    if (asset) images.push(asset);
+  };
+  for (const choice of body.choices) {
+    if (!isRecord(choice)) continue;
+    const message = choice.message;
+    if (!isRecord(message)) continue;
+
+    if (Array.isArray(message.images)) {
+      for (const entry of message.images) {
+        if (!isRecord(entry)) continue;
+        const imageUrl = entry.image_url ?? entry.imageUrl;
+        if (isRecord(imageUrl) && typeof imageUrl.url === "string") pushDataUrl(imageUrl.url);
+      }
+    }
+
+    const content = message.content;
+    if (typeof content === "string") {
+      for (const m of content.matchAll(/data:image\/[^;]+;base64,[A-Za-z0-9+/=]+/g)) {
+        pushDataUrl(m[0]);
+      }
+    } else if (Array.isArray(content)) {
+      for (const part of content) {
+        if (!isRecord(part)) continue;
+        if (part.type === "image_url") {
+          const imageUrl = part.image_url ?? part.imageUrl;
+          if (isRecord(imageUrl) && typeof imageUrl.url === "string") pushDataUrl(imageUrl.url);
+        } else if (typeof part.b64_json === "string") {
+          images.push({
+            buffer: Buffer.from(part.b64_json, "base64"),
+            mimeType: "image/png",
+            fileName: `image-${images.length + 1}.png`,
+          });
+        } else {
+          const inline = part.inlineData ?? part.inline_data;
+          if (isRecord(inline) && typeof inline.data === "string") {
+            const mimeType =
+              (typeof inline.mimeType === "string" && inline.mimeType) ||
+              (typeof inline.mime_type === "string" && inline.mime_type) ||
+              "image/png";
+            images.push({
+              buffer: Buffer.from(inline.data, "base64"),
+              mimeType,
+              fileName: `image-${images.length + 1}.${extFromMime(mimeType)}`,
+            });
+          }
+        }
+      }
+    }
+  }
+  return images;
+}
+
+function isGeminiImageModel(model: string): boolean {
+  return model.startsWith("google/gemini-");
+}
+
+function buildMessageContent(req: ImageGenerationRequest): unknown {
+  const inputImages = req.inputImages ?? [];
+  if (inputImages.length === 0) return req.prompt;
+  return [
+    { type: "text", text: req.prompt },
+    ...inputImages.map((img) => ({ type: "image_url", image_url: { url: toImageDataUrl(img) } })),
+  ];
+}
+
+function buildImageConfig(req: ImageGenerationRequest, model: string): Record<string, unknown> {
+  if (!isGeminiImageModel(model)) return {};
+  const config: Record<string, unknown> = {};
+  if (req.aspectRatio) config.aspect_ratio = req.aspectRatio;
+  if (req.resolution) config.image_size = req.resolution;
+  return config;
+}
+
+export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvider {
+  return {
+    id: "openrouter",
+    label: "OpenRouter",
+    defaultModel: DEFAULT_MODEL,
+    models: [...SUPPORTED_MODELS],
+    capabilities: {
+      generate: {
+        maxCount: MAX_IMAGE_RESULTS,
+        supportsSize: false,
+        supportsAspectRatio: true,
+        supportsResolution: true,
+      },
+      edit: {
+        enabled: true,
+        maxCount: MAX_IMAGE_RESULTS,
+        maxInputImages: 5,
+        supportsSize: false,
+        supportsAspectRatio: true,
+        supportsResolution: true,
+      },
+      geometry: {
+        aspectRatios: [...SUPPORTED_ASPECT_RATIOS],
+        resolutions: ["1K", "2K", "4K"],
+      },
+    },
+    async generateImage(req): Promise<ImageGenerationResult> {
+      const auth = await resolveApiKeyForProvider({
+        provider: "openrouter",
+        cfg: req.cfg,
+        agentDir: req.agentDir,
+        store: req.authStore,
+      });
+      if (!auth.apiKey) {
+        throw new Error("OpenRouter API key missing");
+      }
+      const model = req.model || DEFAULT_MODEL;
+      const imageConfig = buildImageConfig(req, model);
+      const count = Math.max(1, Math.min(MAX_IMAGE_RESULTS, Math.trunc(req.count ?? 1)));
+
+      const controller = new AbortController();
+      const timeoutMs = req.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const timeout =
+        Number.isFinite(timeoutMs) && timeoutMs > 0
+          ? setTimeout(() => controller.abort(), timeoutMs)
+          : undefined;
+
+      const response = await fetch(`${resolveOpenRouterBaseUrl(req.cfg)}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${auth.apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://openclaw.ai",
+          "X-OpenRouter-Title": "OpenClaw",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content: buildMessageContent(req) }],
+          modalities: ["image", "text"],
+          n: count,
+          ...(Object.keys(imageConfig).length > 0 ? { image_config: imageConfig } : {}),
+        }),
+        signal: controller.signal,
+      }).finally(() => {
+        clearTimeout(timeout);
+      });
+
+      if (!response.ok) {
+        const text = await response.text().catch(() => "");
+        throw new Error(
+          `OpenRouter image generation failed (${response.status}): ${text || response.statusText}`,
+        );
+      }
+
+      const images = extractOpenRouterImages(await response.json());
+      if (images.length === 0) {
+        throw new Error("OpenRouter image generation response missing image data");
+      }
+      return { images, model };
+    },
+  };
+}

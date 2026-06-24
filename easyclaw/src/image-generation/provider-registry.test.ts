@@ -31,7 +31,7 @@ describe("image-generation provider registry", () => {
       listImageGenerationProviders()
         .map((provider) => provider.id)
         .sort(),
-    ).toEqual(["fal", "google", "openai"]);
+    ).toEqual(["fal", "google", "openai", "openrouter", "xai"]);
     expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
   });
 
