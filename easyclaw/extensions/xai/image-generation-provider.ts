@@ -10,7 +10,11 @@ import { resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth";
 // already a connectable provider (chat); registering this lets a connected xAI
 // account generate images too.
 const XAI_DEFAULT_IMAGE_BASE_URL = "https://api.x.ai/v1";
-const XAI_DEFAULT_IMAGE_MODEL = "grok-2-image-1212";
+// The live xAI Imagine image model (verified against api.x.ai, 2026-06-24).
+// grok-2-image-1212 is stale/legacy: it failed at call time, which is what caused
+// the silent fall-through to the configured default (FLUX/Google) before the
+// image_generate `allowFallback` change made pinned-model failures report.
+const XAI_DEFAULT_IMAGE_MODEL = "grok-imagine-image-quality";
 const XAI_IMAGE_MODELS = [XAI_DEFAULT_IMAGE_MODEL];
 const DEFAULT_OUTPUT_MIME = "image/jpeg";
 const XAI_SUPPORTED_ASPECT_RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "2:3", "3:2"] as const;
