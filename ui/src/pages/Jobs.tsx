@@ -610,19 +610,7 @@ export default function Jobs() {
           )}
           <JobDotsMenu
             job={job}
-            onClose={async () => {
-              const confirmed = window.confirm(
-                `Close job "${job.title}"?\n\nThis marks the job as completed and clears any "Needs attention" / "Needs input" state. Any active runs will be marked failed with "closed by operator".`,
-              );
-              if (!confirmed) return;
-              const result = await api.closeJob(job.id);
-              if (result.ok) { refresh(); return; }
-              // Show the server's error reason so the operator knows why the
-              // Close didn't go through, instead of the previous silent fail.
-              const failed = result as { ok: false; error: string; message?: string };
-              const detail = failed.message ? `\n\n${failed.message}` : "";
-              window.alert(`Couldn't close "${job.title}".${detail}\n\n(error: ${failed.error})`);
-            }}
+            agentMap={agentMap}
             onDelete={async () => {
               const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.`);
               if (!confirmed) return;
@@ -860,6 +848,15 @@ export default function Jobs() {
           onReviewPlan={(task) => setReviewTask(task)}
           onSelectTask={(task) => setSelectedTask(task)}
           onRetry={refresh}
+          onDeleteRun={async (runId) => {
+            const confirmed = window.confirm(
+              `Delete this run?\n\nThis removes the run and its tasks and activity from the job. The job and its other runs stay.`,
+            );
+            if (!confirmed) return;
+            const ok = await api.deleteRun(job.id, runId);
+            if (ok) refresh();
+            else window.alert("Couldn't delete the run.");
+          }}
           scrollElement={pageScrollRef.current}
         />
       )}

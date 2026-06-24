@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { CheckCircle2, Loader2, MoreVertical, Trash2, Archive } from "lucide-react";
+import { Loader2, MoreVertical, Trash2, Archive } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { handleAvatarError } from "@/lib/agentAvatar";
 import type { JobSummary } from "@/gateway/jobsApi";
+import type { AgentEntry } from "@/monitors/agents";
 
 interface Props {
   job: JobSummary;
-  onClose?: () => void;
+  agentMap?: Map<string, AgentEntry>;
   onArchive?: () => void;
   onDelete?: () => void;
 }
@@ -33,28 +35,21 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props) {
+export default function JobDotsMenu({ job, agentMap, onArchive, onDelete }: Props) {
   const [open, setOpen] = useState(false);
-  const [closing, setClosing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const summary = job.shortDescription?.trim();
   const slug = jobSlugDisplay(job);
   const coord = job.team.coordinator;
-  const memberCount = job.team.members.length;
   const config = job.team.config;
 
-  const handleClose = async () => {
-    if (!onClose) return;
-    setClosing(true);
-    try {
-      onClose();
-    } finally {
-      setClosing(false);
-      setOpen(false);
-    }
-  };
+  // Coordinator + worker members, deduped, for the team avatar row.
+  const teamMembers = [
+    { agentId: coord.agentId, role: coord.role },
+    ...job.team.members.filter((m) => m.agentId !== coord.agentId),
+  ];
 
   const handleArchive = async () => {
     if (!onArchive) return;
@@ -100,16 +95,43 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
         </Row>
         <Row label="Coordinator">
           {coord.agentId} ({coord.role})
-          {coord.mode === "delegate" && (
-            <span className="ml-1 text-[11px] px-1.5 py-0.5 rounded bg-info/20 text-info font-medium">
-              delegate
-            </span>
-          )}
         </Row>
         <Row label="Team">
-          {memberCount} member{memberCount !== 1 ? "s" : ""}
-          {config.planApproval && " · Plan approval: on"}
-          {config.maxSpawnDepth != null && ` · Depth: ${config.maxSpawnDepth}`}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {teamMembers.map((m) => {
+              const agent = agentMap?.get(m.agentId);
+              const avatarUrl = agent?.identity?.avatarUrl;
+              const emoji = agent?.identity?.emoji;
+              const initial = (agent?.name ?? m.agentId)[0]?.toUpperCase() ?? "?";
+              return (
+                <div
+                  key={m.agentId}
+                  title={`${agent?.name ?? m.agentId} (${m.role})`}
+                  className="w-7 h-7 rounded-full bg-muted flex items-center justify-center overflow-hidden shrink-0"
+                >
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt={m.agentId}
+                      onError={handleAvatarError(agent ?? { id: m.agentId, name: agent?.name })}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : emoji ? (
+                    <span className="text-base leading-none">{emoji}</span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-muted-foreground leading-none">{initial}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          {(config.planApproval || config.maxSpawnDepth != null) && (
+            <div className="text-[11px] text-muted-foreground mt-1">
+              {config.planApproval && "Plan approval: on"}
+              {config.planApproval && config.maxSpawnDepth != null && " · "}
+              {config.maxSpawnDepth != null && `Depth: ${config.maxSpawnDepth}`}
+            </div>
+          )}
         </Row>
         {job.workspaces.length > 0 && (
           <Row label="Workspace">
@@ -125,19 +147,8 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
           <span className="font-mono text-[12px] text-muted-foreground">{job.id}</span>
         </Row>
 
-        {(onClose || onArchive || onDelete) && (
+        {(onArchive || onDelete) && (
           <div className="flex gap-2 pt-2 mt-1 border-t border-border">
-            {onClose && job.status === "active" && (
-              <button
-                type="button"
-                onClick={() => void handleClose()}
-                disabled={closing}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-success/30 text-xs font-medium text-success hover:bg-success/10 transition-colors disabled:opacity-50"
-              >
-                {closing ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
-                Close Job
-              </button>
-            )}
             {onArchive && job.status !== "archived" && (
               <button
                 type="button"
@@ -157,7 +168,7 @@ export default function JobDotsMenu({ job, onClose, onArchive, onDelete }: Props
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-destructive/30 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-50"
               >
                 {deleting ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
-                Delete
+                Delete job
               </button>
             )}
           </div>

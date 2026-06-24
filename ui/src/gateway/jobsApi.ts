@@ -888,6 +888,10 @@ export function useJobsApi() {
     deleteJob: (jobId: string) =>
       gw.request("job.delete", { jobId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
 
+    // Delete a single run (and its tasks/activity) from a job; the job + other runs stay.
+    deleteRun: (jobId: string, runId: string) =>
+      gw.request("job.runDelete", { jobId, runId }).then((r) => r.ok && Boolean((r.payload as { deleted?: boolean })?.deleted)),
+
     closeJob: (jobId: string): Promise<{ ok: true } | { ok: false; error: string; message?: string }> =>
       gw.request("job.close", { jobId }).then((r) => {
         if (r.ok && (r.payload as { ok?: boolean })?.ok) return { ok: true } as const;

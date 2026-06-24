@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, FileText, Lock, MoreVertical, Play, RotateCcw } from "lucide-react";
+import { ChevronDown, FileText, Lock, MoreVertical, Play, RotateCcw, Trash2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -69,6 +69,7 @@ interface Props {
   onReviewPlan?: (task: Task) => void;
   onSelectTask?: (task: Task) => void;
   onRetry?: () => void;
+  onDeleteRun?: (runId: string) => void;
   scrollElement?: HTMLDivElement | null;
 }
 
@@ -83,6 +84,7 @@ export default function JobTaskBoard({
   onReviewPlan,
   onSelectTask,
   onRetry,
+  onDeleteRun,
   scrollElement,
 }: Props) {
   const api = useJobsApi();
@@ -210,33 +212,50 @@ export default function JobTaskBoard({
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
                     </PopoverTrigger>
-                    <PopoverContent align="end" className="w-80 p-3 text-sm space-y-2 max-h-[80vh] overflow-y-auto">
-                      <div>
-                        <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Instruction</div>
-                        <p className="text-xs text-foreground mt-0.5 break-words max-h-[60vh] overflow-y-auto pr-1">{group.run?.instruction ?? group.displayTitle}</p>
-                      </div>
-                      {group.run?.summary && (
+                    <PopoverContent align="end" className="w-80 p-0 text-sm flex flex-col max-h-[70vh]">
+                      {/* Scrollable details: instruction + summary can both be huge,
+                          so they share ONE bounded scroll region and the action
+                          footer below stays visible (operator couldn't see the
+                          bottom of the panel when instructions were long). */}
+                      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-2">
                         <div>
-                          <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Summary</div>
-                          <div className="prose prose-xs dark:prose-invert max-w-none mt-0.5 text-xs text-foreground prose-p:my-0.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-headings:text-foreground prose-headings:text-xs prose-headings:mt-1 prose-headings:mb-0.5">
-                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{group.run.summary}</ReactMarkdown>
+                          <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Instruction</div>
+                          <p className="text-xs text-foreground mt-0.5 break-words">{group.run?.instruction ?? group.displayTitle}</p>
+                        </div>
+                        {group.run?.summary && (
+                          <div>
+                            <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Summary</div>
+                            <div className="prose prose-xs dark:prose-invert max-w-none mt-0.5 text-xs text-foreground prose-p:my-0.5 prose-ul:my-0.5 prose-ol:my-0.5 prose-li:my-0 prose-headings:text-foreground prose-headings:text-xs prose-headings:mt-1 prose-headings:mb-0.5">
+                              <ReactMarkdown remarkPlugins={[remarkGfm]}>{group.run.summary}</ReactMarkdown>
+                            </div>
                           </div>
+                        )}
+                        {group.run?.dependsOn?.length ? (
+                          <div>
+                            <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Depends on</div>
+                            <p className="text-xs text-foreground mt-0.5 break-words">
+                              {group.run.dependsOn
+                                .map((depId) => runs.find((candidate) => candidate.id === depId)?.instruction ?? depId.slice(0, 8))
+                                .join(", ")}
+                            </p>
+                          </div>
+                        ) : null}
+                        <div>
+                          <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Run ID</div>
+                          <p className="text-xs font-mono text-muted-foreground mt-0.5 break-all">{group.runId}</p>
+                        </div>
+                      </div>
+                      {onDeleteRun && (
+                        <div className="shrink-0 border-t border-border p-2">
+                          <button
+                            type="button"
+                            onClick={() => onDeleteRun(group.runId)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md border border-destructive/30 text-xs font-medium text-destructive hover:bg-destructive/10 transition-colors"
+                          >
+                            <Trash2 className="w-3 h-3" /> Delete run
+                          </button>
                         </div>
                       )}
-                      {group.run?.dependsOn?.length ? (
-                        <div>
-                          <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Depends on</div>
-                          <p className="text-xs text-foreground mt-0.5 break-words">
-                            {group.run.dependsOn
-                              .map((depId) => runs.find((candidate) => candidate.id === depId)?.instruction ?? depId.slice(0, 8))
-                              .join(", ")}
-                          </p>
-                        </div>
-                      ) : null}
-                      <div>
-                        <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Run ID</div>
-                        <p className="text-xs font-mono text-muted-foreground mt-0.5 break-all">{group.runId}</p>
-                      </div>
                     </PopoverContent>
                   </Popover>
                 </div>

@@ -8,6 +8,7 @@ import {
   buildActivity,
   clearJobs,
   deleteJob,
+  deleteRun,
   getJob,
   insertRun,
   listActivities,
@@ -233,6 +234,18 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       respond(true, result);
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to delete job" });
+    }
+  });
+
+  api.registerGatewayMethod("job.runDelete", async ({ params, respond }: any) => {
+    const { jobId, runId } = params as { jobId: string; runId: string };
+    if (!jobId || !runId) { respond(false, { error: "invalid", message: "jobId and runId are required." }); return; }
+    try {
+      const result = await deleteRun(jobId, runId);
+      if (!result.deleted) { respond(false, { error: "not_found", message: `Run ${runId} not found on job ${jobId}.` }); return; }
+      respond(true, { deleted: true, jobId, runId });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to delete run" });
     }
   });
 
