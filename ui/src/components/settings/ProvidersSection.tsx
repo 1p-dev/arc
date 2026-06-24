@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake } from "lucide-react";
+import { AlertTriangle, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import { invalidateProviderUsage, clearAccountCooldown } from "@/gateway/providerUsage";
@@ -44,7 +44,9 @@ type ProviderInfo = {
 };
 
 type TestResult = {
-  status: "idle" | "testing" | "ok" | "fail";
+  // "image" => the provider is image-only (no chat model to probe); the
+  // credential test does not apply, verify by generating an image instead.
+  status: "idle" | "testing" | "ok" | "fail" | "image";
   model?: string;
   reply?: string;
   latencyMs?: number;
@@ -177,13 +179,18 @@ function pickOldest(matching: ModelEntry[]): ModelEntry | undefined {
  *  likely to exist on every plan). Image/Live specialists (chat:"unsupported")
  *  can't serve the probe turn and are excluded up front. */
 function pickCheapest(matching: ModelEntry[]): ModelEntry | undefined {
+  // chat:"unsupported" rows (image/live specialists) can't serve the "reply OK"
+  // probe, so they are never a valid test target -- not even as a last resort.
+  // An image-only provider (e.g. fal, whose only row is image:"native") has zero
+  // dispatchable rows; return undefined so handleTest shows an image-aware result
+  // instead of probing the image model as chat (which 401s against fal.run).
   const dispatchable = matching.filter((m) => m.capabilities?.chat !== "unsupported");
-  const pool = dispatchable.length > 0 ? dispatchable : matching;
+  if (dispatchable.length === 0) return undefined;
   for (const tier of ["low", "average"] as const) {
-    const inTier = pool.filter((m) => m.tokenUsage === tier);
+    const inTier = dispatchable.filter((m) => m.tokenUsage === tier);
     if (inTier.length > 0) return pickOldest(inTier);
   }
-  return pickOldest(pool);
+  return pickOldest(dispatchable);
 }
 
 /** Find a model from the given provider to probe for the connectivity test.
@@ -589,9 +596,20 @@ export function ProvidersSection({
 
       const model = pickTestModel(modelsRef.current, p.provider);
       if (!model) {
+        // An image-only provider (fal) has models, but all are chat:"unsupported"
+        // -- the chat probe doesn't apply. Show an image-aware status instead of a
+        // red failure, and point the operator at the real check (generate an image).
+        const providerModels = modelsRef.current.filter(
+          (m) => m.provider.toLowerCase() === p.provider.toLowerCase(),
+        );
+        const imageOnly =
+          providerModels.length > 0 &&
+          providerModels.every((m) => m.capabilities?.chat === "unsupported");
         setTestResults(prev => ({
           ...prev,
-          [p.id]: { status: "fail", error: `No models found for ${providerDisplayName(p.provider)}` },
+          [p.id]: imageOnly
+            ? { status: "image" }
+            : { status: "fail", error: `No models found for ${providerDisplayName(p.provider)}` },
         }));
         return;
       }
@@ -940,7 +958,9 @@ export function ProvidersSection({
                           onClick={() => void handleTest(p)}
                           disabled={test.status === "testing"}
                           className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-                          title="Test credential"
+                          title={test.status === "image"
+                            ? "Image generation provider -- the chat credential test doesn't apply. Verify by generating an image (Settings -> Images)."
+                            : "Test credential"}
                         >
                           {test.status === "testing" ? (
                             <Loader2 className="w-4 h-4 animate-spin" />
@@ -948,6 +968,8 @@ export function ProvidersSection({
                             <Check className="w-4 h-4 text-green-500" />
                           ) : test.status === "fail" ? (
                             <X className="w-4 h-4 text-destructive" />
+                          ) : test.status === "image" ? (
+                            <ImageIcon className="w-4 h-4 text-sky-500" />
                           ) : (
                             <Zap className="w-4 h-4" />
                           )}
