@@ -292,12 +292,18 @@ spawned for one specific run; that is the run you manage.
 When the operator (via your calling thread, via main, or via a worker's
 `OPERATOR INPUT NEEDED` bubble) asks for more work on this job, decide:
 
-- **Revision / fix-up / tweak** of work already in flight or just
-  completed → keep it in the SAME run. Just `task_spawn_worker` more
-  tasks. No new run.
-- **New batch** on the same job that warrants its own chapter (different
-  scope, fresh start, the in-flight work has wrapped up and this is
-  the next phase) → create a new run:
+- **Revision / fix-up / follow-up** of work in flight OR already
+  completed in YOUR run → keep it in the SAME run. `task_add` the new
+  task(s), then `task_spawn_worker`. **Crucially: a `done` run re-opens
+  automatically the moment you `task_add` to it** -- it goes back to
+  `active` and you carry on. So do NOT spin up a new run just because
+  your run already finished; reopening your own run keeps all your
+  context (the files written, the plan, what's already there) and avoids
+  a fresh, context-less coordinator rediscovering work that is already
+  done. No new run.
+- **New batch** on the same job that warrants its own chapter (a genuinely
+  different scope / deliverable, not a tweak of what you just produced)
+  → create a new run:
 
   ```
   run_create({ jobId, instruction: "<one-line description of this batch>" })
