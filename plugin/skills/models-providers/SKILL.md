@@ -39,11 +39,33 @@ The natural order when the operator asks "what can we run?": `providers_info`
 
 ## Connecting a provider for the operator
 
-When the operator wants to add an OpenAI-compatible or Ollama provider and gives
-you its API key, connect it with the **`providers`** tool (main/owner only).
-This is the ONLY path: **never** hand-write
-`models.providers` via `config-models` / `site_admin` to add a provider — that
-restarts the gateway and is exactly the path this replaces.
+When the operator wants to add an OpenAI-compatible or Ollama provider, connect
+it with the **`providers`** tool (main/owner only). This is the ONLY path:
+**never** hand-write `models.providers` via `config-models` / `site_admin` to add
+a provider — that restarts the gateway and is exactly the path this replaces.
+
+**If they don't know the base URL, find it — don't make them hunt.** You carry
+the technical knowledge here (same rule as `provider-setup`). Almost every
+OpenAI-compatible service publishes a stable `/v1` base URL; pull it from what you
+know or a quick web search, then tell the operator the one you'll use. Common
+endpoints:
+
+| Provider | Base URL |
+|---|---|
+| xAI (Grok) | `https://api.x.ai/v1` |
+| OpenRouter | `https://openrouter.ai/api/v1` |
+| Groq | `https://api.groq.com/openai/v1` |
+| Together | `https://api.together.xyz/v1` |
+| Fireworks | `https://api.fireworks.ai/inference/v1` |
+| DeepInfra | `https://api.deepinfra.com/v1/openai` |
+| Mistral | `https://api.mistral.ai/v1` |
+| Ollama (local) | `http://localhost:11434/v1` |
+
+For anything not listed, web-search "`<provider>` OpenAI compatible base URL" —
+that lookup is your job, not the operator's. Then ask them for just the API key,
+and **use it to test the connection**: the `discover` call below IS the test —
+models back means the URL and key are good; nothing back means a wrong URL or key,
+so fix and retry rather than giving up.
 
 The recipe:
 
