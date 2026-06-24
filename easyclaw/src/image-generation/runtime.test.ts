@@ -205,4 +205,43 @@ describe("image-generation runtime helpers", () => {
       generateImage({ cfg: {} as OpenClawConfig, prompt: "draw a cat" }),
     ).rejects.toThrow("No image-generation model configured.");
   });
+
+  it("reports a pinned model's failure instead of silently swapping to the default", async () => {
+    const pluginRegistry = createEmptyPluginRegistry();
+    pluginRegistry.imageGenerationProviders.push({
+      pluginId: "google",
+      pluginName: "Google",
+      source: "test",
+      provider: {
+        id: "google",
+        defaultModel: "gemini-3-pro-image-preview",
+        capabilities: { generate: {}, edit: { enabled: false } },
+        generateImage: async () => ({
+          images: [{ buffer: Buffer.from("x"), mimeType: "image/png" }],
+        }),
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+
+    const cfg = {
+      agents: {
+        defaults: { imageGenerationModel: { primary: "google/gemini-3-pro-image-preview" } },
+      },
+    } as OpenClawConfig;
+
+    // Pinned to an unavailable provider with no opt-in: the failure is reported,
+    // NOT silently swapped for the configured google default.
+    await expect(
+      generateImage({ cfg, prompt: "draw a cat", modelOverride: "madeup/model-x" }),
+    ).rejects.toThrow(/madeup/);
+
+    // allowFallback re-enables the configured chain, so google serves.
+    const result = await generateImage({
+      cfg,
+      prompt: "draw a cat",
+      modelOverride: "madeup/model-x",
+      allowFallback: true,
+    });
+    expect(result.provider).toBe("google");
+  });
 });

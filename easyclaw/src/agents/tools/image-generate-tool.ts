@@ -105,6 +105,12 @@ const ImageGenerateToolSchema = Type.Object({
       maximum: MAX_COUNT,
     }),
   ),
+  allowFallback: Type.Optional(
+    Type.Boolean({
+      description:
+        "Default false. When you pin a `model` and it is unavailable, not keyed, or broken, the failure is REPORTED so you (and the user) know the chosen model didn't work -- it is NOT silently swapped for the configured default. Set true ONLY when you explicitly want to allow falling back to the configured default image model if your pinned model fails.",
+    }),
+  ),
 });
 
 function getImageGenerationProviderAuthEnvVars(providerId: string): string[] {
@@ -607,6 +613,7 @@ export function createImageGenerateTool(options?: {
       const prompt = readStringParam(params, "prompt", { required: true });
       const imageInputs = normalizeReferenceImages(params);
       const model = readStringParam(params, "model");
+      const allowFallback = (params as { allowFallback?: unknown }).allowFallback === true;
       const filename = readStringParam(params, "filename");
       const size = readStringParam(params, "size");
       const aspectRatio = normalizeAspectRatio(readStringParam(params, "aspectRatio"));
@@ -644,6 +651,7 @@ export function createImageGenerateTool(options?: {
         prompt,
         agentDir: options?.agentDir,
         modelOverride: model,
+        allowFallback,
         size,
         aspectRatio,
         resolution,

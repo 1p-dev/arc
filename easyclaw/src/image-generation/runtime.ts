@@ -24,6 +24,13 @@ export type GenerateImageParams = {
   agentDir?: string;
   authStore?: AuthProfileStore;
   modelOverride?: string;
+  /**
+   * When a `modelOverride` is pinned and this is falsy (the default), that model
+   * is the ONLY candidate: if it is unavailable/broken the failure is reported
+   * rather than silently swapped for the configured default chain. Set true to
+   * allow falling back to the configured primary + fallback models.
+   */
+  allowFallback?: boolean;
   count?: number;
   size?: string;
   aspectRatio?: string;
@@ -57,6 +64,7 @@ function parseModelRef(raw: string | undefined): { provider: string; model: stri
 function resolveImageGenerationCandidates(params: {
   cfg: OpenClawConfig;
   modelOverride?: string;
+  allowFallback?: boolean;
 }): Array<{ provider: string; model: string }> {
   const candidates: Array<{ provider: string; model: string }> = [];
   const seen = new Set<string>();
@@ -74,6 +82,14 @@ function resolveImageGenerationCandidates(params: {
   };
 
   add(params.modelOverride);
+  // A caller-PINNED model that did not opt into fallback is the ONLY candidate:
+  // if it is unavailable/broken the failure surfaces to the agent (so it -- and
+  // the user -- learn the chosen model didn't work) instead of being silently
+  // swapped for the configured default. allowFallback re-enables the chain.
+  const pinnedWithoutFallback = Boolean(params.modelOverride?.trim()) && !params.allowFallback;
+  if (pinnedWithoutFallback && candidates.length > 0) {
+    return candidates;
+  }
   add(resolveAgentModelPrimaryValue(params.cfg.agents?.defaults?.imageGenerationModel));
   for (const fallback of resolveAgentModelFallbackValues(
     params.cfg.agents?.defaults?.imageGenerationModel,
@@ -133,6 +149,7 @@ export async function generateImage(
   const candidates = resolveImageGenerationCandidates({
     cfg: params.cfg,
     modelOverride: params.modelOverride,
+    allowFallback: params.allowFallback,
   });
   if (candidates.length === 0) {
     throw new Error(buildNoImageGenerationModelConfiguredMessage(params.cfg));
