@@ -84,7 +84,7 @@ type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "upd
 
 type BatchOp =
   | { action: "update_agent"; agentId: string; updates: Record<string, any> }
-  | { action: "update_config"; section: string; updates: Record<string, any> };
+  | { action: "update_config"; section: string; updates: Record<string, any>; replace?: boolean };
 
 const SiteAdminInput = {
   type: "object",
@@ -127,6 +127,11 @@ const SiteAdminInput = {
       type: "string",
       description: "Top-level config key (for get_config and update_config). e.g. 'gateway', 'tools', 'skills', 'plugins'.",
     },
+    replace: {
+      type: "boolean",
+      description:
+        "update_config only. Default false: an update to a nested map (e.g. env.vars, models.providers) is REFUSED if your value omits existing keys, so a partial value can't silently delete them -- pass the full map. Set true only to intentionally replace a whole sub-map (dropping the keys you omit).",
+    },
     ops: {
       type: "array",
       description:
@@ -139,6 +144,7 @@ const SiteAdminInput = {
           agentId: { type: "string" },
           section: { type: "string" },
           updates: { type: "object" },
+          replace: { type: "boolean" },
         },
       },
     },
@@ -372,6 +378,7 @@ function applyConfigOp(
   config: Record<string, any>,
   section: string,
   updates: Record<string, any>,
+  replace = false,
 ): { ok: true; section: string; updated: string[] } | { ok: false; error: string; message: string } {
   if (!section) return { ok: false, error: "missing_param", message: "section is required" };
   if (!updates || Object.keys(updates).length === 0) {
@@ -384,9 +391,37 @@ function applyConfigOp(
   const existing = config[section];
   if (existing && typeof existing === "object" && !Array.isArray(existing)) {
     for (const [key, value] of Object.entries(updates)) {
-      if (value !== undefined && value !== null) {
-        existing[key] = value;
+      if (value === undefined || value === null) continue;
+      const prev = existing[key];
+      // Guard the silent footgun: assigning a PARTIAL object to a nested map
+      // (env.vars, models.providers, ...) replaces it wholesale and drops every
+      // key the new value omits. A {vars:{XAI_API_KEY}} update once wiped 21 of
+      // 22 env keys (2026-06-24). Refuse a key-dropping replace unless the caller
+      // explicitly opts in with replace:true.
+      if (
+        !replace &&
+        prev &&
+        typeof prev === "object" &&
+        !Array.isArray(prev) &&
+        value &&
+        typeof value === "object" &&
+        !Array.isArray(value)
+      ) {
+        const next = value as Record<string, unknown>;
+        const dropped = Object.keys(prev).filter((k) => !(k in next));
+        if (dropped.length > 0) {
+          return {
+            ok: false,
+            error: "would_drop_keys",
+            message:
+              `Refusing update_config: ${section}.${key} is a map and your value omits ` +
+              `${dropped.length} existing key(s) (${dropped.slice(0, 6).join(", ")}` +
+              `${dropped.length > 6 ? ", …" : ""}), which would DELETE them. Pass the FULL ` +
+              `map (every existing key plus your change), or set replace:true to intentionally replace it.`,
+          };
+        }
       }
+      existing[key] = value;
     }
   } else {
     config[section] = updates;
@@ -528,7 +563,7 @@ export function createSiteAdminTool() {
         }
 
         case "update_config": {
-          const result = applyConfigOp(config, section!, updates!);
+          const result = applyConfigOp(config, section!, updates!, params.replace === true);
           if (!result.ok) return err(result.error, result.message);
 
           let cw: WriteConfigResult;
@@ -562,7 +597,7 @@ export function createSiteAdminTool() {
               }
               results.push({ action: "update_agent", agentId: op.agentId, changed: result.changed, rejected: result.rejected });
             } else if (op.action === "update_config") {
-              const result = applyConfigOp(config, op.section, op.updates);
+              const result = applyConfigOp(config, op.section, op.updates, op.replace === true);
               if (!result.ok) {
                 return err(result.error, `ops[${i}]: ${result.message}`);
               }
