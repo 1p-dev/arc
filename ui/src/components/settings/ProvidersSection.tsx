@@ -1032,7 +1032,7 @@ export function ProvidersSection({
                   {/* Test result row -- animates into view */}
                   <div
                     className="grid transition-[grid-template-rows] duration-150 ease-out"
-                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" ? "1fr" : "0fr" }}
+                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" || test.status === "image" ? "1fr" : "0fr" }}
                   >
                     <div className="overflow-hidden">
                       <div className="flex items-center gap-2 px-3 py-2 border-t border-border">
@@ -1054,6 +1054,17 @@ export function ProvidersSection({
                           <div className="flex items-center gap-1.5 min-w-0">
                             <X className="w-3 h-3 text-destructive shrink-0" />
                             <span className="text-[11px] text-destructive truncate">{test.error}</span>
+                          </div>
+                        )}
+                        {/* Image-only provider (fal): no chat probe to run, so
+                            confirm the connection is set up and point at the real
+                            check rather than leaving it looking untested. */}
+                        {test.status === "image" && (
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Check className="w-3 h-3 text-green-500 shrink-0" />
+                            <span className="text-[11px] text-green-600 truncate">
+                              Connected &middot; image generation (generate an image to verify)
+                            </span>
                           </div>
                         )}
                       </div>
