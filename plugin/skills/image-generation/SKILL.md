@@ -39,6 +39,23 @@ descriptions — the `models` tool with `capabilities: ["image"]` lists the
 image-capable models from the full catalogue. Reach for it only when
 `action="list"` isn't enough.
 
+## Picking a model, and changing the default
+
+Don't go spelunking through config or memory to answer "which model / how do I
+change it" — it's the points below.
+
+- **For one image**, pass `model: "provider/model"` to `image_generate` (e.g.
+  `google/gemini-3-pro-image-preview`). One-off, no config change.
+- **The persistent default** is one config key:
+  `agents.defaults.imageGenerationModel.primary`. The operator picks it in
+  **Settings → Image Models**; point them there rather than hand-editing config.
+  With nothing pinned, the tool auto-picks a connected provider each call (fine —
+  that's normal).
+- **A model/provider that isn't listed** needs its provider connected with an API
+  key (`OPENAI_API_KEY` / `GEMINI_API_KEY` / `FAL_KEY`). You can't add credentials
+  yourself — tell the operator which provider to connect (Settings → Providers or
+  Image Models); it then appears in the list.
+
 ## The gotchas that actually bite — this is why the skill exists
 
 - **Geometry differs by provider. Do not send `aspectRatio` to OpenAI.** OpenAI image gen takes `size` only and *rejects* `aspectRatio` ("openai generate does not support aspectRatio overrides"). Google and fal take `aspectRatio` + `resolution`. If you don't know the provider, run `action="list"` first, or use `size` for OpenAI and `aspectRatio` for Google/fal.
