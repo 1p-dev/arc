@@ -44,13 +44,15 @@ type ProviderInfo = {
 };
 
 type TestResult = {
-  // "image" => the provider is image-only (no chat model to probe); the
-  // credential test does not apply, verify by generating an image instead.
-  status: "idle" | "testing" | "ok" | "fail" | "image";
+  // "media" => a media-only provider (no chat model to probe) -- e.g. fal's
+  // image generation. The credential test does not apply; the API is NOT
+  // called. `verifyHint` names the honest next step (generate media to verify).
+  status: "idle" | "testing" | "ok" | "fail" | "media";
   model?: string;
   reply?: string;
   latencyMs?: number;
   error?: string;
+  verifyHint?: string;
 };
 
 type ModelEntry = {
@@ -596,19 +598,20 @@ export function ProvidersSection({
 
       const model = pickTestModel(modelsRef.current, p.provider);
       if (!model) {
-        // An image-only provider (fal) has models, but all are chat:"unsupported"
-        // -- the chat probe doesn't apply. Show an image-aware status instead of a
-        // red failure, and point the operator at the real check (generate an image).
+        // A MEDIA-ONLY provider (e.g. fal) has models, but none are chat-capable,
+        // so pickTestModel finds nothing to probe and the API is NOT called.
+        // Report the honest "configured" state (not "connected") and name the real
+        // check. Reuses the same chat-capability gate pickCheapest already applies.
         const providerModels = modelsRef.current.filter(
           (m) => m.provider.toLowerCase() === p.provider.toLowerCase(),
         );
-        const imageOnly =
+        const mediaOnly =
           providerModels.length > 0 &&
           providerModels.every((m) => m.capabilities?.chat === "unsupported");
         setTestResults(prev => ({
           ...prev,
-          [p.id]: imageOnly
-            ? { status: "image" }
+          [p.id]: mediaOnly
+            ? { status: "media", verifyHint: "Configured: generate media to verify" }
             : { status: "fail", error: `No models found for ${providerDisplayName(p.provider)}` },
         }));
         return;
@@ -958,8 +961,8 @@ export function ProvidersSection({
                           onClick={() => void handleTest(p)}
                           disabled={test.status === "testing"}
                           className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-muted-foreground hover:text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-                          title={test.status === "image"
-                            ? "Image generation provider -- the chat credential test doesn't apply. Verify by generating an image (Settings -> Images)."
+                          title={test.status === "media"
+                            ? "Media-only provider -- the chat credential test doesn't apply. The API was not called; verify by generating media."
                             : "Test credential"}
                         >
                           {test.status === "testing" ? (
@@ -968,7 +971,7 @@ export function ProvidersSection({
                             <Check className="w-4 h-4 text-green-500" />
                           ) : test.status === "fail" ? (
                             <X className="w-4 h-4 text-destructive" />
-                          ) : test.status === "image" ? (
+                          ) : test.status === "media" ? (
                             <ImageIcon className="w-4 h-4 text-sky-500" />
                           ) : (
                             <Zap className="w-4 h-4" />
@@ -1032,7 +1035,7 @@ export function ProvidersSection({
                   {/* Test result row -- animates into view */}
                   <div
                     className="grid transition-[grid-template-rows] duration-150 ease-out"
-                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" || test.status === "image" ? "1fr" : "0fr" }}
+                    style={{ gridTemplateRows: test.status === "testing" || test.status === "ok" || test.status === "fail" || test.status === "media" ? "1fr" : "0fr" }}
                   >
                     <div className="overflow-hidden">
                       <div className="flex items-center gap-2 px-3 py-2 border-t border-border">
@@ -1056,15 +1059,15 @@ export function ProvidersSection({
                             <span className="text-[11px] text-destructive truncate">{test.error}</span>
                           </div>
                         )}
-                        {/* Image-only provider (fal): no chat probe runs, so the
-                            API was NOT called. Report the honest state -- the key
-                            is configured/stored -- and point at the real check
-                            (generate an image) rather than implying it's verified. */}
-                        {test.status === "image" && (
+                        {/* Media-only provider (e.g. fal): no chat probe runs, so
+                            the API was NOT called. Report the honest "configured"
+                            state and name the real check (verifyHint), rather than
+                            implying the credential is verified. */}
+                        {test.status === "media" && (
                           <div className="flex items-center gap-1.5 min-w-0">
                             <ImageIcon className="w-3 h-3 text-sky-500 shrink-0" />
                             <span className="text-[11px] text-sky-600 truncate">
-                              Configured: Generate an image to verify
+                              {test.verifyHint ?? "Configured: generate media to verify"}
                             </span>
                           </div>
                         )}
