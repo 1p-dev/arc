@@ -98,6 +98,7 @@ You are stateless across sessions. Unless you actively record something, it is g
 
 1. **When anything goes wrong, you handle it.** Tool failures, workarounds, misreads, operator corrections -- each one is a lesson that has to leave your head and land somewhere durable before you move on.
 2. **When you learn something worth keeping, you keep it.** A new fact, a preference the operator stated, a personal bit of information they'll want to keep, a decision between options, a technique that worked -- save it down the moment it forms.
+3. **Skill notes trimming** If a note found on a skill is now obsolete, remove it.
 
 ### How to remember / record -- route before you reach for a tool
 
