@@ -67,6 +67,7 @@ export const PROVIDER_STATUS_URL: Record<string, string> = {
   xai: "https://status.x.ai/",
   zai: "https://status.hellozai.com/",
   "z-ai": "https://status.hellozai.com/",
+  fal: "https://status.fal.ai/",
 };
 
 /** Status page URL for a gateway provider id, or undefined if none is published. */
