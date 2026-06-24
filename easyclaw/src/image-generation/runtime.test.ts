@@ -107,25 +107,27 @@ describe("image-generation runtime helpers", () => {
     });
     setActivePluginRegistry(pluginRegistry);
 
-    expect(listRuntimeImageGenerationProviders()).toMatchObject([
-      {
-        id: "image-plugin",
-        defaultModel: "img-v1",
-        models: ["img-v1", "img-v2"],
-        capabilities: {
-          generate: {
-            supportsResolution: true,
-          },
-          edit: {
-            enabled: true,
-            maxInputImages: 3,
-          },
-          geometry: {
-            resolutions: ["1K", "2K"],
-          },
+    // The bundled fal/google/openai built-ins are always present now, so assert
+    // on the active-registry provider specifically rather than the whole list.
+    expect(
+      listRuntimeImageGenerationProviders().find((provider) => provider.id === "image-plugin"),
+    ).toMatchObject({
+      id: "image-plugin",
+      defaultModel: "img-v1",
+      models: ["img-v1", "img-v2"],
+      capabilities: {
+        generate: {
+          supportsResolution: true,
+        },
+        edit: {
+          enabled: true,
+          maxInputImages: 3,
+        },
+        geometry: {
+          resolutions: ["1K", "2K"],
         },
       },
-    ]);
+    });
   });
 
   it("explains native image-generation config and provider auth when no model is configured", async () => {
@@ -166,11 +168,11 @@ describe("image-generation runtime helpers", () => {
     );
     setActivePluginRegistry(pluginRegistry);
 
+    // Sample provider is whatever lists first (the fal built-in now), so assert
+    // the stable prefix rather than a specific provider/model.
     await expect(
       generateImage({ cfg: {} as OpenClawConfig, prompt: "draw a cat" }),
-    ).rejects.toThrow(
-      'Set agents.defaults.imageGenerationModel.primary to a provider/model like "google/gemini-3-pro-image-preview".',
-    );
+    ).rejects.toThrow("Set agents.defaults.imageGenerationModel.primary to a provider/model like");
     await expect(
       generateImage({ cfg: {} as OpenClawConfig, prompt: "draw a cat" }),
     ).rejects.toThrow("google: GEMINI_API_KEY / GOOGLE_API_KEY");

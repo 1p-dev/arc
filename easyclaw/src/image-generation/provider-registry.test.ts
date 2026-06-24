@@ -26,8 +26,12 @@ describe("image-generation provider registry", () => {
       await import("./provider-registry.js"));
   });
 
-  it("does not load plugins when listing without config", () => {
-    expect(listImageGenerationProviders()).toEqual([]);
+  it("exposes the bundled built-in providers without loading plugins from disk", () => {
+    expect(
+      listImageGenerationProviders()
+        .map((provider) => provider.id)
+        .sort(),
+    ).toEqual(["fal", "google", "openai"]);
     expect(loadOpenClawPluginsMock).not.toHaveBeenCalled();
   });
 
@@ -95,7 +99,11 @@ describe("image-generation provider registry", () => {
     );
     setActivePluginRegistry(registry);
 
-    expect(listImageGenerationProviders().map((provider) => provider.id)).toEqual(["safe-image"]);
+    const ids = listImageGenerationProviders().map((provider) => provider.id);
+    expect(ids).toContain("safe-image");
+    expect(ids).not.toContain("__proto__");
+    expect(ids).not.toContain("constructor");
+    expect(ids).not.toContain("prototype");
     expect(getImageGenerationProvider("__proto__")).toBeUndefined();
     expect(getImageGenerationProvider("constructor")).toBeUndefined();
     expect(getImageGenerationProvider("safe-alias")?.id).toBe("safe-image");

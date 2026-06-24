@@ -4,8 +4,8 @@ import { isBlockedObjectKey } from "../infra/prototype-keys.js";
 import { loadOpenClawPlugins } from "../plugins/loader.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey } from "../plugins/runtime.js";
 import type { ImageGenerationProviderPlugin } from "../plugins/types.js";
+import { BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS } from "./bundled-providers.js";
 
-const BUILTIN_IMAGE_GENERATION_PROVIDERS: readonly ImageGenerationProviderPlugin[] = [];
 const UNSAFE_PROVIDER_IDS = new Set(["__proto__", "constructor", "prototype"]);
 
 function normalizeImageGenerationProviderId(id: string | undefined): string | undefined {
@@ -52,8 +52,8 @@ function buildProviderMaps(cfg?: OpenClawConfig): {
     }
   };
 
-  for (const provider of BUILTIN_IMAGE_GENERATION_PROVIDERS) {
-    register(provider);
+  for (const buildProvider of BUNDLED_IMAGE_GENERATION_PROVIDER_BUILDERS) {
+    register(buildProvider());
   }
   for (const provider of resolvePluginImageGenerationProviders(cfg)) {
     register(provider);
