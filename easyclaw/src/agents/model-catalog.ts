@@ -5,6 +5,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { augmentModelCatalogWithProviderPlugins } from "../plugins/provider-runtime.runtime.js";
 import { resolveOpenClawAgentDir } from "./agent-paths.js";
 import { ensureOpenClawModelsJson } from "./models-config.js";
+import { hasAuthForProvider } from "./tools/model-config.helpers.js";
 
 const log = createSubsystemLogger("model-catalog");
 
@@ -197,7 +198,9 @@ export function mergeConfiguredOptInProviderModels(params: {
   );
 
   for (const entry of configured) {
-    if (params.shouldSuppress?.({ provider: entry.provider, id: entry.id, config: params.config })) {
+    if (
+      params.shouldSuppress?.({ provider: entry.provider, id: entry.id, config: params.config })
+    ) {
       continue;
     }
     const key = `${entry.provider.toLowerCase().trim()}::${entry.id.toLowerCase().trim()}`;
@@ -222,7 +225,9 @@ export function resetModelCatalogCacheForTest() {
 // tests inject a stub here instead -- the same pattern as
 // __setModelCatalogImportForTest below.
 let augmentCatalog = augmentModelCatalogWithProviderPlugins;
-export function __setModelCatalogAugmentForTest(fn?: typeof augmentModelCatalogWithProviderPlugins) {
+export function __setModelCatalogAugmentForTest(
+  fn?: typeof augmentModelCatalogWithProviderPlugins,
+) {
   augmentCatalog = fn ?? augmentModelCatalogWithProviderPlugins;
 }
 
@@ -379,6 +384,28 @@ export async function loadModelCatalog(params?: {
           tokenUsage: curated?.tokenUsage,
         });
       }
+      // The curated catalogue is the single list of sanctioned models, but the
+      // discovery loop above can only surface CHAT-dispatchable rows. Media-only
+      // curated rows (image-generation specialists like fal, plus chat
+      // providers' image models) are never chat-discovered, so emit them
+      // straight from the catalogue here -- gated, like every other curated
+      // provider, on the provider being connected (env key or auth-profile), so
+      // e.g. fal appears only once FAL_KEY is set. Dedup against rows the
+      // discovery loop already produced.
+      const emittedKeys = new Set(
+        models.map((m) => `${m.provider.toLowerCase()}::${m.id.toLowerCase()}`),
+      );
+      for (const [key, meta] of metaByKey) {
+        if (
+          emittedKeys.has(key) ||
+          meta.capabilities?.image !== "native" ||
+          !hasAuthForProvider({ provider: meta.provider, agentDir })
+        ) {
+          continue;
+        }
+        models.push(meta);
+        emittedKeys.add(key);
+      }
       mergeConfiguredOptInProviderModels({
         config: cfg,
         models,
@@ -411,7 +438,8 @@ export async function loadModelCatalog(params?: {
             // the metadata discovery can't know, mirroring the config-row
             // overlay above. Without this, Gemini/Grok rows ship without
             // their agentic grades, usage tiers, and descriptions.
-            existing.name = existing.name === existing.id ? (entry.name ?? existing.name) : existing.name;
+            existing.name =
+              existing.name === existing.id ? (entry.name ?? existing.name) : existing.name;
             existing.capabilities ??= entry.capabilities;
             existing.releasedAt ??= entry.releasedAt;
             existing.tagline ??= entry.tagline;

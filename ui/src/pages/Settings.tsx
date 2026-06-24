@@ -15,6 +15,7 @@ import { ConnectionStatus } from "@/components/setup/ConnectionStatus";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { ModelsMovedShortcut } from "@/components/settings/ModelsSection";
 import { RoutingSection } from "@/components/settings/RoutingSection";
+import { ImagesSection } from "@/components/settings/ImagesSection";
 import { ProviderStatusBar } from "@/components/settings/ProviderStatusBar";
 import { VoiceSettingsSection } from "@/components/settings/VoiceSettingsSection";
 import { VoiceHealthSection } from "@/components/settings/VoiceHealthSection";
@@ -36,7 +37,7 @@ const UI_VERSION = (() => {
 
 // "Appearance" lives inside the Site tab now (bottom section); /settings/appearance
 // deep links fall back to Site.
-const settingsTabs = ["Site", "Gateway", "Providers", "Models", "Search", "Fold", "Voice"] as const;
+const settingsTabs = ["Site", "Gateway", "Providers", "Models", "Search", "Fold", "Voice", "Images"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 // Page-level site-assist definition. autoOpen brings the panel up in its
@@ -533,6 +534,8 @@ export default function Settings() {
             <VoiceSettingsSection />
           </div>
         ) : null}
+
+        {activeTab === "Images" ? <ImagesSection /> : null}
 
 
         {activeTab === "Search" ? (

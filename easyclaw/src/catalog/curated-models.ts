@@ -446,6 +446,24 @@ const OPENAI: CuratedModel[] = [
     description:
       "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
   }),
+  // Image-generation specialist (gpt-image-1). Display-only like the Google
+  // image rows: NO `api`/`cost`, so toRegistryModels drops it from chat
+  // dispatch and `chat: "unsupported"` gates it out of chat selection. This is
+  // the id the image_generate OpenAI adapter sends to the /images API; surfaced
+  // here so the Images selector can pick it once OpenAI is connected.
+  {
+    id: "gpt-image-1",
+    name: "GPT Image 1",
+    provider: "openai",
+    reasoning: false,
+    input: ["text"],
+    releasedAt: "2025-04-23",
+    tokenUsage: "average",
+    tagline: "OpenAI image generation",
+    description:
+      "gpt-image-1: OpenAI's natively multimodal image generation model. An image-generation specialist -- it does not chat or drive agent loops.",
+    capabilities: { agentic: "limited", image: "native", chat: "unsupported" },
+  },
 ];
 
 // ── OpenAI Codex (ChatGPT OAuth) ────────────────────────────────────────────
@@ -668,7 +686,7 @@ const GOOGLE: CuratedModel[] = [
     { agentic: "limited", translate: "native", chat: "unsupported" },
   ),
   googleRow(
-    "gemini-3.1-flash-image",
+    "gemini-3.1-flash-image-preview",
     "Gemini 3.1 Flash Image (Nano Banana 2)",
     {
       releasedAt: "2026-02-19",
@@ -680,7 +698,7 @@ const GOOGLE: CuratedModel[] = [
     { agentic: "limited", image: "native", chat: "unsupported" },
   ),
   googleRow(
-    "gemini-3-pro-image",
+    "gemini-3-pro-image-preview",
     "Gemini 3 Pro Image (Nano Banana Pro)",
     {
       releasedAt: "2025-12-17",
@@ -911,21 +929,13 @@ const CLOUD_OLLAMA: CuratedModel[] = [
       coding: "native",
     },
   ),
-  ollamaRow(
-    "nemotron-3-ultra",
-    "Nemotron 3 Ultra",
-    262_144,
-    32_768,
-    true,
-    T,
-    {
-      releasedAt: "2026-06-04",
-      tokenUsage: "high",
-      tagline: "NVIDIA's 550B open flagship for long-horizon agents",
-      description:
-        "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
-    },
-  ),
+  ollamaRow("nemotron-3-ultra", "Nemotron 3 Ultra", 262_144, 32_768, true, T, {
+    releasedAt: "2026-06-04",
+    tokenUsage: "high",
+    tagline: "NVIDIA's 550B open flagship for long-horizon agents",
+    description:
+      "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
+  }),
   ollamaRow("nemotron-3-super", "Nemotron 3 Super", 262_144, 32_768, true, T, {
     releasedAt: "2026-03-11",
     tokenUsage: "low",
@@ -1099,6 +1109,30 @@ const ZAI: CuratedModel[] = [
   ),
 ];
 
+// ── fal (image generation only) ─────────────────────────────────────────────
+// fal is an IMAGE-ONLY provider (no chat models), connected via FAL_KEY. Its
+// rows are display-only specialists (no chat `api`/`cost`): they reach the
+// picker / Images selector through loadModelCatalog's curated-media emission
+// (gated on a fal credential, like every other curated provider), and dispatch
+// through the fal image-generation adapter (extensions/fal). The id carries
+// fal's slashed model path; the tool splits provider/model on the FIRST slash,
+// so `fal/fal-ai/flux/dev` resolves to provider "fal", model "fal-ai/flux/dev".
+const FAL: CuratedModel[] = [
+  {
+    id: "fal-ai/flux/dev",
+    name: "FLUX.1 [dev]",
+    provider: "fal",
+    reasoning: false,
+    input: ["text"],
+    releasedAt: "2024-08-01",
+    tokenUsage: "average",
+    tagline: "Open-weight FLUX image generation on fal",
+    description:
+      "FLUX.1 [dev] on fal: a 12B open-weight image model for high-quality text-to-image and single-reference editing. An image-generation specialist -- it does not chat or drive agent loops.",
+    capabilities: { agentic: "limited", image: "native", chat: "unsupported" },
+  },
+];
+
 /** Flagship-first curated rows, keyed by catalogue group. */
 export const CURATED = {
   anthropic: ANTHROPIC,
@@ -1108,6 +1142,7 @@ export const CURATED = {
   google: GOOGLE,
   cloudOllama: CLOUD_OLLAMA,
   zai: ZAI,
+  fal: FAL,
 } as const;
 
 // ── Temporarily disabled ─────────────────────────────────────────────────────
@@ -1157,3 +1192,29 @@ export const CURATED_OPENAI_MODELS: readonly string[] = CURATED.openai.map((m) =
 export const CURATED_CODEX_MODELS: readonly string[] = CURATED.codex.map((m) => m.id);
 export const CURATED_CLOUD_OLLAMA_MODELS: readonly string[] = CURATED.cloudOllama.map((m) => m.id);
 export const CURATED_ZAI_MODELS: readonly string[] = CURATED.zai.map((m) => m.id);
+
+// ── Capability lookups ──────────────────────────────────────────────────────
+
+/** Find a curated row by canonical provider id + model id (exact match). */
+function findCuratedRow(provider: string, id: string): CuratedModel | undefined {
+  const p = provider.trim();
+  const m = id.trim();
+  for (const rows of Object.values(CURATED)) {
+    const found = rows.find((row) => row.provider === p && row.id === m);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * True when a curated row explicitly marks this model as unusable for chat --
+ * the image-generation and live-translate specialists carry
+ * `chat: "unsupported"`. Used to refuse selecting them as a chat/agent model.
+ * Non-curated / discovered models are not curated here, so they return false
+ * (never blocked); the operator picks those themselves.
+ */
+export function isCuratedChatUnsupported(provider: string, id: string): boolean {
+  return findCuratedRow(provider, id)?.capabilities?.chat === "unsupported";
+}

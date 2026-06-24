@@ -11,6 +11,7 @@ import {
   resolveConfiguredModelRef,
   resolveModelRefFromString,
 } from "../../agents/model-selection.js";
+import { isCuratedChatUnsupported } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { shortenHomePath } from "../../utils.js";
@@ -483,6 +484,21 @@ export function resolveModelSelectionFromDirective(params: {
     if (resolved.selection) {
       modelSelection = resolved.selection;
     }
+  }
+
+  // Refuse image-generation / live-translate specialists for chat: they carry
+  // `chat: "unsupported"` in the curated catalogue and cannot drive a chat or
+  // agent run (they would otherwise resolve, fail at dispatch with "Unknown
+  // model", and silently fall down the fallback chain). Non-curated models are
+  // not blocked. Mirrors the web picker, which disables these rows.
+  if (modelSelection && isCuratedChatUnsupported(modelSelection.provider, modelSelection.model)) {
+    return {
+      errorText: [
+        `${modelSelection.provider}/${modelSelection.model} is a specialist (image/translate) model and can't run chats or agents.`,
+        "",
+        "Pick a chat model: /models or /model <provider/model>",
+      ].join("\n"),
+    };
   }
 
   let profileOverride: string | undefined;

@@ -14,12 +14,25 @@ export function installModelCatalogTestHooks() {
   beforeEach(() => {
     resetModelCatalogCacheForTest();
     resetProviderRuntimeHookCacheForTest();
+    // Isolate the curated-media emission (loadModelCatalog now emits curated
+    // image rows for CONNECTED providers) from the host machine's credentials,
+    // so these tests assert catalogue assembly, not the dev box's API keys.
+    for (const envVar of [
+      "GEMINI_API_KEY",
+      "GOOGLE_API_KEY",
+      "OPENAI_API_KEY",
+      "OPENAI_API_KEYS",
+      "FAL_KEY",
+    ]) {
+      vi.stubEnv(envVar, "");
+    }
   });
 
   afterEach(() => {
     __setModelCatalogImportForTest();
     resetModelCatalogCacheForTest();
     resetProviderRuntimeHookCacheForTest();
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
 }

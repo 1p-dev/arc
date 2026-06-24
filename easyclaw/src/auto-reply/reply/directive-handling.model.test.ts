@@ -173,6 +173,29 @@ describe("/model chat UX", () => {
     expect(resolved.errorText).toContain("Browse: /models or /models <provider>");
   });
 
+  it("refuses image-generation specialists (chat: unsupported) for chat selection", () => {
+    const resolved = resolveModelSelectionForCommand({
+      command: "/model google/gemini-3-pro-image-preview",
+      allowedModelKeys: new Set(),
+      allowedModelCatalog: [],
+    });
+
+    expect(resolved.modelSelection).toBeUndefined();
+    expect(resolved.errorText).toContain("specialist");
+    expect(resolved.errorText).toContain("google/gemini-3-pro-image-preview");
+  });
+
+  it("refuses the OpenAI image model (gpt-image-1) for chat selection", () => {
+    const resolved = resolveModelSelectionForCommand({
+      command: "/model openai/gpt-image-1",
+      allowedModelKeys: new Set(),
+      allowedModelCatalog: [],
+    });
+
+    expect(resolved.modelSelection).toBeUndefined();
+    expect(resolved.errorText).toContain("can't run chats or agents");
+  });
+
   it("treats explicit default /model selection as resettable default", () => {
     const resolved = resolveModelSelectionForCommand({
       command: "/model anthropic/claude-opus-4-5",
