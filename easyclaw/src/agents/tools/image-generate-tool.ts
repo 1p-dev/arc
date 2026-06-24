@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
+import { discoverCustomImageModels } from "../../image-generation/openai-compatible-provider.js";
 import {
   generateImage,
   listRuntimeImageGenerationProviders,
@@ -596,9 +597,52 @@ export function createImageGenerateTool(options?: {
             ...(caps.length > 0 ? [`  capabilities: ${caps.join("; ")}`] : []),
           ];
         });
+        // Custom OpenAI-compatible connections (a baseUrl we have no built-in
+        // adapter for): discover their LIVE model list via GET {baseUrl}/models
+        // and surface the image-capable models, so the agent picks a real id.
+        const builtInIds = new Set(providers.map((provider) => provider.id));
+        const cfgProviders = (effectiveCfg?.models?.providers ?? {}) as Record<
+          string,
+          { baseUrl?: string } | undefined
+        >;
+        const customDetails: Array<Record<string, unknown>> = [];
+        for (const [id, entry] of Object.entries(cfgProviders)) {
+          if (!entry?.baseUrl?.trim() || builtInIds.has(id)) {
+            continue;
+          }
+          const discovered = await discoverCustomImageModels({
+            providerId: id,
+            cfg: effectiveCfg,
+            agentDir: options?.agentDir,
+          });
+          if (!discovered) {
+            continue;
+          }
+          const imageModels = discovered.imageModels;
+          lines.push(
+            `${id} (custom OpenAI-compatible @ ${discovered.baseUrl})`,
+            discovered.error
+              ? `  models: discovery failed (${discovered.error})`
+              : imageModels.length > 0
+                ? `  image models: ${imageModels.join(", ")}`
+                : `  image models: none detected${
+                    discovered.otherModels.length > 0
+                      ? ` (other models: ${discovered.otherModels.slice(0, 12).join(", ")}${discovered.otherModels.length > 12 ? ", …" : ""})`
+                      : ""
+                  }`,
+            `  use: model "${id}/<model-id>"`,
+          );
+          customDetails.push({
+            id,
+            baseUrl: discovered.baseUrl,
+            imageModels,
+            custom: true,
+            ...(discovered.error ? { error: discovered.error } : {}),
+          });
+        }
         return {
           content: [{ type: "text", text: lines.join("\n") }],
-          details: { providers },
+          details: { providers: [...providers, ...customDetails] },
         };
       }
 

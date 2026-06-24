@@ -66,6 +66,95 @@ async function resolveCustomApiKey(
   return fromEnv || undefined;
 }
 
+const IMAGE_MODEL_HINT =
+  /flux|dall-?e|gpt-image|sdxl|stable[-_ ]?diffusion|imagen|gemini-.*image|sd3|sana|kandinsky|ideogram|recraft|image-/iu;
+
+/** Fetch the OpenAI-compatible model list (GET {baseUrl}/models) and split it into
+ *  image-capable models (a `type: "image"` tag when present, else a name
+ *  heuristic) and the rest. Best-effort -- returns an `error` string on failure. */
+async function fetchOpenAICompatibleModels(
+  baseUrl: string,
+  apiKey: string | undefined,
+  timeoutMs = 15_000,
+): Promise<{ imageModels: string[]; otherModels: string[]; error?: string }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${baseUrl.replace(/\/+$/u, "")}/models`, {
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const text = await response.text().catch(() => "");
+      return {
+        imageModels: [],
+        otherModels: [],
+        error: `${response.status} ${text || response.statusText}`.slice(0, 200),
+      };
+    }
+    const body = (await response.json()) as unknown;
+    const obj = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+    const rows: unknown[] = Array.isArray(body)
+      ? body
+      : Array.isArray(obj.data)
+        ? (obj.data as unknown[])
+        : Array.isArray(obj.models)
+          ? (obj.models as unknown[])
+          : [];
+    const imageModels: string[] = [];
+    const otherModels: string[] = [];
+    for (const row of rows) {
+      if (!row || typeof row !== "object") {
+        continue;
+      }
+      const r = row as Record<string, unknown>;
+      const id = typeof r.id === "string" ? r.id : typeof r.name === "string" ? r.name : undefined;
+      if (!id) {
+        continue;
+      }
+      const type = typeof r.type === "string" ? r.type.toLowerCase() : undefined;
+      if (type === "image" || (type === undefined && IMAGE_MODEL_HINT.test(id))) {
+        imageModels.push(id);
+      } else {
+        otherModels.push(id);
+      }
+    }
+    return { imageModels, otherModels };
+  } catch (err) {
+    return {
+      imageModels: [],
+      otherModels: [],
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Discover the image models a CUSTOM connection exposes -- resolve its baseUrl +
+ *  key, then list /models. Returns null when the id has no custom baseUrl. */
+export async function discoverCustomImageModels(params: {
+  providerId: string;
+  cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"];
+  agentDir?: string;
+}): Promise<{
+  baseUrl: string;
+  imageModels: string[];
+  otherModels: string[];
+  error?: string;
+} | null> {
+  const baseUrl = resolveCustomBaseUrl(params.cfg, params.providerId);
+  if (!baseUrl) {
+    return null;
+  }
+  const apiKey = await resolveCustomApiKey(params.providerId, {
+    cfg: params.cfg,
+    agentDir: params.agentDir,
+  });
+  const result = await fetchOpenAICompatibleModels(baseUrl, apiKey);
+  return { baseUrl, ...result };
+}
+
 function sniffImageMime(buffer: Buffer): string {
   if (
     buffer.length >= 4 &&
@@ -145,8 +234,17 @@ export function buildOpenAICompatibleImageGenerationProvider(
 
       const model = req.model?.trim();
       if (!model) {
+        // No model pinned for a custom provider -- discover and surface the list
+        // so the agent picks one rather than blind-guessing the first.
+        const discovered = await fetchOpenAICompatibleModels(baseUrl, apiKey);
+        const list =
+          discovered.imageModels.length > 0
+            ? discovered.imageModels.join(", ")
+            : discovered.otherModels.slice(0, 15).join(", ");
         throw new Error(
-          `Pass a model as "${providerId}/<model-id>" to generate with the custom provider.`,
+          discovered.imageModels.length > 0
+            ? `No model specified for "${providerId}". Image models available: ${list}. Re-run with model: "${providerId}/<one-of-these>".`
+            : `No model specified for "${providerId}" and no image models detected${discovered.error ? ` (${discovered.error})` : ""}. Models found: ${list || "none"}. Pass model: "${providerId}/<model-id>" (or run action="list").`,
         );
       }
 

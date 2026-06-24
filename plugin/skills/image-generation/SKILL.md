@@ -65,16 +65,21 @@ custom connections are chat-only.
 
 The ONE exception is a service that speaks the **OpenAI Images API**
 (`POST /v1/images/generations`, `b64_json`). Connect it with the `providers` tool
-(name + baseUrl + key), then generate with `model: "<connection>/<model-id>"` — a
-generic OpenAI-compatible adapter handles it. The key is read from the connection
-(vault) or a derived `<CONNECTION>_API_KEY` env var, so it works even for a host
-we were never told the name of.
+(name + baseUrl + key).
+
+**For a custom provider, START with `action="list"`.** Unlike the built-ins (whose
+models are known), a custom connection's models are discovered LIVE — `action=
+"list"` calls `GET {baseUrl}/models` and shows that connection's **image-capable
+models**, so you pick a real id instead of guessing. Then generate with
+`model: "<connection>/<model-id>"`. (If you generate with no `model`, the tool
+discovers and returns the available image models — re-run with one.) The key is
+read from the connection (vault) or a derived `<CONNECTION>_API_KEY` env var, so it
+works even for a host we were never told the name of.
 
 Its limits: OpenAI Images shape **only** — `size` works, `aspectRatio` /
-`resolution` and editing do not, and you must pass an explicit `model`. Services
-with bespoke APIs (Google's `:generateContent`, fal's model-path API, OpenRouter's
-chat-modality images) are **not** covered by the generic adapter — they need
-their own.
+`resolution` and editing do not. Services with bespoke APIs (Google's
+`:generateContent`, fal's model-path API, OpenRouter's chat-modality images) are
+**not** covered by the generic adapter — they need their own.
 
 ## The gotchas that actually bite — this is why the skill exists
 
