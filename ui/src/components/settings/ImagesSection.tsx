@@ -28,6 +28,16 @@ function resolveCurrentRef(value: string | { primary?: string } | undefined): st
   return value.primary?.trim() || null;
 }
 
+/** A trimmed one-liner from the curated description, for the picker row. */
+function trimDescription(text: string | undefined, max = 140): string | undefined {
+  const t = text?.trim();
+  if (!t) return undefined;
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max);
+  const lastSpace = cut.lastIndexOf(" ");
+  return `${cut.slice(0, lastSpace > 0 ? lastSpace : max).trimEnd()}…`;
+}
+
 type ImageOption = ModelChoice & { imported: boolean };
 
 export function ImagesSection() {
@@ -174,6 +184,7 @@ export function ImagesSection() {
                 {famModels.map((m) => {
                   const ref = `${m.provider}/${m.id}`;
                   const selected = currentRef === ref;
+                  const desc = trimDescription(m.description ?? m.tagline);
                   return (
                     <button
                       key={ref}
@@ -189,15 +200,14 @@ export function ImagesSection() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="font-medium">{m.name}</span>
-                        {m.tagline ? (
-                          <span className="block text-xs text-muted-foreground">{m.tagline}</span>
+                        {desc ? (
+                          <span className="mt-0.5 block text-xs text-muted-foreground">{desc}</span>
                         ) : null}
                         {m.imported ? (
                           <span className="mt-0.5 block text-xs text-[hsl(var(--status-warn))]">
                             Imported / uncurated — pick this only if it generates images.
                           </span>
                         ) : null}
-                        <span className="mt-0.5 block text-[11px] text-muted-foreground/70">{ref}</span>
                       </span>
                       {saving === ref ? <Loader2 className="mt-0.5 h-4 w-4 animate-spin" /> : null}
                     </button>

@@ -1,6 +1,6 @@
 ---
 name: image-generation
-description: "Guidelines for generating images: when to use native model output vs the image_generate tool. Covers GPT-4o, Gemini, GPT-5/OpenAI routing, and tool-based generation."
+description: "How to generate images here with the image_generate tool (and native model output): picking a provider, the per-provider capability quirks (OpenAI takes size NOT aspectRatio; Google/fal take aspectRatio + resolution), the credential gotchas (OpenAI's image API needs OPENAI_API_KEY, NOT Codex/ChatGPT OAuth), and the action=\"list\" recovery move. Use whenever asked to generate, draw, make, edit, or compose an image from a prompt."
 metadata:
   {"openclaw": {"emoji": "🖼️", "always": true}}
 tier: deferred
@@ -8,73 +8,47 @@ tier: deferred
 
 # Image Generation
 
-You have two ways to generate images. Choose the right one for the request.
+Two ways to produce an image. The **`image_generate` tool is the reliable workhorse** — it works whenever any image provider is keyed, regardless of your chat model. Native model output is a fast-path that only works when your *current* model genuinely emits images.
 
-## Path 1 -- Native model output (preferred when available)
+## `image_generate` — the tool (default to this)
 
-If your current model supports native image generation, simply generate the image as part of your response. The image will be saved to the workspace automatically.
+It's progressive-disclosure: `tools_load` it, then call it. Parameters:
 
-**Models with native image output:**
-- OpenAI: `gpt-4o`, `gpt-4o-mini`, GPT-5 / Codex / Responses-path image-capable models
-- Google: `gemini-3.1-flash-image-preview`, `gemini-3-pro-image-preview`
+- `prompt` (required) — what to generate.
+- `model` — `provider/model` override, e.g. `google/gemini-3-pro-image-preview`, `openai/gpt-image-1`, `fal/fal-ai/flux/dev`.
+- `size` — `1024x1024`, `1536x1024`, `1024x1536`, …
+- `aspectRatio` — `16:9`, `9:16`, `3:2`, …
+- `resolution` — `1K` / `2K` / `4K`.
+- `count` — 1–4.
+- `image` / `images` — reference image(s) for **edit** mode.
+- `action: "list"` — inspect providers, each one's default model, the auth env var it needs, and its capabilities.
 
-**Important runtime rule:**
-- In this stack, OpenAI GPT-5 / Codex / Responses-path models now support native image output end-to-end.
-- That means plain requests like "draw a dog" should use the model's native image generation path when the current OpenAI model supports it.
-- Do **not** substitute with ASCII art, HTML/canvas, SVG, or code-art unless the user explicitly asked for those formats.
+Generated images **auto-deliver** as workspace media paths (chat-attachments). You don't save or attach anything yourself.
 
-When using native output:
-- Describe what you want to generate in natural language
-- The model produces the image inline in the response
-- No tool call needed -- the image appears directly in the conversation
-- The image is automatically saved to the workspace media directory
+When you tell the user what made the image, **name the model in plain language** — e.g. "Google's Gemini Flash image model", "FLUX.1 on fal", "OpenAI's gpt-image-1" — not the raw `provider/model` id like `google/gemini-3.1-flash-image-preview`.
 
-**Use native output when:**
-- The user asks you to "draw", "create", "make", or "show me" an image
-- The request is conversational and does not need fine-grained control
-- You want the fastest, most natural generation flow
+## What image models can I use here?
 
-## Path 2 -- `image_generate` tool
+**Default to `image_generate` with `action="list"`.** It returns **only the image
+providers** present, each with its default model, the auth env var it needs, and
+the generation controls you can pass (sizes, aspect ratios, resolutions, edit +
+max refs). That's the basic, image-specific view and is usually all you need.
 
-Use the `image_generate` tool when you need capabilities that native output does not provide.
+If you want richer catalogue detail — release date, cost tier, recommended pick,
+descriptions — the `models` tool with `capabilities: ["image"]` lists the
+image-capable models from the full catalogue. Reach for it only when
+`action="list"` isn't enough.
 
-**Use `image_generate` when:**
-- You need a **specific provider** (e.g. `openai/gpt-image-1.5`, `google/gemini-3-pro-image-preview`, `fal/*`)
-- You need **size control** (`1024x1024`, `1536x1024`, `1024x1536`, etc.)
-- You need **aspect ratio control** (`16:9`, `9:16`, `3:2`, etc.)
-- You need **resolution control** (`1K`, `2K`, `4K`)
-- You need **image editing** with reference images (upload an existing image and modify it)
-- You need **multiple images** in one call (`count: 2-4`)
-- Your current model does **not** support native image output (Claude, etc.)
-- You want deterministic use of a specific image backend regardless of the current chat model
+## The gotchas that actually bite — this is why the skill exists
 
-**Tool parameters:**
-- `prompt` (required) -- what to generate
-- `model` -- provider/model override, e.g. `openai/gpt-image-1.5`
-- `size` -- pixel dimensions like `1024x1024`
-- `aspectRatio` -- ratio like `16:9`
-- `resolution` -- `1K`, `2K`, or `4K`
-- `count` -- number of images (1-4)
-- `image` / `images` -- reference image(s) for edit mode
-- `action: "list"` -- inspect available providers and capabilities
+- **Geometry differs by provider. Do not send `aspectRatio` to OpenAI.** OpenAI image gen takes `size` only and *rejects* `aspectRatio` ("openai generate does not support aspectRatio overrides"). Google and fal take `aspectRatio` + `resolution`. If you don't know the provider, run `action="list"` first, or use `size` for OpenAI and `aspectRatio` for Google/fal.
+- **OpenAI image generation needs `OPENAI_API_KEY` — Codex / ChatGPT OAuth does NOT grant it.** On a box authenticated with OpenAI Codex OAuth, `openai/*` image gen fails ("No API key found for provider openai") *even though OpenAI chat works*. Never assume OpenAI images are available just because OpenAI chat is. Per-provider auth: OpenAI → `OPENAI_API_KEY`; Google → `GEMINI_API_KEY` / `GOOGLE_API_KEY`; fal → `FAL_KEY`.
+- **`action="list"` is the discovery + recovery move.** It returns which providers are present, their default model, the env var each needs, and per-provider capabilities (sizes, aspect ratios, resolutions, edit + max reference images). Run it when unsure, and the moment a call fails.
+- **Never loop on a failing provider.** If one isn't keyed/configured, switch to one that *is* (from the list) or tell the user the exact key to set — don't retry the same call. If **no** provider is configured at all, the tool returns a clear "configure a provider" result: relay it to the user and stop calling.
+- **Edit mode** uses `image` / `images` reference inputs. Max references vary (fal allows 1; Google/OpenAI allow more — `action="list"` shows each provider's max). Resolution is inferred from the input image when you don't set it.
 
-## Decision summary
+## Native model output (fast-path, only when your model truly emits images)
 
-| Situation | Method |
-|---|---|
-| Casual "draw me a cat" and model is GPT-4o/Gemini | Native output |
-| Need specific size/aspect ratio/resolution | `image_generate` tool |
-| Need to edit an existing image | `image_generate` tool |
-| Need a specific provider (fal, OpenAI image API) | `image_generate` tool |
-| Model is GPT-5 / OpenAI Codex / OpenAI Responses path and supports native images | Native output |
-| Current model is Claude or non-image model | `image_generate` tool |
-| Want multiple images at once | `image_generate` tool |
+If your *current* chat model natively emits images — Gemini image models, or OpenAI image-capable models **only when `OPENAI_API_KEY` is set** — generate inline with no tool call; it's saved automatically. Claude and other text-only models do **not** emit images: use the tool. When unsure, use the tool — it always works when a provider is keyed.
 
-## Notes
-
-- All generated images (native or tool-based) are saved to the workspace.
-- Native images from GPT-4o arrive as URLs that expire. They are downloaded and saved automatically.
-- When using `image_generate`, the tool saves images and returns their workspace paths.
-- For plain requests like "draw a dog", do not substitute with ASCII art, HTML/canvas artifacts, SVG, or code unless the user explicitly asks for those formats.
-- For OpenAI GPT-5 / Codex image requests, prefer native output for plain conversational image generation. Use `image_generate` with `model: "openai/gpt-image-1"` when the user needs explicit image-tool controls.
-- If you are unsure whether your model supports native output, use `image_generate` -- it always works when a provider is configured.
+Never substitute ASCII art, SVG, HTML/canvas, or code for a plain "draw X" request unless the user explicitly asked for that format.

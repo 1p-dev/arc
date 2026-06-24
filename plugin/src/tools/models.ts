@@ -88,6 +88,59 @@ function matchesSearch(model: CatalogModel, display: string, needle: string): bo
   return haystack.includes(needle);
 }
 
+// Capability filter keys -- the SAME set the UI model picker offers
+// (ui/src/components/ModelPickerModal.tsx matchesCapabilityFilters). Keep the
+// two in step. Each selects a FACT off the curated grades, so an uncurated row
+// (no grades) is excluded the moment any capability filter is set -- filters
+// select facts, not guesses.
+export const MODELS_CAPABILITY_FILTERS = [
+  "subscription",
+  "agentic",
+  "recommended",
+  "reasoning",
+  "tools",
+  "coding",
+  "vision",
+  "translate",
+  "image",
+] as const;
+export const MODELS_USAGE_FILTERS = ["low", "average", "high"] as const;
+
+function toFilterList(value: unknown): string[] {
+  const raw = typeof value === "string" ? [value] : Array.isArray(value) ? value : [];
+  return raw
+    .filter((x): x is string => typeof x === "string")
+    .map((x) => x.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+function matchesCapability(model: CatalogModel, pid: string, key: string): boolean {
+  switch (key) {
+    case "subscription":
+      return isSubscriptionServed(pid);
+    case "agentic":
+      return model.capabilities?.agentic === "native";
+    case "recommended":
+      return model.recommended === true;
+    case "reasoning":
+      return model.reasoning === true;
+    case "tools":
+      return model.capabilities?.["tool-use"] === "native";
+    case "coding":
+      return model.capabilities?.coding === "native";
+    case "vision":
+      // vision = accepts image INPUT (distinct from `image` = generates images).
+      return model.capabilities?.vision === "native" || (model.input ?? []).includes("image");
+    case "translate":
+      return model.capabilities?.translate === "native";
+    case "image":
+      // image = GENERATES images (e.g. fal/FLUX, Gemini image, gpt-image-1).
+      return model.capabilities?.image === "native";
+    default:
+      return true;
+  }
+}
+
 export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
   const registrationSessionKey =
     typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
@@ -112,6 +165,18 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
           type: "string",
           description:
             "list only: case-insensitive substring matched against provider id/brand and model id/name (e.g. 'opus', 'grok', 'gpt').",
+        },
+        capabilities: {
+          type: "array",
+          items: { type: "string", enum: [...MODELS_CAPABILITY_FILTERS] },
+          description:
+            "list only: keep only models matching ALL of these curated capability facts. image = GENERATES images (fal/FLUX, Gemini image, gpt-image-1); vision = accepts image INPUT; agentic = drives tool-using agent loops; tools = strong tool-use; coding / translate / reasoning; recommended = the provider's default pick; subscription = plan-billed. Same set as the UI model picker. Uncurated models (no grades) are excluded when any capability filter is set.",
+        },
+        usage: {
+          type: "array",
+          items: { type: "string", enum: [...MODELS_USAGE_FILTERS] },
+          description:
+            "list only: keep only models whose tokenUsage tier is one of these (relative cost WITHIN the provider).",
         },
         model: {
           type: "string",
@@ -140,6 +205,8 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   const providerFilter =
     typeof params.provider === "string" ? params.provider.trim().toLowerCase() : "";
   const needle = typeof params.search === "string" ? params.search.trim().toLowerCase() : "";
+  const capabilityFilters = toFilterList(params.capabilities);
+  const usageFilters = toFilterList(params.usage);
 
   const [catalog, usage] = await Promise.all([
     fetchCatalog(),
@@ -165,6 +232,9 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
     if (providerFilter && pid !== providerFilter) continue;
     const display = resolveProviderDisplay(m.provider);
     if (needle && !matchesSearch(m, display.name, needle)) continue;
+    if (capabilityFilters.length > 0 && !capabilityFilters.every((k) => matchesCapability(m, pid, k)))
+      continue;
+    if (usageFilters.length > 0 && !(m.tokenUsage && usageFilters.includes(m.tokenUsage))) continue;
     let group = groups.get(pid);
     if (!group) {
       group = {
@@ -211,7 +281,7 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
   if (totalModels === 0) {
     const available = [...new Set(catalog.map((m) => m.provider))].sort();
     notes.push(
-      providerFilter || needle
+      providerFilter || needle || capabilityFilters.length > 0 || usageFilters.length > 0
         ? `No models matched. Providers in the catalogue: ${available.join(", ") || "none"}.`
         : "The model catalogue is empty -- no providers are configured on this instance.",
     );

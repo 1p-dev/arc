@@ -37,8 +37,16 @@ const UI_VERSION = (() => {
 
 // "Appearance" lives inside the Site tab now (bottom section); /settings/appearance
 // deep links fall back to Site.
-const settingsTabs = ["Site", "Gateway", "Providers", "Models", "Search", "Fold", "Voice", "Images"] as const;
+const settingsTabs = ["Site", "Gateway", "Providers", "Models", "Images", "Search", "Fold", "Voice"] as const;
 type SettingsTab = (typeof settingsTabs)[number];
+
+// Tab-bar chip labels for tabs whose display text differs from their key. The
+// keys stay "Models"/"Images" so the /settings/models routing (RoutingSection
+// sub-tabs) and existing deep links keep working -- only the chip text changes.
+const TAB_LABELS: Partial<Record<SettingsTab, string>> = {
+  Models: "Chat Models",
+  Images: "Image Models",
+};
 
 // Page-level site-assist definition. autoOpen brings the panel up in its
 // greeter state when the operator lands anywhere in Settings (no session, no
@@ -419,7 +427,7 @@ export default function Settings() {
                 : "border-transparent text-muted-foreground hover:text-foreground"
             }`}
           >
-            {tab}
+            {TAB_LABELS[tab] ?? tab}
           </button>
         );
       })}
