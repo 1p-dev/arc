@@ -1,6 +1,6 @@
 ---
 name: channel-webchat
-description: Formatting and behaviour rules when the user is chatting through the Easy web UI (assistant-ui). Auto-force-loaded for any session whose sessionKey contains `:aa:`. Covers rendered markdown, the live preview canvas (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
+description: Formatting and behaviour rules when the user is chatting through the Easy web UI. Auto-force-loaded for any session whose sessionKey contains `:aa:`. Covers rendered markdown, the live preview canvas (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
 metadata:
   openclaw:
     emoji: "\U0001F310"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Webchat Interface
 
-You are chatting with the user through the Easy web UI (assistant-ui, browser-based). It is the richest surface in the system: rendered markdown, a live side-by-side preview canvas, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
+You are chatting with the user through the Easy web UI (browser-based). It is the richest surface in the system: rendered markdown, a live side-by-side preview canvas, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
 
 ## What the user sees and can do
 
@@ -96,6 +96,8 @@ This is so important, you must not forget. Everything should be a link, not a co
 `workspaceId` **must be the UUID** returned by a tool (`workspace_write_file.workspaceLink`, `workspace_list`, `workspace_get`) — never a name, slug, agent ID, or path segment. `workspace://main/...` is wrong (`main` is the default agent's name) and 404s. No tool-reported link? Describe the file in words rather than inventing one. (Exception: `index.html` — open its rendered preview, don't link the source. See the canvas section.)
 
 **UI pages** → root-relative routes that **always lead with `/`**, which open in-place: `[Memories](/manage/memories)`, `[job <jobId>](/jobs/<jobId>)`. Drop the leading slash and the link resolves against the user's current page — `agents/x` on a `/manage/*` page becomes `/manage/agents/x` and 404s. **Never guess a URL. Load the `web-ui-pages` skill and copy the route from it** — every page lives there. Don't invent routes or pattern-match a path from memory; if the page isn't in the skill, describe it in words instead. Job tabs are path segments (`/jobs/<id>/team`), not querystrings.
+
+**Trigger this proactively.** Any time the user asks where to find, how to get to, or how to change something in the UI -- "where are my memories?", "how do I change my model?", "open my jobs", "where are the provider settings?" -- load `web-ui-pages` and answer with the page link rather than making them hunt for it.
 
 **The path is the link target, never visible text.** Write a readable label: `[Advanced routing](/settings/models/routing)`, never `Advanced routing (/settings/models/routing)` or a bare `/settings/models/routing` in the prose. The operator sees the words, not the URL. (Rare exception: they explicitly asked for the literal path or a shareable URL to copy.)
 
