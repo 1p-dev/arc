@@ -108,6 +108,26 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
     curated: false,
     envVars: ["OPENROUTER_API_KEY"],
   },
+  // fal -- IMAGE GENERATION only (FLUX). fal has no chat models, so it connects
+  // via the centralised store path purely to (a) store a `fal:default`
+  // auth-profile -- which is what lights fal up in the Settings -> Images
+  // selector (hasAuthForProvider("fal")) -- and (b) appear in the Providers
+  // list. curated:true forces discovery:FALSE so connect never runs a /models
+  // scan (fal is not OpenAI-compatible). baseUrl MUST equal the image adapter's
+  // default host: resolveFalBaseUrl() reads cfg.models.providers.fal.baseUrl,
+  // which the connect path fills from here, so a wrong host would silently
+  // redirect image generation. `type`/`api` are inert -- dispatch is via the
+  // bundled image-generation adapter, and fal's one catalogue row is
+  // chat:"unsupported", so nothing dispatches chat through this connection.
+  fal: {
+    id: "fal",
+    displayName: "fal",
+    type: "openai_compat",
+    api: "openai-completions",
+    baseUrl: "https://fal.run",
+    curated: true,
+    envVars: ["FAL_KEY"],
+  },
 };
 
 /** Look up a known built-in provider by id (case-insensitive). */

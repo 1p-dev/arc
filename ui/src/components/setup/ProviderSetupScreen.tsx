@@ -191,6 +191,26 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
       hint: "then click the API link in the top right of the page to create your key.",
     },
   },
+  {
+    // Built-in fal provider -- IMAGE GENERATION only (FLUX). Connects through the
+    // centralised providers store (providers.connect) so the key lands in
+    // auth-profiles; that is what lights fal up in the Settings -> Images
+    // selector (hasAuthForProvider("fal")). fal has no chat models, so it never
+    // appears in the chat model picker. Base URL / api / discovery come from
+    // KNOWN_PROVIDERS.fal (curated => discovery:false, no /models scan).
+    id: "fal",
+    name: "fal (image generation)",
+    description: "Built-in fal -- FLUX image generation (per-image billing)",
+    color: "bg-sky-500/10 text-sky-600",
+    auth: "api-key",
+    placeholder: "fal API key",
+    connect: { type: "openai_compat" },
+    apiKeyHelp: {
+      url: "https://fal.ai/dashboard/keys",
+      linkText: "Create a fal API key",
+      hint: "create an API-scope key, copy it immediately (it is shown once), then paste it here.",
+    },
+  },
 ];
 
 // ---------------------------------------------------------------------------

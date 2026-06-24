@@ -19,6 +19,7 @@ const PROVIDER_LOGOS: Record<string, { src: string; backgroundClassName?: string
   "xai-api": { src: "/grok-logo.png", backgroundClassName: "bg-neutral-950" },
   zai: { src: "/zai-logo.svg" },
   "z-ai": { src: "/zai-logo.svg" },
+  fal: { src: "/fal-logo.svg" },
 };
 
 function providerInitials(name: string): string {

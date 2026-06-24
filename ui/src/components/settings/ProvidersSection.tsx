@@ -91,6 +91,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
   xai: { name: "xAI Subscription", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
+  fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
 };
 
 /** Map from ProviderInfo.provider to ProviderSetupScreen's ProviderDef id. */
@@ -102,6 +103,7 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
   gemini: "google-api",
   google: "google-api",
   xai: "xai-api",
+  fal: "fal",
 };
 
 /** Pick the setup-screen def for re-authenticating an existing credential. The
