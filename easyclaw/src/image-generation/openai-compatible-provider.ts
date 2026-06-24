@@ -33,9 +33,13 @@ function resolveCustomBaseUrl(
   providerId: string,
 ): string | undefined {
   const providers = cfg?.models?.providers as
-    | Record<string, { baseUrl?: string } | undefined>
+    | Record<string, { baseUrl?: string; imageBaseUrl?: string } | undefined>
     | undefined;
-  const direct = providers?.[providerId]?.baseUrl?.trim();
+  const entry = providers?.[providerId];
+  // A connection may set `imageBaseUrl` when its image endpoint differs from the
+  // chat `baseUrl` (e.g. a host whose chat baseUrl is the site root, not the
+  // OpenAI-compatible `/v1`). Fall back to `baseUrl`.
+  const direct = entry?.imageBaseUrl?.trim() || entry?.baseUrl?.trim();
   return direct || undefined;
 }
 
@@ -131,8 +135,15 @@ async function fetchOpenAICompatibleModels(
   }
 }
 
+const MODEL_DISCOVERY_TTL_MS = 15_000;
+const modelDiscoveryCache = new Map<
+  string,
+  { value: { imageModels: string[]; otherModels: string[]; error?: string }; expires: number }
+>();
+
 /** Discover the image models a CUSTOM connection exposes -- resolve its baseUrl +
- *  key, then list /models. Returns null when the id has no custom baseUrl. */
+ *  key, then list /models (cached briefly so a repeated action="list" doesn't
+ *  re-hammer the endpoint). Returns null when the id has no custom baseUrl. */
 export async function discoverCustomImageModels(params: {
   providerId: string;
   cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"];
@@ -147,11 +158,17 @@ export async function discoverCustomImageModels(params: {
   if (!baseUrl) {
     return null;
   }
+  const now = Date.now();
+  const cached = modelDiscoveryCache.get(baseUrl);
+  if (cached && cached.expires > now) {
+    return { baseUrl, ...cached.value };
+  }
   const apiKey = await resolveCustomApiKey(params.providerId, {
     cfg: params.cfg,
     agentDir: params.agentDir,
   });
   const result = await fetchOpenAICompatibleModels(baseUrl, apiKey);
+  modelDiscoveryCache.set(baseUrl, { value: result, expires: now + MODEL_DISCOVERY_TTL_MS });
   return { baseUrl, ...result };
 }
 

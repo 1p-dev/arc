@@ -938,6 +938,9 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   type: "string",
                   minLength: 1,
                 },
+                imageBaseUrl: {
+                  type: "string",
+                },
                 apiKey: {
                   anyOf: [
                     {
@@ -14029,6 +14032,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Model Provider Base URL",
       help: "Base URL for the provider endpoint used to serve model requests for that provider entry. Use HTTPS endpoints and keep URLs environment-specific through config templating where needed.",
       tags: ["models"],
+    },
+    "models.providers.*.imageBaseUrl": {
+      label: "Model Provider Image Base URL",
+      help: "Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat) -- image_generate and live model discovery prefer this when set, else fall back to baseUrl. Point it at the API base (typically ending in /v1), not the site root.",
+      tags: ["models", "media"],
     },
     "models.providers.*.apiKey": {
       label: "Model Provider API Key",

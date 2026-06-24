@@ -598,47 +598,63 @@ export function createImageGenerateTool(options?: {
           ];
         });
         // Custom OpenAI-compatible connections (a baseUrl we have no built-in
-        // adapter for): discover their LIVE model list via GET {baseUrl}/models
-        // and surface the image-capable models, so the agent picks a real id.
+        // adapter for): discover their LIVE model list via GET {baseUrl}/models,
+        // in PARALLEL. Surface only the connections that actually expose image
+        // models; collapse the chat-only / unreachable ones into a single summary
+        // line so they don't drown the list.
         const builtInIds = new Set(providers.map((provider) => provider.id));
         const cfgProviders = (effectiveCfg?.models?.providers ?? {}) as Record<
           string,
-          { baseUrl?: string } | undefined
+          { baseUrl?: string; imageBaseUrl?: string } | undefined
         >;
+        const customIds = Object.keys(cfgProviders).filter(
+          (id) =>
+            !builtInIds.has(id) &&
+            Boolean(cfgProviders[id]?.imageBaseUrl?.trim() || cfgProviders[id]?.baseUrl?.trim()),
+        );
+        const discoveries = await Promise.all(
+          customIds.map(async (id) => ({
+            id,
+            discovered: await discoverCustomImageModels({
+              providerId: id,
+              cfg: effectiveCfg,
+              agentDir: options?.agentDir,
+            }),
+          })),
+        );
         const customDetails: Array<Record<string, unknown>> = [];
-        for (const [id, entry] of Object.entries(cfgProviders)) {
-          if (!entry?.baseUrl?.trim() || builtInIds.has(id)) {
-            continue;
-          }
-          const discovered = await discoverCustomImageModels({
-            providerId: id,
-            cfg: effectiveCfg,
-            agentDir: options?.agentDir,
-          });
+        const skipped: string[] = [];
+        for (const { id, discovered } of discoveries) {
           if (!discovered) {
             continue;
           }
-          const imageModels = discovered.imageModels;
+          if (discovered.imageModels.length > 0) {
+            lines.push(
+              `${id} (custom OpenAI-compatible @ ${discovered.baseUrl})`,
+              `  image models: ${discovered.imageModels.join(", ")}`,
+              `  use: model "${id}/<model-id>"`,
+            );
+            customDetails.push({
+              id,
+              baseUrl: discovered.baseUrl,
+              imageModels: discovered.imageModels,
+              custom: true,
+            });
+          } else {
+            skipped.push(discovered.error ? `${id} (${discovered.error.slice(0, 50)})` : id);
+            customDetails.push({
+              id,
+              baseUrl: discovered.baseUrl,
+              imageModels: [],
+              custom: true,
+              ...(discovered.error ? { error: discovered.error } : {}),
+            });
+          }
+        }
+        if (skipped.length > 0) {
           lines.push(
-            `${id} (custom OpenAI-compatible @ ${discovered.baseUrl})`,
-            discovered.error
-              ? `  models: discovery failed (${discovered.error})`
-              : imageModels.length > 0
-                ? `  image models: ${imageModels.join(", ")}`
-                : `  image models: none detected${
-                    discovered.otherModels.length > 0
-                      ? ` (other models: ${discovered.otherModels.slice(0, 12).join(", ")}${discovered.otherModels.length > 12 ? ", …" : ""})`
-                      : ""
-                  }`,
-            `  use: model "${id}/<model-id>"`,
+            `${skipped.length} other custom connection(s) with no image models / not OpenAI-Images-compatible: ${skipped.join(", ")}`,
           );
-          customDetails.push({
-            id,
-            baseUrl: discovered.baseUrl,
-            imageModels,
-            custom: true,
-            ...(discovered.error ? { error: discovered.error } : {}),
-          });
         }
         return {
           content: [{ type: "text", text: lines.join("\n") }],

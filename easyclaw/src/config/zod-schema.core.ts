@@ -246,9 +246,7 @@ export const ModelDefinitionSchema = z
     // Role suitability grades ("chat", "tool-use", "coding", ...) -- see
     // src/agents/routing/roles.ts. Absent key = unknown = allowed without
     // badge. Curated injectors write this, so the schema must accept it.
-    capabilities: z
-      .record(z.string(), z.enum(["native", "limited", "unsupported"]))
-      .optional(),
+    capabilities: z.record(z.string(), z.enum(["native", "limited", "unsupported"])).optional(),
     // Display metadata written by the curated injector (single-source model
     // catalogue): release date, picker one-liner, adder detail. Display only;
     // never read by dispatch.
@@ -266,6 +264,7 @@ export const ModelDefinitionSchema = z
 export const ModelProviderSchema = z
   .object({
     baseUrl: z.string().min(1),
+    imageBaseUrl: z.string().optional(),
     apiKey: SecretInputSchema.optional().register(sensitive),
     auth: z
       .union([z.literal("api-key"), z.literal("aws-sdk"), z.literal("oauth"), z.literal("token")])

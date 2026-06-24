@@ -329,7 +329,7 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.agentToAgent.enabled":
     "Whether one agent may message another at runtime. Defaults to true (cross-agent messaging is on by default); set to false to hard-disable it for this deployment. Sandboxed and passthrough agents are always excluded regardless of this flag.",
   "tools.agentToAgent.allow":
-    "Optional allowlist of agent IDs permitted to message each other. Empty / unset / [\"*\"] means allow-all (the default); any other non-empty list restricts cross-agent messaging to the named agent ids on both sides.",
+    'Optional allowlist of agent IDs permitted to message each other. Empty / unset / ["*"] means allow-all (the default); any other non-empty list restricts cross-agent messaging to the named agent ids on both sides.',
   "tools.elevated":
     "Elevated tool access controls for privileged command surfaces that should only be reachable from trusted senders. Keep disabled unless operator workflows explicitly require elevated actions.",
   "tools.elevated.enabled":
@@ -706,6 +706,8 @@ export const FIELD_HELP: Record<string, string> = {
     "Provider map keyed by provider ID containing connection/auth settings and concrete model definitions. Use stable provider keys so references from agents and tooling remain portable across environments.",
   "models.providers.*.baseUrl":
     "Base URL for the provider endpoint used to serve model requests for that provider entry. Use HTTPS endpoints and keep URLs environment-specific through config templating where needed.",
+  "models.providers.*.imageBaseUrl":
+    "Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat) -- image_generate and live model discovery prefer this when set, else fall back to baseUrl. Point it at the API base (typically ending in /v1), not the site root.",
   "models.providers.*.apiKey":
     "Provider credential used for API-key based authentication when the provider requires direct key auth. Use secret/env substitution and avoid storing real keys in committed config files.",
   "models.providers.*.auth":
