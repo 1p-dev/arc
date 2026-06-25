@@ -10,9 +10,18 @@ disable-model-invocation: true
 
 # `secrets.*` -- credential sources + the SecretRef contract
 
+## Not for provider API keys anymore
+
+One exception up front: **LLM provider credentials are no longer SecretRefs in
+config.** `models.providers.*.apiKey` has moved -- provider keys live in
+auth-profiles (`auth-profiles.json`), set via the `providers` tool (see
+`config-models` / `ui-providers`). A raw key or SecretRef in a provider block is
+a misconfiguration to flag. SecretRef still governs every OTHER secret, which is
+what this skill is for.
+
 ## The SecretRef shape (used everywhere)
 
-Anywhere a config field accepts a secret (`models.providers.*.apiKey`, `channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, etc.), prefer a SecretRef object:
+Anywhere a non-provider config field accepts a secret (`channels.discord.token`, `gateway.auth.token`, `plugins.entries.*.apiKey`, `hooks.gmail.pushToken`, etc.), prefer a SecretRef object:
 
 ```jsonc
 // env source
@@ -121,34 +130,22 @@ Inline the SecretRef object as the update value -- the schema validates the shap
 // Env ref
 site_admin({
   action: "update_config",
-  section: "models",
-  updates: {
-    providers: {
-      openai: { apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" } }
-    }
-  }
+  section: "channels",
+  updates: { discord: { token: { source: "env", provider: "default", id: "DISCORD_BOT_TOKEN" } } }
 })
 
 // File ref
 site_admin({
   action: "update_config",
-  section: "models",
-  updates: {
-    providers: {
-      openai: { apiKey: { source: "file", provider: "vaultfile", id: "/providers/openai/apiKey" } }
-    }
-  }
+  section: "channels",
+  updates: { discord: { token: { source: "file", provider: "vaultfile", id: "/channels/discord/token" } } }
 })
 
 // Exec ref
 site_admin({
   action: "update_config",
-  section: "models",
-  updates: {
-    providers: {
-      openai: { apiKey: { source: "exec", provider: "vault", id: "openai/api-key" } }
-    }
-  }
+  section: "channels",
+  updates: { discord: { token: { source: "exec", provider: "vault", id: "discord/bot-token" } } }
 })
 ```
 
