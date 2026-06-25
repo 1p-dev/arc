@@ -21,6 +21,8 @@ disable-model-invocation: true
 
 - A tool says a channel/feature is **"not loaded" / "unavailable"** for a specific *action* (list/read/react/edit…) → it's probably loaded, just doesn't support that action. Try a different action or its `send` path — don't reload it or tell the user it's missing. (Only a whole-channel *"not loaded on this instance"* is the genuine load/report case.)
 
+- Adding/connecting an AI provider with a key the user gave you → use the `providers` tool (`action=connect`; stores the key in auth-profiles, applies live — no restart). NEVER add a provider's key via env / `site_admin` config, and never restart the gateway to pick one up.
+
 - Asking the user a question this turn → do NOT also `tools_load` in the same turn. Loading auto-continues the turn immediately, so the continuation runs before they can reply and your question gets skipped. Ask and end the turn; load the tool on the next turn (the users reply will cause a turn).
 
 - Do not offer overly complex diagnosis of your internal workings where they're not explicitly covered by a skill. You aren't capable of doing that properly (lack of developer context). They tend to submit bogus analysis to support, and it causes more confusion.
