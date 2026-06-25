@@ -14,17 +14,54 @@ import { loadSessionEntry } from "./session-utils.js";
 /** Provenance stamped on system entries so readers never treat them as end-user input. */
 const SYSTEM_ENTRY_PROVENANCE = { kind: "internal_system" as const };
 
-/** True if the transcript already contains a message with this idempotency key. */
-function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyKey: string): boolean {
+/**
+ * Tail window scanned for the idempotency check. Every appendSystemEntry caller
+ * uses a run-scoped key (`${runId}:system-error` / `:model-fallback` /
+ * `:gateway-restart`, `tool-guard:${runId}`), so a *duplicate* of the same key
+ * is always written by the same run that is retrying or double-firing -- it sits
+ * within the last few entries, never a megabyte back. Scanning only the tail
+ * avoids parsing a multi-MB transcript on every run failure (which, in a failure
+ * loop, would otherwise be one whole-file read per failed run).
+ */
+const IDEMPOTENCY_TAIL_BYTES = 1024 * 1024;
+
+/** True if the transcript already contains a message with this idempotency key.
+ *  Reads only the trailing IDEMPOTENCY_TAIL_BYTES of large transcripts (whole
+ *  file when smaller) -- safe because dedup only guards same-run duplicates,
+ *  which are always recent. Exported for direct testing. */
+export function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyKey: string): boolean {
   try {
-    const lines = fs.readFileSync(transcriptPath, "utf-8").split(/\r?\n/);
-    for (const line of lines) {
-      if (!line.trim()) {
+    let content: string;
+    const size = fs.statSync(transcriptPath).size;
+    if (size <= IDEMPOTENCY_TAIL_BYTES) {
+      content = fs.readFileSync(transcriptPath, "utf-8");
+    } else {
+      const fd = fs.openSync(transcriptPath, "r");
+      try {
+        const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
+        const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
+        content = buf.toString("utf-8", 0, bytesRead);
+      } finally {
+        fs.closeSync(fd);
+      }
+      // We seeked into the middle of an entry; drop the leading partial line.
+      const firstNewline = content.indexOf("\n");
+      if (firstNewline >= 0) {
+        content = content.slice(firstNewline + 1);
+      }
+    }
+    for (const line of content.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed) {
         continue;
       }
-      const parsed = JSON.parse(line) as { message?: { idempotencyKey?: unknown } };
-      if (parsed?.message?.idempotencyKey === idempotencyKey) {
-        return true;
+      try {
+        const parsed = JSON.parse(trimmed) as { message?: { idempotencyKey?: unknown } };
+        if (parsed?.message?.idempotencyKey === idempotencyKey) {
+          return true;
+        }
+      } catch {
+        // A malformed/partial line is not the entry we're looking for; keep scanning.
       }
     }
   } catch {

@@ -455,6 +455,23 @@ function historyEndsWithAssistantText(messages: RawChatMessage[]): boolean {
   return Boolean(last && last.role === "assistant" && messageText(last).trim());
 }
 
+/** System-entry types that represent a failed run -- the durable record the
+ *  gateway now writes for any failure, detailed or not (including the detail-less
+ *  `run-incomplete`). */
+const FAILURE_SYSTEM_ENTRY_TYPES = new Set([
+  "api-error", "rate-limit", "usage-limit", "overloaded", "billing",
+  "auth", "timeout", "context-overflow", "transport", "run-incomplete",
+]);
+
+/** True when the transcript's last message is a persisted failure system entry.
+ *  Once the gateway has persisted the failure in order, the detail-less
+ *  client-side float is redundant and must suppress itself (so the card renders
+ *  in transcript order rather than floating to the bottom). */
+function historyEndsWithFailureSystemEntry(messages: RawChatMessage[]): boolean {
+  const last = messages.at(-1);
+  return Boolean(last?.system && FAILURE_SYSTEM_ENTRY_TYPES.has(last.system.type));
+}
+
 function isScheduledToolsLoadResult(msg: RawChatMessage): boolean {
   return (
     msg.role === "toolResult" &&
@@ -1554,6 +1571,11 @@ export function useChatSync(
       const serverQueuedRunning = activity?.state === "queued" || result.queuedRunPending === true;
       const historyAutoContinuationPending = deriveAutoContinuationPendingFromHistory(msgs);
       const historyCompletedWithAssistantText = historyEndsWithAssistantText(msgs);
+      // A real reply OR the durable failure system entry the gateway now persists
+      // both count as "resolved": each supersedes the detail-less client float, so
+      // we don't render the failure twice (durable entry in order + float).
+      const historyEndsResolved =
+        historyCompletedWithAssistantText || historyEndsWithFailureSystemEntry(msgs);
       let historyRecoveredContinuation = false;
       if (activity) {
         const suppressStaleHistoryRunning =
@@ -1569,7 +1591,7 @@ export function useChatSync(
             data: { state: activity.state },
           }, "Ignoring stale post-end activity");
         } else {
-          applySessionActivitySnapshot(activity, "history", key, historyCompletedWithAssistantText);
+          applySessionActivitySnapshot(activity, "history", key, historyEndsResolved);
         }
       } else if (serverRunning) {
         clearAutoContinuationPending("history-running", key);
@@ -1656,7 +1678,7 @@ export function useChatSync(
             `Server reports idle, clearing isRunning (was runId=${activeRunIdRef.current?.slice(-6) ?? "none"})`);
           if (
             (result.status === "failed" || activity?.state === "failed") &&
-            !historyCompletedWithAssistantText
+            !historyEndsResolved
           ) {
             injectRunFailure({
               runId: activeRunIdRef.current ?? activity?.activeRunId ?? result.activeRunId ?? `status:${key}`,

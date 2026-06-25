@@ -94,3 +94,46 @@ export function classifyErrorToSystemEntry(
     data,
   };
 }
+
+/**
+ * Canonical copy for a run that failed without any detailed error reaching us.
+ * Phrased so the web UI's classifier maps it to its `run_incomplete` category
+ * ("agent run failed" + "no detailed"), rendering the calm "That response didn't
+ * finish / continue" card rather than a raw error.
+ */
+const RUN_INCOMPLETE_TEXT = "The agent run failed. No detailed error was captured.";
+
+/**
+ * Classify a *run failure* into a system entry, tolerating the detail-less case.
+ *
+ * When a run resolves as failed but no error detail reached us (the "no detailed
+ * lifecycle error" path the UI used to only float a client-side placeholder for),
+ * produce a `run-incomplete` entry so the failure is still persisted in
+ * transcript order and survives reload. Otherwise defers to
+ * classifyErrorToSystemEntry. The single place every run-error emitter funnels
+ * through, so a failure always becomes a durable entry, with or without detail.
+ */
+export function classifyRunErrorToSystemEntry(
+  errorMessage: string | undefined,
+  ctx?: { provider?: string; model?: string },
+): ClassifiedSystemError {
+  const raw = (errorMessage ?? "").trim();
+  if (raw) {
+    return classifyErrorToSystemEntry(raw, ctx);
+  }
+  const provider = ctx?.provider?.trim();
+  const data: Record<string, unknown> = {};
+  if (provider) {
+    data.provider = provider;
+  }
+  if (ctx?.model?.trim()) {
+    data.model = ctx.model.trim();
+  }
+  return {
+    type: "run-incomplete",
+    severity: "warn",
+    text: RUN_INCOMPLETE_TEXT,
+    rollupKey: provider ? `${provider}:run-incomplete` : "run-incomplete",
+    data,
+  };
+}
