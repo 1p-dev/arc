@@ -387,12 +387,12 @@ export function createProvidersTool() {
             });
           }
           case "disconnect": {
-            // Remove a connected provider the SAME way the Settings UI does --
-            // delete its providers-store row (providers.delete). That makes it
-            // drop off the providers list + model picker live (the gateway
-            // broadcasts the catalogue-changed signal). Never hand-edit the
-            // profile/config stores for this. The id is whatever action=list
-            // shows (built-in or custom).
+            // Fully remove a connected provider: providers.delete drops its
+            // providers-store row AND its credential (auth-profiles), so it
+            // disappears from the providers list + model picker AND stops showing
+            // as "configured" (the gateway broadcasts catalogue-changed). Never
+            // hand-edit the profile/config stores for this. The id is whatever
+            // action=list shows (built-in or custom).
             const targetId =
               (typeof params.provider === "string" ? params.provider.trim() : "") ||
               (typeof params.name === "string" ? params.name.trim() : "");
@@ -420,7 +420,7 @@ export function createProvidersTool() {
             }
             return ok({
               id: targetId,
-              note: "Disconnected: removed from the providers store, so it drops off the providers list and model picker live (no reload). The operator's stored key is left inert in auth-profiles -- a re-connect overwrites it, or the operator can clear it in Settings -> Providers.",
+              note: "Removed: the provider's store row AND its credential (auth-profiles) are deleted, so it drops off the providers list + model picker and no longer shows as configured. To use it again, re-connect with the operator's key.",
             });
           }
           case "cooldowns": {

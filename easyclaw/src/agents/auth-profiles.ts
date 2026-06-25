@@ -17,6 +17,7 @@ export type {
 export { selectAuthProfile } from "./auth-profiles/select.js";
 export {
   dedupeProfileIds,
+  deleteAuthProfilesForProvider,
   listProfilesForProvider,
   markAuthProfileGood,
   setAuthProfileOrder,

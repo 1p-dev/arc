@@ -1,5 +1,9 @@
 import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
-import { setAuthProfileOrder, upsertAuthProfile } from "../../agents/auth-profiles.js";
+import {
+  deleteAuthProfilesForProvider,
+  setAuthProfileOrder,
+  upsertAuthProfile,
+} from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
 import { loadConfig } from "../../config/config.js";
 import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
@@ -211,8 +215,15 @@ export const providersHandlers: GatewayRequestHandlers = {
     const { id } = params as { id: string };
     try {
       deleteProvider(id);
+      // "Remove a provider" removes the CREDENTIAL too, not just the store row.
+      // Otherwise hasAuthForProvider keeps seeing the key and the provider still
+      // shows as "configured" after a disconnect.
+      const removedProfiles = await deleteAuthProfilesForProvider({
+        provider: id,
+        agentDir: resolveOpenClawAgentDir(),
+      });
       emitCatalogChanged("providers.delete");
-      respond(true, { ok: true }, undefined);
+      respond(true, { ok: true, removedProfiles }, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
