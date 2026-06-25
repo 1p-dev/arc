@@ -37,10 +37,17 @@ type AccountProfile = {
 type ProviderInfo = {
   id: string;
   provider: string;
-  source: "profile" | "env";
+  source: "profile" | "env" | "config";
   type?: string;
   preview?: string;
   account?: AccountProfile;
+  /** Canonical provider id for env rows (e.g. GEMINI_API_KEY -> "google"). */
+  canonicalProvider?: string;
+  /** env rows: "config" = openclaw.json env.vars (config-removable); "process" =
+   *  baked container/systemd env (migratable to the store, not config-removable). */
+  envSource?: "config" | "process";
+  /** env rows: true when this legacy env credential can be migrated to the store. */
+  migratable?: boolean;
 };
 
 type TestResult = {
@@ -306,6 +313,8 @@ export function ProvidersSection({
   const [loading, setLoading] = useState(true);
   const [removing, setRemoving] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  // Per-provider in-flight MIGRATE (legacy env -> secure store), keyed by ProviderInfo.id.
+  const [migrating, setMigrating] = useState<string | null>(null);
   const [modalProviderId, setModalProviderId] = useState<string | undefined>(undefined);
   const [showModal, setShowModal] = useState(false);
   // Display name of the provider picked inside the add-modal, for its title.
@@ -397,7 +406,18 @@ export function ProvidersSection({
         }
       }
 
-      setProviders(list);
+      // Once a provider is on the store (has an auth-profile row), suppress its
+      // legacy env row: a migrated provider shows ONE store-backed card, not a
+      // stale env card beside it (the env var can linger in process.env after a
+      // MIGRATE until the next restart).
+      const profileProviders = new Set(
+        list.filter((p) => p.source === "profile").map((p) => p.provider),
+      );
+      const deduped = list.filter(
+        (p) => !(p.source === "env" && profileProviders.has(p.canonicalProvider ?? p.provider)),
+      );
+
+      setProviders(deduped);
       setAccountOrder(statusAccountOrder);
       try {
         const table = await routingApi.getTable();
@@ -501,6 +521,39 @@ export function ProvidersSection({
     });
     return () => unsub();
   }, [status, gw, loadProviders]);
+
+  // MIGRATE a legacy env-var credential onto the secure store (auth-profiles +
+  // providers.db) via the plugin's providers.migrateFromEnv RPC. Hot, no restart:
+  // the gateway stores the key (reused providers.connect path) and clears the
+  // openclaw.json env.vars entry under the config lock.
+  const handleMigrate = useCallback(
+    (p: ProviderInfo) => {
+      const target = p.canonicalProvider ?? p.provider;
+      void (async () => {
+        setMigrating(p.id);
+        try {
+          const res = await gw.request("providers.migrateFromEnv", { provider: target });
+          if (!res.ok) throw new Error(res.error?.message ?? "request failed");
+          const payload = res.payload as { bakedEnvRemains?: boolean };
+          if (payload?.bakedEnvRemains) {
+            toast.success(
+              "Migrated to the secure store. A container/system env var remains and can't be removed here; the stored credential now takes precedence.",
+            );
+          } else {
+            toast.success(`Migrated ${providerDisplayName(target)} to the secure store.`);
+          }
+          // providers.connect broadcasts config.changed (the listener reloads);
+          // force a reload too so the card updates immediately.
+          void loadProviders();
+        } catch (err) {
+          toast.error(`Couldn't migrate: ${err instanceof Error ? err.message : String(err)}`);
+        } finally {
+          setMigrating(null);
+        }
+      })();
+    },
+    [gw, loadProviders],
+  );
 
   const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -847,7 +900,7 @@ export function ProvidersSection({
                   dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
                     ? "border-primary/40 bg-primary/5"
                     : "border-border"
-                }`}
+                } ${p.migratable ? "opacity-70" : ""}`}
               >
                   <div className="flex min-h-[3.5rem] sm:min-h-[4.5rem] items-center gap-2 pr-2 sm:pr-3">
                     <div className="shrink-0 pl-1.5 text-muted-foreground/40">
@@ -897,6 +950,11 @@ export function ProvidersSection({
                           </span>
                         </div>
                       )}
+                      {p.migratable && (
+                        <div className="text-[10px] text-[hsl(var(--status-warn))] mt-0.5">
+                          Legacy env key
+                        </div>
+                      )}
 
                       {/* Signed-in account (OAuth subscriptions: Claude / ChatGPT).
                           Email + plan badge, with org / rate tier underneath.
@@ -926,6 +984,27 @@ export function ProvidersSection({
                     </button>
 
                     <div className="flex items-center gap-0.5 shrink-0">
+                      {/* MIGRATE: move a legacy env-var credential onto the secure
+                          store (auth-profiles + providers.db) -- hot, no restart.
+                          Only shown for migratable env rows. */}
+                      {p.migratable && (
+                        <button
+                          onClick={() => handleMigrate(p)}
+                          disabled={migrating === p.id}
+                          className="flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold text-primary bg-primary/10 hover:bg-primary/20 transition-colors disabled:opacity-50"
+                          title={
+                            p.envSource === "process"
+                              ? "This key comes from a container/system env var. Migrate copies it into the secure store (no restart); the env var stays as an inert fallback."
+                              : "This provider's key lives in an env var (legacy). Migrate moves it into the secure store so it's managed here -- no gateway restart."
+                          }
+                        >
+                          {migrating === p.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <span>Migrate</span>
+                          )}
+                        </button>
+                      )}
                       {/* When this account is on cooldown, the routing engine
                           skips it -- show a cooldown tag (with a clear control)
                           in place of the Test button. */}

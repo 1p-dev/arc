@@ -61,8 +61,13 @@ interface ProviderDef {
    * KNOWN_PROVIDERS registry, so the UI only passes the id + store `type`. A
    * curated built-in (e.g. zai) connects discovery:false and shows its CURATED
    * model list; see easyclaw/src/agents/providers/known-providers.ts.
+   *
+   * `providerId` overrides the canonical provider id sent to providers.connect
+   * when the card id is not itself canonical (e.g. card "openai-api" -> "openai").
+   * `label` sets a distinct auth-profile account label so connecting an API key
+   * never clobbers a same-provider subscription's `:default` OAuth profile.
    */
-  connect?: { type: string };
+  connect?: { type: string; providerId?: string; label?: string };
 }
 
 /** Provider IDs that use subsidised subscription pricing (not per-token API billing). */
@@ -126,7 +131,7 @@ const PROVIDERS_OTHER: ProviderDef[] = [
     description: "Access many models with one API key",
     color: "bg-brand-icon/12 text-brand-icon",
     auth: "api-key",
-    envVar: "OPENROUTER_API_KEY",
+    connect: { type: "openai_compat" },
     placeholder: "sk-or-...",
   },
 ];
@@ -140,7 +145,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     description: "Direct API access (usage-based billing)",
     color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
     auth: "api-key",
-    envVar: "ANTHROPIC_API_KEY",
+    connect: { type: "anthropic", providerId: "anthropic", label: "api-key" },
     placeholder: "sk-ant-...",
   },
   {
@@ -149,7 +154,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     description: "Direct API access (usage-based billing)",
     color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
     auth: "api-key",
-    envVar: "OPENAI_API_KEY",
+    connect: { type: "openai", providerId: "openai" },
     placeholder: "sk-...",
   },
   {
@@ -158,7 +163,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     description: "Direct API access (usage-based billing)",
     color: "bg-blue-500/10 text-blue-600",
     auth: "api-key",
-    envVar: "GEMINI_API_KEY",
+    connect: { type: "google", providerId: "google" },
     placeholder: "AI...",
   },
   {
@@ -167,7 +172,7 @@ const API_KEY_PROVIDERS: ProviderDef[] = [
     description: "Direct API access (usage-based billing)",
     color: "bg-neutral-500/10 text-neutral-600",
     auth: "api-key",
-    envVar: "XAI_API_KEY",
+    connect: { type: "xai", providerId: "xai", label: "api-key" },
     placeholder: "xai-...",
   },
   {
@@ -409,8 +414,9 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
       // passes only the id + store type.
       if (selected?.connect) {
         const connectRes = await gw.request("providers.connect", {
-          provider: { id: selected.id, type: selected.connect.type },
+          provider: { id: selected.connect.providerId ?? selected.id, type: selected.connect.type },
           apiKey: apiKey.trim(),
+          ...(selected.connect.label ? { profileLabel: selected.connect.label } : {}),
         });
         if (!connectRes.ok) {
           throw new Error(connectRes.error?.message ?? "Failed to connect provider");
@@ -1113,7 +1119,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">
-                  {isOther ? "API key" : envVarName}
+                  {isOther ? "API key" : (envVarName || "API key")}
                 </label>
                 <div className="relative">
                   <input
