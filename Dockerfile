@@ -16,9 +16,13 @@
 # build args) must stay BELOW the static/lockfile layers, or the chain
 # rule re-runs the expensive installs on every build.
 
-# Claw binary image. CI passes the claw-code submodule short-sha; local builds
-# default to :latest. Published by .github/workflows/claw-code-build.yml.
-ARG CLAW_SHA=latest
+# Claw binary image. CI overrides this with the claw-code submodule short-sha
+# resolved at build time; the default below is the latest verified-good sha
+# (claw v0.1.3, glibc 2.34 max, runs in Debian Bookworm) so local builds and
+# fallback contexts get a reproducible binary rather than a moving :latest tag.
+# Bump alongside the claw-code submodule pointer.
+# Published by .github/workflows/claw-code-build.yml.
+ARG CLAW_SHA=d229a9b022d4
 
 # Git commit + release version for build-info stamping. CI passes the real
 # values; local builds can pass --build-arg BUILD_COMMIT=$(git rev-parse
