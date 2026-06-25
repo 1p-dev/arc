@@ -34,6 +34,9 @@ export type SessionIndexRow = {
    *  open, or null. Used to offer a re-open on a fresh load. See
    *  sessionIndexSetCurrentPreview. */
   currentPreview: string | null;
+  /** True once the user has manually set the title. The auto-titler will not
+   *  overwrite a user-set title. See sessionIndexSetTitle. */
+  titleSetByUser: boolean;
 };
 
 export type SessionIndexListOptions = {
@@ -273,6 +276,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     handoffFromSessionKey: row.handoffFromSessionKey != null ? String(row.handoffFromSessionKey) : null,
     handoffFromAgentId: row.handoffFromAgentId != null ? String(row.handoffFromAgentId) : null,
     currentPreview: row.currentPreview != null ? String(row.currentPreview) : null,
+    titleSetByUser: row.titleSetByUser === 1 || row.titleSetByUser === true,
   };
 }
 
@@ -550,8 +554,27 @@ export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: 
   ).run(...sqlParams(Math.floor(tokens), now(), sessionKey));
 }
 
-/** Update title on a session (called when UI or auto-title sets a label). */
-export function sessionIndexSetTitle(sessionKey: string, title: string | null): void {
+/** Who is setting a session title. A manual rename is `"user"`; the auto-titler
+ *  passes `"auto"`. */
+export type TitleSource = "user" | "auto";
+
+/**
+ * Update a session's title.
+ *
+ * `source` defaults to `"user"` (a manual rename), which always wins and marks
+ * the title as user-owned (`titleSetByUser = 1`) -- unless the new title is
+ * blank, which clears the flag so the session can be auto-titled again. An
+ * `"auto"` write (the auto-titler) is refused when `titleSetByUser = 1`, so a
+ * generated title can never clobber a title the operator typed.
+ *
+ * Returns whether a row was actually written (false when an auto write was
+ * refused because the user owns the title).
+ */
+export function sessionIndexSetTitle(
+  sessionKey: string,
+  title: string | null,
+  source: TitleSource = "user",
+): boolean {
   const db = getDb();
   const ts = now();
   const agentId = deriveAgentId(sessionKey);
@@ -564,10 +587,24 @@ export function sessionIndexSetTitle(sessionKey: string, title: string | null): 
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
-  // Update title, and keep pinLabel in sync when the session is pinned
-  db.prepare(
-    `UPDATE session_index SET title = ?, pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END, updatedAt = ? WHERE sessionKey = ?`,
-  ).run(...sqlParams(title, title, ts, sessionKey));
+  const isUser = source === "user" ? 1 : 0;
+  // A non-empty user title locks the session; a user-blanked title unlocks it;
+  // an auto write leaves the flag untouched.
+  const userLock =
+    isUser && typeof title === "string" && title.trim().length > 0 ? 1 : 0;
+
+  // Update title, keep pinLabel in sync when pinned, and record provenance. The
+  // WHERE clause makes an auto write a no-op once the user owns the title.
+  const res = db.prepare(
+    `UPDATE session_index
+        SET title = ?,
+            pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
+            titleSetByUser = CASE WHEN ? = 1 THEN ? ELSE titleSetByUser END,
+            updatedAt = ?
+      WHERE sessionKey = ?
+        AND (? = 1 OR titleSetByUser = 0)`,
+  ).run(...sqlParams(title, title, isUser, userLock, ts, sessionKey, isUser));
+  return Number(res?.changes ?? 0) > 0;
 }
 
 /**
