@@ -39,8 +39,17 @@ export interface ImapClient {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   fetch(range: string | object, query: object, options?: { uid?: boolean }): AsyncIterable<FetchMessageObject>;
   idle(): Promise<void>;
+  // Lifecycle events. ImapFlow is an EventEmitter; we MUST own its "error"
+  // event because an emitted 'error' with no listener is re-thrown by Node as
+  // an uncaught exception — a TLS ECONNRESET mid-IDLE would otherwise crash the
+  // whole gateway process. "close" lets us notice a dropped connection that
+  // idle() does not surface as a rejection.
   on(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
+  on(event: "error", listener: (err: Error) => void): void;
+  on(event: "close", listener: () => void): void;
   off(event: "exists", listener: (payload: { count: number; prevCount: number }) => void): void;
+  off(event: "error", listener: (err: Error) => void): void;
+  off(event: "close", listener: () => void): void;
   noop?(): Promise<void>;
 }
 
@@ -89,6 +98,12 @@ export class ImapMonitor {
   // any) has persisted via the cursorHooks. After a successful handler,
   // both this and the caller's store are updated.
   private cursor: { lastProcessedUid: number; uidValidity: number | null };
+  // A promise that REJECTS when the live connection drops via an async socket
+  // event ('error' or 'close') rather than through a method we await. watch()
+  // races idle() against this so a mid-IDLE reset breaks us out into the
+  // reconnect path instead of hanging or escaping as an uncaught exception.
+  private connectionLost: Promise<never> | null = null;
+  private detachGuards: (() => void) | null = null;
 
   constructor(
     private readonly account: ResolvedEmailAccount,
@@ -107,7 +122,14 @@ export class ImapMonitor {
     if (this.running) return;
     this.running = true;
     this.abort = new AbortController();
-    void this.runLoop();
+    // runLoop is designed never to reject, but guard the background promise
+    // anyway: an unhandled rejection here must never escape to the process.
+    void this.runLoop().catch((err) => {
+      console.error(
+        `[imap-monitor] run loop crashed account=${this.account.accountId}: ${(err as Error)?.message ?? err}`,
+      );
+      this.hooks.onError?.(err as Error, this.account);
+    });
   }
 
   async stop(): Promise<void> {
@@ -130,7 +152,15 @@ export class ImapMonitor {
         this.reconnectMs = 2_000; // reset backoff on clean connect
         await this.watch();
       } catch (err) {
-        this.hooks.onError?.(err as Error, this.account);
+        const e = err as Error;
+        // Single choke point for every connection failure (connect, mailbox
+        // open, socket 'error'/'close', idle rejection). Always log directly
+        // so the error is NEVER swallowed even when no onError hook is wired,
+        // then surface to the operator hook and reconnect with backoff.
+        console.warn(
+          `[imap-monitor] connection lost account=${this.account.accountId}; reconnecting in ${this.reconnectMs}ms: ${e?.message ?? e}`,
+        );
+        this.hooks.onError?.(e, this.account);
         if (!this.running) break;
         await sleep(this.reconnectMs, this.abort?.signal);
         this.reconnectMs = Math.min(this.reconnectMs * 2, this.reconnectCapMs);
@@ -143,6 +173,10 @@ export class ImapMonitor {
           }
           this.client = null;
         }
+        // Detach AFTER close so a close-time 'error' still has our listener
+        // (removing it first would re-expose the uncaught-exception crash).
+        this.detachGuards?.();
+        this.connectionLost = null;
         this.hooks.onDisconnect?.(this.account);
       }
     }
@@ -159,9 +193,14 @@ export class ImapMonitor {
       auth: { user: cfg.user, pass: this.account.resolvedSecrets.inboundPass },
       logger: false,
     });
+    // Own the connection's async failure events BEFORE we connect, and keep
+    // this.client pointed at it so teardown always closes it — even if
+    // connect()/mailboxOpen() throws. This is what stops a socket-level
+    // ECONNRESET from ever reaching the process as an uncaught exception.
+    this.attachConnectionGuards(client);
+    this.client = client;
     await client.connect();
     const mailbox = await client.mailboxOpen(cfg.folder);
-    this.client = client;
 
     // Read the caller's stored cursor (if any). If UIDVALIDITY changed
     // since the caller last saw this mailbox, the stored UID is meaningless
@@ -201,6 +240,47 @@ export class ImapMonitor {
     this.hooks.onConnect?.(this.account);
   }
 
+  /**
+   * Attach error/close listeners to a freshly created client. ImapFlow is an
+   * EventEmitter: an 'error' event with no listener is re-thrown by Node as an
+   * uncaught exception, so a TLS reset (ECONNRESET) mid-IDLE would crash the
+   * gateway. We turn both 'error' and 'close' into a single rejected
+   * `connectionLost` promise that watch() races against, dropping us cleanly
+   * into the reconnect-with-backoff path. Replaces any previous guards.
+   */
+  private attachConnectionGuards(client: ImapClient): void {
+    this.detachGuards?.();
+    let signalLost: (err: Error) => void = () => {};
+    this.connectionLost = new Promise<never>((_, reject) => {
+      signalLost = reject;
+    });
+    // Poll mode never races this promise; make sure its rejection is always
+    // observed so it can't surface as an unhandledRejection.
+    this.connectionLost.catch(() => {});
+
+    const toError = (e: unknown): Error =>
+      e instanceof Error ? e : new Error(typeof e === "string" ? e : "imap connection error");
+    const onError = (err: Error) => {
+      // Trip the reconnect path; runLoop's catch is the single place that
+      // logs and surfaces to the onError hook, so we don't report twice here.
+      // Crucially this listener EXISTS, which is what stops Node re-throwing
+      // an unhandled 'error' event as a process-fatal uncaught exception.
+      signalLost(toError(err));
+    };
+    const onClose = () => {
+      // A bare close (no error) is normal on shutdown/reconnect; route it
+      // through the same reconnect path. runLoop's catch logs it.
+      signalLost(new Error("imap connection closed"));
+    };
+    client.on("error", onError);
+    client.on("close", onClose);
+    this.detachGuards = () => {
+      client.off("error", onError);
+      client.off("close", onClose);
+      this.detachGuards = null;
+    };
+  }
+
   private async persistCursor(): Promise<void> {
     if (!this.cursorHooks.setCursor) return;
     try {
@@ -218,6 +298,9 @@ export class ImapMonitor {
 
   private async watch(): Promise<void> {
     if (!this.client) throw new Error("no client");
+    // Capture the client locally: stop() may null this.client mid-flight, and
+    // the finally below must still detach the listener from THIS connection.
+    const client = this.client;
     const inbound = this.account.inbound;
     if (inbound?.mode !== "imap") throw new Error("not imap");
     const cfg = inbound.imap;
@@ -247,7 +330,7 @@ export class ImapMonitor {
     };
 
     const onExists = () => { void triggerDrain(); };
-    this.client.on("exists", onExists);
+    client.on("exists", onExists);
 
     // Always drain on connect — the cursor (not processExisting) decides
     // how far back we go. A fresh install with processExisting:false starts
@@ -259,21 +342,30 @@ export class ImapMonitor {
 
     try {
       if (cfg.useIdle) {
-        // idle() resolves only when the server drops the connection or we
-        // call close(). The server sends EXISTS notifications during IDLE
-        // which triggers onExists above.
-        await this.client.idle();
+        // idle() resolves when the server drops the connection or we call
+        // close(); the server sends EXISTS notifications during IDLE which
+        // trigger onExists above. A TLS reset, though, can fire as an async
+        // 'error'/'close' event WITHOUT rejecting idle() — so race idle()
+        // against connectionLost to guarantee we break out and reconnect.
+        const idleDone = client.idle();
+        // If idle() rejects after connectionLost already won the race, don't
+        // let that orphaned rejection surface as an unhandledRejection.
+        idleDone.catch(() => {});
+        await Promise.race([
+          idleDone,
+          this.connectionLost ?? new Promise<never>(() => {}),
+        ]);
       } else {
         // Polling fallback.
         while (this.running) {
           await sleep(cfg.pollIntervalMs, this.abort?.signal);
           if (!this.running) break;
-          if (this.client.noop) await this.client.noop();
+          if (client.noop) await client.noop();
           await this.drainSinceCursor();
         }
       }
     } finally {
-      this.client.off("exists", onExists);
+      client.off("exists", onExists);
     }
   }
 

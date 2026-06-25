@@ -255,3 +255,47 @@ export function installUnhandledRejectionHandler(): void {
     process.exit(1);
   });
 }
+
+export function installUncaughtExceptionHandler(): void {
+  process.on("uncaughtException", (error) => {
+    // Mirror the unhandledRejection policy. A transient socket error that
+    // surfaces as a SYNCHRONOUS 'error' event -- e.g. an EventEmitter (ImapFlow,
+    // a raw TLS socket) emitting 'error' with no listener, which Node re-throws
+    // as an uncaughtException -- must NOT take down the whole gateway, the same
+    // way the identical ECONNRESET is tolerated when it arrives as a promise
+    // rejection. Without this, a single channel's transient network blip could
+    // crash-loop the entire tenant. Genuinely fatal/config/unknown errors still
+    // exit(1) exactly as before.
+    if (isUnhandledRejectionHandled(error)) {
+      return;
+    }
+
+    if (isAbortError(error)) {
+      console.warn("[openclaw] Suppressed AbortError (uncaught):", formatUncaughtError(error));
+      return;
+    }
+
+    if (isFatalError(error)) {
+      console.error("[openclaw] FATAL uncaught exception:", formatUncaughtError(error));
+      process.exit(1);
+      return;
+    }
+
+    if (isConfigError(error)) {
+      console.error("[openclaw] CONFIGURATION ERROR - requires fix:", formatUncaughtError(error));
+      process.exit(1);
+      return;
+    }
+
+    if (isTransientNetworkError(error)) {
+      console.warn(
+        "[openclaw] Non-fatal uncaught exception (continuing):",
+        formatUncaughtError(error),
+      );
+      return;
+    }
+
+    console.error("[openclaw] Uncaught exception:", formatUncaughtError(error));
+    process.exit(1);
+  });
+}

@@ -6,6 +6,9 @@
 
 import { describe, expect, it } from "vitest";
 import { EventEmitter } from "node:events";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EmailChannelRuntime, type AcceptedEmailDispatcher } from "../src/host-wiring.js";
 import { InMemoryAlertEmitter } from "../src/operator-alerts.js";
 import { InMemoryThreadStore } from "../src/thread-store.js";
@@ -250,6 +253,10 @@ describe("EmailChannelRuntime — end-to-end", () => {
         transportFor: () => fakeTransport(),
         threadStoreFor: () => new InMemoryThreadStore(),
         imapClientFactory: factory,
+        // Isolate the on-disk UID cursor per run; otherwise the default
+        // ./.state path persists lastProcessedUid=2 across runs and the next
+        // run's drain starts at 3:* and skips both messages.
+        stateDir: mkdtempSync(join(tmpdir(), "email-ch-host-wiring-")),
       });
 
       await rt.start();

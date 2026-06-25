@@ -1,6 +1,9 @@
 import process from "node:process";
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from "vitest";
-import { installUnhandledRejectionHandler } from "./unhandled-rejections.js";
+import {
+  installUncaughtExceptionHandler,
+  installUnhandledRejectionHandler,
+} from "./unhandled-rejections.js";
 
 describe("installUnhandledRejectionHandler - fatal detection", () => {
   let exitCalls: Array<string | number | null> = [];
@@ -157,5 +160,78 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
         expect.stringContaining("This operation was aborted"),
       );
     });
+  });
+});
+
+describe("installUncaughtExceptionHandler - transient leniency", () => {
+  // Regression for the email/IMAP CrashLoopBackOff (issue #110): a TLS
+  // ECONNRESET surfacing as a synchronous EventEmitter 'error' event becomes an
+  // uncaughtException. It must be tolerated exactly like the same error arriving
+  // as a promise rejection, instead of unconditionally exiting the gateway.
+  let exitCalls: Array<string | number | null> = [];
+  let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
+  let consoleWarnSpy: ReturnType<typeof vi.spyOn>;
+  let originalExit: typeof process.exit;
+
+  beforeAll(() => {
+    originalExit = process.exit.bind(process);
+    installUncaughtExceptionHandler();
+  });
+
+  beforeEach(() => {
+    exitCalls = [];
+    vi.spyOn(process, "exit").mockImplementation((code?: string | number | null): never => {
+      if (code !== undefined && code !== null) {
+        exitCalls.push(code);
+      }
+      return undefined as never;
+    });
+    consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    consoleWarnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    consoleErrorSpy.mockRestore();
+    consoleWarnSpy.mockRestore();
+  });
+
+  afterAll(() => {
+    process.exit = originalExit;
+  });
+
+  function expectExitCodeFromUncaught(error: unknown, expected: number[]): void {
+    exitCalls = [];
+    process.emit("uncaughtException", error as Error);
+    expect(exitCalls).toEqual(expected);
+  }
+
+  it("does NOT exit on a transient socket ECONNRESET (the email/IMAP crash)", () => {
+    expectExitCodeFromUncaught(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }), []);
+    expect(consoleWarnSpy).toHaveBeenCalledWith(
+      "[openclaw] Non-fatal uncaught exception (continuing):",
+      expect.stringContaining("ECONNRESET"),
+    );
+  });
+
+  it("still exits on fatal runtime codes", () => {
+    expectExitCodeFromUncaught(
+      Object.assign(new Error("Out of memory"), { code: "ERR_OUT_OF_MEMORY" }),
+      [1],
+    );
+  });
+
+  it("still exits on generic errors without a code", () => {
+    expectExitCodeFromUncaught(new Error("Something went wrong"), [1]);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      "[openclaw] Uncaught exception:",
+      expect.stringContaining("Something went wrong"),
+    );
+  });
+
+  it("does not exit on AbortError", () => {
+    const abortErr = new Error("This operation was aborted");
+    abortErr.name = "AbortError";
+    expectExitCodeFromUncaught(abortErr, []);
   });
 });

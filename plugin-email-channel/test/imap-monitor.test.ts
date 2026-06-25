@@ -467,6 +467,75 @@ describe("ImapMonitor (fake client, polling path)", () => {
   });
 });
 
+describe("ImapMonitor (idle path — connection guards)", () => {
+  function makeIdleAccount(): ResolvedEmailAccount {
+    const account = makeAccount();
+    return {
+      ...account,
+      inbound: {
+        mode: "imap",
+        imap: { ...account.inbound.imap, useIdle: true, processExisting: false },
+      },
+    } as ResolvedEmailAccount;
+  }
+
+  it("a socket 'error' during IDLE (e.g. TLS ECONNRESET) does not crash the process and triggers a reconnect", async () => {
+    // Regression for the CrashLoopBackOff incident: ImapFlow is an
+    // EventEmitter, and an emitted 'error' with no listener is re-thrown by
+    // Node as an uncaught exception, taking down the whole gateway. This test
+    // emits 'error' on the live client — which would itself throw here if the
+    // monitor had not attached an 'error' listener — and asserts we recover.
+    const acct = makeIdleAccount();
+    const clients: FakeImapClient[] = [];
+    const factory: ImapClientFactory = () => {
+      const c = new FakeImapClient();
+      clients.push(c);
+      return c;
+    };
+
+    const errors: string[] = [];
+    const monitor = new ImapMonitor(
+      acct,
+      async () => {},
+      { onError: (err) => errors.push(err.message) },
+      factory,
+    );
+    await monitor.start();
+    // Wait until the first client is sitting in IDLE.
+    await waitFor(() => clients.length >= 1 && clients[0].idleResolver !== null, 1000);
+
+    // Simulate the production trigger: the TLS socket resets mid-IDLE.
+    clients[0].emit("error", new Error("read ECONNRESET"));
+
+    // A second client is created => we reconnected rather than crashed.
+    await waitFor(() => clients.length >= 2, 5000);
+    await monitor.stop();
+
+    expect(errors.some((e) => e.includes("ECONNRESET"))).toBe(true);
+    expect(clients.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("a 'close' event during IDLE breaks out and reconnects", async () => {
+    const acct = makeIdleAccount();
+    const clients: FakeImapClient[] = [];
+    const factory: ImapClientFactory = () => {
+      const c = new FakeImapClient();
+      clients.push(c);
+      return c;
+    };
+
+    const monitor = new ImapMonitor(acct, async () => {}, {}, factory);
+    await monitor.start();
+    await waitFor(() => clients.length >= 1 && clients[0].idleResolver !== null, 1000);
+
+    clients[0].emit("close");
+
+    await waitFor(() => clients.length >= 2, 5000);
+    await monitor.stop();
+    expect(clients.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 function waitFor(pred: () => boolean | Promise<boolean>, timeoutMs: number): Promise<void> {
   const start = Date.now();
   return new Promise((resolve, reject) => {
