@@ -52,7 +52,7 @@ The ONE exception is a service that speaks the **OpenAI Images API** (`POST /v1/
 
 **For a custom provider, START with `action="list"`.** Unlike the built-ins (whose models are known), a custom connection's models are discovered LIVE — `action="list"` calls `GET {baseUrl}/models` and shows that connection's **image-capable models**, so you pick a real id instead of guessing. Then generate with `model: "<connection>/<model-id>"`. The key is read from the connection's auth profile (or a derived `<CONNECTION>_API_KEY`).
 
-**Just connected it and `action="list"` doesn't show it yet?** Expected, not a broken connection. Your tools captured their config at the start of the turn, so a just-added provider isn't visible until the model caches refresh: run `oc_flush_model_caches` (or simply retry on the next turn) and it appears.
+**Just connected a provider and a list/generate still doesn't see it?** The `providers` tool now flushes caches on connect/disconnect, so it should appear right away. If the `image_generate` tool you already loaded THIS turn still says "not configured" (it captured its config at turn start), just retry on the next turn (or run `oc_flush_model_caches`) — it's a cache/turn lag, not a broken connection or a bad key. **Tell the two failures apart:** "not configured" right after connecting = this cache/turn lag; **"API key not valid" / 401 = a genuinely wrong key** (a flush won't help — get a correct one; Google keys start with `AIza`, OpenAI with `sk-`).
 
 Its limits: OpenAI Images shape **only** — `size` works, `aspectRatio` / `resolution` and editing do not. Bespoke APIs (Google's `:generateContent`, fal's model-path API, OpenRouter's chat-modality images) are **not** covered by the generic adapter — they need their own.
 
