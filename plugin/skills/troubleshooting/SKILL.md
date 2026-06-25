@@ -159,3 +159,7 @@ More generally: before proposing to change a config key, confirm the key actuall
 ## 7. When you genuinely don't know
 
 Say so. "I've checked the usual user-side causes (cache, refresh, reconnect) and I can't reproduce the root cause from here. This needs someone with access to the server logs or your administrator" is a good answer. A wrong config change is a much worse answer.
+
+## 8. When it needs a developer -- capture a report
+
+If the symptom isn't a known fault you can safely repair, and it needs a developer or the support team to look, don't try to diagnose it for them. Load the `bug-report` skill and capture one clear, brief report instead: it walks you through understanding exactly what the user sees and where, getting their email and a screenshot, and recording the chat's session id (via `chat_info`) so the team can open this exact conversation. Don't promise a fix -- just write it up and hand it over.

@@ -57,6 +57,8 @@ import { createWhatsAppConnectTool } from "./tools/whatsapp-connect.js";
 import { createSiteAdminTool } from "./tools/site-admin.js";
 import { createDebugSessionListTool } from "./tools/debug-session-list.js";
 import { createDebugSessionReadTool } from "./tools/debug-session-read.js";
+import { createChatInfoTool } from "./tools/chat-info.js";
+import { createEnvInfoTool } from "./tools/env-info.js";
 import { createCliMirrorTool } from "./tools/cli-mirror.js";
 import { createSessionDigestTool } from "./tools/session-digest.js";
 import { createSkillsSearchTool } from "./tools/skills-search.js";
@@ -322,6 +324,12 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- Debug / session inspection (available to all agents) ---
   api.registerTool((_ctx: any) => createDebugSessionListTool());
   api.registerTool((_ctx: any) => createDebugSessionReadTool());
+  // Identity of the CURRENT chat (session key + id, channel) -- the session id
+  // is not visible to the agent any other way. Passes ctx.sessionKey like whoami.
+  api.registerTool((ctx: any) => createChatInfoTool({ sessionKey: ctx?.sessionKey }));
+  // Safe, non-secret instance/environment facts (public URL, instance id/domain/
+  // plan, build version) -- the "where did this happen" half of a bug report.
+  api.registerTool((_ctx: any) => createEnvInfoTool());
   api.registerTool((_ctx: any) => createDebugJobTraceTool());
   api.registerTool((_ctx: any) => createLogsQueryTool());
 
