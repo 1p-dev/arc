@@ -28,6 +28,7 @@ import {
 import {
   buildToolModelConfigFromCandidates,
   coerceToolModelConfig,
+  hasAuthForProvider,
   hasToolModelConfig,
   resolveDefaultModelRef,
   type ToolModelConfig,
@@ -567,6 +568,7 @@ export function createImageGenerateTool(options?: {
             ...(provider.defaultModel ? { defaultModel: provider.defaultModel } : {}),
             models: provider.models ?? (provider.defaultModel ? [provider.defaultModel] : []),
             authEnvVars: getImageGenerationProviderAuthEnvVars(provider.id),
+            connected: hasAuthForProvider({ provider: provider.id, agentDir: options?.agentDir }),
             capabilities: provider.capabilities,
           }),
         );
@@ -592,14 +594,33 @@ export function createImageGenerateTool(options?: {
               ? `models: ${provider.models.join(", ")}`
               : "models: unknown";
           return [
-            `${provider.id}${provider.defaultModel ? ` (default ${provider.defaultModel})` : ""}`,
+            `${provider.id}${provider.defaultModel ? ` (default ${provider.defaultModel})` : ""} -- ${provider.connected ? "configured with key" : "needs key configuration"}`,
             `  ${modelLine}`,
-            ...(provider.authEnvVars.length > 0
-              ? [`  auth: set ${provider.authEnvVars.join(" / ")} to use ${provider.id}/*`]
-              : []),
+            ...(provider.connected
+              ? []
+              : [
+                  `  to configure: ${provider.authEnvVars.length > 0 ? `set ${provider.authEnvVars.join(" / ")}, or ` : ""}connect ${provider.id} in Settings -> Providers`,
+                ]),
             ...(caps.length > 0 ? [`  capabilities: ${caps.join("; ")}`] : []),
           ];
         });
+        // Lead with which built-in providers can actually generate RIGHT NOW (a
+        // key in env OR an auth profile connected via Settings -> Providers) so the
+        // agent pins a usable one instead of a "needs key configuration" provider.
+        const configuredIds = providers.filter((provider) => provider.connected).map((p) => p.id);
+        const unconfiguredIds = providers
+          .filter((provider) => !provider.connected)
+          .map((p) => p.id);
+        lines.unshift(
+          configuredIds.length > 0
+            ? `Only providers "configured with key" can generate now (${configuredIds.join(", ")}).` +
+                (unconfiguredIds.length > 0
+                  ? ` These "need key configuration": ${unconfiguredIds.join(", ")}.`
+                  : "") +
+                ` Pin a model only from a configured provider, or omit "model" to auto-pick one.`
+            : `No built-in providers are "configured with key" yet (need key configuration: ${unconfiguredIds.join(", ")}). ` +
+                `Tell the user to set a key (shown below) or connect a provider in Settings -> Providers; do not keep retrying unconfigured providers.`,
+        );
         // Custom OpenAI-compatible connections (a baseUrl we have no built-in
         // adapter for): discover their LIVE model list via GET {baseUrl}/models,
         // in PARALLEL. Surface only the connections that actually expose image

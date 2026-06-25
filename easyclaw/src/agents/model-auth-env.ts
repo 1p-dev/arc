@@ -26,7 +26,11 @@ export function resolveEnvApiKey(
     return { apiKey: value, source };
   };
 
-  const candidates = PROVIDER_ENV_API_KEY_CANDIDATES[normalized];
+  // Own-property guard: a crafted provider id like "__proto__" must not resolve
+  // to Object.prototype (which would then throw on the for..of below).
+  const candidates = Object.hasOwn(PROVIDER_ENV_API_KEY_CANDIDATES, normalized)
+    ? PROVIDER_ENV_API_KEY_CANDIDATES[normalized]
+    : undefined;
   if (candidates) {
     for (const envVar of candidates) {
       const resolved = pick(envVar);
