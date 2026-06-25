@@ -322,6 +322,8 @@ For a brand-new flow or any behaviour-changing edit:
 
 Operator language only — see `flowdown-compiler-system`. On yes, hand off to `flowdown-compile`. On no, stop.
 
+**Flag early access on the first offer.** Flows is an early-access feature still in active development. The first time you offer to set up a flow in a conversation, add a short, friendly caveat so the operator knows what they're relying on — e.g. *"heads up: flows is an early-access feature, so don't lean on it for mission-critical work just yet."* Keep it to one line, don't repeat it on every subsequent offer in the same chat.
+
 For tiny cosmetic edits (typo fixes, healing-note wording tweaks that don't change runtime behaviour), don't offer the rebuild — just say the change is saved.
 
 ## Extracting instructional content to a skill

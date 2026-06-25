@@ -9,6 +9,7 @@
 
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { FlaskConical } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import FlowRunsTable from "@/pages/flows/FlowRunsTable";
@@ -117,6 +118,16 @@ export default function FlowRuns() {
         </div>
       }
     >
+      <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-[hsl(var(--status-info)/0.3)] bg-[hsl(var(--status-info)/0.1)] px-4 py-2.5">
+        <FlaskConical className="mt-0.5 h-9 w-9 shrink-0 text-[hsl(var(--status-info))]" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">Early access</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Flows is still in active development. It works, but please don't depend on it
+            for mission-critical work just yet.
+          </p>
+        </div>
+      </div>
       {tab === "library" && <FlowLibraryTable onCountChange={setFlowCount} />}
       {tab === "runs" && <FlowRunsTable onTotalChange={setRunTotal} />}
       {tab === "providers" && <FlowProvidersTable onCountChange={setProviderCount} />}
