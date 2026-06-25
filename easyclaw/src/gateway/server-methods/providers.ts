@@ -5,8 +5,6 @@ import {
   upsertAuthProfile,
 } from "../../agents/auth-profiles.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
-import { loadConfig } from "../../config/config.js";
-import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import {
   refreshProviderDiscovery,
@@ -24,7 +22,9 @@ import {
   setProviderOrder,
   upsertProvider,
 } from "../../agents/providers/store.js";
+import { loadConfig } from "../../config/config.js";
 import { buildApiKeyCredential } from "../../plugins/provider-auth-helpers.js";
+import { resolvePluginProviders } from "../../plugins/providers.runtime.js";
 import {
   ErrorCodes,
   errorShape,
@@ -423,7 +423,10 @@ export const providersHandlers: GatewayRequestHandlers = {
       const labelRaw = (params as { profileLabel?: unknown }).profileLabel;
       const label =
         (typeof labelRaw === "string"
-          ? labelRaw.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-")
+          ? labelRaw
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9._-]+/g, "-")
           : "") || "default";
       // 1) Key -> auth-profiles (the fail-safe locked writer).
       upsertAuthProfile({
@@ -457,7 +460,11 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool, a second tab). Curated built-ins show immediately;
       // discovery providers reappear when the refresh above lands their live list.
       emitCatalogChanged("providers.connect");
-      respond(true, { ok: true, profileId: `${providerId}:${label}`, provider: providerId }, undefined);
+      respond(
+        true,
+        { ok: true, profileId: `${providerId}:${label}`, provider: providerId },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }
