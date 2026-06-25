@@ -106,4 +106,111 @@ describe("cron tool self-reference actions (G1, G4)", () => {
       expect(compareWatchState).not.toHaveBeenCalled();
     });
   });
+
+  describe("attempt / reset-attempts (bounded retries)", () => {
+    it("increments the calling job's counter via cron.attempt", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "attempt" });
+      expect(calls).toEqual([{ method: "cron.attempt", params: { id: "job-retry" } }]);
+    });
+
+    it("forwards max so the gateway can compute exhausted", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "attempt", max: 15 });
+      expect(calls).toEqual([{ method: "cron.attempt", params: { id: "job-retry", max: 15 } }]);
+    });
+
+    it("resets the counter via cron.resetAttempts", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "reset-attempts" });
+      expect(calls).toEqual([{ method: "cron.resetAttempts", params: { id: "job-retry" } }]);
+    });
+
+    it("throws outside a cron run and makes no gateway call", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:main" });
+      await expect(tool.execute("c1", { action: "attempt" })).rejects.toThrow(
+        /only valid from inside a cron job run/,
+      );
+      expect(calls).toHaveLength(0);
+    });
+  });
+
+  describe("reschedule-self", () => {
+    it("switches the calling job's cadence via cron.update (every as a duration)", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "reschedule-self", every: "1h" });
+      expect(calls[0]?.method).toBe("cron.update");
+      expect(calls[0]?.params).toMatchObject({
+        id: "job-retry",
+        patch: { schedule: { kind: "every", everyMs: 3_600_000 } },
+      });
+    });
+
+    it("accepts a numeric ms every", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "reschedule-self", every: 30_000 });
+      expect(calls[0]?.params).toMatchObject({
+        id: "job-retry",
+        patch: { schedule: { kind: "every", everyMs: 30_000 } },
+      });
+    });
+
+    it("supports a cron expression", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "reschedule-self", cron: "0 * * * *" });
+      expect(calls[0]?.method).toBe("cron.update");
+      expect(calls[0]?.params).toMatchObject({
+        id: "job-retry",
+        patch: { schedule: { kind: "cron", expr: "0 * * * *" } },
+      });
+    });
+
+    it("requires exactly one of every / at / cron", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await expect(tool.execute("c1", { action: "reschedule-self" })).rejects.toThrow(
+        /exactly one of every/,
+      );
+      await expect(
+        tool.execute("c1", { action: "reschedule-self", every: "1h", cron: "0 * * * *" }),
+      ).rejects.toThrow(/exactly one of every/);
+      expect(calls).toHaveLength(0);
+    });
+
+    it("rejects an unparseable every", async () => {
+      const { tool } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await expect(
+        tool.execute("c1", { action: "reschedule-self", every: "soon" }),
+      ).rejects.toThrow(/invalid every/);
+    });
+
+    it("throws outside a cron run", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:main" });
+      await expect(
+        tool.execute("c1", { action: "reschedule-self", every: "1h" }),
+      ).rejects.toThrow(/only valid from inside a cron job run/);
+      expect(calls).toHaveLength(0);
+    });
+  });
+
+  describe("delete-self", () => {
+    it("removes the calling job via cron.remove", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "delete-self" });
+      expect(calls).toEqual([{ method: "cron.remove", params: { id: "job-retry" } }]);
+    });
+
+    it("resolves the job id with a run suffix on the session key", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry:run:r1" });
+      await tool.execute("c1", { action: "delete-self" });
+      expect(calls[0]?.params).toEqual({ id: "job-retry" });
+    });
+
+    it("throws outside a cron run and makes no gateway call", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:main" });
+      await expect(tool.execute("c1", { action: "delete-self" })).rejects.toThrow(
+        /only valid from inside a cron job run/,
+      );
+      expect(calls).toHaveLength(0);
+    });
+  });
 });

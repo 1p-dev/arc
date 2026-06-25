@@ -348,6 +348,53 @@ export async function remove(state: CronServiceState, id: string) {
   });
 }
 
+/**
+ * Atomically increment a job's durable attempt counter (CronJobState.attemptCount)
+ * and return the new value. Used by the `oc_cron` `attempt` self-action so a
+ * recurring job can bound its own retries without LLM-counting from a transcript.
+ * Runs under the same per-store-path lock as the runner's own state writes, so a
+ * concurrent fire cannot clobber the increment. No timer re-arm -- the counter is
+ * not schedule-relevant.
+ */
+export async function attempt(
+  state: CronServiceState,
+  id: string,
+  opts?: { max?: number },
+) {
+  return await locked(state, async () => {
+    warnIfDisabled(state, "attempt");
+    await ensureLoaded(state, { skipRecompute: true });
+    const job = findJobOrThrow(state, id);
+    const next = (job.state.attemptCount ?? 0) + 1;
+    job.state.attemptCount = next;
+    job.updatedAtMs = state.deps.nowMs();
+    await persist(state);
+    emit(state, { jobId: id, action: "updated", nextRunAtMs: job.state.nextRunAtMs });
+    const max = opts?.max;
+    const exhausted =
+      typeof max === "number" && Number.isFinite(max) ? next >= max : undefined;
+    return {
+      id,
+      attemptCount: next,
+      ...(exhausted !== undefined ? { exhausted } : {}),
+    };
+  });
+}
+
+/** Reset a job's durable attempt counter to zero (e.g. to start a fresh retry budget). */
+export async function resetAttempts(state: CronServiceState, id: string) {
+  return await locked(state, async () => {
+    warnIfDisabled(state, "reset-attempts");
+    await ensureLoaded(state, { skipRecompute: true });
+    const job = findJobOrThrow(state, id);
+    job.state.attemptCount = 0;
+    job.updatedAtMs = state.deps.nowMs();
+    await persist(state);
+    emit(state, { jobId: id, action: "updated", nextRunAtMs: job.state.nextRunAtMs });
+    return { id, attemptCount: 0 };
+  });
+}
+
 type PreparedManualRun =
   | {
       ok: true;

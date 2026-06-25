@@ -42,6 +42,14 @@ export class CronService {
     return await ops.remove(this.state, id);
   }
 
+  async attempt(id: string, opts?: { max?: number }) {
+    return await ops.attempt(this.state, id, opts);
+  }
+
+  async resetAttempts(id: string) {
+    return await ops.resetAttempts(this.state, id);
+  }
+
   async run(id: string, mode?: "due" | "force") {
     return await ops.run(this.state, id, mode);
   }

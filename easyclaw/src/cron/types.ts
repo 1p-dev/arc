@@ -128,6 +128,14 @@ export type CronJobState = {
   lastDurationMs?: number;
   /** Number of consecutive execution errors (reset on success). Used for backoff. */
   consecutiveErrors?: number;
+  /**
+   * Durable per-job attempt counter, persisted across runs. Bumped via the
+   * `oc_cron` `attempt` self-action (cron.attempt RPC) for agent-driven bounded
+   * retries; cleared via `reset-attempts`. NOT derived from the LLM transcript
+   * (an isolated run starts with an empty transcript each fire, so it cannot
+   * self-count) -- it is real job state, incremented server-side under the lock.
+   */
+  attemptCount?: number;
   /** Last failure alert timestamp (ms since epoch) for cooldown gating. */
   lastFailureAlertAtMs?: number;
   /** Number of consecutive schedule computation errors. Auto-disables job after threshold. */

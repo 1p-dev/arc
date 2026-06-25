@@ -124,6 +124,8 @@ const BASE_METHODS = [
   "cron.remove",
   "cron.run",
   "cron.runs",
+  "cron.attempt",
+  "cron.resetAttempts",
   "gateway.identity.get",
   "system-presence",
   "system-event",

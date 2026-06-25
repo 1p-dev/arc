@@ -30,11 +30,15 @@ const CRON_ACTIONS = [
   "run",
   "runs",
   "wake",
-  // Self-reference actions for watcher/poll jobs (gaps G1, G4). These resolve the
-  // *calling* job from the run's own session key, so a poll-watcher needs no
-  // hardcoded job id.
+  // Self-reference actions for watcher/poll jobs (gaps G1, G4) and agent-driven
+  // bounded retries. These resolve the *calling* job from the run's own session
+  // key, so a recurring job needs no hardcoded job id.
   "disable-self",
   "watch-state",
+  "attempt",
+  "reset-attempts",
+  "reschedule-self",
+  "delete-self",
 ] as const;
 
 const CRON_WAKE_MODES = ["now", "next-sentry"] as const;
@@ -133,6 +137,14 @@ const CronToolSchema = Type.Object(
     value: Type.Optional(Type.String()),
     key: Type.Optional(Type.String()),
     update: Type.Optional(Type.Boolean()),
+    // attempt only: optional cap so the action also returns exhausted = count >= max.
+    max: Type.Optional(Type.Number()),
+    // reschedule-self only: the new cadence (exactly one of every / at / cron).
+    // `every` accepts a duration string ("30s", "5m", "1h", "1d") or a number of ms.
+    every: Type.Optional(Type.Union([Type.String(), Type.Number()])),
+    at: Type.Optional(Type.String()),
+    cron: Type.Optional(Type.String()),
+    tz: Type.Optional(Type.String()),
   },
   { additionalProperties: true },
 );
@@ -310,6 +322,36 @@ function inferDeliveryFromSessionKey(agentSessionKey?: string): CronDelivery | n
   return delivery;
 }
 
+const DURATION_MS_RE = /^(\d+)\s*(ms|s|m|h|d)$/i;
+
+/** Parse a reschedule-self `every` value (a duration string like "30s"/"1h", or a number of ms) into ms. */
+function parseEveryMs(raw: unknown): number | undefined {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : undefined;
+  }
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const match = DURATION_MS_RE.exec(raw.trim());
+  if (!match) {
+    return undefined;
+  }
+  const value = Number(match[1]);
+  const unit = (match[2] ?? "").toLowerCase();
+  const mult =
+    unit === "ms"
+      ? 1
+      : unit === "s"
+        ? 1_000
+        : unit === "m"
+          ? 60_000
+          : unit === "h"
+            ? 3_600_000
+            : 86_400_000;
+  const ms = value * mult;
+  return ms > 0 ? ms : undefined;
+}
+
 export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): AnyAgentTool {
   const callGateway = deps?.callGatewayTool ?? callGatewayTool;
   const compareWatchState = deps?.compareWatchState ?? compareAndUpdateWatchState;
@@ -317,7 +359,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
     label: "Cron",
     name: "cron",
     ownerOnly: true,
-    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake, disable-self, watch-state. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir. WATCHER actions (call only from inside a recurring poll job; they resolve the calling job from its own session key, no jobId needed): disable-self turns the current job off once its condition is met; watch-state{value,key?,update?} compares the current observed value against the last run's (stored as a hash) and returns {changed,firstObservation,...} so a poll delivers only when the value actually changes -- the recipe is fetch -> watch-state(value) -> deliver only when changed is true AND firstObservation is false (the very first call records a baseline and returns changed+firstObservation both true, so do not alert on it).`,
+    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake, disable-self, watch-state. Read the cron-scheduling skill before using add/update -- it covers the job schema (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir. WATCHER actions (call only from inside a recurring poll job; they resolve the calling job from its own session key, no jobId needed): disable-self turns the current job off once its condition is met; watch-state{value,key?,update?} compares the current observed value against the last run's (stored as a hash) and returns {changed,firstObservation,...} so a poll delivers only when the value actually changes -- the recipe is fetch -> watch-state(value) -> deliver only when changed is true AND firstObservation is false (the very first call records a baseline and returns changed+firstObservation both true, so do not alert on it). SELF-MANAGEMENT actions (call only from inside a recurring job; they resolve the calling job from its own session key, no jobId needed): attempt{max?} bumps a DURABLE per-job counter and returns {attemptCount, exhausted?} for bounded retries; reset-attempts zeros it; reschedule-self{every|at|cron} changes THIS job's own cadence (e.g. fast then slow); delete-self removes this job (the terminal action for stop-on-success or exhausted-budget). Load the cron-self-manage skill for the self-management/retry patterns.`,
     parameters: CronToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -689,6 +731,86 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             update,
           });
           return jsonResult(result);
+        }
+        case "attempt": {
+          // Agent-driven bounded retries: bump this job's durable attempt counter
+          // (incremented atomically server-side) and read back the count. Pass
+          // `max` to also get `exhausted: count >= max`. Counter is real job
+          // state, NOT counted from the transcript (an isolated run starts empty).
+          const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
+          if (!jobId) {
+            throw new Error(
+              "attempt is only valid from inside a cron job run; the calling job id could not be resolved from the session key.",
+            );
+          }
+          const max =
+            typeof params.max === "number" && Number.isFinite(params.max)
+              ? Math.floor(params.max)
+              : undefined;
+          const attemptParams: Record<string, unknown> = { id: jobId };
+          if (max !== undefined) {
+            attemptParams.max = max;
+          }
+          return jsonResult(await callGateway("cron.attempt", gatewayOpts, attemptParams));
+        }
+        case "reset-attempts": {
+          const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
+          if (!jobId) {
+            throw new Error(
+              "reset-attempts is only valid from inside a cron job run; the calling job id could not be resolved from the session key.",
+            );
+          }
+          return jsonResult(await callGateway("cron.resetAttempts", gatewayOpts, { id: jobId }));
+        }
+        case "reschedule-self": {
+          // Change THIS job's own cadence (e.g. fast then slow). Exactly one of
+          // every / at / cron; routed through the existing cron.update RPC, which
+          // recomputes the next fire and re-arms the timer.
+          const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
+          if (!jobId) {
+            throw new Error(
+              "reschedule-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:\"update\" with an explicit jobId instead.",
+            );
+          }
+          const atRaw = readStringParam(params, "at");
+          const cronRaw = readStringParam(params, "cron");
+          const everyProvided =
+            params.every !== undefined && params.every !== null && params.every !== "";
+          const everyMs = everyProvided ? parseEveryMs(params.every) : undefined;
+          if (everyProvided && everyMs === undefined) {
+            throw new Error(
+              'invalid every for reschedule-self; use a duration like "30s", "5m", "1h" or a number of milliseconds',
+            );
+          }
+          const chosen = [everyMs !== undefined, Boolean(atRaw), Boolean(cronRaw)].filter(
+            Boolean,
+          ).length;
+          if (chosen !== 1) {
+            throw new Error("reschedule-self requires exactly one of every / at / cron");
+          }
+          let schedule: Record<string, unknown>;
+          if (everyMs !== undefined) {
+            schedule = { kind: "every", everyMs };
+          } else if (cronRaw) {
+            const tz = readStringParam(params, "tz");
+            schedule = { kind: "cron", expr: cronRaw, ...(tz ? { tz } : {}) };
+          } else {
+            schedule = { kind: "at", at: atRaw };
+          }
+          const patch = normalizeCronJobPatch({ schedule }) ?? { schedule };
+          return jsonResult(await callGateway("cron.update", gatewayOpts, { id: jobId, patch }));
+        }
+        case "delete-self": {
+          // Terminal action for a self-managing job: remove it entirely (stop on
+          // success, or give up once the retry budget is exhausted). Complements
+          // disable-self, which leaves the job in the list disabled.
+          const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
+          if (!jobId) {
+            throw new Error(
+              "delete-self is only valid from inside a cron job run; the calling job id could not be resolved from the session key. Use action:\"remove\" with an explicit jobId instead.",
+            );
+          }
+          return jsonResult(await callGateway("cron.remove", gatewayOpts, { id: jobId }));
         }
         default:
           throw new Error(`Unknown action: ${action}`);

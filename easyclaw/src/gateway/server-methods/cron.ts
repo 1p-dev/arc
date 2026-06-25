@@ -197,6 +197,50 @@ export const cronHandlers: GatewayRequestHandlers = {
     }
     respond(true, result, undefined);
   },
+  // Agent-driven bounded retries: a running cron job increments its own durable
+  // attempt counter (resolved server-side, atomic under the store lock) and reads
+  // back the count + whether it has hit an optional `max`. Inline-validated (no
+  // generated typebox validator) -- the only params are an id and an optional max.
+  "cron.attempt": async ({ params, respond, context }) => {
+    const p = (params ?? {}) as { id?: string; jobId?: string; max?: number };
+    const jobId =
+      typeof p.id === "string" && p.id.trim()
+        ? p.id.trim()
+        : typeof p.jobId === "string" && p.jobId.trim()
+          ? p.jobId.trim()
+          : undefined;
+    if (!jobId) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.attempt params: missing id"),
+      );
+      return;
+    }
+    const max =
+      typeof p.max === "number" && Number.isFinite(p.max) ? Math.floor(p.max) : undefined;
+    const result = await context.cron.attempt(jobId, max !== undefined ? { max } : undefined);
+    respond(true, result, undefined);
+  },
+  "cron.resetAttempts": async ({ params, respond, context }) => {
+    const p = (params ?? {}) as { id?: string; jobId?: string };
+    const jobId =
+      typeof p.id === "string" && p.id.trim()
+        ? p.id.trim()
+        : typeof p.jobId === "string" && p.jobId.trim()
+          ? p.jobId.trim()
+          : undefined;
+    if (!jobId) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "invalid cron.resetAttempts params: missing id"),
+      );
+      return;
+    }
+    const result = await context.cron.resetAttempts(jobId);
+    respond(true, result, undefined);
+  },
   "cron.run": async ({ params, respond, context }) => {
     if (!validateCronRunParams(params)) {
       respond(

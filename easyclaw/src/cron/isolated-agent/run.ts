@@ -353,7 +353,11 @@ export async function runCronIsolatedAgentTurn(params: {
   });
 
   const { formattedTime, timeLine } = resolveCronStyleNow(params.cfg, now);
-  const base = `[cron:${params.job.id} ${params.job.name}] ${params.message}`.trim();
+  const base =
+    `[cron:${params.job.id} ${params.job.name}] (You are running as a scheduled task. ` +
+    `To manage this job from inside the run -- count attempts for bounded retries, ` +
+    `change your own cadence, or stop yourself when done -- load the cron-self-manage skill.) ` +
+    `${params.message}`.trim();
 
   // SECURITY: Wrap external hook content with security boundaries to prevent prompt injection
   // unless explicitly allowed via a dangerous config override.

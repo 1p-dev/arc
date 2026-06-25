@@ -195,6 +195,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "cron.update",
     "cron.remove",
     "cron.run",
+    "cron.attempt",
+    "cron.resetAttempts",
     "sessions.patch",
     "sessions.reload",
     "sessions.repoint",
