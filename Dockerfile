@@ -313,6 +313,11 @@ RUN install -d -m 0755 "$COREPACK_HOME" && \
 COPY --from=claw-bin /claw /usr/local/bin/claw
 RUN chmod +x /usr/local/bin/claw
 
+# claw-stream wrapper -- runs claw and tails its session JSONL into stdout
+# as live milestones; cli_mirror invokes it. See scripts/claw-stream.sh.
+COPY scripts/claw-stream.sh /usr/local/bin/claw-stream
+RUN chmod +x /usr/local/bin/claw-stream
+
 # Management CLI (root-owned, world-executable, ~11KB)
 COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
 RUN chmod 755 /usr/local/bin/sandbox-agent \
