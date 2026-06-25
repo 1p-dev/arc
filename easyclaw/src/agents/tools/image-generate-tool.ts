@@ -483,28 +483,21 @@ async function inferResolutionFromInputImages(
 
 /**
  * Result returned by action="generate" when no image-generation provider/model
- * is configured. Lists the available providers and the auth vars to set, so the
- * agent can tell the operator exactly how to enable image generation rather than
+ * is configured. Lists the available providers and points the agent at the
+ * `providers` tool to connect one, so it can enable image generation rather than
  * looping on a missing tool (#91).
  */
 function buildImageGenerationUnconfiguredResult(cfg: OpenClawConfig) {
   const providers = listRuntimeImageGenerationProviders({ config: cfg });
-  const hints = providers
-    .map((provider) => {
-      const vars = getImageGenerationProviderAuthEnvVars(provider.id);
-      return vars.length > 0 ? `${provider.id} (set ${vars.join(" / ")})` : provider.id;
-    })
-    .join(", ");
+  const ids = providers.map((provider) => provider.id).join(", ");
   const text =
-    "Image generation is not configured, so no image can be produced yet. No " +
-    "image-generation provider has credentials and agents.defaults.imageGenerationModel.primary " +
-    "is unset. " +
-    (hints
-      ? `Configure one of these providers then retry: ${hints}. `
-      : "Configure an image-generation provider (for example set OPENAI_API_KEY, GEMINI_API_KEY, or FAL_KEY) then retry. ") +
-    'Alternatively set agents.defaults.imageGenerationModel.primary to a "provider/model". ' +
-    'Run this tool with action="list" for the full provider and model details. ' +
-    "Tell the user this needs configuring; do not retry image_generate until a provider is set up.";
+    "Image generation is not configured: no image-generation provider has a key yet. " +
+    (ids
+      ? `Connect one of these (${ids}) with the \`providers\` tool -- ask the user for the key in a secure prompt, then \`providers\` action=connect provider=<id>. It stores the key in auth-profiles and applies live. `
+      : "Connect an image-generation provider (openai, google, fal, xai, openrouter) with the `providers` tool. ") +
+    "Do NOT write the key into env or config via site_admin, and do not restart the gateway to pick it up. " +
+    'Run this tool with action="list" for provider + model details. ' +
+    "Tell the user a provider needs connecting; do not retry image_generate until one is.";
   return {
     content: [{ type: "text" as const, text }],
     details: {
@@ -599,7 +592,7 @@ export function createImageGenerateTool(options?: {
             ...(provider.connected
               ? []
               : [
-                  `  to configure: ${provider.authEnvVars.length > 0 ? `set ${provider.authEnvVars.join(" / ")}, or ` : ""}connect ${provider.id} in Settings -> Providers`,
+                  `  to configure: connect ${provider.id} with the \`providers\` tool (or Settings -> Providers)`,
                 ]),
             ...(caps.length > 0 ? [`  capabilities: ${caps.join("; ")}`] : []),
           ];
@@ -619,7 +612,7 @@ export function createImageGenerateTool(options?: {
                   : "") +
                 ` Pin a model only from a configured provider, or omit "model" to auto-pick one.`
             : `No built-in providers are "configured with key" yet (need key configuration: ${unconfiguredIds.join(", ")}). ` +
-                `Tell the user to set a key (shown below) or connect a provider in Settings -> Providers; do not keep retrying unconfigured providers.`,
+                `Connect one with the \`providers\` tool (ask the user for the key, then action=connect provider=<id>); do not keep retrying unconfigured providers.`,
         );
         // Custom OpenAI-compatible connections (a baseUrl we have no built-in
         // adapter for): discover their LIVE model list via GET {baseUrl}/models,
