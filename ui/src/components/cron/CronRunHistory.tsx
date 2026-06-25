@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   CheckCircle2, XCircle, AlertTriangle, ChevronDown, ChevronUp,
-  Clock, Zap, ArrowLeft,
+  Clock, Zap, ArrowLeft, MessageSquare,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import type { CronRunLogEntry } from "./cron-utils";
-import { formatTimestamp, formatDuration } from "./cron-utils";
+import { formatDuration } from "./cron-utils";
+import TimeText from "./TimeText";
 
 type Props = {
   jobId: string | null;
@@ -159,9 +161,10 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
                   className="w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 transition-colors rounded-lg"
                 >
                   <RunStatusIcon status={entry.status} />
-                  <span className="text-xs text-muted-foreground whitespace-nowrap">
-                    {formatTimestamp(entry.ts)}
-                  </span>
+                  <TimeText
+                    ms={entry.ts}
+                    className="text-xs text-muted-foreground whitespace-nowrap"
+                  />
                   {entry.jobName && !jobId && (
                     <Badge variant="secondary" className="text-[10px] truncate max-w-[120px]">
                       {entry.jobName}
@@ -192,20 +195,27 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
                       )}
                       {entry.sessionKey && (
                         <>
-                          <span className="text-muted-foreground">Session</span>
-                          <span className="truncate">{entry.sessionKey}</span>
+                          <span className="text-muted-foreground">Transcript</span>
+                          <Link
+                            to={`/chat/${entry.sessionKey.replaceAll(":", "/")}`}
+                            className="inline-flex items-center gap-1 text-primary hover:underline truncate"
+                            title={entry.sessionKey}
+                          >
+                            <MessageSquare className="w-3 h-3 shrink-0" />
+                            Open chat transcript
+                          </Link>
                         </>
                       )}
                       {entry.runAtMs && (
                         <>
                           <span className="text-muted-foreground">Scheduled for</span>
-                          <span>{formatTimestamp(entry.runAtMs)}</span>
+                          <TimeText ms={entry.runAtMs} />
                         </>
                       )}
                       {entry.nextRunAtMs && (
                         <>
                           <span className="text-muted-foreground">Next run</span>
-                          <span>{formatTimestamp(entry.nextRunAtMs)}</span>
+                          <TimeText ms={entry.nextRunAtMs} />
                         </>
                       )}
                     </div>

@@ -13,7 +13,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { CronJob } from "./cron-utils";
-import { formatSchedule, formatNextRun, formatSessionTarget } from "./cron-utils";
+import { formatSchedule, formatSessionTarget, formatRelative, formatAbsolute } from "./cron-utils";
+import TimeText from "./TimeText";
 
 type Props = {
   job: CronJob;
@@ -117,14 +118,24 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
         </div>
       </button>
 
-      {/* Status + Next run */}
+      {/* Status + timing */}
       <div className="flex items-center gap-3 shrink-0">
-        <StatusBadge job={job} />
-        {job.enabled && !isRunning && job.state.nextRunAtMs && (
+        <div className="flex flex-col items-end gap-0.5">
+          <StatusBadge job={job} />
+          {job.state.lastRunAtMs ? (
+            <span
+              className="text-[10px] text-muted-foreground whitespace-nowrap"
+              title={formatAbsolute(job.state.lastRunAtMs)}
+            >
+              ran {formatRelative(job.state.lastRunAtMs)}
+            </span>
+          ) : null}
+        </div>
+        {job.enabled && !isRunning && job.state.nextRunAtMs ? (
           <span className="text-xs text-muted-foreground whitespace-nowrap">
-            {formatNextRun(job.state.nextRunAtMs)}
+            next <TimeText ms={job.state.nextRunAtMs} />
           </span>
-        )}
+        ) : null}
         {job.state.consecutiveErrors ? (
           <span className="text-xs text-destructive">{job.state.consecutiveErrors} fails</span>
         ) : null}

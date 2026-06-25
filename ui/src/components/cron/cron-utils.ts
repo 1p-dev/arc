@@ -254,6 +254,54 @@ export function formatTimestamp(ms: number): string {
   return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${time}`;
 }
 
+// --- Intelligent time display: relative ("in 5 min" / "2 min ago") + the local
+// clock, so the operator can see at a glance when something will or did happen.
+
+/** Relative, signed: "in 5 min", "2 min ago", "in 3 h", "yesterday", "in 2 days". */
+export function formatRelative(ms?: number): string {
+  if (!ms) return "—";
+  const diff = ms - Date.now();
+  const abs = Math.abs(diff);
+  const future = diff > 0;
+  if (abs < 45_000) return future ? "in a few seconds" : "just now";
+  let unit: string;
+  if (abs < 3_600_000) {
+    unit = `${Math.round(abs / 60_000)} min`;
+  } else if (abs < 86_400_000) {
+    unit = `${Math.round(abs / 3_600_000)} h`;
+  } else {
+    const d = Math.round(abs / 86_400_000);
+    if (d === 1) return future ? "tomorrow" : "yesterday";
+    unit = `${d} days`;
+  }
+  return future ? `in ${unit}` : `${unit} ago`;
+}
+
+/** Compact local clock: "14:30" today, "25 Jun 14:30" otherwise. */
+export function formatClock(ms: number): string {
+  const d = new Date(ms);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  if (sameDay) return time;
+  return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} ${time}`;
+}
+
+/** Full local date + time for a hover tooltip: "Wed, 25 Jun 2026, 14:30". */
+export function formatAbsolute(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Validation
 // ---------------------------------------------------------------------------

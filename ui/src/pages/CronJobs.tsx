@@ -26,6 +26,7 @@ import FlowTriggersSection from "@/components/cron/FlowTriggersSection";
 import CronJobRow from "@/components/cron/CronJobRow";
 import CronJobForm from "@/components/cron/CronJobForm";
 import CronRunHistory from "@/components/cron/CronRunHistory";
+import TimeText from "@/components/cron/TimeText";
 import type { CronJob } from "@/components/cron/cron-utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -354,7 +355,7 @@ export default function CronJobs() {
           {status.nextRunAtMs && (
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-brand-icon" />
-              Next run {new Date(status.nextRunAtMs).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+              Next run <TimeText ms={status.nextRunAtMs} />
             </span>
           )}
           {status.running && (
