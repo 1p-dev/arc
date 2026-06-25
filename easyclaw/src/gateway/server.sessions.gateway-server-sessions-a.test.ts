@@ -939,8 +939,9 @@ describe("gateway server sessions", () => {
 
     const { ws } = await openClient();
     const entry = await getMainPreviewEntry(ws);
-    expect(entry?.items.map((item) => item.role)).toEqual(["assistant", "tool", "assistant"]);
-    expect(entry?.items[1]?.text).toContain("call weather");
+    // Tool-call turns are stripped; the preview shows only the readable exchange.
+    expect(entry?.items.map((item) => item.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(entry?.items.some((item) => item.text.includes("call weather"))).toBe(false);
 
     ws.close();
   });

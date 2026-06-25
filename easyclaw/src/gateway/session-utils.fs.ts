@@ -18,7 +18,8 @@ import {
 } from "../sessions/input-provenance.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
-import { extractToolCallNames, hasToolCall } from "../utils/transcript-tools.js";
+import { hasToolCall } from "../utils/transcript-tools.js";
+import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { stripEnvelope } from "./chat-sanitize.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
 
@@ -949,6 +950,10 @@ export function readLatestSessionUsageFromTranscript(
 
 const PREVIEW_READ_SIZES = [64 * 1024, 256 * 1024, 1024 * 1024];
 const PREVIEW_MAX_LINES = 200;
+// How many recent messages to scan before filtering down to conversational
+// items. We drop tool calls and reasoning, so a chat that ends on a long tool
+// run needs us to look well past the handful of items we actually show.
+const PREVIEW_SCAN_MESSAGES = 60;
 
 type TranscriptContentEntry = {
   type?: string;
@@ -975,7 +980,14 @@ function normalizeRole(role: string | undefined, isTool: boolean): SessionPrevie
       return "assistant";
     case "system":
       return "system";
+    // Tool turns wear several role spellings in the transcript -- crucially
+    // "toolResult" (the role our tool outputs carry, with the output sitting in
+    // a plain text block). Normalise them all so the preview can drop them.
     case "tool":
+    case "toolresult":
+    case "tool_result":
+    case "toolcall":
+    case "tool_call":
       return "tool";
     default:
       return "other";
@@ -993,34 +1005,56 @@ function truncatePreviewText(text: string, maxChars: number): string {
 }
 
 function extractPreviewText(message: TranscriptPreviewMessage): string | null {
+  let raw: string | null = null;
   if (typeof message.content === "string") {
-    const normalized = stripInlineDirectiveTagsForDisplay(message.content).text.trim();
-    return normalized ? normalized : null;
-  }
-  if (Array.isArray(message.content)) {
+    raw = stripInlineDirectiveTagsForDisplay(message.content).text;
+  } else if (Array.isArray(message.content)) {
     const parts = message.content
-      .map((entry) =>
-        typeof entry?.text === "string" ? stripInlineDirectiveTagsForDisplay(entry.text).text : "",
-      )
+      .filter((entry) => {
+        // Only genuine text blocks. Skip thinking / toolCall / toolResult and any
+        // other block type even when it carries a stray `text` field -- their
+        // content (reasoning, tool output) must never reach a preview.
+        const type = typeof entry?.type === "string" ? entry.type.trim().toLowerCase() : "";
+        return (type === "" || type === "text") && typeof entry?.text === "string";
+      })
+      .map((entry) => stripInlineDirectiveTagsForDisplay(entry.text as string).text)
       .filter((text) => text.trim().length > 0);
     if (parts.length > 0) {
-      return parts.join("\n").trim();
+      raw = parts.join("\n");
     }
+  } else if (typeof message.text === "string") {
+    raw = stripInlineDirectiveTagsForDisplay(message.text).text;
   }
-  if (typeof message.text === "string") {
-    const normalized = stripInlineDirectiveTagsForDisplay(message.text).text.trim();
-    return normalized ? normalized : null;
+  if (raw === null) {
+    return null;
   }
-  return null;
+  // Drop inline reasoning (<think>...</think>, <thinking>, <final> tags) so the
+  // model's private chain-of-thought never reaches a preview. A message that was
+  // pure reasoning collapses to empty here and is then skipped by the caller.
+  const cleaned = stripReasoningTagsFromText(raw).trim();
+  return cleaned ? cleaned : null;
 }
 
 function isToolCall(message: TranscriptPreviewMessage): boolean {
   return hasToolCall(message as Record<string, unknown>);
 }
 
-function extractToolNames(message: TranscriptPreviewMessage): string[] {
-  return extractToolCallNames(message as Record<string, unknown>);
-}
+// Block types that are agent plumbing, not media. A preview may summarise
+// genuine media ([image]/[audio]/...), but these must never surface as
+// "[thinking]" / "[tool_result]" pseudo-content.
+const NON_MEDIA_PREVIEW_TYPES = new Set([
+  "text",
+  "toolcall",
+  "tool_call",
+  "tool_use",
+  "tool_result",
+  "tool_result_error",
+  "thinking",
+  "reasoning",
+  "redacted_thinking",
+  "thought",
+  "antthinking",
+]);
 
 function extractMediaSummary(message: TranscriptPreviewMessage): string | null {
   if (!Array.isArray(message.content)) {
@@ -1028,7 +1062,7 @@ function extractMediaSummary(message: TranscriptPreviewMessage): string | null {
   }
   for (const entry of message.content) {
     const raw = typeof entry?.type === "string" ? entry.type.trim().toLowerCase() : "";
-    if (!raw || raw === "text" || raw === "toolcall" || raw === "tool_call") {
+    if (!raw || NON_MEDIA_PREVIEW_TYPES.has(raw)) {
       continue;
     }
     return `[${raw}]`;
@@ -1043,34 +1077,41 @@ function buildPreviewItems(
 ): SessionPreviewItem[] {
   const items: SessionPreviewItem[] = [];
   for (const message of messages) {
-    const toolCall = isToolCall(message);
-    const role = normalizeRole(message.role, toolCall);
-    let text = extractPreviewText(message);
+    // Label by the message's true role, not "tool": an assistant turn that also
+    // fired a tool is still the assistant talking, and its prose stays below.
+    const role = normalizeRole(message.role, /* isTool */ false);
+
+    // Human-facing prose only -- text blocks with reasoning tags already removed.
+    const text = extractPreviewText(message);
+
     if (!text) {
-      const toolNames = extractToolNames(message);
-      if (toolNames.length > 0) {
-        const shown = toolNames.slice(0, 2);
-        const overflow = toolNames.length - shown.length;
-        text = `call ${shown.join(", ")}`;
-        if (overflow > 0) {
-          text += ` +${overflow}`;
-        }
+      // No prose. Tool calls, tool results and reasoning are agent plumbing, not
+      // conversation: drop them entirely rather than show "call <tool>" noise.
+      if (isToolCall(message) || role === "tool") {
+        continue;
       }
-    }
-    if (!text) {
-      text = extractMediaSummary(message);
-    }
-    if (!text) {
+      // A genuine media-only turn ([image]/[audio]/...) is real context -- keep it.
+      const media = extractMediaSummary(message);
+      if (!media) {
+        continue;
+      }
+      items.push({ role, text: media });
       continue;
     }
-    let trimmed = text.trim();
+
+    // A tool-role message that carried text is still tool plumbing -- skip it.
+    if (role === "tool") {
+      continue;
+    }
+
+    let trimmed = text;
+    if (role === "user") {
+      trimmed = stripEnvelope(trimmed).trim();
+    }
+    trimmed = truncatePreviewText(trimmed, maxChars);
     if (!trimmed) {
       continue;
     }
-    if (role === "user") {
-      trimmed = stripEnvelope(trimmed);
-    }
-    trimmed = truncatePreviewText(trimmed, maxChars);
     items.push({ role, text: trimmed });
   }
 
@@ -1145,11 +1186,18 @@ export function readSessionPreviewItemsFromTranscript(
 
   const boundedItems = Math.max(1, Math.min(maxItems, 50));
   const boundedChars = Math.max(20, Math.min(maxChars, 2000));
+  // Scan a wide tail so that, after dropping tool calls and reasoning, enough
+  // genuine conversation remains to fill `boundedItems`.
+  const scanCount = Math.min(PREVIEW_SCAN_MESSAGES, PREVIEW_MAX_LINES);
 
   for (const readSize of PREVIEW_READ_SIZES) {
-    const messages = readRecentMessagesFromTranscript(filePath, boundedItems, readSize);
-    if (messages.length > 0 || readSize === PREVIEW_READ_SIZES[PREVIEW_READ_SIZES.length - 1]) {
-      return buildPreviewItems(messages, boundedItems, boundedChars);
+    const messages = readRecentMessagesFromTranscript(filePath, scanCount, readSize);
+    const items = buildPreviewItems(messages, boundedItems, boundedChars);
+    const isLastSize = readSize === PREVIEW_READ_SIZES[PREVIEW_READ_SIZES.length - 1];
+    // Escalate the read window when the tail held only tool/reasoning noise, so a
+    // larger slice can reach the last real exchange.
+    if (items.length > 0 || isLastSize) {
+      return items;
     }
   }
 

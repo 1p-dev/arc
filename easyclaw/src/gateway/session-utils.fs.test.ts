@@ -583,17 +583,20 @@ describe("readSessionPreviewItemsFromTranscript", () => {
     );
   }
 
-  test("returns recent preview items with tool summary", () => {
+  test("drops tool calls and keeps only the conversation", () => {
     const sessionId = "preview-session";
     const lines = createToolSummaryPreviewTranscriptLines(sessionId);
     writeTranscriptLines(sessionId, lines);
     const result = readPreview(sessionId);
 
-    expect(result.map((item) => item.role)).toEqual(["assistant", "tool", "assistant"]);
-    expect(result[1]?.text).toContain("call weather");
+    // The tool-call turn is dropped; what remains is the readable exchange.
+    expect(result.map((item) => item.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(result.map((item) => item.text)).toEqual(["Hello", "Hi", "Forecast ready"]);
+    expect(result.some((item) => item.role === "tool")).toBe(false);
+    expect(result.some((item) => item.text.includes("call weather"))).toBe(false);
   });
 
-  test("detects tool calls from tool_use/tool_call blocks and toolName field", () => {
+  test("drops tool calls from tool_use/tool_call blocks and the toolName field", () => {
     const sessionId = "preview-session-tools";
     const lines = [
       JSON.stringify({ type: "session", version: 1, id: sessionId }),
@@ -613,12 +616,114 @@ describe("readSessionPreviewItemsFromTranscript", () => {
     writeTranscriptLines(sessionId, lines);
     const result = readPreview(sessionId);
 
-    expect(result.map((item) => item.role)).toEqual(["assistant", "tool", "assistant"]);
-    expect(result[1]?.text).toContain("call");
-    expect(result[1]?.text).toContain("camera");
-    expect(result[1]?.text).toContain("read");
-    // Preview text may not list every tool name; it should at least hint there were multiple calls.
-    expect(result[1]?.text).toMatch(/\+\d+/);
+    expect(result.map((item) => item.role)).toEqual(["assistant", "assistant"]);
+    expect(result.map((item) => item.text)).toEqual(["Hi", "Done"]);
+    // No tool-call text ("call ...", tool names) leaks into the preview.
+    expect(result.some((item) => /call|camera|read|write/.test(item.text))).toBe(false);
+  });
+
+  test("strips inline reasoning tags from assistant text", () => {
+    const sessionId = "preview-reasoning-inline";
+    const lines = [
+      JSON.stringify({ message: { role: "user", content: "What is 2+2?" } }),
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: "<think>let me add them: 2 and 2</think>The answer is 4.",
+        },
+      }),
+    ];
+    writeTranscriptLines(sessionId, lines);
+    const result = readPreview(sessionId);
+
+    expect(result.map((item) => item.role)).toEqual(["user", "assistant"]);
+    expect(result[1]?.text).toBe("The answer is 4.");
+    expect(result[1]?.text).not.toContain("let me add");
+  });
+
+  test("drops reasoning-only and tool_result messages", () => {
+    const sessionId = "preview-reasoning-blocks";
+    const lines = [
+      JSON.stringify({ message: { role: "user", content: "Run it" } }),
+      JSON.stringify({
+        message: { role: "assistant", content: [{ type: "thinking", thinking: "deliberating" }] },
+      }),
+      JSON.stringify({
+        message: { role: "tool", content: [{ type: "tool_result", output: "exit 0" }] },
+      }),
+      JSON.stringify({ message: { role: "assistant", content: "All done." } }),
+    ];
+    writeTranscriptLines(sessionId, lines);
+    const result = readPreview(sessionId);
+
+    expect(result.map((item) => item.role)).toEqual(["user", "assistant"]);
+    expect(result.map((item) => item.text)).toEqual(["Run it", "All done."]);
+    expect(result.some((item) => item.text.includes("thinking") || item.text.includes("tool_result"))).toBe(
+      false,
+    );
+  });
+
+  test("drops toolResult turns and thinking/toolCall blocks in the real transcript shape", () => {
+    // Mirrors how mai actually stores turns: tool output rides in a `toolResult`
+    // role on a plain text block; assistant turns mix thinking + text + toolCall.
+    const sessionId = "preview-real-shape";
+    const lines = [
+      JSON.stringify({ message: { role: "user", content: [{ type: "text", text: "check the web" }] } }),
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "private chain of thought", thinkingSignature: "sig" },
+            { type: "text", text: "On it, let me look that up." },
+            { type: "toolCall", id: "t1", name: "web_fetch", arguments: { url: "x" } },
+          ],
+        },
+      }),
+      JSON.stringify({
+        message: {
+          role: "toolResult",
+          content: [{ type: "text", text: '{ "url": "https://example.com", "body": "secret tool output" }' }],
+        },
+      }),
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: [
+            { type: "thinking", thinking: "more reasoning" },
+            { type: "text", text: "Here is the answer." },
+          ],
+        },
+      }),
+    ];
+    writeTranscriptLines(sessionId, lines);
+    const result = readPreview(sessionId);
+
+    expect(result.map((item) => item.role)).toEqual(["user", "assistant", "assistant"]);
+    expect(result.map((item) => item.text)).toEqual([
+      "check the web",
+      "On it, let me look that up.",
+      "Here is the answer.",
+    ]);
+    // No tool output, reasoning, or tool-call plumbing leaks through.
+    const joined = result.map((item) => item.text).join(" | ");
+    expect(joined).not.toContain("secret tool output");
+    expect(joined).not.toContain("chain of thought");
+    expect(joined).not.toContain("web_fetch");
+    expect(result.some((item) => item.role === "tool" || item.role === "other")).toBe(false);
+  });
+
+  test("keeps a genuine media-only turn", () => {
+    const sessionId = "preview-media-only";
+    const lines = [
+      JSON.stringify({
+        message: { role: "user", content: [{ type: "image", source: { type: "url", url: "x" } }] },
+      }),
+    ];
+    writeTranscriptLines(sessionId, lines);
+    const result = readPreview(sessionId, 1, 120);
+
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ role: "user", text: "[image]" });
   });
 
   test("truncates preview text to max chars", () => {
