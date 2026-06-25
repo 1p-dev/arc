@@ -1,6 +1,6 @@
 ---
 name: config-auth
-description: "Writing to `auth.*` -- named auth profiles, per-provider failover ordering, and billing-failure cooldown tuning. This is the AGENT-MODEL auth config (provider credentials with failover), NOT `gateway.auth.*` (gateway HTTP/WebSocket access -- that's in config-gateway)."
+description: "Provider/model auth -- named auth profiles, per-provider failover ordering, billing-failure cooldown tuning. NOTE: profiles + account order have MOVED to the auth-profiles store (auth-profiles.json), managed by the `providers` tool (connect / set_order) + Settings -> Providers, not `site_admin`; this section is now mainly the cooldown-tuning reference. NOT `gateway.auth.*` (gateway HTTP/WebSocket access -- that's config-gateway)."
 parent: config-safety
 metadata:
   openclaw:
@@ -11,6 +11,27 @@ disable-model-invocation: true
 # `auth.*` -- provider auth profiles and failover
 
 **This is provider/model auth -- not gateway auth.** For gateway HTTP/WebSocket auth (`gateway.auth.mode`, `token`, `password`, `trusted-proxy`), read `config-gateway`.
+
+## READ FIRST -- profiles + order moved to the auth-profiles store
+
+Auth profiles and their failover order are no longer hand-written `openclaw.json`
+keys. Credentials and account ordering live in the per-agent **auth-profiles
+store** (`auth-profiles.json`); the way to manage them is the `providers` tool +
+Settings -> Providers, not `site_admin`:
+
+- Connect an account / set its key -> `providers connect` (a `label` adds a
+  second account under the same provider, e.g. `anthropic:work`).
+- Account failover order -> `providers set_order` -- this writes the SAME
+  auth-profiles `store.order[provider]` the fallback engine reads.
+- Which PROVIDER (brand) is the implicit default -> the `routing` tool's
+  `set_provider_order`, a different store. See `config-routing`.
+- Per-account cooldown / usage state -> auth-profiles `usageStats[profileId]`,
+  surfaced by `cooldowns.list`; not a config field.
+
+OAuth / subscription sign-in is browser-only (the operator's to do). See
+`ui-providers` and the `model-provider-dispatch` concept. The `auth.cooldowns.*`
+tuning knobs below are the only part of this section you might still set in
+config -- verify the deployment hasn't moved them to the store before writing.
 
 ## Shape
 
@@ -57,20 +78,19 @@ When a profile fails with a billing-related error:
 
 ## Common writes
 
-### Add a fallback auth profile
+### Add a fallback account / set failover order -- the `providers` tool
 
 ```
-site_admin({
-  action: "update_config",
-  section: "auth",
-  updates: {
-    profiles: {
-      "openai-fallback": { provider: "openai", mode: "oauth", email: "ops@example.com" }
-    },
-    order: { openai: ["openai-primary", "openai-fallback"] }
-  }
-})
+// add a second OpenAI account from a key (becomes openai:fallback)
+providers({ action: "connect", provider: "openai", label: "fallback", apiKey: "<key the operator gave you>" })
+
+// then set which account the fallback engine tries first
+providers({ action: "set_order", provider: "openai", order: ["openai:primary", "openai:fallback"] })
 ```
+
+This writes the auth-profiles store, not `openclaw.json`. Do NOT `site_admin`
+`auth.profiles` / `auth.order` -- those keys are superseded by the store. OAuth
+accounts (`mode: "oauth"`) are added by the operator in the browser, not here.
 
 ### Loosen billing cooldown for a flaky provider
 

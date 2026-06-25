@@ -122,20 +122,22 @@ channels.msteams.replyStyle           -- "thread" | "top-level"
 `queue.drop` enum: `"old" | "new" | "summarize"`.
 `queue.byChannel` overrides per surface (`whatsapp`, `telegram`, `discord`, `irc`, `slack`, `mattermost`, `signal`, `imessage`, `msteams`, `webchat`).
 
-## `channels.modelByChannel`
+## `channels.modelByChannel` -- legacy per-channel override
 
-Per-channel model override:
+Per-channel model override. It still exists and is still honoured (the boot
+rewriter even keeps any id pinned here fresh against the curated catalogue), but
+model selection is the Model Router's job now: prefer a routing rule with a
+`channel` condition over this key. New per-channel model choices belong in the
+router. See `config-routing`.
 
-```jsonc
-"channels": {
-  "modelByChannel": {
-    "telegram": { "primary": "openai/gpt-5.4-mini" },
-    "slack":    { "primary": "anthropic/sonnet-4.6" }
-  }
-}
+```
+// the current way -- a routing rule, not this config key:
+routing({ action: "set_rule", ruleId: "telegram-fast",
+  when: [{ provider: "channel", value: "telegram" }],
+  models: ["openai/gpt-5.4-mini"] })
 ```
 
-The shape is `Record<channel, Record<modelRole, string>>`.
+The legacy config shape is `Record<channel, Record<modelRole, string>>`.
 
 ## Common writes
 

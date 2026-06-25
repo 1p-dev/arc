@@ -1,6 +1,6 @@
 ---
 name: config-models
-description: "Writing to `models.*` in openclaw.json -- providers, model definitions, the `api` adapter enum, bedrockDiscovery, and merge/replace mode. This is the section that caused issue #63 (gateway crash-loop on invalid `api` enum and unrecognized `output` key). Read before any provider or model addition or edit."
+description: "The `models.*` schema-safety + overlay reference -- the `api` adapter enum, strict keys, compat, merge/replace mode, the issue #63 crash-loop lesson. NOTE: adding providers/models and setting API keys has MOVED to the providers store + `providers` tool (provider connection lives in providers.db, keys in auth-profiles), and model selection is the `routing` tool's -- this skill no longer teaches `site_admin` provider writes. Read before touching an inline/custom provider block or debugging the overlay."
 parent: config-safety
 metadata:
   openclaw:
@@ -11,6 +11,33 @@ disable-model-invocation: true
 # `models.*` -- provider catalog and model definitions
 
 This is the most failure-prone section. Issue [#63](https://github.com/agency-agent/agency-agent/issues/63) was a write to this section.
+
+## READ FIRST -- provider connection has moved out of config
+
+Provider CONNECTION (endpoint, api type, enabled, discovery, order) now lives in
+the gateway-owned **providers store** (`providers.db`), not `openclaw.json`. A
+config overlay re-injects each connected provider into `models.providers` for
+legacy readers -- always with `models: []`, because the model list comes from
+the gateway's baked-in **curated catalogue** (known brands) or **live
+discovery** (custom endpoints), never a hand-written array. Provider API keys
+live in **auth-profiles** (`auth-profiles.json`), never inline in config.
+
+So the everyday jobs are no longer `models.*` config writes:
+
+- **Connect a provider / set its key / add a second account / reorder accounts**
+  -> the `providers` tool (`available`, `connect`, `disconnect`, `discover`,
+  `set_order`). See `ui-providers` and `heal-models-providers`.
+- **Pick which model an agent / surface uses** -> the `routing` tool. See
+  `config-routing`.
+- **Add or re-grade a curated model** -> baked into the gateway build; you
+  cannot do it on an instance. Escalate.
+
+The rest of this skill still matters for ONE case: a custom OpenAI-compatible
+provider whose connection block the gateway has briefly inlined in config
+(before the boot migration moves its key to auth-profiles and scrubs it), and
+for understanding the overlay. The strict-schema and `api`-enum rules below are
+what keep that inline block (and the overlay) from crash-looping the gateway --
+the #63 lesson stands.
 
 ## Shape
 
@@ -84,7 +111,7 @@ Model object keys (everything else is rejected):
 
 **Do not add** keys you may have seen in other config systems: `output`, `description`, `tags`, `priority`, `enabled`, `provider`, `aliases`, `default`. They are not in the schema. #63's failure included an `output` key -- it's not a thing here.
 
-If you want defaults / model selection per agent, write to `agents.defaults.model.primary` and `agents.defaults.model.fallbacks` -- see `config-agents`. Don't try to express it in `models.*`.
+If you want model selection (per agent, per surface, default chain), that is the `routing` tool's job -- see `config-routing`. Don't try to express it in `models.*` or in the migrated `agents.*.model` keys.
 
 ## `mode: "merge"` vs `"replace"`
 
@@ -109,121 +136,46 @@ requiresOpenAiAnthropicToolPayload
 
 If you don't know whether a quirk applies, leave the field unset. The defaults are correct for stock providers.
 
-## `apiKey` and `headers` values -- SecretRef preferred
+## `apiKey` -- not here anymore (auth-profiles)
 
-`apiKey` accepts a raw string OR a `SecretRef` `{source, provider, id}`. Always prefer SecretRef.
+Provider credentials are NOT written into `models.providers.*.apiKey` now. They
+live in **auth-profiles** (`auth-profiles.json`) and are set by the `providers`
+tool / Settings -> Providers. A raw `apiKey` -- or even a SecretRef -- sitting in
+a provider block is a misconfiguration to flag, not the norm. The only time the
+gateway tolerates one is the brief inline window before the boot migration moves
+a freshly-saved custom-provider key into auth-profiles and scrubs config.
 
-```jsonc
-"apiKey": { "source": "env", "provider": "default", "id": "OPENAI_API_KEY" }
-```
-
-Same for sensitive `headers` values. See `config-secrets` for the full SecretRef contract (the env id must match `/^[A-Z][A-Z0-9_]{0,127}$/`, etc.).
-
-Inline the SecretRef object as the update value:
-
-```
-site_admin({
-  action: "update_config",
-  section: "models",
-  updates: {
-    providers: {
-      openai: { apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" } }
-    }
-  }
-})
-```
+Non-secret custom-provider `headers` can still be set on the connection. The
+SecretRef contract itself (env/file/exec, the `/^[A-Z][A-Z0-9_]{0,127}$/` env-id
+rule) still governs the OTHER config secrets -- channel tokens, the gateway
+token, plugin keys -- see `config-secrets`.
 
 ## `bedrockDiscovery`
 
 Only set when the operator actually uses AWS Bedrock. Fields: `enabled`, `region`, `providerFilter[]`, `refreshInterval` (seconds, non-negative), `defaultContextWindow` (positive int), `defaultMaxTokens` (positive int). Strict object.
 
-## Common writes and how to do them safely
+## Common writes -- now the `providers` tool, not this section
 
-### Discover the model list -- don't make the operator hand-type it
+Adding a provider, discovering its models, adding a model, and setting an API
+key are all the `providers` tool's job now. It writes the providers store and
+auth-profiles, runs live discovery, and keeps credentials out of config:
 
-OpenAI-compatible providers (`api: openai-completions` / `openai-responses` -- z.ai,
-DashScope, vLLM, LiteLLM, OpenRouter, most "bring your own endpoint" services) expose a
-standard `GET {baseUrl}/models` that returns exactly the model ids the account can use.
-**That endpoint is the source for the `models` array -- discover it; do not ask the
-operator to type a list.** Operators usually don't know their exact ids, and a wrong
-hand-typed id fails silently at runtime. (This is the z.ai lesson: asking up front for a
-"comma-separated list of model ids" is the wrong first move.)
+- `providers available` -- the connectable catalogue (every installed provider
+  type plus a "custom" option).
+- `providers connect` -- a KNOWN brand from a key alone (models come from the
+  curated catalogue); or a CUSTOM endpoint with `name` + `baseUrl` (+ `apiType`),
+  saved with discovery on so its model list stays live. `discover` FIRST to show
+  the live ids -- never hand-type them or ask the operator for a list.
+- `providers set_order` -- account failover order within a provider.
+- `providers disconnect` -- remove a provider (deletes its store row; the only
+  correct removal -- never hand-edit `auth-profiles.json` / `models.json`).
 
-So when adding such a provider, collect only the **API key + base URL** from the operator.
-Then:
+OAuth / subscription sign-in (Claude, ChatGPT, xAI) is browser-only and the
+operator's to do. Full detail: `ui-providers`, `heal-models-providers`.
 
-1. Resolve the key from its saved secret (file/env -- never read it into the chat or echo
-   it) and `GET {baseUrl}/models` with `Authorization: Bearer <key>`. With a file-backed
-   secret this is e.g. `KEY=$(cat <path>); curl -s "{baseUrl}/models" -H "Authorization:
-   Bearer $KEY"` -- the key stays out of the transcript. The response is
-   `{ "data": [{ "id": "..." }, ...] }`.
-2. **Show the operator the discovered ids and confirm which to register** (default: the
-   current-generation ones; offer to include older ones). This discover-then-confirm step
-   is the whole point -- they trim a found list, they don't author one.
-3. Write the provider with the confirmed ids (next section). Set metadata
-   (`contextWindow`/`maxTokens`/`cost`) conservatively -- `/models` doesn't return it -- and
-   say you'll refine later.
-
-Only fall back to asking the operator for ids if the endpoint has no `/models` route or
-auth blocks the listing. **Native Ollama is the exception**: it lists at
-`GET {baseUrl}/api/tags`, not `/models`.
-
-(The gateway also discovers these live server-side for providers held in the providers
-store with `discovery: true` -- that path is being finished separately. Until it lands,
-discover-and-write as above.)
-
-### Add a new provider
-
-```
-site_admin({
-  action: "update_config",
-  section: "models",
-  updates: {
-    providers: {
-      "my-vllm": {
-        baseUrl: "https://vllm.example.com/v1",
-        api: "openai-completions",
-        // ids you DISCOVERED from {baseUrl}/models and the operator confirmed -- not a guessed list
-        models: [{ id: "qwen-72b", name: "Qwen 72B", contextWindow: 131072 }]
-      }
-    }
-  }
-})
-```
-
-`site_admin` validates against the strict schema before writing -- if the call returns an error pointing at a path or enum, fix it and try again.
-
-### Add a model to an existing provider
-
-```
-site_admin({
-  action: "update_config",
-  section: "models",
-  updates: {
-    providers: {
-      openai: { models: [{ id: "gpt-5.4", name: "GPT-5.4", contextWindow: 200000 }] }
-    }
-  }
-})
-```
-
-Note: writing the whole `models` array replaces it (the merge-patch sees the array as a leaf value, not as something to merge element-by-element). If you want to append, read the current array first, append in memory, then write the full array back.
-
-### Set or change an API key
-
-Always inline a SecretRef -- never a raw string:
-
-```
-site_admin({
-  action: "update_config",
-  section: "models",
-  updates: {
-    providers: {
-      openai: { apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" } }
-    }
-  }
-})
-```
+Do NOT `site_admin` a provider/model/apiKey into `models.providers.*`: for
+curated brands the overlay owns the row (`models: []`), for custom providers the
+`providers` tool owns it, and an inline `apiKey` is a misconfiguration to flag.
 
 ## What restarts
 

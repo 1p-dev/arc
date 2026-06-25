@@ -1,6 +1,6 @@
 ---
 name: config-agents
-description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers model selection, identity, workspace, memorySearch, compaction, sandbox (Docker), runtime mode (embedded vs ACP), heartbeat, per-agent tool overrides. Read before `agent_create`, before editing any per-agent override, before changing a default model anywhere."
+description: "Writing to `agents.*` -- `agents.defaults`, `agents.default` (id of fallback agent), `agents.list[]`. Covers identity, workspace, memorySearch, compaction, sandbox (Docker), runtime mode (embedded vs ACP), heartbeat, per-agent tool overrides. NOTE: model selection has MOVED to the Model Router -- the `model` keys here are migrated and unread; use the `routing` tool / config-routing. Read before `agent_create` or editing any per-agent override."
 parent: config-safety
 metadata:
   openclaw:
@@ -23,7 +23,7 @@ disable-model-invocation: true
         "name": "Main",
         "identity": { /* IdentitySchema */ },
         "workspace": "/path/to/ws",
-        "model": { "primary": "openai/gpt-5.4", "fallbacks": ["anthropic/sonnet-4.6"] },
+        "model": { "primary": "openai/gpt-5.4", "fallbacks": [...] }, // LEGACY: migrated to the routing store -- see "Model selection"
         "tools": { "profile": "main", "alsoAllow": [...], "deny": [...] },
         "runtime": { "type": "embedded" }
       }
@@ -42,20 +42,28 @@ The id keys every other config surface: `bindings[].agentId`, `approvals.exec.ag
 
 Used unless overridden per entry in `agents.list[]`. The full surface lives in `AgentDefaultsSchema`; key knobs worth knowing:
 
-### Model selection
+### Model selection -- the `model` chain MOVED to the Model Router
+
+`agents.defaults.model` and per-agent `agents.list[].model` (the `primary` +
+`fallbacks` chain) no longer pick the model. A one-shot, fail-open boot
+migration (`migrateLegacyRoutingIntoStore`) copies them into the routing store
+(`routing.db`) as the default chain plus one `agent-<id>` rule, after which the
+config keys are **deprecated and unread**. The gateway resolves the chat model
+from the router, not from these keys. **Do not write them** -- set the model
+with the `routing` tool (`set_default`, `set_agent`, `set_rule`) and prove it
+with `simulate`. See `config-routing`.
+
+The per-modality model knobs are NOT routing and DO still live in config (they
+pick a helper model when the chosen chat model lacks that input type):
 
 ```
-agents.defaults.model.primary        -- "provider/model" (e.g. "openai/gpt-5.4")
-agents.defaults.model.fallbacks      -- ordered "provider/model" array
-agents.defaults.imageModel.primary   -- used when primary lacks image input
-agents.defaults.imageModel.fallbacks
-agents.defaults.imageGenerationModel.primary
-agents.defaults.imageGenerationModel.fallbacks
-agents.defaults.pdfModel.primary     -- defaults to imageModel, then session model
-agents.defaults.pdfModel.fallbacks
+agents.defaults.imageModel.primary / .fallbacks            -- when the chat model lacks image input
+agents.defaults.imageGenerationModel.primary / .fallbacks
+agents.defaults.pdfModel.primary / .fallbacks              -- defaults to imageModel, then session model
 ```
 
-The model id must reference a provider configured in `models.providers.*` (or a built-in if `models.mode: "merge"`). Validation does NOT check this -- a typo here means runtime failure ("model not found"), not load failure.
+These ids are not schema-checked against the catalogue; a typo fails at runtime
+("model not found"), not at load.
 
 ### Workspace and bootstrap
 
@@ -205,27 +213,27 @@ site_admin({
 
 Prefer the `agent_create` tool over writing this directly -- it handles workspace bootstrap, defaults, and the `preloadSkills` field.
 
-### Change an agent's primary model
+### Change an agent's primary model -- use the `routing` tool, not config
+
+Model choice is the Model Router's. To give one agent its own chain:
 
 ```
-site_admin({
-  action: "update_agent",
-  agentId: "designer",
-  updates: { model: { primary: "anthropic/sonnet-4.6" } }
-})
+routing({ action: "set_agent", agentId: "designer",
+  models: ["anthropic/sonnet-4.6", "openai/gpt-5.4"] })
 ```
 
-Address agents by `id`, not by array index -- `update_agent` finds the right `agents.list[]` entry by id, so reordering the list doesn't break the write.
+Do NOT `update_agent` with a `model` key -- it lands in the migrated, unread
+field and silently does nothing. `routing` also addresses the agent by `id`;
+`simulate` afterwards to prove the route won. See `config-routing`.
 
-### Change the global default model
+### Change the global default model -- routing store, not config
 
 ```
-site_admin({
-  action: "update_config",
-  section: "agents",
-  updates: { defaults: { model: { primary: "openai/gpt-5.4" } } }
-})
+routing({ action: "set_default", models: ["openai/gpt-5.4", "anthropic/sonnet-4.6"] })
 ```
+
+`agents.defaults.model` is the migrated, unread key -- writing it does nothing.
+The default chain lives in the routing store. See `config-routing`.
 
 ## Restart impact
 
@@ -234,6 +242,6 @@ Most changes are hot-applied. Changes to `sandbox.docker.image` or `sandbox.dock
 ## Common failure modes
 
 - **Unknown agent id in bindings.** You created `agents.list[].id: "designer"` and a binding still references the old id `"design-agent"`. Routing silently fails. Validate `bindings[].agentId` is in `agents.list[]`.
-- **Model not found at runtime.** A typo in `model.primary` ("openai/gpt-5") -- schema accepts any string. Fix: verify the model exists in `models.providers.*.models[]` (or the merged catalog) before write.
+- **Writing `model` and seeing no change.** `agents.defaults.model` / `agents.list[].model` are migrated into the routing store and unread -- the write "succeeds" and nothing happens. Set the model with the `routing` tool instead (see `config-routing`).
 - **Bad heartbeat duration.** `every: "5"` (no unit) is rejected. Use `5m`, `2h`, `30s`.
 - **Workspace path doesn't exist.** Schema doesn't check filesystem. Verify the path or let `agent_create` set it up.

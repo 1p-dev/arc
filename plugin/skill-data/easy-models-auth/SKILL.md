@@ -34,9 +34,9 @@ Four paths depending on the provider:
 - **Paste token.** The operator copies a key from the provider's dashboard and pastes it into the UI.
 - **Browser OAuth.** Redirect to the provider's sign-in page; no raw key ever touches the platform.
 - **CLI auth.** Run a CLI command in a terminal; some providers support this for service-account-style access.
-- **Custom API key.** Name an environment variable and point the model config at it.
+- **Custom endpoint.** Add an OpenAI-compatible provider with a base URL + key in Settings -> Providers; its models are live-discovered from the endpoint.
 
-Credentials are stored per-agent but shared by default across every agent so they stay consistent. Tokens auto-refresh before expiry; expired tokens can be refreshed manually from the UI.
+Credentials live in the per-agent **auth-profiles** store (`auth-profiles.json`), shared by default across agents so they stay consistent, never inline in `openclaw.json`. Tokens auto-refresh before expiry; expired tokens can be refreshed manually from the UI.
 
 ## Changing the model
 
