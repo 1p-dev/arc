@@ -25,7 +25,7 @@ import {
 } from "./message-helpers";
 import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, UserImagePart } from "./message-parts";
 import { SmartText } from "./smart-text";
-import { ArtifactStreamingIndicator, ThinkingIndicator } from "./disclosure";
+import { ArtifactStreamingIndicator } from "./disclosure";
 import { formatModelLabel } from "./utils";
 
 /** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
@@ -205,10 +205,10 @@ export const AssistantMessage = memo(function AssistantMessage() {
 
   // Safe to bail now -- all hooks above ran unconditionally.
   if (isModelDirectiveAck) return null;
-  if (!hasAnyContent && !thinking && !showArtifactIndicator && !isCompacting) return null;
+  if (!hasAnyContent && !showArtifactIndicator && !isCompacting) return null;
 
   return (
-    <div className={`flex items-start gap-3 transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
+    <div className="flex items-start gap-3">
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
           the name -- the narrow column has no room for it. */}
       {!squeezed && (
@@ -227,8 +227,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
         <div className="text-foreground pb-3 text-base">
           {isCompacting ? (
             <CompactionRunningIndicator />
-          ) : thinking && !showArtifactIndicator ? (
-            <ThinkingIndicator />
           ) : (
             <>
               {segments.map((seg, i) => {
@@ -352,10 +350,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
             <MessageCopyButton text={extractMessageText(message.content)} />
             <MessageOverflowMenu />
           </span>
-        )}
-        {isRunning && !thinking && !showArtifactIndicator && !isCompacting &&
-          segments[segments.length - 1]?.kind !== "activity" && (
-          <ThinkingIndicator />
         )}
       </MessagePrimitive.Root>
     </div>
