@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyErrorToSystemEntry } from "./system-entry-classify.js";
+import { classifyErrorToSystemEntry, classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
 
 describe("classifyErrorToSystemEntry", () => {
@@ -55,5 +55,30 @@ describe("classifyErrorToSystemEntry", () => {
     const result = classifyErrorToSystemEntry("429 rate limit reached");
     expect(result.rollupKey).toBe("rate-limit");
     expect(result.data.provider).toBeUndefined();
+  });
+});
+
+describe("classifyRunErrorToSystemEntry", () => {
+  it("maps a detail-less failure to a run-incomplete entry the UI renders as 'continue'", () => {
+    const r = classifyRunErrorToSystemEntry(undefined, { provider: "anthropic", model: "claude-x" });
+    expect(r.type).toBe("run-incomplete");
+    expect(r.severity).toBe("warn");
+    // Phrasing the web UI's classifier maps to its run_incomplete category.
+    expect(r.text.toLowerCase()).toContain("agent run failed");
+    expect(r.text.toLowerCase()).toContain("no detailed");
+    expect(r.rollupKey).toBe("anthropic:run-incomplete");
+    expect(r.data.provider).toBe("anthropic");
+  });
+
+  it("treats empty / whitespace error text as detail-less", () => {
+    expect(classifyRunErrorToSystemEntry("   ").type).toBe("run-incomplete");
+    expect(classifyRunErrorToSystemEntry("").rollupKey).toBe("run-incomplete");
+  });
+
+  it("delegates to classifyErrorToSystemEntry when a detail is present", () => {
+    expect(classifyRunErrorToSystemEntry("429 rate limit reached").type).toBe("rate-limit");
+    expect(
+      classifyRunErrorToSystemEntry('{"type":"overloaded_error","message":"Overloaded"}').type,
+    ).toBe("overloaded");
   });
 });

@@ -10,7 +10,7 @@ import { getQueuedCommandCount } from "../process/command-queue.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
 import { appendSystemEntry } from "./system-entry.js";
-import { classifyErrorToSystemEntry } from "./system-entry-classify.js";
+import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
 import { markRunActive, markRunEnded } from "./active-runs.js";
 import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
 
@@ -708,9 +708,11 @@ export function createAgentEventHandler({
     // vanishing on reload; the model can see them next turn). This is the real
     // run-error path (the run resolves with an error result rather than throwing,
     // so the chat.send .catch never fires). Idempotent per run + best-effort.
-    if (sessionKey && errorMessage) {
+    // Even a detail-less failure is persisted (as `run-incomplete`) so the UI no
+    // longer has to float a client-only "that response didn't finish" placeholder.
+    if (sessionKey) {
       try {
-        const classified = classifyErrorToSystemEntry(errorMessage);
+        const classified = classifyRunErrorToSystemEntry(errorMessage);
         appendSystemEntry({
           sessionKey,
           type: classified.type,

@@ -272,17 +272,23 @@ export function createProvidersTool() {
                   `${String(entry.label ?? knownId)} uses browser sign-in (OAuth) -- I can't complete that from chat. Ask the operator to connect it in Settings -> Providers.`,
                 );
               }
-              const res = await withLoopbackGateway(async (client) =>
-                client.request<{ profileId?: string }>("providers.connect", {
+              const res = await withLoopbackGateway(async (client) => {
+                const r = await client.request<{ profileId?: string }>("providers.connect", {
                   provider: { id: knownId, type: knownId },
                   apiKey,
                   ...(label ? { profileLabel: label } : {}),
-                }),
-              );
+                });
+                // Flush so the new provider's models surface in the catalogue +
+                // pickers (incl. the image-model list) immediately, exactly like
+                // the Settings UI connect path does -- without this the provider
+                // only appears after a manual cache flush.
+                await client.request("models.flushCaches", {}).catch(() => {});
+                return r;
+              });
               return ok({
                 provider: knownId,
                 profile: res?.profileId ?? `${knownId}:${label || "default"}`,
-                note: "Connected. Models come from the curated catalogue. Connect another key with a different label to add a second account.",
+                note: "Connected (caches flushed, so its models appear in the pickers right away). Models come from the curated catalogue. Connect another key with a different label to add a second account.",
               });
             }
 
@@ -299,8 +305,8 @@ export function createProvidersTool() {
             }
             const conn = normalizeConnection(params);
             if (!conn.id) return err("invalid_params", "name did not yield a usable id.");
-            await withLoopbackGateway(async (client) =>
-              client.request("providers.connect", {
+            await withLoopbackGateway(async (client) => {
+              await client.request("providers.connect", {
                 provider: {
                   id: conn.id,
                   type: conn.type,
@@ -311,13 +317,16 @@ export function createProvidersTool() {
                 },
                 apiKey,
                 ...(label ? { profileLabel: label } : {}),
-              }),
-            );
+              });
+              // Flush so the live-discovered model list surfaces in the catalogue
+              // + pickers immediately, like the Settings UI connect path.
+              await client.request("models.flushCaches", {}).catch(() => {});
+            });
             return ok({
               id: conn.id,
               baseUrl: conn.baseUrl,
               api: conn.api,
-              note: "Connected. The model list is discovered live and appears within seconds.",
+              note: "Connected. The model list is discovered live and appears right away (caches flushed).",
             });
           }
           case "set_order": {
@@ -387,12 +396,12 @@ export function createProvidersTool() {
             });
           }
           case "disconnect": {
-            // Remove a connected provider the SAME way the Settings UI does --
-            // delete its providers-store row (providers.delete). That makes it
-            // drop off the providers list + model picker live (the gateway
-            // broadcasts the catalogue-changed signal). Never hand-edit the
-            // profile/config stores for this. The id is whatever action=list
-            // shows (built-in or custom).
+            // Fully remove a connected provider: providers.delete drops its
+            // providers-store row AND its credential (auth-profiles), so it
+            // disappears from the providers list + model picker AND stops showing
+            // as "configured" (the gateway broadcasts catalogue-changed). Never
+            // hand-edit the profile/config stores for this. The id is whatever
+            // action=list shows (built-in or custom).
             const targetId =
               (typeof params.provider === "string" ? params.provider.trim() : "") ||
               (typeof params.name === "string" ? params.name.trim() : "");
@@ -410,6 +419,9 @@ export function createProvidersTool() {
               const exists = (listed?.providers ?? []).some((p) => String(p.id) === targetId);
               if (!exists) return { found: false as const };
               await client.request("providers.delete", { id: targetId });
+              // Flush so the provider drops out of the catalogue + pickers (incl.
+              // the image-model list) immediately, not just the providers list.
+              await client.request("models.flushCaches", {}).catch(() => {});
               return { found: true as const };
             });
             if (!outcome.found) {
@@ -420,7 +432,7 @@ export function createProvidersTool() {
             }
             return ok({
               id: targetId,
-              note: "Disconnected: removed from the providers store, so it drops off the providers list and model picker live (no reload). The operator's stored key is left inert in auth-profiles -- a re-connect overwrites it, or the operator can clear it in Settings -> Providers.",
+              note: "Removed: the provider's store row AND its credential (auth-profiles) are deleted, so it drops off the providers list + model picker and no longer shows as configured. To use it again, re-connect with the operator's key.",
             });
           }
           case "cooldowns": {

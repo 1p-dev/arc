@@ -84,6 +84,72 @@ export function listProfilesForProvider(store: AuthProfileStore, provider: strin
     .map(([id]) => id);
 }
 
+/**
+ * Remove a provider entirely from the auth store: every account profile that
+ * targets it (each `<provider>:<label>`), plus its failover order, last-good
+ * pointer, and per-account usage state. Used by providers.delete so
+ * "disconnect a provider" actually drops the credential, not just the
+ * providers-store row -- otherwise hasAuthForProvider keeps seeing the key and
+ * the provider still shows as "configured". Returns the removed profile ids.
+ */
+export async function deleteAuthProfilesForProvider(params: {
+  provider: string;
+  agentDir?: string;
+}): Promise<string[]> {
+  const providerKey = normalizeProviderIdForAuth(params.provider);
+  const removed: string[] = [];
+  await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    updater: (store) => {
+      for (const [profileId, cred] of Object.entries(store.profiles)) {
+        if (normalizeProviderIdForAuth(cred.provider) === providerKey) {
+          delete store.profiles[profileId];
+          removed.push(profileId);
+        }
+      }
+      let changed = removed.length > 0;
+      // order / lastGood are keyed by provider id; different writers normalise
+      // differently, so match any key that resolves to this provider.
+      if (store.order) {
+        for (const key of Object.keys(store.order)) {
+          if (normalizeProviderIdForAuth(key) === providerKey) {
+            delete store.order[key];
+            changed = true;
+          }
+        }
+        if (Object.keys(store.order).length === 0) {
+          store.order = undefined;
+        }
+      }
+      if (store.lastGood) {
+        for (const key of Object.keys(store.lastGood)) {
+          if (normalizeProviderIdForAuth(key) === providerKey) {
+            delete store.lastGood[key];
+            changed = true;
+          }
+        }
+        if (Object.keys(store.lastGood).length === 0) {
+          store.lastGood = undefined;
+        }
+      }
+      // usageStats is keyed by profileId -- drop the accounts we just removed.
+      if (store.usageStats) {
+        for (const profileId of removed) {
+          if (profileId in store.usageStats) {
+            delete store.usageStats[profileId];
+            changed = true;
+          }
+        }
+        if (Object.keys(store.usageStats).length === 0) {
+          store.usageStats = undefined;
+        }
+      }
+      return changed;
+    },
+  });
+  return removed;
+}
+
 export async function markAuthProfileGood(params: {
   store: AuthProfileStore;
   provider: string;

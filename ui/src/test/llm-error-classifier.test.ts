@@ -141,6 +141,14 @@ describe("classifyLLMError — detail-less run failure (run_incomplete)", () => 
   it("a real provider error with detail still classifies normally, not run_incomplete", () => {
     expect(classifyLLMError("API rate limit reached. Please try again later.")?.type).toBe("rate_limit");
   });
+
+  it("classifies the gateway's persisted run-incomplete entry text (cross-layer contract)", () => {
+    // The gateway now persists a `run-incomplete` system entry with this exact
+    // text; the UI must map it to run_incomplete so the card + Continue render.
+    expect(classifyLLMError("The agent run failed. No detailed error was captured.")?.type).toBe(
+      "run_incomplete",
+    );
+  });
 });
 
 describe("isProviderSideFailure", () => {

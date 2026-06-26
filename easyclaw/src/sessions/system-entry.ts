@@ -40,6 +40,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "timeout", // request timed out
   "context-overflow", // context window exceeded
   "transport", // econnreset / socket hang up / cloudflare html, etc.
+  "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
   "compaction", // history compacted
   "abort", // run interrupted
@@ -96,6 +97,9 @@ export type SystemForwardingPolicy = {
 const SYSTEM_FORWARDING_POLICY: Partial<Record<SystemEntryType, SystemForwardingPolicy>> = {
   // Compaction already handles the overflow path; the inline notice is UI-only.
   "context-overflow": { forwardToModel: false },
+  // A detail-less "the run didn't finish" notice carries nothing the model can
+  // act on; it's a UI affordance (offer the user a "continue"). Don't forward it.
+  "run-incomplete": { forwardToModel: false },
 };
 
 export function systemForwardingPolicy(type: SystemEntryType): SystemForwardingPolicy {

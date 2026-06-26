@@ -83,7 +83,7 @@ import {
   resolveSessionModelRef,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
-import { classifyErrorToSystemEntry } from "../system-entry-classify.js";
+import { classifyRunErrorToSystemEntry } from "../system-entry-classify.js";
 import { appendSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
@@ -1248,10 +1248,11 @@ function broadcastChatError(params: {
   // Persist the error as an in-line system entry so it survives reload and the
   // model can see it next turn. The broadcast above is the transient live frame;
   // this is the durable record. Best-effort: never let a transcript write break
-  // error delivery.
-  if (params.errorMessage) {
+  // error delivery. A detail-less failure is persisted as `run-incomplete` (the
+  // UI no longer floats a client-only placeholder for it).
+  if (params.sessionKey) {
     try {
-      const classified = classifyErrorToSystemEntry(params.errorMessage);
+      const classified = classifyRunErrorToSystemEntry(params.errorMessage);
       appendSystemEntry({
         sessionKey: params.sessionKey,
         type: classified.type,

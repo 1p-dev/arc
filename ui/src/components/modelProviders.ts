@@ -25,11 +25,15 @@ export interface ProviderFamily {
 }
 
 // Known families, in display order. `cloud-ollama` collapses into "Ollama",
-// `openai-codex` into "ChatGPT", the Google variants into "Gemini" -- operators
-// think of each set as one thing.
+// the Google variants into "Gemini" -- operators think of each set as one thing.
+// OpenAI is deliberately TWO families: the direct API key (`openai`, per-token
+// billing) and the ChatGPT subscription (`openai-codex`, OAuth/plan-billed) are
+// different provider types, so they get separate groups (they also share gpt-5.x
+// model ids, so merging them hid which one serves a pick).
 export const PROVIDER_FAMILIES: ProviderFamily[] = [
   { id: "anthropic", label: "Claude", providers: ["anthropic"], logo: "/claude-logo.png" },
-  { id: "openai", label: "ChatGPT", providers: ["openai", "openai-codex"], logo: "/chatgpt-logo.png" },
+  { id: "openai", label: "OpenAI", providers: ["openai"], logo: "/chatgpt-logo.png" },
+  { id: "openai-codex", label: "ChatGPT", providers: ["openai-codex"], logo: "/chatgpt-logo.png" },
   { id: "google", label: "Gemini", providers: ["google", "gemini", "google-vertex"], logo: "/google-logo.png" },
   { id: "xai", label: "xAI", providers: ["xai"], logo: "/grok-logo.png" },
   { id: "zai", label: "Z.AI", providers: ["zai", "z-ai"], logo: "/zai-logo.svg" },
