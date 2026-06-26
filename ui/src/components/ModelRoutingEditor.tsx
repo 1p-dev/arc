@@ -11,6 +11,7 @@ import {
 import { ModelInfoButton, ModelInfoModal } from "@/components/ModelInfoModal";
 import { TriangleAlert as RouteWarnIcon } from "lucide-react";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
+import { ProviderLogo } from "@/components/ProviderLogo";
 import { displayModelName } from "@/components/modelProviders";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
@@ -197,27 +198,33 @@ export function ModelRoutingEditor({
                   onDragOver={(e) => { e.preventDefault(); handleDragOver(i); }}
                   onDrop={() => handleDrop(i)}
                   onDragEnd={handleDragEnd}
-                  className={`flex items-center gap-2 px-3 ${py} rounded-lg border transition-all ${
+                  className={`group flex items-center gap-2 px-3 ${py} rounded-xl border transition-all ${
                     isDraggingThis
                       ? "opacity-40 border-border bg-muted/30"
                       : isOver
                         ? "border-primary/40 bg-primary/5"
                         : isPrimary
-                          ? "border-destructive/30 bg-destructive/12"
-                          : "border-border bg-muted/30"
+                          ? "border-primary/30 bg-primary/[0.06] hover:shadow-sm"
+                          : "border-border bg-muted/30 hover:shadow-sm"
                   } ${!isDraggingThis ? "cursor-grab active:cursor-grabbing" : ""}`}
                 >
                   <div className="shrink-0 text-muted-foreground/40 hover:text-muted-foreground transition-colors">
                     <GripVertical className="w-4 h-4" />
                   </div>
 
-                  <span className={`shrink-0 w-5 h-5 rounded text-[11px] font-bold flex items-center justify-center ${
-                    isPrimary
-                      ? "bg-destructive/12 text-destructive"
-                      : "bg-muted text-muted-foreground/50"
+                  <span className={`shrink-0 w-4 text-center text-xs font-semibold tabular-nums ${
+                    isPrimary ? "text-primary" : "text-muted-foreground/40"
                   }`}>
                     {i + 1}
                   </span>
+
+                  {/* Provider logo — turns a technical model-id row into a
+                      recognisable brand row for non-technical operators. */}
+                  <ProviderLogo
+                    providerId={provider}
+                    name={resolveLabel(modelId)}
+                    className="h-9 w-9 shrink-0 rounded-lg border border-border"
+                  />
 
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -225,7 +232,7 @@ export function ModelRoutingEditor({
                         {resolveLabel(modelId)}
                       </span>
                       {isPrimary && (
-                        <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-destructive">
+                        <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
                           Primary
                         </span>
                       )}
@@ -236,16 +243,6 @@ export function ModelRoutingEditor({
                         >
                           <TriangleAlert className="w-3 h-3" />
                           {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-[11px] text-muted-foreground font-mono truncate">
-                        {modelId}
-                      </span>
-                      {provider && (
-                        <span className="text-[10px] text-muted-foreground/50 shrink-0">
-                          {provider}
                         </span>
                       )}
                     </div>
@@ -264,6 +261,7 @@ export function ModelRoutingEditor({
                     )}
                   </div>
 
+                  <div className="flex items-center gap-0.5 shrink-0 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                   {resolveModel(modelId) && (
                     <ModelInfoButton
                       onClick={() => setInfoModelId(modelId)}
@@ -312,6 +310,7 @@ export function ModelRoutingEditor({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                  </div>
                 </div>
               );
             })}

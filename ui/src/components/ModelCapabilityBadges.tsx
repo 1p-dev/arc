@@ -103,7 +103,7 @@ function BadgeWithInfo(props: {
       }}
       onMouseDown={stop}
       draggable={false}
-      className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[10px] font-bold uppercase tracking-wide transition-colors cursor-pointer ${props.className}`}
+      className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${props.className}`}
       title={`${props.label} — click for details`}
     >
       {props.icon}
@@ -158,7 +158,7 @@ export function ModelCapabilityBadges({
       {recommended && (
         <BadgeWithInfo
           className="bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))] hover:bg-[hsl(var(--status-done)/0.2)]"
-          icon={<Star className="w-3 h-3" strokeWidth={2.5} />}
+          icon={<Star className="w-3 h-3" strokeWidth={2} />}
           label="Recommended"
           info={RECOMMENDED_INFO}
           onActivate={onBadgeClick}
@@ -167,7 +167,7 @@ export function ModelCapabilityBadges({
       {subscription && (
         <BadgeWithInfo
           className="bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/20"
-          icon={<BadgeCheck className="w-3 h-3" strokeWidth={2.5} />}
+          icon={<BadgeCheck className="w-3 h-3" strokeWidth={2} />}
           label="Subscription"
           info={SUBSCRIPTION_INFO}
           onActivate={onBadgeClick}
@@ -176,7 +176,7 @@ export function ModelCapabilityBadges({
       {agentic === "native" && (
         <BadgeWithInfo
           className="bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/20"
-          icon={<Bot className="w-3 h-3" strokeWidth={2.5} />}
+          icon={<Bot className="w-3 h-3" strokeWidth={2} />}
           label="Agentic"
           info={AGENTIC_INFO}
           onActivate={onBadgeClick}
@@ -184,8 +184,8 @@ export function ModelCapabilityBadges({
       )}
       {(agentic === "limited" || agentic === "unsupported") && (
         <BadgeWithInfo
-          className="bg-red-600 hover:bg-red-700 text-white"
-          icon={<TriangleAlert className="w-3 h-3" strokeWidth={2.5} />}
+          className="bg-red-600/12 text-red-700 dark:text-red-400 hover:bg-red-600/20"
+          icon={<TriangleAlert className="w-3 h-3" strokeWidth={2} />}
           label="Not Agentic"
           info={NOT_AGENTIC_INFO}
           onActivate={onBadgeClick}
@@ -196,7 +196,7 @@ export function ModelCapabilityBadges({
           <BadgeWithInfo
             key={role}
             className={tag.className}
-            icon={role === "coding" ? <Code2 className="w-3 h-3" strokeWidth={2.5} /> : undefined}
+            icon={role === "coding" ? <Code2 className="w-3 h-3" strokeWidth={2} /> : undefined}
             label={tag.label}
             info={tag.info}
             onActivate={onBadgeClick}
@@ -212,7 +212,7 @@ export function ModelCapabilityBadges({
                 ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25"
                 : "bg-muted text-muted-foreground hover:bg-muted/80"
           }
-          icon={<CircleDollarSign className="w-3 h-3" strokeWidth={2.5} />}
+          icon={<CircleDollarSign className="w-3 h-3" strokeWidth={2} />}
           label={USAGE_LABEL[tokenUsage] ?? tokenUsage}
           info={USAGE_INFO[tokenUsage] ?? ""}
           onActivate={onBadgeClick}
@@ -245,7 +245,7 @@ export function ModelCapabilityPills({
     <span
       key={key}
       title={info}
-      className={`shrink-0 inline-flex items-center px-1.5 py-px rounded-full text-[9px] font-bold uppercase tracking-wide ${className} ${active ? "ring-1 ring-white/20" : ""}`}
+      className={`shrink-0 inline-flex items-center px-1.5 py-px rounded-md text-[10px] font-medium ${className} ${active ? "ring-1 ring-white/20" : ""}`}
     >
       {label}
     </span>
@@ -257,7 +257,7 @@ export function ModelCapabilityPills({
   if (agentic === "native")
     out.push(pill("agentic", "Agentic", "bg-emerald-600/15 text-emerald-700 dark:text-emerald-400", AGENTIC_INFO));
   if (agentic === "limited" || agentic === "unsupported")
-    out.push(pill("not-agentic", "Not Agentic", "bg-red-600 text-white", NOT_AGENTIC_INFO));
+    out.push(pill("not-agentic", "Not Agentic", "bg-red-600/12 text-red-700 dark:text-red-400", NOT_AGENTIC_INFO));
   for (const [role, tag] of Object.entries(ROLE_TAGS)) {
     if (capabilities?.[role] === "native") out.push(pill(role, tag.label, tag.className, tag.info));
   }
