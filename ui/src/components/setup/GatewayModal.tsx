@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Radio } from "lucide-react";
 import { EasyLoader } from "@/components/EasyLoader";
 import { ErrorInfoBox, getErrorInfo, INSTANCE_UNAVAILABLE } from "./setupErrors";
 
@@ -127,17 +126,18 @@ export function GatewayModal({
     // competes in the root stacking context.
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
       <div className={`w-full max-w-md text-center ${PHASE_TRANSITIONS[phase].enter}`}>
-        <div className="bg-card border border-border rounded-xl p-8 space-y-6 shadow-lg transition-all duration-500">
-          {/* Icon */}
+        <div className="bg-card border border-border rounded-2xl p-8 space-y-6 shadow-xl transition-all duration-500">
+          {/* Brand mark — transparent SVG in the brand palette, on a soft
+              tinted badge so it reads light on the card (no dark lockup box). */}
           <div className="flex justify-center">
-            <div className="w-16 h-16 rounded-lg bg-primary/10 flex items-center justify-center">
-              <Radio className="w-8 h-8 text-primary" />
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/5 ring-1 ring-border">
+              <img src="/easy-mark.svg" alt="easy" className="h-9 w-9" draggable={false} />
             </div>
           </div>
 
           {/* Title + subtitle -- updated in place; no remount, no blink */}
           <div>
-            <h2 className="text-lg font-semibold text-foreground">{copy.title}</h2>
+            <h2 className="text-lg font-semibold tracking-tight text-foreground">{copy.title}</h2>
             <p className="text-sm text-muted-foreground mt-1">{copy.subtitle}</p>
           </div>
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon } from "lucide-react";
+import { Lightbulb, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon } from "lucide-react";
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import { invalidateProviderUsage, clearAccountCooldown } from "@/gateway/providerUsage";
@@ -109,6 +110,15 @@ const PROVIDER_TO_SETUP_ID: Record<string, string> = {
   xai: "xai-api",
   fal: "fal",
 };
+
+/** Subsidised subscriptions surfaced as one-tap chips in the empty state --
+ *  the same three the cost warning calls out. `logo` is the ProviderLogo key;
+ *  `setupId` is the ProviderSetupScreen def to open. */
+const QUICK_ADD_PROVIDERS: { setupId: string; name: string; logo: string }[] = [
+  { setupId: "claude-code", name: "Claude", logo: "anthropic" },
+  { setupId: "codex", name: "ChatGPT", logo: "openai-codex" },
+  { setupId: "xai", name: "xAI", logo: "xai" },
+];
 
 /** Pick the setup-screen def for re-authenticating an existing credential. The
  *  `xai` provider key is shared by the OAuth subscription def ("xai") and the
@@ -784,17 +794,36 @@ export function ProvidersSection({
             when no model selections are made, providers are chosen in this order.
           </p>
         </div>
-        <ProviderHelpVideo className="w-60 shrink-0" />
-      </div>
-
-      {/* Cost warning */}
-      <div className="flex gap-2.5 rounded-lg border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-3.5 py-3">
-        <AlertTriangle className="w-4 h-4 text-[hsl(var(--status-warn))] shrink-0 mt-0.5" />
-        <div className="text-xs text-amber-900 dark:text-amber-200/80 leading-relaxed">
-          <span className="font-semibold text-amber-950 dark:text-[hsl(var(--status-warn))]">Agents burn through tokens fast.</span>{" "}
-          Subscription services like Claude Code, ChatGPT and xAI are subsidised by
-          their providers and typically cost 5–10x less than direct API keys for the
-          same models.
+        <div className="flex items-center gap-2 shrink-0">
+          {/* Cost tip — tucked behind a subtle lightbulb so it's available
+              without a loud amber banner dominating the page. */}
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                title="Tip: save on tokens"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-sm transition-all hover:border-primary/40 hover:text-primary hover:shadow-md"
+              >
+                <Lightbulb className="h-4 w-4" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" arrow className="w-80">
+              <div className="flex gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Lightbulb className="h-5 w-5" />
+                </span>
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-foreground">Save on tokens</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Agents burn through tokens fast. Subscription services like Claude
+                    Code, ChatGPT and xAI are subsidised by their providers and typically
+                    cost 5–10× less than direct API keys for the same models.
+                  </p>
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+          <ProviderHelpVideo className="shrink-0" />
         </div>
       </div>
 
@@ -812,14 +841,32 @@ export function ProvidersSection({
           ))}
         </div>
       ) : providers.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center">
-          <Shield className="w-8 h-8 text-muted-foreground mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground">No providers configured.</p>
+        <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
+            <Zap className="h-7 w-7 text-primary" />
+          </div>
+          <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
+          <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+            Agents need a model provider to think. Subscriptions cost 5–10× less than
+            API keys — start with one of these:
+          </p>
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            {QUICK_ADD_PROVIDERS.map((q) => (
+              <button
+                key={q.setupId}
+                onClick={() => openModal(q.setupId)}
+                className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+              >
+                <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
+                {q.name}
+              </button>
+            ))}
+          </div>
           <button
             onClick={() => openModal()}
-            className="mt-2 text-sm text-primary hover:underline"
+            className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
           >
-            Add your first provider
+            Or browse all providers →
           </button>
         </div>
       ) : (
@@ -843,13 +890,13 @@ export function ProvidersSection({
                   dragProviderRef.current = null;
                   setDragOverProvider(null);
                 }}
-                className={`overflow-hidden rounded-lg border transition-all cursor-grab active:cursor-grabbing ${
+                className={`overflow-hidden rounded-xl border transition-all cursor-grab active:cursor-grabbing hover:shadow-sm ${
                   dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
                     ? "border-primary/40 bg-primary/5"
                     : "border-border"
                 }`}
               >
-                  <div className="flex min-h-[3.5rem] sm:min-h-[4.5rem] items-center gap-2 pr-2 sm:pr-3">
+                  <div className="flex min-h-[4rem] items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 py-2.5">
                     <div className="shrink-0 pl-1.5 text-muted-foreground/40">
                       <GripVertical className="w-4 h-4" />
                     </div>
@@ -859,17 +906,17 @@ export function ProvidersSection({
                       type="button"
                       onClick={() => setDetailProvider(p)}
                       title="View provider details"
-                      className="flex flex-1 min-w-0 items-center gap-2 sm:gap-3 self-stretch text-left transition-colors hover:bg-accent/30 group"
+                      className="flex flex-1 min-w-0 items-center gap-3 self-stretch rounded-lg px-1.5 text-left transition-colors hover:bg-accent/40 group"
                     >
                     <ProviderLogo
                       providerId={p.provider}
                       name={providerName}
-                      className="h-[3.5rem] w-[3.5rem] sm:h-[4.5rem] sm:w-[4.5rem] rounded-none border-r border-border ring-0"
+                      className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-xl border border-border"
                       fallbackClassName={providerColor(p.provider)}
                       fallback={p.source === "env" ? (
-                        <Globe className="w-7 h-7 sm:w-9 sm:h-9" />
+                        <Globe className="w-5 h-5 sm:w-6 sm:h-6" />
                       ) : p.type === "oauth" ? (
-                        <Shield className="w-7 h-7 sm:w-9 sm:h-9" />
+                        <Shield className="w-5 h-5 sm:w-6 sm:h-6" />
                       ) : (
                         undefined
                       )}
@@ -1080,14 +1127,17 @@ export function ProvidersSection({
         </div>
       )}
 
-      {/* Add provider button at the bottom */}
-      <button
-        onClick={() => openModal()}
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
-      >
-        <Plus className="w-3.5 h-3.5 shrink-0" />
-        Add provider
-      </button>
+      {/* Add provider button at the bottom -- hidden when empty, since the
+          empty state carries its own quick-add chips + CTA. */}
+      {providers.length > 0 && (
+        <button
+          onClick={() => openModal()}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
+        >
+          <Plus className="w-3.5 h-3.5 shrink-0" />
+          Add provider
+        </button>
+      )}
 
       {/* Add/re-auth provider modal */}
       {showModal && (
