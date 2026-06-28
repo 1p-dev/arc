@@ -33,6 +33,7 @@ import { useDevMode } from "@/contexts/DevModeContext";
 import { PromptTab } from "@/components/PromptTab";
 import { usePromptConfig } from "@/monitors/hooks";
 import { AgentToolsTab } from "@/components/agent-tools/AgentToolsTab";
+import { AgentMemoryAccess } from "@/components/agent-memory/AgentMemoryAccess";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
@@ -164,7 +165,7 @@ export default function AgentDetail() {
   }, [navigate, agentId]);
   const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() => {
     if (urlSubTab) {
-      const match = (["models", "voice", "tools", "prompt", "dangerous"] as AdvancedSubTab[]).find((t) => t === urlSubTab);
+      const match = (["models", "voice", "tools", "prompt", "memory", "dangerous"] as AdvancedSubTab[]).find((t) => t === urlSubTab);
       if (match) return match;
     }
     return "models";
@@ -634,6 +635,12 @@ export default function AgentDetail() {
             <AgentToolsTab agentId={agentId} agentLabel={agent?.name} />
           )}
 
+          {advancedSubTab === "memory" && agentId && (
+            <div className="bg-card border border-border rounded-xl p-5">
+              <AgentMemoryAccess agentId={agentId} />
+            </div>
+          )}
+
           {advancedSubTab === "prompt" && showPromptSubTab && agentId && (
             <PromptTab
               agentId={agentId}
@@ -883,12 +890,13 @@ const SKILLS_SUB_TABS: { key: SkillsSubTab; label: string }[] = [
   { key: "import", label: "Import" },
 ];
 
-type AdvancedSubTab = "models" | "voice" | "tools" | "prompt" | "dangerous";
+type AdvancedSubTab = "models" | "voice" | "tools" | "prompt" | "memory" | "dangerous";
 const ADVANCED_SUB_TABS: { key: AdvancedSubTab; label: string }[] = [
   { key: "models", label: "Models" },
   { key: "voice", label: "Voice" },
   { key: "tools", label: "Tools" },
   { key: "prompt", label: "Prompt" },
+  { key: "memory", label: "Memory" },
   { key: "dangerous", label: "Dangerous" },
 ];
 

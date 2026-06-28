@@ -10,6 +10,7 @@
 
 import { getDb, sqlParams } from "./db.js";
 import { FoldClient, getFoldClient, isFoldConfigured, type FoldProject } from "./tools/fold-client.js";
+import { listMemorySystems } from "./memory-systems.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -228,6 +229,52 @@ export function setAgentDefaults(
 export function getAgentSourceIds(agentId: string): string[] {
   const defaults = getAgentDefaults(agentId);
   return defaults.filter((d) => d.included).map((d) => d.sourceId);
+}
+
+/**
+ * Fold source IDs for every memory system this agent has marked
+ * search-default (`s: true` in the system's access.json — the flag the
+ * agent's Advanced → Memory toggle flips). access.json on disk is the source
+ * of truth; this resolves each such system's Fold project to its
+ * context_source id so context_search auto-fans-out across them WITHOUT the
+ * operator having to add the source to the agent's defaults by hand.
+ * Best-effort: never throws (a registry hiccup must not break search).
+ */
+export function getAgentMemorySystemSourceIds(agentId: string): string[] {
+  let systems: ReturnType<typeof listMemorySystems>;
+  try {
+    systems = listMemorySystems();
+  } catch {
+    return [];
+  }
+  if (systems.length === 0) return [];
+  const sources = listSources();
+  const out: string[] = [];
+  for (const sys of systems) {
+    const entry = sys.access_json.agents[agentId] ?? sys.access_json.agents["*"];
+    // `s` defaults to `r` when absent, matching parseAccessJson on the server.
+    const searchDefault = entry ? (entry.s ?? !!entry.r) : false;
+    if (!searchDefault) continue;
+    // Resolve the system's Fold project to a context_source id: prefer the
+    // immutable UUID, fall back to the `fold:<slug>` source.
+    let sourceId: string | null = null;
+    if (sys.fold_project_id) {
+      for (const src of sources) {
+        if (src.type !== "fold") continue;
+        const cfg = src.config as Partial<FoldSourceConfig>;
+        if (cfg.projectId === sys.fold_project_id) {
+          sourceId = src.id;
+          break;
+        }
+      }
+    }
+    if (!sourceId && sys.fold_project) {
+      const direct = getSource(`fold:${sys.fold_project}`);
+      if (direct) sourceId = direct.id;
+    }
+    if (sourceId) out.push(sourceId);
+  }
+  return out;
 }
 
 /**

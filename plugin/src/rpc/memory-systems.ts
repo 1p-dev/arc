@@ -14,6 +14,7 @@ import {
   releaseSleep,
   resolveTrashedMemorySystemPath,
   scanForMemorySystems,
+  setMemorySystemTitle,
   updateAccessJson,
   writeSettings,
   type AccessJson,
@@ -188,6 +189,22 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
       respond(true, { ok: true, system: row });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to update access" });
+    }
+  });
+
+  // --- Set title (rewrites the README H1, the single source of the title) ---
+  api.registerGatewayMethod("memory_systems.set_title", async ({ params, respond }: any) => {
+    const p = (params ?? {}) as { slug?: string; title?: string; actor?: string };
+    if (!p.slug || typeof p.title !== "string") {
+      respond(false, { error: "slug and title are required" });
+      return;
+    }
+    try {
+      const row = setMemorySystemTitle(p.slug, p.title, p.actor || "ui");
+      emitMemorySystemsUpdated(p.slug, { action: "set_title" });
+      respond(true, { ok: true, system: row });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to set title" });
     }
   });
 

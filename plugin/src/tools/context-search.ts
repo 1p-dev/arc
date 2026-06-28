@@ -13,6 +13,7 @@ import {
   buildSourceAgentIndex,
   ensureSourcesSynced,
   getAgentFoldStatus,
+  getAgentMemorySystemSourceIds,
   getAgentOwnFoldSourceId,
   getAgentSourceIds,
   getClientForSource,
@@ -564,8 +565,14 @@ export async function handleSearch(
   // Resolve FTS5 types
   const types = params.types ?? ALL_FTS5_TYPES;
 
-  // Resolve dynamic sources
-  const dynamicSourceIds = params.sources ?? getAgentSourceIds(agentId);
+  // Resolve dynamic sources. When the caller doesn't pin `sources`, the
+  // default fan-out is the union of the agent's managed defaults AND every
+  // memory system it has marked search-default (`s:true`) — so the Memory
+  // toggle on the agent page directly controls what gets searched, with no
+  // "tell the agent to use it" step.
+  const dynamicSourceIds =
+    params.sources ??
+    Array.from(new Set([...getAgentSourceIds(agentId), ...getAgentMemorySystemSourceIds(agentId)]));
   const foldSources: ContextSource[] = [];
   for (const id of dynamicSourceIds) {
     const s = getSource(id);

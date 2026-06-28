@@ -118,6 +118,8 @@ export default function Memories() {
       if (!q) return true;
       return (
         s.slug.toLowerCase().includes(q) ||
+        (s.title ?? "").toLowerCase().includes(q) ||
+        (s.summary ?? "").toLowerCase().includes(q) ||
         (s.purpose ?? "").toLowerCase().includes(q)
       );
     });
@@ -252,11 +254,16 @@ function MemoryCard({ system, onClick }: { system: MemorySystemRow; onClick: () 
       className="text-left rounded-2xl border border-border bg-card shadow-sm hover:border-primary/40 hover:shadow-md transition-all p-4 flex flex-col gap-3 h-full"
     >
       <div className="flex items-start justify-between gap-2">
-        <h3 className="font-semibold text-sm truncate flex-1">{system.slug}</h3>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold text-sm truncate">{system.title ?? system.slug}</h3>
+          {system.title && system.title !== system.slug && (
+            <code className="block text-[10px] text-muted-foreground truncate">{system.slug}</code>
+          )}
+        </div>
         <AudienceBadge audience={system.audience} />
       </div>
       <p className="text-xs text-muted-foreground line-clamp-4 leading-relaxed flex-1">
-        {system.purpose ?? "No description"}
+        {system.summary ?? system.purpose ?? "No description"}
       </p>
       <div className="text-[11px] text-muted-foreground pt-2 border-t border-border/50">
         Updated {formatDate(system.updated_at)}
@@ -855,14 +862,17 @@ function MemoryDetailContent({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-semibold leading-tight break-words min-w-0">{detail.slug}</h1>
+                <h1 className="text-xl font-semibold leading-tight break-words min-w-0">{detail.title ?? detail.slug}</h1>
                 <AudienceBadge audience={detail.audience} />
                 {detail.is_legacy_engram && (
                   <Badge variant="outline" className="text-xs">legacy engram layout</Badge>
                 )}
               </div>
-              {detail.purpose && (
-                <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">{detail.purpose}</p>
+              {detail.title && detail.title !== detail.slug && (
+                <code className="text-xs text-muted-foreground">{detail.slug}</code>
+              )}
+              {(detail.summary || detail.purpose) && (
+                <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">{detail.summary ?? detail.purpose}</p>
               )}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-3 text-xs">
                 <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">

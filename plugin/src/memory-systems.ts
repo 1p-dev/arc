@@ -60,6 +60,10 @@ export interface MemorySystemRow {
   system_root: string;
   audience: Audience;
   purpose: string | null;
+  /** Display title — cache of the README H1 (single source on disk). Null → callers fall back to slug. */
+  title: string | null;
+  /** Recall-time summary — cache of the README `## Summary` line. Null → callers fall back to purpose. */
+  summary: string | null;
   categories: string[];
   access_json: AccessJson;
   fold_project: string | null;
@@ -292,6 +296,43 @@ export function purposeFromReadme(readme: string | null): string | null {
   return null;
 }
 
+/** Display title — the first H1 of README.md. The README H1 is the single
+ *  source of truth for the title; this just reads it. Null when no H1. */
+export function titleFromReadme(readme: string | null): string | null {
+  if (!readme) return null;
+  const body = readme.replace(/^---[\s\S]*?---\n?/, ""); // strip frontmatter
+  for (const line of body.split("\n")) {
+    const m = /^#\s+(.+?)\s*$/.exec(line);
+    if (m) {
+      const t = m[1].replace(/[*_`]/g, "").trim().slice(0, 120);
+      return t.length > 0 ? t : null;
+    }
+  }
+  return null;
+}
+
+/** Recall-time summary — the first non-empty line under a `## Summary`
+ *  heading in README.md. Surfaced in context_search result headers so an
+ *  agent knows which system a hit came from. Null when absent (callers fall
+ *  back to the longer `purpose`). */
+export function summaryFromReadme(readme: string | null): string | null {
+  if (!readme) return null;
+  const body = readme.replace(/^---[\s\S]*?---\n?/, "");
+  const lines = body.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (/^##\s+summary\s*$/i.test(lines[i].trim())) {
+      for (let j = i + 1; j < lines.length; j++) {
+        const t = lines[j].trim();
+        if (t.length === 0) continue;
+        if (t.startsWith("#")) break; // hit the next heading without content
+        return t.replace(/[*_`]/g, "").slice(0, 200);
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Registry CRUD
 // ---------------------------------------------------------------------------
@@ -303,6 +344,8 @@ function rowFromDb(row: any): MemorySystemRow {
     system_root: String(row.system_root),
     audience: row.audience === "public" ? "public" : "internal",
     purpose: row.purpose ?? null,
+    title: row.title ?? null,
+    summary: row.summary ?? null,
     categories: safeJson(row.categories, []) as string[],
     access_json: safeJson(row.access_json, { audience: "internal", owners: [], agents: { "*": { r: false, w: false, s: false } } }) as AccessJson,
     fold_project: row.fold_project ?? null,
@@ -369,6 +412,8 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
 
   const now = new Date().toISOString();
   const purpose = purposeFromReadme(files.readme_md);
+  const title = titleFromReadme(files.readme_md);
+  const summary = summaryFromReadme(files.readme_md);
   const categories = listCategoryDirs(system_root);
   const db = getDb();
   const existing = db.prepare("SELECT created_at FROM memory_systems WHERE slug = ?").get(...sqlParams(slug)) as any;
@@ -376,15 +421,17 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
 
   db.prepare(`
     INSERT INTO memory_systems
-      (slug, workspace_path, system_root, audience, purpose, categories,
+      (slug, workspace_path, system_root, audience, purpose, title, summary, categories,
        access_json, fold_project, fold_project_id, fold_endpoint_url, fold_token_var,
        is_legacy_engram, created_at, updated_at, last_indexed)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(slug) DO UPDATE SET
       workspace_path = excluded.workspace_path,
       system_root = excluded.system_root,
       audience = excluded.audience,
       purpose = excluded.purpose,
+      title = excluded.title,
+      summary = excluded.summary,
       categories = excluded.categories,
       access_json = excluded.access_json,
       fold_project = excluded.fold_project,
@@ -400,6 +447,8 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     system_root,
     files.access.audience,
     purpose,
+    title,
+    summary,
     JSON.stringify(categories),
     JSON.stringify(files.access),
     fold_project,
@@ -450,6 +499,58 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
   else writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
 
   // Re-register so the DB row picks up the new access + any other drift
+  return registerMemorySystem({
+    slug,
+    workspace_path: row.workspace_path,
+    system_root: row.system_root,
+    fold_project: row.fold_project,
+    fold_project_id: row.fold_project_id,
+    fold_endpoint_url: row.fold_endpoint_url,
+    fold_token_var: row.fold_token_var,
+    is_legacy_engram: row.is_legacy_engram,
+  });
+}
+
+/** Replace the first H1 line of a README with a new title, preserving
+ *  frontmatter and everything else. If there's no H1, prepend one. */
+function rewriteReadmeH1(readme: string, title: string): string {
+  const fmMatch = /^(---[\s\S]*?---\n?)/.exec(readme);
+  const fm = fmMatch ? fmMatch[1] : "";
+  const body = fmMatch ? readme.slice(fm.length) : readme;
+  const lines = body.split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    if (/^#\s+/.test(lines[i])) {
+      lines[i] = `# ${title}`;
+      return fm + lines.join("\n");
+    }
+  }
+  return fm + `# ${title}\n\n` + body;
+}
+
+/**
+ * Set a system's display title. The README H1 is the single source of truth,
+ * so this rewrites the H1 in place (read-modify-write), appends a changelog
+ * entry, and re-registers so the cached `title` column refreshes. No
+ * settings.json involvement — keeps the title clear of the whole-object
+ * settings-write footgun. Returns the updated row.
+ */
+export function setMemorySystemTitle(slug: string, title: string, actor: string): MemorySystemRow {
+  const row = getMemorySystem(slug);
+  if (!row) throw new Error(`memory system not found: ${slug}`);
+  const clean = title.replace(/[\r\n]+/g, " ").trim();
+  if (!clean) throw new Error("title cannot be empty");
+
+  const readmePath = join(row.system_root, "README.md");
+  const existing = readFileOrNull(readmePath) ?? "";
+  writeFileSync(readmePath, rewriteReadmeH1(existing, clean), "utf8");
+
+  const systemDir = join(row.system_root, "system");
+  mkdirSync(systemDir, { recursive: true });
+  const changelogPath = join(systemDir, "changelog.md");
+  const entry = `- ${new Date().toISOString()} [${actor}] title set to "${clean}"\n`;
+  if (existsSync(changelogPath)) appendFileSync(changelogPath, entry);
+  else writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
+
   return registerMemorySystem({
     slug,
     workspace_path: row.workspace_path,

@@ -31,6 +31,10 @@ export interface MemorySystemRow {
   system_root: string;
   audience: Audience;
   purpose: string | null;
+  /** Display title — cache of the README H1. Null → fall back to slug. */
+  title: string | null;
+  /** Recall-time summary — cache of the README `## Summary`. Null → fall back to purpose. */
+  summary: string | null;
   categories: string[];
   access_json: AccessJson;
   fold_project: string | null;
@@ -171,6 +175,19 @@ export async function updateMemorySystemAccess(
   const res = await gw.request("memory_systems.update_access", { slug, access, actor });
   if (!res.ok || !res.payload) {
     throw new Error(res.error?.message ?? "memory_systems.update_access failed");
+  }
+  return (res.payload as { system: MemorySystemRow }).system;
+}
+
+export async function setMemorySystemTitle(
+  gw: GatewayClient,
+  slug: string,
+  title: string,
+  actor = "ui",
+): Promise<MemorySystemRow> {
+  const res = await gw.request("memory_systems.set_title", { slug, title, actor });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.set_title failed");
   }
   return (res.payload as { system: MemorySystemRow }).system;
 }
