@@ -232,13 +232,15 @@ export function getAgentSourceIds(agentId: string): string[] {
 }
 
 /**
- * Fold source IDs for every memory system this agent has marked
- * search-default (`s: true` in the system's access.json — the flag the
- * agent's Advanced → Memory toggle flips). access.json on disk is the source
- * of truth; this resolves each such system's Fold project to its
- * context_source id so context_search auto-fans-out across them WITHOUT the
- * operator having to add the source to the agent's defaults by hand.
- * Best-effort: never throws (a registry hiccup must not break search).
+ * Fold source IDs for the memory systems this agent auto-searches. An agent
+ * auto-searches a system ONLY when it is an owner OR has an explicit named
+ * `s: true` (the flag the Advanced → Memory toggle flips). The `*` fallback
+ * row is deliberately ignored here — including the legacy `s = r` default it
+ * can carry — so one agent's memory doesn't bleed into every other agent's
+ * fan-out just because it is world-readable internally. access.json on disk
+ * is the source of truth; this resolves each granted system's Fold project to
+ * its context_source id so context_search fans out across them without the
+ * operator hand-adding sources. Best-effort: never throws.
  */
 export function getAgentMemorySystemSourceIds(agentId: string): string[] {
   let systems: ReturnType<typeof listMemorySystems>;
@@ -251,9 +253,9 @@ export function getAgentMemorySystemSourceIds(agentId: string): string[] {
   const sources = listSources();
   const out: string[] = [];
   for (const sys of systems) {
-    const entry = sys.access_json.agents[agentId] ?? sys.access_json.agents["*"];
-    // `s` defaults to `r` when absent, matching parseAccessJson on the server.
-    const searchDefault = entry ? (entry.s ?? !!entry.r) : false;
+    const isOwner = sys.access_json.owners.includes(agentId);
+    const named = sys.access_json.agents[agentId];
+    const searchDefault = isOwner || named?.s === true;
     if (!searchDefault) continue;
     // Resolve the system's Fold project to a context_source id: prefer the
     // immutable UUID, fall back to the `fold:<slug>` source.

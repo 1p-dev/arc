@@ -12,12 +12,21 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
-/** An agent's effective access: its named row, else the `*` fallback. `s`
- *  (search-default) defaults to `r` when absent, matching the server. */
+/** An agent's effective access: its named row, else the `*` fallback. Used to
+ *  preserve r/w when writing a named override. */
 function effectiveEntry(access: AccessJson, agentId: string): AccessAgentEntry {
   const star = access.agents["*"] ?? { r: false, w: false, s: false };
   const base = access.agents[agentId] ?? star;
   return { r: !!base.r, w: !!base.w, s: base.s ?? !!base.r };
+}
+
+/** Does this agent auto-search the system? Owner, or an explicit named
+ *  `s:true` — never via the `*` fallback (mirrors the server resolver
+ *  getAgentMemorySystemSourceIds, so one agent's memory doesn't bleed into
+ *  every other agent's fan-out). */
+function agentSearchesSystem(access: AccessJson, agentId: string): boolean {
+  if (access.owners.includes(agentId)) return true;
+  return access.agents[agentId]?.s === true;
 }
 
 /**
@@ -47,7 +56,7 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
       let changed = false;
       const next = { ...prev };
       for (const sys of systems) {
-        if (sys.slug in next && effectiveEntry(sys.access_json, agentId).s === next[sys.slug]) {
+        if (sys.slug in next && agentSearchesSystem(sys.access_json, agentId) === next[sys.slug]) {
           delete next[sys.slug];
           changed = true;
         }
@@ -111,11 +120,9 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
       <div className="rounded-xl border border-border divide-y divide-border/60 overflow-hidden">
         {rows.map((sys) => {
           const isOwner = sys.access_json.owners.includes(agentId);
-          const checked = isOwner
-            ? true
-            : sys.slug in optimistic
-              ? optimistic[sys.slug]
-              : effectiveEntry(sys.access_json, agentId).s;
+          const checked = sys.slug in optimistic
+            ? optimistic[sys.slug]
+            : agentSearchesSystem(sys.access_json, agentId);
           return (
             <div key={sys.slug} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
