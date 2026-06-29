@@ -191,7 +191,7 @@ function toStringArray(val: unknown): string[] {
 // Loading
 // ---------------------------------------------------------------------------
 
-function bundledTemplatesDir(): string {
+export function bundledTemplatesDir(): string {
   // Build-time override: the index pre-builder (build-gallery-index.mjs)
   // sets this because it loads this module as CJS, where import.meta.url
   // is undefined. Plain runtime uses the import.meta path.

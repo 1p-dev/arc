@@ -720,12 +720,14 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         try {
           const agentSkillsDir = nodePath.join(workspaceDir, "skills");
           await fs.mkdir(agentSkillsDir, { recursive: true });
-          // Resolve the pack source dir (bundled plugin install).
-          const thisFile = new URL(import.meta.url).pathname;
-          const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
-          // src/rpc/agent-management.ts -> plugin root is three levels up
-          const pluginRoot = nodePath.resolve(nodePath.dirname(normalised), "..", "..");
-          const packSkillsDir = nodePath.join(pluginRoot, "templates", "packs", draft.sourceTemplateId, "skills");
+          // Resolve the bundled pack dir via the SAME resolver the template
+          // registry uses (env override + dist-aware import.meta path). The old
+          // `import.meta.url` + `../..` derivation was calibrated for the src
+          // layout (src/rpc/...) but all modules share the bundle's import.meta
+          // in dist/index.cjs, so `../..` resolved OUTSIDE the plugin dir and the
+          // install silently found no source bodies and skipped every slug.
+          const { bundledTemplatesDir } = await import("../template-registry.js");
+          const packSkillsDir = nodePath.join(bundledTemplatesDir(), "packs", draft.sourceTemplateId, "skills");
           const installed: string[] = [];
           for (const slug of mergedSkills) {
             const src = nodePath.join(packSkillsDir, slug);
