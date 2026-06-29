@@ -45,6 +45,28 @@ export const RULE_SCENARIOS: RuleScenario[] = [
     when: [{ provider: "task", value: "run" }],
   },
   {
+    // Coding workers/runs declare routingScope "coding": the coordinator tags
+    // its code workers, and the coding-router spawns inline coding workers with
+    // it. Even with NO rule here the platform already routes a coding-scoped run
+    // to a coding-capable, agentic model (built-in capability fallback) -- this
+    // scenario lets an operator pin their own coding chain on top.
+    id: "coding",
+    label: "Coding",
+    description: "Coding workers and inline coding runs",
+    when: [{ provider: "scope", value: "coding" }],
+    role: "coding",
+  },
+  {
+    // Research/analysis workers declare routingScope "reasoning" (the role name
+    // == the scope value). Same built-in capability fallback applies; this
+    // scenario lets an operator pin a reasoning-strong chain.
+    id: "research",
+    label: "Research",
+    description: "Research / analysis / reasoning runs",
+    when: [{ provider: "scope", value: "reasoning" }],
+    role: "reasoning",
+  },
+  {
     id: "voice",
     label: "Voice calls",
     description: "All voice-mode calls",
@@ -155,6 +177,8 @@ export const SCOPE_LABELS: Record<string, string> = {
   subagent: "Subagent",
   "flow-runtime": "Flow runtime",
   voice: "Voice",
+  coding: "Coding",
+  reasoning: "Research",
 };
 
 /** Friendly display for one predicate value (falls back to the raw value). */

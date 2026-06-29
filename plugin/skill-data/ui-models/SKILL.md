@@ -15,7 +15,7 @@ The tab bar labels this **Agent Models** -- the models the operator's AGENTS run
 This page IS the model router. Three tabs, each its own route -- a marker for one of these surfaces means the operator is on that tab, not the page as a whole:
 
 - `/settings/models` -- **Default** tab: the catch-all chain editor. First entry is the primary, the rest are ordered fallbacks. Model rows carry capability badges; a red "Not Agentic" marker on a chain means a member is graded non-agentic.
-- `/settings/models/routing` -- **Advanced Routing**: the ordered first-match rule list. Rules are edited in a modal; the human scenario names (Job workers, Voice calls, ...) are sugar that compiles to the raw conditions. A rule with an empty chain shows as disabled and never fires.
+- `/settings/models/routing` -- **Advanced Routing**: the ordered first-match rule list. Rules are edited in a modal; the human scenario names (Coordinator, Job workers, Coding, Research, Voice calls, Chat titles, ...) are sugar that compiles to the raw conditions. The **Coding** and **Research** scenarios target coding/research worker runs (scope `coding`/`reasoning`); even with no such rule the platform already routes those runs to the matching capability's agentic models, so a rule here only pins a specific chain on top. A rule with an empty chain shows as disabled and never fires.
 - `/settings/models/simulate` -- **Simulate**: resolves which chain a given context (agent, surface, task, job, flow, channel) would get -- the UI twin of the `routing` tool's simulate action.
 
 Provider sign-in and auth ordering are NOT here -- they live on Settings → Providers.

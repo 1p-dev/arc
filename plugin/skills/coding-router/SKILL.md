@@ -59,7 +59,7 @@ sessions_spawn({
 })
 ```
 
-`routeRole: "coding"` pins a per-session capability route on the worker, so the model router gives it whatever the catalogue currently grades as a coding model — at spawn time and on every turn, with no model id baked in (it follows the catalogue). Nothing else to set — pass the role, the router picks the model. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so `routeRole` is for native spawned workers.
+`routeRole: "coding"` declares a coding capability **scope** on the worker run (`routingScope: "coding"`), so the model router gives it whatever the catalogue currently grades as a coding-capable, agentic model — resolved at run time, with no model id baked in (it follows the catalogue and the instance's connected providers). It sits **below operator rules**: an operator's own Coding route (Settings → Routing → "Coding") wins, and it's visible there as a scenario. Nothing else to set — pass the role, the router picks the model. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so `routeRole` is for native spawned workers.
 
 ## Linked skills
 

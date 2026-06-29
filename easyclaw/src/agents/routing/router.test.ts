@@ -461,7 +461,7 @@ describe("session-key context derivation", () => {
   });
 });
 
-describe("coding capability route (per-session)", () => {
+describe("coding/research capability scope (built-in fallback)", () => {
   // Derived from the catalogue, NOT hardcoded — these follow the curated grades.
   const CODERS = curatedModelsForRole("coding");
 
@@ -469,71 +469,91 @@ describe("coding capability route (per-session)", () => {
     expect(CODERS.length).toBeGreaterThan(0);
   });
 
-  it("resolves a { role: 'coding' } route to the catalogue's coding models", () => {
+  it("routes a coding-scoped run to the catalogue's coding models with NO rule configured", () => {
     freshStore();
-    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "coding" } } });
-    expect(route.source).toBe("session");
+    // routingScope "coding" (declared by coding/research workers) -> ctx.scope.
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    expect(route.source).toBe("capability");
+    expect(route.role).toBe("coding");
     // The resolved chain is exactly the catalogue's coding-graded models — no pinned ids.
     const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
     expect(chain).toEqual(CODERS);
   });
 
-  it("routes a worker through its stored per-session coding route, and clears it", () => {
-    freshStore();
-    const key = "agent:main:subagent:abc-123";
-    setSessionRoute(key, { role: "coding" });
-    const route = resolveRoute({ cfg: {}, context: { sessionId: key } });
-    expect(route.source).toBe("session");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(CODERS[0]);
-
-    setSessionRoute(key, null);
-    expect(resolveRoute({ cfg: {}, context: { sessionId: key } }).source).not.toBe("session");
-  });
-
-  it("spawn model selection resolves the coding route via context, but an override still wins", () => {
-    freshStore();
-    expect(
-      resolveSubagentSpawnModelSelection({
-        cfg: {},
-        agentId: "main",
-        context: { sessionRouting: { role: "coding" } },
-      }),
-    ).toBe(CODERS[0]);
-
-    // An explicit model override beats the capability route.
-    expect(
-      resolveSubagentSpawnModelSelection({
-        cfg: {},
-        agentId: "main",
-        modelOverride: GPT,
-        context: { sessionRouting: { role: "coding" } },
-      }),
-    ).toBe(GPT);
-  });
-
-  it("ignores an unknown role in a { role } ref (chain empty -> falls through)", () => {
-    freshStore();
-    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "not-a-role" } } });
-    expect(route.source).not.toBe("session");
-  });
-
-  it("resolves a { role: 'reasoning' } route to the catalogue's agentic reasoning models", () => {
+  it("routes a reasoning-scoped run to the catalogue's agentic reasoning models with NO rule", () => {
     freshStore();
     const REASONERS = curatedModelsForRole("reasoning");
     expect(REASONERS.length).toBeGreaterThan(0);
-    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "reasoning" } } });
-    expect(route.source).toBe("session");
+    const route = resolveRoute({ cfg: {}, context: { scope: "reasoning" } });
+    expect(route.source).toBe("capability");
+    expect(route.role).toBe("reasoning");
     const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
     expect(chain).toEqual(REASONERS);
   });
 
-  it("agentic-safety guard: a specialist role (image) routes to nothing, so a worker can't land on a non-agentic model", () => {
+  it("an operator rule on scope=coding WINS over the built-in capability fallback", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "coding-scope",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { models: [GPT] },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    expect(route.source).toBe("rule");
+    expect(route.matchedRuleId).toBe("coding-scope");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(GPT);
+  });
+
+  it("a rule can target a capability with a { role } ref (no pinned ids)", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "coding-role",
+          when: [{ provider: "scope", value: "coding" }],
+          use: { role: "coding" },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    const route = resolveRoute({ cfg: {}, context: { scope: "coding" } });
+    expect(route.source).toBe("rule");
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    expect(chain).toEqual(CODERS);
+  });
+
+  it("an unknown scope produces no capability route (falls through to default/platform)", () => {
+    freshStore();
+    const route = resolveRoute({ cfg: {}, context: { scope: "not-a-role" } });
+    expect(route.source).not.toBe("capability");
+  });
+
+  it("agentic-safety guard: scope=image routes to nothing, so a worker can't land on a non-agentic model", () => {
     freshStore();
     // `image` is graded only on non-agentic generation specialists, so the
-    // agentic filter empties the chain and the route falls through to default
+    // agentic filter empties the chain and the capability fallback yields nothing
     // (a worker driving a tool loop can never be handed an image-gen model).
     expect(curatedModelsForRole("image")).toEqual([]);
-    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "image" } } });
-    expect(route.source).not.toBe("session");
+    const route = resolveRoute({ cfg: {}, context: { scope: "image" } });
+    expect(route.source).not.toBe("capability");
+  });
+
+  it("spawn model selection returns the agent default, and an explicit override wins", () => {
+    freshStore();
+    // No capability context anymore: routed workers resolve their model at run
+    // time via routingScope. Spawn-time selection is the agent's plain default.
+    const def = resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main" });
+    expect(typeof def).toBe("string");
+    expect(def.length).toBeGreaterThan(0);
+
+    // An explicit model override still beats the default.
+    expect(
+      resolveSubagentSpawnModelSelection({ cfg: {}, agentId: "main", modelOverride: GPT }),
+    ).toBe(GPT);
   });
 });

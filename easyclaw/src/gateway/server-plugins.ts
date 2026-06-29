@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { normalizeModelRef, parseModelRef } from "../agents/model-selection.js";
 import { isKnownRole } from "../agents/routing/roles.js";
-import { setSessionRoute } from "../agents/routing/store.js";
 import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-registry.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -323,25 +322,25 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       if (overrideRequested && !allowOverride) {
         throw new Error("provider/model override is not authorized for this plugin subagent run.");
       }
-      // Capability route (e.g. coding/research workers): pin a per-session route
-      // { role } on this session so the model router assigns a catalogue-graded
-      // AGENTIC model for that role instead of a fixed model. Gateway-side +
-      // fail-open; `agentic`/unknown roles are ignored, and an ungraded role
-      // resolves to nothing so the worker simply keeps its normal default route.
+      // Capability route (e.g. coding/research workers): declare a routing
+      // SCOPE on the run so the model router's built-in capability fallback
+      // assigns a catalogue-graded AGENTIC model for that role instead of a
+      // fixed model. This is the platform's existing routingScope mechanism
+      // (same as the auto-titler's "auto-title" scope) -- it's visible to the
+      // UI routing scenarios and sits BELOW operator rules, so an operator's
+      // own Coding/Research rule still wins. `agentic`/unknown roles are
+      // dropped; an ungraded role resolves to nothing and the worker keeps its
+      // normal default route. fail-open.
       const routeRole = params.routeRole?.trim().toLowerCase();
-      if (routeRole && routeRole !== "agentic" && isKnownRole(routeRole)) {
-        try {
-          setSessionRoute(params.sessionKey.toLowerCase(), { role: routeRole });
-        } catch {
-          // Non-fatal: the worker keeps its normal default route.
-        }
-      }
+      const routingScope =
+        routeRole && routeRole !== "agentic" && isKnownRole(routeRole) ? routeRole : undefined;
       const payload = await dispatchGatewayMethod<{ runId?: string }>(
         "agent",
         {
           sessionKey: params.sessionKey,
           message: params.message,
           deliver: params.deliver ?? false,
+          ...(routingScope && { routingScope }),
           ...(allowOverride && params.provider && { provider: params.provider }),
           ...(allowOverride && params.model && { model: params.model }),
           ...(params.extraSystemPrompt && { extraSystemPrompt: params.extraSystemPrompt }),

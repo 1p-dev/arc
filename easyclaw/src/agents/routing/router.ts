@@ -54,8 +54,12 @@ const log = createSubsystemLogger("model-router");
  *   2. scoped activation (e.g. live voice call; reverts on release/expiry),
  *   3. per-chat route (routing_sessions row, point query),
  *   4. rules -- ordered, first match wins, predicates AND-chained,
- *   5. the store's default chain,
- *   6. platform default (DEFAULT_PROVIDER/DEFAULT_MODEL) -- also the
+ *   5. built-in capability fallback -- when the run's scope names a known
+ *      capability role (e.g. routingScope "coding"/"reasoning"), route to that
+ *      role's graded, agentic-filtered models with no seeded rule. Below
+ *      operator rules (they win), above the default chain.
+ *   6. the store's default chain,
+ *   7. platform default (DEFAULT_PROVIDER/DEFAULT_MODEL) -- also the
  *      fail-open answer when the store is empty or unavailable.
  *
  * Resolution is sync (node:sqlite). The rule table compiles once into
@@ -72,7 +76,7 @@ export type ResolvedRoute = {
   /** Raw "provider/model" strings, ready for runWithModelFallback's fallbacksOverride. */
   fallbacks: string[];
   role?: string;
-  source: "activation" | "session" | "rule" | "default" | "platform";
+  source: "activation" | "session" | "rule" | "capability" | "default" | "platform";
   matchedRuleId?: string;
 };
 
@@ -653,6 +657,24 @@ export function resolveRoute(params: {
         source: "rule",
         role: rule.role,
         matchedRuleId: rule.id,
+        sessionId: ctx.sessionId,
+      });
+    }
+  }
+
+  // Built-in capability fallback: a run scoped to a capability the catalogue
+  // knows (e.g. routingScope "coding"/"reasoning") routes to that role's
+  // graded, agentic-filtered models WITHOUT any seeded rule — model-agnostic,
+  // provider-adaptive. Sits BELOW operator rules (an operator's own scope rule
+  // wins) and ABOVE the default chain (so a coding worker prefers a coding
+  // model over the generic default). Resolves empty -> falls through to default.
+  if (ctx.scope && isKnownRole(ctx.scope)) {
+    const chain = resolveListRef({ use: { role: ctx.scope }, compiled, where: "capability" });
+    if (chain && chain.refs.length > 0) {
+      return toResolved({
+        chain,
+        source: "capability",
+        role: ctx.scope,
         sessionId: ctx.sessionId,
       });
     }

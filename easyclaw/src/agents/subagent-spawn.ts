@@ -22,7 +22,6 @@ import { resolveAgentConfig } from "./agent-scope.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { resolveSubagentSpawnModelSelection } from "./model-selection.js";
 import { isKnownRole } from "./routing/roles.js";
-import { setSessionRoute } from "./routing/store.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import {
   mapToolContextToSpawnedRunMetadata,
@@ -463,39 +462,31 @@ export async function spawnSubagentDirect(
     depth: childDepth,
     maxSpawnDepth,
   });
-  // Capability-routed workers (e.g. coding): pin a per-session route `{ role }`
-  // on the child so BOTH spawn-time selection and every subsequent run resolve
-  // the same catalogue-graded model — no model id is persisted, so it follows
-  // the catalogue. The canonical `:subagent:` key is kept (spawn lineage needs
-  // it); the route, not the key, carries the capability. Fail-open + unknown
-  // roles ignored, so a routing hint can never block a spawn.
+  // Capability-routed workers (e.g. coding/research): declare a routing SCOPE
+  // on the run instead of pinning a model. The model router's built-in
+  // capability fallback — or an operator's own scope rule, which OUTRANKS it —
+  // then resolves a catalogue-graded, agentic model for that role at run time.
+  // No model id is persisted, so the route follows the catalogue and operator
+  // rules stay authoritative (same as the job-worker path). The canonical
+  // `:subagent:` key is kept (spawn lineage needs it); the scope, not the key,
+  // carries the capability. `agentic`/unknown roles are dropped; fail-open, so
+  // a routing hint can never block a spawn.
   const requestedRouteRole = params.routeRole?.trim().toLowerCase();
   // Route by a SPECIALISATION role. `agentic` is excluded: it is the generalist
   // master grade nearly every model carries, so it would expand to the whole
   // catalogue rather than a meaningful route.
-  const sessionRoute =
+  const routingScope =
     requestedRouteRole && requestedRouteRole !== "agentic" && isKnownRole(requestedRouteRole)
-      ? ({ role: requestedRouteRole } as const)
+      ? requestedRouteRole
       : undefined;
-  if (sessionRoute) {
-    try {
-      // Store under the canonical (lowercased) key — the run and sessions.patch
-      // both resolve the session route under the lowercased canonical key, so a
-      // mixed-case custom sessionKey must not strand the row.
-      setSessionRoute(childSessionKey.toLowerCase(), sessionRoute);
-    } catch {
-      // Non-fatal: the worker just falls back to its normal default route.
-    }
-  }
   const targetAgentConfig = resolveAgentConfig(cfg, targetAgentId);
   const resolvedModel = resolveSubagentSpawnModelSelection({
     cfg,
     agentId: targetAgentId,
     modelOverride,
-    // Resolve the same capability route the run will, so the spawn-time model
-    // equals the routed model (avoids persisting a divergent override). Routed
-    // default only — an explicit `modelOverride` still wins.
-    context: sessionRoute ? { sessionRouting: sessionRoute } : undefined,
+    // No capability context: a routed worker resolves its model at run time via
+    // routingScope (so operator rules win and nothing divergent is pinned). An
+    // explicit modelOverride / configured subagents.model still applies here.
   });
 
   const resolvedThinkingDefaultRaw =
@@ -739,6 +730,10 @@ export async function spawnSubagentDirect(
         thinking: thinkingOverride,
         timeout: runTimeoutSeconds,
         label: label || undefined,
+        // Capability scope (coding/research): the run resolves its model via the
+        // router's scope-aware route at run time. Visible to the UI routing
+        // scenarios; below operator rules.
+        ...(routingScope && { routingScope }),
         ...publicSpawnedMetadata,
       },
       timeoutMs: 10_000,

@@ -243,6 +243,8 @@ task_spawn_worker({
 
 **Omit it** for general, writing, design, ops, and everything else — those run well on the default, and forcing a specialist role can hand the worker a model that can't drive its tool loop. Unknown or ungraded roles fall back to the default safely, so when in doubt, leave it off. It only changes the worker's model; nothing else about dispatch.
 
+Under the hood `routeRole` declares a capability **scope** on the worker run (coding/reasoning), which the model router resolves to that role's agentic models — **below operator rules**, so an operator who has set a Coding/Research route in Settings → Routing keeps control. No model id is pinned; it follows the catalogue.
+
 The brief must include:
 
 - **First instruction: `skills_load(skills: ["job-worker"])` and READ

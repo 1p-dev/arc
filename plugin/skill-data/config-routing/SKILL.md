@@ -26,8 +26,14 @@ write them.
 3. The chat's per-chat route (`routing.session.set`).
 4. Routing rules -- checked top to bottom, first match wins. A rule's
    conditions AND together (e.g. agent is `support` AND task is `job`).
-5. The default chain (the catch-all).
-6. Nothing configured -- THE DEFAULT RULE: the **first provider's first model**.
+5. Built-in **capability fallback**: if no rule matched and the run's `scope`
+   names a known capability role (e.g. `routingScope: "coding"` / `"reasoning"`
+   declared by coding/research workers), the platform routes to that role's
+   catalogue-graded, **agentic** models automatically -- no rule, no pinned
+   model ids, provider-adaptive. An operator rule on that scope (step 4) always
+   wins over it; it only fills the gap when the operator has set nothing.
+6. The default chain (the catch-all).
+7. Nothing configured -- THE DEFAULT RULE: the **first provider's first model**.
    "First provider" = the operator's provider order (Settings -> Providers,
    stored in the routing store; re-ordering takes effect on the next message).
    "First model" = that provider's flagship -- its `recommended` row, else its
@@ -52,13 +58,21 @@ know, or that a provider rejected (`model_not_found`), are skipped and flagged
 | `job` | a specific job id | job id |
 | `flow` | a specific flow id | flow id |
 | `channel` | message channel | `telegram`, `whatsapp`, ... |
-| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime` |
+| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs) |
 
 Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 
 `scope` exists because an agent id alone can be too broad: the `passthrough`
 agent serves chat titles, provider tests, and more. System callers declare
 their purpose (`routingScope: "auto-title"`); rules target the purpose.
+
+The `coding` and `reasoning` scopes are how coding/research work is tagged:
+the job coordinator declares `routingScope: "coding"` on its code workers (and
+`"reasoning"` on research workers), and the coding-router does the same for
+inline coding spawns. These two scopes also drive the **built-in capability
+fallback** (precedence step 5): even with no rule, a `coding`/`reasoning` run
+routes to that role's agentic models. Write a `scope=coding` (or
+`scope=reasoning`) rule only to pin a SPECIFIC chain on top of that default.
 
 ## A run has BOTH an agent AND a surface -- match the right one
 
@@ -213,6 +227,14 @@ routing({ action: "set_rule", ruleId: "worker-jobs",
   when: [{ provider: "agent", value: "worker" }, { provider: "task", value: "job" }],
   role: "coding",
   models: ["openai/gpt-5.5", "anthropic/claude-opus-4-8"] })
+
+// Pin a SPECIFIC chain for ALL coding-scoped runs (overrides the built-in
+// coding capability fallback). Omit it and coding work still routes to
+// coding-capable agentic models automatically:
+routing({ action: "set_rule", ruleId: "coding-scope",
+  when: [{ provider: "scope", value: "coding" }],
+  role: "coding",
+  models: ["anthropic/claude-opus-4-8", "openai/gpt-5.5"] })
 
 // Make a rule fire before everything else:
 routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...], position: 0 })
