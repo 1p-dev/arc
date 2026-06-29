@@ -305,6 +305,19 @@ export function createContextSearchTool(
 // Management actions
 // ---------------------------------------------------------------------------
 
+// Cross-reference appended to the sources / sync output. Agents reach for
+// `context_search` source management when asked to change "their searches", but
+// memory SYSTEMS are a separate registry with their own ACLs. Without this
+// pointer an agent that can't find a memory space here wrongly concludes it
+// "doesn't exist" (observed with rhea hunting for an operator KB she couldn't read).
+const MEMORY_SYSTEMS_HINT =
+  "\nMemory systems are SEPARATE from these Fold sources. Looking for a memory space / " +
+  "knowledge base (an operator KB, another agent's memory)? `memory_system_list` lists EVERY " +
+  "memory system (title, purpose, owner) — including ones you can't read — then " +
+  "`memory_system_search_access({ slug, include: true })` adds one you can read to your search. " +
+  "A memory that's in that list but you can't read EXISTS and belongs to another agent: ask the " +
+  "operator for read access; don't report it as missing.";
+
 async function handleSources(agentId: string): Promise<string> {
   await ensureSourcesSynced();
   const sources = listSources();
@@ -360,6 +373,7 @@ async function handleSources(agentId: string): Promise<string> {
   lines.push('  set_defaults    -- replace selections    -> { action: "set_defaults", sourceIds: ["fold:..."] }');
   lines.push('  add_defaults    -- append to selections  -> { action: "add_defaults", sourceIds: ["fold:..."] }');
   lines.push('  remove_defaults -- drop selections       -> { action: "remove_defaults", sourceIds: ["fold:..."] }');
+  lines.push(MEMORY_SYSTEMS_HINT);
 
   return lines.join("\n");
 }
@@ -391,6 +405,7 @@ async function handleSync(agentId: string): Promise<string> {
     lines.push("");
     lines.push("* = in this agent's defaults");
   }
+  lines.push(MEMORY_SYSTEMS_HINT);
 
   return lines.join("\n");
 }
