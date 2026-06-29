@@ -810,11 +810,12 @@ export function useSessionGroup(
   );
 
   // Refetch when an event is relevant to THIS tree: the active session, a session
-  // already in the tree (count tick / status / completion), or an UNKNOWN subagent
-  // session that may be a freshly spawned child. A fresh child carries its OWN
-  // session key as the event entityId, so it is neither the active session nor a
-  // known member yet -- and subagents do NOT fire session_start, they only emit
-  // action:"message". Without the ":subagent:" clause the new child would not
+  // already in the tree (count tick / status / completion), or an UNKNOWN spawned
+  // child -- a subagent OR an acp-runtime session -- that may have just appeared. A
+  // fresh child carries its OWN session key as the event entityId, so it is neither
+  // the active session nor a known member yet -- and spawned children do NOT fire
+  // session_start, they only emit action:"message". Without the ":subagent:"/":acp:"
+  // clause the new child would not
   // appear until the active session next wrote a message (for a job, its announce
   // ~a minute later) or a reload. Unrelated top-level / passthrough / auto-title
   // (non-subagent) activity is ignored so it never churns the tree. Refetches are
@@ -835,7 +836,8 @@ export function useSessionGroup(
       !id ||
       id === sessionKey ||
       memberKeysRef.current.has(id) ||
-      id.includes(":subagent:");
+      id.includes(":subagent:") ||
+      id.includes(":acp:");
     if (relevant) scheduleFetch();
   };
   useEffect(() => {
