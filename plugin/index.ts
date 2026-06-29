@@ -115,6 +115,9 @@ import { createSessionIndexRepairTool } from "./src/tools/session-index-repair.j
 // can decide whether to compact / hand off / switch model BEFORE hitting
 // the wall. Body throttled to 60s per session.
 import { createContextUsageTool } from "./src/tools/context-usage.js";
+// Generic ACP harness smoke test (oc_acp_test) -- surfaces the real ACP error
+// (e.g. "Authentication required") instead of an opaque acpx exit code.
+import { createAcpTestTool } from "./src/tools/acp-test.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
@@ -288,6 +291,9 @@ const teamOrchestration = {
     // Zero-param context-usage self-check, force-loaded for every
     // non-passthrough role via prompt-config TOOLS_DISCOVERY_KERNEL.
     api.registerTool((ctx: any) => createContextUsageTool(ctx));
+    // Generic ACP harness smoke test -- loaded by name from the coding-harness
+    // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
+    api.registerTool((_ctx: any) => createAcpTestTool());
 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.

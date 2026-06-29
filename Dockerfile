@@ -254,6 +254,15 @@ RUN npm install -g playwright-core \
 # Install Claude Code CLI (for setup-token auth flow)
 RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
 
+# Install acpx -- the single ACP runtime backend that drives every coding harness
+# (Claude Code, Codex, Gemini, ...). Baked into /usr/local HERE, BEFORE the
+# EASY_TOOLS npm-prefix redirect below (~line 439), so it is always present and
+# needs no sudo/runtime install on k8s. The per-harness CLI (e.g. claude above)
+# is the only thing the on-demand setup skill installs into the persistent
+# /data/state/tools area. Pin the version the acpx plugin expects (entries.acpx
+# config.expectedVersion). See plugin/skills <coding harness setup> + acp-router.
+RUN npm install -g acpx@0.11.2 && npm cache clean --force
+
 # Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
 # HTTP with no first-run install or PATH/hash flakiness. Baked into /usr/local
 # HERE, BEFORE the EASY_TOOLS npm-prefix redirect below (~line 439): an install
