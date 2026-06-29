@@ -32,6 +32,19 @@ import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { resolveSkill, readSkillNotes } from "../skill-resolution.js";
 import { loadSkill } from "../skills-visibility.js";
 
+/**
+ * Soft output budget for skills_load. Kept under the gateway's
+ * TOOL_RESULT_MAX_CHARS (100_000 in
+ * easyclaw/src/agents/pi-embedded-subscribe.tools.ts), which otherwise
+ * blunt-truncates the tail of any oversized tool result with a generic
+ * "…(truncated)…" marker — slicing the last skill mid-content with no signal
+ * about which skill was cut. Now that there is no per-call skill count cap, a
+ * single multi-skill load can hit that limit, so we stay under it and omit
+ * whole skills with a named, actionable warning instead. If that gateway
+ * constant changes, update this to match.
+ */
+const MAX_OUTPUT_CHARS = 92_000;
+
 function formatHit(name: string, source: string, filePath: string, content: string, notes: string | null): string {
   const head = `# Skill: ${name}\nSource: ${source} (\`${filePath}\`)\n\n${content}`;
   if (!notes || !notes.trim()) return head;
@@ -113,7 +126,7 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
     name: "skills_load",
     label: "Load Skill",
     description:
-      "Load one or more skills by exact name. Max 3 skills per call (load more in follow-up calls). Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
+      "Load one or more skills by exact name. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
       "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
       "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, survives compaction).\n\n" +
       "Workspace-local skills take precedence over global. Misses fall back to fuzzy-match suggestions.",
@@ -122,13 +135,12 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
       properties: {
         skill: {
           type: "string",
-          description: "Exact name of a single skill to load. For multiple, prefer `skills` (max 3).",
+          description: "Exact name of a single skill to load. For multiple, prefer `skills`.",
         },
         skills: {
           type: "array",
           items: { type: "string" },
-          maxItems: 3,
-          description: "Array of exact skill names to load in one call (max 3). For 4+ skills, make multiple calls.",
+          description: "Array of exact skill names to load in one call. Duplicate names are de-duplicated.",
         },
         preview: {
           type: "boolean",
@@ -147,9 +159,6 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
       const names = collectNames(params);
       if (names.length === 0) {
         return "skills_load: error | provide `skill` (string) or `skills` (non-empty array of strings)";
-      }
-      if (names.length > 3) {
-        return `skills_load: error | max 3 skills per call (got ${names.length}: ${names.join(", ")}). Split into multiple calls.`;
       }
 
       const resolved = await Promise.all(
@@ -188,7 +197,14 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
           const body = preview
             ? formatPreview(only.name, only.hit.source, only.hit.skillFile, only.hit.content)
             : formatHit(only.name, only.hit.source, only.hit.skillFile, only.hit.content, only.notes ?? null);
-          return body + persistFooter;
+          // A single skill can itself exceed the gateway tool-result limit. Warn
+          // at the top (survives the gateway's tail-truncation) so the agent
+          // knows the content below is cut rather than acting on a partial skill.
+          const overBy = body.length - MAX_OUTPUT_CHARS;
+          const warn = overBy > 0
+            ? `> ⚠️ This skill is ${body.length.toLocaleString()} chars and exceeds the tool-result limit — the end (~${overBy.toLocaleString()} chars) will be truncated by the gateway. Use \`preview: true\` to scan it; if you need the full body, the skill is too large and should be split into smaller skills.\n\n`
+            : "";
+          return warn + body + persistFooter;
         }
         const hintedSkills = await hintedSkillsPromise;
         const suggestions = await searchSkills(only.name, 8, workspaceDir, agentRole, hintedSkills);
@@ -198,18 +214,46 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
       }
 
       const sections: string[] = [];
+      const omitted: string[] = [];
       if (hits.length > 0) {
         const modeTag = preview ? " (preview)" : "";
-        const summary =
-          hits.length === names.length
-            ? `Loaded ${hits.length} skill(s)${modeTag}: ${hits.map((h) => h.name).join(", ")}`
-            : `Loaded ${hits.length}/${names.length} skill(s)${modeTag}: ${hits.map((h) => h.name).join(", ")} (missed: ${misses.join(", ")})`;
-        sections.push(`> ${summary}`);
+        // Budget-aware assembly. With no per-call skill cap, a multi-skill load
+        // can exceed the gateway's blunt tool-result truncation, which would
+        // slice the final skill mid-content. Include whole skills until the
+        // budget is reached, then omit the rest with a named warning.
+        let used = 3_000 + persistFooter.length + misses.length * 700; // headroom: summary, warning, separators, miss blocks
+        const delivered: string[] = [];
+        const deliveredNames: string[] = [];
         for (const h of hits) {
-          sections.push(preview
+          const body = preview
             ? formatPreview(h.name, h.hit.source, h.hit.skillFile, h.hit.content)
-            : formatHit(h.name, h.hit.source, h.hit.skillFile, h.hit.content, h.notes ?? null));
+            : formatHit(h.name, h.hit.source, h.hit.skillFile, h.hit.content, h.notes ?? null);
+          // Always deliver at least one skill; omit any further skill that would bust the budget.
+          if (delivered.length > 0 && used + body.length > MAX_OUTPUT_CHARS) {
+            omitted.push(h.name);
+            continue;
+          }
+          used += body.length + 8; // ~ "\n\n---\n\n" separator
+          delivered.push(body);
+          deliveredNames.push(h.name);
         }
+
+        // Warning first so it survives the gateway's tail-truncation of an oversized result.
+        if (omitted.length > 0) {
+          sections.push(
+            `> ⚠️ Result too large — omitted ${omitted.length} skill(s) to stay under the tool-result limit: ${omitted.join(", ")}. Load them in a separate \`skills_load\` call (use \`preview: true\` to scan first).`,
+          );
+        }
+
+        const suffix = [
+          misses.length ? `missed: ${misses.join(", ")}` : "",
+          omitted.length ? `omitted, too large: ${omitted.join(", ")}` : "",
+        ].filter(Boolean).join("; ");
+        const summary = deliveredNames.length === names.length
+          ? `Loaded ${deliveredNames.length} skill(s)${modeTag}: ${deliveredNames.join(", ")}`
+          : `Loaded ${deliveredNames.length}/${names.length} skill(s)${modeTag}: ${deliveredNames.join(", ")}${suffix ? ` (${suffix})` : ""}`;
+        sections.push(`> ${summary}`);
+        sections.push(...delivered);
       }
 
       if (misses.length > 0) {

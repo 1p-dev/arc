@@ -35,6 +35,12 @@ minus a tool call". It is a strictly worse load that misses content.
 
 ## Workflow
 
+- **Already loaded? Do not reload.** Before calling `skills_load`, check
+  whether the skill's content is already in your context — loaded earlier
+  this session, force-loaded, or pinned with `persistent: true`. Re-loading
+  re-emits the entire `SKILL.md` + `NOTES.md` for zero new information and
+  burns a large number of tokens. Only reload if you genuinely need a skill
+  you have not yet loaded this session.
 - Know the skill name(s) → `skills_load` by name. When you need more than
   one skill, batch them in a single call (`skills: ["a", "b"]`) instead of
   loading sequentially.
