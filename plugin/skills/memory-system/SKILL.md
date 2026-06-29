@@ -47,7 +47,7 @@ That's it. Don't list options, don't ask about structure.
 Ask only what materially changes the shape. Common follow-ups, in plain English:
 
 - **"Will customers or bots read this directly, or is it just for you?"** → tells you internal vs public.
-- **"Do you have a pile of existing files to bring in, or starting from scratch?"** → if existing, note it; offer bulk-import after creation.
+- **"Are you going to be dropping a lot of files in here — exports, PDFs, a whole folder now and then?"** → the important one. If yes, give them their own space that gets **tidied once when files land, then left alone** (so nothing they dropped gets reshuffled under them) — scaffold/emphasize the `user/` zone and point dropped files there in WRITE.md. A folder they *connect* and never want touched (a Drive, say) is an `untouched` area instead. A one-off pile to import right now → note it and offer to fill it together after.
 - **"Will you add things quickly as they come up, or write each entry carefully?"** → only ask if not obvious (support articles = careful; daily journal = quick).
 - **"Which of your agents should be able to search this?"** → only when it's a *shared* memory. Sets who gets read + auto-search (`s`). A memory that belongs to one agent is just theirs by default; name extra agents only if several genuinely need it. (More can be granted anytime later.)
 
@@ -75,7 +75,7 @@ A few things the bodies and call should carry:
 
 - **The README's first heading is the name the UI shows** (e.g. `# Acme Support KB`), and a one-line **`## Summary`** near the top (e.g. "Public answers for the support bot.") is what appears beside this memory in other agents' search results — keep it to one short line.
 - **Owner / searchers.** For a memory that belongs to one agent, pass `owner_agent` (they get read + write + auto-search). For a *shared* memory, after it's created grant each agent the operator named search access so they auto-search it — `memory_system_update_access`, or point the operator at the Memories page.
-- **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` for the curated memory, `library/` for reference drops, `user/` for the operator's own files (organised once, then left alone). In WRITE.md, say where each kind of thing goes; the per-zone consolidation behaviour is the `engram` skill's own.
+- **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` (the curated memory), `library/` (reference drops), and `user/` (the operator's own files — tidied once, then left alone). If they said they'll be dropping lots of files, point those at `user/` in WRITE.md and say so plainly; if they're connecting a folder they never want touched, note an `untouched` zone for it (the `zones` setting can carry a `mount`). WRITE.md says where each kind of thing goes; the per-zone behaviour itself is the `engram` skill's.
 
 After it returns, tell the operator in plain English what you did, then **explicitly offer to build it with them**:
 
