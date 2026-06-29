@@ -15,6 +15,8 @@ disable-model-invocation: true
 
 - Anything involving a **sub-agent** / background helper — spawn a slice off this session, reuse a helper for a follow-up ("also do Y"), or check on / steer / stop one → load the `delegate` skill (the **Spawn** move in `nano-loop` has the surface). Coordinators and job workers don't fan out their own — route extra work to the coordinator. The web UI (if used) will help them understand what happened with cards that show the spawned workers.
 
+- Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail in the `communication` skill.
+
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
 
 - Check if a tool is loaded → `tools_search({name})`. Reads `loaded: true|false`. Don't probe by calling the tool with fake args — that fires the real RPC and pollutes notes with nothing.
