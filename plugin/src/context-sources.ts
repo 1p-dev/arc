@@ -284,6 +284,7 @@ export interface MemoryProvenance {
   title: string | null;
   summary: string | null;
   audience: string;
+  owners: string[];
   foldProject: string;
 }
 
@@ -306,6 +307,7 @@ export function getMemorySystemProvenanceByFoldSlug(): Map<string, MemoryProvena
         title: sys.title,
         summary: sys.summary,
         audience: sys.audience,
+        owners: sys.access_json.owners,
         foldProject: sys.fold_project,
       });
     }

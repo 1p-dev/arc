@@ -1434,26 +1434,26 @@ function formatResults(opts: {
     lines.push("");
   }
 
-  // Memory-system provenance: surface which memory systems contributed hits —
-  // once, with audience + summary — so the agent knows the source and its trust
-  // level. Keyed to the `[fold:<slug>]` tags the result lines already carry.
+  // Memory-system provenance — ONE light line, and only when it adds info:
+  // a hit from another agent's memory, a shared system, or a PUBLIC one (trust
+  // boundary). Skip the agent's own internal memory (obvious) so this stays
+  // cheap on a heavily-used tool. Keyed to the `[fold:<slug>]` result tags.
   const provenance = getMemorySystemProvenanceByFoldSlug();
   if (provenance.size > 0) {
     const seen = new Map<string, MemoryProvenance>();
     for (const r of allResults) {
       const m = /fold:([^\s+]+)/.exec(r.provider);
-      if (m) {
-        const info = provenance.get(m[1]);
-        if (info) seen.set(info.slug, info);
-      }
+      if (!m) continue;
+      const info = provenance.get(m[1]);
+      if (!info) continue;
+      const ownInternal = info.audience === "internal" && info.owners.includes(opts.agentId);
+      if (!ownInternal) seen.set(info.slug, info);
     }
     if (seen.size > 0) {
-      lines.push("Memory systems in these results:");
-      for (const info of seen.values()) {
-        const title = info.title ?? info.slug;
-        const summary = info.summary ? ` — ${info.summary}` : "";
-        lines.push(`  [fold:${info.foldProject}] ${title} (${info.audience})${summary}`);
-      }
+      const labels = [...seen.values()].map(
+        (info) => `[fold:${info.foldProject}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
+      );
+      lines.push(`Memory sources: ${labels.join(" · ")}`);
       lines.push("");
     }
   }
