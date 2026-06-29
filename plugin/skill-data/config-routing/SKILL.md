@@ -285,10 +285,17 @@ rule above), then `simulate` to prove the result. Worked translations:
 - **"Don't burn my subscription on background work"** -- `task=job` /
   `task=flow` rules onto an API-key provider or a low-usage tier; leave
   interactive chat on the subscription flagship.
-- **"Best quality for coding jobs"** -- a rule on the coding lane (e.g.
-  `agent=<coding worker>` or `task=job`) using a `coding: "native"` model
-  that is ALSO `agentic: "native"` (GLM/MiniMax class), with the recommended
-  generalist as fallback.
+- **"Best model for coding work"** -- the coding lane is the `scope=coding`
+  predicate: coding workers (coordinator and inline) declare it, so one rule
+  covers them all. Use a `coding: "native"` model; for WORKERS (which drive a
+  tool loop) prefer one that is ALSO `agentic: "native"` (GLM/MiniMax class, or
+  a generalist flagship), with the recommended generalist as fallback. A pure
+  coding specialist that is `agentic: "limited"` (e.g. grok-build) writes great
+  code but is sluggish at driving tools, so pin it only if you accept that (or
+  give it an agentic fallback in the same chain). Note the platform ALREADY
+  routes `scope=coding`/`scope=reasoning` runs to that capability's agentic
+  models with no rule -- write a rule here only to pin a SPECIFIC chain. The
+  Settings UI offers this as the "Coding" (and "Research") scenario.
 - **"This channel should feel instant"** -- `channel=telegram` (or similar)
   onto a low-usage agentic model with the default chain as implicit safety
   net (rules fall through when their models are unavailable).
