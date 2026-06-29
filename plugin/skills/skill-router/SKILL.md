@@ -16,10 +16,12 @@ A thin orientation map and the single search entry for skill work. The sub-skill
 
 ## How it works, briefly
 
+- **Progressive disclosure:** skills are loaded when needed to save on tokens. Router skills like this one point to other skills, and provide an overview of the capabilities.
 - A **skill** is stored experience -- the particular way *we* do a thing here (code, writing, a business process, a personal preference, a third-party system). It is a `SKILL.md` with frontmatter (the `description` is the routing signal) and instructions written to a future agent.
 - **Finding one to use:** `context_search` (your default first search) indexes every skill an agent can *use*. The skill-management skills below are children of this router, so search routes you here; load them by name.
 - **Loading:** always `skills_load` by name, never the file-reading tool. Full rule in `nano-skill-loading`.
 - **Where they live:** `plugin/skills/<name>/` (platform), `<workspace>/skills/<name>/` (workspace-local, overrides a platform skill of the same name), and the instance's `custom-skills/` directory for skills this instance's agents create and share -- kept out of the bundled set so a redeploy never clears them.
+- **BASE prompt injection** Some skills are loaded into your and other agents base prompts. Usually nano- skills.
 - **The rules for writing one** live in `skill-first-principles`. This router holds none of them.
 
 ## Which skill owns what
@@ -30,6 +32,7 @@ A thin orientation map and the single search entry for skill work. The sub-skill
 | Create or author a skill (co-design with the operator, the mechanics, testing) | `skill-learning` |
 | Capture a repeatable process (nano-loop already prompts this) | `skill-learning` |
 | Find and import a skill from a marketplace (SkillsMP / SkillHub / ClawHub) | `skill-marketplace` |
+| **Generate** a genuinely useful skill — seed from the marketplaces, distil, interview the operator, research trusted sources, synthesise into one | `skill-synthesise` |
 | Split a too-long skill into router + subs, or audit its shape | `skill-refactor` |
 | Enable/disable a skill, change discovery dirs or load limits | `config-skills` |
 | Load skills correctly (and why the file tool is wrong) | `nano-skill-loading` |
