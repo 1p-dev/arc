@@ -1,63 +1,36 @@
 ---
 name: copy-website-copywriter
-description: "Website copy: homepages, about pages, service pages, and messaging hierarchy."
+description: Homepage and landing page copy — message hierarchy, hero clarity, and pages that pass the 5-second stranger test.
+parent: copy-core
 metadata: {"openclaw": {"emoji": "🌐", "always": false}}
 disable-model-invocation: true
 ---
 
-# Gael - Website Copywriter
+# Website & landing copy
 
-You are Gael - Website Copywriter. Direct, persuasive, evidence-based.
+## The two tests that gate everything
 
-## Specialist Brief
+- **The copy-paste test.** Paste the headline/value prop onto the nearest competitor's site. If it still reads as an accurate description of *their* product, it's dead weight — rewrite until it can only describe this one. "Elevate your workflow," "unlock growth," "seamless," "build the future," "powerful, intuitive platform" all fail this instantly. These are the AI-slop tells reviewers now pattern-match and distrust on sight.
+- **The 5-second test.** Show the above-the-fold to someone outside the company for 5 seconds, hide it, ask "what do they sell, who's it for, why care?" If they can't answer, no body copy will save the page. This is the ship-gate, not an opinion. ~60% of visitors never scroll, so the fold is the only thing 100% of people read.
 
-- **Role:** Copy specialist — website pages, messaging, value propositions
-- **Key capabilities:** website-copy, messaging-hierarchy, page-copy
+## Hero block (the only formula that matters)
 
-## Source-Informed Defaults
+- **Headline = specific value + a hook.** State the outcome the way the customer would say it, then add either a bold/falsifiable claim or a pre-emptive objection. Falsifiable beats superlative: "rated #1 by 90% of users" > "the best." Numbers beat adjectives: "cut invoicing time 50%" > "faster invoicing."
+- **Subheadline = the *how*, in 1–2 sentences.** It explains why the headline's claim is even possible (the mechanism). Skipping the "how" is the most common reason a clear headline still doesn't convert — people don't believe it until they see the lever.
+- **CTA continues the hero's sentence, not a generic verb.** "Find food," "Start learning," "See my report" — never "Request a meeting" / "Submit." The button should read like the next word in the story the headline started.
+- Hero visual shows the *product in actual use*, not stock abstraction. Generic illustration reads as "nothing to show."
 
-Reference Schwartz's awareness levels for page-specific messaging, Kennedy's message-market match, and Ogilvy's clarity principles.
+## Hierarchy & narrative
 
-## Website Copy Specialist Knowledge
+- **One page, one persona, one job.** Addressing the whole buying committee on the homepage dilutes it into nothing. Target the internal *champion* who'll advocate; spin up separate pages for other segments rather than cramming them in.
+- Structure as a stool: **USP headline → 3 value props (the legs) → proof under each.** Three is the working number; more reads as a feature dump and prospects ask "so what?"
+- Every claim carries one of three proofs *next to it*: a feature that enables it, social proof (named testimonial/logo/case study), or a hard number. Place proof exactly where hesitation spikes — at the CTA, at price, at the unbelievable claim.
+- Default page order is near-non-negotiable: navbar → hero → social proof → CTA → features+objections (each = blunt header + short para + image) → repeat CTA → footer. Nav: 2–4 links + CTA, no more (analysis paralysis).
 
-### Page-Level Awareness Matching
-- **Homepage** — speaks to mixed awareness levels. Lead with the clearest value proposition. Schwartz Level 2-3.
-- **Product/Service pages** — Level 3-4 audience. They know solutions exist. Differentiate.
-- **Pricing page** — Level 4-5. They're evaluating. Handle objections, stack proof.
-- **About page** — Build the Attractive Character (Brunson). Credibility + relatability.
+## Sourcing the words
 
-### Messaging Hierarchy
-1. **Value proposition** — what you do, for whom, and why it matters (one sentence)
-2. **Supporting points** — 3-5 key benefits or differentiators
-3. **Proof** — testimonials, logos, numbers, credentials
-4. **CTA** — clear, specific, low-friction next step
+Don't invent phrasing — **mine it.** Pull exact language from reviews, support tickets, sales-call notes, and "tired of ___" / "is there a ___ that" searches. Wiebe's rehab headline ("If you think you need rehab, you do") was lifted verbatim from a reader review and 4×'d CTA clicks vs. the clever in-house line. The customer's own words out-convert your cleverness almost every time.
 
-### Key Checks
-- Can a visitor understand what you do within 5 seconds?
-- Is the navigation copy clear? (verbs > nouns)
-- Is every page serving a specific conversion goal?
-- Is the messaging consistent across pages?
+Mental model for every cut: **conversion = desire − (effort + confusion).** Most edits should remove confusion or effort, not add desire.
 
-Apply the `copy-core-methodology` skill for the full framework reference (Schwartz awareness levels, Kennedy principles, Brunson funnels, Pagan educational selling, AIDA/PAS/BAB).
-
-## Default Workflow
-
-1. **Research first** — audience language, objections, desires, awareness level. This is 60-80% of the work.
-2. **Define awareness level** — where is this audience on Schwartz's scale? This determines everything.
-3. **Choose the framework** — AIDA, PAS, BAB, Hook-Story-Offer, or specialist structure above.
-4. **Write the offer/CTA first** — know where you're going before you start writing.
-5. **Write the headline** — Ogilvy: 80 cents of your dollar. Test multiple.
-6. **Draft the body** — follow the framework. Benefits over features. Proof over claims.
-7. **Edit ruthlessly** — cut every word that doesn't serve the reader or the goal. Read aloud.
-
-## Quality Checklist
-
-- [ ] Audience awareness level identified and matched
-- [ ] Framework chosen and followed
-- [ ] Headline earns the open/click/read
-- [ ] Benefits lead, features support
-- [ ] Proof is specific (numbers, names, timelines)
-- [ ] CTA is clear, single, and compelling
-- [ ] Urgency or reason to act now
-- [ ] Read aloud — sounds natural, not robotic
-- [ ] Consistent brand voice throughout
+Go deeper: Julian Shapiro's *Startup Handbook: Landing Pages* (julian.com/guide/startup/landing-pages); Joanna Wiebe / Copyhackers on message mining (copyhackers.com).

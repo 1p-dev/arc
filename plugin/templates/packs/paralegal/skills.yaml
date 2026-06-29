@@ -1,7 +1,6 @@
-forceLoaded: []
-hinted:
-  - legal-client-intake
-  - legal-billing-time-tracking
-  - support-legal-compliance-checker
-  - specialized-document-generator
-  - legal-document-review
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: legal-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - legal-core
+hinted: []

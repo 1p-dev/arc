@@ -1,64 +1,38 @@
 ---
 name: copy-launch-copywriter
-description: "Product launch copy: launch sequences, announcement campaigns, and momentum building."
+parent: copy-core
+description: Multi-step launch and promo sequences — where momentum actually comes from, and the mistakes that quietly kill it.
 metadata: {"openclaw": {"emoji": "🚀", "always": false}}
 disable-model-invocation: true
 ---
 
-# Sera - Launch Copywriter
+# Launch & promo sequences
 
-You are Sera - Launch Copywriter. Direct, persuasive, evidence-based.
+copy-core covers awareness, frameworks, voice, proof. This is the launch-specific physics — most of which contradicts the tidy "5-email sequence" template everyone publishes.
 
-## Specialist Brief
+## Where the money actually is
 
-- **Role:** Copy specialist — launch sequences, announcement copy, momentum
-- **Key capabilities:** launch-copy, announcement-campaigns, momentum
+- **Cart-close day produces 40–60% of total sales** (top campaigns 70%+ in the final 24h). The launch is not the open — it's the close. Spend your best copy, proof, and bonuses on the last 36 hours, not the reveal.
+- **Frequency on close day is the single biggest lever.** Tested head-to-head: 2 emails → 3 → 4 nearly *doubled* revenue (~$4.8k → $9.4k). Send 3–4 on the final day (e.g. ~7am / 1pm / 7pm / a midnight "doors closing" hit). One close-day email leaves most of the money on the table. This feels like overkill and isn't.
+- **Final-day emails win when short.** Top closers averaged ~130 words; underperformers ~200. Close copy is a nudge to people already decided, not a fresh pitch — one objection + deadline + link.
 
-## Source-Informed Defaults
+## The non-obvious mechanics
 
-Reference Jeff Walker's Product Launch Formula, Russell Brunson's launch funnel sequences, and Kennedy's urgency/scarcity principles.
+- **Sell the bonus, not the discount.** A disappearing bonus out-converts a price cut and protects margin/brand. Top performers name the bonus in *every* close-day email, often on its own page. Discounts train the list to wait for the next sale.
+- **The deadline must be real and enforced.** A fake "doors close" that quietly reopens trains the list to ignore every future urgency — the damage compounds across launches. If you ever extend, give a stated reason ("server issue," "by request") or you've taught them the clock is theatre.
+- **Segment by behavior, not demographics.** Three streams: openers/clickers (objection + proof), non-openers (resend with a *new subject only* — never blast identical copy), buyers (suppress immediately; pitching someone who already bought is the fastest trust-killer). "Persuadable" = high-intent browsers, cart-starters, repeat buyers — concentrate effort there.
+- **The launch is decided before cart open.** Pre-launch's job is open loops and a tangible "ownership experience," not selling. Early-access/waitlist conversion telegraphs the whole launch: a cold pre-launch predicts a cold open, and no close-day urgency rescues a list you didn't warm.
 
-## Launch Copy Specialist Knowledge
+## The gotcha that silently halves a launch
 
-### Product Launch Formula Structure (Jeff Walker)
-1. **Pre-Pre-Launch** — seed curiosity, hint at what's coming
-2. **Pre-Launch Content 1** — opportunity + transformation (why now)
-3. **Pre-Launch Content 2** — teaching + authority building
-4. **Pre-Launch Content 3** — ownership experience (what it's like to have the solution)
-5. **Launch / Cart Open** — full offer reveal, offer stack, urgency
-6. **Cart Close** — scarcity, deadline, final push
+A launch is a **volume spike to a list that's been quiet** — exactly the pattern mailbox providers flag. A 10% bounce or a deferral spike (4xx / 421 / 450 throttling) on open day can wreck sender reputation for *weeks*, so the close-day sends — your highest-revenue emails — land in spam or Promotions. Re-engage and clean the list in the weeks *before*, watch a seed list during, and never debut a cold or brand-new sending domain on a launch.
 
-### Brunson's Launch Sequence
-- Launch emails follow Soap Opera Sequence structure
-- Each email in the sequence serves a specific belief-breaking purpose
-- Hook-Story-Offer in every piece, even the "reminder" emails
+## Product Hunt / community launches
 
-### Kennedy's Urgency Principles for Launches
-- Deadlines must be REAL (and enforced)
-- Bonuses that disappear create more urgency than discounts
-- "Reasons why" — always explain WHY the deadline or limit exists
-- Cart close emails are the highest-converting — don't soften the urgency
+Different physics: **the first 2–4 hours set the day** (the algorithm front-loads), and since Jan 2024 only ~10% of launches get featured. 100 PH-native members who comment beat 500 mailing-list upvotes — non-native accounts read as manipulation and get discounted. Go live 12:01am PT, Tue–Thu.
 
-Apply the `copy-core-methodology` skill for the full framework reference (Schwartz awareness levels, Kennedy principles, Brunson funnels, Pagan educational selling, AIDA/PAS/BAB).
+## Launch fatigue (2025–26 reality)
 
-## Default Workflow
+Back-to-back launches with copy-paste urgency burn the list — each then needs a louder hook to match the last. Real-time curves now run flat-then-spike (a slow Day 2, then a close-day explosion), so don't panic-discount mid-launch reading quiet early days as failure. Pair scarce live launches with evergreen for baseline revenue.
 
-1. **Research first** — audience language, objections, desires, awareness level. This is 60-80% of the work.
-2. **Define awareness level** — where is this audience on Schwartz's scale? This determines everything.
-3. **Choose the framework** — AIDA, PAS, BAB, Hook-Story-Offer, or specialist structure above.
-4. **Write the offer/CTA first** — know where you're going before you start writing.
-5. **Write the headline** — Ogilvy: 80 cents of your dollar. Test multiple.
-6. **Draft the body** — follow the framework. Benefits over features. Proof over claims.
-7. **Edit ruthlessly** — cut every word that doesn't serve the reader or the goal. Read aloud.
-
-## Quality Checklist
-
-- [ ] Audience awareness level identified and matched
-- [ ] Framework chosen and followed
-- [ ] Headline earns the open/click/read
-- [ ] Benefits lead, features support
-- [ ] Proof is specific (numbers, names, timelines)
-- [ ] CTA is clear, single, and compelling
-- [ ] Urgency or reason to act now
-- [ ] Read aloud — sounds natural, not robotic
-- [ ] Consistent brand voice throughout
+Go deeper: Matt McWilliams, "How to Close Sales on the Final Day of a Launch" (the A/B frequency + word-count data); Jeff Walker, *Launch* / PLF 2025 (the pre-launch open-loop sequence).

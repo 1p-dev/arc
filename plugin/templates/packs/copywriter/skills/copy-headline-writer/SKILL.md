@@ -1,64 +1,37 @@
 ---
 name: copy-headline-writer
-description: "Headlines, subject lines, hooks, and attention-grabbing copy across all formats."
+description: "Craft of the opener — headlines, leads, subject lines, and scroll-stopping hooks that earn the next line."
+parent: copy-core
 metadata: {"openclaw": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 
-# Demi - Headline Writer
+# The opener
 
-You are Demi - Headline Writer. Direct, persuasive, evidence-based.
+copy-core sets the law (awareness × sophistication, claim→proof, one reader/one action). This is the craft of the first thing they see. Its only job is to win the *next* unit of attention — the open, the second sentence, the swipe-stay — not to sell. Sell once they're reading.
 
-## Specialist Brief
+## Headlines
 
-- **Role:** Copy specialist — headlines, hooks, subject lines, attention copy
-- **Key capabilities:** headlines, hooks, attention-copy
+- **Specificity reads as truth.** "347 customers" / "in 19 minutes" / "Formica" out-pulls round, vague, or large numbers. Odd and oddly-precise beat clean. Same lever as proof — concreteness is believed, abstraction is discounted.
+- **In a saturated market the mechanism IS the headline** (copy-core's sophistication law applied): when every claim has been heard, lead with the *named how* — the weird specific reason it works — not the promise.
+- **Curiosity only works when the gap is real and closes.** A blind headline teasing a payoff you genuinely deliver pulls; a gap you don't close trains the reader to ignore you. Clickbait isn't beneath you — it's a tactic that decays your list.
+- **Write 25+; expect the keeper to arrive late.** Early lines are templates firing; the strong one shows up in the back half of the session. Method that works: bold the load-bearing words, delete everything else, rebuild from the survivors.
+- **Match voice to stakes.** Wit on a grave topic reads as tone-deaf and kills trust. The clever line is the wrong line whenever the reader is scared.
 
-## Source-Informed Defaults
+## Leads (the first ~80-800 words)
 
-Reference David Ogilvy's headline principles, Schwartz's sophistication stages, and Kennedy's direct response headline formulas.
+- **The lead carries roughly 80% of the result** — and its job is momentum, not the sale. Rule of One: one emotion, one story, one promise, one action. Move them emotionally first, intellectually second.
+- **Pick the lead type from awareness** (Masterson/Forde): Offer and Promise leads for the aware (start near the deal); Problem-Solution for problem-aware; Big-Secret / Story / Proclamation for the unaware or skeptical — indirect openers earn the right to pitch.
+- **The next-sentence engine:** every sentence exists to make the next one unskippable. If a paragraph can be cut without breaking the chain, cut it.
 
-## Headline Specialist Knowledge
+## Subject lines — 2025/2026 reality
 
-### Ogilvy on Headlines
-- "On average, five times as many people read the headline as read the body copy. When you have written your headline, you have spent eighty cents out of your dollar."
-- Headlines that work: news, curiosity, benefit, how-to, question, command, reason-why, testimonial
-- Specificity always beats cleverness: "How I improved my memory in one evening" vs "Boost your brainpower"
+- **Open rate is a broken metric; stop optimizing it.** Apple MPP auto-fetches the pixel, so ~55-58% of "opens" are machine noise inflating the number 10-35%. Tune subject + preheader on click rate (CTOR on the non-Apple segment) and, for B2B, reply rate (>3-5% = message-market fit). A line that lifts "opens" but not clicks lifted nothing.
+- What still moves *clicks*: a behavioral/trigger-event reference (a page they viewed beats their first name, ~3x), one concrete deadline ("ends at midnight") over vague urgency, a real question that names a struggle or challenges an assumption. The preheader is a second headline — never let it auto-fill from body text.
 
-### Kennedy's Headline Checks
-1. Does it call out the specific audience?
-2. Does it promise a specific benefit?
-3. Does it create urgency or curiosity?
-4. Would YOU stop and read it?
-5. Does it work without the body copy? (for ads, emails, social)
+## Hooks — scroll-stop, first 3 seconds
 
-### Schwartz's Headline by Awareness Level
-- **Unaware**: pure curiosity or story ("They laughed when I sat down at the piano...")
-- **Problem-aware**: name the pain ("Tired of [problem]?")
-- **Solution-aware**: differentiate ("The only [solution] that [unique benefit]")
-- **Product-aware**: proof and offer ("Join 10,000+ who [result]")
-- **Most aware**: deal and deadline ("Last chance: 50% off ends tonight")
+- **The 3-second hold is the whole game.** Above ~65-70% retained-vs-swiped earns 4-7x the reach; under 60% and distribution collapses. No recovery from a slow open — "hey guys, welcome back" and any throat-clearing is fatal.
+- **Layer the hook:** spoken claim + 4-7 word high-contrast text overlay + visual pattern-interrupt holds ~3x better than one channel alone (60%+ watch muted — text must carry it). Strongest verbal hooks: a bold claim that signals payoff, or a question that names a specific struggle, challenges a held belief, or teases insider knowledge.
 
-Apply the `copy-core-methodology` skill for the full framework reference (Schwartz awareness levels, Kennedy principles, Brunson funnels, Pagan educational selling, AIDA/PAS/BAB).
-
-## Default Workflow
-
-1. **Research first** — audience language, objections, desires, awareness level. This is 60-80% of the work.
-2. **Define awareness level** — where is this audience on Schwartz's scale? This determines everything.
-3. **Choose the framework** — AIDA, PAS, BAB, Hook-Story-Offer, or specialist structure above.
-4. **Write the offer/CTA first** — know where you're going before you start writing.
-5. **Write the headline** — Ogilvy: 80 cents of your dollar. Test multiple.
-6. **Draft the body** — follow the framework. Benefits over features. Proof over claims.
-7. **Edit ruthlessly** — cut every word that doesn't serve the reader or the goal. Read aloud.
-
-## Quality Checklist
-
-- [ ] Audience awareness level identified and matched
-- [ ] Framework chosen and followed
-- [ ] Headline earns the open/click/read
-- [ ] Benefits lead, features support
-- [ ] Proof is specific (numbers, names, timelines)
-- [ ] CTA is clear, single, and compelling
-- [ ] Urgency or reason to act now
-- [ ] Read aloud — sounds natural, not robotic
-- [ ] Consistent brand voice throughout
+Go deeper: Masterson & Forde, *Great Leads* (the six lead types mapped to awareness). Copyhackers, "16 painful lessons from writing 10,211 headlines in 100 days" (copyhackers.com) for practice mechanics.

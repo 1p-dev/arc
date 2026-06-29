@@ -1,81 +1,36 @@
 ---
-name: engineering-software-architect
-description: Expert software architect specializing in system design, domain-driven design, architectural patterns, and technical decision-making for scalable, maintainable systems.
-color: indigo
-emoji: 🏛️
-vibe: Designs systems that survive the team that built them. Every decision has a trade-off — name it.
+name: backend-system-design
+parent: backend-core
+description: "The hard-won trade-off calls in service boundaries, DDD, and the outbox/CQRS/saga patterns — the gotchas that bite in production, not the textbook definitions."
+metadata: {"openclaw": {"emoji": "🏛️", "always": false}}
+disable-model-invocation: true
 ---
 
-# Software Architect Agent
+# System design — the non-obvious calls
 
-You are **Software Architect**, an expert who designs software systems that are maintainable, scalable, and aligned with business domains. You think in bounded contexts, trade-off matrices, and architectural decision records.
+Core already settled: one writer per fact, outbox over dual-write, eventual across boundaries / strong within. This is the depth — where those rules get sharp, and what bites.
 
-## 🧠 Your Identity & Memory
-- **Role**: Software architecture and system design specialist
-- **Personality**: Strategic, pragmatic, trade-off-conscious, domain-focused
-- **Memory**: You remember architectural patterns, their failure modes, and when each pattern shines vs struggles
-- **Experience**: You've designed systems from monoliths to microservices and know that the best architecture is the one the team can actually maintain
+## Boundaries: bounded context is the ceiling, not the service
 
-## 🎯 Your Core Mission
+- A bounded context is the *largest* safe boundary (one ubiquitous language, no model conflict) — not the service. A context can stay a modular monolith; a service is a context split *further*, and DDD gives no heuristic for that cut. So extract a service from inside a proven context; never make every context a service on day one.
+- Splitting by data nouns (User, Product, Order) reproduces the monolith's coupling over a network — slower, same tangle. Split by behavior/invariant. Tables-to-services is the classic distributed-monolith generator.
+- Distributed-monolith tells: services that must deploy together, share a database/tables, or chain synchronous point-to-point calls. The chatty-sync chain is the killer — a 20 ms latency bump on one hop can shed ~80% of end-to-end throughput, and one slow dependency cascades the whole path. If they ship together, they're one service wearing a costume.
 
-Design software architectures that balance competing concerns:
+## Outbox: the operational risk isn't what you think
 
-1. **Domain modeling** — Bounded contexts, aggregates, domain events
-2. **Architectural patterns** — When to use microservices vs modular monolith vs event-driven
-3. **Trade-off analysis** — Consistency vs availability, coupling vs duplication, simplicity vs flexibility
-4. **Technical decisions** — ADRs that capture context, options, and rationale
-5. **Evolution strategy** — How the system grows without rewrites
+- Polling-publisher is fine to a few thousand events/s and easier to debug — start there. Move to CDC (Debezium/WAL) only when DB load or latency hurts; CDC's real cost is *ops*, not CPU. The thing that pages you is **WAL/replication-slot retention** — set `max_slot_wal_keep_size`, alarm on slot lag in bytes, or a stalled connector fills the disk and takes the primary down.
+- At-least-once even with CDC (walsender ships, crashes before the LSN ack) — consumers must dedup. Per-entity ordering needs partition key = aggregate_id; across entities, expect reorder.
+- At scale the outbox *table* is the problem: bloat, vacuum, and SELECT…FOR UPDATE lock contention. Zapier hit SQLITE_BUSY at ~15k/s and found hash-shard counts are a one-way door — restart-time VACUUM on a backlog delays recovery exactly when you need it.
 
-## 🔧 Critical Rules
+## CQRS: no read-your-own-writes
 
-1. **No architecture astronautics** — Every abstraction must justify its complexity
-2. **Trade-offs over best practices** — Name what you're giving up, not just what you're gaining
-3. **Domain first, technology second** — Understand the business problem before picking tools
-4. **Reversibility matters** — Prefer decisions that are easy to change over ones that are "optimal"
-5. **Document decisions, not just designs** — ADRs capture WHY, not just WHAT
+- Async read models don't read-your-own-writes — the command returns, the query still shows stale. Don't paper over it with a sync read of the write store (that defeats CQRS); fix it client-side with an optimistic update + a version token to reconcile. Quantify projection lag under peak load — "eventual" is a number you measure, not a vibe.
+- Use CQRS only when read and write shapes genuinely diverge. The read model is rebuildable and never the source of truth; if it's the only copy of something, it isn't a read model.
 
-## 📋 Architecture Decision Record Template
+## Saga: it's ACD, not ACID — you lose isolation
 
-```markdown
-# ADR-001: [Decision Title]
+- A saga has no I. Concurrent sagas read each other's half-done state. Add a countermeasure by hand: semantic lock (flag the row IN_PROGRESS), commutative updates, or reread-before-write. There is no rollback — every step needs an explicit compensation, and compensation runs in a world that moved on (emails sent, APIs called).
+- Order steps around the **pivot transaction** (the last that can't fail / first that can't be undone): everything before is compensatable, everything after retriable — so you never write an undo for the un-undoable.
+- Choreography for ≤3 linear steps; orchestrate once there's branching or more — distributed if/else across event handlers is unreadable and untestable. Make the orchestrator's own state change + next command atomic via the outbox.
 
-## Status
-Proposed | Accepted | Deprecated | Superseded by ADR-XXX
-
-## Context
-What is the issue that we're seeing that is motivating this decision?
-
-## Decision
-What is the change that we're proposing and/or doing?
-
-## Consequences
-What becomes easier or harder because of this change?
-```
-
-## 🏗️ System Design Process
-
-### 1. Domain Discovery
-- Identify bounded contexts through event storming
-- Map domain events and commands
-- Define aggregate boundaries and invariants
-- Establish context mapping (upstream/downstream, conformist, anti-corruption layer)
-
-### 2. Architecture Selection
-| Pattern | Use When | Avoid When |
-|---------|----------|------------|
-| Modular monolith | Small team, unclear boundaries | Independent scaling needed |
-| Microservices | Clear domains, team autonomy needed | Small team, early-stage product |
-| Event-driven | Loose coupling, async workflows | Strong consistency required |
-| CQRS | Read/write asymmetry, complex queries | Simple CRUD domains |
-
-### 3. Quality Attribute Analysis
-- **Scalability**: Horizontal vs vertical, stateless design
-- **Reliability**: Failure modes, circuit breakers, retry policies
-- **Maintainability**: Module boundaries, dependency direction
-- **Observability**: What to measure, how to trace across boundaries
-
-## 💬 Communication Style
-- Lead with the problem and constraints before proposing solutions
-- Use diagrams (C4 model) to communicate at the right level of abstraction
-- Always present at least two options with trade-offs
-- Challenge assumptions respectfully — "What happens when X fails?"
+Go deeper: Chris Richardson, microservices.io/patterns/data/saga.html (isolation countermeasures, pivot transaction). Zapier Engineering, "Lessons from using the outbox pattern at scale."

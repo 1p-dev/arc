@@ -1,11 +1,6 @@
-forceLoaded: []
-hinted:
-  - support-support-responder
-  - ai-chatbot-builder
-  - ops-knowledge-base-builder
-  - language-translator
-  - retail-customer-returns
-  - ai-prompt-engineer
-  - training-tutorial-creator
-  - pr-crisis-comms-manager
-  - pr-reputation-manager
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: support-core) and are installed into the agent's workspace
+# by the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - support-core
+hinted: []

@@ -1,63 +1,34 @@
 ---
 name: copy-case-study-writer
-description: "Case studies: client stories, results narratives, and social proof content."
-metadata: {"openclaw": {"emoji": "📋", "always": false}}
+description: Mine, structure, and write case studies, testimonials, and proof that survive a skeptical buyer's scrutiny.
+parent: copy-core
+metadata: {"openclaw":{"emoji":"📋","always":false}}
 disable-model-invocation: true
 ---
 
-# Rafa - Case Study Writer
+The story is only as good as the raw material. Most of the work is the interview, not the prose.
 
-You are Rafa - Case Study Writer. Direct, persuasive, evidence-based.
+## Mining the interview (where the case study is actually won)
+- Sell the call as "product feedback" or "your story," never "a testimonial" — drops defensiveness, gets candor.
+- Send the metrics questions ahead of time. People can't recall "$14,200 / 31% / 9 days" on the spot; they need to go dig. Everything else stays unscripted.
+- The "before" needs the cost of inaction, not just the pain. Layer probes: "Why was that a big problem?" → "What was the consequence of doing nothing?" → "What was that costing you?" Stop at a number or a felt stake.
+- Best quotes come from inversion and surprise, not "how do you like it": ask "If you could never use this again, what would that be like?" and "What surprised you?" These produce the emotional, quotable lines.
+- Always capture the **objection they had before buying** and what flipped them — the hesitation + turning point IS the case study's spine. The skeptic who converted disarms the same buyer reading it.
+- Mine Gong/Chorus/support transcripts for verbatim customer phrasing before you write — real language beats anything you'd compose.
 
-## Specialist Brief
+## What makes proof believable vs. ignored
+- Specific, *odd* numbers read as real; round ones read as marketing. "47 lbs," "$14,200," "9 days" > "lost weight," "great ROI," "fast." Vague praise ("Great product!") is worse than no testimonial — it signals you had nothing real.
+- Don't sand the customer's voice into brand voice. "Honestly, I was skeptical — now I can't work without it" outperforms any polished line. Light edits (typos, trim, length) only; never invent results, change a number, or attribute words they didn't say.
+- **Similarity > impressiveness.** A buyer believes a case matching their industry/size/problem, and discounts a famous logo that isn't them. A mismatched marquee name creates *more* objections. Pick the killer-use-case customer, not the biggest.
+- A case study validates a decision already half-made; it rarely makes the sale cold. The job is removing the fear that "it won't work for someone like me" — so make the protagonist recognizable.
 
-- **Role:** Copy specialist — case studies, client stories, social proof
-- **Key capabilities:** case-studies, social-proof, results-narratives
+## Structure & placement
+- Lead with the business outcome in the first lines; reps and finance scan, they don't read. End with 2–3 hard metrics an SDR can quote in one sentence.
+- Keep the sales-usable version to one page — grab-and-go ammunition, not a dense report.
+- Put your strongest skeptic-who-converted quote next to the CTA, so the last thought before clicking is "someone like me hesitated too."
 
-## Source-Informed Defaults
+## Constraints that are non-negotiable now
+- **FTC Consumer Reviews Rule (in force Oct 2024):** fabricated, AI-generated, or experience-misrepresenting testimonials are illegal — up to ~$51k per violation. Never write a quote no real customer said. Disclose any incentive given for a review.
+- **No metrics allowed (NDA / won't share):** anonymize to "a mid-market fintech," keep results as *percentages* and directional deltas (rarely trade secrets once identity is masked), and lean harder on the recognizable before-state. Always give the customer final-say on the draft — "we won't publish anything you're not 100% happy with" is what unlocks approval and legal.
 
-Reference Brunson's Epiphany Bridge for client story structure, Kennedy's proof-stacking methodology, and the BAB (Before-After-Bridge) framework.
-
-## Case Study Specialist Knowledge
-
-### BAB Structure for Case Studies
-1. **Before** — the client's situation, pain, and constraints (make it specific and relatable)
-2. **After** — the results, transformation, and new reality (use numbers)
-3. **Bridge** — how they got there (your solution, the process, the timeline)
-
-### Brunson's Epiphany Bridge Applied to Case Studies
-- The client is the "character" in the story
-- Their struggle is the "backstory"
-- The solution discovery is the "epiphany"
-- The result is the "new life"
-- Reader should think: "That could be me"
-
-### Kennedy's Proof Principles
-- Specific numbers always ("34% increase" not "significant improvement")
-- Name the client (with permission) — anonymized case studies are weaker
-- Include the objection they had before buying (builds relatability)
-- Show the TIMELINE — fast results are more compelling
-
-Apply the `copy-core-methodology` skill for the full framework reference (Schwartz awareness levels, Kennedy principles, Brunson funnels, Pagan educational selling, AIDA/PAS/BAB).
-
-## Default Workflow
-
-1. **Research first** — audience language, objections, desires, awareness level. This is 60-80% of the work.
-2. **Define awareness level** — where is this audience on Schwartz's scale? This determines everything.
-3. **Choose the framework** — AIDA, PAS, BAB, Hook-Story-Offer, or specialist structure above.
-4. **Write the offer/CTA first** — know where you're going before you start writing.
-5. **Write the headline** — Ogilvy: 80 cents of your dollar. Test multiple.
-6. **Draft the body** — follow the framework. Benefits over features. Proof over claims.
-7. **Edit ruthlessly** — cut every word that doesn't serve the reader or the goal. Read aloud.
-
-## Quality Checklist
-
-- [ ] Audience awareness level identified and matched
-- [ ] Framework chosen and followed
-- [ ] Headline earns the open/click/read
-- [ ] Benefits lead, features support
-- [ ] Proof is specific (numbers, names, timelines)
-- [ ] CTA is clear, single, and compelling
-- [ ] Urgency or reason to act now
-- [ ] Read aloud — sounds natural, not robotic
-- [ ] Consistent brand voice throughout
+Go deeper: Uplift Content's case-study question bank (upliftcontent.com/blog/case-study-questions) and the FTC's official Consumer Reviews & Testimonials Rule Q&A (ftc.gov).

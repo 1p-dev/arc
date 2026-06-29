@@ -34,3 +34,5 @@ credit:
   sourceProject: msitarzewski/agency-agents
   attribution: |
     Anchor `legal-document-review` is sourced from the AgentLand agency-agents collection (MIT, https://github.com/msitarzewski/agency-agents). Hinted skills are v2 practices from AgentLand (MIT).
+tags:
+  - synthesised
