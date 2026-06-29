@@ -1,5 +1,5 @@
-import { useContext, useMemo, useState } from "react";
-import { Brain, Loader2, Lock } from "lucide-react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { Brain, Lock } from "lucide-react";
 import { GatewayContext } from "@/gateway/store";
 import { useMemorySystemList } from "@/monitors/hooks";
 import {
@@ -30,12 +30,31 @@ function effectiveEntry(access: AccessJson, agentId: string): AccessAgentEntry {
 export function AgentMemoryAccess({ agentId }: { agentId: string }) {
   const gw = useContext(GatewayContext);
   const systems = useMemorySystemList();
-  const [savingSlug, setSavingSlug] = useState<string | null>(null);
+  // Optimistic overrides keyed by slug. The switch reflects the click
+  // instantly; the override is dropped once the monitor's data catches up
+  // (so there's no flick-back while update_access + the refresh round-trip).
+  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
 
   const rows = useMemo(
     () => [...systems].sort((a, b) => (a.title ?? a.slug).localeCompare(b.title ?? b.slug)),
     [systems],
   );
+
+  // Reconcile: drop an optimistic override once server data matches it.
+  useEffect(() => {
+    setOptimistic((prev) => {
+      if (Object.keys(prev).length === 0) return prev;
+      let changed = false;
+      const next = { ...prev };
+      for (const sys of systems) {
+        if (sys.slug in next && effectiveEntry(sys.access_json, agentId).s === next[sys.slug]) {
+          delete next[sys.slug];
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [systems, agentId]);
 
   async function toggle(sys: MemorySystemRow, next: boolean) {
     if (!gw) return;
@@ -50,15 +69,16 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
       ...sys.access_json,
       agents: { ...sys.access_json.agents, [agentId]: nextEntry },
     };
-    setSavingSlug(sys.slug);
+    setOptimistic((o) => ({ ...o, [sys.slug]: next })); // instant UI, no flick-back
     try {
       await updateMemorySystemAccess(gw, sys.slug, nextAccess);
-      // The memory-systems monitor refreshes from the `memory_systems.updated`
-      // event the RPC emits, so the toggle reflects the new on-disk state.
     } catch (err) {
+      setOptimistic((o) => {
+        const n = { ...o };
+        delete n[sys.slug]; // revert to server state on failure
+        return n;
+      });
       toast.error(`Failed to update memory access: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSavingSlug(null);
     }
   }
 
@@ -90,9 +110,12 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
 
       <div className="rounded-xl border border-border divide-y divide-border/60 overflow-hidden">
         {rows.map((sys) => {
-          const eff = effectiveEntry(sys.access_json, agentId);
           const isOwner = sys.access_json.owners.includes(agentId);
-          const saving = savingSlug === sys.slug;
+          const checked = isOwner
+            ? true
+            : sys.slug in optimistic
+              ? optimistic[sys.slug]
+              : effectiveEntry(sys.access_json, agentId).s;
           return (
             <div key={sys.slug} className="flex items-center gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
@@ -109,16 +132,12 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
                   <p className="text-xs text-muted-foreground truncate mt-0.5">{sys.summary}</p>
                 )}
               </div>
-              {saving ? (
-                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
-              ) : (
-                <Switch
-                  checked={isOwner ? true : eff.s}
-                  disabled={isOwner}
-                  onCheckedChange={(v) => void toggle(sys, v)}
-                  aria-label={`Include ${sys.title ?? sys.slug} in ${agentId} search context`}
-                />
-              )}
+              <Switch
+                checked={checked}
+                disabled={isOwner}
+                onCheckedChange={(v) => void toggle(sys, v)}
+                aria-label={`Include ${sys.title ?? sys.slug} in ${agentId} search context`}
+              />
             </div>
           );
         })}
