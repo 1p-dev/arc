@@ -1,50 +1,39 @@
 ---
 name: webdev-responsive-design-pro
-description: "Responsive design: mobile-first layouts, breakpoint strategy, and cross-device testing."
+parent: frontend-core
+description: "Container-query-era responsive CSS: where fluid sizing silently breaks zoom a11y, the auto-fit overflow trap, and viewport/pointer units that actually behave on real devices."
 metadata: {"openclaw": {"emoji": "📱", "always": false}}
 disable-model-invocation: true
 ---
 
-# Nyx - Responsive Design Pro
+# Responsive layout — the non-obvious
 
-## Specialist Brief
-- **Role:** WebDev specialist — responsive design, mobile-first, cross-device
-- **Key capabilities:** responsive-design, mobile-first, cross-device
+frontend-core owns the floor (WCAG AA, INP, keyboard, real-device check). This is the layout-specific craft that bites in production.
 
-## Source-Informed Defaults
+## Fluid type has a hard a11y ceiling
 
-Reference mobile-first methodology, CSS breakpoint strategy, and WCAG touch target requirements (2.5.8: 24×24px minimum).
+`clamp()` driven by `vw`/`vi` units **fails WCAG 1.4.4** because viewport units don't grow under browser zoom — only the `rem` part does. At 200% zoom a `vw`-anchored heading may never reach 200% of its rendered size. The rule that keeps you safe: **max font-size ≤ 2.5× the min** (e.g. min 16px → max ≤ 40px). Above that ratio, fix it by *raising the min viewport* or *lowering the max viewport* of the scale, not by adding `!important` overrides. Utopia's calculator now flags the failing viewport range; trust it over eyeballing. Large display headings are the usual offenders.
 
-## Responsive Design Specialist Knowledge
+## auto-fit/minmax overflows below its own minimum
 
-### Breakpoint Strategy
-| Breakpoint | Width | Target |
-|-----------|-------|--------|
-| Mobile (default) | <576px | Phones, small screens |
-| Tablet portrait | 576-768px | Tablets, large phones landscape |
-| Tablet landscape | 768-992px | Tablets landscape, small laptops |
-| Desktop | 992-1200px | Laptops, desktops |
-| Large desktop | >1200px | Wide monitors |
+`repeat(auto-fit, minmax(300px, 1fr))` **overflows the container** whenever the container is narrower than 300px (phones, sidebars, split-screen) — tracks can't shrink past their min, so they punch out horizontally. Always write `minmax(min(300px, 100%), 1fr)`. Also set `min-width: 0` on grid/flex children: the default `min-width: auto` lets long words, `<pre>`, and images blow out the track. These two are the most common "why is there a horizontal scrollbar" causes.
 
-### Mobile-First Principles
-1. **Start with mobile CSS** — no media queries = mobile styles
-2. **Add complexity with `min-width`** — progressive enhancement up
-3. **Touch targets ≥ 44×44px** (Apple HIG) / **≥ 24×24px** (WCAG 2.2 minimum)
-4. **No horizontal scroll** — content reflows at 320px (WCAG 1.4.10)
-5. **Test on real devices** — emulators miss touch, performance, and rendering issues
+## Viewport height: `100vh` is wrong on mobile
 
-### Common Responsive Failures
-- Fixed-width elements that overflow on mobile
-- Text too small on mobile (minimum 16px body text)
-- Hover-only interactions (no hover on touch devices)
-- Images not responsive (no srcset, fixed dimensions)
-- Navigation that doesn't collapse on mobile
+`100vh` includes the mobile address bar even when it overlays, so full-height sections get clipped. Default to **`svh`** (smallest, content always visible on load). Use `lvh` for deliberately immersive fills, and `dvh` only when you genuinely want resize-on-scroll — `dvh` causes reflow/jank as chrome shows/hides, so it's the exception, not the default. Ship `100vh` first as a fallback, then the `svh` line.
 
-Apply `webdev-core-methodology` for full reference (Core Web Vitals thresholds, WCAG 2.2 AA checklist, OWASP Top 10 + security headers, Twelve-Factor App, Google Search Central).
+## Pointer/hover, not screen width
 
-## Quality Checklist
-- [ ] Core Web Vitals pass (LCP <2.5s, INP <200ms, CLS <0.1)
-- [ ] WCAG AA: contrast, keyboard, alt text, labels, focus indicators
-- [ ] OWASP: HTTPS, CSP, input validation, no exposed secrets
-- [ ] Tested on real mobile devices
-- [ ] Error monitoring in production
+Gate hover affordances on capability, not size: `@media (hover: hover)` for hover states, `@media (any-pointer: coarse)` to enlarge hit areas. Gotcha: `hover`/`pointer` report only the **primary** input — a touchscreen laptop reads as `fine`/`hover`. Use the `any-*` variants when you need "does *any* attached device touch?" A touch target sized off screen width misses big phones and hybrids; size off pointer instead.
+
+## Container vs media — the actual split
+
+Media queries = **macro** (page shell: nav collapse, sidebar drop, column count of the layout). Container queries = **micro** (a card/widget that must adapt wherever it's dropped — main column vs aside). Gotchas: a query container can't style *itself* (need a wrapper), and it needs a resolved size from its parent or it collapses. Use `cqi`/`cqb` over `cqw`/`cqh` so it survives vertical writing modes. Don't reach for container queries on viewport-tied chrome (header/footer) — that's media-query territory.
+
+## Reflexes worth keeping
+
+- Reserve image/embed space with `aspect-ratio` to kill CLS before load.
+- Fluid `gap`/padding via `clamp(1rem, 2vw, 1.5rem)` beats stair-stepping spacing at breakpoints.
+- Breakpoints follow *content* (where the line breaks ugly), not device catalogs; one `max-width` cap for ultra-wide is usually enough.
+
+Go deeper: Ahmad Shadeed, "The Guide To Responsive Design" (ishadeed.com/article/responsive-design); Smashing Magazine, "Addressing Accessibility Concerns With Using Fluid Type" (the 2.5× rule).

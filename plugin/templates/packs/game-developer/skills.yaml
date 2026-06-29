@@ -1,7 +1,3 @@
-forceLoaded: []
-hinted:
-  - game-audio-engineer
-  - level-designer
-  - narrative-designer
-  - technical-artist
-  - copy-script-writer
+forceLoaded:
+  - game-design-core
+hinted: []

@@ -1,7 +1,6 @@
-forceLoaded: []
-hinted:
-  - dev-data-engineer
-  - dev-scraping
-  - analytics-tracking-setup-pro
-  - engineering-ai-data-remediation-engineer
-  - data-consolidation-agent
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: data-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - data-core
+hinted: []

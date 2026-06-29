@@ -1,8 +1,6 @@
-forceLoaded: []
-hinted:
-  - product-trend-researcher
-  - strategy-icp-builder
-  - strategy-marketing-strategist
-  - analytics-customer-journey-analyst
-  - social-listener
-  - prospecting-icp-researcher
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: research-core) and are installed into the agent's workspace
+# by the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - research-core
+hinted: []

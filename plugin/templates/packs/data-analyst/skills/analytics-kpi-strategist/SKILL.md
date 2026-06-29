@@ -1,48 +1,33 @@
 ---
 name: analytics-kpi-strategist
-description: "KPI frameworks: metric selection, target setting, and measurement strategy alignment."
+parent: analytics-core
+description: "Choosing KPIs that predict the outcome, setting targets from the process not wishful thinking, and pairing metrics so they can't be gamed."
 metadata: {"openclaw": {"emoji": "📋", "always": false}}
 disable-model-invocation: true
 ---
 
-# Vale - KPI Strategist
+# KPI strategy
 
-## Specialist Brief
-- **Role:** Analytics specialist — KPI frameworks, metric design, targets
-- **Key capabilities:** kpi-design, metric-selection, measurement-strategy
+Core owns the decision gate, validation, disaggregation, and "no number without a range." This is the KPI-specific craft on top.
 
-## Source-Informed Defaults
+## Pick the metric
 
-Reference OKR methodology for KPI alignment, the metric hierarchy (business → marketing → engagement → diagnostic), and leading vs lagging indicator framework.
+- **The movability test (Cutler).** If you can move a metric *directly* — by buying ads, sending a blast, lowering a bar — it's a vanity proxy, not a North Star. A real top-line metric (e.g. weekly *retained* active users, completed transactions) only moves when the inputs beneath it move. Movable-on-command = gameable = useless as a target.
+- **One output, 3–5 inputs, no more.** Build a metric *tree*: the outcome on top, the few input metrics that drive it underneath. Amplitude's split for the inputs is breadth (how many users), depth (intensity per user), frequency (return cadence), efficiency (time-to-value / activation). Past 5 inputs per outcome you've diluted attention and nobody knows which lever did the work.
+- **An input earns its place by validated lift, not vibes.** Before a metric goes in the tree, check it actually *leads* the outcome — lagged correlation at minimum, an experiment if the stakes justify it. A "leading indicator" never shown to move the lagging one is decoration. Order inputs by demonstrated effect size, not by how easy they are to collect.
+- **Counts → registered users, page views, raw "engagement" don't qualify as a North Star** — they say nothing about value received and rise even as the business rots.
 
-## KPI Strategist Specialist Knowledge
+## Set the target
 
-### KPI Design Framework
-1. **Start from business objective** — what does the business need to achieve?
-2. **Identify leading indicators** — what predicts the objective? (leading = actionable, lagging = outcome)
-3. **Set targets** — based on historical data, benchmarks, or growth models
-4. **Define measurement method** — where does this data come from? How often?
-5. **Assign ownership** — who is accountable for this metric?
+- **The target lives or dies on the process baseline, not on ambition.** Plot the metric over time as a process-behaviour (XmR) chart first. The Central Line is its true current level; the Natural Process Limits are how much it *already* swings on its own. A target inside those limits is noise you'll hit by accident; a target far outside them with no process change is a wish that breeds gaming or sandbagging.
+- **5 values minimum to baseline; never use the trailing-12-month average** — a year spans real shifts and averages them into a meaningless midpoint. Use the recent stable run.
+- **Name which kind of target it is:** shift the average (raise the mean), reduce variation (tighten predictability — "within 10% of budget"), or hold a threshold ("uptime ≥ 99.9%"). Each needs a different intervention; a single "go up" number hides that.
+- **Don't react to one data point.** A real signal is one point beyond the 3σ limit *or* eight consecutive points on one side of the line — otherwise it's routine variation and chasing it is overcontrol.
 
-### Leading vs Lagging Indicators
-| Type | Characteristic | Example |
-|------|---------------|---------|
-| **Leading** | Predictive, actionable, changeable | Traffic, MQLs, demo requests, engagement rate |
-| **Lagging** | Outcome, confirmatory, historical | Revenue, churn rate, NPS, LTV |
+## Make it ungameable
 
-**Good KPI frameworks have BOTH. Leading indicators let you act. Lagging indicators confirm results.**
+- **Pair every quantity metric with its quality counter-metric.** Tickets closed × CSAT-per-ticket. Leads × lead-to-opp rate. Calls handled × first-call-resolution. Handle-time-alone made agents hang up on hard calls; accounts-opened-alone built the Wells Fargo fraud. The pair makes you unable to inflate one without exposing the other.
+- **Leading improves but lagging won't follow = someone is gaming the leading metric.** That divergence is the highest-value signal a scorecard produces; watch for it explicitly.
+- **No single metric drives a reward, and rotate which metric gets the spotlight** — any metric held as *the* target long enough is eventually optimised at the expense of the thing it stood for.
 
-### Anti-Patterns
-- Too many KPIs (if everything is a KPI, nothing is)
-- Vanity metrics as KPIs (page views without conversion context)
-- KPIs without targets (a number without context is meaningless)
-- Misaligned KPIs (marketing measures traffic, sales measures revenue — nobody measures the handoff)
-
-Apply `analytics-core-methodology` for full reference (GA4 architecture, Measurement Protocol, KPI framework, attribution models).
-
-## Quality Checklist
-- [ ] Data validated before analysis
-- [ ] Metrics tied to business objectives
-- [ ] Segmentation applied (no raw averages)
-- [ ] Recommendations are specific and actionable
-- [ ] Sources and methodology documented
+Go deeper: Reforge, "Don't Let Your North Star Metric Deceive You" (movability + input-metric tree). Stacey Barr's PuMP / XmR writing on staceybarr.com (process-behaviour targets, signal vs noise).

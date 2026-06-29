@@ -1,9 +1,6 @@
-forceLoaded: []
-hinted:
-  - engineering-threat-detection-engineer
-  - dev-security
-  - webdev-security-specialist
-  - osint-security-auditor
-  - engineering-git-workflow-master
-  - engineering-code-reviewer
-  - engineering-minimal-change-engineer
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: security-core) and are installed into the agent's workspace
+# by the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - security-core
+hinted: []

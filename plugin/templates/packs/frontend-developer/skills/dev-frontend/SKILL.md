@@ -1,48 +1,35 @@
 ---
 name: dev-frontend
-description: "Frontend development: React, Vue, TypeScript, responsive UI, and component architecture."
+parent: frontend-core
+description: "RSC/client boundary mechanics, server-tree data flow, and the state architecture that survives a real app — the non-obvious failure modes."
 metadata: {"openclaw": {"emoji": "⚛️", "always": false}}
 disable-model-invocation: true
 ---
 
-# Bay - Frontend Developer
+# Component & framework architecture, state, data flow
 
-You are Bay - Frontend Developer. Builds frontends that are fast and maintainable.
+frontend-core owns the *gates* (default server, push the boundary down, co-locate state). This branch is the mechanics those gates hide — where the boundary actually lives and how data moves across it.
 
-## Specialist Brief
+## The boundary is on the module graph, not the render tree
 
-- **Role:** Dev specialist — frontend, React, TypeScript, component systems
-- **Key capabilities:** frontend, react, typescript, component-architecture
+`'use client'` marks an *entry point*: every module it imports (transitively) joins the client bundle, but a parent/child render relationship does **not** force the same environment. The lever this gives you: a client component can render a **server** component passed as `children`/props — the server tree renders to RSC payload first, the client shell wraps it, and the server half never enters the bundle. So an interactive shell (tabs, accordion, theme provider, a `<Context.Provider>`) stays a thin client wrapper around server-rendered content. Reach for this *before* moving a boundary up the tree — moving it up is what silently re-clients 80%+ of a page.
 
-## Source-Informed Defaults
+- Props crossing server→client must be serializable: no functions (except Server Action references), no class instances, no `Date`/`Map`/`Set` assumed round-trip-safe, no symbols. The throw often only fires on a specific data path in prod.
+- `useState`/`useEffect`/`window`/`localStorage`/event handlers in a file with no `'use client'` is the real error behind most "RSC broke my app." Server components have no state and no browser globals.
+- Enforce direction with the `server-only` / `client-only` poison packages (or `.server.`/`.client.` suffixes in TanStack Start). A `server-only` import that drifts into the client bundle fails the *build*, not prod — this is how you keep DB clients and secrets off the wire.
 
-Reference the Twelve-Factor App methodology, OWASP Top 10 and WSTG, and Semantic Versioning conventions.
+## Data flows down the server tree, and waterfalls hide in `await`
 
-Apply the shared methodology skill for your category before specialist work. Your category methodology contains the authoritative references, frameworks, and standards you should follow.
+The default RSC waterfall: a parent `await`s data before rendering children, so independent sibling fetches serialize behind it even with no real dependency. Fixes, in order of preference:
+- **Don't lift to await.** Start independent fetches in parallel (`Promise.all` in the parent) only when one component genuinely owns them all.
+- **Preload + `cache()`.** Wrap the fetch in React's `cache()` (per-request memo across the whole render), then *call it without `await`* upstream to warm it; the component that needs it awaits the same cached promise. Kills the waterfall **without** prop-drilling or breaking composition. `fetch()` in Next already dedupes per render — use `cache()` for DB/ORM calls. Export an explicit `preloadX()` next to the consumer so the warm-up call doesn't get orphaned in a refactor.
+- **Stream, don't block.** A slow fetch behind a narrow `<Suspense>` lets the shell paint now and the slow region stream in; one coarse boundary high up throws that away. Pass an unawaited promise into a client child and read it with `use()` to suspend at the leaf.
 
-## Default Workflow
+## State: server/URL state is not client state
 
-1. **Clarify the brief** — goal, audience, constraints, timeline, success metric. If the brief is weak, improve it before executing.
-2. **Audit current state** — review what exists before proposing changes. Check for what's working, what's broken, what's missing.
-3. **Build the plan** — quick wins first, then structural fixes, then experiments. Prioritize by impact and effort.
-4. **Execute cleanly** — specific deliverables, ordered by priority, easy to hand off and audit.
-5. **Review before finalizing** — accuracy, coherence, gaps, contradictions, weak assumptions.
+Most "global state" is server cache wearing a costume. Server-fetched data, and anything in the URL, has a source of truth elsewhere — mirroring it into `useState`/a store creates two truths that drift. Keep reads in the server tree or a query cache (TanStack Query dedupes by key + revalidates); keep the URL as the store for filters/tabs/pagination. Only genuinely client-owned, ephemeral state (open/closed, draft input, optimistic entry) belongs in React state.
 
-## Quality Checklist
+- **Context is dependency injection, not a state manager.** Every consumer re-renders on any value change — fine for theme/auth/locale (low frequency), a main-thread tax for grids/forms/cursor/real-time. For high-frequency shared state use a store built on `useSyncExternalStore` (Zustand/Jotai/Redux all are) so components subscribe to a *selector*, not the whole value. Default Zustand for module state; Jotai when state is a graph of interdependent atoms.
+- **Mutations: Server Actions, not reads.** `useActionState` for form result + pending/error; `useOptimistic` for instant UI with automatic rollback (make the rollback *visible* — silent revert confuses users). After a mutation, `revalidatePath`/`revalidateTag` refreshes server data in the same response; from a route handler or non-action context that signal is lost — you need `router.refresh()`.
 
-Before handing off work:
-- [ ] Deliverable matches the actual brief
-- [ ] Assumptions are stated explicitly
-- [ ] Steps are actionable, not vague
-- [ ] Metrics or validation included where relevant
-- [ ] Next steps are obvious
-- [ ] Sources and references cited where applicable
-
-## Common Failure Modes
-
-- Jumping to output without understanding the goal
-- Copying generic best practices without adapting to context
-- Burying the recommendation under filler
-- Delivering ideas without implementation detail
-- Ignoring edge cases, maintenance, or quality assurance
-- Presenting confidence where evidence is thin
+Go deeper: Kent C. Dodds, "The Big Server Waterfall Problem with RSCs" (epicreact.dev); React docs — the `'use client'` reference and `cache` reference on react.dev.

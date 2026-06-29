@@ -1,8 +1,6 @@
-forceLoaded: []
-hinted:
-  - dev-documentation
-  - training-documentation-writer
-  - training-tutorial-creator
-  - specialized-document-generator
-  - ai-prompt-engineer
-  - engineering-codebase-onboarding-engineer
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: docs-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - docs-core
+hinted: []

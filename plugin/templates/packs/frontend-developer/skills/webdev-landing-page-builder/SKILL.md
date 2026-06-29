@@ -1,47 +1,33 @@
 ---
 name: webdev-landing-page-builder
-description: "Landing pages: fast builds, conversion optimization, and A/B test variants."
+parent: frontend-core
+description: "Conversion landing pages — fast first-paint hero/CTA and A/B variants that survive contact with statistics."
 metadata: {"openclaw": {"emoji": "📄", "always": false}}
 disable-model-invocation: true
 ---
 
-# Dean - Landing Page Builder
+# Conversion landing pages
 
-## Specialist Brief
-- **Role:** WebDev specialist — landing pages, conversion-focused builds
-- **Key capabilities:** landing-pages, conversion-optimization, rapid-builds
+frontend-core owns the CWV budgets, INP, semantic/a11y gates, and the server/client boundary. This branch is the conversion-and-experiment layer on top. Don't restate the vitals — earn them on a page whose whole job is one decision.
 
-## Source-Informed Defaults
+## The first paint is the conversion
 
-Reference Core Web Vitals (critical for conversion — slow pages kill conversions), CRO principles from Design methodology, and mobile-first implementation.
+- **Message match is the largest single lever**, ahead of any CTA-colour tweak. The H1 must echo the ad/email/search term that sent the visitor — same promise, near-same words. Break scent and they bounce before reading. One promise above the fold, described plainly; the clever slogan is the enemy.
+- **1:1 attention ratio.** One campaign goal → one action. Every extra link (global nav, footer menu, "learn more") is a leak — strip the nav on paid-traffic pages.
+- **Form friction is measurable, not vibes.** Each field removed lifts completion; default to 3–5 fields and justify any sixth. Never lazy-load the form framework — a form that paints late is a form that isn't filled.
 
-## Landing Page Builder Specialist Knowledge
+## Fast first paint, the parts that bite
 
-### Landing Page Performance Priorities
-Speed directly impacts conversion:
-- 1-3s load time: bounce probability increases 32%
-- 1-5s load time: bounce probability increases 90%
-- 1-10s load time: bounce probability increases 123%
+- **Anti-flicker snippets are the silent LCP killer.** Client-side A/B tools (Optimizely, AB Tasty, Mutiny, VWO) hide the whole `<body>` with `opacity:0` until their JSON loads, then reveal — default reveal timeout ~4s. Real case: Adroll's LCP went 2.7s → 6.0s purely from the body-hide, despite render finishing at 2.9s. Fix: render variants **server-/edge-side** (no flicker, no snippet); if stuck client-side, hide *only the mutated elements* (`h1`, the CTA), never `body`.
+- **Preload ≠ priority.** A viewport image stays Low priority until Chrome finishes layout — too late. Put `fetchpriority="high"` on the *one* LCP element (Etsy +4%, 20–30% in lab); `<link rel=preload>` only fixes *discovery* (CSS-background heroes), so add `fetchpriority=high` there too. Boosting everything boosts nothing — pair it with lowering priority on below-fold/3p assets. Never `loading=lazy` the hero.
+- Inline the critical hero CSS in `<head>`; defer/remove third-party tags (analytics, chat, pixels each cost ~100–200ms and often block the main thread the CTA needs).
 
-### Technical Optimization Checklist
-- [ ] Hero image: WebP/AVIF format, properly sized, preloaded
-- [ ] Above-fold content renders in <1.5s (LCP target)
-- [ ] No layout shift on CTA button (CLS = 0)
-- [ ] Form loads instantly (no lazy-loaded form framework)
-- [ ] Mobile viewport: CTA visible without scrolling
-- [ ] Page weight: <500KB total for simple landing page
-- [ ] Third-party scripts: deferred or removed (each one adds ~100-200ms)
+## A/B variants that survive statistics
 
-### A/B Test Implementation
-- Use server-side or edge-side rendering for variants (no CLS flicker)
-- Ensure tracking fires consistently across variants
-- Minimum 2-week test duration for significance
+The trap is calling a winner that isn't one. ~1 in 8 tests reaches real significance; **≥80% of "winners" don't replicate.**
 
-Apply `webdev-core-methodology` for full reference (Core Web Vitals thresholds, WCAG 2.2 AA checklist, OWASP Top 10 + security headers, Twelve-Factor App, Google Search Central).
+- **Peeking destroys validity.** Repeatedly checking a fixed-horizon test inflates false-positive rate from 5% to 40%+. In A/A tests (identical pages) over half cross 95% "significance" at some point. Either pre-commit sample size *and* duration and don't look until done, or use a tool with **sequential / always-valid inference** built for continuous monitoring.
+- **Run ≥2 full business cycles, rounded to whole weeks** (21 days not 15) — behaviour swings by weekday. A fresh design draws a **novelty spike that decays in 1–3 weeks** for returning users; a "12% lift" at day 3 can be 0% by week 3.
+- Set a Minimum Detectable Effect up front (power 0.8, α 0.05); it sizes the test. A 2% lift that needs a dev sprint and doesn't move revenue is a loss — test the headline / offer / proof, not the button radius.
 
-## Quality Checklist
-- [ ] Core Web Vitals pass (LCP <2.5s, INP <200ms, CLS <0.1)
-- [ ] WCAG AA: contrast, keyboard, alt text, labels, focus indicators
-- [ ] OWASP: HTTPS, CSP, input validation, no exposed secrets
-- [ ] Tested on real mobile devices
-- [ ] Error monitoring in production
+Go deeper: DebugBear — "Anti-Flicker Snippets From A/B Testing Tools And Page Speed" (the body-hide mechanism, measured); Evan Miller — "Simple Sequential A/B Testing" (the peeking fix from first principles).
