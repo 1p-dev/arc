@@ -91,7 +91,12 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     try {
       const row = getMemorySystem(p.slug);
       if (!row) { respond(false, { error: `memory system not found: ${p.slug}` }); return; }
-      writeSettings(row.system_root, p.settings);
+      // Preserve zones across a whole-object settings write (the UI editor
+      // doesn't touch them) — otherwise a sleep/skill change would clobber a
+      // system's custom zone config.
+      const current = readSettings(row.system_root);
+      const merged: MemorySystemSettings = { ...p.settings, zones: p.settings.zones ?? current.zones };
+      writeSettings(row.system_root, merged);
       applySettingsToRow(p.slug);
       emitMemorySystemsUpdated(p.slug, { action: "settings_set" });
       respond(true, { ok: true });

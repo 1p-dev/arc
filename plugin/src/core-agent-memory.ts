@@ -21,6 +21,7 @@ import {
   writeSettings,
   applySettingsToRow,
   DEFAULT_SETTINGS,
+  DEFAULT_ZONES,
   type AccessJson,
   type MemorySystemSettings,
 } from "./memory-systems.js";
@@ -204,11 +205,13 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   const conceptsDir = path.join(memoryDir, "concepts");
   const libraryDir = path.join(memoryDir, "library");
   const eventsDir = path.join(memoryDir, "events");
+  const userDir = path.join(memoryDir, "user");
 
   await fs.mkdir(systemDir, { recursive: true });
   await fs.mkdir(inboxDir, { recursive: true });
   await fs.mkdir(libraryDir, { recursive: true });
   await fs.mkdir(eventsDir, { recursive: true });
+  await fs.mkdir(userDir, { recursive: true });
   if (spec.categories.length > 0) {
     await fs.mkdir(conceptsDir, { recursive: true });
     for (const c of spec.categories) {
@@ -241,6 +244,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   const settings: MemorySystemSettings = {
     sleep: { ...DEFAULT_SETTINGS.sleep },
     memory_write_skill: spec.styleSkill,
+    zones: DEFAULT_ZONES.map((z) => ({ ...z })),
   };
   const settingsPath = path.join(systemDir, "settings.json");
   if (!(await pathExists(settingsPath))) {

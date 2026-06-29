@@ -197,6 +197,7 @@ export function createMemorySystemSettingsSetTool() {
             enabled: typeof params.enabled === "boolean" ? params.enabled : current.sleep.enabled,
           },
           memory_write_skill: nextSkill,
+          zones: current.zones, // preserve — this tool doesn't edit zones
         };
         writeSettings(row.system_root, next);
         applySettingsToRow(slug);

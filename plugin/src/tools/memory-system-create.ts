@@ -19,6 +19,7 @@ import {
   writeSettings,
   applySettingsToRow,
   DEFAULT_SETTINGS,
+  DEFAULT_ZONES,
   type AccessJson,
   type MemorySystemSettings,
 } from "../memory-systems.js";
@@ -229,6 +230,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         await fs.mkdir(memoryDir, { recursive: true });
         await fs.mkdir(path.join(memoryDir, "inbox"), { recursive: true });
         await fs.mkdir(path.join(memoryDir, "library"), { recursive: true });
+        await fs.mkdir(path.join(memoryDir, "events"), { recursive: true });
+        // user/ — the operator's own drop space (organize-once zone; see settings.zones)
+        await fs.mkdir(path.join(memoryDir, "user"), { recursive: true });
         if (categories.length > 0) {
           await fs.mkdir(path.join(memoryDir, "concepts"), { recursive: true });
           for (const c of categories) {
@@ -258,6 +262,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           // style_skill param wins over settings.memory_write_skill (the param
           // is the dedicated knob; settings is the override slot)
           memory_write_skill: styleSkillParam ?? settingsStyleSkill,
+          // Zones: honor a caller-supplied set, else the default
+          // (inbox/concepts/events curated, library sharded, user organize-once).
+          zones: Array.isArray((params.settings as any)?.zones)
+            ? (params.settings as any).zones
+            : DEFAULT_ZONES.map((z) => ({ ...z })),
         };
         // Don't overwrite an existing settings.json (idempotency)
         try {

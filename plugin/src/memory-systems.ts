@@ -83,6 +83,22 @@ export interface MemorySystemRow {
   last_sleep_at: string | null;
 }
 
+/** What an agent may do to a zone's structure inside memory/.
+ *  - curated:        agent continuously organizes (inbox -> concepts/events).
+ *  - organize-once:  one intelligent pass on a fresh drop, then hands-off (user/).
+ *  - sharded:        mechanical reshape for navigability only, never by meaning (library/).
+ *  - untouched:      never moved/renamed (mounts, sacred user structure). */
+export type ZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";
+
+export interface MemoryZone {
+  /** Folder under memory/ (e.g. "inbox", "library", "user", "drive"). */
+  path: string;
+  policy: ZonePolicy;
+  /** Optional external mount backing this zone (e.g. a Google Drive). Implies
+   *  the agent never reorganizes it — treated as `untouched`. */
+  mount?: string;
+}
+
 export interface MemorySystemSettings {
   sleep: {
     threshold_files: number;
@@ -97,12 +113,50 @@ export interface MemorySystemSettings {
    *  shape, WRITE.md is the local override. null = no skill, WRITE.md is
    *  the sole source (legacy engrams, bespoke systems). */
   memory_write_skill: string | null;
+  /** Zones under memory/ and their mutation policy. null/absent => DEFAULT_ZONES.
+   *  Governs who reorganizes each sub-area; everything under memory/ is still
+   *  Fold-indexed and searchable regardless of policy. */
+  zones: MemoryZone[] | null;
 }
 
 export const DEFAULT_SETTINGS: MemorySystemSettings = {
   sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
   memory_write_skill: null,
+  zones: null,
 };
+
+/** Default zone set: scaffolded on new systems, and the effective zones when
+ *  settings.zones is null/absent. inbox/concepts/events are the curated
+ *  evolving memory; library/ is a mechanically-sharded reference drop zone;
+ *  user/ is the operator's own space (organize once, then hands-off). */
+export const DEFAULT_ZONES: MemoryZone[] = [
+  { path: "inbox", policy: "curated" },
+  { path: "concepts", policy: "curated" },
+  { path: "events", policy: "curated" },
+  { path: "library", policy: "sharded" },
+  { path: "user", policy: "organize-once" },
+];
+
+const ZONE_POLICIES: ZonePolicy[] = ["curated", "organize-once", "sharded", "untouched"];
+
+/** The effective zones for a system: settings.zones if set, else DEFAULT_ZONES. */
+export function resolveZones(settings: MemorySystemSettings): MemoryZone[] {
+  return settings.zones && settings.zones.length > 0 ? settings.zones : DEFAULT_ZONES;
+}
+
+/** The policy governing a path under memory/ — matched on the top-level folder
+ *  (the zone). A `mount` forces `untouched`. Returns null when no zone matches
+ *  (an unknown top-level folder the operator added; caller decides how to treat
+ *  it — default to leaving it alone). */
+export function zonePolicyForPath(settings: MemorySystemSettings, relPathUnderMemory: string): ZonePolicy | null {
+  const top = relPathUnderMemory.replace(/^[\\/]+/, "").replace(/\\/g, "/").split("/")[0];
+  if (!top) return null;
+  for (const z of resolveZones(settings)) {
+    const zoneTop = z.path.replace(/^[\\/]+/, "").replace(/\\/g, "/").split("/")[0];
+    if (zoneTop === top) return z.mount ? "untouched" : z.policy;
+  }
+  return null;
+}
 
 export interface MemorySystemDetail extends MemorySystemRow {
   readme_md: string | null;
@@ -596,6 +650,23 @@ function settingsPath(systemRoot: string): string {
   return join(systemRoot, "system", "settings.json");
 }
 
+/** Parse + validate settings.json `zones`. Drops malformed entries; returns
+ *  null when none survive (caller falls back to DEFAULT_ZONES). */
+function parseZones(raw: unknown): MemoryZone[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: MemoryZone[] = [];
+  for (const z of raw) {
+    if (!z || typeof z !== "object") continue;
+    const path = typeof (z as any).path === "string" ? (z as any).path.trim() : "";
+    const policy = (z as any).policy;
+    if (!path || !ZONE_POLICIES.includes(policy)) continue;
+    const mountRaw = (z as any).mount;
+    const mount = typeof mountRaw === "string" && mountRaw.trim() ? mountRaw.trim() : undefined;
+    out.push(mount ? { path, policy, mount } : { path, policy });
+  }
+  return out.length > 0 ? out : null;
+}
+
 export function readSettings(systemRoot: string): MemorySystemSettings {
   const p = settingsPath(systemRoot);
   if (!existsSync(p)) return DEFAULT_SETTINGS;
@@ -612,6 +683,7 @@ export function readSettings(systemRoot: string): MemorySystemSettings {
         typeof parsed?.memory_write_skill === "string" && parsed.memory_write_skill.trim()
           ? parsed.memory_write_skill.trim()
           : null,
+      zones: parseZones(parsed?.zones),
     };
   } catch {
     return DEFAULT_SETTINGS;

@@ -51,6 +51,14 @@ export interface MemorySystemRow {
   last_sleep_at: string | null;
 }
 
+export type ZonePolicy = "curated" | "organize-once" | "sharded" | "untouched";
+
+export interface MemoryZone {
+  path: string;
+  policy: ZonePolicy;
+  mount?: string;
+}
+
 export interface MemorySystemSettings {
   sleep: {
     threshold_files: number;
@@ -61,6 +69,9 @@ export interface MemorySystemSettings {
    *  When set, save_memory points the LLM at this skill alongside WRITE.md.
    *  null = no skill, WRITE.md is the sole source. */
   memory_write_skill: string | null;
+  /** Zones under memory/ + their mutation policy. Optional in the wire format;
+   *  the server preserves it across whole-object settings writes. */
+  zones?: MemoryZone[] | null;
 }
 
 export interface MemorySystemDetail extends MemorySystemRow {
