@@ -6,6 +6,11 @@
  * SQLite memory_systems table. Used by the `memory-system` create skill
  * once the agent has the operator's plain-English description.
  *
+ * Placement: with no explicit workspace_path, new systems land in the shared,
+ * pinned "Memory systems" workspace (not under the creating agent). Legacy
+ * systems keep their existing homes — the registry is path-based, so old and
+ * new coexist and no migration is required.
+ *
  * The agent decides shape (folders, categories, write protocol) from the
  * operator's words. This tool is the commit step — file IO + registration
  * in one call, with idempotency.
@@ -24,6 +29,7 @@ import {
   type MemorySystemSettings,
 } from "../memory-systems.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
+import { ensureMemorySystemsWorkspace } from "./workspace-manager.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -93,7 +99,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         workspace_path: {
           type: "string",
           description:
-            "Optional. Absolute path to the Easy workspace this memory system lives in. Defaults to the calling agent's workspaceDir.",
+            "Optional. Absolute path to the Easy workspace this memory system should live in. Omit to use the shared, pinned \"Memory systems\" workspace (the normal case) — only pass this to place the system in a specific workspace.",
         },
         fold_project: {
           type: "string",
@@ -145,9 +151,14 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         const categories = Array.isArray(params.categories) ? (params.categories as unknown[]).filter((c) => typeof c === "string") as string[] : [];
         const extraFolders = Array.isArray(params.extra_folders) ? (params.extra_folders as unknown[]).filter((c) => typeof c === "string") as string[] : [];
 
+        // Placement: an explicit workspace_path wins; otherwise new systems
+        // land in the shared, pinned "Memory systems" workspace — not under
+        // whichever agent happened to create them. Legacy systems keep their
+        // existing homes (the registry is path-based; the two coexist), so this
+        // is migration-free. `owner_agent` drives access/ownership, not location.
         const wsPath = typeof params.workspace_path === "string" && params.workspace_path
           ? params.workspace_path
-          : workspaceDir;
+          : (await ensureMemorySystemsWorkspace()).localPath;
         if (!wsPath) {
           return err("missing_workspace", "workspace_path is required (no default available in this context)");
         }

@@ -101,6 +101,25 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, isPinned: true, createdAt: now, updatedAt: now };
 }
 
+/**
+ * Ensure the shared "Memory systems" workspace exists and is pinned. New
+ * operator-created memory systems live under its `memories/`, instead of being
+ * scattered under whichever agent happened to create them. Pinned so it can't
+ * be deleted out from under the systems it holds. Idempotent.
+ */
+export async function ensureMemorySystemsWorkspace(): Promise<Workspace> {
+  const base = resolveWorkspaceBase();
+  const localPath = nodePath.join(base, "memory-systems");
+  await fs.mkdir(nodePath.join(localPath, "memories"), { recursive: true });
+  const ws = await ensureNamedWorkspaceForLocalPath({
+    localPath,
+    name: "Memory systems",
+    description: "Shared home for memory systems",
+    isManual: true,
+  });
+  return ws.isPinned ? ws : workspaceSetPinned(ws.id, true);
+}
+
 // ---------------------------------------------------------------------------
 // Agent workspace registration
 // ---------------------------------------------------------------------------
