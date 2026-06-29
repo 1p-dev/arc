@@ -205,6 +205,10 @@
       "types": "./dist/plugin-sdk/claude-cli.d.ts",
       "default": "./dist/plugin-sdk/claude-cli.js"
     },
+    "./plugin-sdk/harness-spawn-env": {
+      "types": "./dist/plugin-sdk/harness-spawn-env.d.ts",
+      "default": "./dist/plugin-sdk/harness-spawn-env.js"
+    },
     "./plugin-sdk/lazy-runtime": {
       "types": "./dist/plugin-sdk/lazy-runtime.d.ts",
       "default": "./dist/plugin-sdk/lazy-runtime.js"

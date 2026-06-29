@@ -45,10 +45,11 @@ const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
 const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
-// Coding-harness CLI homes we keep durable across pod rolls (~/.<name> -> PVC).
-// claude=Claude Code, codex=Codex CLI, gemini=Gemini CLI -- all bridged from the
-// gateway's canonical OAuth (see easyclaw claude-cli-provision.ts).
-const DURABLE_CLI_HOMES = [".claude", ".codex", ".gemini"];
+// File-credential coding-harness homes we keep durable across pod rolls (~/.<name> ->
+// PVC). claude=Claude Code, codex=Codex CLI -- bridged from the gateway's canonical
+// OAuth (see easyclaw claude-cli-provision.ts). gemini is NOT here: it authenticates
+// via the GEMINI_API_KEY spawn-env path (no on-disk login to persist).
+const DURABLE_CLI_HOMES = [".claude", ".codex"];
 
 /**
  * Boot re-assert of one harness's durable credential home. OPT-IN: only acts when a

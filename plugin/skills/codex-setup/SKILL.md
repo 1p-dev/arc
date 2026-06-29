@@ -52,18 +52,21 @@ hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's l
 
 ### 3. Connect the user's OpenAI/Codex account — ASK PERMISSION FIRST
 
-Codex runs on the user's OpenAI/Codex account. **Always ask permission before wiring an
-account into the coding harness — even if OpenAI is already connected for models.** Tell,
-don't quiz:
+Codex runs on the user's OpenAI/Codex (ChatGPT) subscription. **Always ask permission
+before wiring an account into the coding harness — even if OpenAI is already connected for
+models.** Tell, don't quiz:
 
 > To let Codex run here, I'll connect it to your OpenAI/Codex account. It uses your
-> OpenAI plan. Shall I set that up? (yes/no)
+> ChatGPT/OpenAI plan. Shall I set that up? (yes/no)
 
-On **yes**, authenticate the `codex` CLI:
-- **Note:** the auto-projection that Claude Code has (connect once → the CLI login is
-  written for you) is **not wired for Codex yet** — that's a per-harness follow-up. Until
-  it is, authenticate the `codex` CLI **directly**: run `codex login` (OpenAI/ChatGPT
-  OAuth), or set `OPENAI_API_KEY` for the gateway.
+On **yes**:
+- If their **openai-codex** OAuth isn't connected, walk them through connecting it
+  (Settings → connect Codex / the OAuth flow). Connecting **auto-provisions** the Codex
+  login: the gateway projects the canonical `openai-codex` OAuth into `~/.codex/auth.json`
+  (deriving the required `account_id` + `id_token` from the access token — the Codex schema
+  needs them). **No manual `codex login`.** Live-verified: ChatGPT Pro → `codex exec` runs.
+- If it's already connected, confirm and provision the login.
+- It survives restarts (durable PVC home), like Claude Code.
 
 Don't proceed without a yes.
 
@@ -74,7 +77,8 @@ oc_acp_test({ agent: "codex" })
 ```
 
 - **PASS** (a normal model reply) → done. Tell the user Codex is ready.
-- **Auth error** → the `codex` CLI isn't logged in; redo step 3 (`codex login` / API key).
+- **Auth error** → the login isn't valid; ask permission and have them **reconnect** their
+  OpenAI/Codex account (re-provisions `~/.codex/auth.json`), then re-test.
 - **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
   `oc_acpx_setup` says which).
 
