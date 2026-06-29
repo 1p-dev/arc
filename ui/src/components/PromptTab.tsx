@@ -160,7 +160,7 @@ function usePromptInspect(agentId: string | undefined): {
 // Hook: fetch skill content
 // ---------------------------------------------------------------------------
 
-function useSkillsContent(names: string[]): { data: Map<string, SkillContent>; loading: boolean } {
+function useSkillsContent(names: string[], agentId?: string): { data: Map<string, SkillContent>; loading: boolean } {
   const gw = useContext(GatewayContext);
   const [data, setData] = useState<Map<string, SkillContent>>(new Map());
   const [loading, setLoading] = useState(false);
@@ -172,7 +172,7 @@ function useSkillsContent(names: string[]): { data: Map<string, SkillContent>; l
       return;
     }
     setLoading(true);
-    gw.request("skills.content", { names }).then(
+    gw.request("skills.content", { names, agentId }).then(
       (res) => {
         const payload = res.payload as { skills?: SkillContent[] } | undefined;
         if (res.ok && payload?.skills) {
@@ -187,7 +187,7 @@ function useSkillsContent(names: string[]): { data: Map<string, SkillContent>; l
       () => { setLoading(false); },
     );
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gw, namesKey]);
+  }, [gw, namesKey, agentId]);
 
   return { data, loading };
 }
@@ -680,7 +680,7 @@ export function PromptTab({ agentId, profile, agents }: PromptTabProps) {
     }
   }, [draft?.skills, gw, agentId]);
 
-  const { data: skillContentMap } = useSkillsContent(effectiveForceLoaded);
+  const { data: skillContentMap } = useSkillsContent(effectiveForceLoaded, agentId);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [customFilePath, setCustomFilePath] = useState("");
