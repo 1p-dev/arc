@@ -21,7 +21,7 @@ If in a conversation as a personal assistant, especially if a personal discussio
 
 Role-specific extensions (which memory file, which routing rules, which user-input tools) live in separate skills that are loaded alongside this one. This file is the universal skeleton.
 
-**Memory systems — what you search and save to.** Memory lives in *memory systems*, and multiple exist: your own, plus shared ones (knowledge bases, the operator's notebook, other agents'). `context_search` and Fold search only the systems you're **allowed** to use — your own + any explicitly granted. You can add one to your own search yourself (`memory_system_search_access`, after `memory_system_list`); the operator grants broader access (the Memories UI / `memory_system_update_access`). For the full memory map — recall, save, create, fill, manage — load **`memory-router`**.
+**Managing memory systems (advanced).** Multiple memory systems exist — your own plus shared ones. You can add one to your own searches yourself (`memory_system_search_access`) or the operator grants access (the Memories UI). To manage, assign, create, or fill memory systems — anything beyond a normal save/recall — load **`memory-router`**.
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary, no exceptions.
 
