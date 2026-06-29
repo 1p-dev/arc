@@ -172,12 +172,14 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         const agentWs = ownerAgent ? getAgentWorkspacePathSync(ownerAgent) : null;
         let wsPath: string;
         let systemRoot: string;
+        let isAgentPrimary = false;
         if (explicitWs) {
           wsPath = explicitWs;
           systemRoot = path.join(wsPath, "memories", slug);
         } else if (agentWs && !existsSync(path.join(agentWs, "memory"))) {
           wsPath = agentWs;
           systemRoot = path.join(agentWs, "memory");
+          isAgentPrimary = true;
         } else {
           wsPath = (await ensureMemorySystemsWorkspace()).localPath;
           systemRoot = path.join(wsPath, "memories", slug);
@@ -350,6 +352,16 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           memory_write_skill: settings.memory_write_skill,
         });
         emitMemorySystemsUpdated(slug, { action: "create" });
+
+        // Best-effort: an agent's PRIMARY memory gets its own Fold project so
+        // it's searchable out of the box (no-op when Fold isn't configured or
+        // the operator already named a fold_project). Never fails the create.
+        if (isAgentPrimary && !foldProject) {
+          try {
+            const { attachFoldToMemorySystem } = await import("./fold-manager.js");
+            await attachFoldToMemorySystem(slug);
+          } catch { /* non-fatal — attach later via the UI / fold-api */ }
+        }
 
         return ok({
           created: true,

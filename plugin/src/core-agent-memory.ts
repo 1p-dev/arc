@@ -280,6 +280,16 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
   log.info(
     `[memory-systems] core-memory: provisioned '${spec.slug}' owner=${spec.ownerAgent} style=${spec.styleSkill} files=${wrote.length}`,
   );
+
+  // Best-effort: give the new memory its own Fold project so it's searchable
+  // from day one (no-op when Fold isn't configured). Never blocks provisioning.
+  try {
+    const { attachFoldToMemorySystem } = await import("./tools/fold-manager.js");
+    const project = await attachFoldToMemorySystem(spec.slug);
+    if (project) log.info(`[memory-systems] core-memory: attached Fold project '${project.slug}' (${project.id}) to '${spec.slug}'`);
+  } catch (err) {
+    log.warn(`[memory-systems] core-memory: Fold attach failed for '${spec.slug}' (non-fatal): ${String(err)}`);
+  }
 }
 
 /**

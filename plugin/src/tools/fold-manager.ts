@@ -122,6 +122,63 @@ export async function foldAttach(params: {
   return project;
 }
 
+/**
+ * Give a MEMORY SYSTEM its own Fold project so `context_search` can find it.
+ *
+ * Unlike `foldAttach` (one project per WORKSPACE row, stored on `workspaces`),
+ * this binds the project to the `memory_systems` row, rooted at the system's
+ * Fold-indexed content dir (`<system_root>/memory/`). An agent's in-workspace
+ * memory shares the agent's workspace with the working-corpus `fold/` project,
+ * so the two are deliberately separate Fold projects — different concerns.
+ *
+ * Best-effort + idempotent: no-ops when Fold isn't configured or the system
+ * already carries a binding; never throws. A failure leaves the memory fully
+ * usable, just not yet searchable (attach later via the UI / fold-api).
+ */
+export async function attachFoldToMemorySystem(slug: string): Promise<FoldProject | null> {
+  if (!isFoldConfigured()) return null;
+  const client = getFoldClient();
+  if (!client) return null;
+
+  const { getMemorySystem, registerMemorySystem, inboxPath } = await import("../memory-systems.js");
+  const row = getMemorySystem(slug);
+  if (!row) return null;
+  if (row.fold_project || row.fold_project_id) {
+    // Already bound — hand back the existing project when we can, else skip.
+    if (row.fold_project_id) {
+      try { return await client.getProject(row.fold_project_id); } catch { /* deleted externally — leave as-is */ }
+    }
+    return null;
+  }
+
+  // The Fold-indexed content is `<system_root>/memory/` (inboxPath resolves the
+  // legacy shapes too; its parent is the indexed root). Ensure it exists so
+  // Fold doesn't scan a missing dir.
+  const indexedRoot = path.dirname(inboxPath(row.system_root));
+  try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
+
+  const project = await client.createProject({
+    slug,
+    name: row.title ?? slug,
+    description: row.purpose ? row.purpose.slice(0, 200) : `Memory system: ${slug}`,
+    provider: "local",
+    root_path: toFoldPath(indexedRoot),
+    include: ["**/*"],
+  });
+
+  // Store the full binding (slug + immutable UUID) on the memory_systems row,
+  // so context_search resolves it by id first, slug as fallback.
+  registerMemorySystem({
+    slug,
+    workspace_path: row.workspace_path,
+    system_root: row.system_root,
+    fold_project: project.slug,
+    fold_project_id: project.id,
+    is_legacy_engram: row.is_legacy_engram,
+  });
+  return project;
+}
+
 // ---------------------------------------------------------------------------
 // Idempotent auto-attach for all `kind === 'agent'` workspaces.
 // Called at plugin startup. Skips silently when Fold is not configured, when
