@@ -1,5 +1,4 @@
-forceLoaded:
-  - sales-account-strategist
+forceLoaded: []
 hinted:
   - sales-account-manager
   - sales-churn-prevention

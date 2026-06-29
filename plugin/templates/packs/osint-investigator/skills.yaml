@@ -1,5 +1,4 @@
-forceLoaded:
-  - osint-people-finder
+forceLoaded: []
 hinted:
   - osint-social-intelligence
   - osint-geo-intelligence

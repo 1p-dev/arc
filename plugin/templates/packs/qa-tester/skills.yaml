@@ -1,5 +1,4 @@
-forceLoaded:
-  - testing-evidence-collector
+forceLoaded: []
 hinted:
   - testing-api-tester
   - testing-performance-benchmarker

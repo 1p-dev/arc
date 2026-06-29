@@ -136,7 +136,7 @@ writes).
 | `sandbox` | boolean | - | True for customer-facing agents. Surfaces channel / owner / knowledge / tools sections. |
 | `owner` | string | sandbox-only | Agent id that receives SUGGESTIONS. Defaults to `main`. |
 | `channel` | string | sandbox-only | Primary channel -- "telegram", "whatsapp", "email", "web". |
-| `skills.forceLoaded` | string[] | - | Skills loaded in every turn's prompt. |
+| `skills.forceLoaded` | string[] | - | Skills loaded in every turn's prompt. Pack skills (both force-loaded and hinted) are installed into the new agent's own `<workspace>/skills/` on commit and resolve workspace-first; in practice packs now ship `forceLoaded: []`. |
 | `skills.hinted` | string[] | - | Skills shown in the catalogue table. |
 | `knowledge` | `{path, content}[]` | sandbox-only | KNOWLEDGE/ files written to workspace. |
 | `tools` | unknown[] | sandbox-only | Pending dynamic-tool definitions -- not auto-installed; walk `tool-author` with the operator to review each. |
@@ -254,7 +254,7 @@ operator actually typed.
 
 ## STRONG recommendation: offer `skill-marketplace` before the commit
 
-The 74 bundled skills in CATALOGUE.md are a starting set, not the
+The 67 bundled templates in CATALOGUE.md are a starting set, not the
 ceiling. The `skill-marketplace` skill searches three public
 marketplaces (skillsmp.com, skills.palebluedot.live, clawhub.ai) and
 installs skills locally so future agents can force-load or hint them.
@@ -294,9 +294,12 @@ installs skills locally so future agents can force-load or hint them.
   defaults and stop nudging.
 - Do **not** install speculative skills. Every install is the operator
   confirming a specific marketplace entry.
-- Installs persist across all agents (skills live in
-  `~/.openclaw/skills/`). A skill installed for one agent is available
-  for every future agent you forge.
+- `skill-marketplace` installs persist across all agents (those skills
+  live in the global `~/.openclaw/skills/`), so a marketplace skill
+  installed for one agent is available for every future agent you forge.
+  Forge **pack** skills are different: on commit they install per-agent
+  into that agent's own `<workspace>/skills/` and resolve workspace-first,
+  so they are NOT shared across agents.
 - For sandboxed (customer-facing) agents, lean harder on the ask --
   pack defaults are the minimum, not the intended set, and the operator
   will thank you later for a richer skill surface.

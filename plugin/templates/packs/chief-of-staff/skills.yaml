@@ -1,5 +1,4 @@
-forceLoaded:
-  - specialized-chief-of-staff
+forceLoaded: []
 hinted:
   - support-executive-summary-generator
   - strategy-quarterly-planner
@@ -9,3 +8,4 @@ hinted:
   - analytics-dashboard-builder
   - pr-crisis-comms-manager
   - finance-revenue-forecaster
+  - specialized-chief-of-staff

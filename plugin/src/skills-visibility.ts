@@ -14,7 +14,7 @@ import * as os from "os";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
-import { getSearchIndex, type SearchableSkill } from "./skills-sync.js";
+import { getSearchIndex, discoverWorkspaceSkills, type SearchableSkill } from "./skills-sync.js";
 import { resolveAgentSkillRole } from "./agent-role.js";
 import { readFileCached } from "./file-cache.js";
 import { getStateDir } from "./tools/debug-utils.js";
@@ -119,17 +119,51 @@ export async function unloadSkill(
 // Resolution
 // ---------------------------------------------------------------------------
 
+// Per-workspace cache of discovered workspace-local skills, stat-validated on
+// <workspace>/skills/ (mtime+size). resolveSkillVisibility runs on every prompt
+// build, and discoverWorkspaceSkills walks the workspace tree + parses each
+// SKILL.md's frontmatter -- without this, every turn for every agent would pay
+// a full filesystem scan. The common case (no <workspace>/skills/ dir, e.g.
+// non-forged agents) costs a single fs.stat that ENOENTs; forged agents only
+// re-scan when their skills dir actually changes (a forge install / sweep bumps
+// the dir mtime). Force-loaded bodies are still stat-cached per-file downstream
+// via readFileCached, so an in-place SKILL.md edit still takes effect there.
+const workspaceSkillsCache = new Map<string, { mtimeMs: number; size: number; skills: SearchableSkill[] }>();
+async function discoverWorkspaceSkillsCached(workspaceDir: string): Promise<SearchableSkill[]> {
+  const skillsRoot = path.join(workspaceDir, "skills");
+  let mtimeMs: number;
+  let size: number;
+  try {
+    const st = await fs.stat(skillsRoot);
+    mtimeMs = st.mtimeMs;
+    size = st.size;
+  } catch {
+    return []; // no skills dir -> nothing to merge (cheap path for non-forged agents)
+  }
+  const cached = workspaceSkillsCache.get(workspaceDir);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached.skills;
+  const skills = await discoverWorkspaceSkills(workspaceDir);
+  workspaceSkillsCache.set(workspaceDir, { mtimeMs, size, skills });
+  return skills;
+}
+
 /**
  * Resolve which skills go into each tier for a given agent and config.
  *
  * @param config - The agent's prompt config
  * @param agentId - The agent's identifier (used for role defaults)
  * @param sessionKey - The current session key (for runtime promotions)
+ * @param workspaceDir - The agent's workspace dir. When set, the agent's own
+ *   `<workspace>/skills/` is checked FIRST for force-loaded bodies and merged
+ *   over the global index for hinted metadata, so forge-installed pack skills
+ *   (which live in the workspace, not the global dir) resolve from the agent's
+ *   own copy. Pass it from the caller (prompt-builder already computes it).
  */
 export async function resolveSkillVisibility(
   config: PromptConfig,
   agentId: string,
   sessionKey: string,
+  workspaceDir?: string,
 ): Promise<ResolvedSkillVisibility> {
   // Route sandboxed agents through the sandbox-aware defaults so they
   // force-load only `sandbox-agent-core` (never the nano-skill stack +
@@ -140,7 +174,21 @@ export async function resolveSkillVisibility(
     isSandbox = isAgentSandboxed(agentId);
   } catch { /* fall through */ }
   const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);
-  const allSkills = getSearchIndex();
+  // Merge the agent's own workspace skills over the global index so a
+  // forge-installed pack skill (which lives in <workspace>/skills/ after the
+  // forge->workspace migration, not the global dir) resolves its hinted
+  // metadata from the agent's own copy instead of rendering blank. Workspace
+  // wins on name collisions; best-effort (missing/empty workspace -> no-op).
+  let allSkills = getSearchIndex();
+  if (workspaceDir) {
+    try {
+      const local = await discoverWorkspaceSkillsCached(workspaceDir);
+      if (local.length > 0) {
+        const localNames = new Set(local.map((s) => s.name));
+        allSkills = [...local, ...allSkills.filter((s) => !localNames.has(s.name))];
+      }
+    } catch { /* workspace scan is best-effort */ }
+  }
   const skillsDir = path.join(os.homedir(), ".openclaw", "skills");
   // Role-specific skills dir (e.g. ~/.openclaw/skills-main/) is checked
   // before the universal dir so role-targeted force-loaded skills resolve
@@ -193,6 +241,9 @@ export async function resolveSkillVisibility(
     // vanish from the prompt. (Workspace-local force-load comes with the
     // forge->workspace change; see planning/forge-skills-workspace-migration.)
     const candidatePaths: string[] = [];
+    // Agent's own workspace first -- a forge-installed pack skill lives in
+    // <workspace>/skills/ and must win over any same-named global/role copy.
+    if (workspaceDir) candidatePaths.push(path.join(workspaceDir, "skills", name, "SKILL.md"));
     if (roleSkillsDir) candidatePaths.push(path.join(roleSkillsDir, name, "SKILL.md"));
     candidatePaths.push(path.join(customSkillsDir, name, "SKILL.md"));
     candidatePaths.push(path.join(skillsDir, name, "SKILL.md"));
@@ -234,11 +285,13 @@ export async function resolveSkillVisibility(
  * Read a single skill's SKILL.md content from disk.
  * Used by skills_load(persistent: true).
  */
-export async function readSkillContent(skillName: string): Promise<string | null> {
+export async function readSkillContent(skillName: string, workspaceDir?: string): Promise<string | null> {
   // Check universal skills dir first, then role-specific dirs (main, sandbox,
   // worker). Skills that live in skills-agent/<role>/ sync to
   // ~/.openclaw/skills-<role>/ and won't be found via the universal path.
   const candidates = [
+    // Agent's own workspace wins, mirroring resolveSkillVisibility / resolveSkill.
+    ...(workspaceDir ? [path.join(workspaceDir, "skills", skillName, "SKILL.md")] : []),
     path.join(os.homedir(), ".openclaw", "skills-main", skillName, "SKILL.md"),
     path.join(os.homedir(), ".openclaw", "skills-sandbox", skillName, "SKILL.md"),
     path.join(os.homedir(), ".openclaw", "skills-worker", skillName, "SKILL.md"),

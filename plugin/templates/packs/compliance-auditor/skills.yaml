@@ -1,5 +1,4 @@
-forceLoaded:
-  - compliance-auditor
+forceLoaded: []
 hinted:
   - support-legal-compliance-checker
   - finance-tax-compliance-advisor

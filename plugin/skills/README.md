@@ -10,7 +10,7 @@ There are several skill locations. Each has a clear owner and lifetime.
 
 | Location (source in this repo) | Synced to (runtime) | What it holds |
 |---|---|---|
-| `plugin/skills/` | `~/.openclaw/skills/` | Universal bundled skills, visible to every agent. Core ones sit in the prompt; deferred ones are found by search. |
+| `plugin/skills/` | `~/.openclaw/skills/` | Universal bundled skills, visible to every agent. Core ones sit in the prompt; deferred ones are found by search. (Forge-created pack skills do **not** land here — they install into the agent's own `<workspace>/skills/`.) |
 | `plugin/skill-data/` | `~/.openclaw/skill-data/` | **Child** skills. Excluded from search; a parent router skill points to them. Lives outside `skills/` so the harness scanner does not surface dozens of entries. |
 | `plugin/skills-agent/<role>/` | `~/.openclaw/skills-<role>/` | Role-scoped skills (`main`, `worker`, `sandbox`, `coordinator`). Only visible to agents of that role. |
 | `plugin/skills-lanonly/` | (not synced) | Holding area for skills that need the operator's local network (Hue, Sonos, cameras). Nothing scans, syncs, or indexes this dir. Move a folder into `plugin/skills/` to activate it. |
@@ -22,7 +22,7 @@ Two runtime-only locations are never bundled in this repo:
 | `~/.openclaw/custom-skills/` | Instance-shared skills authored by an agent or operator. Survives redeploys, shared across every agent on the instance. |
 | `<workspace>/skills/` | Per-agent, workspace-local skills. Only that agent sees them. |
 
-`~/.openclaw/skills/` is **mixed**: alongside the synced bundled skills it also holds forge-installed pack skills and any operator-authored skill from before `custom-skills` existed. That is why cleanup never blanket-deletes it (see Pruning below).
+`~/.openclaw/skills/` is **mixed**: alongside the synced bundled skills it also holds any operator-authored skill from before `custom-skills` existed. (Forge no longer installs pack skills here — a created agent's template-pack skills go to its own `<workspace>/skills/` instead.) That is why cleanup never blanket-deletes it (see Pruning below).
 
 ### Resolution precedence
 

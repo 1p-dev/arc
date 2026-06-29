@@ -1,5 +1,4 @@
-forceLoaded:
-  - osint-due-diligence-analyst
+forceLoaded: []
 hinted:
   - osint-company-researcher
   - osint-email-intelligence

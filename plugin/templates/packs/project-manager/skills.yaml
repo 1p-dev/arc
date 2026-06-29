@@ -1,5 +1,4 @@
-forceLoaded:
-  - project-management-project-shepherd
+forceLoaded: []
 hinted:
   - project-manager-senior
   - project-management-jira-workflow-steward

@@ -1,5 +1,4 @@
-forceLoaded:
-  - product-manager
+forceLoaded: []
 hinted:
   - product-sprint-prioritizer
   - product-feedback-synthesizer

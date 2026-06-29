@@ -1,5 +1,4 @@
-forceLoaded:
-  - engineering-devops-automator
+forceLoaded: []
 hinted:
   - engineering-sre
   - engineering-incident-response-commander

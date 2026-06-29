@@ -1,5 +1,4 @@
-forceLoaded:
-  - osint-domain-investigator
+forceLoaded: []
 hinted:
   - osint-website-analyst
   - osint-backlink-investigator

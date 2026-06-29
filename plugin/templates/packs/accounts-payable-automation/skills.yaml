@@ -1,5 +1,4 @@
-forceLoaded:
-  - accounts-payable-agent
+forceLoaded: []
 hinted:
   - finance-invoice-manager
   - finance-expense-tracker

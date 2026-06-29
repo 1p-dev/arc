@@ -1,5 +1,4 @@
-forceLoaded:
-  - hr-onboarding
+forceLoaded: []
 hinted:
   - ops-client-onboarder
   - training-onboarding-trainer

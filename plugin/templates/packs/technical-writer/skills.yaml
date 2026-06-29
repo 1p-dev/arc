@@ -1,5 +1,4 @@
-forceLoaded:
-  - engineering-technical-writer
+forceLoaded: []
 hinted:
   - dev-documentation
   - training-documentation-writer

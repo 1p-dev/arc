@@ -1,5 +1,4 @@
-forceLoaded:
-  - finance-bookkeeper-controller
+forceLoaded: []
 hinted:
   - finance-expense-tracker
   - finance-invoice-manager

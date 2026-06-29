@@ -1,5 +1,4 @@
-forceLoaded:
-  - customer-service
+forceLoaded: []
 hinted:
   - support-support-responder
   - ai-chatbot-builder

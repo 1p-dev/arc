@@ -284,7 +284,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     let skillsPrompt = "";
     const tSkills = Date.now();
     if (promptConfig.plugin.skillPreload) {
-      const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey);
+      const skillsVisibility = await resolveSkillVisibility(promptConfig, agentId, sessionKey, workspaceDir);
 
       // Forge session: inject create-agent + forge skills into the
       // force-loaded set so the LLM has the full creation flow and UI
@@ -295,7 +295,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
         for (const name of forgeSkillNames) {
           if (alreadyLoaded.has(name)) continue;
-          const content = await readSkillContent(name);
+          const content = await readSkillContent(name, workspaceDir);
           if (content) {
             const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", name, "SKILL.md");
             skillsVisibility.forceLoaded.push({ name, content, path: skillPath });
@@ -313,7 +313,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
         for (const name of flowEditorSkillNames) {
           if (alreadyLoaded.has(name)) continue;
-          const content = await readSkillContent(name);
+          const content = await readSkillContent(name, workspaceDir);
           if (content) {
             const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", name, "SKILL.md");
             skillsVisibility.forceLoaded.push({ name, content, path: skillPath });
@@ -352,7 +352,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
         for (const channelSkillName of channelSkillNames) {
           if (alreadyLoaded.has(channelSkillName)) continue;
-          const content = await readSkillContent(channelSkillName);
+          const content = await readSkillContent(channelSkillName, workspaceDir);
           if (content) {
             const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", channelSkillName, "SKILL.md");
             skillsVisibility.forceLoaded.push({ name: channelSkillName, content, path: skillPath });
@@ -369,7 +369,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       if (pendingLargeUploads.length > 0) {
         const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map((s) => s.name));
         if (!alreadyLoaded.has("attachment")) {
-          const content = await readSkillContent("attachment");
+          const content = await readSkillContent("attachment", workspaceDir);
           if (content) {
             const skillPath = nodePath.join(os.homedir(), ".openclaw", "skills", "attachment", "SKILL.md");
             skillsVisibility.forceLoaded.push({ name: "attachment", content, path: skillPath });

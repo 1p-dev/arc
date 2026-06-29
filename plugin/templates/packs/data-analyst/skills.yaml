@@ -1,5 +1,4 @@
-forceLoaded:
-  - support-analytics-reporter
+forceLoaded: []
 hinted:
   - analytics-ga4-analyst
   - analytics-dashboard-builder

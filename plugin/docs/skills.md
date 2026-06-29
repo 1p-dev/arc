@@ -39,6 +39,8 @@ OpenClaw loads skills from six directories, highest precedence first:
 
 A skill in a higher-precedence directory overrides one with the same name below it. Our plugin syncs skills to source 6 (extra/plugin).
 
+Note: for an Easy agent created from a template pack, the forge installs the pack's skills into that agent's own `<workspace>/skills/` (source 1, highest precedence), shadowing the global paths above — not the shared global `~/.openclaw/skills/`.
+
 ## Skill discovery at runtime
 
 Agents find skills through the `skills_search` tool:

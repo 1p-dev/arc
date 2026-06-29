@@ -1,5 +1,4 @@
-forceLoaded:
-  - email-campaign-planner
+forceLoaded: []
 hinted:
   - email-automation-builder
   - email-copywriter

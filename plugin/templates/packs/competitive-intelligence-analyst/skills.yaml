@@ -1,5 +1,4 @@
-forceLoaded:
-  - osint-competitive-intelligence
+forceLoaded: []
 hinted:
   - osint-website-analyst
   - osint-backlink-investigator

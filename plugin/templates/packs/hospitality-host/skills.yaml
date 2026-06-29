@@ -1,5 +1,4 @@
-forceLoaded:
-  - hospitality-guest-services
+forceLoaded: []
 hinted:
   - customer-service
   - support-support-responder

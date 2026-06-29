@@ -1,5 +1,4 @@
-forceLoaded:
-  - engineering-backend-architect
+forceLoaded: []
 hinted:
   - dev-backend
   - dev-api

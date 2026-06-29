@@ -3,7 +3,7 @@ import * as fs from "fs/promises";
 import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getConfigPath, getStateDir, getWorkspacesDir, statePath } from "../openclaw-paths.js";
+import { getConfigPath, getWorkspacesDir, statePath } from "../openclaw-paths.js";
 
 import { createAgentCreateTool } from "../tools/agent-create.js";
 import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
@@ -708,17 +708,18 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         api.logger.warn(`[forge.commit] failed to tag ${newAgentId}: ${err}`);
       }
 
-      // 4.7) Install the pack's bundled skills into ~/.openclaw/skills/ so
-      //      the UI's skills.status RPC (and the agent's skills_search) can
-      //      see them. Without this, the force-loaded / hinted slugs in
-      //      prompt-config.json reference skills that don't exist globally,
-      //      and the agent's Skills tab shows nothing under Core / Available.
-      //      Seed-once: never overwrite a skill the operator may have
-      //      already customised.
+      // 4.7) Install the pack's bundled skills into the new agent's OWN
+      //      workspace (<workspace>/skills/) -- not the shared global dir --
+      //      so a pack belongs to the agent forged from it. The force-load
+      //      resolver (resolveSkillVisibility), skills_load (resolveSkill),
+      //      skills_search and the skills.status UI all read <workspace>/skills/
+      //      first, so the force-loaded / hinted slugs in prompt-config.json
+      //      resolve from the agent's own copy. Seed-once: never overwrite a
+      //      skill the operator may have already customised.
       if (draft.sourceTemplateId) {
         try {
-          const openclawHome = getStateDir();
-          const globalSkillsDir = nodePath.join(openclawHome, "skills");
+          const agentSkillsDir = nodePath.join(workspaceDir, "skills");
+          await fs.mkdir(agentSkillsDir, { recursive: true });
           // Resolve the pack source dir (bundled plugin install).
           const thisFile = new URL(import.meta.url).pathname;
           const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
@@ -728,7 +729,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
           const installed: string[] = [];
           for (const slug of mergedSkills) {
             const src = nodePath.join(packSkillsDir, slug);
-            const dest = nodePath.join(globalSkillsDir, slug);
+            const dest = nodePath.join(agentSkillsDir, slug);
             try {
               await fs.access(dest);
               continue; // already present -- leave operator edits alone

@@ -1,5 +1,4 @@
-forceLoaded:
-  - project-management-studio-operations
+forceLoaded: []
 hinted:
   - ops-sop-builder
   - ops-capacity-planner

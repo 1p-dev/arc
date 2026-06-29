@@ -1,5 +1,4 @@
-forceLoaded:
-  - engineering-mobile-app-builder
+forceLoaded: []
 hinted:
   - dev-mobile
   - dev-frontend

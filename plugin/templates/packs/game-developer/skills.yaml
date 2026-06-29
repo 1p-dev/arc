@@ -1,5 +1,4 @@
-forceLoaded:
-  - game-designer
+forceLoaded: []
 hinted:
   - game-audio-engineer
   - level-designer

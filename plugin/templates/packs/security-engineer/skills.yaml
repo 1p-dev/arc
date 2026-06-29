@@ -1,5 +1,4 @@
-forceLoaded:
-  - engineering-security-engineer
+forceLoaded: []
 hinted:
   - engineering-threat-detection-engineer
   - dev-security

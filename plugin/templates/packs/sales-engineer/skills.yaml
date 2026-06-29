@@ -1,5 +1,4 @@
-forceLoaded:
-  - sales-engineer
+forceLoaded: []
 hinted:
   - sales-audit-builder
   - sales-case-study-builder

@@ -1,5 +1,4 @@
-forceLoaded:
-  - dev-backend
+forceLoaded: []
 hinted:
   - dev-frontend
   - dev-api

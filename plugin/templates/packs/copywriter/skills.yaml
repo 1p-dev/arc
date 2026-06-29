@@ -1,5 +1,4 @@
-forceLoaded:
-  - copy-sales-page-writer
+forceLoaded: []
 hinted:
   - copy-headline-writer
   - copy-email-copywriter

@@ -1,5 +1,4 @@
-forceLoaded:
-  - corporate-training-designer
+forceLoaded: []
 hinted:
   - training-course-builder
   - training-onboarding-trainer
@@ -11,3 +10,4 @@ hinted:
   - training-documentation-writer
   - ops-sop-builder
   - ops-knowledge-base-builder
+  - corporate-training-designer

@@ -1,7 +1,7 @@
-forceLoaded:
-  - legal-document-review
+forceLoaded: []
 hinted:
   - legal-client-intake
   - legal-billing-time-tracking
   - support-legal-compliance-checker
   - specialized-document-generator
+  - legal-document-review

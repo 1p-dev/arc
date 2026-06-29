@@ -1,5 +1,4 @@
-forceLoaded:
-  - finance-financial-analyst
+forceLoaded: []
 hinted:
   - finance-fpa-analyst
   - finance-revenue-forecaster

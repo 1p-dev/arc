@@ -1,5 +1,4 @@
-forceLoaded:
-  - strategy-market-researcher
+forceLoaded: []
 hinted:
   - product-trend-researcher
   - strategy-icp-builder

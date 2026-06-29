@@ -1,5 +1,4 @@
-forceLoaded:
-  - healthcare-customer-service
+forceLoaded: []
 hinted:
   - healthcare-marketing-compliance
   - support-legal-compliance-checker

@@ -1,5 +1,4 @@
-forceLoaded:
-  - visionos-spatial-engineer
+forceLoaded: []
 hinted:
   - macos-spatial-metal-engineer
   - xr-cockpit-interaction-specialist

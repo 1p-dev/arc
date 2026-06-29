@@ -1,5 +1,4 @@
-forceLoaded:
-  - sales-pipeline-analyst
+forceLoaded: []
 hinted:
   - strategy-budget-allocator
   - finance-revenue-forecaster
