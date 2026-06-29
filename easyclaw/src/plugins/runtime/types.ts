@@ -10,6 +10,14 @@ export type SubagentRunParams = {
   message: string;
   provider?: string;
   model?: string;
+  /**
+   * Route this run's model by capability role (e.g. "coding", "reasoning")
+   * instead of pinning a model. Sets a per-session capability route so the
+   * model router assigns a catalogue-graded model for that role; the coordinator
+   * uses this to give code/research workers a domain-appropriate model. Below an
+   * explicit `model`. Unknown/ungraded roles fall back to the normal default.
+   */
+  routeRole?: string;
   extraSystemPrompt?: string;
   lane?: string;
   deliver?: boolean;

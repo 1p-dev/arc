@@ -516,4 +516,24 @@ describe("coding capability route (per-session)", () => {
     const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "not-a-role" } } });
     expect(route.source).not.toBe("session");
   });
+
+  it("resolves a { role: 'reasoning' } route to the catalogue's agentic reasoning models", () => {
+    freshStore();
+    const REASONERS = curatedModelsForRole("reasoning");
+    expect(REASONERS.length).toBeGreaterThan(0);
+    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "reasoning" } } });
+    expect(route.source).toBe("session");
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    expect(chain).toEqual(REASONERS);
+  });
+
+  it("agentic-safety guard: a specialist role (image) routes to nothing, so a worker can't land on a non-agentic model", () => {
+    freshStore();
+    // `image` is graded only on non-agentic generation specialists, so the
+    // agentic filter empties the chain and the route falls through to default
+    // (a worker driving a tool loop can never be handed an image-gen model).
+    expect(curatedModelsForRole("image")).toEqual([]);
+    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "image" } } });
+    expect(route.source).not.toBe("session");
+  });
 });

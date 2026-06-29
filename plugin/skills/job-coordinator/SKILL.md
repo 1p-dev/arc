@@ -231,9 +231,17 @@ task_spawn_worker({
   taskId,
   agentId: "<worker-agent>",   // e.g. "general", "flowdown-compiler"
   brief: "<the worker's prompt>",
-  label: "<optional UI label>"
+  label: "<optional UI label>",
+  routeRole: "coding"          // OPTIONAL — match the task's domain (see below)
 })
 ```
+
+**`routeRole` — give the worker a domain-strong model.** Set it to match the task's domain so the model router assigns a model strong at that work, instead of the agent's default. Use it for the two domains the catalogue grades today:
+
+- **Code work** (build / write / test / debug / lint / refactor code) → `routeRole: "coding"`.
+- **Research / analysis / deep-reasoning work** → `routeRole: "reasoning"`.
+
+**Omit it** for general, writing, design, ops, and everything else — those run well on the default, and forcing a specialist role can hand the worker a model that can't drive its tool loop. Unknown or ungraded roles fall back to the default safely, so when in doubt, leave it off. It only changes the worker's model; nothing else about dispatch.
 
 The brief must include:
 

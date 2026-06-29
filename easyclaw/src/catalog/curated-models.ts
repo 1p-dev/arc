@@ -277,8 +277,10 @@ const ANTHROPIC: CuratedModel[] = [
     tagline: "Flagship Claude: top reasoning and agentic coding at half Fable's price",
     description:
       "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding.",
-    // Graded for the `coding` role so it feeds the coding capability route.
-    capabilities: { coding: "native" },
+    // Graded for the `coding` + `reasoning` roles so it feeds those capability
+    // routes (the coder + researcher worker domains). Agentic flagship, so it's
+    // safe to drive a worker loop.
+    capabilities: { coding: "native", reasoning: "native" },
   },
   // Older Opus tiers, kept as SELECTABLE + ROUTABLE (not cheaper -- all three
   // Opus versions are $5/$25 in/out; the cheaper tiers are Sonnet/Haiku below).
@@ -337,8 +339,9 @@ const ANTHROPIC: CuratedModel[] = [
     tagline: "Flagship-class quality at mid-tier cost",
     description:
       "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus.",
-    // Strong long-horizon coder — also graded for the coding capability route.
-    capabilities: { coding: "native" },
+    // Strong long-horizon coder and reasoner — graded for both capability
+    // routes (coder + researcher worker domains). Agentic, mid-tier cost.
+    capabilities: { coding: "native", reasoning: "native" },
   },
   {
     id: "claude-haiku-4-5-20251001",
@@ -1164,12 +1167,23 @@ export const CURATED = {
  * route through this so a capability route (e.g. the coding route) NEVER pins
  * model ids: as the catalogue's grades change, the route follows automatically.
  * The only place model ids live is the curated rows above.
+ *
+ * AGENTIC-SAFETY GUARD: the sole consumer is the `{ role }` route, which is set
+ * on agents/workers that must DRIVE a tool loop (coding / research workers,
+ * inline coding spawns). A non-agentic specialist (an image-generation or
+ * translate model graded native for its role) cannot drive that loop and would
+ * jam the run, so such models are excluded here. The result is therefore
+ * "agentic models graded native for this role". For `coding`/`reasoning` (graded
+ * only on agentic flagships) this is a no-op; for specialist roles it correctly
+ * yields an empty chain so the route falls through to the normal default.
  */
 export function curatedModelsForRole(role: ModelRole): string[] {
   const out: string[] = [];
   for (const rows of Object.values(CURATED)) {
     for (const m of rows) {
-      if (effectiveCapabilities(m)[role] === "native") {
+      const caps = effectiveCapabilities(m);
+      const isAgentic = caps.agentic !== "limited" && caps.agentic !== "unsupported";
+      if (caps[role] === "native" && isAgentic) {
         out.push(`${m.provider}/${m.id}`);
       }
     }

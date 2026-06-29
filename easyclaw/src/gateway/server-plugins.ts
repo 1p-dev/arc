@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { normalizeModelRef, parseModelRef } from "../agents/model-selection.js";
+import { isKnownRole } from "../agents/routing/roles.js";
+import { setSessionRoute } from "../agents/routing/store.js";
 import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-registry.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -320,6 +322,19 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       }
       if (overrideRequested && !allowOverride) {
         throw new Error("provider/model override is not authorized for this plugin subagent run.");
+      }
+      // Capability route (e.g. coding/research workers): pin a per-session route
+      // { role } on this session so the model router assigns a catalogue-graded
+      // AGENTIC model for that role instead of a fixed model. Gateway-side +
+      // fail-open; `agentic`/unknown roles are ignored, and an ungraded role
+      // resolves to nothing so the worker simply keeps its normal default route.
+      const routeRole = params.routeRole?.trim().toLowerCase();
+      if (routeRole && routeRole !== "agentic" && isKnownRole(routeRole)) {
+        try {
+          setSessionRoute(params.sessionKey.toLowerCase(), { role: routeRole });
+        } catch {
+          // Non-fatal: the worker keeps its normal default route.
+        }
       }
       const payload = await dispatchGatewayMethod<{ runId?: string }>(
         "agent",

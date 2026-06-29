@@ -113,6 +113,7 @@ type SpawnFn = (params: {
   message: string;
   deliver: boolean;
   agentId?: string;
+  routeRole?: string;
   idempotencyKey?: string;
 }) => Promise<{ runId: string }>;
 
@@ -135,6 +136,11 @@ export const TaskSpawnWorkerInput = {
       type: "string",
       description: "Optional session label shown in the team-tab sidebar.",
     },
+    routeRole: {
+      type: "string",
+      description:
+        "Optional capability role to route this worker's MODEL by, matching the task's domain: \"coding\" for code/build/test/debug tasks, \"reasoning\" for research/analysis/deep-thinking tasks. The model router then gives the worker a catalogue-graded model strong at that — instead of the agent default. OMIT for general/writing/design/ops tasks (they run well on the default). Unknown or ungraded roles safely fall back to the default.",
+    },
   },
 } as const;
 
@@ -154,12 +160,13 @@ export function createTaskSpawnWorkerTool(
       "concurrent claim attempt will fail with invalid_status.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, taskId, agentId, brief, label } = params as {
+      const { jobId, taskId, agentId, brief, label, routeRole } = params as {
         jobId: string;
         taskId: string;
         agentId: string;
         brief: string;
         label?: string;
+        routeRole?: string;
       };
 
       if (!spawn) {
@@ -258,6 +265,7 @@ export function createTaskSpawnWorkerTool(
           message,
           deliver: false,
           agentId,
+          ...(routeRole ? { routeRole } : {}),
           idempotencyKey: spawnIdempotencyKey,
         });
         recordWorkerSpawnResult(workerSessionKey, result.runId);
