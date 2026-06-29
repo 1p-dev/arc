@@ -115,7 +115,7 @@ The request is to change *how the agent platform works*, not to produce a delive
 | Triggers / webhooks / pollers that fire a flow, providers | `flow-select` → `flow-router`, then `provider-setup` if a new external source is needed |
 | Messaging — operator wants a flow that responds to Telegram / Slack / email / WhatsApp / etc. messages ("when I get X, do Y", "reply to Telegram with Z") | `flow-select` (this is a flow with a `channel.message` trigger; the channel adapter already exists, **don't** load `communication`) |
 | Messaging — operator wants the system to send THEM notifications on Telegram / Slack / etc. ("send my alerts here", "stop pinging me on Slack") | `communication` |
-| Memory (engram, save_memory, skill updates) | `agent-memory` |
+| Memory (recall, save, memory systems, access) | `memory-router` |
 | Credentials / secrets / API keys | `agent-security` (collection via `user_prompt` `type: "secret"`) |
 
 **A standalone scheduled task is not META.** "Run this simple thing every morning" is the CRON tier below -- one agent, one recurring prompt, the `cron` tool, no workshop. META scheduling is only when you are wiring a trigger that fires a *flow*.
@@ -447,7 +447,7 @@ Operator says "do X"
 | Flow authoring/editing | `flowdown` after `flow-select` → `flow-router` chooses that path |
 | Trigger/provider setup | `provider-setup` after `flow-select` → `flow-router` chooses that path |
 | META path (agents) | `agent-ops` |
-| META path (memory) | `agent-memory` |
+| META path (memory) | `memory-router` |
 | META path (credentials) | `agent-security` |
 | DELEGATE path (offload a slice to a background helper) | `delegate`, then `oc_sessions_spawn` |
 | CRON path (simple recurring task) | `cron-scheduling`, then the `cron` tool |
