@@ -73,6 +73,34 @@ The READ.md / WRITE.md of each system describe its own paths. No tool or agent h
 
 Systems are created via a plain-English chat (no folder pickers): the operator says what they want to remember and who reads it; the LLM drafts the contract and confirms before building. See `memory-system`.
 
+## Which memories you search — and how to change it
+
+You don't auto-search every memory system. Your `context_search` fan-out includes a system only when:
+
+- **you own it** (you're in its `owners`), or
+- **you've been explicitly granted search** — your named row has `s: true`.
+
+Read access alone — including the world-readable `*` row many internal systems carry — does **not** add a system to your search. That keeps other agents' memories out of your results by default.
+
+**Discover** what exists: `memory_system_list` (slug, title, purpose, audience).
+
+**Subscribe yourself** to a system you should be searching:
+
+```
+memory_system_search_access({ slug: "<slug>", include: true })    # add to your search
+memory_system_search_access({ slug: "<slug>", include: false })   # remove
+```
+
+It's read-gated: you can only self-subscribe to an **internal** system you can **already read**, and it changes only *your* search context.
+
+**Ask the operator** when you need more than that (they use `memory_system_update_access`):
+
+- a system you **can't read** (you need read access first),
+- a **public** system,
+- adding/removing **another** agent.
+
+So when told "use the X memory in your work": `memory_system_list` to find it → `memory_system_search_access({ slug, include: true })` → now `context_search` includes it. If it refuses (no read access / public), tell the operator exactly what you need.
+
 ## save_memory — one tool, smart routing
 
 Agents call `save_memory` to find where a memory belongs. For memory systems it's a **guide tool** — it returns the target's READ.md (layout) + WRITE.md (filing rules) and the agent writes the file itself with `write` / `workspace_write_file`. It does not write memory-system files directly.
