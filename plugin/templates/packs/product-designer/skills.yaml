@@ -1,9 +1,6 @@
-forceLoaded: []
-hinted:
-  - design-ui-designer
-  - design-ux-researcher
-  - design-ui-ux-designer
-  - design-system-builder
-  - testing-accessibility-auditor
-  - engineering-rapid-prototyper
-  - webdesign-source-browser
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: design-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - design-core
+hinted: []

@@ -1,11 +1,6 @@
-forceLoaded: []
-hinted:
-  - testing-api-tester
-  - testing-performance-benchmarker
-  - testing-reality-checker
-  - dev-qa-testing
-  - testing-accessibility-auditor
-  - testing-tool-evaluator
-  - testing-test-results-analyzer
-  - testing-workflow-optimizer
-  - engineering-code-reviewer
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: qa-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - qa-core
+hinted: []

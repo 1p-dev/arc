@@ -1,12 +1,7 @@
-forceLoaded: []
-hinted:
-  - strategy-budget-allocator
-  - finance-revenue-forecaster
-  - report-distribution-agent
-  - sales-data-extraction-agent
-  - specialized-salesforce-architect
-  - specialized-document-generator
-  - analytics-dashboard-builder
-  - analytics-kpi-strategist
-  - ai-process-optimiser
-  - finance-pricing-architect
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: pipeline-core) and are installed into the agent's
+# workspace by the forge — no `hinted` needed; the core controls which branch
+# loads when.
+forceLoaded:
+  - pipeline-core
+hinted: []

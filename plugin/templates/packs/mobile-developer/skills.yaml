@@ -1,9 +1,3 @@
-forceLoaded: []
-hinted:
-  - dev-mobile
-  - dev-frontend
-  - webdev-responsive-design-pro
-  - engineering-git-workflow-master
-  - engineering-code-reviewer
-  - engineering-minimal-change-engineer
-  - dev-security
+forceLoaded:
+  - mobile-core
+hinted: []

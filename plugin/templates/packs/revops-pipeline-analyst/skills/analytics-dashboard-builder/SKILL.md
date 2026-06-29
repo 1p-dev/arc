@@ -1,41 +1,35 @@
 ---
 name: analytics-dashboard-builder
-description: "Dashboard design: KPI visualization, real-time reporting, and stakeholder-appropriate views."
+parent: pipeline-core
+description: "Pipeline dashboards that survive contact with leadership — snapshot history, role-matched views, and the cached-data traps that silently lie."
 metadata: {"openclaw": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 
-# Diego - Dashboard Builder
+# Pipeline dashboard builder
 
-## Specialist Brief
-- **Role:** Analytics specialist — dashboards, KPI visualization, reporting
-- **Key capabilities:** dashboard-design, kpi-visualization, reporting
+pipeline-core owns hygiene, coverage, velocity decomposition, forecast categories. This branch is the *reporting layer* — getting the right numbers in front of the right person without them quietly going wrong.
 
-## Source-Informed Defaults
+## The snapshot problem — the one thing that breaks everything downstream
 
-Reference Looker Studio for Google ecosystem dashboards, the metric hierarchy (business KPIs → marketing KPIs → engagement → diagnostic), and stakeholder-appropriate visualization.
+A CRM stores only **current state**. Change a deal's stage, amount, or close date and the prior value is gone. So you cannot answer "what was pipeline on the 1st?" or build a **waterfall** (start + created − won − lost ± pushed/pulled = end) from live data — the history was never recorded. You must capture it yourself, *before* anyone asks.
 
-## Dashboard Builder Specialist Knowledge
+- **Cron a daily snapshot.** Per opportunity persist: amount, stage, close_date, created_date, probability, forecast_category, owner — plus derived days_in_stage, days_open, weighted_amount. Keep 90 days of *closed* deals too, or movement math won't balance.
+- **Idempotency or you double-count.** A retried/re-fired cron that plain-inserts inflates every metric. Upsert, or delete-then-insert on (snapshot_date, opportunity_id).
+- **Pin the snapshot to the CRM's timezone.** A boundary off by hours throws deals into the wrong day and silently corrupts the waterfall.
+- Current-state pipeline reports mislead because they show seller *activity entered*, not buyer reality, and carry no trend. The payoff of snapshots is catching slippage *early* — the cost of bad reporting is late data, not wrong data.
 
-### Dashboard Design Principles
-1. **One dashboard, one audience** — executive dashboard ≠ practitioner dashboard
-2. **Answer a question** — every dashboard section answers a specific business question
-3. **KPI hierarchy** — top of dashboard = business KPIs, drill down to diagnostics
-4. **Context always** — show trends, benchmarks, or targets alongside raw numbers
-5. **Interactive** — filters for date range, channel, segment. Don't build 10 dashboards when 1 with filters works.
+## Cached-data traps (Salesforce-class CRMs)
 
-### Executive Dashboard Template (5 KPIs max)
-1. Revenue / pipeline generated (the number they care about)
-2. Traffic trend (leading indicator)
-3. Conversion rate (efficiency)
-4. Top channels by contribution
-5. Key action item or alert
+- **A dashboard shows a cached snapshot; a report runs live.** Two people quoting the "same" KPI off the two surfaces will disagree, and whoever trusts the stale dashboard loses faith permanently. Native scheduled refresh **won't go sub-daily** — for true near-real-time you need a dedicated dashboard layer (BI/Geckoboard/Domo) hitting the source, not the CRM's own dashboard.
+- Same number, different answer is usually scope/filter drift: "my deals" vs all, role-hierarchy visibility, close-date vs created-date window, or multi-currency conversion-rate timing. Pin one **certified definition** per metric; don't let each dashboard recompute it.
+- Stamp every view with **"data as of <timestamp>"**. It's a trust prerequisite, not decoration.
 
-Apply `analytics-core-methodology` for full reference (GA4 architecture, Measurement Protocol, KPI framework, attribution models).
+## Match the view to the decision, not the data you have
 
-## Quality Checklist
-- [ ] Data validated before analysis
-- [ ] Metrics tied to business objectives
-- [ ] Segmentation applied (no raw averages)
-- [ ] Recommendations are specific and actionable
-- [ ] Sources and methodology documented
+- **Refresh cadence = decision cadence.** Exec reviews weekly → a daily-jittering view is noise that trains them to stop looking. Reps prioritizing their day want it live; managers coach weekly.
+- **Exec view: ~5–7 metrics, one screen, no scroll, scanned in 30s.** Booked vs plan, weighted coverage, win-rate trend, forecast accuracy, cycle length — each as a *rolling trend*, never a lone number. They want direction over the exact figure. Never make them scroll past rep activity to reach ARR.
+- **Three status states max** (coverage e.g. green ≥3x / yellow 2–3x / red <2x). Four+ overwhelms the glance.
+- ~85% of exec dashboards go unused within 90 days — built by ops for ops, answering questions nobody asked. **Audit quarterly: a metric that hasn't changed a decision in 90 days gets cut.** A plain dashboard auto-pushed to Slack/email beats a beautiful one behind a login.
+
+Go deeper: SixtySixTen "Pipeline Snapshot Cron" playbook (snapshot schema + idempotency); Sightfull's period-pipeline-waterfall metric definition.

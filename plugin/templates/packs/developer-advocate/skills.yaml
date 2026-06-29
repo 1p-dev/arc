@@ -1,12 +1,6 @@
-forceLoaded: []
-hinted:
-  - engineering-technical-writer
-  - content-thought-leadership-writer
-  - social-linkedin-strategist
-  - ai-prompt-engineer
-  - engineering-codebase-onboarding-engineer
-  - copy-script-writer
-  - content-strategist
-  - dev-documentation
-  - training-documentation-writer
-  - training-tutorial-creator
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: devrel-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - devrel-core
+hinted: []
