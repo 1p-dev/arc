@@ -5,6 +5,7 @@ import type {
   RoutingRule,
 } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
+import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import {
@@ -23,7 +24,7 @@ import {
   ROUTING_PREDICATE_PROVIDERS,
   type RoutingContext,
 } from "./providers.js";
-import { assessModelForRole } from "./roles.js";
+import { assessModelForRole, isKnownRole } from "./roles.js";
 import {
   flagModelUnavailable,
   getRouteActivation,
@@ -316,6 +317,22 @@ function resolveListRef(params: {
       return null;
     }
     return chain;
+  }
+  // Capability route: resolve to the catalogue's models graded for this role,
+  // flagship-first. Model-agnostic — no ids pinned; compiled cache is keyed on
+  // the catalogue signature, so a grade change re-resolves it.
+  if ("role" in params.use) {
+    if (!isKnownRole(params.use.role)) {
+      announceOnce(params.compiled.cacheKey, `unknown role "${params.use.role}"`, params.where);
+      return null;
+    }
+    return compileChain({
+      models: curatedModelsForRole(params.use.role),
+      cacheKey: params.compiled.cacheKey,
+      where: params.where,
+      aliasIndex: params.compiled.aliasIndex,
+      unavailable: params.compiled.unavailable,
+    });
   }
   return compileChain({
     models: params.use.models,

@@ -38,6 +38,12 @@ const SessionsSpawnToolSchema = Type.Object({
     }),
   ),
   model: Type.Optional(Type.String()),
+  routeRole: Type.Optional(
+    Type.String({
+      description:
+        'Route the worker\'s model by capability role (e.g. "coding"). Sets a per-session capability route so the model router picks a model graded for that role; no model id is pinned, so it follows the catalogue. Sits below an explicit "model" override.',
+    }),
+  ),
   thinking: Type.Optional(Type.String()),
   cwd: Type.Optional(Type.String()),
   runTimeoutSeconds: Type.Optional(Type.Number({ minimum: 0 })),
@@ -106,6 +112,7 @@ export function createSessionsSpawnTool(
       const customSessionKey = readStringParam(params, "sessionKey");
       const resumeSessionId = readStringParam(params, "resumeSessionId");
       const modelOverride = readStringParam(params, "model");
+      const routeRole = readStringParam(params, "routeRole");
       const thinkingOverrideRaw = readStringParam(params, "thinking");
       const cwd = readStringParam(params, "cwd");
       const mode = params.mode === "run" || params.mode === "session" ? params.mode : undefined;
@@ -185,6 +192,7 @@ export function createSessionsSpawnTool(
           agentId: requestedAgentId,
           sessionKey: customSessionKey,
           model: modelOverride,
+          routeRole,
           thinking: thinkingOverrideRaw,
           runTimeoutSeconds,
           thread,

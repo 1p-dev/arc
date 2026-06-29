@@ -11,7 +11,7 @@ export type RoutingPredicate = {
   value: string | string[];
 };
 
-export type RoutingListRef = { list: string } | { models: string[] };
+export type RoutingListRef = { list: string } | { models: string[] } | { role: string };
 
 export type RoutingRule = {
   id: string;
@@ -148,6 +148,9 @@ export function findAgentRule(table: RoutingTable, agentId: string): RoutingRule
 export function listRefModels(table: RoutingTable, use: RoutingListRef | undefined): string[] {
   if (!use) return [];
   if ("models" in use) return use.models;
+  // A capability route ({ role }) resolves to catalogue-graded models server-side;
+  // the client can't expand it, so report no explicit chain.
+  if ("role" in use) return [];
   return table.lists?.[use.list]?.models ?? [];
 }
 

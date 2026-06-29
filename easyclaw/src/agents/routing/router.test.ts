@@ -3,6 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
+import { curatedModelsForRole } from "../../catalog/curated-models.js";
+import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
 import { buildMigratedRoutingTable, migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
 import { _routerInternals, flushRouterCaches, resolveRoute } from "./router.js";
@@ -456,5 +458,62 @@ describe("session-key context derivation", () => {
       scope: "subagent",
       taskKind: "job",
     });
+  });
+});
+
+describe("coding capability route (per-session)", () => {
+  // Derived from the catalogue, NOT hardcoded — these follow the curated grades.
+  const CODERS = curatedModelsForRole("coding");
+
+  it("has at least one catalogue model graded for the coding role", () => {
+    expect(CODERS.length).toBeGreaterThan(0);
+  });
+
+  it("resolves a { role: 'coding' } route to the catalogue's coding models", () => {
+    freshStore();
+    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "coding" } } });
+    expect(route.source).toBe("session");
+    // The resolved chain is exactly the catalogue's coding-graded models — no pinned ids.
+    const chain = [`${route.primary.provider}/${route.primary.model}`, ...route.fallbacks];
+    expect(chain).toEqual(CODERS);
+  });
+
+  it("routes a worker through its stored per-session coding route, and clears it", () => {
+    freshStore();
+    const key = "agent:main:subagent:abc-123";
+    setSessionRoute(key, { role: "coding" });
+    const route = resolveRoute({ cfg: {}, context: { sessionId: key } });
+    expect(route.source).toBe("session");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(CODERS[0]);
+
+    setSessionRoute(key, null);
+    expect(resolveRoute({ cfg: {}, context: { sessionId: key } }).source).not.toBe("session");
+  });
+
+  it("spawn model selection resolves the coding route via context, but an override still wins", () => {
+    freshStore();
+    expect(
+      resolveSubagentSpawnModelSelection({
+        cfg: {},
+        agentId: "main",
+        context: { sessionRouting: { role: "coding" } },
+      }),
+    ).toBe(CODERS[0]);
+
+    // An explicit model override beats the capability route.
+    expect(
+      resolveSubagentSpawnModelSelection({
+        cfg: {},
+        agentId: "main",
+        modelOverride: GPT,
+        context: { sessionRouting: { role: "coding" } },
+      }),
+    ).toBe(GPT);
+  });
+
+  it("ignores an unknown role in a { role } ref (chain empty -> falls through)", () => {
+    freshStore();
+    const route = resolveRoute({ cfg: {}, context: { sessionRouting: { role: "not-a-role" } } });
+    expect(route.source).not.toBe("session");
   });
 });

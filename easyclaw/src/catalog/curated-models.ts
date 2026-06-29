@@ -76,7 +76,12 @@
 //   - Positive role tags (`native`): `coding` (specialist), `vision`,
 //     `chat`, `passthrough`, `tool-use`. Use them to say what a narrow model
 //     IS FOR. Use sparingly on generalists -- a wall of tags drowns the
-//     signal; the "Agentic" badge already says "good general driver".
+//     signal; the "Agentic" badge already says "good general driver". The
+//     exception is route-bearing grades: a generalist may carry `coding:
+//     "native"` so it FEEDS the coding capability route (curatedModelsForRole)
+//     -- that grade is load-bearing for routing, not decoration. The picker
+//     suppresses the redundant "Coding" badge on agentic models, so grading a
+//     flagship for the route adds no badge noise.
 //
 // When you next refresh this list (new model release, retire an old one),
 // re-apply these rules: leave generalists' `agentic` to the default, and mark
@@ -272,6 +277,8 @@ const ANTHROPIC: CuratedModel[] = [
     tagline: "Flagship Claude: top reasoning and agentic coding at half Fable's price",
     description:
       "Anthropic's flagship and the recommended default (28 May 2026). Adds effort controls (defaults to high), a dynamic-workflow tool, and a fast mode up to 2.5x faster output at premium pricing, with better honesty and substantially lower misaligned behaviour. 1M-token context. Best value for complex reasoning and agentic coding.",
+    // Graded for the `coding` role so it feeds the coding capability route.
+    capabilities: { coding: "native" },
   },
   // Older Opus tiers, kept as SELECTABLE + ROUTABLE (not cheaper -- all three
   // Opus versions are $5/$25 in/out; the cheaper tiers are Sonnet/Haiku below).
@@ -330,6 +337,8 @@ const ANTHROPIC: CuratedModel[] = [
     tagline: "Flagship-class quality at mid-tier cost",
     description:
       "Sonnet 4.6 (17 Feb 2026): matches older Opus-class quality on long-horizon coding, with a big computer-use jump (72.5% OSWorld-Verified). 1M-token context, priced from $3/$15. Often preferred over the previous Opus.",
+    // Strong long-horizon coder — also graded for the coding capability route.
+    capabilities: { coding: "native" },
   },
   {
     id: "claude-haiku-4-5-20251001",
@@ -489,6 +498,9 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   contextWindow: CODEX_CONTEXT_TOKENS,
   maxTokens: CODEX_MAX_TOKENS,
   ...meta,
+  // Codex models are coding specialists — graded for the `coding` role so they
+  // feed the coding capability route.
+  capabilities: { coding: "native" },
 });
 
 // NOTE: no `gpt-*-codex` coding variants here -- they do not resolve for
@@ -1144,6 +1156,26 @@ export const CURATED = {
   zai: ZAI,
   fal: FAL,
 } as const;
+
+/**
+ * Catalogue-derived, model-agnostic list of every curated model graded
+ * `native` for `role`, flagship-first within each provider group and in
+ * CURATED group order (Anthropic first). The Model Router resolves a `{ role }`
+ * route through this so a capability route (e.g. the coding route) NEVER pins
+ * model ids: as the catalogue's grades change, the route follows automatically.
+ * The only place model ids live is the curated rows above.
+ */
+export function curatedModelsForRole(role: ModelRole): string[] {
+  const out: string[] = [];
+  for (const rows of Object.values(CURATED)) {
+    for (const m of rows) {
+      if (effectiveCapabilities(m)[role] === "native") {
+        out.push(`${m.provider}/${m.id}`);
+      }
+    }
+  }
+  return out;
+}
 
 // ── Temporarily disabled ─────────────────────────────────────────────────────
 // Models pulled from the lists but kept here in FULL so they come back cleanly.

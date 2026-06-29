@@ -61,6 +61,8 @@ If this is an older session and previous tool results contain loaded skill text,
 
 Most requests resolve in this **decision test** -- take the first branch that applies. The detailed tier sections below are the reference for signals, examples, and the exact action.
 
+**Coding work (build, implement, refactor, debug, fix a test)?** Read `coding-router` first. It picks the coding mechanism -- bounded work inline with a coding model, or a specialised harness (Claude Code / Codex) when that will do materially better -- and makes sure the user is told and gets to choose. Then return here to place it as INLINE or JOB.
+
 1. **No deliverable needed** -- a question, lookup, status check, or opinion? -> **ANSWER**.
 2. **Changing a platform primitive** -- a skill, agent, flow-as-artefact, trigger, memory entry, or credential? -> **META**.
 3. **Does the work recur** -- a schedule, a loop, "every...", "whenever..."?
@@ -441,6 +443,7 @@ Operator says "do X"
 
 | When you reach... | Read this skill |
 |---|---|
+| A coding request (build / implement / refactor / debug / fix) | `coding-router` (picks the coding mechanism; surfaces harness vs inline) |
 | META path (skills, overview/rules) | `skill-router` |
 | META path (skills, co-design / mechanics / refactor) | `skill-learning`, `skill-marketplace`, `skill-refactor` |
 | META/FLOW path (any Flowdown work) | `flow-select` (shape selector) → that shape's router (state-machine → `flow-router`) |

@@ -1,0 +1,84 @@
+---
+name: coding-router
+description: "Decide how a coding request gets done and tell the user the truth about where the platform's own agent loop stops being the best tool. Routes coding work into a tier: bounded/mechanical work handled inline with a coding model, or advanced/complex work where a specialised harness (Claude Code or Codex) does materially better — in which case notify the user and let them choose. Read this before starting any build/implement/refactor/debug/fix-the-test request. Triggers: build X, implement Y, write a function, fix the failing test, refactor this, debug this, make it compile, add a feature to the code."
+metadata:
+  openclaw:
+    emoji: "🧰"
+tier: deferred
+tags: [coding, routing, triage, orchestration, harness, claude-code, codex]
+disable-model-invocation: true
+---
+
+# Coding Router
+
+## Objective
+
+A coding request just arrived. Before you start typing, do two things: **pick the right mechanism**, and **be honest with the user about what this platform is and isn't best at.** Easy's in-chat agent loop is excellent for bounded, well-scoped code work. It is *not* the strongest tool for large, open-ended, multi-file engineering — for that, a specialised coding harness (Claude Code, Codex) will produce materially better results, and the user deserves to know that rather than watch a general loop grind through it.
+
+This skill is reached from `work-router` (coding requests route here before the INLINE/JOB decision). It is coordination only — the actual work is done by the harnesses and craft skills it points at.
+
+## The honest framing (say this, don't hide it)
+
+The platform's value is that everything lives in one place — your context, memory, tools, channels. The trade-off is that the main agent loop is a *generalist*. Specialised harnesses are purpose-built for sustained autonomous coding: deeper repo reasoning, tighter edit/verify loops, better long-horizon focus. So:
+
+- **Small, bounded work → keep it here.** Spinning up a separate harness would be slower and add friction for no gain.
+- **Big, complex, multi-file work → recommend the harness.** Tell the user plainly, then let them choose. Never silently route a hard job into the general loop and hope.
+
+## Step 1 — Classify the coding work
+
+**Tier 1 — Bounded / mechanical.** One file or a tight set; a clear, checkable deliverable; the kind of thing that finishes in one focused pass.
+- Examples: fix a failing test, make it compile/lint-clean, implement a function to a spec, a small targeted change, triage-and-patch a build break.
+- **Action:** handle it inline with a **coding model**. Either drive the bundled `claw` agent via `claw-code` (best for build/compile/test/fix loops), or spawn a coding-scoped worker (Step 3) and adopt the craft in `claudeish` / `codexish`. No need to ask the user — just do it well.
+
+**Tier 2 — Advanced / complex.** Multi-file features, architecture or design decisions, large or risky refactors, anything open-ended or spanning subsystems.
+- Examples: "build auth across API, DB and UI", "refactor the routing subsystem", "design and implement a new feature end-to-end".
+- **Action:** **notify the user, then let them pick.** Use `user_prompt` with a short, plain-language message: this is advanced work, a specialised coding harness (Claude Code or Codex) will likely do it better than the in-platform loop, and here are the options. Wait for the choice — do not auto-launch.
+
+  Offer these options:
+  - **Claude Code** → launch via `acp-router` (`agentId: "claude"`).
+  - **Codex** → launch via `acp-router` (`agentId: "codex"`).
+  - **Stay inline** → proceed here with `claudeish` / `codexish` craft and a coding-scoped worker (Step 3). Honour this if the user prefers to keep it in-platform.
+
+  Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
+
+**Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
+
+## Step 2 — Whoever does it, bring the craft
+
+Inline or harnessed, load the working method: `claudeish` (plan → search Fold → read → surgical diff → verify), `codexish` (scope → decompose → verify → durable guidance), or `geminish` (reason-act-observe loop → ground in live sources → load real context). They map the best coding agents' discipline onto Easy's tools. Don't re-derive it.
+
+## Step 3 — Coding workers get a coding model automatically
+
+When you spawn a worker for coding (inline Tier 1, or "stay inline" Tier 2), tag it as coding so the **model router assigns a coding-capable model** instead of the agent's normal chat model. The tag is the `routeRole` parameter:
+
+```
+sessions_spawn({
+  task: "<self-contained coding brief>",
+  routeRole: "coding",
+  ...
+})
+```
+
+`routeRole: "coding"` pins a per-session capability route on the worker, so the model router gives it whatever the catalogue currently grades as a coding model — at spawn time and on every turn, with no model id baked in (it follows the catalogue). Nothing else to set — pass the role, the router picks the model. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so `routeRole` is for native spawned workers.
+
+## Linked skills
+
+| When you... | Read |
+|---|---|
+| Drive the bundled `claw` agent (build/compile/test/fix) | `claw-code` |
+| Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
+| Want the Claude Code working method on Easy | `claudeish` |
+| Want the Codex working method on Easy | `codexish` |
+| Want the Gemini CLI working method on Easy | `geminish` |
+| Offload a slice to one background helper | `delegate` |
+| Coordinate several agents on one build | `job-coordinator` |
+| Ask the user to choose | `user-prompt` |
+
+Prove the change by running it (compile / tests / launch the app) via `exec` or `cli_mirror` — verification is an action, not a skill to load.
+
+## Do not
+
+- **Silently grind a Tier 2 job through the general loop.** The user should hear the harness recommendation and choose.
+- **Force a harness on the user.** It's a recommendation; "stay inline" is a valid choice — honour it.
+- **Over-orchestrate a one-file fix.** Tier 1 stays inline; no harness, no ceremony.
+- **Spawn a coding worker without `routeRole: "coding"`** when you want a coding model — without it the worker inherits the chat model.

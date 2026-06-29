@@ -29,8 +29,13 @@ export type RoutingPredicate = {
   value: string | string[];
 };
 
-/** Reference to a named list, or an inline ordered chain. */
-export type RoutingListRef = { list: string } | { models: string[] };
+/**
+ * Reference to a named list, an inline ordered chain, or a capability role.
+ * `{ role }` resolves at compile time to the catalogue's models graded for that
+ * role (flagship-first) — model-agnostic, so a capability route never pins
+ * model ids and follows the catalogue as it changes.
+ */
+export type RoutingListRef = { list: string } | { models: string[] } | { role: string };
 
 /** Named, reusable ordered model chain ("provider/model" strings; index 0 = primary). */
 export type RoutingList = {

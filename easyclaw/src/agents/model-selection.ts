@@ -12,6 +12,7 @@ import {
   normalizeProviderId,
   normalizeProviderIdForAuth,
 } from "./provider-id.js";
+import type { RoutingContext } from "./routing/providers.js";
 import { resolveRoute } from "./routing/router.js";
 
 export type ModelRef = {
@@ -288,8 +289,19 @@ export function resolveConfiguredModelRef(params: {
 export function resolveDefaultModelForAgent(params: {
   cfg: OpenClawConfig;
   agentId?: string;
+  /**
+   * Extra routing context to match rules on (e.g. the run's `scope` derived
+   * from its session key). Optional and backward-compatible: every existing
+   * caller passes none and resolves exactly as before. The spawn path passes
+   * the child's derived context so a `scope = coding` rule can route a coding
+   * worker onto a coding model.
+   */
+  context?: Partial<RoutingContext>;
 }): ModelRef {
-  return resolveRoute({ cfg: params.cfg, context: { agentId: params.agentId } }).primary;
+  return resolveRoute({
+    cfg: params.cfg,
+    context: { ...(params.context ?? {}), agentId: params.agentId },
+  }).primary;
 }
 
 function resolveAllowedFallbacks(params: { cfg: OpenClawConfig; agentId?: string }): string[] {
@@ -314,10 +326,19 @@ export function resolveSubagentSpawnModelSelection(params: {
   cfg: OpenClawConfig;
   agentId: string;
   modelOverride?: unknown;
+  /**
+   * Extra routing context for the routed default (e.g. a coding worker passes
+   * `{ sessionRouting: { role: "coding" } }` so spawn-time selection resolves
+   * the same capability route the run will). Applies only to the routed
+   * default — BELOW an explicit `modelOverride` or a configured
+   * `subagents.model`. Omitted → resolves exactly as before.
+   */
+  context?: Partial<RoutingContext>;
 }): string {
   const runtimeDefault = resolveDefaultModelForAgent({
     cfg: params.cfg,
     agentId: params.agentId,
+    context: params.context,
   });
   return (
     normalizeModelSelection(params.modelOverride) ??

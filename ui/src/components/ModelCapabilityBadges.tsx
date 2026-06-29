@@ -191,8 +191,18 @@ export function ModelCapabilityBadges({
           onActivate={onBadgeClick}
         />
       )}
-      {Object.entries(ROLE_TAGS).map(([role, tag]) =>
-        capabilities?.[role] === "native" ? (
+      {Object.entries(ROLE_TAGS).map(([role, tag]) => {
+        if (capabilities?.[role] !== "native") {
+          return null;
+        }
+        // The "Agentic" badge already implies general coding competence, so the
+        // "Coding" tag is reserved for narrow (non-agentic) coding specialists.
+        // Flagship generalists graded `coding` to feed the coding capability
+        // route shouldn't carry a redundant tag (see curated-models.ts).
+        if (role === "coding" && capabilities?.agentic === "native") {
+          return null;
+        }
+        return (
           <BadgeWithInfo
             key={role}
             className={tag.className}
@@ -201,8 +211,8 @@ export function ModelCapabilityBadges({
             info={tag.info}
             onActivate={onBadgeClick}
           />
-        ) : null,
-      )}
+        );
+      })}
       {tokenUsage && (
         <BadgeWithInfo
           className={
@@ -259,7 +269,11 @@ export function ModelCapabilityPills({
   if (agentic === "limited" || agentic === "unsupported")
     out.push(pill("not-agentic", "Not Agentic", "bg-red-600/12 text-red-700 dark:text-red-400", NOT_AGENTIC_INFO));
   for (const [role, tag] of Object.entries(ROLE_TAGS)) {
-    if (capabilities?.[role] === "native") out.push(pill(role, tag.label, tag.className, tag.info));
+    if (capabilities?.[role] !== "native") continue;
+    // Coding tag is for narrow specialists; agentic generalists graded for the
+    // coding route don't get a redundant pill (see ModelCapabilityBadges above).
+    if (role === "coding" && agentic === "native") continue;
+    out.push(pill(role, tag.label, tag.className, tag.info));
   }
   if (tokenUsage)
     out.push(
@@ -298,7 +312,9 @@ export function describeModelCapabilities(params: {
   if (agentic === "limited" || agentic === "unsupported")
     out.push({ title: "Not Agentic", body: NOT_AGENTIC_INFO });
   for (const [role, tag] of Object.entries(ROLE_TAGS)) {
-    if (params.capabilities?.[role] === "native") out.push({ title: tag.label, body: tag.info });
+    if (params.capabilities?.[role] !== "native") continue;
+    if (role === "coding" && agentic === "native") continue;
+    out.push({ title: tag.label, body: tag.info });
   }
   if (params.tokenUsage)
     out.push({ title: USAGE_LABEL[params.tokenUsage] ?? "Usage", body: USAGE_INFO[params.tokenUsage] ?? "" });
