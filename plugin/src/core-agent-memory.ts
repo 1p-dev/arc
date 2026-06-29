@@ -1,20 +1,23 @@
 /**
  * Core-agent default memory provisioning.
  *
- * On a fresh install, each core agent gets its own V2 memory system in a
- * dedicated workspace under `~/.openclaw/workspaces/mem-<slug>/`. The system
- * follows the standard two-zone layout (`system/` + `memory/`) with the
- * appropriate `memory_write_skill` baked into `system/settings.json`.
+ * On a fresh install, each core agent gets its own V2 memory system **inside
+ * the agent's own workspace** at `<agent-ws>/memory/` (system_root), with the
+ * Fold-indexed content at `<agent-ws>/memory/memory/`. The system follows the
+ * standard two-zone layout (`system/` + `memory/`) with the appropriate
+ * `memory_write_skill` baked into `system/settings.json`.
  *
  * Idempotent — if a slug is already registered (because an upgraded install
  * already has a memory system for that agent) this module skips it. The
  * legacy `engram` slug on upgraded `main` installs is treated as a satisfied
- * provisioning slot for main; no second system is created.
+ * provisioning slot for main; no second system is created. Because existing
+ * installs skip, their memories stay at the old `workspaces/<slug>` home until
+ * a later migration — only fresh provisioning uses the in-agent placement.
  */
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getWorkspacesDir } from "./openclaw-paths.js";
+import { getWorkspacesDir, workspaceDir } from "./openclaw-paths.js";
 import {
   getMemorySystem,
   registerMemorySystem,
@@ -26,7 +29,7 @@ import {
   type MemorySystemSettings,
 } from "./memory-systems.js";
 import { emitMemorySystemsUpdated } from "./events/publishers.js";
-import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath, workspaceUpdate } from "./tools/workspace-manager.js";
+import { getAgentWorkspacePathSync, workspaceFindByLocalPath, workspaceUpdate } from "./tools/workspace-manager.js";
 
 function titleCase(s: string): string {
   if (!s) return s;
@@ -197,8 +200,15 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     }
   }
 
-  const workspace = memWorkspacePath(spec.slug);
-  const systemRoot = workspace; // system_root IS the memory workspace root
+  // V2 placement: the agent's PRIMARY memory lives inside the agent's OWN
+  // workspace at `<agent-ws>/memory` (system_root), Fold-indexed content at
+  // `<agent-ws>/memory/memory/`. Resolve the agent's REGISTERED workspace path
+  // (core agents like `coordinator` aren't under `workspaces/<id>`); fall back
+  // to the conventional path only if it isn't registered yet. Existing installs
+  // never reach here (idempotency skips above), so their memories stay put.
+  const agentWs = getAgentWorkspacePathSync(spec.ownerAgent) ?? workspaceDir(spec.ownerAgent);
+  const workspace = agentWs;                        // already-registered container
+  const systemRoot = path.join(agentWs, "memory");  // the memory system root
   const systemDir = path.join(systemRoot, "system");
   const memoryDir = path.join(systemRoot, "memory");
   const inboxDir = path.join(memoryDir, "inbox");
@@ -252,21 +262,11 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     wrote.push("system/settings.json");
   }
 
-  // Register the workspace itself in the gateway's named-workspace table so
-  // the Memories UI's Files tab (and any other workspace-scoped tooling) can
-  // resolve workspace_path → workspaceId. Without this row the Files tab
-  // shows "No registered workspace matches <path>" even though the files
-  // are on disk. The name/description are kept in sync on every boot by
-  // fixupNamedWorkspace() at the top of ensureSpec.
-  try {
-    await ensureNamedWorkspaceForLocalPath({
-      localPath: workspace,
-      name: `${titleCase(spec.ownerAgent)} Memory`,
-      description: `Memory system workspace for the ${titleCase(spec.ownerAgent)} agent (style: ${spec.styleSkill}).`,
-    });
-  } catch (err) {
-    log.warn(`[memory-systems] core-memory: failed to register named workspace for '${spec.slug}': ${String(err)}`);
-  }
+  // No separate named workspace: the memory lives INSIDE the agent's own
+  // (already-registered) workspace, so the Files tab resolves `system_root` as
+  // a subdir of it — the same way business-brain resolves under main's
+  // workspace. (Legacy installs that still have a dedicated mem workspace keep
+  // it; fixupNamedWorkspace above only touches those.)
 
   // Register in SQLite.
   registerMemorySystem({

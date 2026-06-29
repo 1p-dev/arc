@@ -17,6 +17,7 @@
  */
 
 import * as fs from "fs/promises";
+import { existsSync } from "fs";
 import * as path from "path";
 import {
   registerMemorySystem,
@@ -29,7 +30,7 @@ import {
   type MemorySystemSettings,
 } from "../memory-systems.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
-import { ensureMemorySystemsWorkspace } from "./workspace-manager.js";
+import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -151,22 +152,39 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         const categories = Array.isArray(params.categories) ? (params.categories as unknown[]).filter((c) => typeof c === "string") as string[] : [];
         const extraFolders = Array.isArray(params.extra_folders) ? (params.extra_folders as unknown[]).filter((c) => typeof c === "string") as string[] : [];
 
-        // Placement: an explicit workspace_path wins; otherwise new systems
-        // land in the shared, pinned "Memory systems" workspace — not under
-        // whichever agent happened to create them. Legacy systems keep their
-        // existing homes (the registry is path-based; the two coexist), so this
-        // is migration-free. `owner_agent` drives access/ownership, not location.
-        const wsPath = typeof params.workspace_path === "string" && params.workspace_path
-          ? params.workspace_path
-          : (await ensureMemorySystemsWorkspace()).localPath;
-        if (!wsPath) {
-          return err("missing_workspace", "workspace_path is required (no default available in this context)");
-        }
-
         const foldProject = typeof params.fold_project === "string" && params.fold_project ? params.fold_project : null;
         const ownerAgent = typeof params.owner_agent === "string" && params.owner_agent.trim()
           ? params.owner_agent.trim()
           : null;
+
+        // Placement (migration-free — the registry is path-based, so new and
+        // legacy systems coexist):
+        //   1. explicit workspace_path → there, under `memories/<slug>`.
+        //   2. an agent's PRIMARY memory → inside the agent's OWN workspace at
+        //      `<agent-ws>/memory` (resolved from the agent's registered path),
+        //      when that agent has no in-workspace memory yet. Same home as
+        //      core-agent provisioning — that's where a forge agent's first
+        //      memory lands.
+        //   3. otherwise → the shared, pinned "Memory systems" workspace.
+        // `owner_agent` drives access/ownership; it only steers LOCATION for the
+        // agent's first (primary) memory — extras fall through to the shared home.
+        const explicitWs = typeof params.workspace_path === "string" && params.workspace_path ? params.workspace_path : null;
+        const agentWs = ownerAgent ? getAgentWorkspacePathSync(ownerAgent) : null;
+        let wsPath: string;
+        let systemRoot: string;
+        if (explicitWs) {
+          wsPath = explicitWs;
+          systemRoot = path.join(wsPath, "memories", slug);
+        } else if (agentWs && !existsSync(path.join(agentWs, "memory"))) {
+          wsPath = agentWs;
+          systemRoot = path.join(agentWs, "memory");
+        } else {
+          wsPath = (await ensureMemorySystemsWorkspace()).localPath;
+          systemRoot = path.join(wsPath, "memories", slug);
+        }
+        if (!wsPath) {
+          return err("missing_workspace", "workspace_path is required (no default available in this context)");
+        }
 
         // Default access. Three shapes (no `p`/promote flag — retired):
         //   1. owner_agent set — that agent owns and gets r/w (and is
@@ -222,7 +240,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           ? params.include_suggestions
           : audience === "public";
 
-        const systemRoot = path.join(wsPath, "memories", slug);
         await fs.mkdir(systemRoot, { recursive: true });
 
         // Layout:

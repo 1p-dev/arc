@@ -462,6 +462,26 @@ export function getAgentWorkspaceIdSync(agentId: string): string | null {
   }
 }
 
+/**
+ * Resolve an agent's **registered** workspace local path from the DB. This is
+ * the reliable source — agents don't all live under `workspaces/<id>` (core
+ * agents like `coordinator` sit at `agents/<id>/workspace`, some are custom
+ * mounts), so never derive it from `workspaceDir(agentId)`. Returns null when
+ * the agent has no registered workspace yet (early bootstrap / unknown agent).
+ */
+export function getAgentWorkspacePathSync(agentId: string): string | null {
+  if (!agentId) return null;
+  try {
+    const db = getDb();
+    const row = db.prepare(
+      "SELECT localPath FROM workspaces WHERE agentId = ? AND kind = 'agent' LIMIT 1",
+    ).get(agentId) as { localPath?: string } | undefined;
+    return row?.localPath ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function workspaceSetDefault(id: string): Promise<Workspace> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
