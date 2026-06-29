@@ -296,13 +296,15 @@ export function purposeFromReadme(readme: string | null): string | null {
   return null;
 }
 
-/** Display title — the first H1 of README.md. The README H1 is the single
- *  source of truth for the title; this just reads it. Null when no H1. */
+/** Display title — the first ATX heading of README.md, at ANY level (`#`,
+ *  `##`, …). The README's leading heading is the single source of truth for
+ *  the title; this just reads it. Existing systems' READMEs commonly lead
+ *  with `##`, so matching H1-only would miss them. Null when no heading. */
 export function titleFromReadme(readme: string | null): string | null {
   if (!readme) return null;
   const body = readme.replace(/^---[\s\S]*?---\n?/, ""); // strip frontmatter
   for (const line of body.split("\n")) {
-    const m = /^#\s+(.+?)\s*$/.exec(line);
+    const m = /^#{1,6}\s+(.+?)\s*$/.exec(line);
     if (m) {
       const t = m[1].replace(/[*_`]/g, "").trim().slice(0, 120);
       return t.length > 0 ? t : null;
@@ -511,16 +513,18 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
   });
 }
 
-/** Replace the first H1 line of a README with a new title, preserving
- *  frontmatter and everything else. If there's no H1, prepend one. */
-function rewriteReadmeH1(readme: string, title: string): string {
+/** Replace the first ATX heading of a README with a new title, preserving the
+ *  heading's existing level (`#`/`##`/…), frontmatter, and everything else.
+ *  If there's no heading at all, prepend an H1. */
+function rewriteReadmeTitle(readme: string, title: string): string {
   const fmMatch = /^(---[\s\S]*?---\n?)/.exec(readme);
   const fm = fmMatch ? fmMatch[1] : "";
   const body = fmMatch ? readme.slice(fm.length) : readme;
   const lines = body.split("\n");
   for (let i = 0; i < lines.length; i++) {
-    if (/^#\s+/.test(lines[i])) {
-      lines[i] = `# ${title}`;
+    const m = /^(#{1,6})\s+/.exec(lines[i]);
+    if (m) {
+      lines[i] = `${m[1]} ${title}`; // keep the existing heading level
       return fm + lines.join("\n");
     }
   }
@@ -542,7 +546,7 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
 
   const readmePath = join(row.system_root, "README.md");
   const existing = readFileOrNull(readmePath) ?? "";
-  writeFileSync(readmePath, rewriteReadmeH1(existing, clean), "utf8");
+  writeFileSync(readmePath, rewriteReadmeTitle(existing, clean), "utf8");
 
   const systemDir = join(row.system_root, "system");
   mkdirSync(systemDir, { recursive: true });
