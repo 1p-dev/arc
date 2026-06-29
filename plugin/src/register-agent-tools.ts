@@ -78,6 +78,7 @@ import {
   createMemorySystemSleepCompleteTool,
   createMemorySystemSleepTriggerTool,
   createMemorySystemUpdateAccessTool,
+  createMemorySystemSearchAccessTool,
   createMemorySystemRegisterTool,
 } from "./tools/memory-system-manage.js";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
@@ -373,6 +374,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createMemorySystemSleepCandidatesTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());
+  // Self-serve search subscription — read-gated, keyed to the authenticated
+  // caller. Available to every active agent (granted via TOOLS_ANY_ACTIVE).
+  api.registerTool((ctx: any) => createMemorySystemSearchAccessTool(ctx.agentId));
   api.registerTool(() => createMemorySystemRegisterTool());
 
   // --- Flowdown linting ---

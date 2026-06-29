@@ -30,6 +30,7 @@ import {
   updateAccessJson,
   writeSettings,
   type AccessJson,
+  type AccessJsonAgentEntry,
   type MemorySystemSettings,
 } from "../memory-systems.js";
 import { clearCurrentSleep, isAnyoneSleeping, runSleepFor } from "../memory-systems-sleep.js";
@@ -214,7 +215,7 @@ export function createMemorySystemUpdateAccessTool() {
     name: "memory_system_update_access",
     label: "Update Memory System Access",
     description:
-      "Edit the access.json of a memory system: grant or revoke r/w/p flags per agent, change owners, change audience. Use when the operator says things like 'give voice-bot read access to easy-kb', 'let main write to engram', 'lock everyone else out of mai-personal'. The tool validates the full access shape (audience, agents map, * fallback row required) and writes back to disk + bumps the changelog. Pass the COMPLETE access.json — partial updates aren't supported (read with memory_system_get first if you only know which flag to flip).",
+      "Operator-driven: edit the access.json of a memory system — grant or revoke r/w/s flags per agent, change owners, change audience. r = read, w = write, s = search-default (whether the system is auto-included in that agent's context_search fan-out). Use when the operator says things like 'give voice-bot read access to easy-kb', 'let main write to engram', 'add easy-kb to lena's searches' (set lena's s:true), 'lock everyone else out of mai-personal'. The tool validates the full access shape (audience, agents map, * fallback row required) and writes back to disk + bumps the changelog. Pass the COMPLETE access.json — partial updates aren't supported (read with memory_system_get first if you only know which flag to flip). NOTE: to simply add/remove a system from YOUR OWN search context, use memory_system_search_access instead.",
     parameters: {
       type: "object",
       required: ["slug", "access"],
@@ -222,7 +223,7 @@ export function createMemorySystemUpdateAccessTool() {
         slug: { type: "string", description: "Memory system slug." },
         access: {
           type: "object",
-          description: "Full access.json object: { audience: 'internal' | 'public', owners: string[], agents: { '*': {r,w,p}, '<agent-id>': {r,w,p}, ... } }. The '*' row is required.",
+          description: "Full access.json object: { audience: 'internal' | 'public', owners: string[], agents: { '*': {r,w,s}, '<agent-id>': {r,w,s}, ... } }. r = read, w = write, s = search-default (auto-include in that agent's context_search). The '*' row is required.",
         },
         actor: {
           type: "string",
@@ -245,6 +246,80 @@ export function createMemorySystemUpdateAccessTool() {
         return ok({ system: row, message: `Access updated for "${slug}" by ${actor || "agent"}.` });
       } catch (e: any) {
         return err("update_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}
+
+/**
+ * memory_system_search_access — let an agent add/remove a memory system from
+ * ITS OWN context_search fan-out (its `s` / search-default flag). Read-gated:
+ * an agent may only self-subscribe to an INTERNAL system it can already read
+ * (named `r`, the `*` fallback `r`, or ownership). It cannot grant itself new
+ * read access, and cannot touch public systems or other agents' rows — those
+ * stay operator-driven via memory_system_update_access. The caller id is the
+ * AUTHENTICATED agent (closed over at registration), never an LLM-supplied
+ * value, so the read-gate can't be spoofed.
+ */
+export function createMemorySystemSearchAccessTool(agentId: string) {
+  return {
+    name: "memory_system_search_access",
+    label: "Memory Search Subscription",
+    description:
+      "Add or remove a memory system from YOUR OWN context_search (its `s` / search-default flag). Use when asked to 'add <memory> to your searches' / 'start using <memory>' (include:true) or 'stop searching <memory>' (include:false). Discover systems with memory_system_list first. You can only subscribe to INTERNAL systems you can already read — to gain access to something you can't read, ask the operator. This changes ONLY your own search context; it can't grant access to other agents or to public systems (that's the operator's memory_system_update_access).",
+    parameters: {
+      type: "object",
+      required: ["slug", "include"],
+      properties: {
+        slug: { type: "string", description: "Memory system slug (from memory_system_list)." },
+        include: { type: "boolean", description: "true = add to your search context (s:true); false = remove (s:false)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
+        if (!slug) return err("invalid_slug", "slug required");
+        if (typeof params.include !== "boolean") return err("invalid_include", "include (boolean) required");
+        const include = params.include;
+        const row = getMemorySystem(slug);
+        if (!row) return err("not_found", `memory system not found: ${slug}`);
+
+        const access = row.access_json;
+        const isOwner = access.owners.includes(agentId);
+        const star = access.agents["*"];
+        const named = access.agents[agentId];
+        const canRead = isOwner || named?.r === true || star?.r === true;
+
+        // Read-gate: self-subscribe only to internal systems you can already read.
+        if (include) {
+          if (row.audience !== "internal") {
+            return err("not_internal", `"${slug}" is ${row.audience}; you can only self-subscribe to internal systems. Ask the operator to grant access.`);
+          }
+          if (!canRead) {
+            return err("no_read_access", `You don't have read access to "${slug}", so you can't add it to your search. Ask the operator to grant you read access first.`);
+          }
+        }
+
+        // Write a NAMED override for this agent only. Turning ON materialises the
+        // read it already has as an explicit grant; w is preserved.
+        const nextEntry: AccessJsonAgentEntry = {
+          r: include ? true : (named?.r ?? star?.r ?? false),
+          w: named?.w ?? false,
+          s: include,
+        };
+        const nextAccess: AccessJson = {
+          ...access,
+          agents: { ...access.agents, [agentId]: nextEntry },
+        };
+        const updated = updateAccessJson(slug, nextAccess, agentId);
+        log("search_access", { slug, agent: agentId, include });
+        emitMemorySystemsUpdated(slug, { action: "update_access" });
+        const note = isOwner && !include
+          ? ` (note: you own "${slug}", so it stays in your search regardless)`
+          : "";
+        return ok({ system: updated, message: `"${slug}" ${include ? "added to" : "removed from"} ${agentId}'s search context${note}.` });
+      } catch (e: any) {
+        return err("search_access_failed", e?.message ?? String(e));
       }
     },
   };
