@@ -82,7 +82,7 @@ You don't auto-search every memory system. Your `context_search` fan-out include
 
 Read access alone — including the world-readable `*` row many internal systems carry — does **not** add a system to your search. That keeps other agents' memories out of your results by default.
 
-**Discover** what exists: `memory_system_list` (slug, title, purpose, audience).
+**Discover** what exists: `memory_system_list` shows **every registered** system (slug, title, purpose, audience, owners) — including ones owned by other agents that you can't read. Judge "does this memory exist" from here, not from your `context_search` sources (which list only what you can already search). A system that's in the list but you can't read is **another agent's** — it exists; you just need access.
 
 **Subscribe yourself** to a system you should be searching:
 
@@ -99,7 +99,7 @@ It's read-gated: you can only self-subscribe to an **internal** system you can *
 - a **public** system,
 - adding/removing **another** agent.
 
-So when told "use the X memory in your work": `memory_system_list` to find it → `memory_system_search_access({ slug, include: true })` → now `context_search` includes it. If it refuses (no read access / public), tell the operator exactly what you need.
+So when told "use the X memory in your work": `memory_system_list` to find it → `memory_system_search_access({ slug, include: true })` → now `context_search` includes it. If it's in the list but you **can't read it, it's another agent's** — say so and ask the operator for read access, don't report it as missing. If the tool refuses (no read access / public), tell the operator exactly what you need.
 
 ## save_memory — one tool, smart routing
 

@@ -296,7 +296,7 @@ export function createMemorySystemSearchAccessTool(agentId: string) {
             return err("not_internal", `"${slug}" is ${row.audience}; you can only self-subscribe to internal systems. Ask the operator to grant access.`);
           }
           if (!canRead) {
-            return err("no_read_access", `You don't have read access to "${slug}", so you can't add it to your search. Ask the operator to grant you read access first.`);
+            return err("no_read_access", `"${slug}" exists but you don't have read access — it's owned by another agent. Ask the operator to grant you read access before you can add it to your search; don't report it as missing.`);
           }
         }
 

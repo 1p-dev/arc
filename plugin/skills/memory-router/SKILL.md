@@ -21,10 +21,10 @@ Multiple **memory systems** exist on this instance: each agent has its own, plus
 - **`agent-memory`** — when a save trigger fires, decides what to save (a memory entry vs a skill / AGENTS.md edit) and calls `save_memory`, which routes to the right system.
 
 ## Which memories YOU search — and adding one
-You auto-search your **own** memory plus any system explicitly granted to you. To add another:
-- `memory_system_list` — discover what exists (title, purpose, audience).
+You auto-search your **own** memory plus any system explicitly granted to you. Every other agent has its own memory systems too.
+- `memory_system_list` — see **every registered** system (title, purpose, audience, owners), **including ones you can't read**. This is the real "what exists" — judge it from here, NOT from your `context_search` sources (those list only what you can already search). If a memory isn't in `memory_system_list`, it genuinely doesn't exist yet; if it IS there but you can't read it, it exists and belongs to someone else.
 - `memory_system_search_access({ slug, include: true })` — subscribe yourself. Read-gated: only **internal** systems you can already read; `include: false` removes one.
-- Need read access you don't have, a **public** system, or to grant **another** agent? That's the operator's `memory_system_update_access` (or the Memories UI).
+- **A system that shows in the list but you can't read is owned by another agent.** You can't see its contents or add it to your search until the operator grants you read access (their `memory_system_update_access`, or the Memories UI). Same for a **public** system or granting **another** agent. Don't tell the operator a memory "doesn't exist" when it's really "I don't have read access yet" — say that instead.
 
 ## Create / fill / consolidate a memory system
 - **`memory-system`** — create a new system via a plain-English interview (operator-facing).
