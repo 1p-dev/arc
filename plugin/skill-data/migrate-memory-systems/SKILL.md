@@ -1,0 +1,65 @@
+---
+name: migrate-memory-systems
+description: One-time migration that sweeps every existing memory system and moves each to the v2 home + shape — non-agent systems into the shared "Memory systems" workspace, an agent's primary memory into <agent-ws>/memory — relocating its Fold project WITHOUT a re-index (the `fold-relocate` tool) and normalising the contract files (README/READ/WRITE), zones, and access. Load when the operator asks to migrate / relocate / upgrade / consolidate existing memory systems to the new layout. Idempotent and re-runnable; skips systems already in their v2 home.
+metadata:
+  openclaw:
+    emoji: "📦"
+---
+
+# Migrate memory systems to the v2 home + shape
+
+New memory systems are already created in the v2 layout. This migration moves the **existing (legacy)** ones into the same homes and shape, **in place**, so old and new look identical. It's a sweep: enumerate every system, migrate the ones not yet in their v2 home, skip the rest.
+
+The registry is path-based (`workspace_path` + `system_root` per row), so a half-migrated instance keeps working — old and new coexist. That's what makes this safe to run incrementally and re-run.
+
+## The v2 target (what each system is moving toward)
+
+- **Non-agent system** (operator/shared — `owners` isn't a single real agent) → the shared, pinned **"Memory systems"** workspace: `~/.openclaw/workspaces/memory-systems/memories/<slug>`. Keep the `memories/<slug>` infix.
+- **Agent's primary memory** (`owners` is one real agent — `<agent>-mem`, `<agent>-engram`, or the legacy `engram` owned by `main`) → **inside the agent's own workspace**: `<agent-ws>/memory`, with the Fold-indexed content at `<agent-ws>/memory/memory/`. Resolve `<agent-ws>` from the agent's **registered** workspace path (it is NOT always `workspaces/<id>` — `coordinator`/`mediator` live at `agents/<id>/workspace`, some are custom mounts). If that agent ALREADY has a system at `<agent-ws>/memory`, this one is an extra → send it to the shared workspace instead, and note it.
+- **Shape (both):** contract files (`README.md`/`READ.md`/`WRITE.md`) at the system root; `system/` holds `access.json` + `settings.json` (+ `changelog.md`/`sleep-log.md`); `memory/` holds the Fold-indexed zones `inbox/ concepts/<cat>/ events/ library/ user/`.
+
+## Before you start
+
+1. **Ensure the shared workspace exists** (it's ensured at boot, but confirm a "Memory systems" workspace is present and pinned before relying on it).
+2. **List + classify.** `memory_system_list`, then for each decide: already in its v2 home? (compare `system_root` to the target) → skip. Otherwise → agent-primary or non-agent target.
+3. **Dry-run first.** Print the full plan — every system, its current `system_root`, its target, and what cleanup it needs — and let the operator look before you move anything. Don't migrate silently.
+4. **One at a time, never mid-sleep.** Migrate systems sequentially. Before touching one, check it isn't consolidating (`memory_system_sleep_candidates` / a running engram) — a move during a sleep pass corrupts both. Skip + revisit if busy.
+
+## Per-system procedure
+
+Do these in order. Each step checks "already done?" so a re-run resumes cleanly.
+
+1. **Snapshot the binding.** `memory_system_get` — record `system_root`, `workspace_path`, `fold_project` (+ `fold_project_id`), `owners`, and the current README/READ/WRITE bodies. (Legacy `engram` systems: also note the `engram/` or `fold/engram/` sub-shape and any `memory.md`.)
+2. **Move the directory** to the target home (`exec` move). Preserve contents exactly — do not reshuffle files yet. Back up first for the legacy `engram` (it holds real user data).
+3. **Re-home the Fold project — no re-index.** Call **`fold-relocate`** (the dedicated tool): it re-points the system's existing Fold project at the new content dir (`<new-system-root>/memory/`) and updates the watcher **without re-scanning** — the embeddings are still valid because the files only changed absolute path, not content or relative structure. This is the whole reason migration is cheap; never fall back to detach+create+reindex (that throws the index away).
+4. **Update the registry paths.** Point `workspace_path` + `system_root` at the new home. ⚠️ Plain `memory_system_register` **nulls the Fold binding** — so either let `fold-relocate` carry the path update + binding through, or register then immediately re-assert the binding. After this step, verify the row still has its `fold_project_id`.
+5. **Normalise the on-disk shape** (only if the system isn't already two-zone):
+   - Move a legacy `access.json` at the root → `system/access.json`.
+   - Move legacy content out of `engram/concepts`, `engram/inbox`, or root-level `concepts/`/`inbox/` into `memory/concepts/`, `memory/inbox/`.
+   - Scaffold any missing zone dirs: `memory/events/`, `memory/user/`.
+   - A legacy `memory.md`: file its contents into `memory/inbox/` (let the next engram pass consolidate) rather than leaving it at the root.
+6. **Clean up the contract files** (this is where most stale state lives):
+   - **README.md** — ensure the **first heading** is a real title (it becomes the UI name), and add a one-line **`## Summary`** near the top if absent (it's what shows beside the system in other agents' search results). Don't rewrite the operator's prose; just guarantee those two.
+   - **READ.md** — rewrite the layout/structure section to describe the v2 zones (`inbox/ concepts/ events/ library/ user/`) and drop any references to the old location or old folder names. Keep the system's own voice/category descriptions.
+   - **WRITE.md** — make the filing rules **zone-aware**: curated inbox → `concepts/`/`events/`; `library/` is sharded (reference, mechanical tidy only); `user/` is organize-once (the operator's own drops, tidied once then left alone); `untouched` mounts are never reorganised. Remove instructions that assumed the old shape. (The per-zone consolidation behaviour itself lives in the `engram` skill — don't restate it.)
+7. **Normalise access.** Ensure `access.json` has the `*` row; **drop the retired `p` (promote) flag**; make sure the owner has `s:true` and `*` is what the operator intends. Use `memory_system_update_access` so the cache refreshes.
+8. **Write zones.** Ensure `settings.json` carries a `zones` config (default set, plus any `untouched` mount the operator has). `memory_system_settings_set` (it read-modify-writes, so it won't clobber `memory_write_skill`).
+9. **De-register the old standalone workspace.** The legacy `mem-<slug>` / `<agent>-mem` had its own named-workspace row so the Files tab could resolve it. The v2 home is a subdir of an already-registered workspace (the shared "Memory systems" ws, or the agent's own), so the old row is now dangling — remove it. Do NOT create a new one.
+10. **Re-derive + verify.** A scan of the new root re-derives `title`/`summary` from the README automatically. Then confirm: the Files tab resolves the new `system_root`; `context_search` as the owner returns hits (proves the Fold index survived the relocate); the inbox/zones look intact.
+11. **Record the outcome** for the final report (migrated / skipped-already-v2 / skipped-busy / failed-with-recovery).
+
+## Legacy `engram` — extra care
+
+`main`'s memory may still be a legacy `engram` (`is_legacy_engram = 1`) at `<ws>/engram/` or `<ws>/fold/engram/` with a `memory.md`. It holds the most valuable, oldest data. **Back it up before moving.** Normalise it into the two-zone shape (steps 5–6) and clear `is_legacy_engram` once it matches. If anything looks ambiguous, stop and surface it to the operator rather than guessing.
+
+## Hard constraints
+
+- **Never lose data.** Move, don't delete; back up the legacy engram; on any partial failure leave the system intact at whichever home it's currently consistent with, and print the exact recovery command. The migration is re-runnable — a clean resume beats a forced completion.
+- **Preserve the index.** Always relocate Fold via `fold-relocate` (no re-index). If `fold-relocate` is unavailable or fails, **stop on that system** and report it — do not detach/recreate (that loses the embeddings and burns a full re-index).
+- **Don't touch `untouched` mounts.** For a system with a mounted zone (e.g. a Google Drive), move the system's own files and re-point the mount config to the new path, but **never move or reorganise the mount's contents** — and remember only `~/.openclaw` and `/data/state` are on the persistent volume.
+- **Keep slugs.** Migrate location + shape, not identity. Renaming a slug breaks its `fold:<slug>` source and every access/reference that names it — out of scope here.
+- **Idempotent.** Every step is guarded by a "already in v2?" check; running the sweep twice is a no-op on already-migrated systems.
+
+## Final report
+
+A short summary: how many migrated, skipped (already v2 / busy), and failed (with the per-system recovery note). List anything you flagged for the operator (engram ambiguity, an agent that already had a `<agent-ws>/memory`, a system you couldn't classify).
