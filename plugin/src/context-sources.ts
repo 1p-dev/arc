@@ -279,6 +279,40 @@ export function getAgentMemorySystemSourceIds(agentId: string): string[] {
   return out;
 }
 
+export interface MemoryProvenance {
+  slug: string;
+  title: string | null;
+  summary: string | null;
+  audience: string;
+  foldProject: string;
+}
+
+/** Map each memory system's Fold project slug → its provenance (title,
+ *  audience, summary), so context_search can label which memory system a
+ *  Fold hit came from. Keyed by the bare Fold slug (the `<slug>` in a
+ *  `fold:<slug>` provider tag). Best-effort: never throws. */
+export function getMemorySystemProvenanceByFoldSlug(): Map<string, MemoryProvenance> {
+  const out = new Map<string, MemoryProvenance>();
+  let systems: ReturnType<typeof listMemorySystems>;
+  try {
+    systems = listMemorySystems();
+  } catch {
+    return out;
+  }
+  for (const sys of systems) {
+    if (sys.fold_project) {
+      out.set(sys.fold_project, {
+        slug: sys.slug,
+        title: sys.title,
+        summary: sys.summary,
+        audience: sys.audience,
+        foldProject: sys.fold_project,
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * Append source IDs to an agent's defaults without dropping existing ones.
  * Idempotent -- ids already in the defaults are skipped.

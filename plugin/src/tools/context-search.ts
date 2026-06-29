@@ -17,6 +17,8 @@ import {
   getAgentOwnFoldSourceId,
   getAgentSourceIds,
   getClientForSource,
+  getMemorySystemProvenanceByFoldSlug,
+  type MemoryProvenance,
   getSource,
   listSources,
   removeAgentDefaults,
@@ -1429,6 +1431,30 @@ function formatResults(opts: {
       `⚠️ SKILL LOAD: ${skillHits.length} skill hit(s) -- load with \`skills_load\` (NEVER read the path with the file tool). The path shown is a debug breadcrumb; reading it misses hidden skill-data entries and silently drops NOTES.md. Batch many in one call: ${loadCall}. See \`nano-skill-loading\`.`,
     );
     lines.push("");
+  }
+
+  // Memory-system provenance: surface which memory systems contributed hits —
+  // once, with audience + summary — so the agent knows the source and its trust
+  // level. Keyed to the `[fold:<slug>]` tags the result lines already carry.
+  const provenance = getMemorySystemProvenanceByFoldSlug();
+  if (provenance.size > 0) {
+    const seen = new Map<string, MemoryProvenance>();
+    for (const r of allResults) {
+      const m = /fold:([^\s+]+)/.exec(r.provider);
+      if (m) {
+        const info = provenance.get(m[1]);
+        if (info) seen.set(info.slug, info);
+      }
+    }
+    if (seen.size > 0) {
+      lines.push("Memory systems in these results:");
+      for (const info of seen.values()) {
+        const title = info.title ?? info.slug;
+        const summary = info.summary ? ` — ${info.summary}` : "";
+        lines.push(`  [fold:${info.foldProject}] ${title} (${info.audience})${summary}`);
+      }
+      lines.push("");
+    }
   }
 
   for (let i = 0; i < opts.buckets.length; i++) {
