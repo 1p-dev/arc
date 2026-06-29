@@ -49,6 +49,7 @@ Ask only what materially changes the shape. Common follow-ups, in plain English:
 - **"Will customers or bots read this directly, or is it just for you?"** → tells you internal vs public.
 - **"Do you have a pile of existing files to bring in, or starting from scratch?"** → if existing, note it; offer bulk-import after creation.
 - **"Will you add things quickly as they come up, or write each entry carefully?"** → only ask if not obvious (support articles = careful; daily journal = quick).
+- **"Which of your agents should be able to search this?"** → only when it's a *shared* memory. Sets who gets read + auto-search (`s`). A memory that belongs to one agent is just theirs by default; name extra agents only if several genuinely need it. (More can be granted anytime later.)
 
 Stop asking once you have enough. Don't push for completeness.
 
@@ -69,6 +70,12 @@ Based on what you've heard, identify the closest 1-2 styles from the catalogue b
 ### Turn 4: They approve
 
 When they say yes / "looks good" / "go ahead", call `memory_system_create` with the fully-drafted README/READ/WRITE bodies, the chosen categories, the audience, and optional extras. The tool handles file IO + registration.
+
+A few things the bodies and call should carry:
+
+- **The README's first heading is the name the UI shows** (e.g. `# Acme Support KB`), and a one-line **`## Summary`** near the top (e.g. "Public answers for the support bot.") is what appears beside this memory in other agents' search results — keep it to one short line.
+- **Owner / searchers.** For a memory that belongs to one agent, pass `owner_agent` (they get read + write + auto-search). For a *shared* memory, after it's created grant each agent the operator named search access so they auto-search it — `memory_system_update_access`, or point the operator at the Memories page.
+- **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` for the curated memory, `library/` for reference drops, `user/` for the operator's own files (organised once, then left alone). In WRITE.md, say where each kind of thing goes; the per-zone consolidation behaviour is the `engram` skill's own.
 
 After it returns, tell the operator in plain English what you did, then **explicitly offer to build it with them**:
 
@@ -119,7 +126,8 @@ All memory systems share a common two-zone layout. The style determines what goe
     inbox/                pending entries — Fold-indexed so they're searchable
                           the moment they land
     concepts/<cats>/      structured per the chosen style
-    library/              raw files (any style)
+    library/              raw reference files (any style)
+    user/                 the operator's own drop space — organised once, then left alone
     events/               dated entries (if style uses them)
     <extras>              other style-specific folders
   suggestions/          (public systems) bot-write channel; root level, NOT Fold-indexed
