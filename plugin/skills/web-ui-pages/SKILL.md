@@ -70,6 +70,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/flows/configs` | Flow configs | Per-flow config. |
 | `/manage/flows/<runId>` | Flow run detail | Live visualiser + run metadata, inputs, result, event log. |
 | `/manage/memories` | Memories | Saved long-term memories — browse, edit, delete. |
+| `/manage/memories/<slug>` | Memory system | Opens one memory system directly — its README, entries, and per-agent access/search toggles. Prefer this over the bare list when you know which system the operator wants. |
 | `/manage/alerts` | Alerts | Alert rules. |
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
@@ -109,6 +110,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
 - **Flow run** — `/manage/flows/<runId>`
+- **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from `memory_system_list`, not the title)
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)
 - **Search scoped** — `/search?scope=sessions&pinned=1`

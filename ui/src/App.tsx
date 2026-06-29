@@ -142,6 +142,7 @@ const App = () => (
                     <Route path="/manage/contacts" element={<Contacts />} />
                     <Route path="/manage/webhooks" element={<Webhooks />} />
                     <Route path="/manage/memories" element={<Memories />} />
+                    <Route path="/manage/memories/:slug" element={<Memories />} />
                     <Route path="/manage/messaging" element={<Messaging />} />
                     <Route path="/debug/sessions" element={<DebugSessions />} />
                     <Route path="/debug/logs" element={<LogViewer />} />

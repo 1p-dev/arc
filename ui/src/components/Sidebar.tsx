@@ -734,7 +734,6 @@ const navItems: NavGroup[] = [
 const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
 
 const manageNavItems: NavItem[] = [
-  { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
@@ -743,6 +742,7 @@ const manageNavItems: NavItem[] = [
   { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/usage", label: "Usage", icon: BarChart3 },
   { to: "/activity", label: "Messages", icon: MessageSquare },
+  { to: "/workspaces", label: "Workspaces", icon: HardDrive },
 ];
 
 const devNavItems: NavItem[] = [

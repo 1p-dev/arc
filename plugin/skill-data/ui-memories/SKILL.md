@@ -15,7 +15,7 @@ The durable things agents remember -- decisions, preferences, facts -- grouped b
 ## Acting on this page
 
 - **Save a memory.** When the operator wants the assistant to remember something, the `save_memory` tool writes it -- the entry appears on the page without a refresh. This is the common action.
-- **Inspect / manage systems.** The `memory_system_list` and `memory_system_get` tools list and read systems; the `memory_system_settings_get` and `memory_system_settings_set` tools read and adjust how a system behaves. Use them to answer "what does agent X remember" or to change a system's behaviour.
+- **Inspect / manage systems.** The `memory_system_list` and `memory_system_get` tools list and read systems; the `memory_system_settings_get` and `memory_system_settings_set` tools read and adjust how a system behaves. Use them to answer "what does agent X remember" or to change a system's behaviour. To send the operator to one specific system, link its `/manage/memories/<slug>` route (per `web-ui-pages`) rather than the bare list.
 - The operator edits or deletes individual entries on the page itself; that is their action, not a tool call you make for them.
 
 ## Related places

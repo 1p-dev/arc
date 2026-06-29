@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { Brain, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
@@ -103,7 +103,9 @@ export default function Memories() {
   const { resetChat } = useSession();
   const systems = useMemorySystemList();
   const { loading } = useMemorySystemsMonitor();
-  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  // Selected system is driven by the URL (/manage/memories/:slug) so an agent
+  // can deep-link an operator straight to their memory system.
+  const { slug: routeSlug } = useParams<{ slug: string }>();
   const [trashOpen, setTrashOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "internal" | "public">("all");
@@ -142,8 +144,8 @@ export default function Memories() {
     navigate("/");
   }
 
-  if (selectedSlug) {
-    return <MemoryDetail slug={selectedSlug} onBack={() => setSelectedSlug(null)} />;
+  if (routeSlug) {
+    return <MemoryDetail slug={routeSlug} onBack={() => navigate("/manage/memories")} />;
   }
 
   if (trashOpen) {
@@ -227,7 +229,7 @@ export default function Memories() {
         {filtered.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {filtered.map((s) => (
-              <MemoryCard key={s.slug} system={s} onClick={() => setSelectedSlug(s.slug)} />
+              <MemoryCard key={s.slug} system={s} onClick={() => navigate(`/manage/memories/${s.slug}`)} />
             ))}
           </div>
         )}
