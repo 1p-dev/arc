@@ -88,10 +88,10 @@ Each memory system lives in its own Easy workspace under `~/.openclaw/workspaces
 
 ### Where to find an agent's memory
 
-- **Memories page in the UI** (`/manage/memories`) — list every registered memory system with its audience, purpose, sleep state, and inbox depth. Click into one to read its README / READ / WRITE files, edit access (r/w/p per agent), trigger sleep, or tune sleep thresholds.
+- **Memories page in the UI** (`/manage/memories`) — list every registered memory system with its audience, purpose, sleep state, and inbox depth. Click into one to read its README / READ / WRITE files, edit access (r/w/s per agent — read / write / search-default), trigger sleep, or tune sleep thresholds.
 - **`memory_system_list` tool** — same data, from a chat. Returns every registered system in one call.
 - **`memory_system_get` tool** — full detail for one slug: README, READ, WRITE, access.json, settings, inbox count, sleep state.
-- **On disk** — `<root>/README.md` (pitch), `<root>/READ.md` (consumer rules), `<root>/WRITE.md` (writer rules), `<root>/access.json` (per-agent r/w/p ACL), `<root>/inbox/` (pending entries, outside Fold), `<root>/memory/` (Fold-indexed content), `<root>/system/` (operator internals + settings.json).
+- **On disk** — `<root>/README.md` (pitch), `<root>/READ.md` (consumer rules), `<root>/WRITE.md` (writer rules), `<root>/access.json` (per-agent r/w/s ACL), `<root>/inbox/` (pending entries, outside Fold), `<root>/memory/` (Fold-indexed content), `<root>/system/` (operator internals + settings.json).
 
 ### How sleep works
 

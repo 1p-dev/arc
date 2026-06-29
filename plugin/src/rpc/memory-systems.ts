@@ -176,7 +176,7 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     }
   });
 
-  // --- Update access (toggle r/w/p, edit owners — called by the Access editor) ---
+  // --- Update access (toggle r/w/s, edit owners — called by the Access editor) ---
   api.registerGatewayMethod("memory_systems.update_access", async ({ params, respond }: any) => {
     const p = (params ?? {}) as { slug?: string; access?: AccessJson; actor?: string };
     if (!p.slug || !p.access) {

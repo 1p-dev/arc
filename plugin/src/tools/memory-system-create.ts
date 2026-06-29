@@ -87,7 +87,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         access: {
           type: "object",
           description:
-            "Optional. Full access.json shape. If omitted, sensible defaults are written: internal → '*' has rwR/W (no promote), 'main' has all; public → '*' has read only, 'main' has all. You can pass a custom shape to grant specific agents extra access.",
+            "Optional. Full access.json shape. If omitted, sensible defaults are written: internal → '*' has read+write, 'main' has full; public → '*' has read-only, 'main' has full. You can pass a custom shape to grant specific agents extra access.",
         },
         workspace_path: {
           type: "string",
@@ -123,7 +123,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         owner_agent: {
           type: "string",
           description:
-            "Optional. The single agent that owns this memory system — gets r/w/p, becomes the only entry in `owners`. ALL OTHERS (including `*` and `main`) get no access by default. **Pass this when creating a memory FOR a specific agent (the common case during agent creation).** Omit this when creating a memory the operator/main owns (e.g. a personal notebook, the operator-side knowledge base) — then the default falls back to main-owns-all + `*` fallback per audience.",
+            "Optional. The single agent that owns this memory system — gets read + write + search-default (s:true), becomes the only entry in `owners`. ALL OTHERS (including `*` and `main`) get no access by default. **Pass this when creating a memory FOR a specific agent (the common case during agent creation).** Omit this when creating a memory the operator/main owns (e.g. a personal notebook, the operator-side knowledge base) — then the default falls back to main-owns-all + `*` fallback per audience.",
         },
       },
     },

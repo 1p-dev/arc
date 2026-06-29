@@ -77,7 +77,7 @@ save_memory({ skill: "<name>", lesson: "..." })  # writes to a skill's NOTES.md 
 
 Start with `save_memory({})` unless the operator named the system explicitly. Don't assume `engram` — that's main's slug; other agents have their own.
 
-For deeper guidance on memory systems (creating, deleting, configuring sleep cadence, access editing) load the `memory-system` skill. It's the router for the full memory-system management surface and links to the per-style children (`memory-style-agent-history`, `memory-style-support-kb`, `memory-style-wiki`, etc.). The `agent-memory` skill is the save-side rule on its own — load it whenever a save trigger fires.
+For the full memory surface — recall, save, creating/deleting systems, sleep cadence, access — load the `memory-router` skill: the hub that names the detail skill for each lane (`memory-system` to create, `memory-building` to fill, `memory-style-*` shapes, the `memory_system_*` tools to inspect/manage). The `agent-memory` skill is the save-side rule on its own — load it whenever a save trigger fires.
 
 When the operator wants to do a **bulk capture session** — sitting down to fill a memory system, accepting paste / file drops / chat answers in a guided loop — load the `memory-building` skill. It runs a small, conversational interview with gap analysis and routes everything through `save_memory`.
 

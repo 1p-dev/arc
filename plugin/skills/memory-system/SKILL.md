@@ -211,7 +211,7 @@ Everything you need is already wrapped — never `exec` your way around the regi
 | `memory_system_delete` | Operator explicitly asked to remove a system. Default mode unregisters only; `trash: true` also moves files to `.trash/`. Never hard-deletes. Always confirm first. |
 | `memory_system_settings_get` | Read sleep settings (`threshold_files`, `threshold_minutes`, `enabled`). |
 | `memory_system_settings_set` | Change sleep settings. Partial updates supported — omitted fields keep their current value. |
-| `memory_system_update_access` | Change access.json — grant or revoke r/w/p flags per agent, change audience, change owners. Operator says "give voice-bot read on X" → this tool. |
+| `memory_system_update_access` | Change access.json — grant or revoke r/w/s flags per agent (s = search-default: include in that agent's context_search), change audience, change owners. Operator says "give voice-bot read on X" → this tool. |
 | `memory_system_register` | Bring an existing on-disk folder (e.g. a legacy engram you just wrote contract files into) into the registry. Pass `is_legacy_engram: true` for engram folders keeping the legacy root-level inbox/concepts layout. Requires the four contract files to already exist on disk. |
 | `memory_system_sleep_trigger` | Force a sleep / consolidation pass right now. Useful for diagnostics or when the operator says "sweep this". |
 | `memory_system_sleep_candidates` | Diagnostic: which systems are due for sleep. "What's about to be swept?" "Why hasn't engram slept lately?". |
