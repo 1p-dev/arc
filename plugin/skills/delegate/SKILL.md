@@ -19,6 +19,7 @@ Treat it as a first-class default: when a slice is heavy, slow, noisy, or parall
 The `oc_sessions_spawn` tool. Non-blocking -- returns `{ status: "accepted", runId, childSessionKey }` straight away. **Keep the `childSessionKey`** -- you need it to reuse or check on the helper.
 
 - **`task`** (required) -- the full brief. **The helper cannot see this conversation:** it boots with only `AGENTS.md` + `TOOLS.md`, none of your chat, files, or operator context. So the brief must stand alone -- what to do, the IDs / paths / constraints it needs, and what *done* looks like.
+- **`taskType`** (required) -- the kind of work, so the helper's MODEL is routed to match: **`coding`** (build / write / test / debug / refactor / review code), **`research`** (research / analysis / deep reasoning), or **`general`** (everything else). Get this right: a coding helper on `general` runs on the chat model, not a coding one. For coding work specifically, read **`coding-router`** first -- it also decides whether a specialised harness beats an in-platform helper. Use `general` when unsure.
 - **`label`** -- a 3-4 word status for the helper's card ("Researching competitors", "Preparing the graphics"). The operator sees it, so make it human.
 - **`agentId`** (optional) -- the specialist to spawn as (see *Find a specialist first* below); defaults to you. Only allow-listed ids work.
 - **`model` / `thinking`** (optional) -- drop a heavy or repetitive helper onto a cheaper model. **`runTimeoutSeconds`** (optional) -- cap one that might run away.

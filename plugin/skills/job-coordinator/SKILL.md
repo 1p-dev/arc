@@ -232,18 +232,17 @@ task_spawn_worker({
   agentId: "<worker-agent>",   // e.g. "general", "flowdown-compiler"
   brief: "<the worker's prompt>",
   label: "<optional UI label>",
-  routeRole: "coding"          // OPTIONAL — match the task's domain (see below)
+  taskType: "coding"           // REQUIRED — the task's domain (see below)
 })
 ```
 
-**`routeRole` — give the worker a domain-strong model.** Set it to match the task's domain so the model router assigns a model strong at that work, instead of the agent's default. Use it for the two domains the catalogue grades today:
+**`taskType` — REQUIRED; gives the worker a domain-strong model.** Every worker spawn declares one, so the model router assigns a model strong at that work instead of the agent's default. Three values:
 
-- **Code work** (build / write / test / debug / lint / refactor code) → `routeRole: "coding"`.
-- **Research / analysis / deep-reasoning work** → `routeRole: "reasoning"`.
+- **Code work** (build / write / test / debug / lint / refactor code) → `taskType: "coding"`.
+- **Research / analysis / deep-reasoning work** → `taskType: "research"`.
+- **Everything else** (general, writing, design, ops, comms, planning, mixed) → `taskType: "general"` — runs on the default; don't force a specialist model onto work that doesn't need one.
 
-**Omit it** for general, writing, design, ops, and everything else — those run well on the default, and forcing a specialist role can hand the worker a model that can't drive its tool loop. Unknown or ungraded roles fall back to the default safely, so when in doubt, leave it off. It only changes the worker's model; nothing else about dispatch.
-
-Under the hood `routeRole` declares a capability **scope** on the worker run (coding/reasoning), which the model router resolves to that role's agentic models — **below operator rules**, so an operator who has set a Coding/Research route in Settings → Routing keeps control. No model id is pinned; it follows the catalogue.
+When unsure, use `general`. It only changes the worker's model; nothing else about dispatch. Under the hood `coding`/`research` declare a capability **scope** on the worker run, which the model router resolves to that role's agentic models — **below operator rules**, so an operator who has set a Coding/Research route in Settings → Routing keeps control. No model id is pinned; it follows the catalogue.
 
 The brief must include:
 
@@ -320,7 +319,7 @@ When the operator (via your calling thread, via main, or via a worker's
   -> { runId, status: "planned" }
   run_start({ jobId, runId })
   -> { coordinatorAgentId, sessionKey, suggestedTask }
-  oc_sessions_spawn({ agentId: coordinatorAgentId, sessionKey, task: suggestedTask, ... })
+  oc_sessions_spawn({ agentId: coordinatorAgentId, sessionKey, task: suggestedTask, taskType: "general", ... })
   ```
 
   The new run gets its **own** coordinator session (different sessionKey).

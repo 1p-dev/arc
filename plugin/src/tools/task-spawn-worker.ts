@@ -117,9 +117,22 @@ type SpawnFn = (params: {
   idempotencyKey?: string;
 }) => Promise<{ runId: string }>;
 
+// Maps the required taskType to a model-routing capability role. undefined =
+// no special route (worker runs on the agent default). Fail-open.
+function routeRoleForTaskType(taskType: string | undefined): string | undefined {
+  switch (taskType) {
+    case "coding":
+      return "coding";
+    case "research":
+      return "reasoning";
+    default:
+      return undefined;
+  }
+}
+
 export const TaskSpawnWorkerInput = {
   type: "object",
-  required: ["jobId", "taskId", "agentId", "brief"],
+  required: ["jobId", "taskId", "agentId", "brief", "taskType"],
   properties: {
     jobId: { type: "string", description: "Job ID containing the task." },
     taskId: { type: "string", description: "Task to claim and dispatch. Must be in `pending` or `approved` status; the tool fails fast if another session already claimed it." },
@@ -136,10 +149,11 @@ export const TaskSpawnWorkerInput = {
       type: "string",
       description: "Optional session label shown in the team-tab sidebar.",
     },
-    routeRole: {
+    taskType: {
       type: "string",
+      enum: ["coding", "research", "general"],
       description:
-        "Optional capability role to route this worker's MODEL by, matching the task's domain: \"coding\" for code/build/test/debug tasks, \"reasoning\" for research/analysis/deep-thinking tasks. The model router then gives the worker a catalogue-graded model strong at that — instead of the agent default. OMIT for general/writing/design/ops tasks (they run well on the default). Unknown or ungraded roles safely fall back to the default.",
+        "REQUIRED. The worker's kind of work, so its MODEL is routed to match the domain: \"coding\" = build / write / test / debug / refactor / review code; \"research\" = research / analysis / deep reasoning; \"general\" = everything else (writing, design, ops, comms, planning, mixed). coding/research get a catalogue-graded model strong at that work; general uses the agent default. Pick the closest; use \"general\" when unsure.",
     },
   },
 } as const;
@@ -160,14 +174,17 @@ export function createTaskSpawnWorkerTool(
       "concurrent claim attempt will fail with invalid_status.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, taskId, agentId, brief, label, routeRole } = params as {
+      const { jobId, taskId, agentId, brief, label, taskType } = params as {
         jobId: string;
         taskId: string;
         agentId: string;
         brief: string;
         label?: string;
-        routeRole?: string;
+        taskType?: string;
       };
+      // taskType is the required, coordinator-facing classification; the
+      // capability route it implies is derived here (fail-open).
+      const routeRole = routeRoleForTaskType(taskType);
 
       if (!spawn) {
         return err(

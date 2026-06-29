@@ -61,11 +61,12 @@ export type SpawnSubagentParams = {
   sessionKey?: string;
   model?: string;
   /**
-   * Route this worker's model by capability role (e.g. "coding"). Sets a
-   * per-session capability route `{ role }` on the child so the model router
-   * picks a model graded for that role — at spawn time and on every run, with
-   * no model id persisted (it follows the catalogue). Unknown roles are ignored.
-   * Below an explicit `model` override, which still wins.
+   * Route this worker's model by capability role (e.g. "coding"/"reasoning").
+   * Declares a routing SCOPE on the run so the model router resolves a
+   * catalogue-graded, agentic model for that role at run time — below operator
+   * rules, no model id pinned (it follows the catalogue). Unknown/agentic roles
+   * are ignored. Below an explicit `model` override. The sessions_spawn tool
+   * derives this from its required `taskType`.
    */
   routeRole?: string;
   thinking?: string;

@@ -97,7 +97,7 @@ If preflight clean, proceed to spawn flow below.
 
 Create a `plan` task, call `task_spawn_worker` (atomic claim-and-spawn — see `job-coordinator` → "Delegating a task").
 
-`task_spawn_worker({jobId, taskId, agentId: "flowdown-compiler", brief, label})`.
+`task_spawn_worker({jobId, taskId, agentId: "flowdown-compiler", brief, label, taskType: "coding"})`.
 
 The brief MUST include:
 
@@ -138,7 +138,7 @@ If incomplete (missing sections, not an operator gap), re-spawn the plan agent w
 
 Create a `compile` task, `task_spawn_worker` (same atomic tool).
 
-`task_spawn_worker({jobId, taskId, agentId: "flowdown-compiler", brief, label})`.
+`task_spawn_worker({jobId, taskId, agentId: "flowdown-compiler", brief, label, taskType: "coding"})`.
 
 Brief MUST include:
 

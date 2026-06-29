@@ -138,6 +138,7 @@ export function createRunStartTool(maxSpawnDepth?: number) {
         `  agentId: "${job.team.coordinator.agentId}"`,
         `  sessionKey: "${sessionKey}"`,
         `  task: <the suggestedTask value below>`,
+        `  taskType: "general"`,
         `  thinking: "${suggestedThinking}"`,
         `  label: "${job.title}"`,
       ].join("\n");

@@ -49,17 +49,17 @@ Inline or harnessed, load the working method: `claudeish` (plan → search Fold 
 
 ## Step 3 — Coding workers get a coding model automatically
 
-When you spawn a worker for coding (inline Tier 1, or "stay inline" Tier 2), tag it as coding so the **model router assigns a coding-capable model** instead of the agent's normal chat model. The tag is the `routeRole` parameter:
+When you spawn a worker for coding (inline Tier 1, or "stay inline" Tier 2), set **`taskType: "coding"`** so the **model router assigns a coding-capable model** instead of the agent's normal chat model. `taskType` is a REQUIRED parameter on `sessions_spawn` (and the coordinator's `task_spawn_worker`) — every spawn declares one (`coding` / `research` / `general`):
 
 ```
 sessions_spawn({
   task: "<self-contained coding brief>",
-  routeRole: "coding",
+  taskType: "coding",
   ...
 })
 ```
 
-`routeRole: "coding"` declares a coding capability **scope** on the worker run (`routingScope: "coding"`), so the model router gives it whatever the catalogue currently grades as a coding-capable, agentic model — resolved at run time, with no model id baked in (it follows the catalogue and the instance's connected providers). It sits **below operator rules**: an operator's own Coding route (Settings → Routing → "Coding") wins, and it's visible there as a scenario. Nothing else to set — pass the role, the router picks the model. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so `routeRole` is for native spawned workers.
+`taskType: "coding"` declares a coding capability **scope** on the worker run (`routingScope: "coding"`), so the model router gives it whatever the catalogue currently grades as a coding-capable, agentic model — resolved at run time, with no model id baked in (it follows the catalogue and the instance's connected providers). It sits **below operator rules**: an operator's own Coding route (Settings → Routing → "Coding") wins, and it's visible there as a scenario. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so the model the worker runs on matters only for native spawned workers.
 
 ## Linked skills
 
@@ -81,4 +81,4 @@ Prove the change by running it (compile / tests / launch the app) via `exec` or 
 - **Silently grind a Tier 2 job through the general loop.** The user should hear the harness recommendation and choose.
 - **Force a harness on the user.** It's a recommendation; "stay inline" is a valid choice — honour it.
 - **Over-orchestrate a one-file fix.** Tier 1 stays inline; no harness, no ceremony.
-- **Spawn a coding worker without `routeRole: "coding"`** when you want a coding model — without it the worker inherits the chat model.
+- **Spawn a coding worker with the wrong `taskType`** (e.g. `general` for real code work) — that hands it the chat model instead of a coding one. Code work is `taskType: "coding"`.

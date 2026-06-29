@@ -61,7 +61,7 @@ If this is an older session and previous tool results contain loaded skill text,
 
 Most requests resolve in this **decision test** -- take the first branch that applies. The detailed tier sections below are the reference for signals, examples, and the exact action.
 
-**Coding work (build, implement, refactor, debug, fix a test)?** Read `coding-router` first. It picks the coding mechanism -- bounded work inline with a coding model, or a specialised harness (Claude Code / Codex) when that will do materially better -- and makes sure the user is told and gets to choose. Then return here to place it as INLINE or JOB.
+**Coding work (build, implement, refactor, debug, fix a test)?** Read `coding-router` first -- whether you'll do it inline OR hand it to a worker/helper. It picks the coding mechanism -- bounded work inline with a coding model, or a specialised harness (Claude Code / Codex) when that will do materially better -- and makes sure the user is told and gets to choose. It also sets the spawn's `taskType: "coding"` so a delegated coding worker lands on a coding model, not the chat default. Then return here to place it as INLINE or JOB.
 
 1. **No deliverable needed** -- a question, lookup, status check, or opinion? -> **ANSWER**.
 2. **Changing a platform primitive** -- a skill, agent, flow-as-artefact, trigger, memory entry, or credential? -> **META**.

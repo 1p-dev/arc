@@ -23,6 +23,6 @@ When work fits another agent better -- it's their domain, they'd do it better, o
 
 ## Delegate
 
-When a specialist exists and the work fits their domain, load **`delegate`** for the full surface and spawn them with `oc_sessions_spawn`, passing the specialist's `agentId` (from `oc_agents_list` or the `[fts5:agent]` hits). Brief them in the spawn message -- the helper cannot see this chat. The platform shows the operator the card; fold the result back when the helper announces it.
+When a specialist exists and the work fits their domain, load **`delegate`** for the full surface and spawn them with `oc_sessions_spawn`, passing the specialist's `agentId` (from `oc_agents_list` or the `[fts5:agent]` hits). Every spawn needs a `taskType` (`coding` / `research` / `general`) — for code work use `coding` so the helper gets a coding model (load `coding-router`). Brief them in the spawn message -- the helper cannot see this chat. The platform shows the operator the card; fold the result back when the helper announces it.
 
 Skip it for trivial questions (say "switch to X in the sidebar"), and for multi-agent work (that is a JOB -- the coordinator assigns via tasks, not this). Chaining A -> B -> C signals a missing spec; stop and ask. Never block work on this.

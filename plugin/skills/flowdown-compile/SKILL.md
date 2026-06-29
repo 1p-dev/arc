@@ -188,7 +188,7 @@ that fits — only a structural change needs a from-scratch compile:
 The code-level path is the cheap revise: the flow dir is self-contained
 (`plan.md` + `artifact.mjs` + `REVIEW.md` + `build-info.json` all co-located), so the
 revise worker edits what changed and re-accepts. Spawn it directly (one
-`sessions_spawn`, agentId `flowdown-compiler`, brief: "load `flowdown-revise`; apply
+`sessions_spawn`, agentId `flowdown-compiler`, taskType `coding`, brief: "load `flowdown-revise`; apply
 the correction in `flows/<flow>/REVIEW.md` to the built flow; re-accept") — `flowdown-revise`
 owns the contract + invariants. Do NOT route a revise through the compile coordinator.
 

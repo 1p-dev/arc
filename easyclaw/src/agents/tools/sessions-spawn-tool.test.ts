@@ -20,7 +20,7 @@ vi.mock("../acp-spawn.js", () => ({
   spawnAcpDirect: (...args: unknown[]) => hoisted.spawnAcpDirectMock(...args),
 }));
 
-const { createSessionsSpawnTool } = await import("./sessions-spawn-tool.js");
+const { createSessionsSpawnTool, routeRoleForTaskType } = await import("./sessions-spawn-tool.js");
 
 describe("sessions_spawn tool", () => {
   beforeEach(() => {
@@ -77,6 +77,15 @@ describe("sessions_spawn tool", () => {
       }),
     );
     expect(hoisted.spawnAcpDirectMock).not.toHaveBeenCalled();
+  });
+
+  it("maps the required taskType to a capability routeRole (coding->coding, research->reasoning, general/unknown->none)", async () => {
+    expect(routeRoleForTaskType("coding")).toBe("coding");
+    expect(routeRoleForTaskType("research")).toBe("reasoning");
+    expect(routeRoleForTaskType("general")).toBeUndefined();
+    // Fail-open: absent / unrecognised -> no capability route, never blocks a spawn.
+    expect(routeRoleForTaskType(undefined)).toBeUndefined();
+    expect(routeRoleForTaskType("nonsense")).toBeUndefined();
   });
 
   it("passes inherited workspaceDir from tool context, not from tool args", async () => {

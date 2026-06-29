@@ -402,6 +402,7 @@ For independent themes, use `sessions_spawn` to research in parallel. This is ap
 ```
 Theme A (Market Landscape):
 → sessions_spawn(
+    taskType="research",
     task="Research AI coding assistant market landscape. Complete 2 cycles:
     Cycle 1: web_search count=20 on market share, key players, trends.
     Analyze findings, identify gaps.
@@ -411,6 +412,7 @@ Theme A (Market Landscape):
 
 Theme B (Security):
 → sessions_spawn(
+    taskType="research",
     task="Research security & compliance for AI coding assistants. Complete 2 cycles:
     Cycle 1: web_search count=20 on SOC 2, HIPAA, data handling.
     Analyze findings, identify gaps.
@@ -418,6 +420,7 @@ Theme B (Security):
     Return: Key findings, confidence levels, gaps remaining, source list."
   )
 ```
+(`taskType` is required on every `sessions_spawn`; research sub-agents use `"research"` so they get a reasoning-strong model.)
 
 **Step 2: Synthesize Results**
 

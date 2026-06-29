@@ -1,7 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { ACP_SPAWN_MODES, ACP_SPAWN_STREAM_TARGETS, spawnAcpDirect } from "../acp-spawn.js";
-import { optionalStringEnum } from "../schema/typebox.js";
+import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SpawnedToolContext } from "../spawned-context.js";
 import { SUBAGENT_SPAWN_MODES, spawnSubagentDirect } from "../subagent-spawn.js";
 import type { AnyAgentTool } from "./common.js";
@@ -20,8 +20,37 @@ const UNSUPPORTED_SESSIONS_SPAWN_PARAM_KEYS = [
   "reply_to",
 ] as const;
 
+// The short, required classification a spawner picks for every worker. It maps
+// to a model-routing capability scope so coding/research work lands on the
+// right model without the caller having to know about roles. Kept deliberately
+// small so classifying is cheap; "general" is the catch-all.
+const SESSIONS_SPAWN_TASK_TYPES = ["coding", "research", "general"] as const;
+
+/**
+ * Map the required taskType to a model-routing capability role. `undefined`
+ * means "no special route" (the agent's default model). Fail-open: an absent
+ * or unrecognised value resolves to undefined, so a spawn is never blocked by
+ * classification.
+ */
+export function routeRoleForTaskType(taskType: string | undefined): string | undefined {
+  switch (taskType) {
+    case "coding":
+      return "coding";
+    case "research":
+      return "reasoning";
+    default:
+      return undefined;
+  }
+}
+
 const SessionsSpawnToolSchema = Type.Object({
   task: Type.String(),
+  // Required: routes the worker's model to match the work (coding/research),
+  // and "general" for everything else.
+  taskType: stringEnum(SESSIONS_SPAWN_TASK_TYPES, {
+    description:
+      'REQUIRED. The kind of work the worker will do, so its model is routed to match: "coding" = build / write / test / debug / refactor / review code; "research" = research, analysis, or deep reasoning; "general" = everything else (writing, planning, design, ops, comms, mixed). Pick the closest; use "general" when unsure. coding/research get a model graded for that capability; general uses the agent default.',
+  }),
   label: Type.Optional(Type.String()),
   runtime: optionalStringEnum(SESSIONS_SPAWN_RUNTIMES),
   agentId: Type.Optional(Type.String()),
@@ -38,12 +67,6 @@ const SessionsSpawnToolSchema = Type.Object({
     }),
   ),
   model: Type.Optional(Type.String()),
-  routeRole: Type.Optional(
-    Type.String({
-      description:
-        'Route the worker\'s model by capability role (e.g. "coding"). Sets a per-session capability route so the model router picks a model graded for that role; no model id is pinned, so it follows the catalogue. Sits below an explicit "model" override.',
-    }),
-  ),
   thinking: Type.Optional(Type.String()),
   cwd: Type.Optional(Type.String()),
   runTimeoutSeconds: Type.Optional(Type.Number({ minimum: 0 })),
@@ -112,7 +135,9 @@ export function createSessionsSpawnTool(
       const customSessionKey = readStringParam(params, "sessionKey");
       const resumeSessionId = readStringParam(params, "resumeSessionId");
       const modelOverride = readStringParam(params, "model");
-      const routeRole = readStringParam(params, "routeRole");
+      // taskType is the required, agent-facing classification; the capability
+      // route it implies is derived here (fail-open -> undefined = default model).
+      const routeRole = routeRoleForTaskType(readStringParam(params, "taskType"));
       const thinkingOverrideRaw = readStringParam(params, "thinking");
       const cwd = readStringParam(params, "cwd");
       const mode = params.mode === "run" || params.mode === "session" ? params.mode : undefined;
@@ -161,6 +186,10 @@ export function createSessionsSpawnTool(
               "attachments are currently unsupported for runtime=acp; use runtime=subagent or remove attachments",
           });
         }
+        // taskType/routeRole is NOT honored for runtime=acp: an external harness
+        // (Claude Code, Codex, …) runs its own model via ACP, so there is no
+        // gateway model to route. taskType is still required (consistent schema)
+        // but only takes effect for runtime=subagent below.
         const result = await spawnAcpDirect(
           {
             task,
