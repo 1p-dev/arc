@@ -43,6 +43,8 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
+**Web or HTML work?** If the request produces a page or site, the *deploy* matters as much as the code — load **`website-builder`** (via `hosting-router`); it owns building it and serving it. The one gotcha worth knowing up front, so you don't load it for a trivial one-pager: a **multi-file** site (HTML + CSS + JS + images) must go out via the **`host_site` static mount** (the temp-hosting method — served at `/__files__/<guid>/` with **relative** asset paths) — a single-file deploy breaks sibling `css`/`js` references. Single-file HTML → `workspace_preview`. More than one file, or unsure → load `website-builder` rather than improvising the deploy.
+
 ## Step 2 — Whoever does it, bring the craft
 
 Inline or harnessed, load the working method: `claudeish` (plan → search Fold → read → surgical diff → verify), `codexish` (scope → decompose → verify → durable guidance), or `geminish` (reason-act-observe loop → ground in live sources → load real context). They map the best coding agents' discipline onto Easy's tools. Don't re-derive it.
