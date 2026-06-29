@@ -1,0 +1,115 @@
+---
+name: codex-setup
+description: "Install and set up OpenAI Codex on this instance so it can be used as a coding harness (in chat via acpx, and as the `codex` CLI). Walks the on-demand flow: install the CLI, enable the ACP runtime, connect the user's OpenAI/Codex account (with their permission), and verify. Load when the user says: set up / install Codex, use Codex here, connect Codex, enable the Codex coding agent. Sibling of claude-code-setup / gemini-setup (same shape, different harness)."
+metadata:
+  openclaw:
+    emoji: "⌁"
+tier: deferred
+tags: [coding, codex, openai, setup, install, acp, acpx, onboarding, harness]
+disable-model-invocation: true
+---
+
+# Codex setup
+
+Get OpenAI Codex working on this instance, on demand. It is **off until set up** —
+nothing is installed or enabled for a tenant until the user asks. Once done, the login
+persists on the durable disk, so this is a one-time setup per account.
+
+Same four steps as `claude-code-setup`, different package and account. The runtime
+layer (acpx) and the `oc_acpx_setup` / `oc_acp_test` tools are shared by all harnesses;
+only the install package and which account you connect differ.
+
+## What "working" needs (three things)
+
+1. **The CLI is present** — the `codex` binary.
+2. **The ACP runtime is enabled** — the bundled `acpx` plugin + `acp` config.
+3. **Codex is authenticated** — the user's OpenAI/Codex account.
+
+acpx (the shared ACP layer) is **baked into the image**, so you never install it. You
+install only the `codex` CLI, sudo-free.
+
+## The flow
+
+### 1. Install the `codex` CLI (if missing)
+
+Persistent, sudo-free (lands in `/data/state/tools`, survives restarts):
+
+```bash
+command -v codex || npm i -g @openai/codex
+codex --version
+```
+
+(See `toolbox`.) Skip if `codex --version` already works.
+
+### 2. Enable the ACP runtime
+
+```
+oc_acpx_setup({ agent: "codex" })
+```
+
+Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
+hand-edit `openclaw.json`). **Read its `nextStep`** — it says exactly what's left.
+
+### 3. Connect the user's OpenAI/Codex account — ASK PERMISSION FIRST
+
+Codex runs on the user's OpenAI/Codex account. **Always ask permission before wiring an
+account into the coding harness — even if OpenAI is already connected for models.** Tell,
+don't quiz:
+
+> To let Codex run here, I'll connect it to your OpenAI/Codex account. It uses your
+> OpenAI plan. Shall I set that up? (yes/no)
+
+On **yes**, authenticate the `codex` CLI:
+- **Note:** the auto-projection that Claude Code has (connect once → the CLI login is
+  written for you) is **not wired for Codex yet** — that's a per-harness follow-up. Until
+  it is, authenticate the `codex` CLI **directly**: run `codex login` (OpenAI/ChatGPT
+  OAuth), or set `OPENAI_API_KEY` for the gateway.
+
+Don't proceed without a yes.
+
+### 4. Verify (the gate)
+
+```
+oc_acp_test({ agent: "codex" })
+```
+
+- **PASS** (a normal model reply) → done. Tell the user Codex is ready.
+- **Auth error** → the `codex` CLI isn't logged in; redo step 3 (`codex login` / API key).
+- **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
+  `oc_acpx_setup` says which).
+
+## Running Codex non-interactively (after setup)
+
+Drive Codex non-interactively with `codex exec` (the gateway's own backend uses
+`codex exec --json --sandbox workspace-write --skip-git-repo-check`):
+
+- **File writes need a write sandbox** — pass `--sandbox workspace-write` so Codex can
+  create/edit files in the workspace without an interactive approval stop.
+- **Pick the model** — Codex only uses **OpenAI** models. Default to OpenAI's strongest
+  coding tier via `--model` (see `coding-router` Step 4); don't run a hard build on the
+  economy default.
+- **Default to LIVE STREAMING** for builds/multi-file/long work via **`cli_mirror`**:
+
+```
+cli_mirror({ command: "cd $HOME/.openclaw/workspaces/main/<app> && codex exec --sandbox workspace-write --skip-git-repo-check --model '<best-openai-coding-model>' 'Build a ... app'" })
+```
+
+Or run it through the ACP runtime (`coding-router` → `acp-router`, `agentId: "codex"`),
+which applies acpx's own permission policy. `acpx codex set model '<id>'` pins the model
+for ACP sessions.
+
+## Do not
+
+- **Don't hand-edit `openclaw.json`** — use `oc_acpx_setup`.
+- **Don't connect their account without an explicit yes** this turn.
+- **Don't install acpx** — it's baked. Only the `codex` CLI installs on demand.
+- **Don't expect a non-OpenAI model** — Codex uses its own provider only.
+
+## Linked skills
+
+| When you... | Read |
+|---|---|
+| Decide whether a coding job belongs here at all | `coding-router` (Step 4 = harness models) |
+| Launch Codex once it's set up | `acp-router` |
+| Work *like* Codex (method/craft) | `codexish` |
+| Understand persistent installs | `toolbox` |

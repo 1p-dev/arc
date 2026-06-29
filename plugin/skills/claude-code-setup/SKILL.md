@@ -84,10 +84,44 @@ oc_acp_test({ agent: "claude" })
 - **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
   `oc_acpx_setup` says which).
 
+## Running Claude Code non-interactively (after setup)
+
+Drive Claude Code with `claude --print` (no PTY). The flags below are **confirmed
+(live-tested 2026-06-29)**; the first two are non-negotiable for headless use:
+
+- **File writes need `--permission-mode acceptEdits`.** Plain `claude --print` STOPS to
+  ask for write approval (*"write permissions need to be approved"*) — impossible
+  headlessly, so it writes **nothing**. `acceptEdits` auto-accepts file edits and, unlike
+  `--permission-mode bypassPermissions` / the legacy `--dangerously-skip-permissions`
+  (REFUSED under root), works regardless of user. Use `acceptEdits`.
+- **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
+  **`--include-partial-messages`** for live token streaming.
+- **Pick the model explicitly: `--model claude-opus-4-8`** (Anthropic's best coding
+  model; confirmed working). Don't rely on the bare `opus` alias, and note `claude
+  --print` defaults to **Sonnet**. Claude Code only uses **Anthropic** models — see
+  `coding-router` Step 4.
+
+**Default to LIVE STREAMING for anything beyond a one-liner** via **`cli_mirror`** (it
+streams the CLI live into the UI console, like `claw-code` does for `claw`). The
+confirmed recipe:
+
+```
+cli_mirror({ command: "cd $HOME/.openclaw/workspaces/main/<app> && claude --print --model claude-opus-4-8 --permission-mode acceptEdits --output-format stream-json --include-partial-messages --verbose 'Build a ... app'" })
+```
+
+- **Make this your default** for any build / multi-file / long task — a silent run reads
+  as a crash. (Fallback: run it as a background `process` and poll.)
+- **One-shot, no files** (a quick question): plain `claude --print` (text) is fine; no
+  streaming needed.
+
+The same task can also run through the ACP runtime (`coding-router` → `acp-router`,
+`agentId: "claude"`), which applies its own permission policy (and can't take a raw
+`--model` — pin via `acpx claude set model`).
+
 ## After setup
 
-- The user can now use Claude Code in chat (route via `coding-router` → `acp-router`,
-  `agentId: "claude"`) and as `claude --print`.
+- Use Claude Code in chat via the streaming `claude --print` recipe above, or route
+  through `coding-router` → `acp-router` (`agentId: "claude"`).
 - It survives restarts — no need to redo this unless they disconnect their account.
 - For the *working method* once it's running, see `claudeish`.
 

@@ -28,7 +28,7 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Tier 1 — Bounded / mechanical.** One file or a tight set; a clear, checkable deliverable; the kind of thing that finishes in one focused pass.
 - Examples: fix a failing test, make it compile/lint-clean, implement a function to a spec, a small targeted change, triage-and-patch a build break.
-- **Action:** handle it inline with a **coding model**. Either drive the bundled `claw` agent via `claw-code` (best for build/compile/test/fix loops), or spawn a coding-scoped worker (Step 3) and adopt the craft in `claudeish` / `codexish`. No need to ask the user — just do it well.
+- **Action:** handle it inline with a **coding model**. Spawn a coding-scoped worker (Step 3) and adopt the craft in `claudeish` / `codexish`. No need to ask the user — just do it well.
 
 **Tier 2 — Advanced / complex.** Multi-file features, architecture or design decisions, large or risky refactors, anything open-ended or spanning subsystems.
 - Examples: "build auth across API, DB and UI", "refactor the routing subsystem", "design and implement a new feature end-to-end".
@@ -63,12 +63,36 @@ sessions_spawn({
 
 `taskType: "coding"` declares a coding capability **scope** on the worker run (`routingScope: "coding"`), so the model router gives it whatever the catalogue currently grades as a coding-capable, agentic model — resolved at run time, with no model id baked in (it follows the catalogue and the instance's connected providers). It sits **below operator rules**: an operator's own Coding route (Settings → Routing → "Coding") wins, and it's visible there as a scenario. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so the model the worker runs on matters only for native spawned workers.
 
+## Step 4 — A harness runs on its OWN provider's models — pick the best one
+
+This is the opposite of Step 3. An external harness (Claude Code, Codex, Gemini) does
+**not** use Easy's model router or `taskType` — it runs on **its own provider's models
+only**, via the account that was connected for it. You cannot make Claude Code use a GPT
+or Gemini model; it uses Anthropic. So you pick the model **inside the harness**, and its
+**default is often not the best for coding** (e.g. `claude --print` defaults to Sonnet,
+not Opus). For real coding work, set the provider's strongest coding model explicitly:
+
+| Harness | Provider (connected account) | Set the model with | Best coding model |
+|---|---|---|---|
+| Claude Code | Anthropic | `claude --model <id>` (or `acpx claude --model <id>`) | **Opus 4.8** (`claude-opus-4-8`, alias `opus`) for the hardest work; Sonnet 4.6 (`sonnet`) when speed/cost matters |
+| Codex | OpenAI | `codex --model <id>` / `acpx codex set model '<id>'` | the strongest OpenAI coding tier (e.g. a GPT‑5 codex model at high reasoning) |
+| Gemini | Google | `gemini -m <id>` / `acpx gemini --model <id>` | the strongest Gemini coding model (latest Pro) |
+
+Rules of thumb:
+- **Default to the provider's top coding model** for anything non-trivial — don't run a
+  hard build on the harness's economy default.
+- A harness can only use models its **connected account** has. If the user wants a model
+  from a *different* provider, that's a different harness, not a flag.
+- Model IDs move — confirm the current best from the provider / model catalogue rather
+  than hardcoding a stale one. For Anthropic, **Opus 4.8** is current-best for coding.
+
 ## Linked skills
 
 | When you... | Read |
 |---|---|
 | Drive the bundled `claw` agent (build/compile/test/fix) | `claw-code` |
 | Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
+| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` |
 | Want the Claude Code working method on Easy | `claudeish` |
 | Want the Codex working method on Easy | `codexish` |
 | Want the Gemini CLI working method on Easy | `geminish` |
