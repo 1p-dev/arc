@@ -45,6 +45,57 @@ const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
 const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
+const CLAUDE_DURABLE_DIR = path.join(STATE_DIR, "claude");
+const CLAUDE_HOME_DIR = path.join(HOME, ".claude");
+
+/**
+ * Boot re-assert of Claude Code's durable credential home. OPT-IN: only acts when a
+ * tenant has set Claude Code up (the durable dir already exists, or a real ~/.claude
+ * is present to migrate). On k8s the pod home is ephemeral, so after a roll ~/.claude
+ * is gone while <stateDir>/claude (PVC) survives -- recreate the symlink so acpx /
+ * `claude --print` find the login immediately, before the gateway even starts. The
+ * gateway-side bridge (provisionClaudeCliFromCanonical) creates this on first
+ * connect; this only re-asserts it across rolls. Fully fault-isolated: NEVER throws
+ * out of boot (a throw here would fail the whole box at start.sh).
+ */
+function ensureClaudeDirDurable() {
+  try {
+    // Bare-metal: state lives under home -> home is durable, no symlink needed.
+    if (path.resolve(STATE_DIR).startsWith(path.resolve(HOME))) return;
+    // Opt-in only: do nothing for tenants that never set Claude Code up.
+    if (!fs.existsSync(CLAUDE_DURABLE_DIR) && !fs.existsSync(CLAUDE_HOME_DIR)) return;
+    fs.mkdirSync(CLAUDE_DURABLE_DIR, { recursive: true });
+    try {
+      fs.chmodSync(CLAUDE_DURABLE_DIR, 0o700);
+    } catch {}
+    let isLink = false;
+    try {
+      isLink = fs.lstatSync(CLAUDE_HOME_DIR).isSymbolicLink();
+    } catch {}
+    if (isLink) {
+      try {
+        if (fs.realpathSync(CLAUDE_HOME_DIR) === fs.realpathSync(CLAUDE_DURABLE_DIR)) return;
+      } catch {}
+      fs.unlinkSync(CLAUDE_HOME_DIR); // a symlink: safe to unlink
+    } else if (fs.existsSync(CLAUDE_HOME_DIR)) {
+      // A real dir from a pre-durability login: migrate non-clobbering, then replace.
+      // Never unlink a real dir directly (EISDIR).
+      try {
+        fs.cpSync(CLAUDE_HOME_DIR, CLAUDE_DURABLE_DIR, {
+          recursive: true,
+          force: false,
+          errorOnExist: false,
+        });
+      } catch {}
+      fs.rmSync(CLAUDE_HOME_DIR, { recursive: true, force: true });
+    }
+    fs.mkdirSync(path.dirname(CLAUDE_HOME_DIR), { recursive: true });
+    fs.symlinkSync(CLAUDE_DURABLE_DIR, CLAUDE_HOME_DIR);
+    console.log(`[claude-durable] ~/.claude -> ${CLAUDE_DURABLE_DIR}`);
+  } catch (err) {
+    console.error(`[claude-durable] skipped (non-fatal): ${err?.message || err}`);
+  }
+}
 
 // ── Atomic config writer (#73) ─────────────────────────────────────
 //
@@ -1163,6 +1214,7 @@ function main() {
     fs.mkdirSync(path.join(STATE_DIR, "agents/main/agent"), { recursive: true });
 
     centraliseAuth();
+    ensureClaudeDirDurable();
     installExtensions();
     ensureEasyModelsInConfig();
     pinBundledPluginsForThisHost();
@@ -1177,6 +1229,7 @@ function main() {
     // Skip config seeding and template seeding -- they are one-time ops.
     migrateConfig();
     centraliseAuth();
+    ensureClaudeDirDurable();
     installExtensions();
     ensureEasyModelsInConfig();
     pinBundledPluginsForThisHost();

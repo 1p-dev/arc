@@ -442,7 +442,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 54,
+            "line": 62,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -586,7 +586,7 @@
           "exportName": "SubagentRunResult",
           "kind": "type",
           "source": {
-            "line": 19,
+            "line": 27,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -997,7 +997,7 @@
           "exportName": "DmPolicySchema",
           "kind": "const",
           "source": {
-            "line": 359,
+            "line": 358,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1006,7 +1006,7 @@
           "exportName": "GroupPolicySchema",
           "kind": "const",
           "source": {
-            "line": 357,
+            "line": 356,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -1015,7 +1015,7 @@
           "exportName": "MarkdownConfigSchema",
           "kind": "const",
           "source": {
-            "line": 393,
+            "line": 392,
             "path": "src/config/zod-schema.core.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 54,
+            "line": 62,
             "path": "src/plugins/runtime/types.ts"
           }
         },
@@ -4736,7 +4736,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 54,
+            "line": 62,
             "path": "src/plugins/runtime/types.ts"
           }
         }
@@ -4902,7 +4902,7 @@
           "exportName": "PluginRuntime",
           "kind": "type",
           "source": {
-            "line": 54,
+            "line": 62,
             "path": "src/plugins/runtime/types.ts"
           }
         },

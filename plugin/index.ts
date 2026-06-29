@@ -118,6 +118,9 @@ import { createContextUsageTool } from "./src/tools/context-usage.js";
 // Generic ACP harness smoke test (oc_acp_test) -- surfaces the real ACP error
 // (e.g. "Authentication required") instead of an opaque acpx exit code.
 import { createAcpTestTool } from "./src/tools/acp-test.js";
+// Generic "enable the ACP runtime for a harness" tool (oc_acpx_setup) -- safe,
+// idempotent config enable via the sanctioned writer + status.
+import { createAcpxSetupTool } from "./src/tools/acpx-setup.js";
 // The mediator scaffolding (ensureMediatorAgent / complete_ask / fail_ask /
 // touch / extend tools / spawnFreshMediator / the flow-ask-mediator skill /
 // the auto-provisioned `mediator` system agent) is gone — see
@@ -294,6 +297,9 @@ const teamOrchestration = {
     // Generic ACP harness smoke test -- loaded by name from the coding-harness
     // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
     api.registerTool((_ctx: any) => createAcpTestTool());
+    // Generic "enable the ACP runtime for a harness" -- safe idempotent config
+    // enable (sanctioned writer) + status; loaded by the harness setup skill.
+    api.registerTool((_ctx: any) => createAcpxSetupTool());
 
     // Flow run management — exposes flow.runs.start / get as agent
     // tools so an operator can fire a v4 flow from chat and watch it.

@@ -452,6 +452,38 @@ export async function updateAgentFieldsSafely(
 }
 
 /**
+ * Apply an arbitrary mutation to openclaw.json through the SANCTIONED write path
+ * (schema-validate -> cross-process lock -> dated backup -> atomic write -> re-pin
+ * the live runtime snapshot). The mutator edits the full disk-read config in place.
+ * Other gateway tools that must change config (e.g. enabling the acpx runtime) use
+ * this instead of hand-rolling a write -- a malformed or non-atomic write
+ * crash-loops the tenant (config-safety). Never throws; returns a result.
+ */
+export async function mutateConfigSafely(
+  mutate: (config: Record<string, any>) => void,
+  opts?: { confirmedDangerouslySkipValidation?: boolean },
+): Promise<
+  | { ok: true; backup: string | null; diff: ConfigDiff }
+  | { ok: false; error: string; message: string }
+> {
+  const config = await readConfig();
+  if (!config) {
+    return { ok: false, error: "config_not_found", message: `Could not read ${configPath()}` };
+  }
+  try {
+    mutate(config);
+  } catch (e: any) {
+    return { ok: false, error: "mutate_failed", message: e?.message ?? String(e) };
+  }
+  try {
+    const cw = await writeConfig(config, opts);
+    return { ok: true, backup: cw.backup, diff: cw.diff };
+  } catch (e: any) {
+    return { ok: false, error: "write_failed", message: e?.message ?? String(e) };
+  }
+}
+
+/**
  * Push a live `agents.updated` so every open UI re-fetches agent identity at
  * once -- this is what makes a rename (or emoji/avatar change) show up without
  * a manual refresh. The config-file watcher would emit the same event, but it
