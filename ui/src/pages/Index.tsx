@@ -1146,16 +1146,17 @@ export default function Dashboard() {
   }, [autoStartFlow, flowEditTarget?.flowName]);
 
   // A chat kickoff handed in via router state (e.g. an "open chat" notification
-  // click — see chatKickoff.ts): on a fresh chat, auto-send the prompt as the
-  // operator's first turn so it shows as a normal user message. `onlyWhenEmpty`
-  // + the runtime's fire-once guard keep it from re-sending; once the chat
-  // starts the URL flips to the session path and this clears to undefined.
+  // click — see chatKickoff.ts). The click lands us on a FRESH session-key path
+  // (stable runtime key, so the chat doesn't remount and drop the send); here we
+  // turn the carried prompt into an auto-send that fires once on the empty
+  // session. `onlyWhenEmpty` makes a reload of the same URL resume rather than
+  // re-send. Gated purely on the presence of `kickoff` state — only
+  // navigateToChatKickoff sets it, so a normal session open never triggers it.
   const kickoffAutoSend = useMemo(() => {
-    if (sessionKeyFromPath) return undefined;
     const text = (location.state as ChatKickoffState | null)?.kickoff?.text;
     if (!text) return undefined;
     return { text, displayText: text, onlyWhenEmpty: true } as const;
-  }, [location.state, sessionKeyFromPath]);
+  }, [location.state]);
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();

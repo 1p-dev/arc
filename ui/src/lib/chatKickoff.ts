@@ -5,10 +5,15 @@
 // nudges, but anything in the UI can call `navigateToChatKickoff(navigate, ...)`
 // to send the operator into a guided conversation.
 //
-// The prompt rides in React Router's `location.state` (not the URL) so it
-// carries no length/encoding limits and isn't a shareable/leaky link. Index.tsx
-// reads `ChatKickoffState.kickoff` on a fresh chat and turns it into an
-// `autoSendMessage` that fires once on the empty session (onlyWhenEmpty).
+// We navigate to a FRESH, unique session-key path (`agent:<id>:aa:nudge-...`),
+// NOT the bare `/chat`. That matters: a bare `/chat` has no session key, so
+// Index derives its runtime key from the (briefly churning) selected-agent id
+// and remounts the chat as the agent list settles -- which cancels the one-shot
+// auto-send timer before it fires. A session-key path pins the runtime key, so
+// the chat mounts once and the kickoff lands (same trick flow-edit/onboarding
+// use). The prompt itself rides in React Router `location.state` (no URL
+// length/encoding limits, not a shareable/leaky link); Index reads it and turns
+// it into an `autoSendMessage` that fires once on the empty session.
 
 import type { NavigateFunction } from "react-router-dom";
 
@@ -21,12 +26,16 @@ export type ChatKickoffState = {
 };
 
 /**
- * Root-relative chat route for an agent. `main` (or omitted) maps to the bare
- * `/chat`; any other id becomes `/chat/<agentId>`. Matches the routing in
- * web-ui-pages and Index.tsx (single segment = a fresh chat with that agent).
+ * Mint a fresh, unique session key for a kickoff chat with `agentId` (omitted /
+ * "main" -> the default agent). The `aa:` structural prefix + >=3 segments make
+ * Index treat it as a session path (stable runtime key), and the random tail
+ * keeps repeated clicks from colliding on one session.
  */
-export function chatKickoffPath(agentId?: string): string {
-  return agentId && agentId !== "main" ? `/chat/${agentId}` : "/chat";
+function freshKickoffSessionKey(agentId?: string): string {
+  const agent = agentId && agentId.trim() ? agentId.trim() : "main";
+  const stamp = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `agent:${agent}:aa:nudge-${stamp}-${rand}`;
 }
 
 /** Navigate to a fresh chat with `agentId` and auto-send `prompt` on arrival. */
@@ -35,6 +44,8 @@ export function navigateToChatKickoff(
   prompt: string,
   agentId?: string,
 ): void {
+  const sessionKey = freshKickoffSessionKey(agentId);
+  const path = `/chat/${sessionKey.split(":").join("/")}`;
   const state: ChatKickoffState = { kickoff: { text: prompt } };
-  navigate(chatKickoffPath(agentId), { state });
+  navigate(path, { state });
 }
