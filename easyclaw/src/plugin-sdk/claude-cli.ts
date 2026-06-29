@@ -1,6 +1,13 @@
-// Public plugin-SDK surface for projecting the canonical Anthropic OAuth
-// credential into Claude Code's on-disk credential store (acpx + `claude --print`).
-// Bundled plugins (onboard-auth connect/refresh, auth-health) call this to keep
-// the in-pod Claude Code login in sync with the gateway's OAuth token.
-export { provisionClaudeCliFromCanonical } from "../agents/claude-cli-provision.js";
-export type { ClaudeCliProvisionResult } from "../agents/cli-credentials.js";
+// Public plugin-SDK surface for projecting a canonical OAuth credential into a
+// coding harness's on-disk CLI login (acpx + the CLI's own non-interactive mode).
+// Bundled plugins (onboard-auth connect/refresh, auth-health) call these to keep the
+// in-pod harness login in sync with the gateway's OAuth token.
+//
+// `provisionCliFromCanonical(harness)` is the generic bridge (claude/codex/gemini);
+// `provisionClaudeCliFromCanonical` is the back-compat Claude-only wrapper.
+export {
+  provisionCliFromCanonical,
+  provisionClaudeCliFromCanonical,
+} from "../agents/claude-cli-provision.js";
+export type { CliHarness } from "../agents/claude-cli-provision.js";
+export type { ClaudeCliProvisionResult, CliProvisionResult } from "../agents/cli-credentials.js";

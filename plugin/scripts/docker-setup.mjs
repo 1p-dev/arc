@@ -45,56 +45,66 @@ const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "openclaw.json");
 const SEED_CONFIG = "/app/deploy/openclaw.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".openclaw/workspaces/main");
-const CLAUDE_DURABLE_DIR = path.join(STATE_DIR, "claude");
-const CLAUDE_HOME_DIR = path.join(HOME, ".claude");
+// Coding-harness CLI homes we keep durable across pod rolls (~/.<name> -> PVC).
+// claude=Claude Code, codex=Codex CLI, gemini=Gemini CLI -- all bridged from the
+// gateway's canonical OAuth (see easyclaw claude-cli-provision.ts).
+const DURABLE_CLI_HOMES = [".claude", ".codex", ".gemini"];
 
 /**
- * Boot re-assert of Claude Code's durable credential home. OPT-IN: only acts when a
- * tenant has set Claude Code up (the durable dir already exists, or a real ~/.claude
- * is present to migrate). On k8s the pod home is ephemeral, so after a roll ~/.claude
- * is gone while <stateDir>/claude (PVC) survives -- recreate the symlink so acpx /
- * `claude --print` find the login immediately, before the gateway even starts. The
- * gateway-side bridge (provisionClaudeCliFromCanonical) creates this on first
- * connect; this only re-asserts it across rolls. Fully fault-isolated: NEVER throws
- * out of boot (a throw here would fail the whole box at start.sh).
+ * Boot re-assert of one harness's durable credential home. OPT-IN: only acts when a
+ * tenant has set that harness up (the durable dir already exists, or a real ~/.<name>
+ * is present to migrate). On k8s the pod home is ephemeral, so after a roll ~/.<name>
+ * is gone while <stateDir>/<name> (PVC) survives -- recreate the symlink so acpx / the
+ * CLI find the login immediately, before the gateway even starts. The gateway-side
+ * bridge (provisionCliFromCanonical) creates this on first connect; this only
+ * re-asserts it across rolls. Fully fault-isolated: NEVER throws out of boot (a throw
+ * here would fail the whole box at start.sh).
  */
-function ensureClaudeDirDurable() {
+function ensureCliHomeDurable(homeName) {
+  const stateName = homeName.replace(/^\./, "");
+  const durableDir = path.join(STATE_DIR, stateName);
+  const homeDir = path.join(HOME, homeName);
   try {
     // Bare-metal: state lives under home -> home is durable, no symlink needed.
     if (path.resolve(STATE_DIR).startsWith(path.resolve(HOME))) return;
-    // Opt-in only: do nothing for tenants that never set Claude Code up.
-    if (!fs.existsSync(CLAUDE_DURABLE_DIR) && !fs.existsSync(CLAUDE_HOME_DIR)) return;
-    fs.mkdirSync(CLAUDE_DURABLE_DIR, { recursive: true });
+    // Opt-in only: do nothing for tenants that never set this harness up.
+    if (!fs.existsSync(durableDir) && !fs.existsSync(homeDir)) return;
+    fs.mkdirSync(durableDir, { recursive: true });
     try {
-      fs.chmodSync(CLAUDE_DURABLE_DIR, 0o700);
+      fs.chmodSync(durableDir, 0o700);
     } catch {}
     let isLink = false;
     try {
-      isLink = fs.lstatSync(CLAUDE_HOME_DIR).isSymbolicLink();
+      isLink = fs.lstatSync(homeDir).isSymbolicLink();
     } catch {}
     if (isLink) {
       try {
-        if (fs.realpathSync(CLAUDE_HOME_DIR) === fs.realpathSync(CLAUDE_DURABLE_DIR)) return;
+        if (fs.realpathSync(homeDir) === fs.realpathSync(durableDir)) return;
       } catch {}
-      fs.unlinkSync(CLAUDE_HOME_DIR); // a symlink: safe to unlink
-    } else if (fs.existsSync(CLAUDE_HOME_DIR)) {
+      fs.unlinkSync(homeDir); // a symlink: safe to unlink
+    } else if (fs.existsSync(homeDir)) {
       // A real dir from a pre-durability login: migrate non-clobbering, then replace.
       // Never unlink a real dir directly (EISDIR).
       try {
-        fs.cpSync(CLAUDE_HOME_DIR, CLAUDE_DURABLE_DIR, {
+        fs.cpSync(homeDir, durableDir, {
           recursive: true,
           force: false,
           errorOnExist: false,
         });
       } catch {}
-      fs.rmSync(CLAUDE_HOME_DIR, { recursive: true, force: true });
+      fs.rmSync(homeDir, { recursive: true, force: true });
     }
-    fs.mkdirSync(path.dirname(CLAUDE_HOME_DIR), { recursive: true });
-    fs.symlinkSync(CLAUDE_DURABLE_DIR, CLAUDE_HOME_DIR);
-    console.log(`[claude-durable] ~/.claude -> ${CLAUDE_DURABLE_DIR}`);
+    fs.mkdirSync(path.dirname(homeDir), { recursive: true });
+    fs.symlinkSync(durableDir, homeDir);
+    console.log(`[cli-durable] ~/${homeName} -> ${durableDir}`);
   } catch (err) {
-    console.error(`[claude-durable] skipped (non-fatal): ${err?.message || err}`);
+    console.error(`[cli-durable] ${homeName} skipped (non-fatal): ${err?.message || err}`);
   }
+}
+
+/** Re-assert durability for every coding-harness CLI home. */
+function ensureClaudeDirDurable() {
+  for (const homeName of DURABLE_CLI_HOMES) ensureCliHomeDurable(homeName);
 }
 
 // ── Atomic config writer (#73) ─────────────────────────────────────
