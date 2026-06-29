@@ -484,7 +484,6 @@ function ChatArtifactWorkspaceView({
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [forgeAutoSend, setForgeAutoSend] = useState<AutoSendMessageConfig | undefined>(undefined);
   const forgeBootstrapRequestedRef = useRef(false);
-  const [handoffFromAgentId, setHandoffFromAgentId] = useState<string | null>(null);
 
   // Stable refs so the on-open fetch effect below can read live preview state
   // and the open action without taking them as deps (it must fire once per
@@ -499,11 +498,10 @@ function ChatArtifactWorkspaceView({
   previewTargetRef.current = previewTarget;
 
   useEffect(() => {
-    if (!sessionKey) { setHandoffFromAgentId(null); return; }
+    if (!sessionKey) return;
     let cancelled = false;
     api.getSessionIndexEntry(sessionKey).then((entry) => {
       if (cancelled) return;
-      setHandoffFromAgentId(entry?.handoffFromAgentId ?? null);
       // Re-open-on-load offer: if this session had a wide preview open (persisted
       // in session_index, cleared on explicit close), offer to re-open it rather
       // than forcing it back — the operator decides. Fires once per session open
@@ -1746,7 +1744,6 @@ function ChatArtifactWorkspaceView({
                     onReplayMessage={handleReplayMessage}
                     hideAttachments={hideAttachments}
                     hideVoiceCall={hideVoiceCall}
-                    handoffFromAgentId={handoffFromAgentId}
                   />
                 </TabsContent>
                 <TabsContent value="canvas" className="mt-0 flex-1 min-h-0 min-w-0 w-full overflow-hidden">
@@ -1785,7 +1782,6 @@ function ChatArtifactWorkspaceView({
                     hideAttachments={hideAttachments}
                     hideVoiceCall={hideVoiceCall}
                     onReplayMessage={handleReplayMessage}
-                    handoffFromAgentId={handoffFromAgentId}
                       />
                   </div>
                 </ResizablePanel>

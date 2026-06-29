@@ -5,7 +5,6 @@ import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
-import { HandoffCard } from "@/components/chat/HandoffCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import {
   CompactionRunningIndicator,
@@ -45,8 +44,7 @@ function useMessageSegments(message: MessageState) {
     | { kind: "text"; texts: Array<{ text: string }> }
     | { kind: "activity"; parts: ActivityPart[] }
     | { kind: "media"; parts: UserContentPart[] }
-    | { kind: "user-prompt"; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
-    | { kind: "handoff"; args: Record<string, unknown>; result: unknown; isRunning: boolean };
+    | { kind: "user-prompt"; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
 
@@ -74,13 +72,6 @@ function useMessageSegments(message: MessageState) {
       segments.push({
         kind: "user-prompt",
         toolCallId: part.toolCallId,
-        args: (part.args ?? {}) as Record<string, unknown>,
-        result: part.result,
-        isRunning: !part.result && !part.isError && isRunning,
-      });
-    } else if (part.type === "tool-call" && part.toolName === "handoff") {
-      segments.push({
-        kind: "handoff",
         args: (part.args ?? {}) as Record<string, unknown>,
         result: part.result,
         isRunning: !part.result && !part.isError && isRunning,
@@ -267,39 +258,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
                       agentId={agentName}
                     />
                   );
-                }
-                if (seg.kind === "handoff") {
-                  let parsed: {
-                    ok?: boolean;
-                    url?: string;
-                    targetAgentId?: string;
-                    briefSummary?: string;
-                    reason?: string;
-                  } | null = null;
-                  try {
-                    parsed = typeof seg.result === "string"
-                      ? JSON.parse(seg.result)
-                      : (seg.result as typeof parsed);
-                  } catch { /* ignore */ }
-                  if (parsed?.ok) {
-                    // Convert `/chat/agent/<id>/aa/<uuid>` → `agent:<id>:aa:<uuid>`
-                    // so the inline expander can request the subagent's transcript.
-                    const subagentSessionKey = typeof parsed.url === "string"
-                      ? parsed.url.replace(/^\/chat\//, "").replaceAll("/", ":")
-                      : undefined;
-                    return (
-                      <HandoffCard
-                        key={`ho-${i}`}
-                        targetAgentId={parsed.targetAgentId}
-                        url={parsed.url}
-                        briefSummary={parsed.briefSummary}
-                        reason={parsed.reason}
-                        isRunning={seg.isRunning}
-                        subagentSessionKey={subagentSessionKey}
-                      />
-                    );
-                  }
-                  return null;
                 }
                 if (seg.kind === "media") {
                   const fileParts = extractFileParts(seg.parts);

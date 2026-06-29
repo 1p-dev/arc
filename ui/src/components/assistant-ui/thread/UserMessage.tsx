@@ -4,7 +4,6 @@
 import { memo, useContext } from "react";
 import { AudioLines } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
-import { HandoffArrivalCard } from "@/components/chat/HandoffCard";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
 import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
@@ -16,7 +15,7 @@ import { WebPageReplyCard, parseWebPageReplyMarker } from "@/components/chat/Web
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { CompactLayoutContext, HandoffContext } from "./contexts";
+import { CompactLayoutContext } from "./contexts";
 import {
   extractAudioParts,
   extractFileParts,
@@ -42,7 +41,6 @@ import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAtt
 
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
-  const handoff = useContext(HandoffContext);
   const squeezed = useContext(CompactLayoutContext);
   const { settings: siteSettings, initials: operatorInitials, userAvatarUrl } = useSiteSettings();
   const operatorName = siteSettings.userName || "You";
@@ -78,15 +76,6 @@ export const UserMessage = memo(function UserMessage() {
   // marker after an optional one.
   if (/^\s*(?:\[[^\]]*\]\s*)?\[\[oc:voice-warmup\]\]/.test(rawText)) {
     return null;
-  }
-
-  if (handoff.fromAgentId && rawText.startsWith("[handoff]")) {
-    const briefText = rawText.replace(/^\[handoff\]\s*/, "");
-    return (
-      <MessagePrimitive.Root>
-        <HandoffArrivalCard fromAgentId={handoff.fromAgentId} briefText={briefText || null} />
-      </MessagePrimitive.Root>
-    );
   }
 
   // Auto-continuation marker emitted by tools_load: render a "Tools Loaded"

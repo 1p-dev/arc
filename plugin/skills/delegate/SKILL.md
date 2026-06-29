@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 A **sub-agent** runs one self-contained slice of work in its own isolated session, off your context, and **announces the result back into this chat when it finishes**. You keep the conversation the whole time.
 
-Treat it as a first-class default: when a slice is heavy, slow, noisy, or parallel and can be briefed to stand on its own, offshoot it rather than letting it run through and bloat this thread. Keep trivia inline. It is not a handoff (that moves the *whole* conversation -- `nano-handoff`) and not a job (multi-part work with a coordinator -- `work-router`).
+Treat it as a first-class default: when a slice is heavy, slow, noisy, or parallel and can be briefed to stand on its own, offshoot it rather than letting it run through and bloat this thread. Keep trivia inline. A single helper running one slice while you keep the conversation is delegate; multi-part work with a coordinator is a job (`work-router`). To send the slice to a *different* specialist agent, pass their `agentId` when you spawn (detecting them: `nano-delegate`).
 
 ## Spawn one
 

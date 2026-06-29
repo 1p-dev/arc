@@ -1,27 +1,10 @@
 import { Fragment, useContext, useEffect, useState } from "react";
-import { ArrowRight, Check, ChevronDown, ChevronRight, ExternalLink, Loader2, Wrench } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { Check, ChevronDown, ChevronRight, Loader2, Wrench } from "lucide-react";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { GatewayContext } from "@/gateway/store";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
-import { EasyLoader } from "@/components/EasyLoader";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
-
-interface HandoffCardProps {
-  targetAgentId: string;
-  url: string;
-  briefSummary: string | null;
-  reason: string | null;
-  isRunning: boolean;
-  /**
-   * The subagent's session key (e.g. `agent:jude:aa:abc-123`) — when present,
-   * the card grows an inline expander that fetches the subagent's transcript
-   * so the operator can read what the subagent did without leaving the parent
-   * chat. Parsed upstream from `parsed.url` in thread.tsx.
-   */
-  subagentSessionKey?: string;
-}
 
 /**
  * Shape returned by `debug.session.read`. The gateway flattens content into an
@@ -638,93 +621,6 @@ export function SubagentInlineTranscript({
   );
 }
 
-export function HandoffCard({ targetAgentId, url, briefSummary, reason, isRunning, subagentSessionKey }: HandoffCardProps) {
-  const navigate = useNavigate();
-  const agents = useAgentList();
-  const gateway = useContext(GatewayContext);
-  const agent = agents.find((a) => a.id === targetAgentId);
-
-  const displayName = agent?.identity?.name || agent?.name || targetAgentId;
-  const avatarUrl = getAgentAvatarUrl(agent ?? { id: targetAgentId });
-
-  const { showInline } = useSubagentInline();
-  // When inline mode is on, default the subagent transcript open so the parent
-  // chat shows everything in one place. Operator can still collapse per-card.
-  const [expanded, setExpanded] = useState<boolean>(() => Boolean(subagentSessionKey) && showInline);
-  const [userOverride, setUserOverride] = useState(false);
-
-  useEffect(() => {
-    if (!subagentSessionKey) return;
-    if (userOverride) return;
-    setExpanded(showInline);
-  }, [showInline, subagentSessionKey, userOverride]);
-
-  const toggleExpanded = () => {
-    setUserOverride(true);
-    setExpanded((prev) => !prev);
-  };
-
-  return (
-    <div className="space-y-2 max-w-full">
-      <div className="inline-flex flex-wrap items-center gap-2 max-w-full">
-        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-muted-foreground">
-          <ArrowRight className="w-3.5 h-3.5 text-brand-icon" strokeWidth={2.5} />
-          Delegating to
-        </span>
-        <span className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-brand-icon/10 border border-brand-icon/30">
-          <img
-            src={avatarUrl}
-            alt={displayName}
-            onError={handleAvatarError(agent ?? { name: displayName })}
-            className="w-5 h-5 rounded-full object-cover shrink-0"
-            draggable={false}
-          />
-          <span className="text-[13px] font-bold text-foreground truncate max-w-[140px]">{displayName}</span>
-          {isRunning && (
-            <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
-          )}
-        </span>
-        {reason && (
-          <span className="text-[12px] text-muted-foreground truncate max-w-[280px]">— {reason}</span>
-        )}
-        {briefSummary && (
-          <span className="text-[12px] text-muted-foreground line-clamp-1 max-w-full">{briefSummary}</span>
-        )}
-        {subagentSessionKey && (
-          <button
-            type="button"
-            onClick={toggleExpanded}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-icon/10 text-brand-icon text-[11px] font-semibold hover:bg-brand-icon/20 transition-colors cursor-pointer"
-            aria-expanded={expanded}
-          >
-            {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-            {expanded ? "Hide conversation" : `Show ${displayName}'s conversation`}
-          </button>
-        )}
-        {url && !isRunning && (
-          <button
-            type="button"
-            onClick={() => navigate(url)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-brand-icon/10 text-brand-icon text-[11px] font-semibold hover:bg-brand-icon/20 transition-colors cursor-pointer"
-            title={`Open ${displayName}'s session`}
-          >
-            Open
-            <ExternalLink className="w-3 h-3" />
-          </button>
-        )}
-      </div>
-
-      {expanded && subagentSessionKey && (
-        <SubagentInlineTranscript
-          sessionKey={subagentSessionKey}
-          agentId={targetAgentId}
-          isRunning={isRunning}
-        />
-      )}
-    </div>
-  );
-}
-
 /**
  * Small chip shown above the thread that lets the operator switch between
  * "Inline subagents" (subagent transcripts auto-expanded inline in the parent
@@ -750,67 +646,5 @@ export function SubagentInlineToggle() {
     >
       {showInline ? "Subagent chats: shown" : "Subagent chats: hidden"}
     </button>
-  );
-}
-
-interface HandoffArrivalCardProps {
-  fromAgentId: string;
-  briefText?: string | null;
-}
-
-export function HandoffArrivalCard({ fromAgentId, briefText }: HandoffArrivalCardProps) {
-  const agents = useAgentList();
-  const agent = agents.find((a) => a.id === fromAgentId);
-
-  const displayName = agent?.identity?.name || agent?.name || fromAgentId;
-  const avatarUrl = getAgentAvatarUrl(agent ?? { id: fromAgentId });
-
-  return (
-    <div className="flex items-start gap-3 max-w-[680px]">
-      <img
-        src={avatarUrl}
-        alt={displayName}
-        onError={handleAvatarError(agent ?? { name: displayName })}
-        className="w-6 h-6 rounded-full object-cover shrink-0 mt-0.5"
-        draggable={false}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2 text-[12px] leading-tight">
-          <span className="font-bold text-foreground">{displayName}</span>
-          <span className="text-muted-foreground">handed back</span>
-        </div>
-        {briefText && (
-          <p className="text-[13px] text-foreground line-clamp-4 leading-snug mt-1">{briefText}</p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-interface SubagentWorkingPillProps {
-  agentId: string;
-  label?: string;
-}
-
-export function SubagentWorkingPill({ agentId, label }: SubagentWorkingPillProps) {
-  const agents = useAgentList();
-  const agent = agents.find((a) => a.id === agentId);
-  const displayName = agent?.identity?.name || agent?.name || agentId;
-  const avatarUrl = getAgentAvatarUrl(agent ?? { id: agentId });
-
-  return (
-    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-icon/10 border border-brand-icon/30">
-      <img
-        src={avatarUrl}
-        alt={displayName}
-        onError={handleAvatarError(agent ?? { name: displayName })}
-        className="w-5 h-5 rounded-full object-cover shrink-0"
-        draggable={false}
-      />
-      <span className="text-[12px] font-semibold text-foreground">
-        <span className="text-brand-icon">{displayName}</span> {label ?? "is working…"}
-      </span>
-      <EasyLoader size={14} className="ml-1" label={`${displayName} is working`} />
-    </div>
   );
 }

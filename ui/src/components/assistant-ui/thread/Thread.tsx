@@ -13,7 +13,7 @@ import FlowingRope from "@/components/FlowingRope";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow, useChatLoadingHistory } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { ArtifactStreamingContext, CompactLayoutContext, HandoffContext, HiddenSystemNoticesContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
+import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
@@ -154,8 +154,6 @@ interface ThreadProps {
   hideAttachments?: boolean;
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
-  /** When set, the first user message with [handoff] prefix renders as an arrival card. */
-  handoffFromAgentId?: string | null;
 }
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms
 
@@ -340,7 +338,6 @@ const Thread = ({
   onReplayMessage,
   hideAttachments,
   hideVoiceCall,
-  handoffFromAgentId,
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -635,7 +632,6 @@ const Thread = ({
 
   return (
     <ArtifactStreamingContext.Provider value={!!artifactStreaming}>
-    <HandoffContext.Provider value={useMemo(() => ({ fromAgentId: handoffFromAgentId ?? null }), [handoffFromAgentId])}>
     <MessageCallbacksContext.Provider value={callbacks}>
     <CompactLayoutContext.Provider value={!!squeezed}>
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
@@ -780,7 +776,6 @@ const Thread = ({
     </HiddenSystemNoticesContext.Provider>
     </CompactLayoutContext.Provider>
     </MessageCallbacksContext.Provider>
-    </HandoffContext.Provider>
     </ArtifactStreamingContext.Provider>
   );
 };

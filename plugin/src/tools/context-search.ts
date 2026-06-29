@@ -1387,9 +1387,10 @@ function formatResults(opts: {
     lines.push("");
   }
 
-  // Handoff nudge: if agent or template results are present, remind the
-  // model to offer handoff before proceeding. Placed in the tool result
-  // (not the system prompt) so it lands in the model's immediate context.
+  // Specialist nudge: if agent or template results are present, remind the
+  // model to route the work to a matching specialist (delegate/spawn) before
+  // doing it itself. Placed in the tool result (not the system prompt) so it
+  // lands in the model's immediate context.
   const allResults = opts.buckets.flatMap((b) => b.results);
   const hasLiveAgentHits = allResults.some(
     (r) => r.provider === "agents",
@@ -1404,7 +1405,7 @@ function formatResults(opts: {
     const parts: string[] = [];
     if (hasLiveAgentHits || hasFts5AgentHits) parts.push("[agents] existing team agents");
     if (hasTemplateHits) parts.push("[forge_templates] gallery templates");
-    lines.push(`⚠️ HANDOFF CHECK: ${parts.join(" and ")} found. You MUST offer to hand off to a matching agent or forge a new one before loading skills yourself. See nano-handoff.`);
+    lines.push(`⚠️ SPECIALIST CHECK: ${parts.join(" and ")} found. Before loading skills and doing this yourself, consider delegating the work to a matching specialist -- spawn them as a background helper (see nano-delegate) -- or forge one if only a template fits.`);
     lines.push("");
   }
 

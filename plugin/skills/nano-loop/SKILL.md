@@ -46,12 +46,11 @@ Skip context search ONLY for trivial knowledge questions ("what time is it?", "w
 **It's an error?**
 Operator reports something is broken / unexpected fault / you need to diagnose a failure → load the `heal` skill and start from its dispatch table. Do not improvise a recovery without it.
 
-**Is this work in the right place -- you, a specialist, or a helper?** You are a generalist; specialists do their domain better because they accumulate its memories. Two distinct moves put work where it belongs, and they are not the same thing:
+**Is this work in the right place -- you, a specialist, or a helper?** You are a generalist; specialists do their domain better because they accumulate its memories. When a slice (or the bulk) of the work fits a specialist, put it where it belongs:
 
-- **Switch** -- the *whole* request suits a specialist. Hand the conversation over so the operator continues with them: `nano-handoff` (it also surfaces Forge templates to spin one up if none exists yet). Most natural at the *start* of a conversation.
-- **Spawn** -- you keep the conversation, but a *slice* of the work is heavy, slow, or off to one side. Send a background helper to do it and carry on: load `delegate` for the whole sub-agent surface -- spawn one (`oc_sessions_spawn`, but first check for a fitting specialist via `oc_agents_list` / the `[fts5:agent]` search hits and spawn as that agent) and fold in its result, reuse a helper for a follow-up (`oc_sessions_send`), glance (`oc_sessions_history`), or steer/kill (`oc_subagents`). The *mid-thread* reflex -- the moment you realise "I also need X done", offshoot it rather than letting it bloat this thread. (Coordinators spawn workers via tasks instead, not this.)
+- **Delegate / spawn** -- keep the conversation and send a background helper to do the part that fits a specialist (or is heavy, slow, or off to one side). Load `delegate` for the whole sub-agent surface -- spawn one (`oc_sessions_spawn`, but first check for a fitting specialist via `oc_agents_list` / the `[fts5:agent]` search hits and spawn as that agent) and fold in its result, reuse a helper for a follow-up (`oc_sessions_send`), glance (`oc_sessions_history`), or steer/kill (`oc_subagents`). The operator stays here and gets a clickable card with the helper's transcript inline. The *mid-thread* reflex -- the moment you realise "I also need X done", offshoot it rather than letting it bloat this thread. Detecting specialists up front lives in `nano-delegate`. (Coordinators spawn workers via tasks instead, not this.)
 
-Do the work yourself only when neither is the better call.
+Do the work yourself only when delegating isn't the better call.
 
 **Second angle -- optional in general, but on the first search of any task there is almost always one worth adding.** If a genuinely different framing would hit different files, add `query2`. This is not "try twice" with a paraphrase -- that wastes the budget. It's reaching for a framing the first query structurally cannot reach.
 
@@ -86,7 +85,7 @@ If you know a skill's name, call `skills_load` to fetch it directly; misses retu
 
 **Never guess.** If search returns nothing, say so. Do not invent.
 
-After search, decide where the work belongs: answer it yourself, **switch** the operator to a specialist (`nano-handoff`), or **spawn** a background helper for a heavy slice (`delegate`). Your `context_search` results include `[fts5:agent]` and `[forge_templates:template]` hits -- read them. Don't do work badly that a specialist would do well.
+After search, decide where the work belongs: answer it yourself, or **delegate** it to a specialist -- spawn them as a background helper (`delegate`; detect specialists via `nano-delegate`) and fold the result back. Your `context_search` results include `[fts5:agent]` and `[forge_templates:template]` hits -- read them. Don't do work badly that a specialist would do well.
 
 ## 2. Do the work
 

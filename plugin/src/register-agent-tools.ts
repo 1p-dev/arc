@@ -1,4 +1,3 @@
-import { randomUUID } from "crypto";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import { createJobCloseTool } from "./tools/job-close.js";
@@ -8,7 +7,6 @@ import { createJobCreateTool } from "./tools/job-create.js";
 import { createJobListTool } from "./tools/job-list.js";
 import { createJobResumeTool } from "./tools/job-resume.js";
 import { createJobStatusTool } from "./tools/job-status.js";
-import { createHandoffTool } from "./tools/handoff.js";
 import { createJobRunTool } from "./tools/job-run.js";
 import { createRunCreateTool } from "./tools/run-create.js";
 import { createRunStartTool } from "./tools/run-start.js";
@@ -135,8 +133,6 @@ import {
 } from "./tools/search-index.js";
 import { createContextSearchTool } from "./tools/context-search.js";
 import { createFilesSearchTool } from "./tools/files-search.js";
-import { extractGatewayChannelFromSessionKey } from "./session-key-channel.js";
-import { sessionIndexSetHandoff } from "./session-index.js";
 
 /**
  * Register every "agent-facing" tool factory with the plugin API. Each
@@ -233,33 +229,6 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createModelsTool({ sessionKey: ctx?.sessionKey }));
   api.registerTool((ctx: any) => createRoutingTool({ sessionKey: ctx?.sessionKey }));
   api.registerTool((_ctx: any) => createProvidersTool());
-
-  // --- Handoff (linked session transfer between agents, web UI only) ---
-  api.registerTool((ctx: any) => {
-    const spawnSession = async (sessionKey: string, message: string, _agentId: string) => {
-      // Channel routing: only emit channel + deliver:true when the
-      // sessionKey carries a real gateway channel name (telegram,
-      // email, slack, ...). Webchat (`aa`), cron (`cron`), runtime
-      // mediators (`fresh`), 3-part script sessions, and synthetic
-      // sessionKeys all fall through to deliver:false. See
-      // session-key-channel.ts for the allowlist + rationale.
-      const channel = extractGatewayChannelFromSessionKey(sessionKey);
-      const { runId } = await api.runtime.subagent.run({
-        sessionKey,
-        message,
-        deliver: !!channel,
-        idempotencyKey: randomUUID(),
-        ...(channel ? { channel } : {}),
-      });
-      return { sessionId: runId, created: true };
-    };
-    return createHandoffTool(
-      ctx.agentId,
-      ctx.sessionKey,
-      spawnSession,
-      sessionIndexSetHandoff,
-    );
-  });
 
   // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
   api.registerTool((ctx: any) => createSandboxWorkspaceShareTool(ctx.agentId));

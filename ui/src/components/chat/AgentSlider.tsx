@@ -8,7 +8,7 @@ import {
 } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
-import { SubagentInlineToggle } from "@/components/chat/HandoffCard";
+import { SubagentInlineToggle } from "@/components/chat/SubagentInline";
 import { loadSliderScroll, saveSliderScroll } from "@/lib/agentSliderScroll";
 
 /** Fixed slider height (px): card (~48) + vertical breathing room for the count

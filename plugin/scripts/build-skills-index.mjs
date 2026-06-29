@@ -48,6 +48,7 @@ const RETIRED_UNIVERSAL = [
   "who-am-i",                 // -> moved to child of models-providers router
   "fold-search",              // -> fold-api router + fold-api-* / fold-tools children
   "fold-manage",              // -> fold-api router + fold-tools child
+  "nano-handoff",             // -> nano-delegate (handoff removal, 2026-06-29)
 ];
 
 // Retired ROLE skills -- names the plugin USED to bundle under

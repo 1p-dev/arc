@@ -238,7 +238,7 @@ const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON
 const NANO_BASELINE = [
   "nano-loop",                // 1-2-3 search/work/save skeleton + inline save triggers
   "nano-skill-loading",       // use skills_load/search before filesystem reads; skill-data can be hidden
-  "nano-handoff",              // detect specialists + handoff tool for linked session transfer
+  "nano-delegate",            // detect specialists + delegate (spawn as background helper, cross-agent)
   "nano-follow-through",      // never "I'll look into it" -- schedule the work (main/coord) or escalate (worker)
   "nano-tool-naming",         // oc_ prefix rule
   "nano-narration",           // one-sentence narration before tool calls

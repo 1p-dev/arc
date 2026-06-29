@@ -7,7 +7,6 @@ import { createContext } from "react";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 
 export const ArtifactStreamingContext = createContext(false);
-export const HandoffContext = createContext<{ fromAgentId: string | null }>({ fromAgentId: null });
 
 /** Discriminators (matched against a system notice's `type` and its
  *  `data.source`) that the current surface hides from its own stream.

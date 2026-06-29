@@ -13,7 +13,7 @@ import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
-import { SubagentInlineTranscript } from "@/components/chat/HandoffCard";
+import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
 import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/components/chat/UserPromptCard";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useGateway } from "@/gateway/hooks";
