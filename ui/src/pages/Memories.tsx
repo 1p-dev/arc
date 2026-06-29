@@ -157,8 +157,8 @@ export default function Memories() {
       toast.success("Rescanned memory systems", {
         description: `${report.registered.length} reconciled from disk${report.errors?.length ? ` · ${report.errors.length} error(s)` : ""}.`,
       });
-    } catch (e: any) {
-      toast.error(e?.message ?? "Rescan failed");
+    } catch (e) {
+      toast.error((e as Error)?.message ?? "Rescan failed");
     } finally {
       setRescanning(false);
     }
@@ -864,8 +864,8 @@ function MemoryDetailContent({
       await setMemorySystemTitle(gw, detail.slug, next);
       toast.success("Title updated");
       setEditingTitle(false);
-    } catch (e: any) {
-      toast.error(e?.message ?? "Failed to update title");
+    } catch (e) {
+      toast.error((e as Error)?.message ?? "Failed to update title");
     } finally {
       setSavingTitle(false);
     }
