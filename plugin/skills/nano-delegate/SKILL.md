@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Your `context_search` results include `[fts5:agent]` (team agents) and `[forge_templates:template]` (catalogue) -- skim them before starting domain work. Specialists do their domain better because they accumulate its memories; don't do badly what one of them would do well.
 
-When work fits another agent better -- it's their domain, they'd do it better, or only they can do it (e.g. only `main`/coordinator create jobs, agents, skills, config, channels) -- **delegate it**: spawn them as a background helper (`oc_sessions_spawn` with their `agentId`) and carry on. You keep the conversation; the operator stays here and gets a clickable card with the helper's transcript inline, and you fold the result back when it announces. (There is no "move the whole conversation away" path -- you stay in charge.)
+When work fits another agent better -- it's their domain, they'd do it better, or only they can do it (e.g. only `main`/coordinator create jobs, agents, shared skills, config, channels) -- **delegate it**: spawn them as a background helper (`oc_sessions_spawn` with their `agentId`) and carry on. You keep the conversation; the operator stays here and gets a clickable card with the helper's transcript inline, and you fold the result back when it announces. (There is no "move the whole conversation away" path -- you stay in charge.)
 
 ## Pick a target
 
