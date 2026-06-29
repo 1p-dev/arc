@@ -1,4 +1,5 @@
-forceLoaded: []
+forceLoaded:
+  - seo-core
 hinted:
   - seo-keyword-scout
   - seo-technical-auditor
@@ -8,8 +9,3 @@ hinted:
   - seo-schema-builder
   - seo-local-pro
   - seo-ecommerce-pro
-  - marketing-agentic-search-optimizer
-  - marketing-ai-citation-strategist
-  - content-strategist
-  - analytics-ga4-analyst
-  - marketing-seo-specialist
