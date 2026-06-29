@@ -728,8 +728,14 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
           // install silently found no source bodies and skipped every slug.
           const { bundledTemplatesDir } = await import("../template-registry.js");
           const packSkillsDir = nodePath.join(bundledTemplatesDir(), "packs", draft.sourceTemplateId, "skills");
+          // Install EVERY skill body the pack ships, not just forceLoaded ∪ hinted.
+          // A pack's force-loaded `<craft>-core` skill is a ROUTER that loads its branch
+          // skills on demand, so the branches must be on disk even though they are not
+          // listed in skills.yaml `hinted`. Enumerate the pack's skills/ dir directly.
+          const packSkillDirEntries = await fs.readdir(packSkillsDir, { withFileTypes: true }).catch(() => [] as Array<{ isDirectory(): boolean; name: string }>);
+          const packSkillSlugs = packSkillDirEntries.filter((e) => e.isDirectory()).map((e) => e.name);
           const installed: string[] = [];
-          for (const slug of mergedSkills) {
+          for (const slug of packSkillSlugs) {
             const src = nodePath.join(packSkillsDir, slug);
             const dest = nodePath.join(agentSkillsDir, slug);
             try {

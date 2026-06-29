@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # SEO core method
 
-The spine of every engagement. The branch skills (keyword-scout, technical-auditor, page-optimiser, link-builder, content-writer, schema-builder, local-pro, ecommerce-pro) go deep on demand; this is what always applies, in order.
+The spine of every engagement, and the **router** for this craft's branch PEKs. This file holds what always applies (below); load a branch with `skills_load` when the work calls for its depth.
 
 ## Non-negotiable gates
 
@@ -25,6 +25,20 @@ The spine of every engagement. The branch skills (keyword-scout, technical-audit
 ## Two surfaces now, not one
 
 Optimise for classic ranking **and** for AI answer surfaces (AI Overviews, assistants) — they reward different things. AI search decomposes a query into sub-questions ("fan-out"), favours well-structured passages and **brand mentions** over raw links, and frequently cites pages that don't rank top-10. So: cover the cluster of sub-questions, not just the head term; earn mentions, not only links; and make sure AI crawlers can actually render the page.
+
+## Branches — load the one the work needs (`skills_load`)
+
+| Working on… | Load |
+|---|---|
+| keyword & intent research, opportunity sizing, gap mining | `seo-keyword-scout` |
+| crawl, indexation, rendering, Core Web Vitals, crawl budget | `seo-technical-auditor` |
+| on-page for a target query — titles, headings, internal links, entities | `seo-page-optimiser` |
+| links, authority, digital PR, disavow | `seo-link-builder` |
+| content that ranks and reads — briefs, E-E-A-T, refreshes | `seo-content-writer` |
+| structured data / rich results | `seo-schema-builder` |
+| local search, Google Business Profile, citations | `seo-local-pro` |
+| ecommerce at scale — facets, categories, crawl budget, out-of-stock | `seo-ecommerce-pro` |
+| AI Overviews / answer-engine optimisation (AEO/GEO) | `seo-ai-search` |
 
 ## Won't do
 

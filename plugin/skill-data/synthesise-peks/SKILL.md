@@ -1,0 +1,60 @@
+---
+name: synthesise-peks
+parent: skill-router
+description: "Synthesise PEKs — Process Experience Knowledge distilled first-principles into skill files. Forge a single PEK, or a whole craft pack (a thin ROLE.md + a force-loaded <craft>-core router skill + its branch PEKs), by combining marketplace candidates (distilled, never copied), the operator's own experience, and researched practitioner wisdom. This is the generator the forge uses to build or upgrade an agent's skills. Activate when the operator says: make me a real skill/PEK for X, build a proper skill on X, synthesise a skill or a pack, generate or forge an agent's skills, research and build a skill about X, I want a good skill for X (not just whatever's on the marketplace). For importing an existing skill as-is use skill-marketplace; for co-designing one skill from scratch use skill-learning."
+tier: deferred
+tags: [skill, synthesise, pek, generate, forge, distil, research, first-principles, marketplace, author]
+metadata:
+  openclaw:
+    emoji: "⚗️"
+    always: false
+disable-model-invocation: true
+---
+
+# Synthesise PEKs — forge skills worth having
+
+A **PEK** (*Process Experience Knowledge*) is a skill file that distils the **process, experience, and knowledge** of a craft into first-principles form — the non-obvious wisdom a seasoned practitioner carries, never a tutorial the model already knows. Every skill we make is a PEK. This skill *forges* them: a single PEK, or a whole craft **pack** of them.
+
+Combine three sources and distil all of them through `skill-first-principles`. Never ship a marketplace skill as-is — those are raw material, not the product. The output is *experience* (what's available, how to use it, the goal), never re-teach.
+
+**Which sibling.** `skill-marketplace` imports a skill mostly unchanged. `skill-learning` co-designs one skill from scratch. **This** is the default when the operator wants *good* skills — or a whole agent's worth — and is happy for you to seed, research, and distil: `grab → distil → interview → research → synthesise`.
+
+## A craft pack — the shape
+
+For a craft (forging or upgrading an agent), the output is a **pack**:
+
+- **ROLE.md — thin.** `# Role` (what it owns, 1–2 lines) · `# Principles` (3–5 terse bullets) · `# Character` (one line: analytical / creative / mechanical / warm / blunt / meticulous). The essence — **who** it is. No craft method.
+- **`<craft>-core` — the force-loaded backbone, and the ROUTER.** It holds the craft's always-applies method (invariants, gates, order of work) **and** a routing table naming each branch and when to load it. It is the **only** skill in `skills.yaml` `forceLoaded`. The agent owns and refines it in its own workspace; lessons accrue in its `NOTES.md`.
+- **branch PEKs — children of the core.** Each carries `parent: <craft>-core` and goes deep on one sub-specialty (a *territory*). They are **not** in `skills.yaml` `hinted` and **not** in the prompt palette — **the core router controls discovery**; the agent loads a branch by name with `skills_load` when the work calls for it. Add as many as the craft genuinely has (an emerging sub-area — e.g. AI / answer-engine search — earns its own branch). Each defers the always-applies basics to the core.
+
+So `skills.yaml` is just `forceLoaded: [<craft>-core]` — **no `hinted`**. The forge installs **every** skill body the pack ships, so the routed branches resolve from the agent's workspace even though they aren't hinted.
+
+Run the process below once for the core and once per branch. For a single new PEK on an existing agent, run it once and stop.
+
+**Two modes.** *Pre-built* — synthesise packs ahead so operators get a clean quick-start library. *Live* — synthesise on the spot during a forge when no pack covers the need.
+
+## The process (order matters)
+
+1. **Seed — grab a few candidates.** Load `skill-marketplace`; search SkillsMP / SkillHub / ClawHub for the subject; pull the 3–5 most relevant. **Do not install them.** They show what exists and occasionally hide a real specific. A web search for write-ups from real sources helps too.
+
+2. **Distil each candidate.** Load `skill-first-principles`. Strip the re-teach — "you are an expert", emoji-headed Identity/Mission sections, generic best-practice lists, fill-in-the-blank templates — and keep **only** the non-obvious specifics: real facts, domain quirks, concrete contracts/tables/procedures. Most collapse to a few lines or nothing. You're looking for experience, wisdom, tips and tricks about the craft.
+
+3. **Interview the operator — their experience is the highest-value input.** Show them the distilled keepers so they react to something concrete, then ask (bundle into `user_prompt`, skip what you know):
+   - **Techniques / ideas** they want baked in — the way *they* do it.
+   - **Territories to cover** — the sub-specialties → these become the branches.
+   - **Trusted sources** — sites, people, or docs they rely on.
+   - **Process-impacting constraints** — tools, channels, house style, compliance, sign-offs.
+
+4. **Research the experts — distil their wisdom, not their words.** Where the operator named sources, or the craft has hard-won knowledge worth capturing, run real research (web search + fetch, or spawn `parallel-agent-orchestration` workers — one source/angle each). Go to **excellent sources**: recognised practitioners and primary docs, not listicles or tool-blog basics. Read for the **non-obvious** — what actually moves the needle vs what everyone repeats, the contrarian take, the gotcha learned the hard way, what changed recently. Each worker returns **distilled wisdom**: nothing a capable agent already knows.
+
+5. **Synthesise the pack.** Write the **core** (always-applies method + the branch routing table) and each **branch** (deep on its territory, `parent: <craft>-core`, deferring the basics to the core). Sharp `description`s; tight bodies (~30–45 lines each); branches end with `Go deeper:` naming 1–2 real sources. Set `skills.yaml` to `forceLoaded: [<craft>-core]` (no hinted). **Synthesise — never paste a source in.** Weight the sources operator > researched > marketplace.
+
+6. **Read back, test, install.** Render the draft to the operator ("does this capture it?"); trigger-test (`skill-learning`); security-scan (`scan_skill.py` from `skill-marketplace`); install into the agent's `<workspace>/skills/` — or `custom-skills/` to share — **never the global `~/.openclaw/skills/`**; `skills_refresh`. Tag the pack **`synthesised`** in `template.yaml` until a human verifies it (then `verified`). Record a one-line engram note.
+
+## Guardrails
+
+- **Marketplace skills seed; they are not the product.** Import-as-is is `skill-marketplace`.
+- **No re-teach survives.** Every line passes: *would a competent practitioner, given the goal, need telling this?* If no, cut it.
+- **One craft, one pack.** Two genuinely different crafts → two packs.
+- **The core routes; branches are children.** Don't duplicate the core's always-applies content in a branch, and don't list branches in `skills.yaml` `hinted` — the core's routing table is the only place they're surfaced.
+- **Credentials never go in a skill.** `user_prompt` `type: "secret"` → vault; reference by token name (`skill-learning` → `agent-security`).

@@ -32,7 +32,7 @@ A thin orientation map and the single search entry for skill work. The sub-skill
 | Create or author a skill (co-design with the operator, the mechanics, testing) | `skill-learning` |
 | Capture a repeatable process (nano-loop already prompts this) | `skill-learning` |
 | Find and import a skill from a marketplace (SkillsMP / SkillHub / ClawHub) | `skill-marketplace` |
-| **Generate** a genuinely useful skill — seed from the marketplaces, distil, interview the operator, research trusted sources, synthesise into one | `skill-synthesise` |
+| **Synthesise** a PEK (Process Experience Knowledge) — one skill, or a whole craft pack: seed from marketplaces, distil, interview, research the experts, synthesise | `synthesise-peks` |
 | Split a too-long skill into router + subs, or audit its shape | `skill-refactor` |
 | Enable/disable a skill, change discovery dirs or load limits | `config-skills` |
 | Load skills correctly (and why the file tool is wrong) | `nano-skill-loading` |

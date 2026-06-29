@@ -1,5 +1,6 @@
 ---
 name: seo-link-builder
+parent: seo-core
 description: "Off-page authority: what actually moves rankings and AI-search citations via links in 2026, real link-value signals, what Google devalues, and when to disavow."
 metadata: {"openclaw": {"emoji": "🔗", "always": false}}
 disable-model-invocation: true

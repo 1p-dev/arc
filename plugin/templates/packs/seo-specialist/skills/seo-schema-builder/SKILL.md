@@ -1,5 +1,6 @@
 ---
 name: seo-schema-builder
+parent: seo-core
 description: "Which schema types actually earn rich results in 2026, the JSON-LD eligibility gotchas, and the markup that silently fails validation."
 metadata: {"openclaw": {"emoji": "🏷️", "always": false}}
 disable-model-invocation: true

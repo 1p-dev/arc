@@ -1,5 +1,6 @@
 ---
 name: seo-local-pro
+parent: seo-core
 description: "Hard-won local-pack mechanics: GBP fields that actually rank, proximity vs prominence, review recency, address/SAB traps, and suspension triggers."
 metadata: {"openclaw": {"emoji": "📍", "always": false}}
 disable-model-invocation: true
