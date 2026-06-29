@@ -754,6 +754,90 @@ export function countInboxFiles(systemRoot: string): number {
   }
 }
 
+/**
+ * List every file under a zone, as paths RELATIVE TO THE MEMORY ROOT
+ * (e.g. "user/finance/Q1-budget.csv") — the same shape a zone's
+ * `.organized.json` manifest records. Dotfiles and dot-dirs are skipped, so
+ * the manifest itself (and any `.git` noise) is ignored.
+ */
+function listZoneFilesRel(memRoot: string, zonePath: string): string[] {
+  const zoneTop = zonePath.replace(/^[\\/]+/, "").replace(/\\/g, "/").split("/")[0];
+  if (!zoneTop) return [];
+  const root = join(memRoot, zoneTop);
+  if (!isDir(root)) return [];
+  const out: string[] = [];
+  const walk = (dir: string, rel: string): void => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.name.startsWith(".")) continue; // skip .organized.json + dot-dirs
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) walk(join(dir, e.name), childRel);
+      else if (e.isFile()) out.push(`${zoneTop}/${childRel}`);
+    }
+  };
+  walk(root, "");
+  return out;
+}
+
+/** Read the set of already-handled paths from a zone's `.organized.json`
+ *  manifest (`{ organized: string[] }`). Missing/invalid → empty set. */
+function readOrganizedManifest(memRoot: string, zonePath: string): Set<string> {
+  const zoneTop = zonePath.replace(/^[\\/]+/, "").replace(/\\/g, "/").split("/")[0];
+  const p = join(memRoot, zoneTop, ".organized.json");
+  if (!existsSync(p)) return new Set();
+  try {
+    const parsed = JSON.parse(readFileSync(p, "utf8"));
+    const arr = Array.isArray(parsed?.organized) ? parsed.organized : [];
+    return new Set(arr.filter((x: unknown): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+export interface ZonePendingWork {
+  /** Zone folder under memory/ (e.g. "user"). */
+  zone: string;
+  /** Files present in the zone but NOT yet in its `.organized.json` manifest,
+   *  as memory-root-relative paths — what an organize-once pass would file. */
+  newFiles: string[];
+}
+
+export interface PendingWork {
+  inboxFiles: number;
+  /** organize-once zones holding unmanifested (freshly-dropped) files. */
+  organizeOnce: ZonePendingWork[];
+  /** True when the engram agent has anything to do — the pre-spawn guard, so
+   *  we never wake the sleep agent for a system with nothing pending. */
+  hasWork: boolean;
+}
+
+/**
+ * Deterministic, agent-free answer to "does this memory system need a sleep
+ * pass right now?". That means: a non-empty inbox (curated work) OR an
+ * organize-once zone (e.g. `user/`) holding files not yet in its
+ * `.organized.json` manifest (a fresh drop). Sharded and untouched zones never
+ * count — they're tidied opportunistically or never. The scheduler uses this
+ * both to TRIGGER runs (zone drops, not just inbox files) and to SKIP spawning
+ * the agent when there's genuinely nothing to do.
+ */
+export function memorySystemPendingWork(row: MemorySystemRow): PendingWork {
+  const inboxFiles = countInboxFiles(row.system_root);
+  const memRoot = dirname(inboxPath(row.system_root));
+  const settings = readSettings(row.system_root);
+  const organizeOnce: ZonePendingWork[] = [];
+  for (const z of resolveZones(settings)) {
+    const policy = z.mount ? "untouched" : z.policy;
+    if (policy !== "organize-once") continue;
+    const present = listZoneFilesRel(memRoot, z.path);
+    if (present.length === 0) continue;
+    const manifest = readOrganizedManifest(memRoot, z.path);
+    const newFiles = present.filter((f) => !manifest.has(f));
+    if (newFiles.length > 0) organizeOnce.push({ zone: z.path, newFiles });
+  }
+  return { inboxFiles, organizeOnce, hasWork: inboxFiles > 0 || organizeOnce.length > 0 };
+}
+
 /** Bump last_sleep_at + (optionally) append a summary to system/sleep-log.md.
  *  Called by the engram agent via memory_system_sleep_complete when it's
  *  finished a sleep run. There's no lock to release — the scheduler tracks
@@ -779,36 +863,41 @@ export function releaseSleep(slug: string, summary?: Record<string, unknown>): v
 
 export interface SleepCandidate {
   slug: string;
-  reason: "files" | "minutes";
+  reason: "files" | "minutes" | "zone";
   inbox_files: number;
   minutes_since_last_sleep: number | null;
 }
 
-/** Find systems that should sleep next. Lowest-of-two-thresholds wins. */
+/** Find systems that should sleep next. A run fires on inbox file-pressure,
+ *  inbox time-pressure, OR a fresh organize-once zone drop (immediate — zone
+ *  drops don't touch the inbox count, so they'd never run otherwise). */
 export function findSleepCandidates(): SleepCandidate[] {
   const rows = listMemorySystems().filter((r) => r.sleep_enabled);
   const now = Date.now();
   const out: SleepCandidate[] = [];
   for (const row of rows) {
-    const files = countInboxFiles(row.system_root);
+    const pending = memorySystemPendingWork(row);
+    const files = pending.inboxFiles;
     const sinceLastMs = row.last_sleep_at ? now - new Date(row.last_sleep_at).getTime() : null;
     const sinceLastMin = sinceLastMs === null ? null : Math.floor(sinceLastMs / 60000);
     const filesFires = files >= row.threshold_files && files > 0;
     const minutesFires = sinceLastMin !== null && sinceLastMin >= row.threshold_minutes && files > 0;
-    if (filesFires || minutesFires) {
+    const zoneFires = pending.organizeOnce.length > 0;
+    if (filesFires || minutesFires || zoneFires) {
       out.push({
         slug: row.slug,
-        reason: filesFires ? "files" : "minutes",
+        reason: filesFires ? "files" : minutesFires ? "minutes" : "zone",
         inbox_files: files,
         minutes_since_last_sleep: sinceLastMin,
       });
     }
   }
-  // Order so file-pressure systems run before time-pressure ones; ties
-  // broken by inbox size (largest first).
+  // Order so file-pressure systems run first, then time, then zone-only work;
+  // ties broken by inbox size (largest first).
+  const pri = (r: SleepCandidate["reason"]) => (r === "files" ? 0 : r === "minutes" ? 1 : 2);
   out.sort((a, b) => {
-    if (a.reason !== b.reason) return a.reason === "files" ? -1 : 1;
-    return b.inbox_files - a.inbox_files;
+    const d = pri(a.reason) - pri(b.reason);
+    return d !== 0 ? d : b.inbox_files - a.inbox_files;
   });
   return out;
 }
