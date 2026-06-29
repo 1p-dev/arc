@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, ExternalLink, MessageSquare, Volume2, VolumeX, X, Send } from "lucide-react";
+import { Bell, ExternalLink, MessageSquare, MessageSquarePlus, Volume2, VolumeX, X, Send } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxAlert, type OperatorRequest, type Run } from "@/gateway/jobsApi";
+import { navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
+
+/** Open-chat nudge: a notification whose click opens a chat and starts a prompt. */
+function isOpenChatNudge(req: OperatorRequest): boolean {
+  return req.action?.kind === "open_chat";
+}
 
 const SOUND_SETTING_KEY = "agency-agent:operator-inbox-sound";
 const SESSION_KEY_REGEX = /\bagent:[^\s)\],;]+/;
@@ -153,7 +159,10 @@ export default function OperatorInbox() {
   });
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
-  const prevPendingCountRef = useRef(0);
+  // Tracked separately so a new reply-request rings the negative cue while a
+  // new open-chat nudge rings the positive one.
+  const prevReplyCountRef = useRef(0);
+  const prevNudgeCountRef = useRef(0);
 
   const markRead = useCallback(
     (ids: string[]) => {
@@ -192,6 +201,11 @@ export default function OperatorInbox() {
   const activeMessages = messages.filter(
     (msg) => msg.readBy.length === 0 && !dismissedIdsRef.current.has(msg.id),
   );
+  // Pending requests split by intent: reply-requests (operator_ask -- "answer
+  // me", negative/red) vs open-chat nudges (operator_open_chat -- "want to dig
+  // in?", positive/green). They count toward the bell differently below.
+  const replyRequests = pendingRequests.filter((r) => !isOpenChatNudge(r));
+  const nudgeRequests = pendingRequests.filter(isOpenChatNudge);
   const effectiveUnread = activeMessages.length + pendingRequests.length;
 
   // Classify each unread message as "needs attention" (negative) vs
@@ -218,9 +232,11 @@ export default function OperatorInbox() {
     return false;
   };
   const negativeUnreadMessages = activeMessages.filter(isNegativeMessage);
-  const positiveUnreadCount = activeMessages.length - negativeUnreadMessages.length;
-  // Pending operator_requests are always "needs operator action" -> negative.
-  const negativeUnread = negativeUnreadMessages.length + pendingRequests.length;
+  // Positive = good-news messages + open-chat nudges (informational, click to
+  // learn). Negative = failure/needs-action messages + pending reply-requests.
+  const positiveUnreadCount =
+    activeMessages.length - negativeUnreadMessages.length + nudgeRequests.length;
+  const negativeUnread = negativeUnreadMessages.length + replyRequests.length;
 
   useEffect(() => {
     const nextKnown = new Set(activeMessages.map((msg) => msg.id));
@@ -251,17 +267,21 @@ export default function OperatorInbox() {
     }
   }, [activeMessages, open, soundEnabled]);
 
-  // Fire the same bell animation + sound when a new operator_request
-  // arrives. operator_requests are always "needs you to act" so they
-  // get the negative cue unconditionally.
+  // Fire the bell animation + sound when a new operator_request arrives.
+  // A new reply-request (operator_ask) needs the operator to act -> negative
+  // cue; a new open-chat nudge is good-news/informational -> positive cue.
   useEffect(() => {
-    const prev = prevPendingCountRef.current;
-    prevPendingCountRef.current = pendingRequests.length;
-    if (pendingRequests.length > prev) {
+    const prevReply = prevReplyCountRef.current;
+    const prevNudge = prevNudgeCountRef.current;
+    prevReplyCountRef.current = replyRequests.length;
+    prevNudgeCountRef.current = nudgeRequests.length;
+    const grewReply = replyRequests.length > prevReply;
+    const grewNudge = nudgeRequests.length > prevNudge;
+    if (grewReply || grewNudge) {
       if (!open) setHasFreshUnread(true);
-      if (soundEnabled) void playAlertSound("negative");
+      if (soundEnabled) void playAlertSound(grewReply ? "negative" : "positive");
     }
-  }, [pendingRequests.length, open, soundEnabled]);
+  }, [replyRequests.length, nudgeRequests.length, open, soundEnabled]);
 
   const submitReply = useCallback(
     async (request: OperatorRequest) => {
@@ -412,6 +432,21 @@ export default function OperatorInbox() {
     [navigate, openingRequestId, resolveRequestSessionKey],
   );
 
+  // Open-chat nudge click: open a fresh chat with the action's agent (default
+  // main) and auto-send its prompt, then clear the nudge from the bell.
+  const openChatNudge = useCallback(
+    (req: OperatorRequest) => {
+      const action = req.action;
+      if (action?.kind !== "open_chat" || openingRequestId) return;
+      setOpeningRequestId(req.id);
+      setOpen(false);
+      navigateToChatKickoff(navigate, action.prompt, action.agentId);
+      void cancelRequest(req.id).catch(() => {});
+      setOpeningRequestId(null);
+    },
+    [cancelRequest, navigate, openingRequestId],
+  );
+
   const openAlertChat = useCallback(
     async (msg: MailboxAlert) => {
       if (openingMessageId || startingMessageId) return;
@@ -552,6 +587,43 @@ export default function OperatorInbox() {
           {pendingRequests.length > 0 && (
             <div className="border-b border-border">
               {pendingRequests.map((req) => {
+                // Open-chat nudge: a one-click "open a chat and start this
+                // prompt" card (green/positive), no reply box.
+                if (isOpenChatNudge(req)) {
+                  const action = req.action!;
+                  return (
+                    <div key={req.id} className="px-4 py-3 border-b border-border/50 bg-[hsl(var(--status-done))]/5">
+                      <div className="flex items-start gap-2">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[hsl(var(--status-done))] shrink-0 mt-1.5" />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                            {req.question}
+                          </p>
+                          <p className="text-[11px] text-muted-foreground">
+                            {req.source.kind} · {timeAgo(req.createdAt)}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => { openChatNudge(req); }}
+                            disabled={openingRequestId === req.id}
+                            className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-[hsl(var(--status-done))]/40 bg-[hsl(var(--status-done))]/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-[hsl(var(--status-done))]/20 disabled:opacity-50"
+                            title="Open a chat and start this prompt"
+                          >
+                            <MessageSquarePlus className="h-3 w-3" />
+                            {action.label || "Open chat"}
+                          </button>
+                        </div>
+                        <button
+                          onClick={() => { void cancelRequest(req.id); }}
+                          className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                          title="Dismiss"
+                        >
+                          <X className="w-3 h-3 text-muted-foreground" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
                 const draft = replyDrafts[req.id] ?? "";
                 const sending = sendingReplyId === req.id;
                 return (

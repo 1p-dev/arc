@@ -1,6 +1,6 @@
 ---
 name: communication
-description: "The unified way to reach the human operator -- ask questions, send notifications, configure channels. When anything in the system (an agent, a flow, a cron job, a webhook) needs the operator, it comes through here. Covers operator_ask / operator_notify / operator_channel_config tools, the /manage/communication UI, routing across Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE / in-app, and how replies flow back."
+description: "The unified way to reach the human operator -- ask questions, send notifications, configure channels. When anything in the system (an agent, a flow, a cron job, a webhook) needs the operator, it comes through here. Covers operator_ask / operator_notify / operator_open_chat / operator_channel_config tools, the /manage/communication UI, routing across Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE / in-app, and how replies flow back."
 metadata:
   openclaw:
     emoji: "📨"
@@ -123,6 +123,21 @@ operator_notify({
 ```
 
 **Use the verb to decide.** If you want a reply, `operator_ask`. If you just want them to see it, `operator_notify`. Do not call `operator_ask` when you do not actually need an answer -- it blocks and creates a pending registry row.
+
+### `operator_open_chat(prompt, message?, agentId?, buttonLabel?)`
+
+One-way **in-app nudge**. Drops a one-click notification into the operator's bell that, when clicked, opens a **fresh chat** with `agentId` (defaults to the main agent) and auto-sends `prompt` as their first message. The row stays in the bell until they click it or dismiss it.
+
+```
+operator_open_chat({
+  message: "Learn about the new memory systems",                         // shown in the bell
+  prompt:  "Explain the new memory systems layout and how I can use it?", // sent into the chat
+})
+```
+
+Use this to *guide* the operator into a conversation rather than just telling them something — onboarding nudges, "want to try the new X?", "review what changed". Unlike `operator_notify`, this is **in-app only**: there's no clickable chat on Telegram/email, so it never fans out to external channels. It does not wait for a reply.
+
+> Server-side, the same notification is available to platform/migration code as `notifyOpenChat({ prompt, message?, agentId?, buttonLabel? })` in `operatorChannel.ts` — use that to nudge users after an upgrade or feature rollout.
 
 ### `operator_channel_config({ action, ... })`
 

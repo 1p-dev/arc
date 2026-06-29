@@ -1722,6 +1722,18 @@ export function useJobsApi() {
   }), [gw]);
 }
 
+/**
+ * Optional one-click action carried by a request. `open_chat` makes the in-app
+ * bell render it as a nudge that opens a fresh chat with `agentId` (default
+ * main) and auto-sends `prompt`. Mirrors OperatorRequestAction in the plugin.
+ */
+export type OperatorRequestAction = {
+  kind: "open_chat";
+  agentId?: string;
+  prompt: string;
+  label?: string;
+};
+
 export type OperatorRequest = {
   id: string;
   token: string;
@@ -1731,6 +1743,7 @@ export type OperatorRequest = {
   urgency: "critical" | "normal" | "fyi";
   channels: string[];
   status: "pending" | "answered" | "timed_out" | "cancelled";
+  action?: OperatorRequestAction;
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;

@@ -3,7 +3,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 
-import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import type { ChatKickoffState } from "@/lib/chatKickoff";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
@@ -802,6 +803,7 @@ export default function Dashboard() {
   const agents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
+  const location = useLocation();
   const { "*": chatPath } = useParams();
   const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
@@ -1143,6 +1145,18 @@ export default function Dashboard() {
     } as const;
   }, [autoStartFlow, flowEditTarget?.flowName]);
 
+  // A chat kickoff handed in via router state (e.g. an "open chat" notification
+  // click — see chatKickoff.ts): on a fresh chat, auto-send the prompt as the
+  // operator's first turn so it shows as a normal user message. `onlyWhenEmpty`
+  // + the runtime's fire-once guard keep it from re-sending; once the chat
+  // starts the URL flips to the session path and this clears to undefined.
+  const kickoffAutoSend = useMemo(() => {
+    if (sessionKeyFromPath) return undefined;
+    const text = (location.state as ChatKickoffState | null)?.kickoff?.text;
+    if (!text) return undefined;
+    return { text, displayText: text, onlyWhenEmpty: true } as const;
+  }, [location.state, sessionKeyFromPath]);
+
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
   useEffect(() => {
@@ -1219,7 +1233,7 @@ export default function Dashboard() {
           // nothing needs to happen at call end — the freeze releases through
           // the normal navigate-away / new-chat / agent-switch paths.
           onVoiceSessionCreated={handleChatStarted}
-          autoSendMessage={flowAutoSend}
+          autoSendMessage={flowAutoSend ?? kickoffAutoSend}
           centerOnEmpty={!sessionKeyFromPath && !isMobile}
           historyLoading={historyLoading}
           welcomeMessage={

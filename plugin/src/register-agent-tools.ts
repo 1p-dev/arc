@@ -33,6 +33,7 @@ import { createTeammateInboxTool } from "./tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./tools/teammate-message.js";
 import { createOperatorAskTool } from "./tools/operator-ask.js";
 import { createOperatorNotifyTool } from "./tools/operator-notify.js";
+import { createOperatorOpenChatTool } from "./tools/operator-open-chat.js";
 import { createOperatorChannelConfigTool } from "./tools/operator-channel-config.js";
 import { createAgentCreateTool } from "./tools/agent-create.js";
 import { createAgentInspectTool } from "./tools/agent-inspect.js";
@@ -195,9 +196,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));
   api.registerTool((ctx: any) => createTeammateInboxTool(ctx.agentId));
 
-  // --- Operator channel: ask / notify / configure ---
+  // --- Operator channel: ask / notify / open-chat / configure ---
   api.registerTool((ctx: any) => createOperatorAskTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId));
+  api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId));
   api.registerTool((_ctx: any) => createOperatorChannelConfigTool());
 
   api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));

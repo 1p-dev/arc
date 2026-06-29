@@ -470,6 +470,7 @@ export const ROLE_TOOL_FORCE_DEFAULTS: Record<string, string[]> = {
     "session_digest",
     "operator_ask",
     "operator_notify",
+    "operator_open_chat",
     "oc_sessions_spawn",
   ],
   worker: WORKER_TOOL_KERNEL,

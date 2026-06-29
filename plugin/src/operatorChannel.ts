@@ -36,6 +36,22 @@ export type OperatorRequestSource =
   | { kind: "cron"; cronId: string }
   | { kind: "webhook"; webhookId: string };
 
+/**
+ * An optional click-action carried by a request so the in-app inbox can render
+ * it as a one-click nudge rather than (or as well as) a reply prompt.
+ *
+ * `open_chat`: clicking opens a fresh chat with `agentId` (defaults to the main
+ * agent when omitted) and auto-sends `prompt` as the operator's first message.
+ * `label` overrides the button text (default "Open chat"). Actions are in-app
+ * only -- external channels (Telegram, etc.) have no clickable chat surface.
+ */
+export type OperatorRequestAction = {
+  kind: "open_chat";
+  agentId?: string;
+  prompt: string;
+  label?: string;
+};
+
 export type OperatorRequest = {
   id: string;
   token: string;
@@ -45,6 +61,8 @@ export type OperatorRequest = {
   urgency: Urgency;
   channels: string[];
   status: OperatorRequestStatus;
+  /** Optional one-click action for the in-app inbox (e.g. open a chat). */
+  action?: OperatorRequestAction;
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
@@ -371,6 +389,7 @@ type Row = {
   urgency: string;
   channels: string;
   status: string;
+  action: string | null;
   answer: string | null;
   answeredAt: string | null;
   answeredVia: string | null;
@@ -392,6 +411,7 @@ function rowToRequest(row: Row): OperatorRequest {
     urgency: row.urgency as Urgency,
     channels: JSON.parse(row.channels),
     status: row.status as OperatorRequestStatus,
+    action: row.action ? (JSON.parse(row.action) as OperatorRequestAction) : undefined,
     answer: row.answer ?? undefined,
     answeredAt: row.answeredAt ?? undefined,
     answeredVia: row.answeredVia ?? undefined,
@@ -421,6 +441,12 @@ export type AskOperatorParams = {
    * external channels -- there's nothing to reply to.
    */
   expectReply?: boolean;
+  /**
+   * Optional one-click action for the in-app inbox (e.g. open a chat with a
+   * starting prompt). Persisted on the row and surfaced to the UI; ignored by
+   * external channels. See `notifyOpenChat` for the high-level helper.
+   */
+  action?: OperatorRequestAction;
 };
 
 export type AskOperatorResult = {
@@ -449,14 +475,15 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     urgency,
     channels,
     status: "pending",
+    action: params.action,
     createdAt,
     deadline: deadline ?? undefined,
   };
 
   const db = getDb();
   db.prepare(
-    `INSERT INTO operator_requests (id, token, question, context, source, urgency, channels, status, createdAt, deadline)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+    `INSERT INTO operator_requests (id, token, question, context, source, urgency, channels, status, action, createdAt, deadline)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
   ).run(
     ...sqlParams(
       id,
@@ -466,6 +493,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       JSON.stringify(params.source),
       urgency,
       JSON.stringify(channels),
+      params.action ? JSON.stringify(params.action) : null,
       createdAt,
       deadline,
     ),
@@ -554,6 +582,62 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   }
 
   return { requestId: id, token, notifiedChannels: notified, failedChannels: failed };
+}
+
+// ---------------------------------------------------------------------------
+// notifyOpenChat -- "click to open a chat and start a prompt" notification
+// ---------------------------------------------------------------------------
+
+export type NotifyOpenChatParams = {
+  /** The message text shown in the bell. Defaults to `prompt` when omitted. */
+  message?: string;
+  /** The prompt auto-sent as the operator's first message in the opened chat. */
+  prompt: string;
+  /** Target agent. Omitted / "main" opens the default agent's bare /chat. */
+  agentId?: string;
+  /** Button label in the inbox. Default: "Open chat". */
+  buttonLabel?: string;
+  /** Who emitted this. Default: a system agent source. */
+  source?: OperatorRequestSource;
+  /** Routing hint; only affects the in-app row's styling. Default: "fyi". */
+  urgency?: Urgency;
+};
+
+/**
+ * Create a one-click "open a chat" notification in the operator's in-app bell.
+ *
+ * Centralized helper usable from anywhere server-side (migrations, platform
+ * events, agents via the `operator_open_chat` tool). The row stays `pending`
+ * so it shows in the inbox until the operator clicks it (which opens the chat)
+ * or dismisses it. In-app only -- no external channel fan-out -- because the
+ * click-action has no meaning on Telegram/email/etc.
+ *
+ * Example:
+ *   await notifyOpenChat({
+ *     message: "Learn the new memory systems",
+ *     prompt: "Explain the new memory systems layout and how I can use it?",
+ *   });
+ */
+export async function notifyOpenChat(
+  params: NotifyOpenChatParams,
+): Promise<{ requestId: string; token: string }> {
+  const { requestId, token } = await askOperator({
+    question: params.message ?? params.prompt,
+    source: params.source ?? { kind: "agent", agentId: "system" },
+    urgency: params.urgency ?? "fyi",
+    // In-app only: the open-chat action is a UI affordance with no external
+    // equivalent. Skip routing fan-out entirely.
+    channels: ["in-app"],
+    // One-way nudge -- there's nothing to reply to; clicking opens the chat.
+    expectReply: false,
+    action: {
+      kind: "open_chat",
+      agentId: params.agentId,
+      prompt: params.prompt,
+      label: params.buttonLabel,
+    },
+  });
+  return { requestId, token };
 }
 
 // ---------------------------------------------------------------------------
