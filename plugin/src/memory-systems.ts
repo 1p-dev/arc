@@ -780,16 +780,27 @@ function listZoneFilesRel(memRoot: string, zonePath: string): string[] {
   return out;
 }
 
+/** Collect every string value anywhere in a parsed JSON value (recursively). */
+function collectStringsDeep(v: unknown, out: Set<string>): void {
+  if (typeof v === "string") out.add(v);
+  else if (Array.isArray(v)) for (const x of v) collectStringsDeep(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) collectStringsDeep(x, out);
+}
+
 /** Read the set of already-handled paths from a zone's `.organized.json`
- *  manifest (`{ organized: string[] }`). Missing/invalid → empty set. */
+ *  manifest. Tolerant of shape — the engram agent isn't schema-pinned, so it
+ *  may write `["user/x.md", ...]` or `[{ original, filed, ... }, ...]`. We
+ *  treat any path string mentioned anywhere in the file as "handled", so a
+ *  file's current (filed) path matching marks it settled. Missing/invalid →
+ *  empty set (everything looks fresh, which just means one more pass). */
 function readOrganizedManifest(memRoot: string, zonePath: string): Set<string> {
   const zoneTop = zonePath.replace(/^[\\/]+/, "").replace(/\\/g, "/").split("/")[0];
   const p = join(memRoot, zoneTop, ".organized.json");
   if (!existsSync(p)) return new Set();
   try {
-    const parsed = JSON.parse(readFileSync(p, "utf8"));
-    const arr = Array.isArray(parsed?.organized) ? parsed.organized : [];
-    return new Set(arr.filter((x: unknown): x is string => typeof x === "string"));
+    const set = new Set<string>();
+    collectStringsDeep(JSON.parse(readFileSync(p, "utf8")), set);
+    return set;
   } catch {
     return new Set();
   }
