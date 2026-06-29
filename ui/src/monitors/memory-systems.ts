@@ -203,6 +203,25 @@ export async function setMemorySystemTitle(
   return (res.payload as { system: MemorySystemRow }).system;
 }
 
+export interface MemorySystemsScanReport {
+  registered: string[];
+  skipped_v1_engrams?: string[];
+  errors?: Array<{ path: string; reason: string }>;
+}
+
+/** Reconcile registered roots + the default homes against disk, picking up
+ *  hand-edits (e.g. a changed README title) and new/removed systems. */
+export async function scanMemorySystems(
+  gw: GatewayClient,
+  workspacePaths: string[],
+): Promise<MemorySystemsScanReport> {
+  const res = await gw.request("memory_systems.scan", { workspace_paths: workspacePaths });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.scan failed");
+  }
+  return (res.payload as { report: MemorySystemsScanReport }).report;
+}
+
 export async function deleteMemorySystem(
   gw: GatewayClient,
   slug: string,

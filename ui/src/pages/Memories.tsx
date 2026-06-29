@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Brain, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, Archive, Search as SearchIcon } from "lucide-react";
+import { Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, X, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import { useSession } from "@/contexts/SessionContext";
@@ -47,8 +47,10 @@ import {
   listTrashedMemorySystems,
   memorySystemsContextSearch,
   purgeTrashedMemorySystem,
+  scanMemorySystems,
   setMemorySystemFoldProject,
   setMemorySystemSettings,
+  setMemorySystemTitle,
   triggerSleep,
   updateMemorySystemAccess,
   type AccessAgentEntry,
@@ -107,6 +109,7 @@ export default function Memories() {
   // can deep-link an operator straight to their memory system.
   const { slug: routeSlug } = useParams<{ slug: string }>();
   const [trashOpen, setTrashOpen] = useState(false);
+  const [rescanning, setRescanning] = useState(false);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<"all" | "internal" | "public">("all");
 
@@ -142,6 +145,23 @@ export default function Memories() {
     }
     resetChat();
     navigate("/");
+  }
+
+  async function rescan() {
+    setRescanning(true);
+    try {
+      // Reconcile every workspace that currently hosts a system — picks up
+      // hand-edits on disk (e.g. a changed README title) and removed systems.
+      const paths = Array.from(new Set(systems.map((s) => s.workspace_path).filter(Boolean)));
+      const report = await scanMemorySystems(gw, paths);
+      toast.success("Rescanned memory systems", {
+        description: `${report.registered.length} reconciled from disk${report.errors?.length ? ` · ${report.errors.length} error(s)` : ""}.`,
+      });
+    } catch (e: any) {
+      toast.error(e?.message ?? "Rescan failed");
+    } finally {
+      setRescanning(false);
+    }
   }
 
   if (routeSlug) {
@@ -205,6 +225,10 @@ export default function Memories() {
             </TabsList>
           </Tabs>
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <Button variant="outline" size="sm" onClick={rescan} disabled={rescanning} className="px-2 sm:px-3 h-8 sm:h-9" title="Reconcile from disk">
+              <RefreshCw className={cn("w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2", rescanning && "animate-spin")} />
+              <span className="hidden sm:inline">Rescan</span>
+            </Button>
             <Button variant="outline" size="sm" onClick={() => setTrashOpen(true)} className="px-2 sm:px-3 h-8 sm:h-9">
               <Archive className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
               <span className="hidden sm:inline">Trash</span>
@@ -826,6 +850,26 @@ function MemoryDetailContent({
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeFiles, setRemoveFiles] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [savingTitle, setSavingTitle] = useState(false);
+
+  async function saveTitle() {
+    const next = titleDraft.trim();
+    if (!next || next === (detail.title ?? "")) { setEditingTitle(false); return; }
+    setSavingTitle(true);
+    try {
+      // The README's first heading IS the title — set_title rewrites it on disk
+      // and refreshes the row; the detail refetches via the updated event.
+      await setMemorySystemTitle(gw, detail.slug, next);
+      toast.success("Title updated");
+      setEditingTitle(false);
+    } catch (e: any) {
+      toast.error(e?.message ?? "Failed to update title");
+    } finally {
+      setSavingTitle(false);
+    }
+  }
 
   function openRemoveDialog() {
     setRemoveFiles(false);
@@ -864,7 +908,39 @@ function MemoryDetailContent({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-semibold leading-tight break-words min-w-0">{detail.title ?? detail.slug}</h1>
+                {editingTitle ? (
+                  <span className="flex items-center gap-1.5">
+                    <Input
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void saveTitle();
+                        if (e.key === "Escape") setEditingTitle(false);
+                      }}
+                      autoFocus
+                      disabled={savingTitle}
+                      className="h-8 w-56 max-w-full text-base font-semibold"
+                    />
+                    <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => void saveTitle()} disabled={savingTitle} title="Save title">
+                      {savingTitle ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                    </Button>
+                    <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setEditingTitle(false)} disabled={savingTitle} title="Cancel">
+                      <X className="w-4 h-4" />
+                    </Button>
+                  </span>
+                ) : (
+                  <>
+                    <h1 className="text-xl font-semibold leading-tight break-words min-w-0">{detail.title ?? detail.slug}</h1>
+                    <button
+                      type="button"
+                      onClick={() => { setTitleDraft(detail.title ?? detail.slug); setEditingTitle(true); }}
+                      className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
+                      title="Edit title"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
                 <AudienceBadge audience={detail.audience} />
                 {detail.is_legacy_engram && (
                   <Badge variant="outline" className="text-xs">legacy engram layout</Badge>
