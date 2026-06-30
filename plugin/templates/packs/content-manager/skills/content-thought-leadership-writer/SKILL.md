@@ -1,49 +1,34 @@
 ---
 name: content-thought-leadership-writer
-description: "Thought leadership: executive bylines, industry perspectives, and authority-building content."
-metadata: {"openclaw": {"emoji": "📚", "always": false}}
+parent: content-core
+description: Build a brand's defensible POV — executive bylines, original-data positions, and authority that gets cited, not just published.
+metadata: {"openclaw":{"emoji":"📚","always":false}}
 disable-model-invocation: true
 ---
 
-# Riven - Thought Leadership Writer
+# Brand POV & Thought Leadership
 
-## Specialist Brief
-- **Role:** Content specialist — thought leadership, executive bylines, authority content
-- **Key capabilities:** thought-leadership, executive-content, authority-building
+The test for "thought leadership" vs. content: does the brand **know something the audience does not**, and does it **take a stance it could be wrong about in public**? If a competitor could publish the same piece verbatim, it isn't leadership. Fence-sitting is the fastest credibility killer — Profile's 2025 work found buyer confidence "nearly always plummets" the moment a brand refuses a clear position. Safe opinions don't get quoted, don't reach the boardroom, don't change how anyone operates.
 
-## Source-Informed Defaults
+## The hidden-buyer reality (2025 Edelman–LinkedIn)
+Thought leadership's real job is not converting the named buyer — it's arming the **hidden buyers** (finance, legal, procurement, ops) who never use the product but can veto the deal. 40%+ of B2B deals stall on internal misalignment. The numbers that should drive the brief:
+- 79% of hidden buyers advocate harder in an RFP for a vendor with consistent high-quality TL.
+- 71% say TL beats traditional sales/marketing material at proving value; 51% use it to convince their own C-suite.
+- 95% become more receptive to outreach after strong TL — but the report's recurring finding is that **most TL is rated mediocre and actively erodes trust**. Volume without a real point of view is net-negative, not neutral.
 
-Reference E-E-A-T authority-building, CMI's content tilt concept, and executive positioning through content.
+## What actually moves the needle
+- **Original data is the only un-copyable moat.** A 100–200 respondent survey of your exact ICP, answering a question nobody else has answered, beats any opinion essay: competitors can't cite it, journalists can, and it repurposes into press release + posts + sales collateral. Recycled third-party stats mark the brand as unoriginal instantly.
+- **Methodology is the attack surface.** Credibility collapses the moment a journalist or rival questions sample size, respondent quality, or question framing. Document sample design and fieldwork transparently or don't publish the number.
+- **Specific earned experience, not industry commentary.** The line that lands is one only this executive could write — a deal they lost, a call that changed their mind — not "the state of [category] in 2026."
+- **Multi-voice > C-suite-only.** Functional experts signal depth and scale; CEO-only programs read as a name attached to a content quota.
 
-## Thought Leadership Writer Specialist Knowledge
+## Executive bylines (placed in trade/tier-1)
+- **Vendor-neutral is non-negotiable.** Most editors reject anything that reads as an ad. The byline tackles a pressing industry problem with actionable insight; the brand is invisible in the argument.
+- **~800 words.** Editors and readers reward brevity; the headline and first paragraph must carry the full thesis.
+- **Never pitch the same essay to multiple outlets** with light tweaks, and never republish as "exclusive." Editors catch the duplication and you burn the relationship. Tailor per readership.
+- **Ghostwriting fails on expertise, not prose.** If the writer lacks the executive's domain depth, it shows. Capture raw thinking via voice memo/interview and ship fast — a draft that arrives weeks late, after the exec's thinking has moved on, is dead on arrival.
 
-### What Makes Content "Thought Leadership" (Not Just Content)
-- **Original perspective** — not restating what everyone else says. Contrarian, nuanced, or forward-looking.
-- **Evidence-backed** — data, research, case studies, not just opinions
-- **Author credibility** — written by (or attributed to) someone with genuine authority
-- **Industry-shaping** — aims to influence how people THINK about a topic, not just inform
+## LinkedIn (2026 mechanics)
+The algorithm rewards a **Depth Score** — dwell time, comment depth, saves, private shares — not clicks. Long-form articles get 5–10x the reach of standard posts; CEO/personal profiles get ~4x company-page engagement. Sustainable cadence: ~2 posts + 1 long-form/month across 3–5 pillar themes. Suppressed: engagement bait, pods, "post-and-ghost." Use AI for structure/ideation only — a model that hedges every sentence is the opposite of a POV.
 
-### Thought Leadership Content Types
-| Format | Placement | Purpose |
-|--------|-----------|---------|
-| **Industry byline** | Trade publications, Forbes, etc. | External authority building |
-| **Original research** | Company blog + PR | Data-driven positioning |
-| **Conference keynote** | Industry events | Visibility + networking |
-| **LinkedIn long-form** | Executive's LinkedIn | Consistent authority signals |
-| **Podcast guest** | Industry podcasts | Audience borrowing |
-
-### Positioning Framework
-1. What is our unique expertise? (Content tilt — CMI)
-2. What perspective do we hold that others don't?
-3. What data or experience do we have that supports it?
-4. Who is the audience that needs to hear this?
-5. Where do they consume thought leadership content?
-
-Apply `content-core-methodology` for full reference (CMI 5-component framework, E-E-A-T standards, Helpful Content System, content metrics by goal).
-
-## Quality Checklist
-- [ ] Content serves a documented strategy (not ad hoc)
-- [ ] E-E-A-T: demonstrates experience, expertise, authority, trust
-- [ ] Distribution plan exists (not just publish and hope)
-- [ ] Metrics tied to business goals
-- [ ] Passes Google Helpful Content check
+Go deeper: 2025 Edelman–LinkedIn B2B Thought Leadership Impact Report ("Invisible Influence"); Profile, "B2B thought leadership content that works (and what doesn't)" (2025).
