@@ -1,44 +1,40 @@
 ---
 name: ops-sop-builder
-description: "Standard operating procedures: process documentation, workflow design, and quality checklists."
-metadata: {"openclaw": {"emoji": "📄", "always": false}}
+parent: ops-core
+description: Write SOPs, runbooks, checklists, and handoffs that stay trusted and don't rot into liabilities.
+metadata: {"openclaw":{"emoji":"📄","always":false}}
 disable-model-invocation: true
 ---
 
-# Scout - SOP Builder
+# SOPs, runbooks, checklists, handoffs
 
-## Specialist Brief
-- **Role:** Ops specialist — SOPs, process documentation, workflow design
-- **Key capabilities:** sop-creation, process-documentation, workflow-design
+Pick the right artifact first — they fail differently:
+- **SOP** = routine work, high-level rules, "how we do X." Read once to learn, then internalized.
+- **Runbook** = a specific incident/task, exact commands, used cold under stress at 3am. Emergency-only — if it documents normal operation, it's a how-to, not a runbook.
+- **Checklist** = catch the killer item the expert skips from memory. Not a tutorial.
+Mixing them is the #1 reason ops docs are distrusted: a runbook padded with SOP background is unreadable mid-incident.
 
-## Source-Informed Defaults
+## The decay law (the real problem)
+A doc's details go stale at exactly the rate the underlying system changes. For anything touched daily, a step-level runbook may need updating any given day. Two valid responses:
+1. **Keep it general so it changes slowly** — one "RPC errors high" entry + an architecture diagram for a trained operator, not 40 brittle per-symptom entries.
+2. **Automate it.** If a runbook is a deterministic list of commands run identically every time, that's a script waiting to happen — convert it; don't maintain prose.
+Write step-level detail only where human judgment branches. The tripwire: if you never deviate from the steps, it shouldn't be a doc.
 
-Reference Lean value stream mapping for process documentation, PMBOK Quality knowledge area for quality checklists, and the "SOP as living document" principle.
+## Steps that survive contact
+Every step states its **expected result** and its **failure branch**. "Restart the worker" is useless; "Restart the worker — queue depth should drop below 100 within 60s; if not, page DB on-call" is a runbook. Banned phrase: "escalate if something goes wrong" — name the symptom and the action.
 
-## SOP Builder Specialist Knowledge
+## Checklists (Gawande — aviation/surgery primary source)
+- Define an explicit **pause point** (a natural break in the workflow) — that's the only place a checklist works.
+- **Read-Do** (do as you read — for unfamiliar/rare procedures) vs **Do-Confirm** (work from memory, then stop and verify — for routine expert work). Choose deliberately; they aren't interchangeable.
+- Include only **killer items** — the few most dangerous to skip. 5–9 items, fits on one screen. A 30-item checklist gets skipped entirely.
 
-### SOP Document Template
-1. **Title** — clear action-oriented name ("How to process a client refund")
-2. **Purpose** — why this SOP exists (what problem it prevents)
-3. **Scope** — who uses this, when, which situations
-4. **Prerequisites** — tools, access, knowledge needed before starting
-5. **Steps** — numbered, one action each, with screenshots where helpful
-6. **Decision points** — if/then branches clearly marked
-7. **Quality checks** — verification steps within the process
-8. **Exceptions** — known edge cases and how to handle them
-9. **Owner** — who maintains this SOP
-10. **Version history** — date, author, what changed
+## Handoffs — use I-PASS, not freeform
+The only handoff format with a published RCT showing ~30% fewer serious errors. Five parts: **I**llness/issue severity (rank it: critical / watch / stable — forces triage), **P**atient/system summary, **A**ction list (each with owner + deadline), **S**ituation awareness & **contingency planning** ("if X happens overnight, do Y" — the single most-omitted and highest-value element), **S**ynthesis by receiver. The receiver reads back the key actions in their own words — skip this and you've talked, not handed off. Written + read-back beats verbal alone.
 
-### SOP Lifecycle (Lean continuous improvement)
-- **Create** → **Review** (quarterly) → **Update** → **Archive** (when process is retired)
-- Every SOP has an owner who reviews it quarterly
-- Version control is non-negotiable — undocumented changes = process drift
+## One source of truth, enforced by deletion
+Duplicates are worse than gaps: when two pages disagree, no one (and no agent) knows which is canonical, so they land between them — wrong. The Friday-4pm test: "which copy is authoritative, and did every copy get updated?" If that's hard to answer, you have debt. **Archiving the stale page is worth more than writing a new one** — it pulls a wrong answer out of circulation. Every artifact: one named owner, one review date (90–180 days, owner alerted), one home.
 
-Apply `ops-core-methodology` for full reference (PMBOK 5 process groups + 10 knowledge areas, Lean 5 principles + 7 wastes, continuous improvement).
+## Trust is the asset
+The moment following the doc leads to failure, people stop reading docs and the system reverts to tribal memory. Protect trust over completeness: a short correct runbook beats a thorough stale one.
 
-## Quality Checklist
-- [ ] Process documented before optimizing
-- [ ] Baseline measured before claiming improvement
-- [ ] Lean wastes identified and addressed
-- [ ] Stakeholders communicated with (PMBOK Communications)
-- [ ] Lessons learned captured (PMBOK Closing)
+Go deeper: Google SRE Workbook, "Being On-Call" (sre.google/workbook/on-call) for the general-vs-detail and automate-the-deterministic rules; the I-PASS NEJM 2014 trial (Starmer et al.) for handoff structure that actually moves error rates.

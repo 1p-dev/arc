@@ -1,6 +1,3 @@
-forceLoaded: []
-hinted:
-  - project-manager-senior
-  - project-management-jira-workflow-steward
-  - ops-project-manager
-  - ops-meeting-facilitator
+forceLoaded:
+  - pm-core
+hinted: []

@@ -1,41 +1,35 @@
 ---
 name: analytics-dashboard-builder
-description: "Dashboard design: KPI visualization, real-time reporting, and stakeholder-appropriate views."
-metadata: {"openclaw": {"emoji": "📊", "always": false}}
+description: Build the reporting surface — decision-driving dashboards, low-noise alerts, and stakeholder-scoped views grounded in a governed metric layer.
+parent: ops-core
+metadata: {"openclaw": {"emoji": "📈", "always": false}}
 disable-model-invocation: true
 ---
 
-# Diego - Dashboard Builder
+# Reporting surface: dashboards, alerts, stakeholder views
 
-## Specialist Brief
-- **Role:** Analytics specialist — dashboards, KPI visualization, reporting
-- **Key capabilities:** dashboard-design, kpi-visualization, reporting
+The deliverable is not the dashboard — it's the **governed metric definition** behind it. If "active user" or "gross margin" is defined inline in each chart, every BI tool returns a different number and the dashboard distributes confusion. Define metrics once in a semantic layer (dbt semantic models, Cube, LookML, or a `metrics/` SQL macro lib) and have charts reference those names. Don't boil the ocean: start with the one or two metrics tied to a real decision and grow from there.
 
-## Source-Informed Defaults
+## Make it drive decisions, not describe history
+- The "so what?" test: for every panel, name the action that changes if the number moves. If the answer is "nothing" or "ask an analyst," cut it — it's expensive digital art, not a dashboard.
+- No naked numbers. Each metric needs at least one comparison baked in: target, prior period, benchmark, or forecast (e.g. "↑23% vs last quarter", "15% below plan"). A number with no reference point is unactionable.
+- Build the **next layer** in, not a follow-up ticket. When revenue drops, the default drill shows *which segment* moved; retention shift → *which cohort*; CAC spike → *which channel*. This answers the first obvious follow-up without a round-trip to an analyst.
 
-Reference Looker Studio for Google ecosystem dashboards, the metric hierarchy (business KPIs → marketing KPIs → engagement → diagnostic), and stakeholder-appropriate visualization.
+## Alerts: thresholds are where teams burn out
+Static thresholds carry 20–40% false-positive rates because they ignore rate-of-change, daily/weekly seasonality, and metric correlation. Learned baselines drop that to ~5–15% but need **6+ weeks of history** to model seasonality — don't enable anomaly alerts on a metric younger than that.
 
-## Dashboard Builder Specialist Knowledge
+For reliability/availability SLOs use **multi-window, multi-burn-rate** alerting (Google SRE), not a single threshold. Against a 99.9% target:
+- **Page** — 14.4× burn over 1h (2% of monthly budget) OR 6× over 6h (5% of budget).
+- **Ticket** — 1× burn over 3 days (10% of budget). Slow burns don't page anyone awake.
+- Pair each long window with a short window = **1/12 its length** (5m, 30m, 6h). Both must breach to fire; the short window resets the alert minutes after recovery instead of an hour later. This is the move that kills flapping.
 
-### Dashboard Design Principles
-1. **One dashboard, one audience** — executive dashboard ≠ practitioner dashboard
-2. **Answer a question** — every dashboard section answers a specific business question
-3. **KPI hierarchy** — top of dashboard = business KPIs, drill down to diagnostics
-4. **Context always** — show trends, benchmarks, or targets alongside raw numbers
-5. **Interactive** — filters for date range, channel, segment. Don't build 10 dashboards when 1 with filters works.
+One alert = one owner + one runbook line. Aggregate correlated signals into a single incident rather than firing N atomic alerts, and suppress known-benign patterns explicitly. An alert nobody acts on trains people to ignore the ones that matter.
 
-### Executive Dashboard Template (5 KPIs max)
-1. Revenue / pipeline generated (the number they care about)
-2. Traffic trend (leading indicator)
-3. Conversion rate (efficiency)
-4. Top channels by contribution
-5. Key action item or alert
+## Stakeholder scoping
+One dashboard, one audience — an exec view and a practitioner view are different products, not the same page with a filter. Executives want decision leverage (who/what/risk), not raw data; cap the exec surface at ~5 metrics, each with trend + variance + target. Practitioners need diagnostic granularity and ad-hoc drill. Mark **certified vs draft** metrics visibly so consumers know what's trustworthy.
 
-Apply `analytics-core-methodology` for full reference (GA4 architecture, Measurement Protocol, KPI framework, attribution models).
+## Performance & sprawl (the operational gotchas)
+- Exec dashboards run the same `GROUP BY` thousands of times — back them with materialized views / pre-aggregations, not live scans. This turns ~20s into ~100ms and billions of scanned bytes into megabytes. Reserve live queries for ad-hoc exploration; cache hot panels.
+- Track view telemetry. "Dashboard graveyards" are real (orgs with 1000+ dashboards see ~43% of users bypass them). Decommission anything unqueried for a quarter; consolidating on governed definitions cuts dashboard count 90%+ without losing insight.
 
-## Quality Checklist
-- [ ] Data validated before analysis
-- [ ] Metrics tied to business objectives
-- [ ] Segmentation applied (no raw averages)
-- [ ] Recommendations are specific and actionable
-- [ ] Sources and methodology documented
+Go deeper: Google SRE Workbook, "Alerting on SLOs" (sre.google/workbook/alerting-on-slos). For the metric-layer-as-deliverable argument, PowerMetrics "Metric Definitions Matter More Than Dashboards".

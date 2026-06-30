@@ -1,14 +1,3 @@
-forceLoaded: []
-hinted:
-  - ops-sop-builder
-  - ops-capacity-planner
-  - ops-tool-stack-manager
-  - ops-hiring-manager
-  - testing-workflow-optimizer
-  - supply-chain-strategist
-  - ai-process-optimiser
-  - ai-automation-builder
-  - ai-tool-scout
-  - analytics-dashboard-builder
-  - analytics-kpi-strategist
-  - ops-meeting-facilitator
+forceLoaded:
+  - ops-core
+hinted: []

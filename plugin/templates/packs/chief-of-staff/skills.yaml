@@ -1,11 +1,6 @@
-forceLoaded: []
-hinted:
-  - support-executive-summary-generator
-  - strategy-quarterly-planner
-  - ops-meeting-facilitator
-  - strategy-brief-writer
-  - specialized-document-generator
-  - analytics-dashboard-builder
-  - pr-crisis-comms-manager
-  - finance-revenue-forecaster
-  - specialized-chief-of-staff
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: cos-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - cos-core
+hinted: []

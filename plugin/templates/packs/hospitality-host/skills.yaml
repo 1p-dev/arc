@@ -1,5 +1,7 @@
-forceLoaded: []
-hinted:
-  - customer-service
-  - support-support-responder
-  - ops-meeting-facilitator
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: concierge-core) and are installed into the agent's
+# workspace by the forge — no `hinted` needed; the core controls which branch
+# loads when.
+forceLoaded:
+  - concierge-core
+hinted: []

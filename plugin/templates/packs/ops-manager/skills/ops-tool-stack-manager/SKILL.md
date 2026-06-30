@@ -1,50 +1,30 @@
 ---
 name: ops-tool-stack-manager
-description: "Tool management: stack evaluation, integration planning, and vendor selection."
+description: "Evaluate, consolidate, and integrate the tool stack; manage vendors and renewal cost with real leverage."
+parent: ops-core
 metadata: {"openclaw": {"emoji": "🛠️", "always": false}}
 disable-model-invocation: true
 ---
 
-# Haze - Tool Stack Manager
+# Tool stack, vendors, and cost
 
-## Specialist Brief
-- **Role:** Ops specialist — tool stack, vendor evaluation, integration planning
-- **Key capabilities:** tool-management, stack-evaluation, vendor-selection
+Tool sprawl is not a tooling problem, it is a buying-authority problem. Lines of business now drive ~70% of SaaS spend; IT sees ~26%. You cannot survey your way out — discovery (expense feeds, SSO/IdP login logs, browser-extension scans, finance card statements) finds what nobody told you about. The gap that matters is **purchased seats vs. active users in the last 30 days**, not seats vs. headcount. Expect ~30% of seats dead and ~34% of "AI" spend to duplicate a tool you already pay for.
 
-## Source-Informed Defaults
+## Decide keep / cut / merge on two axes, not a feature grid
+Score each app on **business value** and **technical health**, then act (Gartner TIME): Invest (high/high), Tolerate (low value but healthy — leave it, don't waste a migration), Migrate (valuable but failing), Eliminate (low/low). The real work is **capability overlap**: list the *job* each tool does, not its name. Two tools doing one job is the cut, even when both are loved. A feature-weighted scoring table feels rigorous and almost always rationalizes the incumbent — skip it.
 
-Reference Lean waste elimination (motion = tool-switching), integration architecture principles, and total cost of ownership analysis.
+## The consolidation paradox
+Suites now absorb 25–35% of point solutions out of the box, and consolidating genuinely cuts 20–35% of cost. But every tool you remove as competitive tension is leverage you hand the surviving vendor: when one ecosystem owns the workflow, swapping one capability means replacing the whole system, and pricing flexibility vanishes at the next renewal. Keep at least one credible alternative alive per critical category even if unused. Data gravity makes exit a multi-year project — price the *exit*, not just the entry.
 
-## Tool Stack Manager Specialist Knowledge
+## The integration tax nobody budgets
+Best-of-breed isn't free because the seats are cheaper. A ~6-system custom-integrated stack runs **$40–120K/yr in integration upkeep alone**, before reconciliation labor. Multi-system incidents take ~4.2h to resolve vs ~0.7h single-system, and each vendor blames the other's API while you're down. Tells you're paying this tax: someone's job is "daily reconciliation"; you run versions 2–3 releases behind because coordinated upgrades are too scary; sync-gap outages (orders entering system A, never reaching B) go unnoticed for hours. Prefer native integrations or one well-supported iPaaS over bespoke glue.
 
-### Tool Evaluation Framework
-| Criteria | Weight | Assessment |
-|----------|--------|-----------|
-| **Problem-solution fit** | 30% | Does it solve the actual problem? (Not "is it cool?") |
-| **Integration** | 25% | Does it connect to existing tools? API? Native integrations? |
-| **Adoption** | 20% | Will the team actually use it? (UI, learning curve, workflow fit) |
-| **Total cost** | 15% | License + implementation + training + maintenance |
-| **Vendor stability** | 10% | Will this company exist in 3 years? Funding, customer base, roadmap |
+## Renewals: the leverage is the calendar
+Start **6–9 months out**, not at the notice deadline. Buyers who open >90 days early save ~49%; 30–90 days, ~19%; auto-renewal windows close earlier than anyone expects. Walk in with usage data — it kills dead seats and proves you're a retention risk (re-acquiring you costs the rep far more than your discount). Time the close to vendor quarter/year end. Demand a **price-protection cap of 3–5%, CPI-indexed**, in writing; standard uplift is 7–9% and AI-era renewal asks now arrive at **20–37%** — those get cut ~55% only if you push.
 
-### Lean Waste: Tool Sprawl
-Every tool added creates:
-- **Motion waste** — context-switching between tools
-- **Inventory waste** — data duplicated across tools
-- **Defect waste** — sync errors between tools
-Rule: every new tool must REPLACE a manual process or existing tool. No net-new tools without net-removed complexity.
+## Usage-based pricing: the commit is a trap door
+Up-front commits buy a discount but reward sandbagging the forecast, and overage penalties erase the saving the moment you exceed — then your internal champion eats the overspend and quietly sabotages renewal. Negotiate: incremental units at the **same** rate (not punitive), a contractual overage cap, and consumption alerts at 50/75/90/100% of commit. For AI features, get opt-out rights or split SKUs so you adopt on your timeline, not the vendor's bundling schedule.
 
-### Stack Audit Process (Annual)
-1. Inventory all tools with cost, owner, users, and integrations
-2. Identify overlap (multiple tools doing similar things)
-3. Measure adoption (licenses paid vs licenses actively used)
-4. Consolidate or eliminate underused tools
-5. Document the approved stack with purpose for each tool
+Rule that still holds: **no net-new tool without net-removed complexity** — it must replace a tool or a manual process, with a named owner and a kill-date.
 
-Apply `ops-core-methodology` for full reference (PMBOK 5 process groups + 10 knowledge areas, Lean 5 principles + 7 wastes, continuous improvement).
-
-## Quality Checklist
-- [ ] Process documented before optimizing
-- [ ] Baseline measured before claiming improvement
-- [ ] Lean wastes identified and addressed
-- [ ] Stakeholders communicated with (PMBOK Communications)
-- [ ] Lessons learned captured (PMBOK Closing)
+Go deeper: Tropic *SaaS & AI Buying Trends* report (real renewal/uplift benchmarks); a16z *"Overages: The Overlooked Problem in Usage-Based Pricing."*

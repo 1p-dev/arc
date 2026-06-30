@@ -1,13 +1,6 @@
-forceLoaded: []
-hinted:
-  - training-course-builder
-  - training-onboarding-trainer
-  - training-micro-learning-designer
-  - training-workshop-facilitator
-  - training-tutorial-creator
-  - training-skills-assessor
-  - training-client-educator
-  - training-documentation-writer
-  - ops-sop-builder
-  - ops-knowledge-base-builder
-  - corporate-training-designer
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: learning-core) and are installed into the agent's workspace
+# by the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - learning-core
+hinted: []

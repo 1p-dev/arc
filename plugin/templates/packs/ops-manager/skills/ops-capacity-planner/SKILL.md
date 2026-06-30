@@ -1,45 +1,39 @@
 ---
 name: ops-capacity-planner
-description: "Capacity planning: workload forecasting, resource utilization, and team scaling decisions."
+description: "Forecast workload, set defensible utilisation targets, and time scaling moves before utilisation tells you it's too late."
+parent: ops-core
 metadata: {"openclaw": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 
-# Sloan - Capacity Planner
+# Capacity planning
 
-## Specialist Brief
-- **Role:** Ops specialist — capacity planning, workload forecasting, scaling
-- **Key capabilities:** capacity-planning, workload-forecasting, resource-utilization
+ops-core already establishes that queue time explodes past ~80–85% and to plan for slack. This is the mechanics: *why* the wall sits where it does, *where it moves*, and *when* to add or shed people.
 
-## Source-Informed Defaults
+## Variability sets the wall, not just load (Kingman / VUT)
 
-Reference Lean pull systems for workload management, PMBOK Resources knowledge area, and utilization rate calculation.
+Wait time ≈ `[ρ/(1−ρ)] × [(Ca²+Cs²)/2] × mean-task-time`. Three multiplied levers — utilisation, variability, task size. The trap: people treat the ~80% threshold as fixed. It isn't. **Variability moves the wall.** A studio with spiky intake and wildly varying job sizes (high Ca², Cs²) hits gridlock at 65%; one with steady, uniform work safely runs at 85%. So before hiring, ask whether the problem is too little capacity or too much variance — cutting variance (smaller, similarly-sized jobs; smoothed intake; killed rush-job exceptions) buys the same relief as a head, for free. At high utilisation, eliminating variability roughly halves the queue; at low utilisation it barely moves it. Match the lever to where you are.
 
-## Capacity Planner Specialist Knowledge
+## Small teams hit the wall earlier (pooling)
 
-### Capacity Planning Framework
-1. **Measure current utilization** — hours billed / hours available × 100
-2. **Map demand forecast** — pipeline, confirmed projects, seasonal patterns
-3. **Identify gaps** — where demand exceeds capacity (bottleneck) or capacity exceeds demand (waste)
-4. **Plan response** — hire, contract, redistribute, defer, or scope-reduce
+The 80% rule assumes a large pool — it does not transfer to a 3-person team. A shared queue across many people statistically smooths arrival/service spikes; a tiny team has no buffer, so one person off sick or one job blowing up sends wait time vertical. **A 3-person team safely sustains nearer 65–70%; a 20-person pool can push higher.** And pulling one person off a small team is not a linear loss — dropping a 5-person team from 80%→90% more than *doubles* delivery wait. The smaller the team, the more violently each scaling decision swings flow; size the slack to the team, not to a global benchmark.
 
-### Utilization Benchmarks
-| Role Type | Target Utilization | Why Not Higher |
-|-----------|--------------------|----------------|
-| Client-facing | 65-75% | Admin, meetings, internal work |
-| Technical/creative | 70-80% | Context-switching, planning, learning |
-| Management | 40-50% | People management, strategy, stakeholder work |
+## Utilisation is lagging — steer by leading signals
 
-### Lean Pull Applied to Capacity
-- Don't assign work faster than teams can deliver (overproduction waste)
-- Use WIP limits: cap concurrent projects per person/team
-- Make capacity visible: dashboard showing available vs committed hours
+Billable utilisation is a financial *result*, visible only after the problem has built for months. Steer by leading indicators:
+- **Queue/WIP size** reacts instantly to load; cycle time only reveals the problem after delay has propagated. Watch the queue, not the clock.
+- **Weighted pipeline → fractional demand.** Every pursuit above a close-probability threshold (~40%) contributes a probability-weighted partial staffing need. Forecast demand *per role/skill* — aggregate hours hide that you're short on one discipline and benched on another.
+- **Backlog-weeks of coverage** and **new-pipeline-creation rate** (declining new pipeline today = a utilisation dip next quarter).
 
-Apply `ops-core-methodology` for full reference (PMBOK 5 process groups + 10 knowledge areas, Lean 5 principles + 7 wastes, continuous improvement).
+## Timing the scaling move (the asymmetry)
 
-## Quality Checklist
-- [ ] Process documented before optimizing
-- [ ] Baseline measured before claiming improvement
-- [ ] Lean wastes identified and addressed
-- [ ] Stakeholders communicated with (PMBOK Communications)
-- [ ] Lessons learned captured (PMBOK Closing)
+Hiring takes 30–60 days plus a ramp to even half-productivity (~3 months for skilled roles); a signed project needs staffing in 1–2 weeks. That gap is the whole problem — you cannot hire reactively into demand.
+- **Hire ahead** only against probability-weighted pipeline, and price the bench: idle cost = loaded weekly cost × people × weeks; flag anyone benched past ~30–45 days for redeploy/cross-train.
+- **Hire behind** (sign-then-staff) carries zero bench but forces you to refuse or delay work — viable only with contractor/freelance surge capacity as the shock absorber.
+- Cross-training and a freelance bench absorb *variance*; permanent hires are for sustained baseline demand only.
+
+## Current reality (2025–26)
+
+PS billable utilisation hit an all-time low of **66.4%** (SPI Research, 509 firms / $63B), below the 70% healthy line. The market signal is over-hiring into soft demand, not under-capacity — default suspicion in 2026 is *too much bench and weak forecasting*, not "we need more people." Sustained >~85% = burnout/attrition risk; <~60% = margin problem.
+
+Go deeper: Reinertsen, *The Principles of Product Development Flow* (queueing economics, cost-of-delay, WIP) · SPI Research / Kantata PS Maturity Benchmark (annual utilisation & margin data).
