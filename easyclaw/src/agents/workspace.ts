@@ -23,11 +23,15 @@ export function resolveDefaultAgentWorkspaceDir(
 
 export const DEFAULT_AGENT_WORKSPACE_DIR = resolveDefaultAgentWorkspaceDir();
 export const DEFAULT_AGENTS_FILENAME = "AGENTS.md";
+export const DEFAULT_ROLE_FILENAME = "ROLE.md";
+export const DEFAULT_USER_FILENAME = "USER.md";
+export const DEFAULT_SENTRY_FILENAME = "SENTRY.md";
+// Deprecated, no longer seeded or runtime-loaded (kept only so the type union +
+// tests/fixtures below can still name them; IDENTITY.md is also used by the
+// separate set-identity feature in identity-file.ts).
 export const DEFAULT_SOUL_FILENAME = "SOUL.md";
 export const DEFAULT_TOOLS_FILENAME = "TOOLS.md";
 export const DEFAULT_IDENTITY_FILENAME = "IDENTITY.md";
-export const DEFAULT_USER_FILENAME = "USER.md";
-export const DEFAULT_SENTRY_FILENAME = "SENTRY.md";
 /** Legacy Sentry checklist filename (pre-rename). Still read for back-compat. */
 export const LEGACY_SENTRY_FILENAME = "HEARTBEAT.md";
 /**
@@ -147,7 +151,7 @@ async function loadTemplate(name: string): Promise<string> {
 // nameable without re-enabling runtime processing.
 export type WorkspaceBootstrapFileName =
   | typeof DEFAULT_AGENTS_FILENAME
-  | "ROLE.md"
+  | typeof DEFAULT_ROLE_FILENAME
   | typeof DEFAULT_SOUL_FILENAME
   | typeof DEFAULT_TOOLS_FILENAME
   | typeof DEFAULT_IDENTITY_FILENAME
@@ -186,7 +190,7 @@ type WorkspaceSetupState = {
 /** Set of recognized bootstrap filenames for runtime validation */
 const VALID_BOOTSTRAP_NAMES: ReadonlySet<string> = new Set([
   DEFAULT_AGENTS_FILENAME,
-  "ROLE.md",
+  DEFAULT_ROLE_FILENAME,
   DEFAULT_USER_FILENAME,
   DEFAULT_SENTRY_FILENAME,
   DEFAULT_BOOTSTRAP_FILENAME,
@@ -536,8 +540,8 @@ export async function loadWorkspaceBootstrapFiles(dir: string): Promise<Workspac
       filePath: path.join(resolvedDir, DEFAULT_AGENTS_FILENAME),
     },
     {
-      name: "ROLE.md",
-      filePath: path.join(resolvedDir, "ROLE.md"),
+      name: DEFAULT_ROLE_FILENAME,
+      filePath: path.join(resolvedDir, DEFAULT_ROLE_FILENAME),
     },
     {
       name: DEFAULT_USER_FILENAME,
@@ -580,7 +584,7 @@ export async function loadWorkspaceBootstrapFiles(dir: string): Promise<Workspac
 
 const MINIMAL_BOOTSTRAP_ALLOWLIST = new Set([
   DEFAULT_AGENTS_FILENAME,
-  "ROLE.md",
+  DEFAULT_ROLE_FILENAME,
   DEFAULT_USER_FILENAME,
 ]);
 
