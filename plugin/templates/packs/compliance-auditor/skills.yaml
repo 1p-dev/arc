@@ -1,6 +1,6 @@
-forceLoaded: []
-hinted:
-  - support-legal-compliance-checker
-  - finance-tax-compliance-advisor
-  - legal-document-review
-  - specialized-document-generator
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: audit-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - audit-core
+hinted: []

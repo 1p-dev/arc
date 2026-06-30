@@ -1,7 +1,6 @@
-forceLoaded: []
-hinted:
-  - marketing-podcast-strategist
-  - copy-webinar-scriptwriter
-  - pr-event-comms-planner
-  - language-translator
-  - copy-script-writer
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: webinar-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - webinar-core
+hinted: []

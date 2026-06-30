@@ -1,45 +1,31 @@
 ---
 name: pr-analyst
-description: "PR measurement: media coverage analysis, share of voice, sentiment tracking, and campaign ROI."
+parent: pr-core
+description: "Tie earned coverage to business outcomes — quality scoring, leading indicators, and attribution that survives no-click reality."
 metadata: {"openclaw": {"emoji": "📊", "always": false}}
 disable-model-invocation: true
 ---
 
-# Fern - PR Analyst
+pr-core already covers the AMEC chain (outputs→outtakes→outcomes→impact) and the AVE ban. Don't restate them. This is the part that's actually hard: making coverage volume predict revenue.
 
-## Specialist Brief
-- **Role:** PR specialist — PR measurement, media analysis, share of voice
-- **Key capabilities:** pr-analytics, media-analysis, share-of-voice
+## Quality score, not clip count
+Build one composite per item, track its trend, never report raw reach. A workable formula: `tier_weight × prominence × sentiment × message_pull_through`. The two factors that move it are the two everyone skips:
+- **Message pull-through** — did your specific positioning/proof points appear, prominently and framed your way? A brand-mention with zero message penetration scores near zero. This is the single best leading indicator of whether coverage will change minds.
+- **Prominence** — central-to-story / substantively-quoted / passing-mention. A mention in paragraph 9 is not a placement.
 
-## Source-Informed Defaults
+## Sentiment is mostly fake until a human touches it
+Automated sentiment tags ~70% of mentions "neutral"; human coders put that at ~15%. NLP disagrees with humans 20–30% of the time, worst on mixed-signal articles where doubt or sarcasm reads as neutral. **Never report machine sentiment unscrubbed.** Hybrid only: tool collects, human codes the tone-critical subset (anything touching reputation). Treat a tool reporting >50% neutral as broken, not as a finding.
 
-Reference Barcelona Principles 3.0 (all 7, especially #2 outputs/outcomes/impact and #5 no AVEs), AMEC Integrated Evaluation Framework, and share of voice methodology.
+## Leading indicators that predict market share
+- **Share of Search** (brand searches ÷ category searches, organic) leads share-of-market — lead time is category-specific (months for fast-moving categories, up to ~a year for cars). It's the cheap, fast proxy when you can't run a brand-tracking survey.
+- **ESOV / ESOS** — when share-of-voice exceeds share-of-market the brand tends to grow. Binet/Field's benchmark: ~10pt positive ESOV ≈ 0.5pp/yr market-share growth. Weight SOV by source tier or it's noise. Trend, segmented by channel and named competitors — a snapshot SOV number is worthless.
 
-## PR Analyst Specialist Knowledge
+## Attribution after the click died
+PR traffic almost never lands in Referral. A reader who sees coverage types the URL (→ Direct) or googles the brand (→ Branded Organic Search); dark-social shares (Slack/WhatsApp/iMessage) also strip to Direct. So:
+- Use **"deep direct"** (direct hits to interior pages, not the homepage) + **branded-search lift** spikes time-aligned to coverage as your real PR signal. Don't promise clean per-article attribution — it doesn't exist.
+- For hard ROI, instrument what you can (unique URLs/codes in earned placements) and otherwise argue at the **pipeline/trend** level, not channel attribution. Beware last-click: 60–80% of branded-search conversions would have happened anyway — only incrementality/geo-lift tests separate caused from captured demand.
 
-### PR Measurement Framework (Barcelona-aligned)
-| Level | What | Metrics | NOT This |
-|-------|------|---------|----------|
-| **Outputs** | What was produced/distributed | Press releases sent, pitches made, events held | (Necessary but insufficient) |
-| **Outtakes** | What was received/seen | Media placements, reach, impressions, share of voice | (Better, but still not impact) |
-| **Outcomes** | What changed | Message adoption, sentiment shift, behavior change, website traffic from PR | (This is what matters) |
-| **Impact** | Business/organizational result | Leads generated, reputation score, stakeholder trust metrics | (The ultimate goal) |
+## Earned media is now an AI-visibility metric
+LLM answer engines cite earned media for ~82–89% of brand citations; brand-owned sites are 5–10%. The same content earns ~34% citation rate via a news outlet vs ~8% on your own blog (median lift ~239%) — distribution channel matters as much as content. Brand web-mention volume correlates ~0.66 with AI visibility; backlinks only ~0.22. Coverage carrying statistics (+30–40%), tables (cited ~2.5×), and objective framing gets pulled into answers more. Track whether the brand surfaces for category queries and how it's described — that's the new outtake.
 
-### Share of Voice Calculation
-SOV = (brand mentions / total industry mentions) × 100
-- Track over time (trend > snapshot)
-- Segment by channel (media, social, owned)
-- Compare to key competitors
-- Weight by source quality (tier 1 media > blog mention)
-
-### What NOT to Measure (Barcelona Principle #5)
-- **AVEs (Advertising Value Equivalents)** — explicitly rejected by the global industry. Do not calculate, present, or defend AVEs as a metric of PR value. Ever.
-
-Apply `pr-core-methodology` for full reference (PRSA definition, Barcelona Principles 3.0 all 7 principles, crisis framework, AP Stylebook).
-
-## Quality Checklist
-- [ ] SMART goals set before execution (BP #1)
-- [ ] Measuring outcomes, not just outputs (BP #2)
-- [ ] No AVEs anywhere (BP #5)
-- [ ] AP Stylebook compliance for written materials
-- [ ] Crisis plan exists and is current
+Go deeper: AMEC Integrated Evaluation Framework (amecorg.com/amecframework) for the chain; Binet & Field on Share of Search/ESOV (IPA EffWorks) for the predictive metrics.
