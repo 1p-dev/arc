@@ -1,4 +1,5 @@
 import { resolveHarnessModel } from "../../agents/harness-model.js";
+import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
@@ -65,6 +66,12 @@ export async function applyManagerRuntimeControls(params: {
     if (resolvedModel) {
       options = { ...options, model: resolvedModel };
     }
+  }
+  // Translate the model (router/catalogue ref OR an explicit per-session id) into the
+  // harness CLI's own namespace — the single source for that mapping is the curated
+  // catalogue (harnessModelIdFor), never the acpx runtime.
+  if (options.model) {
+    options = { ...options, model: harnessModelIdFor(params.meta.agent, options.model) };
   }
   const signature = buildRuntimeControlSignature(options);
   const cached = params.getCachedRuntimeState(params.sessionKey);

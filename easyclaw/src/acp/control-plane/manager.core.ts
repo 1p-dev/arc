@@ -1,4 +1,5 @@
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
@@ -506,12 +507,15 @@ export class AcpSessionManager {
         );
       }
 
+      // Translate a model id into the harness CLI's own namespace (curated single
+      // source). Other config keys pass through unchanged.
+      const runtimeValue = key === "model" ? harnessModelIdFor(meta.agent, value) : value;
       await withAcpRuntimeErrorBoundary({
         run: async () =>
           await runtime.setConfigOption!({
             handle,
             key,
-            value,
+            value: runtimeValue,
           }),
         fallbackCode: "ACP_TURN_FAILED",
         fallbackMessage: "Could not update ACP runtime config option.",

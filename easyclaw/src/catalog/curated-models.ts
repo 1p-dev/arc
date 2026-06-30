@@ -1191,6 +1191,58 @@ export function curatedModelsForRole(role: ModelRole): string[] {
   return out;
 }
 
+// ── Coding-harness model namespaces ──────────────────────────────────────────
+// The acpx coding harnesses each expose their models in their OWN CLI namespace,
+// which may differ from the catalogue ids above. The Model Router + curated rows
+// still CHOOSE the model (recommendation lives only in the rows above); this layer
+// only TRANSLATES that choice into the id the harness CLI actually accepts. It is
+// the single source for that mapping — keep it out of the acpx runtime.
+//
+//   harness  | namespace                                   | translation
+//   ---------|---------------------------------------------|------------------------------
+//   codex    | catalogue-aligned ids (gpt-5.5, …)          | append [<effort>] (acpx codex
+//            |                                             | requires <id>[effort]); HIGH.
+//   claude   | SYMBOLIC tiers: default | opus | sonnet[1m] | map by tier (version-agnostic),
+//            | | haiku — NOT API ids                       | so a catalogue bump still resolves.
+//   gemini / | the harness's own ids                       | pass the bare catalogue id
+//   future   |                                             | through (best-effort).
+//
+// Translation is idempotent (re-translating an already-harness-native id is a no-op),
+// so it is safe to apply at every model-set chokepoint.
+export const CODING_HARNESSES = ["claude", "codex", "gemini"] as const;
+
+/** Default reasoning effort for harnesses that encode effort in the model id (codex). */
+const HARNESS_DEFAULT_EFFORT = "high";
+
+/**
+ * Translate a model reference (a catalogue `<provider>/<id>` ref, or a bare/native id)
+ * into the id the given coding harness's CLI accepts. Version-agnostic + idempotent;
+ * unknown harnesses get the bare id (best-effort — the control plane falls back to the
+ * harness default if the id is rejected).
+ */
+export function harnessModelIdFor(harness: string, modelRef: string): string {
+  const ref = modelRef.trim();
+  const bare = ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1) : ref;
+  if (harness === "codex") {
+    return /\[[^\]]+\]\s*$/.test(bare) ? bare : `${bare}[${HARNESS_DEFAULT_EFFORT}]`;
+  }
+  if (harness === "claude") {
+    if (/^(default|opus|sonnet|haiku)/i.test(bare)) {
+      return bare; // already an acpx claude tier id
+    }
+    if (/opus/i.test(bare)) {
+      return "opus";
+    }
+    if (/haiku/i.test(bare)) {
+      return "haiku";
+    }
+    if (/sonnet/i.test(bare)) {
+      return "default"; // acpx's plain-sonnet tier is exposed as "default"
+    }
+  }
+  return bare;
+}
+
 // ── Temporarily disabled ─────────────────────────────────────────────────────
 // Models pulled from the lists but kept here in FULL so they come back cleanly.
 // They are NOT part of CURATED, so they are neither injected nor shown anywhere.

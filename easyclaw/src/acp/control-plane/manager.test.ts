@@ -1767,10 +1767,12 @@ describe("AcpSessionManager", () => {
         mode: "plan",
       }),
     );
+    // The model is translated to the codex CLI's namespace (catalogue harnessModelIdFor:
+    // strip provider + append the [high] effort suffix acpx codex requires).
     expect(runtimeState.setConfigOption).toHaveBeenCalledWith(
       expect.objectContaining({
         key: "model",
-        value: "openai-codex/gpt-5.4",
+        value: "gpt-5.4[high]",
       }),
     );
     expect(runtimeState.setConfigOption).toHaveBeenCalledWith(
