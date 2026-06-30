@@ -232,9 +232,10 @@ export function CreateAgentModal({
           onOpenChange(false);
         } else if (payload.error === "reserved_id") {
           toast.error("'default' is a reserved agent ID.");
-        } else if (payload.message?.includes("already exists")) {
-          toast.error(`Agent "${agentId}" already exists.`);
         } else {
+          // Note: id collisions no longer error here -- createFromTemplate routes
+          // through createAgentFromSpec, which suffixes a taken id (-2/-3) and
+          // succeeds, so the old "already exists" branch was unreachable.
           toast.error(payload.message ?? "Failed to create agent.");
         }
       } else {

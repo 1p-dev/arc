@@ -1,0 +1,118 @@
+import { AgentForgeInput } from "../tool-schemas.js";
+import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
+import type { AgentSpec } from "../forge/agent-spec.js";
+
+const logger = {
+  info: (m: string) => console.log(m),
+  warn: (m: string) => console.warn(m),
+};
+
+function toolText(obj: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(obj) }] };
+}
+
+/**
+ * `agent_forge` -- the conversational entry to the ONE creation pipeline
+ * (`createAgentFromSpec`). Build a fully-configured agent from a PEK pack or a
+ * hand-written role, without the operator opening the Forge UI. Prefer this
+ * over `agent_create` for any new agent: it routes through the same orchestrator
+ * the Forge uses, so the agent comes out with a real ROLE.md, the pack's skills
+ * installed + force-loaded, prompt-config, tags and avatar -- never a generic
+ * job-worker shell.
+ *
+ * Build methods (planning/agent-forge-v2/unified-creation-build.md):
+ *   - PICK:  pass `pack` -> the catalogue pack supplies role + skills + avatar
+ *            + knowledge; you usually only add `name`.
+ *   - CRAFT: pass `roleBody` (+ `skills`) for a simple role that resolves to
+ *            shared skills (job-worker-<domain>).
+ * (SYNTHESISE is wired separately once live-synthesis lands -- build step 6.)
+ */
+export function createAgentForgeTool() {
+  return {
+    name: "agent_forge",
+    label: "Forge Agent",
+    description:
+      "Create a fully-configured agent from a PEK pack (`pack`) or a hand-written role (`roleBody`). Routes through the one creation pipeline, so the agent gets a real ROLE.md, the pack's skills installed + force-loaded, prompt-config, tags and avatar -- never a generic job-worker shell. Prefer this over agent_create for any new agent. The agent is live immediately, no restart.",
+    parameters: AgentForgeInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const p = (params ?? {}) as {
+        name?: string; pack?: string; id?: string; title?: string; domain?: string;
+        description?: string; roleBody?: string;
+        skills?: { forceLoaded?: string[]; hinted?: string[] };
+        sandbox?: boolean; emoji?: string; owner?: string;
+        knowledge?: Array<{ path: string; content: string }>;
+      };
+      const name = (p.name ?? "").trim();
+      if (!name) {
+        return toolText({ created: false, error: "missing_name", message: "agent_forge requires a `name`." });
+      }
+
+      const spec: AgentSpec = {
+        id: p.id?.trim() || undefined,
+        name,
+        title: p.title,
+        domain: p.domain,
+        description: p.description,
+        roleBody: p.roleBody,
+        sandbox: p.sandbox,
+        emoji: p.emoji,
+        owner: p.owner,
+        skills: p.skills,
+        knowledge: Array.isArray(p.knowledge) ? p.knowledge : undefined,
+        sourceTemplateId: p.pack?.trim() || undefined,
+      };
+
+      // PICK journey: a pack id fills the spec from the catalogue template
+      // (role + skills + avatar + knowledge + tags). Explicit params win, so the
+      // operator can override any field. This is the conversational equivalent
+      // of the Forge UI building a draft client-side then committing it.
+      if (spec.sourceTemplateId) {
+        const { getTemplate } = await import("../template-registry.js");
+        const tmpl = await getTemplate(spec.sourceTemplateId);
+        if (!tmpl) {
+          return toolText({ created: false, error: "pack_not_found", message: `No PEK pack '${spec.sourceTemplateId}'.` });
+        }
+        if (!spec.title) spec.title = tmpl.title;
+        if (!spec.domain) spec.domain = tmpl.domain;
+        if (!spec.description) spec.description = tmpl.description || tmpl.strengths;
+        if (!spec.roleBody) spec.roleBody = tmpl.body;
+        if (!spec.emoji) spec.emoji = tmpl.emoji;
+        if (!spec.owner) spec.owner = tmpl.owner;
+        if (p.sandbox === undefined && tmpl.sandbox !== undefined) spec.sandbox = tmpl.sandbox;
+        if (!spec.skills && tmpl.skills) spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
+        if (!spec.knowledge && Array.isArray(tmpl.knowledge)) spec.knowledge = tmpl.knowledge;
+        if (tmpl.avatarDataUrl) spec.avatarDataUrl = tmpl.avatarDataUrl;
+        if (Array.isArray(tmpl.tools)) spec.tools = tmpl.tools;
+      }
+
+      const outcome = await createAgentFromSpec(spec, {
+        logger,
+        preferredId: spec.id,
+        emitAction: "agent_forge",
+      });
+      if (!outcome.ok) {
+        return toolText({
+          created: false,
+          error: outcome.error,
+          message: outcome.message,
+          ...(outcome.detail !== undefined ? { detail: outcome.detail } : {}),
+        });
+      }
+
+      // Pack-shipped tool definitions are NOT auto-installed -- they come back so
+      // main can walk `tool-author` with the operator before wiring them up.
+      const pendingTools = Array.isArray(spec.tools) ? spec.tools : [];
+      return toolText({
+        created: true,
+        agentId: outcome.agentId,
+        workspace: outcome.workspaceDir,
+        skillsForceLoaded: outcome.applied.forceLoaded,
+        installedSkills: outcome.applied.installedSkills,
+        knowledgeWritten: outcome.applied.knowledgeWritten,
+        pendingTools,
+        sandbox: !!spec.sandbox,
+        message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed.${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
+      });
+    },
+  };
+}

@@ -1,0 +1,179 @@
+import * as fs from "fs/promises";
+import { getConfigPath } from "../openclaw-paths.js";
+import { createAgentCreateTool } from "../tools/agent-create.js";
+import { emitAgentsUpdated } from "../events/publishers.js";
+import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
+import { materialisePack, specPackSource } from "./pack-source.js";
+import type { AgentSpec } from "./agent-spec.js";
+
+/**
+ * THE single agent-creation orchestrator. Every creation journey -- the Forge
+ * UI (`agent.forge.commit`), the conversational `agent_forge` tool, template
+ * creation, and live synthesis -- funnels through here, so the irreducible
+ * setup (unique id -> base mint -> resolve the pack -> layer it) always runs
+ * and no path can mint a blank/half-built shell.
+ *
+ * Extracted verbatim from the `agent.forge.commit` handler body
+ * (planning/agent-forge-v2/unified-creation-build.md, step 2). The handler now
+ * just validates input shape, delegates here, and maps the outcome to its RPC
+ * response.
+ *
+ * Returns a structured outcome rather than calling `respond`, so non-RPC
+ * callers (the LLM tool) can use it too. Expected failures (validation, id
+ * exhaustion, base-mint rejection) come back as `{ ok: false, ... }`; truly
+ * unexpected errors throw and are the caller's to catch.
+ */
+
+export interface CreateAgentSuccess {
+  ok: true;
+  agentId: string;
+  workspaceDir: string;
+  applied: ApplyPackResult;
+}
+
+export interface CreateAgentFailure {
+  ok: false;
+  /** Machine code: `missing_fields` | `id_unavailable` | `create_failed`. */
+  error: string;
+  /** For `create_failed`, the raw `agent_create` error payload to relay. */
+  detail?: unknown;
+  message?: string;
+}
+
+export type CreateAgentOutcome = CreateAgentSuccess | CreateAgentFailure;
+
+export interface CreateAgentFromSpecCtx {
+  logger: ForgeLogger;
+  /**
+   * The `action` label put on the `emitAgentsUpdated` UI nudge fired once
+   * every side-effect has settled. Defaults to `agent_created`; the forge
+   * RPC passes `forge_commit` to preserve its existing event shape.
+   */
+  emitAction?: string;
+  /**
+   * When set, used as the FIRST id candidate (still suffixed `-2`/`-3` on
+   * collision). The Forge UI omits it -- the id is derived from the friendly
+   * name there -- while the template / conversational paths pass the
+   * operator-chosen id so it is honoured.
+   */
+  preferredId?: string;
+}
+
+/**
+ * Field-completeness policy lives with each ENTRY POINT, not here: the Forge
+ * draft requires title+description+roleBody, `createFromTemplate` only needs an
+ * id+name, and `agent_forge` has its own. The orchestrator's only hard floor is
+ * "a unique id must be derivable" (below). So no field validation runs here.
+ */
+
+const slugify = (s: string): string =>
+  s.trim().toLowerCase()
+   .replace(/[^a-z0-9]+/g, "-")
+   .replace(/^-+|-+$/g, "");
+
+export async function createAgentFromSpec(
+  spec: AgentSpec,
+  ctx: CreateAgentFromSpecCtx,
+): Promise<CreateAgentOutcome> {
+  const { logger } = ctx;
+
+  const draftId = (spec.id ?? "").trim();
+  const title = (spec.title ?? "").trim();
+  const name = (spec.name ?? "").trim();
+  const description = (spec.description ?? "").trim();
+
+  // --- ID derivation + collision avoidance ---
+  // Candidate order: explicit `preferredId` (template / conversational paths)
+  // first, then the friendly-name slug ("Stella" -> `stella`), then the draft
+  // id. The first free one wins; if taken, append -2 / -3 until unique.
+  let existingIds = new Set<string>();
+  try {
+    const cfgPath = getConfigPath();
+    const cfg = JSON.parse(await fs.readFile(cfgPath, "utf-8"));
+    existingIds = new Set<string>(
+      (cfg.agents?.list ?? []).map((a: any) => a?.id).filter(Boolean),
+    );
+  } catch {
+    // If the config can't be read, fall through; agent_create fails loudly itself.
+  }
+  const candidates: string[] = [];
+  const preferredSlug = ctx.preferredId ? slugify(ctx.preferredId) : "";
+  const nameSlug = name ? slugify(name) : "";
+  const draftSlug = slugify(draftId);
+  if (preferredSlug) candidates.push(preferredSlug);
+  if (nameSlug && nameSlug !== preferredSlug) candidates.push(nameSlug);
+  if (draftSlug && draftSlug !== nameSlug && draftSlug !== preferredSlug) candidates.push(draftSlug);
+  let id = "";
+  for (const base of candidates) {
+    if (!existingIds.has(base)) { id = base; break; }
+    for (let n = 2; n < 20; n++) {
+      const attempt = `${base}-${n}`;
+      if (!existingIds.has(attempt)) { id = attempt; break; }
+    }
+    if (id) break;
+  }
+  if (!id) {
+    return { ok: false, error: "id_unavailable", message: "Could not derive a unique agent id. Pick a different name." };
+  }
+
+  // 1) Create the agent via the standard tool path. Merge the pack's
+  //    force-loaded and hinted skills into the agent-entry allow-list so the
+  //    pack's real skill set reaches openclaw.json (without this, agent_create
+  //    falls back to ["job-worker", "job-worker-<domain>"]).
+  const tool = createAgentCreateTool();
+  const draftForceLoaded = Array.isArray(spec.skills?.forceLoaded)
+    ? (spec.skills!.forceLoaded as string[]).map(String).filter(Boolean)
+    : [];
+  const draftHinted = Array.isArray(spec.skills?.hinted)
+    ? (spec.skills!.hinted as string[]).map(String).filter(Boolean)
+    : [];
+  const mergedSkills = [...new Set([...draftForceLoaded, ...draftHinted])];
+  const createParams: Record<string, unknown> = {
+    agentId: id,
+    // `name` is the friendly label; fall back to the title so EasyClaw's
+    // required-name constraint is met when no friendly name was picked.
+    name: name || title,
+    title,
+    domain: spec.domain ?? (spec.sandbox ? "support" : "general"),
+    description,
+    strengths: description,
+  };
+  if (mergedSkills.length > 0) createParams.skills = mergedSkills;
+  if (spec.sandbox) createParams.sandbox = true;
+  if (spec.owner) createParams.ownerAgentId = spec.owner;
+  if (spec.emoji) createParams.emoji = spec.emoji;
+  const createResult = await tool.execute("create-agent-from-spec", createParams);
+  const createText = (createResult as any).content?.[0]?.text;
+  let parsed: any = {};
+  try { parsed = JSON.parse(createText ?? "{}"); } catch { /* keep empty */ }
+
+  if (parsed.error || !parsed.created) {
+    return { ok: false, error: "create_failed", detail: parsed };
+  }
+
+  const newAgentId = parsed.agentId as string;
+  const workspaceDir = parsed.workspace as string;
+
+  // 2) Resolve the pack's skills/ dir through the provider seam (bundled
+  //    catalogue today, synthesised/remote later -- the orchestrator stays
+  //    source-agnostic), then layer the pack onto the freshly-created agent.
+  const packSkillsDir = await materialisePack(specPackSource(spec), logger);
+  const applied = await applyPackToAgent({
+    workspaceDir,
+    newAgentId,
+    draft: spec,
+    packSkillsDir,
+    logger,
+  });
+
+  // Nudge every UI client now that every side-effect (incl. the avatar
+  // overwrite) has settled, so the fresh bytes are what the UI sees on first
+  // paint. The config watcher also fires, but earlier -- before the avatar.
+  try {
+    emitAgentsUpdated({ action: ctx.emitAction ?? "agent_created", agentId: newAgentId });
+  } catch {
+    // Non-fatal.
+  }
+
+  return { ok: true, agentId: newAgentId, workspaceDir, applied };
+}
