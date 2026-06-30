@@ -640,6 +640,7 @@ export class AcpSessionManager {
             handle = ensured.handle;
             meta = ensured.meta;
             await this.applyRuntimeControls({
+              cfg: input.cfg,
               sessionKey,
               runtime,
               handle,
@@ -1528,6 +1529,7 @@ export class AcpSessionManager {
   }
 
   private async applyRuntimeControls(params: {
+    cfg: OpenClawConfig;
     sessionKey: string;
     runtime: AcpRuntime;
     handle: AcpRuntimeHandle;

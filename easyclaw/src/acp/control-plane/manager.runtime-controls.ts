@@ -1,3 +1,5 @@
+import { resolveHarnessModel } from "../../agents/harness-model.js";
+import type { OpenClawConfig } from "../../config/config.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../runtime/types.js";
 import type { SessionAcpMeta } from "./manager.types.js";
@@ -42,13 +44,25 @@ export async function resolveManagerRuntimeCapabilities(params: {
 }
 
 export async function applyManagerRuntimeControls(params: {
+  cfg: OpenClawConfig;
   sessionKey: string;
   runtime: AcpRuntime;
   handle: AcpRuntimeHandle;
   meta: SessionAcpMeta;
   getCachedRuntimeState: (sessionKey: string) => CachedRuntimeState | null;
 }): Promise<void> {
-  const options = resolveRuntimeOptionsFromMeta(params.meta);
+  let options = resolveRuntimeOptionsFromMeta(params.meta);
+  // No explicit per-session model? Resolve the harness's model from the Model Router +
+  // curated catalogue (operator route on scope `harness:<agent>` wins; else the catalogue's
+  // recommended coding model for the harness's provider) — never a hardcoded id. Left unset
+  // for per-token harnesses (gemini) without an operator route, so the harness keeps its
+  // baked default rather than silently spending. The acpx layer normalises the ref format.
+  if (!options.model) {
+    const resolvedModel = resolveHarnessModel(params.meta.agent, { cfg: params.cfg });
+    if (resolvedModel) {
+      options = { ...options, model: resolvedModel };
+    }
+  }
   const signature = buildRuntimeControlSignature(options);
   const cached = params.getCachedRuntimeState(params.sessionKey);
   if (cached?.appliedControlSignature === signature) {
