@@ -1009,16 +1009,34 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const [filter, setFilter] = useState<SkillFilter>("all");
   const searchRef = useRef<HTMLInputElement>(null);
 
+  // Per-agent skill list. The global skills monitor (the `skills` prop) resolves
+  // against MAIN's workspace, so an agent's OWN workspace-installed pack skills
+  // (a forged agent's <craft>-core + branches) never appear in its tab. Fetch
+  // skills.status for THIS agent so its workspace skills show.
+  const [agentSkills, setAgentSkills] = useState<SkillEntry[] | null>(null);
+  useEffect(() => {
+    if (gwStatus !== "connected" || !agentId) return;
+    let cancelled = false;
+    void gw.request("skills.status", { agentId }).then((res) => {
+      if (cancelled) return;
+      if (res.ok && res.payload) {
+        setAgentSkills((res.payload as { skills?: SkillEntry[] }).skills ?? []);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [gw, gwStatus, agentId, subTab]);
+  const effectiveSkills = agentSkills ?? skills;
+
   // Categorise and filter skills
   const categorised = useMemo(() => {
-    return skills
+    return effectiveSkills
       .filter((s) => !s.name.startsWith("skill-catalogue-"))
       .filter((s) => !s.disabled)
       .map((s) => ({
         ...s,
         tier: (forceLoadedSet.has(s.name) ? "force-loaded" : hintedSet.has(s.name) ? "hinted" : "discoverable") as SkillTier,
       }));
-  }, [skills, forceLoadedSet, hintedSet]);
+  }, [effectiveSkills, forceLoadedSet, hintedSet]);
 
   const filtered = useMemo(() => {
     return categorised

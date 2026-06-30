@@ -102,16 +102,24 @@ export function createAgentForgeTool() {
       // Pack-shipped tool definitions are NOT auto-installed -- they come back so
       // main can walk `tool-author` with the operator before wiring them up.
       const pendingTools = Array.isArray(spec.tools) ? spec.tools : [];
+      // Correct UI links -- relay these; do NOT hand-write chat URLs. A new chat
+      // is `/chat/<agentId>` (a SINGLE path segment); `/chat/agent/<id>` is wrong
+      // (the router reads >=3 segments as a session key, 1 as a new-chat agent id,
+      // so 2 dead-ends). See ui/src/pages/Index.tsx:855-865.
+      const chatUrl = `/chat/${outcome.agentId}`;
+      const agentUrl = `/agents/${outcome.agentId}`;
       return toolText({
         created: true,
         agentId: outcome.agentId,
         workspace: outcome.workspaceDir,
+        chatUrl,
+        agentUrl,
         skillsForceLoaded: outcome.applied.forceLoaded,
         installedSkills: outcome.applied.installedSkills,
         knowledgeWritten: outcome.applied.knowledgeWritten,
         pendingTools,
         sandbox: !!spec.sandbox,
-        message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed.${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
+        message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed. Chat: ${chatUrl} · Detail: ${agentUrl}.${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
       });
     },
   };

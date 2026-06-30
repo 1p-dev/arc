@@ -70,11 +70,12 @@ const WORKSPACE_FILES = [
 ] as const;
 
 /**
- * Deprecated EasyClaw core files. Core's ensureAgentWorkspace seeds these via
- * writeFileIfMissing, so we pre-create them as empty placeholders to prevent
- * core from writing its default templates.
+ * Deprecated EasyClaw core files (SOUL/IDENTITY/TOOLS). No longer seeded -- they
+ * are unused (identity/personality live in ROLE.md, tool guidance in AGENTS.md),
+ * and core's `ensureAgentWorkspace` no longer writes them either. Kept only so the
+ * passthrough-workspace detection below still recognises legacy workspaces that
+ * still carry them.
  */
-const DEPRECATED_PLACEHOLDER = "<!-- Deprecated: use ROLE.md for identity/personality, AGENTS.md for tool guidance -->\n";
 const DEPRECATED_CORE_FILES = ["SOUL.md", "IDENTITY.md", "TOOLS.md"] as const;
 
 const DOMAIN_EMOJIS: Record<string, string> = {
@@ -124,10 +125,6 @@ async function buildFilesForRole(
   // ROLE.md: per-agent file from roles/<name>.md, fallback to roles/_default.md
   const roleContent = await loadRoleFile(role === "coordinator" ? "coordinator" : name);
   result.push(["ROLE.md", roleContent]);
-  // Deprecated core files: placeholders to prevent EasyClaw from seeding defaults
-  for (const filename of DEPRECATED_CORE_FILES) {
-    result.push([filename, DEPRECATED_PLACEHOLDER]);
-  }
   return result;
 }
 
@@ -149,10 +146,6 @@ async function buildMainAgentFiles(): Promise<Array<[string, string]>> {
   // ROLE.md: per-agent file from roles/main.md, fallback to roles/_default.md
   const roleContent = await loadRoleFile("main");
   result.push(["ROLE.md", roleContent]);
-  // Deprecated core files: placeholders to prevent EasyClaw from seeding defaults
-  for (const filename of DEPRECATED_CORE_FILES) {
-    result.push([filename, DEPRECATED_PLACEHOLDER]);
-  }
   return result;
 }
 

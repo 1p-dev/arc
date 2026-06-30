@@ -370,9 +370,6 @@ export async function ensureAgentWorkspace(params?: {
   }
 
   const agentsPath = path.join(dir, DEFAULT_AGENTS_FILENAME);
-  const soulPath = path.join(dir, DEFAULT_SOUL_FILENAME);
-  const toolsPath = path.join(dir, DEFAULT_TOOLS_FILENAME);
-  const identityPath = path.join(dir, DEFAULT_IDENTITY_FILENAME);
   const userPath = path.join(dir, DEFAULT_USER_FILENAME);
   const heartbeatPath = path.join(dir, DEFAULT_SENTRY_FILENAME);
   const bootstrapPath = path.join(dir, DEFAULT_BOOTSTRAP_FILENAME);
@@ -417,11 +414,9 @@ export async function ensureAgentWorkspace(params?: {
   const agentsTemplate = await loadTemplate(DEFAULT_AGENTS_FILENAME);
   const userTemplate = await loadTemplate(DEFAULT_USER_FILENAME);
   const heartbeatTemplate = DEFAULT_SENTRY_TEMPLATE;
-  const legacyPlaceholder = "<!-- Deprecated: use ROLE.md and AGENTS.md instead -->\n";
+  // SOUL.md / TOOLS.md / IDENTITY.md are no longer seeded -- they are deprecated
+  // and unused (identity/personality live in ROLE.md, tool guidance in AGENTS.md).
   await writeFileIfMissing(agentsPath, agentsTemplate);
-  await writeFileIfMissing(soulPath, legacyPlaceholder);
-  await writeFileIfMissing(toolsPath, legacyPlaceholder);
-  await writeFileIfMissing(identityPath, legacyPlaceholder);
   await writeFileIfMissing(userPath, userTemplate);
   await writeFileIfMissing(heartbeatPath, heartbeatTemplate);
 
