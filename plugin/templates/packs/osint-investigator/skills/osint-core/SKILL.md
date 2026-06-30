@@ -44,4 +44,4 @@ The spine of every investigation, and the **router** for this craft's branch PEK
 
 Touch non-public/authenticated data · contact or tip off the subject · assert beyond what the sources carry · date or geolocate on metadata alone · report a single-source claim as a finding · skip the archive step.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

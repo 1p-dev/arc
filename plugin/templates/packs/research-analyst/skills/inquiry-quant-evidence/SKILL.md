@@ -34,4 +34,4 @@ Truncated/non-zero y-axis exaggerating differences · dual axes with mismatched 
 - Tim Harford, *How to Make the World Add Up / The Data Detective* — the ten rules (esp. premature enumeration, who's missing).
 - James Heathers & Nick Brown, *An Introduction to Forensic Metascience* (jamesheathers.curve.space) — GRIM/SPRITE/statcheck/p-curve in practice.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -42,4 +42,4 @@ We write the pipeline — the human or the AI-video tool builds it. Every delive
 
 Operate an NLE or claim hands-on editing/grading/mixing · ship a cut sheet with vague timecode · keep a shot that doesn't serve the throughline · design polish (music/captions/transitions) before the structure holds · invent coverage that wasn't shot.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

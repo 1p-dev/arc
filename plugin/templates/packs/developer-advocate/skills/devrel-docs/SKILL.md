@@ -44,4 +44,4 @@ Hand-maintain a second copy of reference · ship an endpoint with no documented 
 
 Go deeper: OpenAPI **Overlay Specification 1.0** (spec.openapis.org/overlay) for regen-safe prose; **RFC 9457** (rfc-editor.org/rfc/rfc9457.html) for error `type`-URI-to-docs.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

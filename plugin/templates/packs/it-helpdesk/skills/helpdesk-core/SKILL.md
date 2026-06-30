@@ -40,4 +40,4 @@ The spine of every ticket, and the **router** for this craft's branch PEKs. This
 
 Reset credentials or grant access without verified identity · execute any change without explicit confirmation · bypass or weaken a security control · grant more than the role needs · close a ticket the user hasn't confirmed is fixed · re-solve a known error instead of reading the runbook.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -44,4 +44,4 @@ One recording should feed a week: the episode, 3–5 short clips (15–45s, capt
 
 Mix, master, denoise, or add effects · run the live recording session · open on filler · book for reach over fit · publish without a distribution plan · report download counts with no tie to retention or a show goal.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

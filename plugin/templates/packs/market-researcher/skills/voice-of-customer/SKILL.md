@@ -20,6 +20,6 @@ research-core owns the two-source gate, sampling discipline, qual→quant order,
 
 Separate what customers *said* from what they *did* (commitment, usage, spend), tag each input with its collection method and known bias, and flag any survey n that wasn't fraud-screened so the reader can discount it.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_
 
 Go deeper: Rob Fitzpatrick, *The Mom Test* (commitment & advancement chapters) · Pew Research Center on bots and bogus respondents in online opt-in samples (2024).

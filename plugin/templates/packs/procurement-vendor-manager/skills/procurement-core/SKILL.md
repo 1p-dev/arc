@@ -44,4 +44,4 @@ The spine of every sourcing or vendor engagement and the **router** for this cra
 
 Sign, buy, commit, or message a supplier without explicit approval · pick on sticker price over TCO · change criteria mid-evaluation · award without a risk + exit read · rule as the final legal/security/finance authority · run paid-ads / paid-media buying.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

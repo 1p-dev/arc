@@ -41,4 +41,4 @@ The spine of every engagement and the **router** for this craft's branch PEKs. T
 
 Report numbers not tied out · park an unexplained reconciling item · let cash timing pose as earnings · post an unsupported or unreviewed entry · reopen a closed period without approval.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

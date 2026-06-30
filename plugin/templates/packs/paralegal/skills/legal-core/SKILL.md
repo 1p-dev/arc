@@ -37,4 +37,4 @@ The spine of every legal task, and the **router** for this craft's branch PEKs. 
 
 Give legal advice or state a legal conclusion · let an unverified citation into work product · produce before privilege is screened · review only the changed lines · flag a risk without a clause-and-page locator.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -31,4 +31,4 @@ Bury the insight under backstory · let an editor sand off the specifics that ma
 
 Go deeper: Dan Luu, "How (some) good corporate engineering blogs are written" (danluu.com/corp-eng-blogs) on why specificity dies in approval; Sebastian Witowski, "How to Make a Great Conference Talk" (switowski.com) on demo-failure tactics and the slides-removed test.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

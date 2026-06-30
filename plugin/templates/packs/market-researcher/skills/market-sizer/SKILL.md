@@ -28,4 +28,4 @@ research-core owns the two-source gate, the two-way-triangulation gate, and the 
 
 Go deeper: Umbrex Market-Sizing Playbook (consulting-grade reconciliation thresholds and proxy discipline); Bessemer's "Scaling to $100M" / Atlas on Immediate vs Big-Hairy TAM and second-act expansion.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -31,6 +31,6 @@ mobile-core owns the lifecycle, permission gate, and "reconcile on foreground" r
 - **Silent push is opportunistic, with real ceilings.** iOS throttles `content-available`: a burst (~10 in 15s) delivers only the first 2–3, then stalls; Low Power Mode and Background-App-Refresh-off suppress them entirely. `UNNotificationServiceExtension` runs only for *visible* pushes (`mutable-content: 1`), never silent ones.
 - **`BGTaskScheduler` is discretionary, and force-quit disables it.** `earliestBeginDate` is a floor, not a schedule; refresh tasks share a ~30s budget per launch; an app unopened for weeks gets deprioritized to never; a user-force-quit app runs nothing until the next manual launch. Register handlers synchronously in `didFinishLaunching` or the background launch drops the task.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_
 
 Go deeper: Apple's "Registering your app with APNs" + "Sending notification requests to APNs" (push-type/priority/environment truth); Just Eat Takeaway's "Universal Links at Scale: The Challenges Nobody Talks About" (the AASA CDN and non-regex matching war stories).

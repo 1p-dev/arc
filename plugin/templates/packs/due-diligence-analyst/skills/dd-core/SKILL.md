@@ -38,4 +38,4 @@ This craft works open sources only. Name the limits in the report: what would ne
 | adverse media — news, narrative, source-quality scoring, timelines | `osint-media-monitor` |
 | entity resolution, cross-source correlation, confidence scoring, contradictions | `osint-data-correlator` |
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

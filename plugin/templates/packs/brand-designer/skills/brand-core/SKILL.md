@@ -45,4 +45,4 @@ The spine of every identity engagement, and the **router** for this craft's bran
 
 Design a mark before positioning is settled · let brand colour override an accessibility failure · ship a logo that breaks at favicon size or in one colour · add system variants for novelty's sake · treat the identity as a deliverable instead of a governed system.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

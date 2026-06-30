@@ -43,4 +43,4 @@ No estimate stands on one method. Triangulate (a DCF against trading multiples, 
 
 Report numbers that don't tie out · forecast off a growth % instead of drivers · give a point estimate where the decision needs a range · state precision the data can't support · leave an estimate without its source or its "so what".
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

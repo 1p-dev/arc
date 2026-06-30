@@ -46,4 +46,4 @@ Reserve gerund/noun-phrase headings for explanation pages, never task pages.
 
 Go deeper: Diátaxis — [how-to guides](https://diataxis.fr/how-to-guides/) and [tutorials vs how-to](https://diataxis.fr/tutorials-how-to/) (Procida, the primary source); [Google headings style guide](https://developers.google.com/style/headings) for the imperative-title rule.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

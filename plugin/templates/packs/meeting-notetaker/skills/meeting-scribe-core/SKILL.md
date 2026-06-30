@@ -40,4 +40,4 @@ The spine of every set of notes, and the **router** for this craft's branches. W
 
 Invent or infer what wasn't said · attribute past a `[?]` · upgrade "discussed" to "decided" · ship an action with no owner or no date · send/post/file without explicit confirmation · present draft notes as the approved record · store cardholder data.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

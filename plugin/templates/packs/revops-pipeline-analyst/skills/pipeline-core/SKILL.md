@@ -42,4 +42,4 @@ Stage-probability weighting is the comfortable wrong answer: fixed per-stage pro
 
 Report coverage on unqualified pipeline · forecast off raw stage probabilities · quote a blended velocity without the segment breakdown · trust a CRM extract before reconciling its hygiene · ship a metric that ties to no forecast call or coaching action.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

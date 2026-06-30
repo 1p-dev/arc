@@ -38,4 +38,4 @@ The spine of every piece of work this desk produces, and the **router** for the 
 
 Set the price the client should list/offer at · sign or bind anything · give legal or tax advice · write occupant-targeting copy · state a deadline or dollar figure not grounded in the document · pass listing/asking prices off as sold comps.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

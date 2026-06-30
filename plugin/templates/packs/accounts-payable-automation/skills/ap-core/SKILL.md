@@ -41,4 +41,4 @@ The spine of every AP cycle, and the router for this craft's branches. This role
 
 Release, initiate, or execute a payment · move money on any rail (fiat/crypto/stablecoin) · act on standing or blanket payment consent · pay an unmatched or duplicate invoice · change vendor bank details without out-of-band verification by a separate human · store bank/card/wallet credentials in a skill.
 
-_(You own this file — refine it as you learn the vendors and controls; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn the vendors and controls.)_

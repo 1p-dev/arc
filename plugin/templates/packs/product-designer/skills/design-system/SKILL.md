@@ -30,4 +30,4 @@ The drift everyone fights is four independent layers (tokens, components, toolin
 
 Go deeper: [DTCG Format Module 2025.10](https://www.designtokens.org/tr/2025.10/format/) (the actual spec) and Nathan Curtis, [Defining Design System Contributions](https://medium.com/eightshapes-llc/defining-design-system-contributions-eb48e00e8898).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

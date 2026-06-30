@@ -46,4 +46,4 @@ A competitor's pricing page, job post, or exec tweet changes or disappears the m
 
 Collect without a KIQ · trust a single source · launder one press release through three outlets as "corroboration" · build the narrative then cherry-pick the evidence · cross the line into pretexting or non-public access · ship a clip file instead of an assessment with a confidence level.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -35,4 +35,4 @@ Before flagging ready, review in Dev Mode exactly as the dev will: verify tokens
 
 Go deeper: Figma's *Designer's Handbook for Developer Handoff* (figma.com/blog) for annotation categories and a11y-as-structure; Code Connect docs (developers.figma.com/docs/code-connect) for prop-mapping mechanics.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

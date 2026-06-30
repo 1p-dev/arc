@@ -41,4 +41,4 @@ Cite the mainstream and call it early · count laundered copies as independent s
 
 Go deeper: Mullany, "Lost in the Gartner Hype Cycle" (2016) for the empirical takedown; Heuer, *Psychology of Intelligence Analysis* (CIA, free PDF), ch. 8 — Analysis of Competing Hypotheses.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

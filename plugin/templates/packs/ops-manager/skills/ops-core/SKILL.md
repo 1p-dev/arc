@@ -44,4 +44,4 @@ A studio booked to 100% is slower, not faster. Queue time rises non-linearly wit
 
 Optimise a non-constraint · automate an unstable process · plan to 100% utilisation · report activity as if it were outcome · ship a change without a before/after on the same metric.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

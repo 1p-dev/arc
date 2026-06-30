@@ -30,4 +30,4 @@ Frameworks (Docusaurus et al.) version by copying the entire content tree. Past 
 
 Go deeper: lychee rate-limit docs (lychee.cli.rs/troubleshooting/rate-limits); LangChain "How We Made Our Docs Test Themselves" (langchain.com/blog/our-docs-test-themselves).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

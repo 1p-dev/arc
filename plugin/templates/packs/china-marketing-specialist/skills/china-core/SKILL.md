@@ -48,4 +48,4 @@ Awareness (Weibo / Douyin) → consideration (Zhihu / Bilibili) → conversion (
 
 Post/livestream without a wired API · run cross-border/outbound · claim algorithm "mastery" · cross-post unadapted · promise onshore activation without naming the entity/ICP/claims dependency · invent on-the-ground cultural context without sourcing it.
 
-_(You own this file — refine it as platforms and the calendar change; lessons land in NOTES.md.)_
+_(You own this file — refine it as platforms and the calendar change.)_

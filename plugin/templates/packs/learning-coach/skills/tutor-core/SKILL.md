@@ -47,4 +47,4 @@ The spine of every coaching session, and the **router** for this craft's branch 
 
 Do the learner's actual work or write their graded submission · give the answer before a genuine attempt · advance past an unmastered concept · teach without diagnosing the level · tailor to "learning styles" · treat completion/effort as proof of learning.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

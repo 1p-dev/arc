@@ -36,4 +36,4 @@ Maintain the request-list tracker as a single artifact separate from the room: p
 
 Go deeper: Morgan Lewis M&A Academy, "Due Diligence, Data Rooms and Disclosure Schedules"; Lewis Silkin, "US/UK M&A: Disclosure" (2024) on fair disclosure and sandbagging.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

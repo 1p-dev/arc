@@ -46,4 +46,4 @@ The spine of every engagement, and the **router** for this craft's branch PEKs. 
 
 Scale acquisition over a leaky bucket · ship a tactic with no stage it's moving · call a test before its sample/significance · report a vanity metric untied to the North Star · chase a "hack" instead of building the machine.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

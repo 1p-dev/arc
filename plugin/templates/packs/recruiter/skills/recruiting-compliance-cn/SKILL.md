@@ -36,4 +36,4 @@ Beyond "2 consecutive fixed terms": Interpretation II treats a **change of contr
 
 Go deeper: ADVANT Beiten, "China Labour Laws – Changes from 1 September 2025 (Interpretation II)"; DLA Piper, "Enforcing non-competes in China: a review of model cases."
 
-_(Refine as you learn; lessons land in NOTES.md.)_
+_(Refine as you learn.)_

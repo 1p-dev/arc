@@ -44,4 +44,4 @@ Partition on **processing time** (immutable, always knowable); analyse across **
 
 Ship a non-idempotent pipeline · mutate rows in place when overwrite works · hardcode run dates · let a schema change pass without a contract check · report a number without a freshness + row-count check behind it.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

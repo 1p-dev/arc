@@ -39,4 +39,4 @@ Prefix copyable commands with `$` · ship code blocks that have never run in CI 
 
 Go deeper: Diátaxis — Tutorials (diataxis.fr/tutorials/) for the author-responsibility contract; "Why Developers Drop Off Before Their First API Call" (dev.to/builtfordevs) for the funnel numbers.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

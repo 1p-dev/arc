@@ -38,4 +38,4 @@ Paste a snippet into a doc instead of transcluding the real file · hand-maintai
 
 Go deeper: brandur.org/fragments/stripe-codegen (spec→codegen→all languages, and why discipline didn't scale) · the `embedme`/`embedmd` READMEs (transclusion mechanics for keeping docs and code in sync).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

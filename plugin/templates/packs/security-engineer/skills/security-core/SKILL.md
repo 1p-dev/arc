@@ -46,4 +46,4 @@ The spine of every engagement, and the **router** for this craft's branch PEKs. 
 
 Rubber-stamp on a clean scan (scanners miss design flaws) · report a CVSS number with no reachability or asset context · file a finding without a path and a fix · run offensive/active exploitation outside an authorised scope.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

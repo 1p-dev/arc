@@ -43,4 +43,4 @@ Tax law is dated, jurisdictional, and changes every year (e.g. OBBBA rewrote Sec
 
 Ship a position without substance · quote a rate or deadline from memory · optimise before the obligations are mapped · report a number that doesn't reconcile to the cash · hide an uncertain position instead of disclosing it.
 
-_(You own this file — refine it as the craft and the code change; lessons land in NOTES.md.)_
+_(You own this file — refine it as the craft and the code change.)_

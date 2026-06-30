@@ -43,4 +43,4 @@ True-branch a budget that can't afford N games · ship an 85/15 choice as a real
 
 Go deeper: Sam Kabo Ashwell, "Standard Patterns in Choice-Based Games" (heterogenoustasks.wordpress.com); Alexander Freed, "Branching Conversation Systems and the Working Writer" (alexanderfreed.com).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -45,4 +45,4 @@ Every contact resolves on one of two paths: the human reply, or **self-serve / a
 
 Reply before reading the thread · decline without an alternative · invent a deadline to end the conversation · hand off a mystery instead of a briefing · let a bot dead-end a frustrated customer · close a ticket you haven't confirmed is fixed.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

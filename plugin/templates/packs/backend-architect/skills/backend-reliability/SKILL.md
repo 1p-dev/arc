@@ -40,4 +40,4 @@ An alert with no linked runbook makes on-call rebuild the investigation from scr
 
 Go deeper: Google SRE Workbook ch.5 "Alerting on SLOs" (the burn-rate tables); Bronson et al., "Metastable Failures in Distributed Systems" (HotOS '21) + Brooker's "Metastability and Distributed Systems."
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

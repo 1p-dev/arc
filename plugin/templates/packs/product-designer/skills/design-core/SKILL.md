@@ -43,4 +43,4 @@ Iterate, don't waterfall: loop back the moment evidence contradicts the frame.
 
 Design before the problem is framed · invent a component the system already has · ship a screen with only its happy path · treat accessibility or copy as someone else's later problem · hand off a file without annotations and intent.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -46,4 +46,4 @@ The spine of every mobile build, and the **router** for this craft's branch PEKs
 
 Block the UI thread on I/O · ship a permission without a reason and a denial path · call it done from the simulator · push native/permission changes via OTA · roll out 100% without watching crash-free rate.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

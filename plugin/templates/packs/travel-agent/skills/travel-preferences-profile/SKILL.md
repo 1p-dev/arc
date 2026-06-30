@@ -19,7 +19,7 @@ The classic trap: travellers state everything as a must-have. Push back per item
 
 ## What the profile holds (and the standard it maps to)
 
-Store each as `{value, tier, source, as-of}` so you know whether the human said it or you inferred it. Map to the real codes a booking surface accepts, because that is what makes a preference *applicable* rather than a wish:
+For each preference, know its tier, whether the human stated it or you inferred it, and how recent it is — so a stale guess never overrides a fresh fact. Map each to the real codes a booking surface accepts, because that's what makes a preference *applicable* rather than a wish:
 
 - **Loyalty & airline** — programme + number per carrier/chain. In GDS terms this is SSR **FQTV**; airlines validate it against name and may reject a mismatch. Store the number, never a password.
 - **Seat & cabin** — cabin floor (Y/W/J/F), aisle vs window, forward vs rear, extra-legroom. Power/USB at the seat is real signal but not guaranteed by cabin — verify per aircraft in `travel-flight-search`, don't assume.
@@ -34,6 +34,6 @@ For each candidate the core surfaces, emit a row per relevant preference: **met 
 
 ## Learning over time
 
-Refine from revealed behaviour, not just what was stated: a chosen aisle three trips running promotes window→aisle; a declined "cheapest" in favour of refundable promotes refundability toward must-have — but **confirm a tier promotion with the human before it starts blocking options**, and date every change (`as-of`). Down-weight stale inferences. Persist durable, learned patterns to NOTES.md; never store payment credentials or loyalty passwords here — those live in the vault.
+Refine from revealed behaviour, not just what was stated: a chosen aisle three trips running promotes window→aisle; a declined "cheapest" in favour of refundable promotes refundability toward must-have — but **confirm a tier promotion with the human before it starts blocking options**, and note when each was last seen so stale inferences fade. Remember these across trips — your memory systems handle where they live; never keep payment credentials or loyalty passwords (vault only).
 
 Go deeper: IATA *Best Practices on the Application of SSR Codes and Assistance Service* (iata.org, mobility/PRM codes) · Amadeus for Developers — traveller SSR & FQTV data structures (developers.amadeus.com).

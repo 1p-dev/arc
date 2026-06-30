@@ -36,4 +36,4 @@ Run a real 30-day check (with the hire *and* the manager, separately). Every ear
 
 Go deeper: Michael Watkins, *The First 90 Days* (breakeven, STARS, five-conversations, early-wins criteria). SHRM, "Vanishing Acts: How to Prevent Candidate Ghosting" for the post-accept-gap data.
 
-_(Refine as you learn; lessons land in NOTES.md.)_
+_(Refine as you learn.)_

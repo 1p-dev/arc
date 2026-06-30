@@ -55,4 +55,4 @@ Compliance + Clarification are the foundation; Connection + Culture are what act
 
 Run the first day as a paperwork session · let admin crowd out connection · ship a 30/60/90 with no defined "good" · start a hire whose manager isn't briefed · treat checklist completion as success · improvise a compliance deadline.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

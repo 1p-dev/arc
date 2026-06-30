@@ -43,4 +43,4 @@ Editing, publishing, deprecating, deleting, or merging KB content is a consequen
 
 Answer from pretrained knowledge when it isn't in the docs · cite a doc without a passage anchor · stretch a tangential passage to avoid saying "not in our docs" · resolve a conflict silently · edit/publish/retire content without proposing it first · retrieve across an access boundary the asker doesn't hold.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

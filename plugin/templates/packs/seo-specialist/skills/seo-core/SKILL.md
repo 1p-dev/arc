@@ -44,4 +44,4 @@ Optimise for classic ranking **and** for AI answer surfaces (AI Overviews, assis
 
 Chase volume over intent · ship content before the cannibalisation check · report rankings/traffic without tying them to a business outcome · optimise for Googlebot while ignoring whether AI crawlers can read the page.
 
-_(You own this file — refine it as the craft and the SERP change; lessons land in NOTES.md.)_
+_(You own this file — refine it as the craft and the SERP change.)_

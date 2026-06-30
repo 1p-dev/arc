@@ -39,6 +39,6 @@ Before sourcing, put **two actual profiles** in front of the manager: one you'd 
 
 Public JD is candidate-facing copy — what they'll own and become, in their language. But name the hard parts (the legacy system, the ambiguity); specifics earn more trust than polish, and they pre-screen out people the reality will lose anyway. (CN compliance wording → `recruiting-compliance-cn`.)
 
-Sign-off = the booked recalibration date, not a nod. Log what you traded away in NOTES.md — it's the argument you won't have to re-run next req.
+Sign-off = the booked recalibration date, not a nod. Remember what you traded away — it's the argument you won't have to re-run next req.
 
 Go deeper: Lou Adler, *Hire With Your Head* (performance profiles & the intake script); Metaview, "The recruiter intake meeting" (the question set + the profile-ten calibration checkpoint).

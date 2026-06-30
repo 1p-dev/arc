@@ -45,4 +45,4 @@ A RealityKit entity is inert until it carries **`InputTargetComponent` + a `Coll
 
 Open an immersive space when a volume would do · ship interaction tuning validated only in the simulator · force camera-locked content or app-driven motion · author custom materials outside Reality Composer Pro · treat 90fps as aspirational.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

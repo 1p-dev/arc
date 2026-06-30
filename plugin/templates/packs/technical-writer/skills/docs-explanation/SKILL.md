@@ -37,4 +37,4 @@ Smuggle in steps or full parameter lists (those are other quadrants) · leave an
 
 Go deeper: [Diátaxis — Explanation](https://diataxis.fr/explanation/) (the why-question framing, the "in the bath" test); [Misuses and Mistakes of the C4 Model](https://www.workingsoftware.dev/misuses-and-mistakes-of-the-c4-model/) (abstraction-level and legend defects).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

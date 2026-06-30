@@ -32,4 +32,4 @@ Per signal: source + date, which CIPHER shape it is, the cluster it joins, the s
 
 Go deeper: Amy Webb, *The Signals Are Talking* (CIPHER, FTI tech-trend method); JRC "Weak Signals in Science and Technologies" reports (EU foresight, false-positive discipline).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

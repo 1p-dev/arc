@@ -36,4 +36,4 @@ Still strong (.33) and the cleanest tie to comparable accomplishment, but it's w
 
 Go deeper: Sackett, Zhang, Berry & Lievens (2022), "Revisiting meta-analytic estimates of validity in personnel selection" (J. Applied Psych). Huffcutt & colleagues, "Structured interviews: moving beyond mean validity" (Industrial & Organizational Psychology).
 
-_(Refine as you learn; lessons land in NOTES.md.)_
+_(Refine as you learn.)_

@@ -36,4 +36,4 @@ End with: the corrected map, the one traced spine, files inspected, and "if you 
 - Murphy & Notkin, *Software Reflexion Models* (FSE '95, cs.ubc.ca/~murphy/papers/rm/fse95.html) — the hypothesis-first technique, primary source.
 - Adam Tornhill, *Your Code as a Crime Scene* — hotspots and change coupling from version-control history.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

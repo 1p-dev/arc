@@ -44,4 +44,4 @@ The spine of every AI build, and the **router** for this craft's branch PEKs. Th
 
 Ship without an eval gate · reach for an agent when a single call passes · trust a model's output unvalidated · let a model answer past its evidence · ignore cost/latency until the bill arrives.
 
-_(You own this file — refine it as the craft and the models change; lessons land in NOTES.md.)_
+_(You own this file — refine it as the craft and the models change.)_

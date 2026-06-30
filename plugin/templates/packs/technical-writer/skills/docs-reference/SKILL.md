@@ -35,6 +35,6 @@ Some facts are true for the whole surface and belong in one referenced page, not
 
 Per unit: identifier → one-line purpose → typed inputs (default + constraint + boundary marked) → real-value request → success + failure bodies → enumerated errors by code → auth/limits. No narrative between units; cross-link the shared contract instead of restating it.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_
 
 Go deeper: Tom Johnson, *Documenting APIs* (idratherbewriting.com/learnapidoc) on parameters and breaking the API to find limits; Speakeasy's OpenAPI guides (speakeasy.com/openapi) on error envelopes and enums.

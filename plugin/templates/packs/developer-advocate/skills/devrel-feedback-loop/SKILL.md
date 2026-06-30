@@ -40,4 +40,4 @@ Batch findings into a slow quarterly deck · drop feedback on a team that didn't
 
 Go deeper: Kurtis Kemple, "The Developer Advocate's Guide to Addressing Product Friction" (kurtiskemple.com) for the DX-audit decoupling and paper-trail mechanics; swyx, "Measuring Developer Relations" (swyx.io) on why product feedback is the most under-built — and most ignored — DevRel output.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

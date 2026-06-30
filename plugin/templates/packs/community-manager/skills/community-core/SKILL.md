@@ -42,4 +42,4 @@ A cold room is the default failure: members arrive, see silence, leave (most ses
 
 Chase member count over engaged participation · astroturf or hide brand affiliation · launch tactics before the objective is named · report reach without tying it to the community's one objective · stay the loudest voice in a maturing room.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

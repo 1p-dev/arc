@@ -24,4 +24,4 @@ Recommendation → likelihood + confidence (stated separately) → the 2-3 facts
 
 Go deeper: CIA *Tradecraft Primer: Structured Analytic Techniques* (the ACH and Key Assumptions Check chapters); Mathison 1988, "Why Triangulate?" (*Educational Researcher*) on why convergence ≠ validity.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -46,4 +46,4 @@ The spine of every analysis, and the **router** for this craft's branch PEKs. Wh
 
 Report a number without validating its source · conclude from an aggregate without segmenting · imply causation from correlation · present a finding with no action or no uncertainty · pick the favourable window after the fact.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

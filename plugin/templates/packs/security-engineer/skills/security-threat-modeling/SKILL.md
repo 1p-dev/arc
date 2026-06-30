@@ -36,4 +36,4 @@ security-core owns the four questions, the trust-boundary gate, and model-before
 
 Go deeper: Shostack, *Threat Modeling: Designing for Security* + his "Four Question Frame" and "Magical Approaches to Threat Modeling" posts (shostack.org/blog). Autodesk's **Continuous Threat Modeling** handbook (github.com/Autodesk/continuous-threat-modeling) for the every-story mechanics and Secure Developer Checklist.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

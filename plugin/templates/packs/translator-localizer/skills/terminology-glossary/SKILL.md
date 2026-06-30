@@ -46,4 +46,4 @@ Override an approved/forbidden status to "improve" a term · merge two concepts 
 
 Go deeper: [Microsoft — Manage terminology](https://learn.microsoft.com/en-us/globalization/localization/managing-terminology) · [GILT-Forum — TM Management Best Practices](https://github.com/GILT-Forum/TM-Mgmt-Best-Practices/blob/master/best-practices.md).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

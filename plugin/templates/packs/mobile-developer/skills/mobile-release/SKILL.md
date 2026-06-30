@@ -36,4 +36,4 @@ mobile-core owns the store gate as a constraint. This is the operator detail it 
 
 Go deeper: Apple — [Release a version update in phases](https://developer.apple.com/help/app-store-connect/update-your-app/release-a-version-update-in-phases/); Expo — [EAS Update runtime versions](https://docs.expo.dev/eas-update/runtime-versions/).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

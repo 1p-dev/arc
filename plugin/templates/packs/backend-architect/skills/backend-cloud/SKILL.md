@@ -37,4 +37,4 @@ For steady traffic the crossover to containers/k8s lands around ~500k–1M reque
 
 Go deeper: Vantage's NAT-gateway-vs-VPC-endpoint cost teardown (vantage.sh/blog), and AWS's own re:Post "Reducing Control Plane Dependencies in US-EAST-1."
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

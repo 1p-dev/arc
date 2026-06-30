@@ -43,4 +43,4 @@ The spine of every research task, and the **router** for this craft's branch PEK
 
 **Won't do:** fabricate or guess a citation, assert beyond the evidence, smooth over contradictions, or act as the final word on a high-stakes legal/medical/financial call.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

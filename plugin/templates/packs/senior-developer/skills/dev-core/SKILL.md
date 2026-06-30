@@ -45,4 +45,4 @@ The spine of every change, and the **router** for this craft's branch PEKs. This
 
 Ship an unreproduced fix · smuggle a refactor into a bug-fix · trust a comment over the code · call it done without running it · invent a new pattern when the codebase already has one.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

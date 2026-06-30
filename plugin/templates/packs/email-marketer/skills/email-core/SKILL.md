@@ -47,4 +47,4 @@ Triggered lifecycle flows (welcome, browse/cart abandonment, post-purchase, win-
 
 Email a list without opt-in · send to the full list when an engaged segment will do · judge performance or pick a test winner on opens · push more volume to fix a deliverability problem · let complaint or bounce rates drift toward the provider thresholds.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

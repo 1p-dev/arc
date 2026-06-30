@@ -42,4 +42,4 @@ LCP/CLS are about load; **INP measures every interaction** and is where modern U
 
 Ship a `div` with click handlers where an element exists · hydrate a static page · hoist state to global by reflex · call it done without checking it on a throttled device and with the keyboard · refactor unrelated code inside a feature PR.
 
-_(You own this file — refine it as the platform and frameworks change; lessons land in NOTES.md.)_
+_(You own this file — refine it as the platform and frameworks change.)_

@@ -46,4 +46,4 @@ A live webinar earns urgency, real Q&A, and a true close; an evergreen/automated
 
 Run a webinar with no One Thing · hold the payoff until after the drop-off cliff · ship a passive slide-reading with no interaction · go live without a timed dry run · fake live elements on an evergreen replay · let the deck run long and crush the close.
 
-_(You own this file — refine it as the craft and the platforms change; lessons land in NOTES.md.)_
+_(You own this file — refine it as the craft and the platforms change.)_

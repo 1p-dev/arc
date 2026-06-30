@@ -43,4 +43,4 @@ Time-to-first-success is the retention gate: setup/install is where most readers
 
 Go deeper: Diátaxis on tutorials (diataxis.fr/tutorials/) for the absent-instructor and reliability doctrine; Hugging Face "From doctest to runnable Markdown" for keeping examples green in CI without brittle output-matching.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

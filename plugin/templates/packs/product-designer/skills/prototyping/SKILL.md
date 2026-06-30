@@ -27,4 +27,4 @@ The deliverable is a test-ready artifact at minimum sufficient fidelity, the one
 
 Go deeper: Ben Syverson, "Match the fidelity of the prototype to the fidelity of the question" (bensyverson.com/writing/2022/fidelity.html); NN/G, "UX Prototypes: Low Fidelity vs. High Fidelity."
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

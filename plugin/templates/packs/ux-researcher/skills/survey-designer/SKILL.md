@@ -34,4 +34,4 @@ Run an unvalidated homebrew scale when a validated one fits · report a raw prop
 
 Go deeper: MeasuringU (Sauro & Lewis — SUS grades, UMUX-Lite formula, adjusted-Wald) · Podsakoff, MacKenzie & Podsakoff, "Common Method Bias…" (Annu. Rev. Org. Psych., 2024).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

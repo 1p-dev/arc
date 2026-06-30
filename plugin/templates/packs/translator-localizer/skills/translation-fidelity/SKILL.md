@@ -36,4 +36,4 @@ Guess past genuine ambiguity instead of querying · drop or invent content to ma
 
 Go deeper: [MQM Accuracy typology](https://themqm.org/error-types-2/typology/) · ["Hallucinations in Large Multilingual Translation Models" (TACL 2023)](https://direct.mit.edu/tacl/article/doi/10.1162/tacl_a_00615/118716/) for the detached/oscillatory distinction and source-contribution detection.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -46,4 +46,4 @@ Run one template for hot and cold alike · email-only grinds · identical bumps 
 
 Go deeper: Reachly *Signal-Based Outbound Playbook* (signal-decay windows, branching); Trellus *Sales Cadence Best Practices* (channel order + breakup mechanics).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

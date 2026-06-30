@@ -38,4 +38,4 @@ QoH is a composite across three windows, never one metric: pre-hire (assessment/
 
 Go deeper: Metaview's recruiting-benchmarks writeups (metaview.ai/resources/blog) for current pass-through ranges; SIOP's "Quantifying Quality of Hire" (siop.org) for the I/O-psych view on QoH composites and rater bias.
 
-_(Refine as you learn; lessons land in NOTES.md.)_
+_(Refine as you learn.)_

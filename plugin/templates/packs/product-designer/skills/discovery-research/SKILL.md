@@ -31,4 +31,4 @@ Core already owns the problem gate (one user, one job, current friction, one met
 
 Go deeper: MeasuringU, "Five for Five" (the real statistics of small samples); Bob Moesta, *Demand-Side Sales* / jobstobedone.org (switch interviews & forces of progress).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -43,4 +43,4 @@ Methodology matters less than the habits above. Tailor ceremony to the project's
 
 Plan before "done" is agreed · let a "quick favour" in without logging it · ship a plan with no owner on the critical path · paint a report green to keep the peace · add ceremony a project this size doesn't need.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

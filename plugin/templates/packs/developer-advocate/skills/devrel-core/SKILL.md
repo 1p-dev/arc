@@ -52,4 +52,4 @@ Talk views, follower counts, and event headcounts are inputs, not outcomes. Tie 
 
 Ship a claim without runnable proof · hide the rough edges to make a launch look clean · report views/followers/headcount as if they were adoption · run the whole DevRel playbook before naming the goal · write new content on top of an onboarding developers can't complete.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

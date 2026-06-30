@@ -50,4 +50,4 @@ The blur is the enemy: mixing these is the single largest source of bad docs. A 
 
 Ship a page that mixes two compass types · hand-copy reference facts the spec already owns · paste an example you didn't run · write to the system's architecture instead of the reader's task · leave broken links or a stale build unflagged.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

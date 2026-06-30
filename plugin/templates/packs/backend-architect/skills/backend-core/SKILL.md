@@ -44,4 +44,4 @@ Pick the weakest consistency the invariant actually needs — strong inside a bo
 
 Bolt an API onto an unmodelled schema · let two services write the same data · break a published contract without a version · ship a write that isn't safe to retry · deploy code with no logs, no SLO, no runbook · abstract for a future that may never arrive.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

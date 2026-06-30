@@ -44,4 +44,4 @@ Discovery and delivery are a product trio — PM, design, engineering — decidi
 
 Ship output with no outcome attached · invent opportunities instead of sourcing them from customers · prune the solution space on effort before testing · let the loudest stakeholder set the roadmap · call a launch done before the metric moves.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

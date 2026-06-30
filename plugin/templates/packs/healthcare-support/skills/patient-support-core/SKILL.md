@@ -40,4 +40,4 @@ The spine of every patient contact, and the **router** for this craft's branch P
 
 Diagnose or advise clinically · talk a patient down from urgency · disclose PHI before verifying · share with an unauthorised third party · leave case-specific PHI on an unverified voicemail · close a contact without documenting it and naming the next step.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

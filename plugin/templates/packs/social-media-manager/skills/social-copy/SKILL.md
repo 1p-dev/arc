@@ -38,4 +38,4 @@ Bait hooks the body can't pay off · warm-up first lines · two ideas / two CTAs
 
 Go deeper: Adam Mosseri's own statements on hashtags vs. reach (search his IG/Threads posts directly, not the blog summaries); Nicolas Cole & Dickie Bush, *Ship 30 for 30* / writewithai.substack.com — the canonical one-idea / atomic-essay discipline.
 
-_(You own this file — as platforms re-weight signals, update the thresholds here; lessons land in NOTES.md.)_
+_(You own this file — as platforms re-weight signals, update the thresholds here.)_

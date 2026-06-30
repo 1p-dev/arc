@@ -49,4 +49,4 @@ Hold the line on two failures: **a goal is not a strategy** ("grow 30%", "be the
 
 Present a goal as a strategy · conclude from one source · quote a market size from one direction · call a spike a trend · ship a plan that doesn't say what it gives up · bury the uncomfortable read to keep a narrative clean.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

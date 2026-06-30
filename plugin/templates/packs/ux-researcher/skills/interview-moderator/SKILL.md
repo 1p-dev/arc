@@ -25,4 +25,4 @@ A guide, not a script: warm-up to cross the threshold and build rapport → 3–
 
 Go deeper: Rob Fitzpatrick, *The Mom Test* (compliments/fluff/ideas, commitment & advancement); Steve Portigal, *Interviewing Users* 2e (the seven stages, the question-to-story tipping point, managing silence).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

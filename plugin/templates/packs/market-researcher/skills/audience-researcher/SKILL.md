@@ -28,4 +28,4 @@ A short ranked set of segments — each with its defining job and force balance,
 
 Go deeper: Bob Moesta on switch interviews and the forces of progress (jobstobedone.org); Ulwick's outcome-driven segmentation / opportunity algorithm — opportunity = importance + max(importance − satisfaction, 0) (strategyn.com).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

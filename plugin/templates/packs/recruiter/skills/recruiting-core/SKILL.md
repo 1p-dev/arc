@@ -45,4 +45,4 @@ Every search is a measured pipeline: applied → screened → interviewed → of
 
 Source before the role is defined · screen on degree/keyword instead of accomplishment · decide on gut over scorecard evidence · let a strong candidate sit in a stalled stage · report req counts without conversion and quality of hire.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

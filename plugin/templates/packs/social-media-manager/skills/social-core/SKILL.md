@@ -45,4 +45,4 @@ The spine of every social engagement, and the **router** for this craft's branch
 
 Cross-post raw assets · post and walk away from the golden hour · build a calendar before pillars · chase followers/likes over saves, shares, and downstream outcome · spread thin across platforms nobody owns.
 
-_(You own this file — refine it as the platforms and their algorithms change; lessons land in NOTES.md.)_
+_(You own this file — refine it as the platforms and their algorithms change.)_

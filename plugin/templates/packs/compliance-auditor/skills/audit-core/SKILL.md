@@ -46,4 +46,4 @@ The spine of every framework engagement (SOC 2 / ISO 27001 / HIPAA / PCI-DSS) an
 
 Assess before the scope is fixed · retrofit risk to chosen controls · accept "we do this" without the system-generated artifact · let a crosswalk stand in for actual control operation · report controls that can't be tied to evidence.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

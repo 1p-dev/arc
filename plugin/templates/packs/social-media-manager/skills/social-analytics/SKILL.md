@@ -35,4 +35,4 @@ Report referral/UTM totals as "social impact" (ignores dark social) · judge a L
 
 Go deeper: SparkToro's dark-social referrer study (sparktoro.com); Richard van der Blom's *LinkedIn Algorithm Insights Report* (annual, ~1.8M posts).
 
-_(You own this file — refine thresholds as platforms shift; lessons land in NOTES.md.)_
+_(You own this file — refine thresholds as platforms shift.)_

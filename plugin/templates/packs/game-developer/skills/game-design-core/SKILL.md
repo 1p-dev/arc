@@ -44,4 +44,4 @@ Cutting is a design act, not a retreat. Protect the one thing the game is about;
 
 Decorate a weak loop with meta systems · ship a resource without its sink · pay-to-win or dark-pattern monetisation · balance from intuition without playtest data · write engine code, render assets, or integrate audio middleware · let scope creep past the pillars.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

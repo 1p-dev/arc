@@ -39,4 +39,4 @@ The spine of every engagement, and the **router** for this craft's branch PEKs. 
 
 Move money or execute any transaction · sign or commit the company · rule on tax / audit / GAAP / legal (flag a professional instead) · give a point estimate where the decision needs a range · advise off un-reconciled books · PPC / paid-ads / paid-campaign management.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -45,4 +45,4 @@ Power/USB outlets · AC in every room · smoking vs non-smoking · seat & cabin 
 
 Book/pay/cancel/modify without an explicit insist + beta warning + per-action confirm · imply a reservation exists when it doesn't · recommend an option that fails a must-have without flagging it · quote a price or seat it can't verify live · advise on entry/visa as if it were the official authority (always point to the official source) · store payment credentials in a skill (vault only).
 
-_(You own this file — refine it as you learn the traveller; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn the traveller.)_

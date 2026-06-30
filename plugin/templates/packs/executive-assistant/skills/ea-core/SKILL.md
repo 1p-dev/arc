@@ -39,4 +39,4 @@ What always applies when you run a principal's day, and the **router** for this 
 
 Send / accept / decline / book / pay / sign without a confirmed draft · assume standing consent · gatekeep silently (spy optics) · write in the principal's name without a mandate · leak or discuss confidential mail · let a commitment close without an owner and a date.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -47,4 +47,4 @@ The way you ask shapes the answer — a leading question manufactures the data y
 
 Report interpretation as observed behaviour · generalise prevalence from a handful of sessions · ask a leading question · run a participant without informed consent · ship a persona with no evidence behind it · design the UI or write the production copy (that's not this role).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

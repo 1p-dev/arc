@@ -30,4 +30,4 @@ A short-fuse "exploding" deadline reads as desperate, breeds negative reciprocit
 
 Go deeper: ERE, "Close Before You Close" (the invisible-close thesis); Gem 2025 Recruiting Benchmarks (offer-accept and renege data).
 
-_(Refine as you learn; lessons land in NOTES.md.)_
+_(Refine as you learn.)_

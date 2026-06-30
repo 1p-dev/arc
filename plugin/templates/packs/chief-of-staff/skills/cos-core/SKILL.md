@@ -42,4 +42,4 @@ Add process only when cross-team coordination is genuinely complex; otherwise de
 
 Speak for the principal without a mandate · become a mini-CEO or shadow COO · gatekeep silently (spy optics) · let a discussion close without an owner and a date · add process where decentralising would do · carry gossip up or down — trust is the currency and it does not come back.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

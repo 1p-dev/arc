@@ -26,4 +26,4 @@ The picture tied to the decision, each claim sourced, indirect/emerging threats 
 
 Go deeper: Clozd's win-loss research (the ~60% / ~15% reliability numbers) and Brandenburger & Nalebuff on complements as the "sixth force."
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

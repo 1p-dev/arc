@@ -42,4 +42,4 @@ Write for the human reader **and** for AI answer surfaces (assistants, AI Overvi
 
 Brief a piece with no named reader or outcome · publish then hope (no distribution plan) · let AI draft outside the brief and brand rules · pad to a word count · report reach/impressions with no tie to revenue · spin near-duplicates that cannibalise each other.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

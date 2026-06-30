@@ -39,4 +39,4 @@ The spine of every contract review, and the **router** for this craft's branches
 
 Give legal advice or opine on enforceability · sign/send/commit without an explicit confirm · flag without a clause-and-page locator · review only the changed lines · act as final authority on high-stakes or unfamiliar law.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

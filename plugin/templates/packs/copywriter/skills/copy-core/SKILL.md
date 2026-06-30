@@ -44,4 +44,4 @@ The offer is fixed; the *opening* is not. Two independent dials set it:
 
 Write before researching · invent benefits the customer never named · ship a claim without proof · match the lead to one audience while writing for another · judge copy by taste instead of the action it moved.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

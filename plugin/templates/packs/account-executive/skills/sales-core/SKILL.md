@@ -43,4 +43,4 @@ Once champion, economic buyer, and decision process are known, build a Mutual Ac
 
 Spray-and-pray outreach · feature-dump instead of mapping to pain · accept a pipeline number without inspecting the deals · commit on happy ears · let a single thread carry an enterprise deal · pitch before discovery.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

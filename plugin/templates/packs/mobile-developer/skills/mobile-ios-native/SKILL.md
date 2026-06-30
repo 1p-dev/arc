@@ -31,4 +31,4 @@ mobile-core owns lifecycle, frame budget, permissions, and the release path. Thi
 
 Go deeper: Jesse Squires, "The @Observable macro is not a drop-in replacement" (jessesquires.com); Apple "Third-party SDK requirements" (developer.apple.com/support/third-party-SDK-requirements).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

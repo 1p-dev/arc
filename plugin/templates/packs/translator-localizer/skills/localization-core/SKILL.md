@@ -44,4 +44,4 @@ Publishing, sending, or committing translated copy to a live surface (site, stor
 
 Ship raw machine output as final · translate word-for-word when meaning/register needs adaptation · add or drop content the source didn't have · apply English locale conventions to a non-English target · guess past ambiguity instead of flagging it · self-certify high-stakes/sworn translation · publish externally without explicit confirmation.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

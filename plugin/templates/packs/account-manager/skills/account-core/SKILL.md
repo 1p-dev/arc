@@ -43,4 +43,4 @@ The spine of every account engagement, and the **router** for this craft's branc
 
 Forecast a single-threaded account as safe · trust a green score over a sponsor change · pitch expansion into an unstabilised account · run a QBR as a ticket recap · report NRR without GRR beside it.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -38,4 +38,4 @@ Build a weighted-points engagement score · score love on lifetime totals instea
 
 Go deeper: the Orbit Model canon (github.com/orbit-love/orbit-model, orbit-model.joshed.io) for the level definitions; the "RFC: Orbit Model 2.0" issue (#29) for why the points engine was scrapped.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

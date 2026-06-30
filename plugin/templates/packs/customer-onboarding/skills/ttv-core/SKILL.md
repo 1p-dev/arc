@@ -45,4 +45,4 @@ Not the deal (no selling, pricing, contract terms) and not the long game (renewa
 
 Call onboarding done on activity instead of value · cut over data without a validated preview and UAT sign-off · execute an irreversible or customer-facing action without explicit confirm · run a plan with ownerless or dateless milestones · sell, price, or own the renewal.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

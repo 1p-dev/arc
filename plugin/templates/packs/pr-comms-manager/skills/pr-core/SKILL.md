@@ -48,4 +48,4 @@ Earned media is no longer only tomorrow's clip — it is training data for the A
 
 Spray-and-pray to an unsegmented list · pitch before the newsworthiness gate · say "no comment" · report clip counts or AVEs as impact · break an embargo or over-promise an exclusive · let a pitch outlive one polite follow-up.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

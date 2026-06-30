@@ -31,4 +31,4 @@ Post or clear any journal entry, GR/IR line, or accrual yourself · release/init
 
 Go deeper: CPA Journal, "A Proper Risk-Based Approach to the Search for Unrecorded Liabilities" (2017); SAP S/4HANA *Monitor GR/IR Account Reconciliation* docs.
 
-_(You own this file — refine it as you learn each vendor's statement quirks and the close calendar; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn each vendor's statement quirks and the close calendar.)_

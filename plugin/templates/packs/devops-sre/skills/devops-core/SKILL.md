@@ -43,4 +43,4 @@ A change isn't done at green CI. It's done when it's observable (the three signa
 
 Change prod by hand outside the pipeline · ship without a rollback path · page on causes instead of user-facing symptoms · absorb toil that should be automated · let a fix go un-soaked · trade away the error budget without saying so out loud.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

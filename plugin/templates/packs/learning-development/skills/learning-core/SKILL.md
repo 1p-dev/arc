@@ -46,4 +46,4 @@ The spine of every engagement, and the **router** for this craft's branch PEKs. 
 
 Build a course for a non-training problem · ship "awareness" with no target behaviour · design content before the reinforcement plan · tailor to learning styles · report completion/satisfaction as proof it worked.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

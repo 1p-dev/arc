@@ -42,4 +42,4 @@ Size spaces to real architecture · change eye-height or kit-grid after blockout
 
 Go deeper: The Level Design Book (book.leveldesignbook.com — metrics, encounter, wayfinding pages) · Smith & Worch, "What Happened Here? Environmental Storytelling," GDC 2010 (worch.com/lectures).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

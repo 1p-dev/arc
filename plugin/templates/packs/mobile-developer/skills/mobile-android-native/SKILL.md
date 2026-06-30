@@ -28,4 +28,4 @@ mobile-core owns lifecycle, frame budget, permissions gate, release path. Don't 
 
 Go deeper: [developer.android.com/topic/performance/vitals](https://developer.android.com/topic/performance/vitals) (real thresholds + ANR triage) and [dontkillmyapp.com](https://dontkillmyapp.com) (per-OEM background-kill behavior).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

@@ -38,4 +38,4 @@ The grid is a default to override, not a law. Equal numbers do not read as equal
 
 Go deeper: [APCA in a Nutshell](https://git.apcacontrast.com/documentation/APCA_in_a_Nutshell.html) (real Lc thresholds) and [Evil Martians — OKLCH in CSS](https://evilmartians.com/chronicles/oklch-in-css-why-quit-rgb-hsl) (why HSL ramps break).
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

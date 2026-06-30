@@ -32,4 +32,4 @@ Kick off cold off the contract alone · re-sell or renegotiate scope sales alrea
 
 Go deeper: Rocketlane, "Sales to Customer Success Handoff" (handoff-doc fields, <5-day timing, root-cause failure modes); Userpilot *Time to Value Benchmark Report* (median TTV and the 14-/30-day retention cliff).
 
-_(You own this file — refine as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine as you learn.)_

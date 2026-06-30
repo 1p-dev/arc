@@ -44,4 +44,4 @@ Re-running the same tests stops finding bugs (pesticide paradox) — vary inputs
 
 Approve without an artifact · call a non-reproduced report a bug · pass a fix without a regression test · ship green by retrying flaky tests · report severity and priority as one number · confuse "tests pass" with "works".
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

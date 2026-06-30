@@ -45,4 +45,4 @@ Where credible sources disagree is where the real work is — never smooth it ov
 
 Ship a number without its source and date · size a market with one method · generalise from an unrepresentative sample · let the conclusion pick the evidence · report "insights" with no decision attached.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

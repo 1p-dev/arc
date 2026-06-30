@@ -43,4 +43,4 @@ Public, lawful sources only. Active scanning, login, or anything that touches th
 | typosquats, impersonation, fake profiles, takedown packaging | `osint-brand-protection` |
 | breach / leak / stealer-log monitoring (defensive, lawful) | `osint-dark-web-monitor` |
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

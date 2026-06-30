@@ -40,4 +40,4 @@ The spine of every on-chain change, and the **router** for this craft's branch P
 
 Ship without invariant + fuzz tests · leave an admin key on a bare EOA · trade a security property for gas · break storage layout on an upgrade · trust a spot price or a self-reported balance.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

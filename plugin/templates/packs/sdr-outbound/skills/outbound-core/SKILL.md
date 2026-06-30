@@ -44,4 +44,4 @@ Deliverability is now the larger half of the job — the best copy in the spam f
 
 Send on the brand domain · ship before authentication + warmup · blast unsegmented lists · feature-dump · pitch a meeting in touch one · report sends/opens without tying them to qualified pipeline.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

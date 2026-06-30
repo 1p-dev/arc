@@ -43,4 +43,4 @@ The spine of every piece, and the **router** for this craft's branch PEKs. What'
 
 Fabricate views/engagement · promise algorithm hacks · ship before the hook gate · ride a trend past its climb · claim platform posting without a posting tool wired up.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_

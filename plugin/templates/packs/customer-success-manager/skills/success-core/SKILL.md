@@ -43,4 +43,4 @@ The spine of every post-sale engagement, and the **router** for this craft's bra
 
 Prospect or close new logos · resolve tickets as the job · trust a green score over a sponsor departure · pitch expansion into an unstabilised account · run a QBR as an activity recap · send, renew, or escalate to the customer without explicit confirm.
 
-_(You own this file — refine it as you learn; lessons land in NOTES.md.)_
+_(You own this file — refine it as you learn.)_
