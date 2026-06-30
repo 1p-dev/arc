@@ -354,9 +354,6 @@ export async function ensureAgentWorkspace(params?: {
 }): Promise<{
   dir: string;
   agentsPath?: string;
-  soulPath?: string;
-  toolsPath?: string;
-  identityPath?: string;
   userPath?: string;
   heartbeatPath?: string;
   bootstrapPath?: string;
@@ -381,9 +378,6 @@ export async function ensureAgentWorkspace(params?: {
     return {
       dir,
       agentsPath,
-      soulPath,
-      toolsPath,
-      identityPath,
       userPath,
       heartbeatPath,
       bootstrapPath,
@@ -391,7 +385,7 @@ export async function ensureAgentWorkspace(params?: {
   }
 
   const isBrandNewWorkspace = await (async () => {
-    const templatePaths = [agentsPath, soulPath, toolsPath, identityPath, userPath, heartbeatPath];
+    const templatePaths = [agentsPath, userPath, heartbeatPath];
     const userContentPaths = [
       path.join(dir, "memory"),
       path.join(dir, DEFAULT_MEMORY_FILENAME),
@@ -414,7 +408,7 @@ export async function ensureAgentWorkspace(params?: {
   const agentsTemplate = await loadTemplate(DEFAULT_AGENTS_FILENAME);
   const userTemplate = await loadTemplate(DEFAULT_USER_FILENAME);
   const heartbeatTemplate = DEFAULT_SENTRY_TEMPLATE;
-  // SOUL.md / TOOLS.md / IDENTITY.md are no longer seeded -- they are deprecated
+  // SOUL.md / TOOLS.md / IDENTITY.md are no longer seeded or read -- deprecated
   // and unused (identity/personality live in ROLE.md, tool guidance in AGENTS.md).
   await writeFileIfMissing(agentsPath, agentsTemplate);
   await writeFileIfMissing(userPath, userTemplate);
@@ -441,10 +435,7 @@ export async function ensureAgentWorkspace(params?: {
     // Legacy migration path: if USER/IDENTITY diverged from templates, or if user-content
     // indicators exist, treat setup as complete and avoid recreating BOOTSTRAP for
     // already-configured workspaces.
-    const [identityContent, userContent] = await Promise.all([
-      fs.readFile(identityPath, "utf-8"),
-      fs.readFile(userPath, "utf-8"),
-    ]);
+    const userContent = await fs.readFile(userPath, "utf-8");
     const hasUserContent = await (async () => {
       const indicators = [
         path.join(dir, "memory"),
@@ -461,8 +452,7 @@ export async function ensureAgentWorkspace(params?: {
       }
       return false;
     })();
-    const legacySetupCompleted =
-      identityContent !== legacyPlaceholder || userContent !== userTemplate || hasUserContent;
+    const legacySetupCompleted = userContent !== userTemplate || hasUserContent;
     if (legacySetupCompleted) {
       markState({ setupCompletedAt: nowIso() });
     } else {
@@ -508,9 +498,6 @@ export async function ensureAgentWorkspace(params?: {
   return {
     dir,
     agentsPath,
-    soulPath,
-    toolsPath,
-    identityPath,
     userPath,
     heartbeatPath,
     bootstrapPath,

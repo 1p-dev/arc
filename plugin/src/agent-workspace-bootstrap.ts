@@ -69,15 +69,6 @@ const WORKSPACE_FILES = [
   "AGENTS.md", "USER.md", "SENTRY.md",
 ] as const;
 
-/**
- * Deprecated EasyClaw core files (SOUL/IDENTITY/TOOLS). No longer seeded -- they
- * are unused (identity/personality live in ROLE.md, tool guidance in AGENTS.md),
- * and core's `ensureAgentWorkspace` no longer writes them either. Kept only so the
- * passthrough-workspace detection below still recognises legacy workspaces that
- * still carry them.
- */
-const DEPRECATED_CORE_FILES = ["SOUL.md", "IDENTITY.md", "TOOLS.md"] as const;
-
 const DOMAIN_EMOJIS: Record<string, string> = {
   code: "💻",
   research: "🔍",
@@ -242,7 +233,6 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
 const BOOTSTRAP_FILES = [
   "AGENTS.md", "ROLE.md", "USER.md",
   "SENTRY.md", "HEARTBEAT.md", "BOOTSTRAP.md", "MEMORY.md", "ENGRAM.md",
-  ...DEPRECATED_CORE_FILES,
 ];
 
 /** Heuristic threshold (bytes) for "USER.md / engram/memory.md holds real user
