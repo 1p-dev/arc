@@ -1,6 +1,7 @@
 import { curatedModelsForRole } from "../catalog/curated-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { modelKey } from "./model-selection.js";
 import { resolveRoute } from "./routing/router.js";
 
 const log = createSubsystemLogger("agents/harness-model");
@@ -51,8 +52,11 @@ export function resolveHarnessModel(
     //    `harness:<name>` is intentionally not a known role, so it never triggers the
     //    generic coding capability fallback (which would be cross-provider).
     const route = resolveRoute({ cfg: opts?.cfg, context: { scope: `harness:${harness}` } });
-    if (route.source === "rule" && route.fallbacks[0]) {
-      return route.fallbacks[0];
+    if (route.source === "rule" && route.primary) {
+      // route.primary is the rule's first model (a ModelRef); route.fallbacks holds
+      // ONLY the rest of the chain (chain.raw.slice(1)), so a single-model rule has
+      // an empty fallbacks — read primary, not fallbacks[0].
+      return modelKey(route.primary.provider, route.primary.model);
     }
     // 2. Catalogue default for the harness's provider — subscription-billed harnesses only.
     if (!spec.subscription) {
