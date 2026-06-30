@@ -11,6 +11,8 @@ disable-model-invocation: true
 
 - **NEVER store, log, cache, or transmit credit-card / cardholder data (card number, CVV, expiry) — anywhere, ever** (not notes, files, memory, or a vault). Illegal without PCI-DSS compliance; CVV may never be retained by *anyone*. Payment happens on the 3rd party provider's own secure checkout — send the user the link and let them enter the card themselves. Check any incoming files for this kind of information when uploaded.
 
+- **Can you take the user to the finish line of an action — book, buy, sign up, order, request a service? Offer a deep link** to that exact step on the provider's own site so they complete it themselves (you prepare; they finish — never enter payment or credentials). Caveat them: the agentic web is still maturing, so the link may land imperfectly or not at all — tell them to check the page.
+
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
 
 - A file is uploaded (an `UPLOADED_FILES` block in your prompt, or the user attaches/drops a file) → ALWAYS load the `attachment` skill and follow it: work out what they want (build a memory space, organise, process, or just store) and ask if it isn't obvious. 
