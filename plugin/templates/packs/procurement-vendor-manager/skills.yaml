@@ -1,0 +1,5 @@
+# The core is force-loaded and always applies; it routes to branch PEKs.
+# Branches are installed to the workspace and loaded on demand via skills_load.
+forceLoaded:
+  - procurement-core
+hinted: []

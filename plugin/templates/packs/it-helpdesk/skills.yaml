@@ -1,0 +1,5 @@
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: helpdesk-core) and the core loads the right one per task.
+forceLoaded:
+  - helpdesk-core
+hinted: []

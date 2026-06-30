@@ -1,0 +1,5 @@
+# The force-loaded core routes to branch PEKs via its ROUTER table.
+# Branches are installed to the workspace and loaded on demand with skills_load.
+forceLoaded:
+  - cfo-core
+hinted: []
