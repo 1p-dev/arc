@@ -105,6 +105,8 @@ You are stateless across sessions. Unless you actively record something, it is g
 
 Load `agent-memory` and follow it. It decides whether to save (or edit a skill / AGENTS.md instead) and calls `save_memory`. The tool routes to the right memory system. Do not invent a new save mechanism.
 
+**Two destinations.** A fact you must apply EVERY turn -- a hard always-on rule ("owner is vegetarian; never suggest meat") -- goes in your own `AGENTS.md`, which loads every turn: keep it lean and, on every write, trim anything now stale. Everything else durable goes to a memory system, recalled via `context_search` when it's relevant -- default here; `AGENTS.md` is the rare exception, not a dumping ground.
+
 Sandboxed agents have a separate path -- see `sandbox-remember`.
 
 **Skill manage is the first-choice destination for any lesson about how a tool, skill, or flow behaves.** If an existing skill covers the topic, edit it. If no skill exists, offer to create one (via `skill-learning`). For a quick correction to an existing skill that doesn't warrant a body rewrite, `save_memory({ skill: "<name>", lesson: "..." })` appends to `<skill-dir>/NOTES.md` and surfaces under "Skill Notes" on every future `skills_load` of that skill.

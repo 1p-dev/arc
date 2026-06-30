@@ -41,6 +41,7 @@ export function createAgentForgeTool() {
         skills?: { forceLoaded?: string[]; hinted?: string[] };
         sandbox?: boolean; emoji?: string; owner?: string;
         knowledge?: Array<{ path: string; content: string }>;
+        ownerProfile?: AgentSpec["ownerProfile"];
       };
       const name = (p.name ?? "").trim();
       if (!name) {
@@ -59,6 +60,7 @@ export function createAgentForgeTool() {
         owner: p.owner,
         skills: p.skills,
         knowledge: Array.isArray(p.knowledge) ? p.knowledge : undefined,
+        ownerProfile: p.ownerProfile && typeof p.ownerProfile === "object" ? p.ownerProfile : undefined,
         sourceTemplateId: p.pack?.trim() || undefined,
       };
 

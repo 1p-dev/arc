@@ -9,6 +9,34 @@ export interface ForgeLogger {
   warn: (msg: string) => void;
 }
 
+/**
+ * Render an owner-facts "## About the owner" section for USER.md from the spec's
+ * ownerProfile. Returns null when no field carries content. Kept as plain markdown
+ * appended to the existing USER.md so the worker template's operator-contact info
+ * survives -- this just fills in WHO the operator concretely is.
+ */
+function renderOwnerSection(owner: NonNullable<AgentSpec["ownerProfile"]>): string | null {
+  const lines: string[] = [];
+  const add = (label: string, val?: string) => {
+    const v = (val ?? "").trim();
+    if (v) lines.push(`- **${label}:** ${v}`);
+  };
+  add("Name", owner.name);
+  add("What to call them", owner.callThem);
+  add("Pronouns", owner.pronouns);
+  add("Timezone", owner.timezone);
+  add("Communication", owner.commPrefs);
+  add("Notes", owner.notes);
+  if (lines.length === 0) return null;
+  return [
+    "## About the owner",
+    "",
+    "_Seeded at creation from what the platform owner shared. Keep it current as you learn more._",
+    "",
+    ...lines,
+  ].join("\n");
+}
+
 export interface ApplyPackToAgentParams {
   /** The new agent's own workspace directory (where ROLE.md, skills/ live). */
   workspaceDir: string;
@@ -57,6 +85,7 @@ export interface ApplyPackResult {
  *   6. Install the pack's bundled skill bodies into <workspace>/skills/
  *   7. Overwrite the avatar with the pack's bytes
  *   8. Install the pack's welcome-pek.md (first-meeting instructions)
+ *   9. Owner-seed USER.md (internal workers only) so it knows the owner
  *
  * Extracted from `agent.forge.commit` so EVERY creation path (the Forge UI,
  * the conversational create-agent worker flow, and the live-synthesis hook)
@@ -385,6 +414,35 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       }
     } catch (err) {
       logger.warn(`[forge.commit] failed to install welcome-pek.md for ${newAgentId}: ${err}`);
+    }
+  }
+
+  // 9) Owner-seed USER.md. So an internal worker knows who the platform owner is
+  //    from birth -- and the first-meeting pre-fill walks in already configured
+  //    (welcome-pek tells the agent to read USER.md). USER.md is per-agent +
+  //    seed-once + runtime-write-protected; the create flow seeds it server-side
+  //    here (the protected runtime path can't). NEVER for sandboxed
+  //    customer-facing agents -- they serve external customers, not the owner, so
+  //    the owner's profile must not leak to them. Append (not overwrite) so the
+  //    worker template's operator-contact info survives; idempotent on re-run.
+  if (!draft.sandbox && draft.ownerProfile) {
+    const ownerSection = renderOwnerSection(draft.ownerProfile);
+    if (ownerSection) {
+      try {
+        const userPath = nodePath.join(workspaceDir, "USER.md");
+        let existing = "";
+        try { existing = await fs.readFile(userPath, "utf-8"); } catch { /* none seeded yet */ }
+        if (!existing.includes("## About the owner")) {
+          const base = existing.trimEnd();
+          const next = base
+            ? `${base}\n\n${ownerSection}`
+            : `# USER.md - About Your Human\n\n${ownerSection}`;
+          await fs.writeFile(userPath, next + "\n", "utf-8");
+          logger.info(`[forge.commit] seeded USER.md owner facts for ${newAgentId}`);
+        }
+      } catch (err) {
+        logger.warn(`[forge.commit] failed to seed USER.md owner facts for ${newAgentId}: ${err}`);
+      }
     }
   }
 
