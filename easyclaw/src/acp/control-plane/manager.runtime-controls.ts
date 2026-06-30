@@ -1,5 +1,6 @@
 import { resolveHarnessModel } from "../../agents/harness-model.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../runtime/types.js";
 import type { SessionAcpMeta } from "./manager.types.js";
@@ -11,6 +12,8 @@ import {
   normalizeText,
   resolveRuntimeOptionsFromMeta,
 } from "./runtime-options.js";
+
+const log = createSubsystemLogger("acp/runtime-controls");
 
 export async function resolveManagerRuntimeCapabilities(params: {
   runtime: AcpRuntime;
@@ -109,16 +112,37 @@ export async function applyManagerRuntimeControls(params: {
         }
         for (const [key, value] of configOptions) {
           if (advertisedKeys.size > 0 && !advertisedKeys.has(key)) {
+            if (key === "model") {
+              // Best-effort: the harness exposes no model control — keep its default
+              // rather than failing the turn.
+              log.info("harness exposes no model control; keeping its default", { backend });
+              continue;
+            }
             throw new AcpRuntimeError(
               "ACP_BACKEND_UNSUPPORTED_CONTROL",
               `ACP backend "${backend}" does not accept config key "${key}".`,
             );
           }
-          await params.runtime.setConfigOption({
-            handle: params.handle,
-            key,
-            value,
-          });
+          try {
+            await params.runtime.setConfigOption({
+              handle: params.handle,
+              key,
+              value,
+            });
+          } catch (err) {
+            if (key === "model") {
+              // The routed model is an optimisation: harness CLIs have their OWN model
+              // namespace, so a catalogue/operator id the harness rejects (e.g. an
+              // unmapped tier) must NOT fail the turn — fall back to the harness default.
+              log.info("harness rejected routed model; keeping its default", {
+                backend,
+                value,
+                error: err instanceof Error ? err.message : String(err),
+              });
+              continue;
+            }
+            throw err;
+          }
         }
       }
     },
