@@ -252,6 +252,23 @@ export function getInlineLoopStop(sessionKey: string): string | null {
       ].join("\n");
     }
 
+    // OWNER-ONLY: registered + in your role, but dispatchable only in an OWNER
+    // (admin) session. EasyClaw strips it for a non-owner sender (e.g. a spawned
+    // subagent), so it returns "not found" and tools_load CANNOT attach it for
+    // you -- that is exactly the load->call->not-found loop this breaks.
+    if (entry.notFoundCase === "owner_only") {
+      return [
+        `⚠ **STOP. Tool \`${entry.toolName}\` is owner-only (failed ${entry.consecutive}x in a row).**`,
+        "",
+        `It is dispatchable only in an owner session. \`tools_load\` reports it loaded but it is stripped at call time for non-owner senders (e.g. a spawned subagent), so retrying or re-loading will keep failing. Do NOT call \`${entry.toolName}\` or \`tools_load\` it again. Either:`,
+        "  • achieve the goal a different way with the tools you already have, or",
+        `  • hand it back to the owner / operator agent to run \`${entry.toolName}\`, or`,
+        "  • stop and tell the user this action needs an owner session.",
+        "",
+        "---",
+      ].join("\n");
+    }
+
     // NOT-LOADED (or unclassified): loadable -> tools_load + retry. Unchanged.
     return [
       `⚠ **STOP. Tool \`${entry.toolName}\` is not available (failed ${entry.consecutive}x in a row).**`,
@@ -308,6 +325,16 @@ export function consumeNotFoundWarning(sessionKey: string): string | null {
       "STOP retrying. `tools_load` will refuse it (`unavailable_for_agent`); loading will not help.",
       "",
       `To proceed, ${remedy}; or achieve the goal another way.`,
+    ].join("\n");
+  }
+
+  if (entry.notFoundCase === "owner_only") {
+    return [
+      `## ⚠️ Tool "${entry.toolName}" is owner-only (${entry.consecutive}x in a row)`,
+      "",
+      "STOP retrying. It is dispatchable only in an owner session; `tools_load` cannot attach it for a non-owner sender (e.g. a spawned subagent), so loading will not help.",
+      "",
+      `Achieve the goal another way, or hand it back to the owner / operator agent to run \`${entry.toolName}\`.`,
     ].join("\n");
   }
 

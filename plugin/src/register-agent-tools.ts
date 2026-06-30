@@ -332,7 +332,11 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
       return await api.runtime.subagent.run(params);
     };
-    return createToolsLoadTool(ctx.sessionKey, deliverToSession, ctx.agentId);
+    // ctx.senderIsOwner: EasyClaw passes the run's owner flag into the plugin
+    // tool context (openclaw-tools.ts). tools_load uses it to refuse owner-only
+    // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
+    // "loading" a name that can never dispatch.
+    return createToolsLoadTool(ctx.sessionKey, deliverToSession, ctx.agentId, ctx.senderIsOwner);
   });
   api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));

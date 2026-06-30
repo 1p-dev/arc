@@ -22,7 +22,7 @@
  */
 
 import { loadTools } from "../tools-visibility.js";
-import { getTool } from "../tool-registry.js";
+import { getTool, isOwnerOnlyTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
@@ -253,6 +253,7 @@ export function createToolsLoadTool(
   registrationSessionKey?: string,
   deliverToSession?: SessionDeliverFn,
   registrationAgentId?: string,
+  registrationSenderIsOwner?: boolean,
 ) {
   return {
     name: "tools_load",
@@ -366,6 +367,38 @@ export function createToolsLoadTool(
           }
         }
 
+        // ── Owner-only gating ────────────────────────────────────────────
+        // Owner-only tools (cron/gateway/nodes ...) are dispatchable ONLY in an
+        // owner session: EasyClaw's applyOwnerOnlyToolPolicy strips them for a
+        // non-owner sender (e.g. a spawned subagent). "Loading" one would persist
+        // a name that returns "Tool X not found" at call time forever, and a
+        // recovery tools_load then no-ops on alreadyPresent -> permanent deadlock
+        // (the live bug). Refuse the load up-front instead of lying with
+        // status:ok. Mirrors the dispatch gate exactly (senderIsOwner !== true =>
+        // stripped). See planning/tool-loading-move-to-easyclaw.md.
+        const isOwner = registrationSenderIsOwner === true;
+        let ownerOnlyBlocked: string[] = [];
+        if (!isOwner) {
+          ownerOnlyBlocked = toLoad.filter((name) => isOwnerOnlyTool(name));
+          if (ownerOnlyBlocked.length > 0) {
+            toLoad = toLoad.filter((name) => !isOwnerOnlyTool(name));
+            if (toLoad.length === 0 && acceptedToolsets.length === 0) {
+              const one = ownerOnlyBlocked.length === 1;
+              return err(
+                "owner_only",
+                `Owner-only, cannot load in this session: ${ownerOnlyBlocked.join(", ")}. ` +
+                  `${one ? "This tool is" : "These tools are"} dispatchable only in an owner session; this ` +
+                  "session is not the owner (e.g. a spawned subagent), so loading cannot attach " +
+                  `${one ? "it" : "them"} -- ${one ? "it" : "they"} would return "not found" at call time. ` +
+                  `Do NOT retry. Achieve the goal another way, or hand it back to the owner / operator agent to run ${one ? "it" : "them"}.`,
+              );
+            }
+          }
+        }
+        const ownerOnlyNote = ownerOnlyBlocked.length
+          ? ` NOTE: ${ownerOnlyBlocked.join(", ")} ${ownerOnlyBlocked.length === 1 ? "is an owner-only tool" : "are owner-only tools"} and ${ownerOnlyBlocked.length === 1 ? "was" : "were"} NOT loaded -- this session is not the owner, so ${ownerOnlyBlocked.length === 1 ? "it is" : "they are"} not dispatchable here. Do not retry ${ownerOnlyBlocked.length === 1 ? "it" : "them"}; hand owner-only work back to the operator agent.`
+          : "";
+
         // ── Apply ────────────────────────────────────────────────────────
         const diff = await loadTools(agentId, sessionKey, toLoad);
 
@@ -387,10 +420,12 @@ export function createToolsLoadTool(
             ...(unknownTools.length ? { unknownTools } : {}),
             ...(unknownToolsets.length ? { unknownToolsets } : {}),
             ...(unavailableTools.length ? { unavailableTools } : {}),
+            ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
             autoBump: { scheduled: false, remaining: bumpsRemaining(sessionKey), batched: false, skipped: "noop" },
             message:
               "Already loaded earlier in this session -- the schemas are already attached. No action needed; just continue with the user's request." +
-              unavailNote,
+              unavailNote +
+              ownerOnlyNote,
           });
         }
 
@@ -408,8 +443,9 @@ export function createToolsLoadTool(
           ...(unknownTools.length ? { unknownTools } : {}),
           ...(unknownToolsets.length ? { unknownToolsets } : {}),
           ...(unavailableTools.length ? { unavailableTools } : {}),
+          ...(ownerOnlyBlocked.length ? { ownerOnlyBlocked } : {}),
           autoBump: bump,
-          message: bumpMessage(bump) + unavailNote,
+          message: bumpMessage(bump) + unavailNote + ownerOnlyNote,
         });
       } catch (error) {
         return err("load_failed", (error as Error).message);

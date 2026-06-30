@@ -119,6 +119,7 @@ import {
 } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { log } from "../logger.js";
+import { isOwnerOnlyToolName } from "../../tool-policy.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import {
@@ -1963,6 +1964,13 @@ export async function runEmbeddedAttempt(
         const toolByName = new Map(tools.map((t) => [t.name, t]));
         const seen = new Set<string>();
         const filtered: typeof tools = [];
+        // Names the session asked for (via loadedTools / role) that aren't in the
+        // freshly-built tool set. Previously dropped SILENTLY here, which turned an
+        // owner-only strip (or a registration gap) into an invisible "Tool X not
+        // found" loop the model couldn't escape. Capture + WARN so the divergence
+        // is never silent again. (Phase 0; the move makes this impossible — see
+        // planning/tool-loading-move-to-easyclaw.md.)
+        const droppedFromAllow: string[] = [];
         for (const name of toolsFilter.allow) {
           if (seen.has(name) || denySet.has(name)) {
             continue;
@@ -1971,12 +1979,27 @@ export async function runEmbeddedAttempt(
           if (t) {
             filtered.push(t);
             seen.add(name);
+          } else {
+            droppedFromAllow.push(name);
           }
         }
         log.debug(
           `tiered-tools-visibility: tools ${tools.length} -> ${filtered.length} allow=${toolsFilter.allow.length} (allow-order)` +
             (denySet.size ? ` deny=${denySet.size}` : ""),
         );
+        if (droppedFromAllow.length > 0) {
+          const ownerOnly = droppedFromAllow.filter(
+            (n) => params.senderIsOwner !== true && isOwnerOnlyToolName(n),
+          );
+          const reason = ownerOnly.length
+            ? ` (owner-only, stripped for non-owner sender: ${ownerOnly.join(", ")})`
+            : " (not in the live tool set: unregistered, sandbox-stripped, or policy-clamped)";
+          log.warn(
+            `tiered-tools-visibility: ${droppedFromAllow.length} loaded/role tool(s) requested but NOT dispatchable this run` +
+              `${reason} -> [${droppedFromAllow.join(", ")}]. They will return "Tool not found" if called. ` +
+              `agent=${sessionAgentId} session=${params.sessionKey}`,
+          );
+        }
         return filtered;
       }
       const filtered = tools.filter((t) => !denySet.has(t.name));

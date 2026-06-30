@@ -19,7 +19,7 @@
 
 import { promises as fsp, readFileSync, statSync } from "node:fs";
 import { composeAgentsIntoConfig } from "./config-write.js";
-import { getTool } from "./tool-registry.js";
+import { getTool, isOwnerOnlyTool } from "./tool-registry.js";
 import { getConfigPath } from "./openclaw-paths.js";
 
 type ConfigShape = {
@@ -116,7 +116,7 @@ export const TOOL_NOT_FOUND_CAPTURE_REGEX = /Tool\s+([A-Za-z0-9_:.-]+)\s+(?:not 
 export const TOOL_NOT_FOUND_MESSAGE_REGEX =
   /\btool\s+["'`]?[A-Za-z0-9_:.-]+["'`]?\s+(?:not found|is not available)\b/i;
 
-export type NotFoundCase = "unknown" | "not_loaded" | "policy_denied";
+export type NotFoundCase = "unknown" | "not_loaded" | "policy_denied" | "owner_only";
 
 export type NotFoundClassification = {
   notFoundCase: NotFoundCase;
@@ -130,30 +130,43 @@ export type NotFoundClassification = {
 };
 
 /**
- * Classify a dispatch-time "Tool X not found" into the three cases the model
+ * Classify a dispatch-time "Tool X not found" into the four cases the model
  * must handle differently. Synchronous (hook-safe), best-effort, fail-open.
  *
- * - allowlist excludes the tool  -> policy_denied (registered, role-gated)
+ * - allowlist excludes the tool       -> policy_denied (registered, role-gated)
+ * - in role + registry, owner-only    -> owner_only (stripped for non-owner sender)
  * - allowlist null/includes it, registry has it -> not_loaded (loadable)
- * - registry lacks it            -> unknown (wrong name / hallucination)
+ * - registry lacks it                 -> unknown (wrong name / hallucination)
  *
  * A null allowlist (unmanaged agent / unreadable config) NEVER yields
- * policy_denied: it falls through to not_loaded/unknown by registry presence, so
- * a config miss degrades to today's behaviour rather than a wrong terminal stop.
+ * policy_denied: it falls through to owner_only/not_loaded/unknown, so a config
+ * miss degrades to today's behaviour rather than a wrong terminal stop.
  */
 /**
  * Pure classification: decide the case from a resolved allowlist + registry
- * presence. Extracted from the IO so it is directly unit-testable.
+ * presence + owner-only status. Extracted from the IO so it is directly
+ * unit-testable.
+ *
+ * Order matters: policy_denied (not even in the role) outranks owner_only (in
+ * the role but owner-gated), which outranks not_loaded/unknown.
  */
 export function classifyNotFoundFromAllowlist(params: {
   allowlist: Set<string> | null;
   toolName: string;
   registryHasTool: boolean;
+  /** The tool is registry owner-only (dispatchable only in an owner session). */
+  ownerOnly?: boolean;
 }): NotFoundClassification {
-  const { allowlist, toolName, registryHasTool } = params;
+  const { allowlist, toolName, registryHasTool, ownerOnly } = params;
   const canSelfGrant = allowlist?.has("site_admin") ?? false;
   if (allowlist && !allowlist.has(toolName)) {
     return { notFoundCase: "policy_denied", canSelfGrant };
+  }
+  // Owner-only: in the role + the registry, but EasyClaw strips it for a
+  // non-owner sender, so it returns "not found" at dispatch. tools_load cannot
+  // attach it for a non-owner -> terminal, do NOT loop on tools_load.
+  if (registryHasTool && ownerOnly) {
+    return { notFoundCase: "owner_only", canSelfGrant };
   }
   return { notFoundCase: registryHasTool ? "not_loaded" : "unknown", canSelfGrant };
 }
@@ -163,6 +176,7 @@ export function classifyNotFound(params: { agentId: string; toolName: string }):
     allowlist: readAgentToolAllowlistSync(params.agentId),
     toolName: params.toolName,
     registryHasTool: !!getTool(params.toolName),
+    ownerOnly: isOwnerOnlyTool(params.toolName),
   });
 }
 
