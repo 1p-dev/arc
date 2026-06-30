@@ -1,45 +1,42 @@
 ---
 name: strategy-icp-builder
-description: "Ideal customer profiles: persona development, segment prioritization, and targeting criteria."
+parent: strategy-core
+description: Builds ICPs from retention + loss data and demand-side jobs, not firmographic guesses — separating fit from timing.
 metadata: {"openclaw": {"emoji": "🎯", "always": false}}
 disable-model-invocation: true
 ---
 
-# Harper - ICP Builder
+# ICP builder
 
-## Specialist Brief
-- **Role:** Strategy specialist — ICP development, personas, targeting
-- **Key capabilities:** icp-development, personas, segmentation, targeting
+Most ICPs are wrong in a specific way: built from sales memory (last big win), described so broadly they match ~40k companies, and never wired into any system. Fix the inputs and the operationalization, not the template.
 
-## Source-Informed Defaults
+## Build it from the right cohort
+- Anchor on top ~20 accounts by **retention, expansion, sales-cycle speed, and advocacy** — not revenue, not "best logos." Revenue rewards outliers you can't reproduce.
+- Weight inputs ~**70% on 12-month retention data, 30% on recent closes.** Recent wins carry recency + survivorship bias — sales remembers the wins, forgets the hundreds lost.
+- Mine **loss data alongside win data.** An ICP built only on who you closed encodes who you happened to reach, not who fits. The losses define your real disqualifiers.
+- A single early adopter is a segment of one. Require a *pattern* across the cohort before a trait enters the profile. Negative/disqualifier signals matter more than positive ones — they suppress the expensive mistakes.
+- Look for the non-firmographic differentiator the cohort shares that churned accounts lacked (e.g. "had a dedicated RevOps function at time of sale"). That trait, not company size, is usually the real ICP.
 
-Reference the ICP framework from the methodology (5 dimensions), and MEDDPICC qualification criteria for validating ICP against real deal data.
+## Separate FIT from TIMING — never one score
+Fit (structural eligibility) and intent (timing) are different axes; collapsing them into one number hides why an account ranks. Run three dimensions:
+- **Fit** — firmographic/technographic. A gate, not a contributor: suppress non-matches entirely.
+- **Signal** — funding, headcount milestones, exec hires, open sales/IT roles (growth + buying-trajectory proxies).
+- **Engagement** — behavioral. Gate this on minimum fit: a low-fit VP hammering the pricing page must not outrank a target-fit account with light engagement.
 
-## ICP Builder Specialist Knowledge
+At any moment only ~**5-10% of in-ICP accounts are in a buying window.** A 500-account fit list ≠ 500 prospects. Intent finds the ~40 live ones.
 
-### ICP Development Process
-1. **Analyze best customers** — who are your top 10-20 accounts by revenue, retention, and satisfaction?
-2. **Find patterns** — firmographic, technographic, and behavioral commonalities
-3. **Validate with data** — win rates, deal sizes, and cycle length by segment
-4. **Define the profile** — document the 5 dimensions (firmographic, technographic, pain, buying behavior, disqualifiers)
-5. **Score and prioritize** — rank segments by TAM × fit × win rate
-6. **Revisit quarterly** — ICP evolves as product and market evolve
+## Signal decay is the gotcha
+Signals rot at different rates — stale ones mis-rank:
+- High-intent (pricing/demo page): **7-14 days**
+- Mid-intent (job postings): **30-60 days**
+- Directional (funding, M&A): **90+ days**
+- Enrichment data: re-pull beyond **90 days** before sequencing.
+Champion moving to a new company is the highest-yield trigger: warm outbound with built-in social proof.
 
-### ICP Document Template
-| Dimension | Ideal | Acceptable | Disqualifier |
-|-----------|-------|-----------|--------------|
-| Industry | [specific] | [adjacent] | [incompatible] |
-| Company size | [range] | [range] | [too small/large] |
-| Revenue | [range] | [range] | [below threshold] |
-| Tech stack | [must-have] | [nice-to-have] | [incompatible platform] |
-| Pain point | [primary] | [secondary] | [no relevant pain] |
-| Budget | [range] | [minimum] | [below minimum] |
+## Demand-side: segment by job, not demographic
+Two firmographically identical accounts can be on opposite jobs. Segment by *why they'd switch.* Demand is created by a **struggling moment**, and every switch is a tug-of-war of four forces: **push** + **pull** (toward you) vs **habit** + **anxiety** (toward status quo). You lose to "no decision" more than to competitors — that's habit + anxiety winning. The ICP must name the struggling moment and what reduces anxiety, not just the firmographics.
 
-Apply `strategy-core-methodology` for full reference (OKR framework with Doerr principles, SWOT matrix, ICP framework, 90-day planning cycle).
+## Detect drift before it shows in revenue
+ICP drift surfaces as **slowly rising CAC, slowly falling win rate, creeping churn** — each too gradual to alarm alone. Hard tripwire: if the latest cohort's **6-month churn runs 3+ points above the trailing-12-month average**, you're acquiring outside ICP. Negative scoring (suppressing bad-fit) has cut lead volume ~40% while lifting win rate ~20%+ — fewer, righter accounts win.
 
-## Quality Checklist
-- [ ] Objectives are measurable (OKR format)
-- [ ] Analysis is evidence-based (not opinion)
-- [ ] Resource constraints acknowledged
-- [ ] Timeline has specific milestones
-- [ ] Review cycle built into the plan
+Go deeper: Bob Moesta, *Demand-Side Sales 101* + the switch-interview method at jobstobedone.org (forces of progress, timeline interviewing). For drift/operationalization: "your ICP is static, or doesn't exist at all" (demandloops.substack.com).

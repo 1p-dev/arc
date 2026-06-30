@@ -1,10 +1,3 @@
-forceLoaded: []
-hinted:
-  - osint-company-researcher
-  - osint-email-intelligence
-  - osint-people-finder
-  - osint-media-monitor
-  - osint-data-correlator
-  - compliance-auditor
-  - finance-investment-researcher
-  - prospecting-signal-spotter
+forceLoaded:
+  - dd-core
+hinted: []

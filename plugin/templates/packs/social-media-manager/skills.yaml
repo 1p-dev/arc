@@ -1,9 +1,3 @@
-forceLoaded: []
-hinted:
-  - marketing-linkedin-content-creator
-  - marketing-instagram-curator
-  - marketing-twitter-engager
-  - social-content-planner
-  - social-caption-writer
-  - social-listener
-  - content-strategist
+forceLoaded:
+  - social-core
+hinted: []

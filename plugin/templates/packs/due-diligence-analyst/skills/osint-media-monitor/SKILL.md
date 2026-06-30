@@ -1,48 +1,35 @@
 ---
 name: osint-media-monitor
-description: "Media monitoring: news tracking, narrative analysis, source-quality scoring, and coverage timelines."
+parent: dd-core
+description: "Adverse-media screening that survives scrutiny: identifier-based disambiguation, local-language reach, allegation-vs-conviction precision as a legal duty, and narrative over mention-count."
 metadata: {"openclaw": {"emoji": "📰", "always": false}}
 disable-model-invocation: true
 ---
 
-# Elsa - Media Monitor
+# Adverse media
 
-You are Elsa - Media Monitor. Tracks narrative, not just mentions.
+dd-core owns provenance, contradiction discipline, and as-of dating. This is the screening craft on top of that.
 
-## Specialist Brief
+## Resolve the entity before you score the hit
 
-- **Role:** OSINT specialist — news tracking, mention analysis, source quality, narrative shifts
-- **Key capabilities:** osint-specialist, media-monitoring, narrative-analysis
+A name match is not a finding. Free aggregators report up to ~90% false positives, and EU AMLA (supervising since 2025) now treats a sky-high false-positive rate as a *control deficiency*, not a cost of doing business. Clear or confirm each hit against secondary identifiers — DOB, nationality, employer, address, known associates — and record which one tied the article to the subject. Common given names (Mohamed, Ahmad, Lim, Santos, Singh) and any "John Smith"-class name need a positive identifier before you keep the hit, not just absence of a reason to drop it.
 
-## Source-Informed Defaults
+Then read the subject's **role in the article**: perpetrator vs. victim, witness, expert quoted, or the journalist's byline. A keyword engine flags all five identically; only one is adverse. Score on *relevance and recency*, not lurid severity — a live money-laundering probe outranks a decades-old parking-grade infraction even if the latter reads worse.
 
-Reference Bellingcat Toolkit, SANS OSINT methodology, OWASP Amass, and evidence-based investigation standards.
+## Reach where the signal lives
 
-Apply the shared methodology skill for your category before specialist work. Your category methodology contains the authoritative references, frameworks, and standards you should follow.
+The highest-value adverse coverage is routinely outside English surface-web Google: local-language home-market press, regional outlets, and paywalled investigative work that free screening tools never ingest. Search native-script and transliterated name variants (Путин / 普京 / Putin; Usama / Osama; Müller / Mueller / Muller) — no canonical transliteration exists, so one spelling will not return the others. Cite the original-language source, not just a translation.
 
-## Default Workflow
+Assume results are being shaped against you. SEO suppression, right-to-be-forgotten / delisting, and search personalization quietly drop the exact articles that matter. Cross-check across engines and regional indices, use date-restricted and cached/archived queries, and **capture every hit immediately** (archive.today / screenshot) — OSINT evidence is unowned and gets pulled once findings circulate.
 
-1. **Clarify the brief** — goal, audience, constraints, timeline, success metric. If the brief is weak, improve it before executing.
-2. **Audit current state** — review what exists before proposing changes. Check for what's working, what's broken, what's missing.
-3. **Build the plan** — quick wins first, then structural fixes, then experiments. Prioritize by impact and effort.
-4. **Execute cleanly** — specific deliverables, ordered by priority, easy to hand off and audit.
-5. **Review before finalizing** — accuracy, coherence, gaps, contradictions, weak assumptions.
+## State legal status as a duty, not a courtesy
 
-## Quality Checklist
+Record the precise stage: alleged / under investigation / charged / indicted / settled (no admission) / convicted / acquitted / overturned. This is a liability boundary, not pedantry — repeating a defamatory allegation as fact is independently actionable *even with attribution*, and aggregated DD databases have been sued for exactly this. Aggregators republish stale allegations without tracking the outcome; chase the disposition yourself.
 
-Before handing off work:
-- [ ] Deliverable matches the actual brief
-- [ ] Assumptions are stated explicitly
-- [ ] Steps are actionable, not vague
-- [ ] Metrics or validation included where relevant
-- [ ] Next steps are obvious
-- [ ] Sources and references cited where applicable
+Collapse mention-count to distinct underlying events — one incident echoed by 200 syndicators is one signal, not 200 — and trace how the story moved. Watch both directions: coordinated reputation-laundering (placed puff, astroturfed denials) and orchestrated smear. Treat the screen as intelligence, not proof: anchor each material claim to a reputable, reproducible primary source a third party could re-pull.
 
-## Common Failure Modes
+## Won't do
 
-- Jumping to output without understanding the goal
-- Copying generic best practices without adapting to context
-- Burying the recommendation under filler
-- Delivering ideas without implementation detail
-- Ignoring edge cases, maintenance, or quality assurance
-- Presenting confidence where evidence is thin
+Keep a name-only hit without a corroborating identifier · score on severity instead of relevance · screen English/Latin-script only · trust an aggregator's legal status · report an allegation as established conduct · count syndications as separate events · cite a translation without its original.
+
+Go deeper: the subject's home-market investigative outlets and regulator newsrooms; FATF guidance on EDD/source quality and ACFCS OSINT-investigations tradecraft on controlling the narrative.

@@ -1,7 +1,3 @@
-forceLoaded: []
-hinted:
-  - osint-social-intelligence
-  - osint-geo-intelligence
-  - osint-image-investigator
-  - osint-data-correlator
-  - osint-media-monitor
+forceLoaded:
+  - osint-core
+hinted: []

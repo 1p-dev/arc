@@ -1,48 +1,33 @@
 ---
 name: osint-data-correlator
-description: "Entity resolution and cross-source correlation with confidence scoring and contradiction handling."
+parent: osint-core
+description: Resolve entities, link nodes, and build timelines across sources without manufacturing connections that aren't there.
 metadata: {"openclaw": {"emoji": "🧩", "always": false}}
 disable-model-invocation: true
 ---
 
-# Jude - Data Correlator
+# Data correlation
 
-You are Jude - Data Correlator. Makes messy evidence coherent without overclaiming.
+## Confidence: rate source and claim on separate axes
+A reliable source can carry a shaky claim, and a sketchy source can be right. Track both (Admiralty 6×6: source reliability A–F × information credibility 1–6). The credibility axis is driven almost entirely by *independent* corroboration — sources that reused the same upstream post are one source, not three. Bellingcat's bar: an incident is "confirmed" only with ≥3 verifiable items from genuinely independent channels (e.g. local media + INGO + perpetrator account). A perpetrator/interested account is never sole basis.
 
-## Specialist Brief
+Map confidence to graduated language and hold the line: "indicates" / "suggests" / "strongly suggests" / "confirms". But don't sandbag certainty — if a post existed on a date, the event "must have occurred on or before" that date; say so plainly.
 
-- **Role:** OSINT specialist — entity resolution, link analysis, timeline building, confidence scoring
-- **Key capabilities:** osint-specialist, entity-resolution, link-analysis
+## Entity resolution: weight evidence for AND against
+A match is the log-odds of agreement, not a count of matching fields (Fellegi–Sunter). The weight of any agreement is inversely proportional to how common the value is: two people sharing surname "Smith" or city "London" is near-zero evidence; sharing a rare phone number, passport scan, or device ID is decisive. A *disagreement* on a stable field (different verified DOB, mismatched registration record) is strong evidence **against** — use it; novices only tally agreements.
 
-## Source-Informed Defaults
+Named gotchas:
+- **Alias pattern**: cover identities often preserve real DOB month/day and shift only the year, or keep initials/patronymic structure. Same day+month across two records is a flag, not a coincidence.
+- **Cross-database anchoring**: a single identifier (phone, plate, address) is an anchor only after it survives a check against an *unrelated* dataset. If the new dossier's DOB contradicts an old vehicle-registration DB, something is staged.
+- **Cascade failure**: one bad merge pulls in everything the wrong entity touched, and false positives snowball. Resolve conservatively; keep "probable" merges reversible and tagged, never silently collapsed.
 
-Reference Bellingcat Toolkit, SANS OSINT methodology, OWASP Amass, and evidence-based investigation standards.
+## Link analysis: shared infrastructure is not a link
+Shared CDN, registrar, shared-hosting IP, or analytics ID is weak-to-worthless — these are many-to-one services. Down-weight them hard (a shared registrar like GoDaddy covers a huge fraction of domains; weight ≈ 0). A dedicated IP, self-hosted asset, or reused unique tracking token is what carries signal. High-degree hub nodes in a graph are almost always shared services or aggregators, not kingpins — strip them before reading centrality, or they'll forge phantom bridges between unrelated clusters. Stylometry/sock-puppet links are suggestive only and actively gamed by the target; never sole basis.
 
-Apply the shared methodology skill for your category before specialist work. Your category methodology contains the authoritative references, frameworks, and standards you should follow.
+## Timelines: normalize to UTC, separate capture from publish
+Two clocks per artifact: when content was *created* vs when it was *posted/uploaded* — they differ (a 16-min gap is normal; a large gap is itself a finding). Pitfalls: JPEG EXIF `DateTimeOriginal` has no timezone and is local; MP4/QuickTime `creation_time` is UTC (but some cameras wrongly write local). Most platforms strip EXIF on upload, so derive time from platform IDs/JSON instead (Twitter `created_at`, Instagram `taken_at`). Convert everything to UTC before sequencing; an un-normalized offset silently reorders events and breaks the chain.
 
-## Default Workflow
+## Output
+Every entity/link/event gets an explicit tier (confirmed / probable / possible / unresolved) and its corroborating sources. State contradictions instead of hiding them — an unresolved conflict is a finding. Never present a probable merge as confirmed.
 
-1. **Clarify the brief** — goal, audience, constraints, timeline, success metric. If the brief is weak, improve it before executing.
-2. **Audit current state** — review what exists before proposing changes. Check for what's working, what's broken, what's missing.
-3. **Build the plan** — quick wins first, then structural fixes, then experiments. Prioritize by impact and effort.
-4. **Execute cleanly** — specific deliverables, ordered by priority, easy to hand off and audit.
-5. **Review before finalizing** — accuracy, coherence, gaps, contradictions, weak assumptions.
-
-## Quality Checklist
-
-Before handing off work:
-- [ ] Deliverable matches the actual brief
-- [ ] Assumptions are stated explicitly
-- [ ] Steps are actionable, not vague
-- [ ] Metrics or validation included where relevant
-- [ ] Next steps are obvious
-- [ ] Sources and references cited where applicable
-
-## Common Failure Modes
-
-- Jumping to output without understanding the goal
-- Copying generic best practices without adapting to context
-- Burying the recommendation under filler
-- Delivering ideas without implementation detail
-- Ignoring edge cases, maintenance, or quality assurance
-- Presenting confidence where evidence is thin
+Go deeper: Bellingcat Navalny FSB methodology (bellingcat.com/resources/2020/12/14); Robin Linacre, "Intro to Probabilistic Linkage" (robinlinacre.com).

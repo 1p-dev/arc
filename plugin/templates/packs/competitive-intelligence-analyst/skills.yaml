@@ -1,11 +1,6 @@
-forceLoaded: []
-hinted:
-  - osint-website-analyst
-  - osint-backlink-investigator
-  - osint-media-monitor
-  - osint-social-intelligence
-  - seo-competitor-analyst
-  - product-trend-researcher
-  - social-listener
-  - prospecting-signal-spotter
-  - strategy-market-researcher
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: intel-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - intel-core
+hinted: []

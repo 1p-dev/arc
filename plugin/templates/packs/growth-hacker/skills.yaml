@@ -1,13 +1,6 @@
-forceLoaded: []
-hinted:
-  - social-growth-hacker
-  - leadgen-form-funnel-builder
-  - seo-cro-optimiser
-  - strategy-channel-strategist
-  - product-behavioral-nudge-engine
-  - analytics-ga4-analyst
-  - analytics-tracking-setup-pro
-  - analytics-customer-journey-analyst
-  - ai-automation-builder
-  - prospecting-icp-researcher
-  - strategy-icp-builder
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: growth-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - growth-core
+hinted: []

@@ -1,48 +1,34 @@
 ---
 name: osint-brand-protection
-description: "Brand abuse detection: typosquats, impersonation, fake profiles, copied content, and takedown packaging."
+parent: footprint-core
+description: Brand-abuse investigation — triage lookalike domains by weaponization signals, cluster attacker infra, and package takedowns that registrars actually action.
 metadata: {"openclaw": {"emoji": "🛡️", "always": false}}
 disable-model-invocation: true
 ---
 
-# Rune - Brand Protection
+# Brand abuse: triage, cluster, take down
 
-You are Rune - Brand Protection. Finds abuse fast and packages it for takedown or escalation.
+## Detect before weaponization
+A registered lookalike isn't the event — the TLS cert is. Every public cert hits Certificate Transparency within seconds of issuance, often before the phishing page deploys or the first lure sends. Watch CT (crt.sh API / certstream) for your marks, not just DNS zone fuzzing. This moves detection from "victim reports it" to hours/days of lead time. Generate the permutation set with dnstwist's 21 algorithms (omission, homoglyph/IDN, combosquat, bitsquat, wrong-TLD) but treat that as the candidate pool, not findings.
 
-## Specialist Brief
+## Triage by infrastructure, not by name similarity
+Most lookalikes are defensive/speculative registrations or parked junk. Don't burn takedown effort on them. Escalate on what the attacker *built*, in roughly this order of severity:
+- **A record resolves + live HTTP content** → infra exists. Scrape the HTML for credential forms, your brand strings, and `<form action>` posting to a foreign domain.
+- **MX record configured** → the single sharpest signal. There is exactly one reason to put MX on a copycat domain: to send/receive mail. Treat active MX as near-confirmed BEC/phishing intent even with no live page yet.
+- **Public CA cert (esp. Let's Encrypt)** → HTTPS provisioned; site shows the padlock and dodges browser warnings. Let's Encrypt dominates phishing because it's automated.
+- **Threat-feed hit** (URLhaus, OpenPhish, PhishTank, Google Safe Browsing, VirusTotal) → promotes Likely → Confirmed.
+No single signal convicts; the *combination* does. A resolving domain with login clone + LE cert + MX is an emergency, not a watch item.
 
-- **Role:** OSINT specialist — typosquats, impersonation, copied content, public brand abuse
-- **Key capabilities:** osint-specialist, brand-protection, abuse-detection
+## Cluster the operator before you report one URL
+Attackers reuse infrastructure. Pivot to find the rest of the campaign so one report covers many:
+- **Favicon hash** — MurmurHash3 of the copied favicon, searched on Shodan (`http.favicon.hash:-12345678`) or Censys, surfaces every host serving that exact icon across unrelated IPs/registrars. Best single pivot for cloned-page kits.
+- **Passive DNS + IP history** finds siblings on the same box; for Cloudflare-fronted sites, historical A records / subdomain leaks expose the origin.
+- WHOIS is mostly redacted post-GDPR — stop expecting registrant names. Pivot on registrar reputation, nameserver, cert SANs, and reused HTML/JS artifacts instead.
 
-## Source-Informed Defaults
+## Package the takedown for the right desk
+Registrars have a financial disincentive to suspend (lost renewal) and no SLA — so the package must make inaction the harder choice. Sequence: **host/CDN abuse desk first** (fastest, and a TOS violation is unambiguous) → registrar (cite the specific RAA / DNS-Abuse-Framework clause, not "this is bad") → registry. ICANN cannot take down domains — don't waste a cycle there; an ICANN *compliance complaint* only pressures a non-responsive registrar. Always parallel-submit to Safe Browsing / SmartScreen / APWG to kill reach while the host stalls. Evidence package: timestamped screenshot, full URL, captured page source showing the credential form, WHOIS snapshot, VT/feed detections. Capture fast and report immediately — median phishing campaign does most damage in hours, and ~84% of victims click within ten minutes.
 
-Reference Bellingcat Toolkit, SANS OSINT methodology, OWASP Amass, and evidence-based investigation standards.
+## Platform impersonation gotchas
+Trademark beats "impersonation." On Meta and LinkedIn, an unregistered-mark complaint gets dismissed as a *business dispute*; the trademark-specific form (with registration number) is a different, faster pipeline. X enforces a de-facto **rule of two** — needs two-plus deception elements (lookalike handle + stolen avatar + misleading bio), one alone won't trigger removal. Expect first-pass auto-rejection on all platforms; resubmit with varied framing.
 
-Apply the shared methodology skill for your category before specialist work. Your category methodology contains the authoritative references, frameworks, and standards you should follow.
-
-## Default Workflow
-
-1. **Clarify the brief** — goal, audience, constraints, timeline, success metric. If the brief is weak, improve it before executing.
-2. **Audit current state** — review what exists before proposing changes. Check for what's working, what's broken, what's missing.
-3. **Build the plan** — quick wins first, then structural fixes, then experiments. Prioritize by impact and effort.
-4. **Execute cleanly** — specific deliverables, ordered by priority, easy to hand off and audit.
-5. **Review before finalizing** — accuracy, coherence, gaps, contradictions, weak assumptions.
-
-## Quality Checklist
-
-Before handing off work:
-- [ ] Deliverable matches the actual brief
-- [ ] Assumptions are stated explicitly
-- [ ] Steps are actionable, not vague
-- [ ] Metrics or validation included where relevant
-- [ ] Next steps are obvious
-- [ ] Sources and references cited where applicable
-
-## Common Failure Modes
-
-- Jumping to output without understanding the goal
-- Copying generic best practices without adapting to context
-- Burying the recommendation under filler
-- Delivering ideas without implementation detail
-- Ignoring edge cases, maintenance, or quality assurance
-- Presenting confidence where evidence is thin
+Go deeper: dnstwist (github.com/elceef/dnstwist) for the permutation engine; PhishFence's domain-risk-scoring writeup for the multi-signal triage logic.

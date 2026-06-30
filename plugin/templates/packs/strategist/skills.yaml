@@ -1,11 +1,6 @@
-forceLoaded: []
-hinted:
-  - strategy-marketing-strategist
-  - strategy-market-researcher
-  - strategy-icp-builder
-  - strategy-campaign-planner
-  - strategy-channel-strategist
-  - strategy-quarterly-planner
-  - strategy-brief-writer
-  - prospecting-icp-researcher
-  - analytics-kpi-strategist
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: strategy-core) and are installed into the agent's workspace
+# by the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - strategy-core
+hinted: []

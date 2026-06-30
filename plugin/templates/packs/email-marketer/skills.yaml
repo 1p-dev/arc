@@ -1,11 +1,6 @@
-forceLoaded: []
-hinted:
-  - email-automation-builder
-  - email-copywriter
-  - email-designer
-  - email-deliverability-pro
-  - email-list-manager
-  - email-reengagement-specialist
-  - email-ecommerce-pro
-  - email-ab-test-strategist
-  - leadgen-form-funnel-builder
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: email-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - email-core
+hinted: []
