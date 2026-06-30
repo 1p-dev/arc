@@ -1,0 +1,5 @@
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: inquiry-core) and are installed into the agent's workspace.
+forceLoaded:
+  - inquiry-core
+hinted: []

@@ -1,0 +1,7 @@
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: meeting-scribe-core) and are installed into the agent's
+# workspace by the forge — no `hinted` needed; the core controls which branch
+# loads when via skills_load.
+forceLoaded:
+  - meeting-scribe-core
+hinted: []

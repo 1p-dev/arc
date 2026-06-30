@@ -1,0 +1,5 @@
+# success-core is force-loaded; its ROUTER table names each branch.
+# The core routes branches (success-*) that are installed to the workspace.
+forceLoaded:
+  - success-core
+hinted: []
