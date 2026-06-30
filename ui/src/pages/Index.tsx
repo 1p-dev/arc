@@ -5,6 +5,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 
 import { useParams, useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import type { ChatKickoffState } from "@/lib/chatKickoff";
+import { isWelcomeSessionKey, WELCOME_KICKOFF } from "@/lib/welcomeSession";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
@@ -1158,6 +1159,19 @@ export default function Dashboard() {
     return { text, displayText: text, onlyWhenEmpty: true } as const;
   }, [location.state]);
 
+  // First-meeting (welcome) auto-send. A forged agent that shipped a
+  // welcome-pek.md gets a fixed session path `agent:<id>:aa:welcome` (the
+  // create flow relays it as a plain link). Landing here -- recognised purely by
+  // the key suffix, no router state needed -- fires a HIDDEN kickoff so the agent
+  // opens its own first meeting (reads welcome-pek.md + USER.md, asks what's
+  // missing). onlyWhenEmpty means a reload mid-meeting resumes instead of
+  // re-triggering. Generalises the onboarding kickoff (pinned to main) to any
+  // agent. See ui/src/lib/welcomeSession.ts.
+  const welcomeAutoSend = useMemo(
+    () => (isWelcomeSessionKey(sessionKeyFromPath) ? WELCOME_KICKOFF : undefined),
+    [sessionKeyFromPath],
+  );
+
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
   useEffect(() => {
@@ -1234,7 +1248,7 @@ export default function Dashboard() {
           // nothing needs to happen at call end — the freeze releases through
           // the normal navigate-away / new-chat / agent-switch paths.
           onVoiceSessionCreated={handleChatStarted}
-          autoSendMessage={flowAutoSend ?? kickoffAutoSend}
+          autoSendMessage={flowAutoSend ?? welcomeAutoSend ?? kickoffAutoSend}
           centerOnEmpty={!sessionKeyFromPath && !isMobile}
           historyLoading={historyLoading}
           welcomeMessage={

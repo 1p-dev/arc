@@ -290,6 +290,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         workspace: outcome.workspaceDir,
         knowledgeWritten: outcome.applied.knowledgeWritten,
         skillsForceLoaded: outcome.applied.forceLoaded,
+        ...(outcome.applied.welcomeMeeting ? { welcomeUrl: `/chat/agent/${outcome.agentId}/aa/welcome` } : {}),
       });
     } catch (err: any) {
       respond(false, { error: "create_failed", message: err?.message ?? String(err) });
@@ -468,15 +469,21 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       }
 
       const pendingTools = Array.isArray(draft.tools) ? draft.tools : [];
+      // First-meeting link when the pack shipped welcome-pek.md (4-segment
+      // session path so the UI router treats it as a session key, like
+      // ONBOARDING_SESSION_PATH). The Forge UI surfaces it as "meet your new
+      // agent" after a successful commit.
+      const welcomeUrl = outcome.applied.welcomeMeeting ? `/chat/agent/${outcome.agentId}/aa/welcome` : undefined;
       respond(true, {
         agentId: outcome.agentId,
         created: true,
         workspace: outcome.workspaceDir,
         knowledgeWritten: outcome.applied.knowledgeWritten,
         skillsForceLoaded: outcome.applied.forceLoaded,
+        ...(welcomeUrl ? { welcomeUrl } : {}),
         pendingTools,
         sandbox: !!draft.sandbox,
-        message: `Agent '${outcome.agentId}' forged${draft.sandbox ? " (sandboxed)" : ""}. ${pendingTools.length > 0 ? `${pendingTools.length} tool definition(s) pending review -- main should walk tool-author before installing.` : "Ready to open."}`,
+        message: `Agent '${outcome.agentId}' forged${draft.sandbox ? " (sandboxed)" : ""}.${welcomeUrl ? " First meeting ready." : ""} ${pendingTools.length > 0 ? `${pendingTools.length} tool definition(s) pending review -- main should walk tool-author before installing.` : "Ready to open."}`,
       });
     } catch (err: any) {
       respond(false, { error: "forge_commit_failed", message: err?.message ?? String(err) });

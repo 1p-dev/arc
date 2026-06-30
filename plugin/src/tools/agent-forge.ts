@@ -108,18 +108,27 @@ export function createAgentForgeTool() {
       // so 2 dead-ends). See ui/src/pages/Index.tsx:855-865.
       const chatUrl = `/chat/${outcome.agentId}`;
       const agentUrl = `/agents/${outcome.agentId}`;
+      // First-meeting link. When the pack shipped a welcome-pek.md, the agent has
+      // an onboarding chat: this URL is a session path (must be the 4-segment
+      // `/chat/agent/<id>/aa/welcome` form so the UI router reads it as a session
+      // key, mirroring ONBOARDING_SESSION_PATH). Landing there auto-sends a hidden
+      // kickoff that opens the agent's first meeting. Relay it with the operator
+      // copy; do NOT auto-open it -- the operator clicks when ready.
+      const welcomeMeeting = !!outcome.applied.welcomeMeeting;
+      const welcomeUrl = welcomeMeeting ? `/chat/agent/${outcome.agentId}/aa/welcome` : undefined;
       return toolText({
         created: true,
         agentId: outcome.agentId,
         workspace: outcome.workspaceDir,
         chatUrl,
         agentUrl,
+        ...(welcomeUrl ? { welcomeUrl, welcomeMeeting: true } : {}),
         skillsForceLoaded: outcome.applied.forceLoaded,
         installedSkills: outcome.applied.installedSkills,
         knowledgeWritten: outcome.applied.knowledgeWritten,
         pendingTools,
         sandbox: !!spec.sandbox,
-        message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed. Chat: ${chatUrl} · Detail: ${agentUrl}.${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
+        message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed. Chat: ${chatUrl} · Detail: ${agentUrl}.${welcomeUrl ? ` First meeting ready -- relay to the operator: "meet your new agent, it has some questions for you" -> ${welcomeUrl}` : ""}${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,
       });
     },
   };

@@ -36,6 +36,13 @@ export interface ApplyPackResult {
   knowledgeWritten: number;
   /** Pack skill slugs newly installed into <workspace>/skills/. */
   installedSkills: string[];
+  /**
+   * True when the pack shipped a `welcome-pek.md` (first-meeting instructions)
+   * and it was installed into the agent's workspace. Callers surface a "first
+   * meeting" link so the operator can open the agent's onboarding chat. Manual /
+   * craft specs (no pack) leave this false -- no first meeting is offered.
+   */
+  welcomeMeeting: boolean;
 }
 
 /**
@@ -49,6 +56,7 @@ export interface ApplyPackResult {
  *   5. Tag the agent (category from template, or domain fallback)
  *   6. Install the pack's bundled skill bodies into <workspace>/skills/
  *   7. Overwrite the avatar with the pack's bytes
+ *   8. Install the pack's welcome-pek.md (first-meeting instructions)
  *
  * Extracted from `agent.forge.commit` so EVERY creation path (the Forge UI,
  * the conversational create-agent worker flow, and the live-synthesis hook)
@@ -356,5 +364,29 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  return { forceLoaded, hinted, knowledgeWritten: knowledge.length, installedSkills };
+  // 8) Install the pack's welcome-pek.md (first-meeting instructions) into the
+  //    agent's workspace. Packs ship welcome-pek.md at the pack ROOT -- a sibling
+  //    of skills/ -- so it lives at dirname(packSkillsDir) for BOTH bundled and
+  //    synthesised packs (materialisePack returns <root>/skills for each). When
+  //    present, the create flow surfaces a "first meeting" link; clicking it
+  //    lands on /chat/agent/<id>/aa/welcome, whose hidden kickoff tells the agent
+  //    to read welcome-pek.md + USER.md and run its onboarding chat. Manual /
+  //    craft specs ship no pack (packSkillsDir omitted) -> no welcome-pek ->
+  //    welcomeMeeting stays false and no first meeting is offered.
+  let welcomeMeeting = false;
+  if (packSkillsDir) {
+    try {
+      const welcomeSrc = nodePath.join(nodePath.dirname(packSkillsDir), "welcome-pek.md");
+      const welcomeBody = await fs.readFile(welcomeSrc, "utf-8").catch(() => null);
+      if (welcomeBody != null) {
+        await fs.writeFile(nodePath.join(workspaceDir, "welcome-pek.md"), welcomeBody, "utf-8");
+        welcomeMeeting = true;
+        logger.info(`[forge.commit] installed welcome-pek.md (first meeting) for ${newAgentId}`);
+      }
+    } catch (err) {
+      logger.warn(`[forge.commit] failed to install welcome-pek.md for ${newAgentId}: ${err}`);
+    }
+  }
+
+  return { forceLoaded, hinted, knowledgeWritten: knowledge.length, installedSkills, welcomeMeeting };
 }
