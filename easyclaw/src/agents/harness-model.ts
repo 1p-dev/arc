@@ -42,12 +42,10 @@ export function resolveHarnessModel(
   harness: string,
   opts?: { cfg?: OpenClawConfig },
 ): string | undefined {
-  const spec = HARNESS_MODEL_SPEC[harness];
-  if (!spec) {
-    return undefined;
-  }
   try {
-    // 1. Operator route on the text-keyed harness scope. A bare {scope} context only
+    // 1. Operator route on the text-keyed harness scope. Works for ANY harness — the
+    //    three known ones AND any future/unknown acpx harness (kimi, opencode, …): an
+    //    operator just routes `scope=harness:<name>`. A bare {scope} context only
     //    matches an explicit scope rule (no agent/surface/session predicates set), and
     //    `harness:<name>` is intentionally not a known role, so it never triggers the
     //    generic coding capability fallback (which would be cross-provider).
@@ -58,7 +56,16 @@ export function resolveHarnessModel(
       // an empty fallbacks — read primary, not fallbacks[0].
       return modelKey(route.primary.provider, route.primary.model);
     }
-    // 2. Catalogue default for the harness's provider — subscription-billed harnesses only.
+    // 2. Catalogue auto-default — only for KNOWN harnesses, where we know the provider
+    //    AND whether it's plan-billed. An unknown/future harness with no operator route
+    //    falls through here to keep its own baked default (no guessing its provider).
+    const spec = HARNESS_MODEL_SPEC[harness];
+    if (!spec) {
+      return undefined;
+    }
+    // Subscription-billed harnesses (claude/codex run on plan-quota OAuth accounts) get a
+    // silent catalogue default; per-token ones (gemini on the google API key) do NOT —
+    // they must be operator-routed (step 1) to opt into the spend.
     if (!spec.subscription) {
       log.info("harness model: no silent default for per-token harness (route to opt in)", {
         harness,
