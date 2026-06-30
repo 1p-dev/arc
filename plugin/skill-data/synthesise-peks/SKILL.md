@@ -40,6 +40,8 @@ Run the process below once for the core and once per branch. For a single new PE
 
    **Existing packs are your highest-value seed.** If the operator names one or more existing PEK packs — to *build on*, *extend*, or *combine* — read those packs first (their `<craft>-core` + branches + ROLE). They're already distilled PEKs, so treat them like ready-made keepers, not raw marketplace skills: mine the method and the territories worth carrying forward. **This is "hybrid": synthesis with packs as inputs — not a separate merge.** When several packs go in, you reconcile them *by judgment* into ONE coherent pack (a single unified `<craft>-core`, overlapping branches deduped, the strongest version of each kept), distilled together with the research below — never a mechanical concat of two packs.
 
+   To read a **bundled catalogue** pack, call `forge_pack_open(packId)` — it returns the pack's on-disk `dir` + a manifest; read the bodies under `<dir>/skills/<slug>/SKILL.md`. A pack you just **synthesised** is already a dir you can read directly. Distil from what you read; never paste it in.
+
 2. **Distil each candidate.** Load `skill-first-principles`. Strip the re-teach — "you are an expert", emoji-headed Identity/Mission sections, generic best-practice lists, fill-in-the-blank templates — and keep **only** the non-obvious specifics: real facts, domain quirks, concrete contracts/tables/procedures. Most collapse to a few lines or nothing. You're looking for experience, wisdom, tips and tricks about the craft.
 
 3. **Interview the operator — their experience is the highest-value input.** Show them the distilled keepers so they react to something concrete, then ask (bundle into `user_prompt`, skip what you know):
