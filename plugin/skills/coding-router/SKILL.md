@@ -43,7 +43,13 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
-**Web or HTML work?** If the request produces a page or site, the *deploy* matters as much as the code — load **`website-builder`** (via `hosting-router`); it owns building it and serving it. The one gotcha worth knowing up front, so you don't load it for a trivial one-pager: a **multi-file** site (HTML + CSS + JS + images) must go out via the **`host_site` static mount** (the temp-hosting method — served at `/__files__/<guid>/` with **relative** asset paths) — a single-file deploy breaks sibling `css`/`js` references. Single-file HTML → `workspace_preview`. More than one file, or unsure → load `website-builder` rather than improvising the deploy.
+**Web or HTML output? Inspect the SHAPE before you preview — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
+
+- **Single self-contained HTML file** (no sibling references) → `workspace_preview`.
+- **Multi-file static app** (an `index.html` *plus* sibling CSS/JS/images/fonts, or multiple pages) → **`host_site`** on the *folder* (static mount, served at `/__files__/<guid>/` with **relative** asset paths), then `preview_url`. **Never `workspace_preview` for HTML that references sibling files** — it serves that one file alone, so the CSS/JS/assets all 404 (the common failure).
+- **Framework / needs a build or dev server** (Vite, Next, anything with a running server) → `host_site` `host-app` (or a dev server) + `preview_url`.
+
+For anything beyond a one-file preview, load **`website-builder`** (via `hosting-router`) — it owns building + serving + the temp-vs-permanent decision. Don't improvise the deploy.
 
 ## Step 2 — Whoever does it, bring the craft
 
@@ -63,28 +69,51 @@ sessions_spawn({
 
 `taskType: "coding"` declares a coding capability **scope** on the worker run (`routingScope: "coding"`), so the model router gives it whatever the catalogue currently grades as a coding-capable, agentic model — resolved at run time, with no model id baked in (it follows the catalogue and the instance's connected providers). It sits **below operator rules**: an operator's own Coding route (Settings → Routing → "Coding") wins, and it's visible there as a scenario. For the bundled `claw` path, `claw-code` already routes its own LLM calls through the gateway proxy, so the model the worker runs on matters only for native spawned workers.
 
-## Step 4 — A harness runs on its OWN provider's models — pick the best one
+## Step 4 — A harness runs on its OWN provider's models — the platform now picks it for you
 
 This is the opposite of Step 3. An external harness (Claude Code, Codex, Gemini) does
-**not** use Easy's model router or `taskType` — it runs on **its own provider's models
-only**, via the account that was connected for it. You cannot make Claude Code use a GPT
-or Gemini model; it uses Anthropic. So you pick the model **inside the harness**, and its
-**default is often not the best for coding** (e.g. `claude --print` defaults to Sonnet,
-not Opus). For real coding work, set the provider's strongest coding model explicitly:
+**not** use Easy's model router or `taskType` for its turns — it runs on **its own
+provider's models only**, via the connected account. You cannot make Claude Code use a GPT
+or Gemini model. And its built-in default is often wrong for coding (e.g. acpx's codex
+default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
 
-| Harness | Provider (connected account) | Set the model with | Best coding model |
-|---|---|---|---|
-| Claude Code | Anthropic | `claude --model <id>` (or `acpx claude --model <id>`) | **Opus 4.8** (`claude-opus-4-8`, alias `opus`) for the hardest work; Sonnet 4.6 (`sonnet`) when speed/cost matters |
-| Codex | OpenAI | `codex --model <id>` / `acpx codex set model '<id>'` | the strongest OpenAI coding tier (e.g. a GPT‑5 codex model at high reasoning) |
-| Gemini | Google | `gemini -m <id>` / `acpx gemini --model <id>` | the strongest Gemini coding model (latest Pro) |
+**On the OpenClaw ACP runtime path (`sessions_spawn runtime:"acp"` — the default in
+`acp-router`), the gateway now resolves and injects the harness model automatically. You do
+NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model selection"):
 
-Rules of thumb:
-- **Default to the provider's top coding model** for anything non-trivial — don't run a
-  hard build on the harness's economy default.
-- A harness can only use models its **connected account** has. If the user wants a model
-  from a *different* provider, that's a different harness, not a flag.
-- Model IDs move — confirm the current best from the provider / model catalogue rather
-  than hardcoding a stale one. For Anthropic, **Opus 4.8** is current-best for coding.
+- the **catalogue's recommended coding model** for the harness's provider, for
+  subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id
+  (Codex `gpt-5.x[high]`, Claude `opus`); **high reasoning by default**;
+- **a per-token harness (Gemini) gets no silent default** — an operator must route
+  `scope=harness:gemini` to opt into the spend;
+- an **operator override** via a `scope=harness:<name>` routing rule always wins;
+- if the harness rejects the id, it falls back to the harness's own default (best-effort).
+
+So for the normal ACP path: **just spawn it** — don't hardcode or set a model.
+
+**Only on the direct `acpx` CLI path** (telephone-game driving, no gateway control plane) do
+you pick the model yourself. Even then **never hardcode an id** — read the catalogue
+(`models.list`), take the harness provider's **recommended + coding** model (flagship-first,
+graded), and pass it: `acpx claude --model <id>` / `acpx codex --model '<id>[high]'` /
+`acpx gemini --model <id>`. A harness can only use models its **connected account** has.
+
+## Harness setup is one-time — record it ready, don't re-run it
+
+A harness's setup **persists per instance**: the CLI (in `/data/state/tools`), the acpx
+config, and the projected/injected credential all survive restarts and image rolls. So once
+a harness is installed and verified, do NOT re-run the whole install + smoke test every
+session:
+
+- **Check first.** When you load a `<harness>-setup` skill, read its **NOTES** — if it
+  records the harness as set up + verified on this instance, use the harness directly.
+- **Cheap re-confirm only if unsure.** `oc_acpx_setup({agent})` reports
+  `acpxPresent / cliInstalled / authConnected / provisioned` with **no model call** — trust
+  that. Run the billed `oc_acp_test` only if that's inconclusive or a live run actually failed.
+- **Record it once.** After a green `oc_acp_test`, append a dated note to that
+  `<harness>-setup` skill's NOTES (via `save_memory`), e.g. *"✅ installed + verified on this
+  instance <date> — use directly; only re-run setup if a run fails auth."* Future sessions
+  then skip straight to using it. The same "verify once, note it ready, re-verify only on
+  failure" pattern applies to other on-demand tools — see `toolbox`.
 
 ## Linked skills
 

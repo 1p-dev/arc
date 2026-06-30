@@ -58,7 +58,7 @@ know, or that a provider rejected (`model_not_found`), are skipped and flagged
 | `job` | a specific job id | job id |
 | `flow` | a specific flow id | flow id |
 | `channel` | message channel | `telegram`, `whatsapp`, ... |
-| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs) |
+| `scope` | what KIND of run (caller-declared `routingScope` on the agent RPC, else the session key's scope segment) | `auto-title` (chat titles), `test` (provider probes), `aa` (web chats), `subagent`, `flow-runtime`, `coding` (code workers/inline coding runs), `reasoning` (research/analysis runs), `harness:<name>` (a coding harness's own model — see below) |
 
 Ops: `eq` (default), `in` (any of a list), `matches` (regex).
 
@@ -73,6 +73,35 @@ inline coding spawns. These two scopes also drive the **built-in capability
 fallback** (precedence step 5): even with no rule, a `coding`/`reasoning` run
 routes to that role's agentic models. Write a `scope=coding` (or
 `scope=reasoning`) rule only to pin a SPECIFIC chain on top of that default.
+
+## Coding-harness model selection (`scope = harness:<name>`)
+
+A coding harness (Claude Code, Codex, Gemini CLI, or any future acpx harness)
+runs its OWN turns on its OWN provider's models — it bypasses Easy's router for
+the LLM call. The gateway still decides which of that provider's models the
+harness uses, and injects it. It picks, in order:
+
+1. **An operator rule on `scope = harness:<name>`** (e.g. `harness:codex`,
+   `harness:claude`, `harness:gemini`, or a future `harness:kimi`). This is the
+   text-keyed override — it works for ANY harness by name, no code change. Set it
+   like any rule: `routing set_rule when:[{provider:"scope",value:"harness:codex"}]
+   models:["<a model from that harness's provider>"] role:"coding"`.
+2. **Else the catalogue's recommended coding model** for the harness's own
+   provider — but **only for subscription-billed harnesses** (Claude Code on the
+   Anthropic OAuth account, Codex on the ChatGPT account; both plan-quota). A
+   **per-token harness (Gemini on the Google API key) gets NO silent default** —
+   route `harness:gemini` explicitly to opt into that spend.
+3. **Else** the harness keeps its own built-in default.
+
+The chosen model is translated into the harness CLI's own id namespace
+(catalogue `harnessModelIdFor`): Codex ids align but get a `[high]` reasoning
+suffix (so Codex runs **high reasoning by default**); Claude maps to its symbolic
+tier (`opus`/`haiku`/`default`, i.e. the capable Opus tier for the recommended
+coding model); others pass through. The translation is best-effort — a model the
+harness rejects falls back to the harness default rather than failing the turn.
+This only applies to the **OpenClaw ACP runtime path** (`sessions_spawn
+runtime:"acp"`); direct `acpx` CLI driving picks the model on the command line
+(see `coding-router`).
 
 ## A run has BOTH an agent AND a surface -- match the right one
 

@@ -40,6 +40,16 @@ Whatever you host, record it in `nano-services` (the registry) so health checks 
 - "Where's my X page in the platform UI?" -> a deep-link to an existing page, `web-ui-pages`. Nothing is being published.
 - "How does Easy itself deploy / update?" -> `easy-deploy`, a platform explainer. Never the path for hosting the operator's own app.
 
+## Pick the method by the output's SHAPE (don't just `workspace_preview`)
+
+Before previewing/hosting web output (especially a coding harness's), inspect what was made:
+
+- **Single self-contained HTML file** → `workspace_preview`.
+- **Multi-file static app** (`index.html` + sibling CSS/JS/images/fonts, or multiple pages) → **`host_site` static mount on the folder** + `preview_url`. **Never `workspace_preview`** here — it serves the one file alone and every sibling asset 404s.
+- **Framework / running server** (Vite, Next, a dev/build server) → `host_site` `host-app` + `preview_url`.
+
+`website-builder` has the full steps; load it for anything past a one-file preview.
+
 ## One disambiguation
 
 A `host_site` static mount is temporary until it is **promoted**; a running server needs **host-app** to stay alive across restarts. `website-builder` owns that permanent-vs-testing decision -- load it and follow it rather than improvising shell.

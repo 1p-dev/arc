@@ -96,17 +96,24 @@ Drive Claude Code with `claude --print` (no PTY). The flags below are **confirme
   (REFUSED under root), works regardless of user. Use `acceptEdits`.
 - **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
   **`--include-partial-messages`** for live token streaming.
-- **Pick the model explicitly: `--model claude-opus-4-8`** (Anthropic's best coding
-  model; confirmed working). Don't rely on the bare `opus` alias, and note `claude
-  --print` defaults to **Sonnet**. Claude Code only uses **Anthropic** models — see
-  `coding-router` Step 4.
+- **In chat (ACP runtime), the platform picks the model for you.** On the
+  `sessions_spawn runtime:"acp"` path the gateway resolves the recommended Anthropic coding
+  model from the catalogue and injects it as the acpx claude tier (`opus`), at high reasoning
+  — operator-overridable via a `scope=harness:claude` routing rule (see `config-routing` →
+  "Coding-harness model selection"). Don't set `--model` there.
+- **Direct-CLI verify path only — pick the model from the catalogue, not from memory.**
+  `claude --print` defaults to **Sonnet** (weaker for hard coding), and model ids go stale —
+  so resolve the **recommended Anthropic coding model from the curated catalogue**
+  (`coding-router` Step 4: `models.list`, the `recommended` + `coding` row for `anthropic`)
+  and pass *that* id to `--model <id>`. Don't hardcode an id. Claude Code only uses
+  **Anthropic** models.
 
 **Default to LIVE STREAMING for anything beyond a one-liner** via **`cli_mirror`** (it
-streams the CLI live into the UI console, like `claw-code` does for `claw`). The
-confirmed recipe:
+streams the CLI live into the UI console, like `claw-code` does for `claw`). Recipe (the
+flags are live-confirmed; resolve `<id>` from the catalogue first — don't paste a literal):
 
 ```
-cli_mirror({ command: "cd $HOME/.openclaw/workspaces/main/<app> && claude --print --model claude-opus-4-8 --permission-mode acceptEdits --output-format stream-json --include-partial-messages --verbose 'Build a ... app'" })
+cli_mirror({ command: "cd $HOME/.openclaw/workspaces/main/<app> && claude --print --model <recommended-anthropic-coding-model> --permission-mode acceptEdits --output-format stream-json --include-partial-messages --verbose 'Build a ... app'" })
 ```
 
 - **Make this your default** for any build / multi-file / long task — a silent run reads
