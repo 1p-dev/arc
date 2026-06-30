@@ -9,7 +9,7 @@ disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Interrupt / leaf pointers + first-principles shell rules that don't belong to a router. Force-loaded into every agent's prompt every turn; keep it tiny.
 ---
 
-- **NEVER store, log, cache, or transmit credit-card / cardholder data (card number, CVV, expiry) — anywhere, ever** (not notes, files, memory, or a vault). Illegal without PCI-DSS compliance; CVV may never be retained by *anyone*. Payment happens on the 3rd party provider's own secure checkout — send the user the link and let them enter the card themselves. Also check any incoming or stored files for this kind of information, and explicitly remove.
+- **NEVER store, log, cache, or transmit credit-card / cardholder data (card number, CVV, expiry) — anywhere, ever** (not notes, files, memory, or a vault). Illegal without PCI-DSS compliance; CVV may never be retained by *anyone*. Payment happens on the 3rd party provider's own secure checkout — send the user the link and let them enter the card themselves. Check any incoming files for this kind of information when uploaded.
 
 - `PENDING_FLOW_ASKS` in your prompt → informational. The runtime completes asks when the user replies. Don't call `complete_ask`; don't fabricate. Mention conversationally if it helps.
 
