@@ -25,7 +25,9 @@ function toolText(obj: unknown) {
  *            + knowledge; you usually only add `name`.
  *   - CRAFT: pass `roleBody` (+ `skills`) for a simple role that resolves to
  *            shared skills (job-worker-<domain>).
- * (SYNTHESISE is wired separately once live-synthesis lands -- build step 6.)
+ *   - SYNTHESISE: pass `synthesisedDir` -> a freshly synthesised pack dir (from
+ *            the `synthesise-peks` skill) fills the spec like PICK; its untrusted
+ *            skills run the fail-closed security gate before install.
  */
 export function createAgentForgeTool() {
   return {
@@ -42,6 +44,7 @@ export function createAgentForgeTool() {
         sandbox?: boolean; emoji?: string; owner?: string;
         knowledge?: Array<{ path: string; content: string }>;
         ownerProfile?: AgentSpec["ownerProfile"];
+        synthesisedDir?: string;
       };
       const name = (p.name ?? "").trim();
       if (!name) {
@@ -85,6 +88,31 @@ export function createAgentForgeTool() {
         if (!spec.knowledge && Array.isArray(tmpl.knowledge)) spec.knowledge = tmpl.knowledge;
         if (tmpl.avatarDataUrl) spec.avatarDataUrl = tmpl.avatarDataUrl;
         if (Array.isArray(tmpl.tools)) spec.tools = tmpl.tools;
+      }
+
+      // SYNTHESISE journey: a freshly synthesised pack DIR (from `synthesise-peks`)
+      // fills the spec exactly like PICK -- but the bytes are UNTRUSTED, so they
+      // run the fail-closed security gate in materialisePack before anything is
+      // installed. Explicit params still win. Mutually exclusive with `pack`.
+      if (!spec.sourceTemplateId && p.synthesisedDir?.trim()) {
+        const dir = p.synthesisedDir.trim();
+        const { loadPackFromDir } = await import("../template-registry.js");
+        const tmpl = await loadPackFromDir(dir);
+        if (!tmpl) {
+          return toolText({ created: false, error: "synthesised_pack_invalid", message: `No valid pack (template.yaml + skills/) at '${dir}'.` });
+        }
+        if (!spec.title) spec.title = tmpl.title;
+        if (!spec.domain) spec.domain = tmpl.domain;
+        if (!spec.description) spec.description = tmpl.description || tmpl.strengths;
+        if (!spec.roleBody) spec.roleBody = tmpl.body;
+        if (!spec.emoji) spec.emoji = tmpl.emoji;
+        if (!spec.owner) spec.owner = tmpl.owner;
+        if (p.sandbox === undefined && tmpl.sandbox !== undefined) spec.sandbox = tmpl.sandbox;
+        if (!spec.skills && tmpl.skills) spec.skills = { forceLoaded: tmpl.skills.forceLoaded, hinted: tmpl.skills.hinted };
+        if (!spec.knowledge && Array.isArray(tmpl.knowledge)) spec.knowledge = tmpl.knowledge;
+        if (tmpl.avatarDataUrl) spec.avatarDataUrl = tmpl.avatarDataUrl;
+        if (Array.isArray(tmpl.tools)) spec.tools = tmpl.tools;
+        spec.source = { kind: "synthesised", dir };
       }
 
       const outcome = await createAgentFromSpec(spec, {

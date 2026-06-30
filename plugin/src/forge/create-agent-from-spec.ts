@@ -3,7 +3,7 @@ import { getConfigPath } from "../openclaw-paths.js";
 import { createAgentCreateTool } from "../tools/agent-create.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
 import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
-import { materialisePack, specPackSource } from "./pack-source.js";
+import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.js";
 import type { AgentSpec } from "./agent-spec.js";
 
 /**
@@ -33,7 +33,7 @@ export interface CreateAgentSuccess {
 
 export interface CreateAgentFailure {
   ok: false;
-  /** Machine code: `missing_fields` | `id_unavailable` | `create_failed`. */
+  /** Machine code: `missing_fields` | `id_unavailable` | `create_failed` | `pack_verify_failed`. */
   error: string;
   /** For `create_failed`, the raw `agent_create` error payload to relay. */
   detail?: unknown;
@@ -116,6 +116,22 @@ export async function createAgentFromSpec(
     return { ok: false, error: "id_unavailable", message: "Could not derive a unique agent id. Pick a different name." };
   }
 
+  // 0) Resolve + VERIFY the pack BEFORE minting. Untrusted packs (synthesised
+  //    today, remote later) run the fail-closed security gate inside
+  //    materialisePack; a failure refuses the forge cleanly RIGHT HERE -- no
+  //    agent is created, so a rejected pack never leaves an orphan half-built
+  //    shell. Bundled packs are trusted and just resolve to a path. The minted
+  //    agent doesn't exist yet, so nothing depends on it.
+  let packSkillsDir: string | undefined;
+  try {
+    packSkillsDir = await materialisePack(specPackSource(spec), logger);
+  } catch (err) {
+    if (err instanceof PackVerifyError) {
+      return { ok: false, error: "pack_verify_failed", message: err.message, detail: err.detail };
+    }
+    throw err;
+  }
+
   // 1) Create the agent via the standard tool path. Merge the pack's
   //    force-loaded and hinted skills into the agent-entry allow-list so the
   //    pack's real skill set reaches openclaw.json (without this, agent_create
@@ -154,10 +170,8 @@ export async function createAgentFromSpec(
   const newAgentId = parsed.agentId as string;
   const workspaceDir = parsed.workspace as string;
 
-  // 2) Resolve the pack's skills/ dir through the provider seam (bundled
-  //    catalogue today, synthesised/remote later -- the orchestrator stays
-  //    source-agnostic), then layer the pack onto the freshly-created agent.
-  const packSkillsDir = await materialisePack(specPackSource(spec), logger);
+  // 2) Layer the already-resolved (and, for untrusted packs, already-verified)
+  //    pack onto the freshly-created agent.
   const applied = await applyPackToAgent({
     workspaceDir,
     newAgentId,

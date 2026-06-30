@@ -667,6 +667,18 @@ export async function getTemplate(id: string): Promise<AgentTemplate | null> {
   return all.find((t) => t.id === id) ?? null;
 }
 
+/**
+ * Parse a pack directory (template.yaml + ROLE.md + skills.yaml + skills/) into
+ * an `AgentTemplate`, WITHOUT going through the registry. The SYNTHESISE journey
+ * uses this to fill an `AgentSpec` from a freshly synthesised pack dir exactly as
+ * PICK fills it from a bundled template -- same fields, same mapping. Returns
+ * null if the dir is missing template.yaml or is malformed.
+ */
+export async function loadPackFromDir(packDir: string, id?: string): Promise<AgentTemplate | null> {
+  const slug = (id ?? path.basename(packDir)).trim() || "synthesised-pack";
+  return loadPack(packDir, slug, "user");
+}
+
 export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
   return {
     id: t.id,
