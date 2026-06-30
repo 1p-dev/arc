@@ -1,11 +1,6 @@
-forceLoaded: []
-hinted:
-  - prospecting-icp-researcher
-  - prospecting-list-builder
-  - prospecting-outreach-writer
-  - prospecting-linkedin-prospector
-  - prospecting-follow-up-sequencer
-  - prospecting-signal-spotter
-  - prospecting-call-script-writer
-  - leadgen-email-finder
-  - strategy-icp-builder
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: outbound-core) and are installed into the agent's workspace
+# by the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - outbound-core
+hinted: []

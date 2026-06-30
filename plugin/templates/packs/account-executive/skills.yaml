@@ -1,9 +1,6 @@
-forceLoaded: []
-hinted:
-  - sales-discovery-coach
-  - sales-coach
-  - sales-deal-closer
-  - sales-qualifier
-  - sales-objection-handler
-  - sales-pricing-strategist
-  - finance-pricing-architect
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: sales-core) and are installed into the agent's workspace by
+# the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - sales-core
+hinted: []

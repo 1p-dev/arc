@@ -1,5 +1,3 @@
-forceLoaded: []
-hinted:
-  - dubai-real-estate
-  - seo-local-pro
-  - copy-website-copywriter
+forceLoaded:
+  - realty-core
+hinted: []

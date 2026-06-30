@@ -1,6 +1,6 @@
-forceLoaded: []
-hinted:
-  - content-podcast-producer
-  - copy-script-writer
-  - content-webinar-producer
-  - marketing-podcast-strategist
+# Only the core is force-loaded. It is the router for the branch PEKs, which are
+# its children (parent: podcast-core) and are installed into the agent's workspace
+# by the forge — no `hinted` needed; the core controls which branch loads when.
+forceLoaded:
+  - podcast-core
+hinted: []

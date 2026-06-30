@@ -1,5 +1,3 @@
-forceLoaded: []
-hinted:
-  - sales-audit-builder
-  - sales-case-study-builder
-  - finance-proposal-pricer
+forceLoaded:
+  - presales-core
+hinted: []
