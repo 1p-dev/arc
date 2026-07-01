@@ -360,7 +360,14 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           try {
             const { attachFoldToMemorySystem } = await import("./fold-manager.js");
             await attachFoldToMemorySystem(slug);
-          } catch { /* non-fatal — attach later via the UI / fold-api */ }
+          } catch (err) {
+            // Non-fatal — the memory is fully usable, just not yet searchable
+            // (attach later via the UI / fold-api). But LOG the real cause: a
+            // silent no-index (Fold unreachable, root_path rejected, slug
+            // exhausted) must be diagnosable, not invisible. This catch used to
+            // swallow everything, which hid a fold_project=null on forged agents.
+            log("fold-auto-attach-failed", { slug, error: err instanceof Error ? err.message : String(err) });
+          }
         }
 
         return ok({

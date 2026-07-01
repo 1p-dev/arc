@@ -383,11 +383,16 @@ export function createAgentCreateTool() {
       }
 
       // --- e.1) Auto-attach Fold to the agent's working workspace ---
-      // Semantic indexing over the agent's own files (code, KNOWLEDGE/,
-      // past session transcripts). Silently no-ops when Fold is not
-      // configured on this deploy (no FOLD_URL env var). Best-effort:
-      // failure here must not block agent creation -- main can re-run
-      // `fold.attach` later via the `fold-tools` skill (fold-api router).
+      // Semantic indexing over the agent's own WORKING CORPUS (the `fold/`
+      // subdir: legacy engram, KNOWLEDGE spillover). Scoped to `fold/` via
+      // `subdir` -- matching the boot sweep (ensureFoldAttachedForAgentWorkspaces)
+      // -- so it does NOT index the workspace ROOT (ROLE.md/USER.md/
+      // prompt-config.json/avatar.webp). Rooting at the root with include **/*
+      // both leaked those files into search and, because it slugs by the agent
+      // id, raced the agent's memory-system Fold project for the same slug.
+      // Silently no-ops when Fold is not configured on this deploy (no FOLD_URL).
+      // Best-effort: failure here must not block agent creation -- main can
+      // re-run `fold.attach` later via the `fold-tools` skill (fold-api router).
       if (agentWorkspaceId) {
         try {
           const [{ foldAttach }, { isFoldConfigured }] = await Promise.all([
@@ -399,6 +404,7 @@ export function createAgentCreateTool() {
               workspaceId: agentWorkspaceId,
               name,
               description: description ?? `Workspace for the ${name} agent`,
+              subdir: "fold",
             });
           }
         } catch {

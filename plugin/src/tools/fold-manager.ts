@@ -157,14 +157,42 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   const indexedRoot = path.dirname(inboxPath(row.system_root));
   try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
 
-  const project = await client.createProject({
-    slug,
-    name: row.title ?? slug,
-    description: row.purpose ? row.purpose.slice(0, 200) : `Memory system: ${slug}`,
-    provider: "local",
-    root_path: toFoldPath(indexedRoot),
-    include: ["**/*"],
-  });
+  // The Fold PROJECT slug shares a namespace with WORKSPACE projects (foldAttach
+  // slugs a workspace project by the workspace/agent id). For an agent's PRIMARY
+  // memory the memory-system slug == the agent id == its workspace slug, so a
+  // bare create collides with the agent's own workspace-corpus project. Fold
+  // <= 0.5.x returns 409 ALREADY_EXISTS on a duplicate slug (newer Fold
+  // auto-dedups) -- so on a conflict we retry with a `-mem` suffix. The two
+  // projects index DIFFERENT roots (<ws>/fold vs <ws>/memory/memory) and must
+  // stay separate; do NOT merge/relocate the colliding project onto the memory
+  // system. context_search resolves by fold_project_id (UUID) first, slug
+  // second, so the stored slug is cosmetic -- we persist whatever Fold assigns.
+  const slugCandidates = [slug, `${slug}-mem`, `${slug}-mem-2`, `${slug}-mem-3`];
+  let project: FoldProject | undefined;
+  let lastCreateErr: unknown;
+  for (const candidate of slugCandidates) {
+    try {
+      project = await client.createProject({
+        slug: candidate,
+        name: row.title ?? slug,
+        description: row.purpose ? row.purpose.slice(0, 200) : `Memory system: ${slug}`,
+        provider: "local",
+        root_path: toFoldPath(indexedRoot),
+        include: ["**/*"],
+      });
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/\(409\)|already[_ ]exists/i.test(msg)) {
+        lastCreateErr = err; // slug taken (e.g. by the agent's workspace project) -- try the next
+        continue;
+      }
+      throw err; // a real failure (Fold unreachable / bad root_path / ...) -- let the caller log it
+    }
+  }
+  if (!project) {
+    throw lastCreateErr ?? new Error(`fold_slug_exhausted: no free Fold slug for memory system '${slug}'`);
+  }
 
   // Store the full binding (slug + immutable UUID) on the memory_systems row,
   // so context_search resolves it by id first, slug as fallback.
