@@ -789,6 +789,11 @@ const PANEL_COMMANDS = new Set([
   // `forge.start_building` is a legacy alias kept for older main agents
   // that may still try to call it -- it dispatches as a no-op client-side.
   "forge.start_building",
+  // Generic visualiser opener: `panel.open` with a `tool` (e.g. "forge")
+  // opens that visualiser in the right panel from ANY chat -- the same way
+  // an agent surfaces a preview. This is how main "leads in" to the forge
+  // catalogue without the old ?forge=gallery new-chat detour.
+  "panel.open",
   "panel.close",
   "page.navigate",
 ]);

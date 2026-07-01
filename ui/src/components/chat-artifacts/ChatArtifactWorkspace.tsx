@@ -859,6 +859,7 @@ function ChatArtifactWorkspaceView({
       const domains = info.args?.domains as string[] | undefined;
       const templateIds = info.args?.templateIds as string[] | undefined;
       const providerId = info.args?.providerId as string | undefined;
+      const panelTool = info.args?.tool as string | undefined;
 
       switch (command) {
         case "flowdown.focus_step":
@@ -985,6 +986,22 @@ function ChatArtifactWorkspaceView({
           if (isSafeUiPath(path)) {
             if (onPageNavigate) onPageNavigate(path);
             else navigate(path);
+          }
+          break;
+        case "panel.open":
+          // Generic visualiser opener from any chat. Today: the forge
+          // catalogue (browse/select). Opens the pane like a preview so
+          // main can "lead in" to the catalogue without ?forge=gallery.
+          if (panelTool === "forge") {
+            const alreadyForge = state.mode === "active" && (state as { tool?: string }).tool === "forge";
+            if (!alreadyForge) {
+              openForgeGallery();
+              if (gw && sessionKey) {
+                gw.request("forge.session.activate", { sessionKey }).catch(() => {});
+              }
+            }
+            deferExpandRef.current = !isMobile;
+            if (isMobile) setMobileTab("canvas");
           }
           break;
         case "panel.close":
