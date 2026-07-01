@@ -71,6 +71,34 @@ const slugify = (s: string): string =>
    .replace(/[^a-z0-9]+/g, "-")
    .replace(/^-+|-+$/g, "");
 
+/**
+ * The sandbox tag of the pack this spec draws from, or undefined for a
+ * pack-less (craft / manual) spec. Bundled packs resolve via the template
+ * registry; synthesised packs read the pack dir. The tag is AUTHORITATIVE for
+ * the worker-vs-sandbox track decision -- see the guard in createAgentFromSpec
+ * and planning/agent-forge-v2/sandboxed-agent-track.md.
+ */
+async function resolvePackSandboxTag(spec: AgentSpec): Promise<boolean | undefined> {
+  try {
+    const src = spec.source;
+    if (src?.kind === "synthesised") {
+      const { loadPackFromDir } = await import("../template-registry.js");
+      const t = await loadPackFromDir(src.dir);
+      return t ? !!t.sandbox : undefined;
+    }
+    const id = spec.sourceTemplateId || (src?.kind === "bundled" ? src.id : "");
+    if (id) {
+      const { getTemplate } = await import("../template-registry.js");
+      const t = await getTemplate(id);
+      return t ? !!t.sandbox : undefined;
+    }
+  } catch {
+    // If the pack can't be resolved here, the verify/materialise step below
+    // fails loudly; don't block creation on the tag lookup itself.
+  }
+  return undefined;
+}
+
 export async function createAgentFromSpec(
   spec: AgentSpec,
   ctx: CreateAgentFromSpecCtx,
@@ -115,6 +143,24 @@ export async function createAgentFromSpec(
   if (!id) {
     return { ok: false, error: "id_unavailable", message: "Could not derive a unique agent id. Pick a different name." };
   }
+
+  // -1) The pack's sandbox tag is AUTHORITATIVE for the worker-vs-sandbox track.
+  //     A sandbox-tagged (customer-facing) pack can only forge a jailed agent; an
+  //     internal-worker pack can never be forged as sandboxed. This makes the two
+  //     tracks structurally non-crossable from EVERY entrypoint (agent_forge tool,
+  //     agent.forge.commit, createFromTemplate, live synthesis) -- a schema/prompt
+  //     can't be trusted to hold the line. A pack-less craft/manual spec skips this
+  //     (hand-built sandbox agents are allowed). See
+  //     planning/agent-forge-v2/sandboxed-agent-track.md.
+  const packSandboxTag = await resolvePackSandboxTag(spec);
+  const packLabel = spec.sourceTemplateId || (spec.source?.kind === "bundled" ? spec.source.id : "this pack");
+  if (packSandboxTag === true && spec.sandbox === false) {
+    return { ok: false, error: "sandbox_tag_conflict", message: `Pack '${packLabel}' is a customer-facing sandbox pack; it must be forged jailed (sandboxed), not as a non-sandboxed agent.` };
+  }
+  if (packSandboxTag === false && spec.sandbox === true) {
+    return { ok: false, error: "worker_pack_not_sandboxable", message: `Catalogue pack '${packLabel}' is an internal-worker template -- it can't be forged as a sandboxed customer-facing agent. Use a sandbox-tagged pack, or hand-build via the sandboxed-agent skill.` };
+  }
+  if (packSandboxTag === true) spec.sandbox = true; // a sandbox-tagged pack always forges jailed
 
   // 0) Resolve + VERIFY the pack BEFORE minting. Untrusted packs (synthesised
   //    today, remote later) run the fail-closed security gate inside
