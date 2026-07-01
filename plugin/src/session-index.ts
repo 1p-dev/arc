@@ -37,6 +37,10 @@ export type SessionIndexRow = {
   /** True once the user has manually set the title. The auto-titler will not
    *  overwrite a user-set title. See sessionIndexSetTitle. */
   titleSetByUser: boolean;
+  /** True once the LLM auto-titler has titled this session. Makes auto-titling
+   *  run at most once per session (idempotent across reloads/tabs/fast flows),
+   *  independent of any in-memory UI state. See sessionIndexSetTitle. */
+  titleSetByAuto: boolean;
 };
 
 export type SessionIndexListOptions = {
@@ -277,6 +281,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     handoffFromAgentId: row.handoffFromAgentId != null ? String(row.handoffFromAgentId) : null,
     currentPreview: row.currentPreview != null ? String(row.currentPreview) : null,
     titleSetByUser: row.titleSetByUser === 1 || row.titleSetByUser === true,
+    titleSetByAuto: row.titleSetByAuto === 1 || row.titleSetByAuto === true,
   };
 }
 
@@ -554,36 +559,37 @@ export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: 
   ).run(...sqlParams(Math.floor(tokens), now(), sessionKey));
 }
 
-/** Who is setting a session title. A manual rename is `"user"`; the auto-titler
- *  passes `"auto"`. */
-export type TitleSource = "user" | "auto";
+/** Who is setting a session title:
+ *  - `"user"`   -- an explicit human rename (locks the title).
+ *  - `"auto"`   -- the LLM auto-titler (marks the session auto-titled; runs once).
+ *  - `"system"` -- an automatic placeholder/seed ("New Agent", "Edit: <flow>",
+ *    fork copy). Writes display text but sets NO provenance flag, so both the
+ *    auto-titler and a manual rename can still replace it. */
+export type TitleSource = "user" | "auto" | "system";
 
 /**
- * Update a session's title.
+ * Update a session's title, honouring provenance.
  *
- * `source` defaults to `"auto"` -- the safe default, because most callers are
- * *automatic*: placeholder seeds ("New Agent", "Edit: <flow>"), fork title
- * copies, and the auto-titler itself. An `"auto"` write is refused when
- * `titleSetByUser = 1`, so it can never clobber a title the operator typed, and
- * it never sets that flag.
+ * `source` (default `"system"`) decides what happens:
+ *  - `"user"`   -- a human rename. Always wins. A non-empty title locks the
+ *    session (`titleSetByUser = 1`); a blank title clears BOTH provenance flags
+ *    so the session can be auto-titled afresh.
+ *  - `"auto"`   -- the LLM auto-titler. Writes only when the session has no real
+ *    title yet (`titleSetByUser = 0 AND titleSetByAuto = 0`) and marks it
+ *    `titleSetByAuto = 1`, so auto-titling happens at most once -- idempotent
+ *    across reloads, tabs, and races.
+ *  - `"system"` -- an automatic placeholder/seed ("New Agent", "Edit: <flow>",
+ *    fork copy). Writes display text (unless the user owns the title) but sets
+ *    NO provenance flag, so both the auto-titler and a manual rename can still
+ *    replace it. This is the DEFAULT, so a caller that forgets to pass a source
+ *    can never wrongly lock a title (the "stuck on New Agent" bug).
  *
- * Only a genuine manual rename passes `source: "user"` -- and that must ONLY
- * ever come from an explicit human rename (the `session_index.setTitle` RPC
- * does this for UI renames). A `"user"` write always wins and marks the title
- * user-owned, unless the new title is blank, which clears the flag so the
- * session can be auto-titled again.
- *
- * The default is deliberately `"auto"`, not `"user"`: an automatic caller that
- * fell through to `"user"` would lock its placeholder title and permanently
- * block auto-titling (the "stuck on New Agent" bug).
- *
- * Returns whether a row was actually written (false when an auto write was
- * refused because the user owns the title).
+ * Returns whether a row was actually written.
  */
 export function sessionIndexSetTitle(
   sessionKey: string,
   title: string | null,
-  source: TitleSource = "auto",
+  source: TitleSource = "system",
 ): boolean {
   const db = getDb();
   const ts = now();
@@ -597,23 +603,41 @@ export function sessionIndexSetTitle(
        deletedAt = NULL`,
   ).run(...sqlParams(sessionKey, agentId, ts, ts));
 
-  const isUser = source === "user" ? 1 : 0;
-  // A non-empty user title locks the session; a user-blanked title unlocks it;
-  // an auto write leaves the flag untouched.
-  const userLock =
-    isUser && typeof title === "string" && title.trim().length > 0 ? 1 : 0;
-
-  // Update title, keep pinLabel in sync when pinned, and record provenance. The
-  // WHERE clause makes an auto write a no-op once the user owns the title.
-  const res = db.prepare(
-    `UPDATE session_index
-        SET title = ?,
-            pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
-            titleSetByUser = CASE WHEN ? = 1 THEN ? ELSE titleSetByUser END,
-            updatedAt = ?
-      WHERE sessionKey = ?
-        AND (? = 1 OR titleSetByUser = 0)`,
-  ).run(...sqlParams(title, title, isUser, userLock, ts, sessionKey, isUser));
+  let res;
+  if (source === "user") {
+    // A non-empty rename locks the title; a blank rename clears both flags so
+    // the session becomes eligible for auto-titling again.
+    const lock = typeof title === "string" && title.trim().length > 0 ? 1 : 0;
+    res = db.prepare(
+      `UPDATE session_index
+          SET title = ?,
+              pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
+              titleSetByUser = ?,
+              titleSetByAuto = CASE WHEN ? = 1 THEN titleSetByAuto ELSE 0 END,
+              updatedAt = ?
+        WHERE sessionKey = ?`,
+    ).run(...sqlParams(title, title, lock, lock, ts, sessionKey));
+  } else if (source === "auto") {
+    // Auto-title only a session that has no real title yet -- idempotent.
+    res = db.prepare(
+      `UPDATE session_index
+          SET title = ?,
+              pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
+              titleSetByAuto = 1,
+              updatedAt = ?
+        WHERE sessionKey = ? AND titleSetByUser = 0 AND titleSetByAuto = 0`,
+    ).run(...sqlParams(title, title, ts, sessionKey));
+  } else {
+    // System placeholder/seed: write display text unless the user owns the
+    // title; never touch provenance flags.
+    res = db.prepare(
+      `UPDATE session_index
+          SET title = ?,
+              pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
+              updatedAt = ?
+        WHERE sessionKey = ? AND titleSetByUser = 0`,
+    ).run(...sqlParams(title, title, ts, sessionKey));
+  }
   return Number(res?.changes ?? 0) > 0;
 }
 
