@@ -561,11 +561,21 @@ export type TitleSource = "user" | "auto";
 /**
  * Update a session's title.
  *
- * `source` defaults to `"user"` (a manual rename), which always wins and marks
- * the title as user-owned (`titleSetByUser = 1`) -- unless the new title is
- * blank, which clears the flag so the session can be auto-titled again. An
- * `"auto"` write (the auto-titler) is refused when `titleSetByUser = 1`, so a
- * generated title can never clobber a title the operator typed.
+ * `source` defaults to `"auto"` -- the safe default, because most callers are
+ * *automatic*: placeholder seeds ("New Agent", "Edit: <flow>"), fork title
+ * copies, and the auto-titler itself. An `"auto"` write is refused when
+ * `titleSetByUser = 1`, so it can never clobber a title the operator typed, and
+ * it never sets that flag.
+ *
+ * Only a genuine manual rename passes `source: "user"` -- and that must ONLY
+ * ever come from an explicit human rename (the `session_index.setTitle` RPC
+ * does this for UI renames). A `"user"` write always wins and marks the title
+ * user-owned, unless the new title is blank, which clears the flag so the
+ * session can be auto-titled again.
+ *
+ * The default is deliberately `"auto"`, not `"user"`: an automatic caller that
+ * fell through to `"user"` would lock its placeholder title and permanently
+ * block auto-titling (the "stuck on New Agent" bug).
  *
  * Returns whether a row was actually written (false when an auto write was
  * refused because the user owns the title).
@@ -573,7 +583,7 @@ export type TitleSource = "user" | "auto";
 export function sessionIndexSetTitle(
   sessionKey: string,
   title: string | null,
-  source: TitleSource = "user",
+  source: TitleSource = "auto",
 ): boolean {
   const db = getDb();
   const ts = now();
