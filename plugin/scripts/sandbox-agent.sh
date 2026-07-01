@@ -52,7 +52,7 @@
 #   bind remove --mount <path>
 #   bind list   [--user <name>]
 #
-#   check  [--gateway-user <name>]
+#   check  [<agent-id>] [--gateway-user <name>]
 #   repair [--prune]
 #
 # ENVIRONMENT
@@ -780,12 +780,45 @@ cmd_bind_list() {
       }'
 }
 
+# Effective sandbox backend for an agent: per-agent file first
+# (<cfg-dir>/agents/<id>/agent.json -> agent.sandbox.backend), then any inline
+# agents.list entry, then the global sandbox.backend default. Echoes the backend
+# string ("ssh" / "docker" / "local" / ...) or "" when none is configured. The
+# per-agent identity key is exclusively an ssh-backend artifact, so callers gate
+# the identity-file check on this returning "ssh".
+agent_sandbox_backend() {
+  local cfg="$1" agent_id="$2"
+  [ -n "$cfg" ] && [ -f "$cfg" ] || { echo ""; return; }
+  local agent_file; agent_file="$(dirname "$cfg")/agents/$agent_id/agent.json"
+  python3 - "$agent_file" "$cfg" "$agent_id" <<'PY' 2>/dev/null || echo ""
+import json,sys
+af,gf,aid=sys.argv[1],sys.argv[2],sys.argv[3]
+def load(p):
+    try: return json.load(open(p))
+    except Exception: return None
+d=load(af)
+if d:
+    a=d.get("agent") or d
+    b=(a.get("sandbox") or {}).get("backend")
+    if b: print(b); sys.exit()
+g=load(gf) or {}
+for a in ((g.get("agents") or {}).get("list") or []):
+    if a.get("id")==aid:
+        b=(a.get("sandbox") or {}).get("backend")
+        if b: print(b); sys.exit()
+print((g.get("sandbox") or {}).get("backend") or "")
+PY
+}
+
 cmd_check() {
   local gateway_user="$GATEWAY_USER_DEFAULT"
+  local agent_filter=""
   while [ $# -gt 0 ]; do
     case "$1" in
       --gateway-user) gateway_user="$2"; shift 2 ;;
-      *) die "unknown flag: $1" ;;
+      -h|--help) usage; exit 0 ;;
+      --*) die "unknown flag: $1" ;;
+      *) agent_filter="$1"; shift ;;
     esac
   done
 
@@ -821,6 +854,8 @@ cmd_check() {
     if [ "$uid" -ge "$SANDBOX_UID_MIN" ] && [ "$uid" -le "$SANDBOX_UID_MAX" ] \
        && [[ "$name" == oc-* ]] && [[ "$name" != oc-ws* ]]; then
       local agent_id="${name#oc-}"
+      # Optional positional filter: `check <agent-id>` scopes to one agent.
+      if [ -n "$agent_filter" ] && [ "$agent_id" != "$agent_filter" ]; then continue; fi
       local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
       # Only inspect agents we actually manage
@@ -830,7 +865,13 @@ cmd_check() {
       [ -f "$AUTH_KEYS_DIR/$name" ] || issues+=("$(_issue error agent "$agent_id" "authorized_keys missing"    true)")
       sudo test -d "$home"          || issues+=("$(_issue error agent "$agent_id" "home dir missing"           true)")
       sudo test -d "$home/workspace" || issues+=("$(_issue warn agent "$agent_id" "workspace missing"          true)")
-      [ -f "$check_key_dir/$agent_id" ] || issues+=("$(_issue warn agent "$agent_id" "gateway identity file missing ($check_key_dir/$agent_id)" false)")
+      # The per-agent identity key is an ssh-backend artifact only. Warn about a
+      # missing key solely when the agent is actually on the ssh backend; a
+      # docker / local / sudo backend (the default) never consults it.
+      local _backend; _backend=$(agent_sandbox_backend "$_rc" "$agent_id")
+      if [ "$_backend" = "ssh" ] && ! [ -f "$check_key_dir/$agent_id" ]; then
+        issues+=("$(_issue warn agent "$agent_id" "gateway identity file missing ($check_key_dir/$agent_id)" false)")
+      fi
     fi
   done < <(getent passwd)
 
@@ -965,7 +1006,7 @@ Usage:
   $(basename "$0") admin enable <agent-id>
   $(basename "$0") admin disable <agent-id>
 
-  $(basename "$0") check [--gateway-user <name>]
+  $(basename "$0") check [<agent-id>] [--gateway-user <name>]
   $(basename "$0") repair [--prune]
 EOF
 }
