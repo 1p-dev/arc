@@ -963,8 +963,13 @@ export default function Dashboard() {
     setFrozenRuntimeKey(runtimeKeyRef.current);
     // Usage is recorded centrally in AgentRuntimeProvider's chat-start path, so
     // every surface (homepage, agent detail, agents page) counts -- no record here.
-    navigate(`/chat/${newSessionKey.replaceAll(":", "/")}`, { replace: true });
-  }, [navigate]);
+    // Preserve ?forge=gallery across the first-send URL flip: dropping it flips
+    // isForgeBootstrap (-> forgeGallery) true->false, whose close-edge effect
+    // tears down the forge preview and kills the site-context marker. Real
+    // navigate-away (home / normal chat) strips it, so the pane still closes then.
+    const forgeQs = isForgeBootstrap ? "?forge=gallery" : "";
+    navigate(`/chat/${newSessionKey.replaceAll(":", "/")}${forgeQs}`, { replace: true });
+  }, [navigate, isForgeBootstrap]);
 
   // Sync dropdown when activeSession changes (e.g. loading a former session)
   useEffect(() => {

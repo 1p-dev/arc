@@ -1,31 +1,34 @@
 /**
  * ForgeOrbitPreview -- the template preview as an orbiting constellation.
  *
- * A central identity node (avatar + name + description) sits at the middle of
- * the pane. Every detail section the template exposes (`buildOrbitPanels`)
+ * A central identity node (avatar + name + description) sits behind the middle
+ * of the pane. Every detail section the template exposes (`buildOrbitPanels`)
  * orbits it as a small satellite chip, each tethered to the centre by a
  * hand-drawn (rough.js) dashed connector. The ring rotates slowly and pauses
- * on hover/focus. Selecting a satellite reflows the constellation: the chosen
- * panel travels to the centre and expands to its full body, while the identity
- * node demotes into the vacated slot. Selecting dims the orbit behind the
- * expanded card; clicking anywhere on that dimmed area (including the demoted
- * identity), the close button, or pressing Escape re-centres.
+ * on hover/focus. Selecting a satellite promotes it: an expanded card travels
+ * from the chip's position to the centre and grows to the full body, while the
+ * avatar demotes into the vacated slot. Selecting dims the orbit behind the
+ * card; clicking the dimmed area, the close button, or pressing Escape
+ * re-centres.
  *
- * Design constraints honoured:
+ * Why the animation is split the way it is:
  *   - The idle spin is a pure CSS keyframe on a wrapper (GPU transform, zero
  *     React re-renders per frame) -- NOT React state and NOT the forgeContextBus,
  *     both of which would reintroduce the documented page-freeze render loop.
- *     Only the discrete `selectedId` lives in React state.
- *   - Because the ring pauses on hover/focus, it is always stationary at the
- *     instant of a click, so the framer-motion `layoutId` promote/demote
- *     measures a frozen frame rather than a moving target.
+ *   - The orbiting chips are PLAIN elements (no framer-motion). A framer
+ *     `layoutId`/layout element inside the continuously CSS-rotating ring gets
+ *     mis-projected -- framer can't invert the live ancestor rotation, so it
+ *     leaves a residual tilt that defeats the counter-rotation. So the reflow
+ *     is done on the CENTRE layer instead (which never rotates): the expanded
+ *     card is a framer element that animates x/y/scale from the clicked chip's
+ *     measured screen box to the centre. No layout projection through the ring.
  *   - Reduced motion / mobile degrade rather than shrink: reduced motion holds
  *     a static radial layout with instant promotes; mobile drops the ring for a
  *     stacked full-content list.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { LayoutGroup, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import rough from "roughjs/bin/rough";
 import { Shield, X } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -39,10 +42,14 @@ const SPIN_SECONDS = 90;
 const CHIP_WIDTH = 152;
 const ORBIT_STYLE_ID = "forge-orbit-styles";
 
-// framer-motion transition for the promote/demote reflow. Reduced motion swaps
-// this for an instant crossfade.
+// framer-motion transitions for the promote/demote reflow. Reduced motion swaps
+// these for instant.
 const REFLOW_SPRING = { type: "spring", stiffness: 260, damping: 30 } as const;
 const REFLOW_INSTANT = { duration: 0 } as const;
+
+/** The clicked satellite + its screen offset from the stage centre, captured at
+ *  click time so the expanded card can travel out of (and back into) it. */
+type Selection = { id: string; fromX: number; fromY: number };
 
 /** Inject the two counter-rotating keyframes + the pause rules once. Kept out
  *  of global CSS so the whole orbit lives in one file (VoiceOrb precedent). */
@@ -75,7 +82,7 @@ function ensureOrbitStyles(): void {
 
 export default function ForgeOrbitPreview({ template }: { template: TemplateFull }) {
   const panels = useMemo(() => buildOrbitPanels(template), [template]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
   const isMobile = useIsMobile();
   const reduce = !!useReducedMotion();
 
@@ -85,18 +92,18 @@ export default function ForgeOrbitPreview({ template }: { template: TemplateFull
 
   // A new template resets the selection so we never open onto a stale panel.
   useEffect(() => {
-    setSelectedId(null);
+    setSelection(null);
   }, [template.id]);
 
   // Escape re-centres.
   useEffect(() => {
-    if (!selectedId) return;
+    if (!selection) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSelectedId(null);
+      if (e.key === "Escape") setSelection(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedId]);
+  }, [selection]);
 
   if (isMobile) {
     return <MobileStack template={template} panels={panels} />;
@@ -106,8 +113,8 @@ export default function ForgeOrbitPreview({ template }: { template: TemplateFull
     <OrbitStage
       template={template}
       panels={panels}
-      selectedId={selectedId}
-      onSelect={setSelectedId}
+      selection={selection}
+      onSelect={setSelection}
       reduce={reduce}
     />
   );
@@ -120,14 +127,14 @@ export default function ForgeOrbitPreview({ template }: { template: TemplateFull
 function OrbitStage({
   template,
   panels,
-  selectedId,
+  selection,
   onSelect,
   reduce,
 }: {
   template: TemplateFull;
   panels: OrbitPanel[];
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  selection: Selection | null;
+  onSelect: (s: Selection | null) => void;
   reduce: boolean;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -171,75 +178,99 @@ function OrbitStage({
     return { radius: r, angles: angs };
   }, [n, size.w, size.h]);
 
-  const selectedPanel = panels.find((p) => p.id === selectedId) ?? null;
+  const selectedPanel = panels.find((p) => p.id === selection?.id) ?? null;
   // Base "frozen" on the resolved panel, not the raw id: a template switch can
-  // leave selectedId pointing at a section the new template lacks for one frame
+  // leave a selection pointing at a section the new template lacks for one frame
   // (before the reset effect runs), and we must not strand a backdrop over it.
   const frozen = selectedPanel != null;
   const spinStyle = reduce ? undefined : { animationDuration: `${SPIN_SECONDS}s` };
 
+  // Measure the clicked chip against the stage centre so the expanded card can
+  // travel out of it. getBoundingClientRect is absolute screen space, so it
+  // already accounts for the ring's (paused) rotation and the counter-rotation.
+  const pick = (id: string, chip: HTMLElement) => {
+    const stage = stageRef.current;
+    if (!stage) {
+      onSelect({ id, fromX: 0, fromY: 0 });
+      return;
+    }
+    const s = stage.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    onSelect({
+      id,
+      fromX: c.left + c.width / 2 - (s.left + s.width / 2),
+      fromY: c.top + c.height / 2 - (s.top + s.height / 2),
+    });
+  };
+
   return (
-    <LayoutGroup>
-      <div
-        ref={stageRef}
-        data-frozen={frozen ? "true" : "false"}
-        className="forge-orbit-stage relative flex-1 min-h-0 overflow-hidden bg-background"
-      >
-        {/* Idle identity sits BEHIND the orbiting satellites, so the chips
-            (with their shadows) read as floating in front of the avatar. */}
-        {!selectedPanel && (
-          <div className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center p-6">
-            <IdentityNode template={template} reduce={reduce} />
-          </div>
-        )}
-
-        {/* Rotating ring: connectors + satellite slots -- above the avatar. */}
-        <div className={reduce ? "absolute inset-0 z-10" : "forge-orbit-spin absolute inset-0 z-10"} style={spinStyle}>
-          {radius > 0 && (
-            <OrbitConnectors width={size.w} height={size.h} cx={cx} cy={cy} radius={radius} angles={angles} faded={frozen} />
-          )}
-          {radius > 0 && panels.map((panel, i) => {
-            const ox = Math.cos(angles[i] ?? 0) * radius;
-            const oy = Math.sin(angles[i] ?? 0) * radius;
-            const isSelected = panel.id === selectedId;
-            return (
-              <div
-                key={panel.id}
-                className="absolute left-1/2 top-1/2"
-                style={{ transform: `translate(-50%, -50%) translate(${ox}px, ${oy}px)` }}
-              >
-                <div className={reduce ? undefined : "forge-orbit-counter"} style={spinStyle}>
-                  {isSelected ? (
-                    // The selected panel is now the centre card, so its slot
-                    // holds the demoted identity node.
-                    <IdentityChip template={template} reduce={reduce} />
-                  ) : (
-                    <PanelChip panel={panel} reduce={reduce} onClick={() => onSelect(panel.id)} />
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Click-away backdrop -- only while a panel is expanded. */}
-        {frozen && (
-          <button
-            type="button"
-            aria-label="Close panel"
-            onClick={() => onSelect(null)}
-            className="absolute inset-0 z-20 cursor-default bg-background/50 backdrop-blur-[1px]"
-          />
-        )}
-
-        {/* Expanded panel -- on top of the dimmed orbit. */}
-        {selectedPanel && (
-          <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6">
-            <ExpandedCard panel={selectedPanel} reduce={reduce} onClose={() => onSelect(null)} />
-          </div>
-        )}
+    <div
+      ref={stageRef}
+      data-frozen={frozen ? "true" : "false"}
+      className="forge-orbit-stage relative flex-1 min-h-0 overflow-hidden bg-background"
+    >
+      {/* Idle identity sits BEHIND the orbiting satellites, so the chips (with
+          their shadows) read as floating in front of the avatar. */}
+      <div className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center p-6">
+        <AnimatePresence initial={false}>
+          {!selectedPanel && <IdentityNode key="identity" template={template} reduce={reduce} />}
+        </AnimatePresence>
       </div>
-    </LayoutGroup>
+
+      {/* Rotating ring: connectors + satellite slots -- above the avatar. */}
+      <div className={reduce ? "absolute inset-0 z-10" : "forge-orbit-spin absolute inset-0 z-10"} style={spinStyle}>
+        {radius > 0 && (
+          <OrbitConnectors width={size.w} height={size.h} cx={cx} cy={cy} radius={radius} angles={angles} faded={frozen} />
+        )}
+        {radius > 0 && panels.map((panel, i) => {
+          const ox = Math.cos(angles[i] ?? 0) * radius;
+          const oy = Math.sin(angles[i] ?? 0) * radius;
+          const isSelected = panel.id === selection?.id;
+          return (
+            <div
+              key={panel.id}
+              className="absolute left-1/2 top-1/2"
+              style={{ transform: `translate(-50%, -50%) translate(${ox}px, ${oy}px)` }}
+            >
+              <div className={reduce ? undefined : "forge-orbit-counter"} style={spinStyle}>
+                {isSelected ? (
+                  // The selected panel becomes the centre card, so its slot holds
+                  // the demoted identity node.
+                  <IdentityChip template={template} />
+                ) : (
+                  <PanelChip panel={panel} onSelect={(el) => pick(panel.id, el)} />
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Click-away backdrop -- dims the orbit while a panel is expanded. */}
+      {frozen && (
+        <button
+          type="button"
+          aria-label="Close panel"
+          onClick={() => onSelect(null)}
+          className="absolute inset-0 z-20 cursor-default bg-background/50 backdrop-blur-[1px]"
+        />
+      )}
+
+      {/* Expanded panel -- travels out of the chip, on top of the dimmed orbit. */}
+      <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6">
+        <AnimatePresence initial={false}>
+          {selectedPanel && selection && (
+            <ExpandedCard
+              key={selectedPanel.id}
+              panel={selectedPanel}
+              from={selection}
+              reduce={reduce}
+              onClose={() => onSelect(null)}
+            />
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
   );
 }
 
@@ -328,8 +359,10 @@ function Avatar({ template, className, glyphClassName }: { template: TemplateFul
 function IdentityNode({ template, reduce }: { template: TemplateFull; reduce: boolean }) {
   return (
     <motion.div
-      layoutId="forge-identity"
-      transition={reduce ? REFLOW_INSTANT : REFLOW_SPRING}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduce ? 0 : 0.2 }}
       className="pointer-events-auto flex max-w-[17rem] flex-col items-center gap-3 text-center"
     >
       <Avatar
@@ -354,11 +387,9 @@ function IdentityNode({ template, reduce }: { template: TemplateFull; reduce: bo
   );
 }
 
-function IdentityChip({ template, reduce }: { template: TemplateFull; reduce: boolean }) {
+function IdentityChip({ template }: { template: TemplateFull }) {
   return (
-    <motion.div
-      layoutId="forge-identity"
-      transition={reduce ? REFLOW_INSTANT : REFLOW_SPRING}
+    <div
       style={{ width: CHIP_WIDTH }}
       className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-center shadow-md"
     >
@@ -368,17 +399,15 @@ function IdentityChip({ template, reduce }: { template: TemplateFull; reduce: bo
         glyphClassName="text-xl"
       />
       <div className="w-full truncate text-xs font-semibold">{template.name || template.title}</div>
-    </motion.div>
+    </div>
   );
 }
 
-function PanelChip({ panel, reduce, onClick }: { panel: OrbitPanel; reduce: boolean; onClick: () => void }) {
+function PanelChip({ panel, onSelect }: { panel: OrbitPanel; onSelect: (el: HTMLElement) => void }) {
   return (
-    <motion.button
+    <button
       type="button"
-      layoutId={panel.id}
-      transition={reduce ? REFLOW_INSTANT : REFLOW_SPRING}
-      onClick={onClick}
+      onClick={(e) => onSelect(e.currentTarget)}
       aria-label={`Open ${panel.title}`}
       style={{ width: CHIP_WIDTH }}
       className={`block overflow-hidden rounded-xl border text-left shadow-md transition-shadow hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${panel.theme.shell}`}
@@ -391,14 +420,30 @@ function PanelChip({ panel, reduce, onClick }: { panel: OrbitPanel; reduce: bool
         ) : null}
       </div>
       <div className="px-2.5 py-2">{panel.teaser}</div>
-    </motion.button>
+    </button>
   );
 }
 
-function ExpandedCard({ panel, reduce, onClose }: { panel: OrbitPanel; reduce: boolean; onClose: () => void }) {
+function ExpandedCard({
+  panel,
+  from,
+  reduce,
+  onClose,
+}: {
+  panel: OrbitPanel;
+  from: Selection;
+  reduce: boolean;
+  onClose: () => void;
+}) {
+  const enter = { opacity: 1, scale: 1, x: 0, y: 0 };
+  const away = reduce
+    ? { opacity: 0, scale: 1, x: 0, y: 0 }
+    : { opacity: 0, scale: 0.45, x: from.fromX, y: from.fromY };
   return (
     <motion.div
-      layoutId={panel.id}
+      initial={away}
+      animate={enter}
+      exit={away}
       transition={reduce ? REFLOW_INSTANT : REFLOW_SPRING}
       className={`pointer-events-auto flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-2xl border shadow-xl ${panel.theme.shell}`}
     >

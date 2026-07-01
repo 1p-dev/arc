@@ -648,7 +648,12 @@ function ChatArtifactWorkspaceView({
 
       const entry = await api.getSessionIndexEntry(sessionKey).catch(() => null);
       if (cancelled) return;
-      if (entry?.kind !== "forge" || entry.messageCount > 0) return;
+      // Forge-ness is established by the `forgeGallery` prop + the activate call
+      // above -- do NOT gate on entry.kind==="forge" (Phase 3 retired the durable
+      // kind="forge" brand, so it's now always null and this would never fire).
+      // Only skip when the session already has turns, so re-opening a used forge
+      // chat doesn't re-post the opener.
+      if ((entry?.messageCount ?? 0) > 0) return;
 
       forgeBootstrapRequestedRef.current = true;
       setForgeAutoSend({

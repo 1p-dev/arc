@@ -119,6 +119,12 @@ export interface AgentTemplateSummary {
   credit?: string;
   /** Inlined avatar data URL for gallery rendering (packs only). */
   avatarDataUrl?: string;
+  /** Lowercased, length-bounded haystack of the template's content
+   *  (description, capabilities, strengths, skills, role sections, knowledge,
+   *  body...) so the gallery search bar can fuzzy-match on content without
+   *  fetching each full template. Built in `templateToSummary` from fields
+   *  already in memory -- no extra file reads. */
+  searchText?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -679,6 +685,47 @@ export async function loadPackFromDir(packDir: string, id?: string): Promise<Age
   return loadPack(packDir, slug, "user");
 }
 
+/** Max length of the per-template search haystack. Bundled avatars already
+ *  dominate the gallery index, so a few KB of text per template is cheap, but
+ *  cap it so a pathologically large knowledge blob can't bloat the payload. */
+const SEARCH_TEXT_MAX = 4000;
+
+/** Build the lowercased content haystack for gallery search. High-signal short
+ *  fields go first so, if the cap truncates, the meaningful terms survive. */
+function buildTemplateSearchText(t: AgentTemplate): string {
+  const parts: string[] = [
+    t.name,
+    t.title,
+    t.domain,
+    t.category,
+    t.description,
+    t.strengths ?? "",
+    ...(t.capabilities ?? []),
+    ...(t.antiPatterns ?? []),
+    ...(t.skills?.forceLoaded ?? []),
+    ...(t.skills?.hinted ?? []),
+  ];
+  const meta = t.skills?.meta;
+  if (meta) {
+    for (const m of Object.values(meta)) {
+      if (m?.name) parts.push(m.name);
+      if (m?.description) parts.push(m.description);
+    }
+  }
+  if (t.knowledge) {
+    for (const k of t.knowledge) {
+      parts.push(k.path.replace(/^KNOWLEDGE\//, ""));
+      if (k.content) parts.push(k.content.slice(0, 400));
+    }
+  }
+  // Bulk role/body text last -- lower priority under the length cap.
+  if (t.roleSections) parts.push(...Object.values(t.roleSections));
+  else if (t.body) parts.push(t.body);
+
+  const text = parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim().toLowerCase();
+  return text.length > SEARCH_TEXT_MAX ? text.slice(0, SEARCH_TEXT_MAX) : text;
+}
+
 export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
   return {
     id: t.id,
@@ -695,6 +742,7 @@ export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
     sourceProject: t.sourceProject,
     credit: t.credit,
     avatarDataUrl: t.avatarDataUrl,
+    searchText: buildTemplateSearchText(t),
   };
 }
 

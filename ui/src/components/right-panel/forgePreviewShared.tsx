@@ -30,6 +30,10 @@ export interface TemplateSummary {
   format: "simple" | "pack";
   sandbox?: boolean;
   avatarDataUrl?: string;
+  /** Lowercased content haystack (skills, capabilities, role text, knowledge...)
+   *  built server-side so the gallery search can match on content, not just
+   *  name/description. May be absent on older payloads. */
+  searchText?: string;
 }
 
 export interface TemplateFull extends TemplateSummary {

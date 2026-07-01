@@ -21,6 +21,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Search,
   Shield,
   Shuffle,
   Sparkles,
@@ -32,6 +33,7 @@ import { panelCommandBus, type PanelCommand } from "@/components/flowdown/panelC
 import { forgeContextBus } from "./forgeContextBus";
 import { useSurfacePresence } from "@/hooks/useSurfacePresence";
 import ForgeOrbitPreview from "./ForgeOrbitPreview";
+import { fuzzyRank } from "./forgeFuzzy";
 import type { TemplateSummary, TemplateFull } from "./forgePreviewShared";
 import {
   useRightPanel,
@@ -364,10 +366,34 @@ function ForgeGallery({
   onClearFilter,
   onSelectTemplate,
 }: ForgeGalleryProps) {
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  // Proper debounce: the input stays responsive; the (potentially heavy) fuzzy
+  // rank over the whole catalogue only runs 180ms after typing settles.
+  useEffect(() => {
+    const id = setTimeout(() => setDebouncedSearch(search), 180);
+    return () => clearTimeout(id);
+  }, [search]);
+
+  const clearSearch = useCallback(() => {
+    setSearch("");
+    setDebouncedSearch("");
+  }, []);
+
   const rows = useMemo(() => {
     if (!templates) return [];
     return buildGalleryRows(templates, filter);
   }, [templates, filter]);
+
+  const searching = debouncedSearch.trim().length > 0;
+
+  // While searching, apply the agent-driven filter first (so an active LLM
+  // filter still narrows the pool), then fuzzy-rank the remainder by relevance.
+  const searchResults = useMemo(() => {
+    if (!templates || !searching) return null;
+    return fuzzyRank(applyFilter(templates, filter), debouncedSearch);
+  }, [templates, filter, debouncedSearch, searching]);
 
   const hasFilter = !!(filter && (filter.query || filter.domains?.length || filter.templateIds?.length));
 
@@ -377,7 +403,32 @@ function ForgeGallery({
 
   return (
     <div className="flex-1 overflow-y-auto">
-      {hasFilter && (
+      {/* Search bar -- sticky so it stays reachable while the list scrolls. */}
+      <div className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search agents by name, role, skills…"
+            aria-label="Search agents"
+            className="w-full rounded-lg border border-border bg-card py-1.5 pl-8 pr-8 text-sm outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={clearSearch}
+              aria-label="Clear search"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {!searching && hasFilter && (
         <div className="px-5 py-2 border-b border-border bg-primary/5 flex items-center gap-2 text-xs">
           <Sparkles className="w-3 h-3 text-primary" />
           <span className="flex-1 truncate">
@@ -393,7 +444,22 @@ function ForgeGallery({
         </div>
       )}
 
-      {hasFilter ? (
+      {searching ? (
+        searchResults && searchResults.length > 0 ? (
+          <div className="flex flex-wrap gap-4 px-5 py-5">
+            {searchResults.map((t) => (
+              <GalleryTile key={t.id} template={t} onSelect={() => onSelectTemplate(t.id)} />
+            ))}
+          </div>
+        ) : (
+          <div className="p-8 text-center text-sm text-muted-foreground">
+            No agents match “{debouncedSearch.trim()}”.{" "}
+            <button onClick={clearSearch} className="text-primary hover:underline">
+              Clear
+            </button>
+          </div>
+        )
+      ) : hasFilter ? (
         rows.length > 0 && (
           <div className="flex flex-wrap gap-4 px-5 py-5">
             {rows.flatMap((row) => row.tiles).map((t) => (
@@ -412,7 +478,7 @@ function ForgeGallery({
         ))
       )}
 
-      {rows.length === 0 && (
+      {!searching && rows.length === 0 && (
         <div className="p-8 text-center text-sm text-muted-foreground">
           No templates match.
           {hasFilter && (
@@ -524,14 +590,14 @@ function applyFilter(all: TemplateSummary[], filter: ForgeFilter | null): Templa
   // The primary matching surface is CATALOGUE.md: main reads it, reasons
   // about intent, and passes the winning ids in via `templateIds`. `query`
   // here is a plain-text fallback for a literal typed string -- tokenised
-  // substring match across the core fields, no skills/capabilities haystack.
-  // If this ever feels too shallow, the fix is upstream in main, not here.
+  // substring AND-match across the core fields plus the content `searchText`
+  // haystack (skills / capabilities / role text / knowledge).
   const tokens = query?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   return all.filter((t) => {
     if (templateIds?.length && !templateIds.includes(t.id)) return false;
     if (domains?.length && !domains.includes(t.domain)) return false;
     if (tokens.length) {
-      const haystack = `${t.name} ${t.title} ${t.description} ${t.domain} ${t.category}`.toLowerCase();
+      const haystack = `${t.name} ${t.title} ${t.description} ${t.domain} ${t.category} ${t.searchText ?? ""}`.toLowerCase();
       for (const tok of tokens) {
         if (!haystack.includes(tok)) return false;
       }
