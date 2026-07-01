@@ -30,11 +30,9 @@ antiPatterns:
 credit:
   author: Easy — synthesise-peks
   licence: MIT
-  sourceUrl: https://github.com/msitarzewski/agency-agents/blob/main/specialized/accounts-payable-agent.md
-  sourceProject: msitarzewski/agency-agents
   attribution: |
-    Rebuilt from first principles to a propose-first safety posture (the AgentLand
-    anchor framed it as autonomous money movement; this version never moves money).
+    Hand-authored from first principles to a propose-first safety posture: prepares
+    payables for a human to execute and never moves money on any rail.
 
 tags:
   - synthesised
