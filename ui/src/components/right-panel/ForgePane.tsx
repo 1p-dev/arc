@@ -278,27 +278,80 @@ export default function ForgePane({ onClose }: ForgePaneProps) {
   ]);
 
   // -------------------------------------------------------------------------
+  // Search input <-> shared ForgeFilter.query. Unifies the operator's search
+  // bar with the agent's `gallery_filter` command: both write filter.query, so
+  // an agent-set query shows up in the bar and the operator's typing flows
+  // through the same pipeline. The input value is local + immediate; the write
+  // to the shared filter is debounced. A ref latch tells our own debounced echo
+  // apart from an external (agent / clear) change so typing is never clobbered.
+  // -------------------------------------------------------------------------
+
+  const [queryInput, setQueryInput] = useState(forgeFilter?.query ?? "");
+  const lastQueryRef = useRef(forgeFilter?.query ?? "");
+
+  useEffect(() => {
+    const q = forgeFilter?.query ?? "";
+    if (q !== lastQueryRef.current) {
+      lastQueryRef.current = q;
+      setQueryInput(q);
+    }
+  }, [forgeFilter?.query]);
+
+  useEffect(() => {
+    if (queryInput === lastQueryRef.current) return;
+    const id = setTimeout(() => {
+      lastQueryRef.current = queryInput;
+      const base = forgeFilter ?? {};
+      const next: ForgeFilter = { ...base, query: queryInput.trim() ? queryInput : undefined };
+      const empty = !next.query && !next.domains?.length && !next.templateIds?.length;
+      setForgeFilter(empty ? null : next);
+    }, 180);
+    return () => clearTimeout(id);
+  }, [queryInput, forgeFilter, setForgeFilter]);
+
+  // -------------------------------------------------------------------------
   // Render
   // -------------------------------------------------------------------------
 
-  const headerTitle = forgeMode === "gallery" ? "Pick an agent" : "Preview";
-
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-border bg-card px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          {forgeMode !== "gallery" && (
-            <button
-              onClick={backToGallery}
-              className="p-1 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
-              title="Back to gallery"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-          )}
-          <span className="relative inline-flex items-baseline text-base font-semibold">
-            {headerTitle}
+      {/* Header -- search bar in gallery, back + title in preview. */}
+      <div className="flex items-center gap-2 border-b border-border bg-card px-3 py-2.5">
+        {forgeMode !== "gallery" && (
+          <button
+            onClick={backToGallery}
+            className="shrink-0 p-1 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+            title="Back to gallery"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+        )}
+
+        {forgeMode === "gallery" ? (
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={queryInput}
+              onChange={(e) => setQueryInput(e.target.value)}
+              placeholder="Search agents by name, role, skills…"
+              aria-label="Search agents"
+              className="w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-8 text-sm outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+            />
+            {queryInput && (
+              <button
+                type="button"
+                onClick={() => setQueryInput("")}
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <span className="relative inline-flex flex-1 items-baseline text-base font-semibold">
+            Preview
             <svg
               aria-hidden
               viewBox="0 0 64 6"
@@ -314,10 +367,11 @@ export default function ForgePane({ onClose }: ForgePaneProps) {
               />
             </svg>
           </span>
-        </div>
+        )}
+
         <button
           onClick={onClose}
-          className="p-1 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
+          className="shrink-0 p-1 rounded-xl text-muted-foreground hover:bg-accent hover:text-foreground transition-colors"
           title="Close Forge"
         >
           <X className="w-4 h-4" />
@@ -366,36 +420,26 @@ function ForgeGallery({
   onClearFilter,
   onSelectTemplate,
 }: ForgeGalleryProps) {
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const query = filter?.query?.trim() ?? "";
+  const hasStructural = !!(filter?.templateIds?.length || filter?.domains?.length);
 
-  // Proper debounce: the input stays responsive; the (potentially heavy) fuzzy
-  // rank over the whole catalogue only runs 180ms after typing settles.
-  useEffect(() => {
-    const id = setTimeout(() => setDebouncedSearch(search), 180);
-    return () => clearTimeout(id);
-  }, [search]);
+  // Structural narrowing from the agent (templateIds / domains). The query is
+  // handled by the fuzzy ranker below, so it's stripped here.
+  const structural = useMemo(() => {
+    if (!templates) return [];
+    return hasStructural && filter ? applyFilter(templates, { ...filter, query: undefined }) : templates;
+  }, [templates, filter, hasStructural]);
 
-  const clearSearch = useCallback(() => {
-    setSearch("");
-    setDebouncedSearch("");
-  }, []);
+  // Ranked results whenever a query is present -- whether the operator typed it
+  // or the agent set filter.query. filter.query is debounced upstream (header),
+  // so this re-ranks at most every ~180ms while typing.
+  const ranked = useMemo(() => (query ? fuzzyRank(structural, query) : null), [structural, query]);
 
+  // Category rows for the default view (no query, no structural filter).
   const rows = useMemo(() => {
     if (!templates) return [];
-    return buildGalleryRows(templates, filter);
-  }, [templates, filter]);
-
-  const searching = debouncedSearch.trim().length > 0;
-
-  // While searching, apply the agent-driven filter first (so an active LLM
-  // filter still narrows the pool), then fuzzy-rank the remainder by relevance.
-  const searchResults = useMemo(() => {
-    if (!templates || !searching) return null;
-    return fuzzyRank(applyFilter(templates, filter), debouncedSearch);
-  }, [templates, filter, debouncedSearch, searching]);
-
-  const hasFilter = !!(filter && (filter.query || filter.domains?.length || filter.templateIds?.length));
+    return buildGalleryRows(templates, null);
+  }, [templates]);
 
   if (templatesLoading && !templates) {
     return <ForgeGallerySkeleton />;
@@ -403,68 +447,46 @@ function ForgeGallery({
 
   return (
     <div className="flex-1 overflow-y-auto">
-      {/* Search bar -- sticky so it stays reachable while the list scrolls. */}
-      <div className="sticky top-0 z-10 border-b border-border bg-background/95 px-4 py-2.5 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search agents by name, role, skills…"
-            aria-label="Search agents"
-            className="w-full rounded-lg border border-border bg-card py-1.5 pl-8 pr-8 text-sm outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={clearSearch}
-              aria-label="Clear search"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {!searching && hasFilter && (
+      {/* Agent-applied structural narrowing surfaced in the bar, clearable. */}
+      {hasStructural && (
         <div className="px-5 py-2 border-b border-border bg-primary/5 flex items-center gap-2 text-xs">
-          <Sparkles className="w-3 h-3 text-primary" />
+          <Sparkles className="w-3 h-3 text-primary shrink-0" />
           <span className="flex-1 truncate">
-            Filtered {filter?.query ? `on "${filter.query}"` : ""}
+            {filter?.templateIds?.length ? `${filter.templateIds.length} suggested` : "Filtered"}
             {filter?.domains?.length ? ` in ${filter.domains.join(", ")}` : ""}
+            {query ? ` · matching "${query}"` : ""}
           </span>
-          <button
-            onClick={onClearFilter}
-            className="text-primary hover:underline"
-          >
+          <button onClick={onClearFilter} className="text-primary hover:underline shrink-0">
             Show all
           </button>
         </div>
       )}
 
-      {searching ? (
-        searchResults && searchResults.length > 0 ? (
+      {query ? (
+        ranked && ranked.length > 0 ? (
           <div className="flex flex-wrap gap-4 px-5 py-5">
-            {searchResults.map((t) => (
+            {ranked.map((t) => (
               <GalleryTile key={t.id} template={t} onSelect={() => onSelectTemplate(t.id)} />
             ))}
           </div>
         ) : (
           <div className="p-8 text-center text-sm text-muted-foreground">
-            No agents match “{debouncedSearch.trim()}”.{" "}
-            <button onClick={clearSearch} className="text-primary hover:underline">
-              Clear
-            </button>
+            No agents match “{query}”.
           </div>
         )
-      ) : hasFilter ? (
-        rows.length > 0 && (
+      ) : hasStructural ? (
+        structural.length > 0 ? (
           <div className="flex flex-wrap gap-4 px-5 py-5">
-            {rows.flatMap((row) => row.tiles).map((t) => (
+            {structural.map((t) => (
               <GalleryTile key={t.id} template={t} onSelect={() => onSelectTemplate(t.id)} />
             ))}
+          </div>
+        ) : (
+          <div className="p-8 text-center text-sm text-muted-foreground">
+            No agents match.{" "}
+            <button onClick={onClearFilter} className="text-primary hover:underline">
+              Show all
+            </button>
           </div>
         )
       ) : (
@@ -476,20 +498,6 @@ function ForgeGallery({
             onSelectTemplate={onSelectTemplate}
           />
         ))
-      )}
-
-      {!searching && rows.length === 0 && (
-        <div className="p-8 text-center text-sm text-muted-foreground">
-          No templates match.
-          {hasFilter && (
-            <>
-              {" "}
-              <button onClick={onClearFilter} className="text-primary hover:underline">
-                Show all
-              </button>
-            </>
-          )}
-        </div>
       )}
     </div>
   );
