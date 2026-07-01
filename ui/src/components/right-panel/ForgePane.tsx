@@ -1,30 +1,22 @@
 /**
- * Forge pane -- right-panel surface for the gallery-first agent creation flow.
+ * Forge pane -- right-panel surface for the gallery-first agent catalogue.
  *
- * Three active modes:
+ * Browse/select only. Two modes:
  *
  *   gallery   -- horizontal sliding rows of template tiles, grouped by
- *                category. Top row is "Popular" and starts with a
- *                "Create new" blank tile. Clicking a tile flips to preview.
- *   preview   -- full card of one template (avatar, personality, approach,
- *                role, skills). "Forge this" seeds the editable draft card.
- *                Main can stash pre-build overrides (sandbox, channel,
- *                owner, identity fields) in a preview-overrides buffer via
- *                `forge.set_field` while the pane is in preview; those values
- *                get merged into the seeded draft when the operator starts
- *                building. Overrides reset on template change.
- *   blank /
- *   building  -- editable draft cards rendered with the same visual language
- *                as preview. "Create new" opens an empty draft card; template
- *                preview opens a seeded draft card. The bottom "Create agent"
- *                button commits via `agent.forge.commit`.
+ *                category. Top row is "Popular". Clicking a tile flips to
+ *                preview.
+ *   preview   -- one template rendered as an orbiting constellation
+ *                (ForgeOrbitPreview): a central identity node with the detail
+ *                sections orbiting as selectable satellites.
  *
- * See planning/forge-redesign/README.md for the full design.
+ * The pane never edits or commits -- agent creation is a chat action
+ * (`agent_forge`). Forge awareness reaches the agent as a hidden site-context
+ * marker built from forgeContextBus in ChatArtifactWorkspace's
+ * transformUserMessage. See planning/forge-visualiser-unification/README.md.
  */
 
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ChevronLeft,
@@ -32,7 +24,6 @@ import {
   Shield,
   Shuffle,
   Sparkles,
-  Star,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -40,53 +31,13 @@ import { GatewayContext } from "@/gateway/store";
 import { panelCommandBus, type PanelCommand } from "@/components/flowdown/panelCommandBus";
 import { forgeContextBus } from "./forgeContextBus";
 import { useSurfacePresence } from "@/hooks/useSurfacePresence";
+import ForgeOrbitPreview from "./ForgeOrbitPreview";
+import type { TemplateSummary, TemplateFull } from "./forgePreviewShared";
 import {
   useRightPanel,
   type ForgeFilter,
 } from "./RightPanelContext";
 
-// ---------------------------------------------------------------------------
-// Types (mirror plugin/src/template-registry.ts summary + full shapes)
-// ---------------------------------------------------------------------------
-
-interface TemplateSummary {
-  id: string;
-  name: string;
-  title: string;
-  domain: string;
-  description: string;
-  emoji: string;
-  category: string;
-  source: "bundled" | "user";
-  format: "simple" | "pack";
-  sandbox?: boolean;
-  avatarDataUrl?: string;
-}
-
-interface TemplateFull extends TemplateSummary {
-  body: string;
-  roleSections?: Record<string, string>;
-  sectionOrder?: string[];
-  skills?: {
-    forceLoaded?: string[];
-    hinted?: string[];
-    meta?: Record<string, { name?: string; description?: string; emoji?: string }>;
-  };
-  sandbox?: boolean;
-  owner?: string;
-  channel?: string;
-  capabilities?: string[];
-  strengths?: string;
-  antiPatterns?: string[];
-  knowledge?: Array<{ path: string; content: string }>;
-  tools?: unknown[];
-  credit?: string;
-  sourceUrl?: string;
-  sourceProject?: string;
-}
-
-/** Shuffleable emoji set for the avatar tile (used when a template has no
- *  avatar image or the operator starts blank). */
 /** Which templates appear in the "Popular" row. Curated by hand for now.
  *  Picks cover the highest-demand hire targets: a generic senior dev,
  *  a frontend dev, an AI engineer (hot), content + copy + SEO for
@@ -100,187 +51,6 @@ const POPULAR_TEMPLATE_IDS = [
   "customer-support",
   "social-media-manager",
 ];
-
-type PreviewCardTheme = {
-  shell: string;
-  header: string;
-  badge: string;
-  marker: string;
-};
-
-const PREVIEW_CARD_THEMES: Record<string, PreviewCardTheme> = {
-  default: {
-    shell: "border-border/80 bg-card/90",
-    header: "border-b border-border/70 bg-secondary/70 text-foreground",
-    badge: "bg-background/80 text-muted-foreground ring-1 ring-border/70",
-    marker: "bg-secondary text-foreground",
-  },
-  forcedSkills: {
-    shell: "border-rose-300/70 bg-rose-50/70 dark:border-rose-900/70 dark:bg-rose-950/25",
-    header: "border-b border-rose-300/70 bg-rose-200/80 text-rose-950 dark:border-rose-800 dark:bg-rose-900/80 dark:text-rose-50",
-    badge: "bg-rose-950/10 text-rose-900 ring-1 ring-rose-400/40 dark:bg-white/10 dark:text-rose-50 dark:ring-rose-500/40",
-    marker: "bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-100",
-  },
-  availableSkills: {
-    shell: "border-amber-300/70 bg-amber-50/70 dark:border-amber-900/70 dark:bg-amber-950/25",
-    header: "border-b border-amber-300/70 bg-amber-200/80 text-amber-950 dark:border-amber-800 dark:bg-amber-900/75 dark:text-amber-50",
-    badge: "bg-amber-950/10 text-amber-900 ring-1 ring-amber-400/40 dark:bg-white/10 dark:text-amber-50 dark:ring-amber-500/40",
-    marker: "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
-  },
-  personality: {
-    shell: "border-emerald-300/70 bg-emerald-50/70 dark:border-emerald-900/70 dark:bg-emerald-950/25",
-    header: "border-b border-emerald-300/70 bg-emerald-200/80 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-900/80 dark:text-emerald-50",
-    badge: "bg-emerald-950/10 text-emerald-900 ring-1 ring-emerald-400/40 dark:bg-white/10 dark:text-emerald-50 dark:ring-emerald-500/40",
-    marker: "bg-emerald-200 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100",
-  },
-  approach: {
-    shell: "border-sky-300/70 bg-sky-50/70 dark:border-sky-900/70 dark:bg-sky-950/25",
-    header: "border-b border-sky-300/70 bg-sky-200/80 text-sky-950 dark:border-sky-800 dark:bg-sky-900/80 dark:text-sky-50",
-    badge: "bg-sky-950/10 text-sky-900 ring-1 ring-sky-400/40 dark:bg-white/10 dark:text-sky-50 dark:ring-sky-500/40",
-    marker: "bg-sky-200 text-sky-900 dark:bg-sky-900 dark:text-sky-100",
-  },
-  strengths: {
-    shell: "border-teal-300/70 bg-teal-50/70 dark:border-teal-900/70 dark:bg-teal-950/25",
-    header: "border-b border-teal-300/70 bg-teal-200/80 text-teal-950 dark:border-teal-800 dark:bg-teal-900/80 dark:text-teal-50",
-    badge: "bg-teal-950/10 text-teal-900 ring-1 ring-teal-400/40 dark:bg-white/10 dark:text-teal-50 dark:ring-teal-500/40",
-    marker: "bg-teal-200 text-teal-900 dark:bg-teal-900 dark:text-teal-100",
-  },
-  capabilities: {
-    shell: "border-blue-300/70 bg-blue-50/70 dark:border-blue-900/70 dark:bg-blue-950/25",
-    header: "border-b border-blue-300/70 bg-blue-200/80 text-blue-950 dark:border-blue-800 dark:bg-blue-900/80 dark:text-blue-50",
-    badge: "bg-blue-950/10 text-blue-900 ring-1 ring-blue-400/40 dark:bg-white/10 dark:text-blue-50 dark:ring-blue-500/40",
-    marker: "bg-blue-200 text-blue-900 dark:bg-blue-900 dark:text-blue-100",
-  },
-  antiPatterns: {
-    shell: "border-orange-300/70 bg-orange-50/70 dark:border-orange-900/70 dark:bg-orange-950/25",
-    header: "border-b border-orange-300/70 bg-orange-200/80 text-orange-950 dark:border-orange-800 dark:bg-orange-900/80 dark:text-orange-50",
-    badge: "bg-orange-950/10 text-orange-900 ring-1 ring-orange-400/40 dark:bg-white/10 dark:text-orange-50 dark:ring-orange-500/40",
-    marker: "bg-orange-200 text-orange-900 dark:bg-orange-900 dark:text-orange-100",
-  },
-  knowledge: {
-    shell: "border-violet-300/70 bg-violet-50/70 dark:border-violet-900/70 dark:bg-violet-950/25",
-    header: "border-b border-violet-300/70 bg-violet-200/80 text-violet-950 dark:border-violet-800 dark:bg-violet-900/80 dark:text-violet-50",
-    badge: "bg-violet-950/10 text-violet-900 ring-1 ring-violet-400/40 dark:bg-white/10 dark:text-violet-50 dark:ring-violet-500/40",
-    marker: "bg-violet-200 text-violet-900 dark:bg-violet-900 dark:text-violet-100",
-  },
-  tools: {
-    shell: "border-indigo-300/70 bg-indigo-50/70 dark:border-indigo-900/70 dark:bg-indigo-950/25",
-    header: "border-b border-indigo-300/70 bg-indigo-200/80 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-900/80 dark:text-indigo-50",
-    badge: "bg-indigo-950/10 text-indigo-900 ring-1 ring-indigo-400/40 dark:bg-white/10 dark:text-indigo-50 dark:ring-indigo-500/40",
-    marker: "bg-indigo-200 text-indigo-900 dark:bg-indigo-900 dark:text-indigo-100",
-  },
-  channel: {
-    shell: "border-cyan-300/70 bg-cyan-50/70 dark:border-cyan-900/70 dark:bg-cyan-950/25",
-    header: "border-b border-cyan-300/70 bg-cyan-200/80 text-cyan-950 dark:border-cyan-800 dark:bg-cyan-900/80 dark:text-cyan-50",
-    badge: "bg-cyan-950/10 text-cyan-900 ring-1 ring-cyan-400/40 dark:bg-white/10 dark:text-cyan-50 dark:ring-cyan-500/40",
-    marker: "bg-cyan-200 text-cyan-900 dark:bg-cyan-900 dark:text-cyan-100",
-  },
-  source: {
-    shell: "border-stone-300/70 bg-stone-50/80 dark:border-stone-800 dark:bg-stone-950/25",
-    header: "border-b border-stone-300/70 bg-stone-200/80 text-stone-950 dark:border-stone-700 dark:bg-stone-900/80 dark:text-stone-50",
-    badge: "bg-stone-950/10 text-stone-900 ring-1 ring-stone-400/40 dark:bg-white/10 dark:text-stone-50 dark:ring-stone-500/40",
-    marker: "bg-stone-200 text-stone-900 dark:bg-stone-900 dark:text-stone-100",
-  },
-};
-
-function titleCaseSection(sectionKey: string): string {
-  const trimmed = sectionKey.replace(/^_+/, "").trim();
-  const lowered = trimmed.toLowerCase();
-  if (lowered === "anti_patterns" || lowered === "anti-patterns") return "Anti-patterns";
-  if (lowered === "wont_do" || lowered === "won't_do") return "Won't do";
-  return trimmed
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (char) => char.toUpperCase());
-}
-
-function looksLikeSkillSlug(value: string): boolean {
-  return /^[a-z0-9]+(?:[-_][a-z0-9]+)+$/.test(value.trim());
-}
-
-function formatSkillToken(token: string): string {
-  const specialTokens: Record<string, string> = {
-    ai: "AI",
-    api: "API",
-    crm: "CRM",
-    cro: "CRO",
-    devops: "DevOps",
-    ga4: "GA4",
-    hr: "HR",
-    icp: "ICP",
-    qa: "QA",
-    pr: "PR",
-    revops: "RevOps",
-    seo: "SEO",
-    sre: "SRE",
-    ui: "UI",
-    ux: "UX",
-    vfx: "VFX",
-    youtube: "YouTube",
-    linkedin: "LinkedIn",
-    tiktok: "TikTok",
-  };
-  const lowered = token.toLowerCase();
-  if (specialTokens[lowered]) return specialTokens[lowered];
-  return token.charAt(0).toUpperCase() + token.slice(1).toLowerCase();
-}
-
-function formatSkillTitle(slug: string, explicitName?: string): string {
-  const trimmedName = explicitName?.trim();
-  const source = trimmedName && !looksLikeSkillSlug(trimmedName) ? trimmedName : slug;
-  return source
-    .trim()
-    .split(/[-_\s]+/)
-    .filter(Boolean)
-    .map(formatSkillToken)
-    .join(" ");
-}
-
-function previewThemeForSection(sectionKey: string): PreviewCardTheme {
-  const lowered = sectionKey.replace(/^_+/, "").toLowerCase();
-  if (lowered === "personality") return PREVIEW_CARD_THEMES.personality;
-  if (lowered === "approach") return PREVIEW_CARD_THEMES.approach;
-  if (lowered === "strengths") return PREVIEW_CARD_THEMES.strengths;
-  if (lowered === "capabilities") return PREVIEW_CARD_THEMES.capabilities;
-  if (lowered === "knowledge") return PREVIEW_CARD_THEMES.knowledge;
-  if (lowered === "guardrails" || lowered === "anti_patterns" || lowered === "anti-patterns" || lowered === "wont_do" || lowered === "won't_do") {
-    return PREVIEW_CARD_THEMES.antiPatterns;
-  }
-  return PREVIEW_CARD_THEMES.default;
-}
-
-function MarkdownCardBody({ content }: { content: string }) {
-  return (
-    <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none text-sm leading-6 prose-headings:mt-0 prose-headings:mb-2 prose-headings:text-sm prose-headings:font-semibold prose-headings:leading-6 prose-p:my-2 prose-p:text-sm prose-p:leading-6 prose-ul:my-2 prose-ol:my-2 prose-li:my-1 prose-li:text-sm prose-li:leading-6 prose-blockquote:border-l-border prose-blockquote:text-muted-foreground prose-strong:text-foreground">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
-    </div>
-  );
-}
-
-function PreviewCard({
-  title,
-  theme,
-  headerAside,
-  className,
-  children,
-}: {
-  title: string;
-  theme: PreviewCardTheme;
-  headerAside?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className={`mb-4 inline-block w-full overflow-hidden rounded-xl border shadow-sm shadow-black/5 [break-inside:avoid] dark:shadow-black/20 ${theme.shell} ${className ?? ""}`}>
-      <div className={`flex h-8 items-center justify-between gap-2 px-3 ${theme.header}`}>
-        <h4 className="min-w-0 flex-1 truncate text-[10px] font-semibold uppercase leading-none tracking-[0.14em] text-current">{title}</h4>
-        {headerAside ? <div className="flex h-4 w-4 shrink-0 items-center justify-center overflow-hidden leading-none">{headerAside}</div> : null}
-      </div>
-      <div className="px-3 py-3">
-        {children}
-      </div>
-    </section>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Props
@@ -948,219 +718,7 @@ function ForgePreview({
     );
   }
 
-  const sections = displayTemplate.roleSections ?? {};
-  const order = displayTemplate.sectionOrder ?? Object.keys(sections);
-  const visibleSections = order.filter((k) => k !== "_preamble" && sections[k]?.trim());
-  const previewCards: ReactNode[] = [];
-
-  if (displayTemplate.skills?.forceLoaded?.length) {
-    for (const slug of displayTemplate.skills.forceLoaded) {
-      const meta = displayTemplate.skills?.meta?.[slug];
-      previewCards.push(
-        <PreviewCard
-          key={`forced-${slug}`}
-          title="Primary skill"
-          theme={PREVIEW_CARD_THEMES.forcedSkills}
-          headerAside={(
-            <Star className="h-3 w-3 fill-current text-rose-700 dark:text-rose-200" />
-          )}
-        >
-          <div className="min-w-0 space-y-1 text-sm leading-6">
-            <div className="break-words font-semibold text-foreground">{formatSkillTitle(slug, meta?.name)}</div>
-            {meta?.description ? (
-              <p className="text-foreground/80">{meta.description}</p>
-            ) : null}
-          </div>
-        </PreviewCard>,
-      );
-    }
-  }
-
-  if (displayTemplate.skills?.hinted?.length) {
-    for (const slug of displayTemplate.skills.hinted) {
-      const meta = displayTemplate.skills?.meta?.[slug];
-      previewCards.push(
-        <PreviewCard
-          key={`available-${slug}`}
-          title="Skill"
-          theme={PREVIEW_CARD_THEMES.availableSkills}
-        >
-          <div className="min-w-0 space-y-1 text-sm leading-6">
-            <div className="break-words font-semibold text-foreground">{formatSkillTitle(slug, meta?.name)}</div>
-            {meta?.description ? (
-              <p className="text-foreground/80">{meta.description}</p>
-            ) : null}
-          </div>
-        </PreviewCard>,
-      );
-    }
-  }
-
-  for (const key of visibleSections) {
-    previewCards.push(
-      <PreviewCard
-        key={key}
-        title={titleCaseSection(key)}
-        theme={previewThemeForSection(key)}
-      >
-        <MarkdownCardBody content={sections[key].trim()} />
-      </PreviewCard>,
-    );
-  }
-
-  if (displayTemplate.strengths && displayTemplate.strengths.trim() && displayTemplate.strengths.trim() !== displayTemplate.description.trim()) {
-    previewCards.push(
-      <PreviewCard
-        key="strengths"
-        title="Strengths"
-        theme={PREVIEW_CARD_THEMES.strengths}
-      >
-        <MarkdownCardBody content={displayTemplate.strengths.trim()} />
-      </PreviewCard>,
-    );
-  }
-
-  if (displayTemplate.capabilities?.length) {
-    previewCards.push(
-      <PreviewCard
-        key="capabilities"
-        title="Capabilities"
-        theme={PREVIEW_CARD_THEMES.capabilities}
-      >
-        <ul className="space-y-1.5 pl-5 text-sm leading-6 marker:text-blue-600 dark:marker:text-blue-300">
-          {displayTemplate.capabilities.map((capability, index) => (
-            <li key={index}>{capability}</li>
-          ))}
-        </ul>
-      </PreviewCard>,
-    );
-  }
-
-  if (displayTemplate.antiPatterns?.length) {
-    previewCards.push(
-      <PreviewCard
-        key="anti-patterns"
-        title="Won't do"
-        theme={PREVIEW_CARD_THEMES.antiPatterns}
-      >
-        <ul className="space-y-1.5 pl-5 text-sm leading-6 text-foreground/85 marker:text-[hsl(var(--status-warn))] dark:marker:text-[hsl(var(--status-warn))]">
-          {displayTemplate.antiPatterns.map((pattern, index) => (
-            <li key={index}>{pattern}</li>
-          ))}
-        </ul>
-      </PreviewCard>,
-    );
-  }
-
-  if (displayTemplate.knowledge?.length) {
-    for (const file of displayTemplate.knowledge) {
-      previewCards.push(
-        <PreviewCard
-          key={`knowledge-${file.path}`}
-          title="Knowledge"
-          theme={PREVIEW_CARD_THEMES.knowledge}
-        >
-          <div className="space-y-1 text-sm leading-6">
-            <div className="font-semibold text-foreground">{file.path.replace(/^KNOWLEDGE\//, "")}</div>
-            {file.content.trim() ? (
-              <p className="line-clamp-4 text-muted-foreground">{file.content.trim()}</p>
-            ) : null}
-          </div>
-        </PreviewCard>,
-      );
-    }
-  }
-
-  if (displayTemplate.tools?.length) {
-    previewCards.push(
-      <PreviewCard
-        key="tools"
-        title="Pending tools"
-        theme={PREVIEW_CARD_THEMES.tools}
-      >
-        <p className="text-sm leading-6 text-foreground/85">
-          {displayTemplate.tools.length} dynamic tool{displayTemplate.tools.length === 1 ? "" : "s"} bundled. These are not auto-installed. Main walks you through review before anything lands.
-        </p>
-      </PreviewCard>,
-    );
-  }
-
-  if (displayTemplate.sandbox && displayTemplate.channel) {
-    previewCards.push(
-      <PreviewCard
-        key="channel"
-        title="Channel"
-        theme={PREVIEW_CARD_THEMES.channel}
-      >
-        <div className="inline-flex rounded-xl border border-cyan-200/70 bg-white/65 px-3 py-2 text-sm font-mono dark:border-cyan-900/70 dark:bg-black/10">
-          {displayTemplate.channel}
-        </div>
-      </PreviewCard>,
-    );
-  }
-
-  if (displayTemplate.credit || displayTemplate.sourceProject || displayTemplate.sourceUrl) {
-    previewCards.push(
-      <PreviewCard
-        key="source"
-        title="Source"
-        theme={PREVIEW_CARD_THEMES.source}
-      >
-        <div className="space-y-1.5 text-sm leading-6">
-          {displayTemplate.credit ? <div><span className="font-semibold text-foreground">Credit:</span> {displayTemplate.credit}</div> : null}
-          {displayTemplate.sourceProject ? <div><span className="font-semibold text-foreground">Project:</span> <span className="font-mono">{displayTemplate.sourceProject}</span></div> : null}
-          {displayTemplate.sourceUrl ? (
-            <div>
-              <span className="font-semibold text-foreground">URL:</span>{" "}
-              <a href={displayTemplate.sourceUrl} target="_blank" rel="noopener noreferrer" className="break-all text-primary hover:underline">
-                {displayTemplate.sourceUrl}
-              </a>
-            </div>
-          ) : null}
-        </div>
-      </PreviewCard>,
-    );
-  }
-
-  return (
-    <div className="flex-1 flex flex-col min-h-0">
-      <div className="flex-1 overflow-y-auto">
-        {/* Header band: avatar + name/title + sandbox pill */}
-        <div className="px-5 pt-5 pb-3 flex items-start gap-4">
-          <div className="w-28 h-28 rounded-lg overflow-hidden border-2 border-border bg-muted/30 flex items-center justify-center shrink-0">
-            {displayTemplate.avatarDataUrl ? (
-              <img src={displayTemplate.avatarDataUrl} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <span className="text-6xl">{displayTemplate.emoji || "\u{1F916}"}</span>
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="text-xl font-semibold truncate">
-              {displayTemplate.name || displayTemplate.title}
-            </div>
-            <div className="text-sm text-muted-foreground truncate">{displayTemplate.title}</div>
-            {displayTemplate.sandbox && (
-              <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/30 border border-amber-300/70 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200">
-                <Shield className="w-3 h-3" />
-                Customer-facing
-              </div>
-            )}
-            {displayTemplate.description && (
-              <p className="mt-2 text-sm text-foreground/80 leading-snug">{displayTemplate.description}</p>
-            )}
-          </div>
-        </div>
-
-        {previewCards.length > 0 && (
-          <div className="border-t border-border px-5 pb-4 pt-4">
-            <div className="columns-1 md:columns-2 lg:columns-3 [column-gap:1rem]">
-              {previewCards}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+  return <ForgeOrbitPreview template={displayTemplate} />;
 }
 
 
