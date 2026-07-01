@@ -71,6 +71,12 @@ export interface ApplyPackResult {
    * craft specs (no pack) leave this false -- no first meeting is offered.
    */
   welcomeMeeting: boolean;
+  /**
+   * True when the agent got its own `example-prompts.md` (chat-home starters) --
+   * either from `draft.examplePrompts` or a pack-shipped `example-prompts.md`.
+   * When false the agent falls back at runtime to main's default prompts.
+   */
+  examplePromptsWritten: boolean;
 }
 
 /**
@@ -86,6 +92,7 @@ export interface ApplyPackResult {
  *   7. Overwrite the avatar with the pack's bytes
  *   8. Install the pack's welcome-pek.md (first-meeting instructions)
  *   9. Owner-seed USER.md (internal workers only) so it knows the owner
+ *  10. Install example-prompts.md (chat-home starters) from spec or pack
  *
  * Extracted from `agent.forge.commit` so EVERY creation path (the Forge UI,
  * the conversational create-agent worker flow, and the live-synthesis hook)
@@ -446,5 +453,37 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  return { forceLoaded, hinted, knowledgeWritten: knowledge.length, installedSkills, welcomeMeeting };
+  // 10) Install example-prompts.md (the chat-home starter prompts shown under the
+  //     composer on a new chat). Two sources, spec wins: an explicit
+  //     draft.examplePrompts array (agent-composed on the craft/conversational
+  //     paths) is written verbatim (one prompt per blank-line paragraph, the
+  //     format resolveExamplePrompts parses); otherwise a pack-shipped
+  //     example-prompts.md at the pack ROOT is copied (sibling of skills/, same
+  //     as welcome-pek.md -- works for bundled + synthesised). When neither
+  //     exists the agent falls back at runtime to main's default-example-prompts.md.
+  let examplePromptsWritten = false;
+  try {
+    const promptsDest = nodePath.join(workspaceDir, "example-prompts.md");
+    const specPrompts = Array.isArray(draft.examplePrompts)
+      ? draft.examplePrompts.map((p) => String(p ?? "").trim()).filter(Boolean)
+      : [];
+    if (specPrompts.length > 0) {
+      const body = `<!-- Chat-home starter prompts, seeded at creation. One prompt per blank-line paragraph. -->\n\n${specPrompts.join("\n\n")}\n`;
+      await fs.writeFile(promptsDest, body, "utf-8");
+      examplePromptsWritten = true;
+      logger.info(`[forge.commit] seeded ${specPrompts.length} example prompt(s) for ${newAgentId}`);
+    } else if (packSkillsDir) {
+      const promptsSrc = nodePath.join(nodePath.dirname(packSkillsDir), "example-prompts.md");
+      const promptsBody = await fs.readFile(promptsSrc, "utf-8").catch(() => null);
+      if (promptsBody != null) {
+        await fs.writeFile(promptsDest, promptsBody, "utf-8");
+        examplePromptsWritten = true;
+        logger.info(`[forge.commit] installed pack example-prompts.md for ${newAgentId}`);
+      }
+    }
+  } catch (err) {
+    logger.warn(`[forge.commit] failed to install example-prompts.md for ${newAgentId}: ${err}`);
+  }
+
+  return { forceLoaded, hinted, knowledgeWritten: knowledge.length, installedSkills, welcomeMeeting, examplePromptsWritten };
 }

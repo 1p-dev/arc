@@ -44,6 +44,7 @@ export function createAgentForgeTool() {
         sandbox?: boolean; emoji?: string; owner?: string;
         knowledge?: Array<{ path: string; content: string }>;
         ownerProfile?: AgentSpec["ownerProfile"];
+        examplePrompts?: string[];
         synthesisedDir?: string;
       };
       const name = (p.name ?? "").trim();
@@ -64,6 +65,7 @@ export function createAgentForgeTool() {
         skills: p.skills,
         knowledge: Array.isArray(p.knowledge) ? p.knowledge : undefined,
         ownerProfile: p.ownerProfile && typeof p.ownerProfile === "object" ? p.ownerProfile : undefined,
+        examplePrompts: Array.isArray(p.examplePrompts) ? p.examplePrompts : undefined,
         sourceTemplateId: p.pack?.trim() || undefined,
       };
 
@@ -156,6 +158,7 @@ export function createAgentForgeTool() {
         skillsForceLoaded: outcome.applied.forceLoaded,
         installedSkills: outcome.applied.installedSkills,
         knowledgeWritten: outcome.applied.knowledgeWritten,
+        examplePromptsWritten: outcome.applied.examplePromptsWritten,
         pendingTools,
         sandbox: !!spec.sandbox,
         message: `Forged '${outcome.agentId}'${spec.sandbox ? " (sandboxed)" : ""}. Live now -- no restart needed. Chat: ${chatUrl} · Detail: ${agentUrl}.${welcomeUrl ? ` First meeting ready -- relay to the operator: "meet your new agent, it has some questions for you" -> ${welcomeUrl}` : ""}${pendingTools.length > 0 ? ` ${pendingTools.length} tool definition(s) pending -- walk tool-author before installing.` : ""}`,

@@ -68,6 +68,17 @@ export interface AgentSpec {
     notes?: string;
   };
   /**
+   * Chat-home starter prompts (the rotating suggestions under the composer),
+   * 5-10 short first-person prompts a user would actually type to THIS agent.
+   * Written to `<workspace>/example-prompts.md` at creation (one per blank-line
+   * paragraph) so the new agent shows its own starters instead of falling back
+   * to main's platform default. Optional + additive: an explicit array here wins
+   * over a pack-shipped `example-prompts.md`; when both are absent the runtime
+   * falls back to the platform default. Synthesised packs ship these in the pack
+   * file (see `synthesise-peks`); the craft/conversational paths pass them here.
+   */
+  examplePrompts?: string[];
+  /**
    * @deprecated Back-compat sugar for `source: { kind: "bundled", id }`.
    * Still read everywhere today (e.g. `agent.forge.commit` resolves the pack
    * dir and the tag category from it). The orchestrator will normalise it into
