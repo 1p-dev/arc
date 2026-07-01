@@ -16,6 +16,7 @@ import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/ga
 import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
+import { isNanoSkill } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
@@ -1031,6 +1032,8 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   const categorised = useMemo(() => {
     return effectiveSkills
       .filter((s) => !s.name.startsWith("skill-catalogue-"))
+      // nano-* are prompt-based system skills -- hidden from the agent skills list.
+      .filter((s) => !isNanoSkill(s))
       .filter((s) => !s.disabled)
       .map((s) => ({
         ...s,

@@ -71,6 +71,18 @@ export type SkillCategory = "system" | "custom";
  * Source values are set in openclaw/src/agents/skills/workspace.ts. Per-agent
  * skills are managed on the agent page, so there is no separate Agent bucket.
  */
+/**
+ * Nano skills (`nano-*`) are prompt-based system skills: force-loaded
+ * server-side via prompt-config, never installed or toggled by operators. They
+ * are hidden from every operator-facing skill list (global catalogue + per-agent
+ * skills list). Mirrors the plugin's own `isNano` (`name.startsWith("nano-")`).
+ * The Prompt Inspector still shows them -- it reads the resolved prompt-config
+ * directly, not the skill lists.
+ */
+export function isNanoSkill(skill: Pick<SkillEntry, "name">): boolean {
+  return skill.name.startsWith("nano-");
+}
+
 export function skillCategory(skill: SkillEntry): SkillCategory {
   const baseDir = skill.baseDir ?? "";
   const src = skill.source ?? "";
@@ -143,7 +155,8 @@ export class SkillsMonitor extends ResourceMonitor<SkillsState> {
 
     const payload = res.payload as SkillsStatusPayload;
     return {
-      skills: payload.skills ?? [],
+      // Hide nano-* system skills from the global catalogue (see isNanoSkill).
+      skills: (payload.skills ?? []).filter((s) => !isNanoSkill(s)),
       workspaceDir: payload.workspaceDir ?? "",
     };
   }
