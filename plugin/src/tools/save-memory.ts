@@ -24,6 +24,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { clearFailures } from "../turn-failures.js";
+import { isAgentSandboxed } from "../agent-sandbox.js";
 import { resolveSkill } from "../skill-resolution.js";
 import {
   getMemorySystem,
@@ -172,6 +173,19 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
 
         // ---- Route A: skill-notes (writes) ---------------------------------
         if (skillName) {
+          // Jailed agents must NOT write skill NOTES.md. resolveSkill resolves
+          // global + role skills (~/.openclaw/skills[-role]/<name>/) too, so this
+          // host-side append would escape the agent's workspace and could inject
+          // agent-controlled text into skills other agents load. Sandboxed agents
+          // record via suggestion_record (to their owner) or the access-gated
+          // memory-system route (target_slug) instead. (The memory-system route
+          // below stays open -- it is gated per-system by access.json.)
+          if (agentId && isAgentSandboxed(agentId)) {
+            return err(
+              "sandbox_forbidden",
+              "Sandboxed agents can't write skill notes. Use suggestion_record to tell your owner, or save_memory with target_slug for a memory system you have write access to.",
+            );
+          }
           if (targetSlug) {
             return err("conflicting_targets", "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.");
           }

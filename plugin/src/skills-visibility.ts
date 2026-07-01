@@ -174,13 +174,28 @@ export async function resolveSkillVisibility(
     isSandbox = isAgentSandboxed(agentId);
   } catch { /* fall through */ }
   const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);
-  // Merge the agent's own workspace skills over the global index so a
-  // forge-installed pack skill (which lives in <workspace>/skills/ after the
-  // forge->workspace migration, not the global dir) resolves its hinted
-  // metadata from the agent's own copy instead of rendering blank. Workspace
-  // wins on name collisions; best-effort (missing/empty workspace -> no-op).
+  // Non-sandbox agents see the global skill index with their workspace skills
+  // merged on top; sandboxed (jailed) agents see ONLY their workspace skills.
   let allSkills = getSearchIndex();
-  if (workspaceDir) {
+  if (isSandbox) {
+    // Jailed agents discover ONLY their own workspace skills -- never the global
+    // catalogue. The catalogue isn't loadable from a jail (skills_load isn't in
+    // the sandbox floor) and rendering its names/descriptions into a
+    // customer-facing prompt leaks the platform's skill taxonomy. Their
+    // force-loaded core skills (sandbox-agent-core, ...) are resolved separately
+    // via candidatePaths below, so this does not affect them.
+    allSkills = [];
+    if (workspaceDir) {
+      try {
+        allSkills = await discoverWorkspaceSkillsCached(workspaceDir);
+      } catch { /* workspace scan is best-effort */ }
+    }
+  } else if (workspaceDir) {
+    // Merge the agent's own workspace skills over the global index so a
+    // forge-installed pack skill (which lives in <workspace>/skills/ after the
+    // forge->workspace migration, not the global dir) resolves its hinted
+    // metadata from the agent's own copy instead of rendering blank. Workspace
+    // wins on name collisions; best-effort (missing/empty workspace -> no-op).
     try {
       const local = await discoverWorkspaceSkillsCached(workspaceDir);
       if (local.length > 0) {
