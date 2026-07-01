@@ -1,30 +1,36 @@
 /**
  * ForgeOrbitPreview -- the template preview as an orbiting constellation.
  *
- * A central identity node (avatar + name + description) sits behind the middle
- * of the pane. Every detail section the template exposes (`buildOrbitPanels`)
- * orbits it as a small satellite chip, each tethered to the centre by a
- * hand-drawn (rough.js) dashed connector. The ring rotates slowly and pauses
- * on hover/focus. Selecting a satellite promotes it: an expanded card travels
- * from the chip's position to the centre and grows to the full body, while the
- * avatar demotes into the vacated slot. Selecting dims the orbit behind the
- * card; clicking the dimmed area, the close button, or pressing Escape
- * re-centres.
+ * A central identity node (avatar + name + description) sits at the middle of
+ * the pane on a solid background so the connectors never cross its text. Every
+ * detail section the template exposes (`buildOrbitPanels`) orbits it as a small
+ * white card -- a coloured left accent border + a large type icon mark the
+ * category. Each card is tethered to the centre by a hand-drawn (rough.js)
+ * dashed connector. The ring rotates slowly and pauses only when the pointer is
+ * over a card (or one is focused/selected). Selecting a card promotes it: an
+ * expanded card travels from the card's position to the centre and grows to the
+ * full body, while the avatar demotes into the vacated slot. Selecting dims the
+ * orbit; clicking the dimmed area, the close button, or Escape re-centres.
+ *
+ * Three stacked layers, so the connectors sit behind everything, the identity
+ * occludes any line that would cross its text, and the cards float on top:
+ *   z-0  connector lines   (rotating)
+ *   z-5  identity node     (static, solid bg)
+ *   z-10 orbiting cards    (rotating; counter-rotated so they stay upright)
+ *   z-20 dim backdrop / z-30 expanded card   (only while a panel is selected)
+ * The two rotating layers share the same CSS keyframe so they stay in phase.
  *
  * Why the animation is split the way it is:
- *   - The idle spin is a pure CSS keyframe on a wrapper (GPU transform, zero
- *     React re-renders per frame) -- NOT React state and NOT the forgeContextBus,
- *     both of which would reintroduce the documented page-freeze render loop.
- *   - The orbiting chips are PLAIN elements (no framer-motion). A framer
+ *   - The idle spin is a pure CSS keyframe (GPU transform, zero React re-renders
+ *     per frame) -- NOT React state / the forgeContextBus, which would
+ *     reintroduce the documented page-freeze render loop.
+ *   - The orbiting cards are PLAIN elements (no framer-motion). A framer
  *     `layoutId`/layout element inside the continuously CSS-rotating ring gets
  *     mis-projected -- framer can't invert the live ancestor rotation, so it
- *     leaves a residual tilt that defeats the counter-rotation. So the reflow
- *     is done on the CENTRE layer instead (which never rotates): the expanded
- *     card is a framer element that animates x/y/scale from the clicked chip's
- *     measured screen box to the centre. No layout projection through the ring.
- *   - Reduced motion / mobile degrade rather than shrink: reduced motion holds
- *     a static radial layout with instant promotes; mobile drops the ring for a
- *     stacked full-content list.
+ *     leaves a residual tilt. So the promote reflow is done on the (non-rotating)
+ *     centre layer instead: the expanded card animates x/y/scale from the clicked
+ *     card's measured screen box to the centre.
+ *   - Reduced motion / mobile degrade rather than shrink.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -39,7 +45,7 @@ import {
 } from "./forgePreviewShared";
 
 const SPIN_SECONDS = 90;
-const CHIP_WIDTH = 152;
+const CHIP_WIDTH = 184;
 const ORBIT_STYLE_ID = "forge-orbit-styles";
 
 // framer-motion transitions for the promote/demote reflow. Reduced motion swaps
@@ -51,8 +57,10 @@ const REFLOW_INSTANT = { duration: 0 } as const;
  *  click time so the expanded card can travel out of (and back into) it. */
 type Selection = { id: string; fromX: number; fromY: number };
 
-/** Inject the two counter-rotating keyframes + the pause rules once. Kept out
- *  of global CSS so the whole orbit lives in one file (VoiceOrb precedent). */
+/** Inject the counter-rotating keyframes + the pause rules once. Kept out of
+ *  global CSS so the whole orbit lives in one file (VoiceOrb precedent). The
+ *  spin pauses only when a card (`.forge-orbit-chip`) is hovered/focused or a
+ *  panel is selected -- NOT on hovering the whole panel. */
 function ensureOrbitStyles(): void {
   if (typeof document === "undefined") return;
   if (document.getElementById(ORBIT_STYLE_ID)) return;
@@ -63,10 +71,10 @@ function ensureOrbitStyles(): void {
 @keyframes forge-orbit-counter-spin { from { transform: rotate(0deg); } to { transform: rotate(-360deg); } }
 .forge-orbit-spin { animation-name: forge-orbit-spin; animation-timing-function: linear; animation-iteration-count: infinite; transform-origin: 50% 50%; will-change: transform; }
 .forge-orbit-counter { animation-name: forge-orbit-counter-spin; animation-timing-function: linear; animation-iteration-count: infinite; transform-origin: 50% 50%; will-change: transform; }
-.forge-orbit-stage:hover .forge-orbit-spin,
-.forge-orbit-stage:hover .forge-orbit-counter,
-.forge-orbit-stage:focus-within .forge-orbit-spin,
-.forge-orbit-stage:focus-within .forge-orbit-counter,
+.forge-orbit-stage:has(.forge-orbit-chip:hover) .forge-orbit-spin,
+.forge-orbit-stage:has(.forge-orbit-chip:hover) .forge-orbit-counter,
+.forge-orbit-stage:has(.forge-orbit-chip:focus-visible) .forge-orbit-spin,
+.forge-orbit-stage:has(.forge-orbit-chip:focus-visible) .forge-orbit-counter,
 .forge-orbit-stage[data-frozen="true"] .forge-orbit-spin,
 .forge-orbit-stage[data-frozen="true"] .forge-orbit-counter { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
@@ -164,15 +172,15 @@ function OrbitStage({
 
   const { radius, angles } = useMemo(() => {
     if (n === 0 || size.w === 0 || size.h === 0) return { radius: 0, angles: [] as number[] };
-    // Radius that keeps chips off each other around the ring -- spaced out and
+    // Radius that keeps cards off each other around the ring -- spaced out and
     // scaled up ~15% for a roomier orbit...
     const spacingR = (n * (CHIP_WIDTH + 44)) / (2 * Math.PI);
-    const desired = Math.max(spacingR, 175) * 1.15;
-    // ...but never larger than what keeps a full chip inside the pane. fitR is
-    // the hard upper bound (dimension-aware: a chip spans ~half its width
+    const desired = Math.max(spacingR, 185) * 1.15;
+    // ...but never larger than what keeps a full card inside the pane. fitR is
+    // the hard upper bound (dimension-aware: a card spans ~half its width
     // sideways and ~half its height vertically). It can go tiny/negative on an
     // absurdly small pane, where radius clamps to 0 and the ring isn't drawn.
-    const fitR = Math.min(size.w / 2 - CHIP_WIDTH / 2 - 8, size.h / 2 - 52);
+    const fitR = Math.min(size.w / 2 - CHIP_WIDTH / 2 - 8, size.h / 2 - 56);
     const r = Math.max(0, Math.min(desired, fitR));
     const angs = Array.from({ length: n }, (_, i) => -Math.PI / 2 + (i * 2 * Math.PI) / n);
     return { radius: r, angles: angs };
@@ -184,8 +192,9 @@ function OrbitStage({
   // (before the reset effect runs), and we must not strand a backdrop over it.
   const frozen = selectedPanel != null;
   const spinStyle = reduce ? undefined : { animationDuration: `${SPIN_SECONDS}s` };
+  const ringClass = reduce ? "absolute inset-0" : "forge-orbit-spin absolute inset-0";
 
-  // Measure the clicked chip against the stage centre so the expanded card can
+  // Measure the clicked card against the stage centre so the expanded card can
   // travel out of it. getBoundingClientRect is absolute screen space, so it
   // already accounts for the ring's (paused) rotation and the counter-rotation.
   const pick = (id: string, chip: HTMLElement) => {
@@ -209,19 +218,23 @@ function OrbitStage({
       data-frozen={frozen ? "true" : "false"}
       className="forge-orbit-stage relative flex-1 min-h-0 overflow-hidden bg-background"
     >
-      {/* Idle identity sits BEHIND the orbiting satellites, so the chips (with
-          their shadows) read as floating in front of the avatar. */}
-      <div className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center p-6">
+      {/* Layer 0: connector lines -- behind everything, rotating. */}
+      <div className={`${ringClass} z-0`} style={spinStyle}>
+        {radius > 0 && (
+          <OrbitConnectors width={size.w} height={size.h} cx={cx} cy={cy} radius={radius} angles={angles} faded={frozen} />
+        )}
+      </div>
+
+      {/* Layer 5: idle identity -- static, on a solid bg so the lines behind it
+          never cross its text. */}
+      <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center p-6">
         <AnimatePresence initial={false}>
           {!selectedPanel && <IdentityNode key="identity" template={template} reduce={reduce} />}
         </AnimatePresence>
       </div>
 
-      {/* Rotating ring: connectors + satellite slots -- above the avatar. */}
-      <div className={reduce ? "absolute inset-0 z-10" : "forge-orbit-spin absolute inset-0 z-10"} style={spinStyle}>
-        {radius > 0 && (
-          <OrbitConnectors width={size.w} height={size.h} cx={cx} cy={cy} radius={radius} angles={angles} faded={frozen} />
-        )}
+      {/* Layer 10: orbiting cards -- rotating, above the avatar and the lines. */}
+      <div className={`${ringClass} z-10`} style={spinStyle}>
         {radius > 0 && panels.map((panel, i) => {
           const ox = Math.cos(angles[i] ?? 0) * radius;
           const oy = Math.sin(angles[i] ?? 0) * radius;
@@ -256,7 +269,7 @@ function OrbitStage({
         />
       )}
 
-      {/* Expanded panel -- travels out of the chip, on top of the dimmed orbit. */}
+      {/* Expanded panel -- travels out of the card, on top of the dimmed orbit. */}
       <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6">
         <AnimatePresence initial={false}>
           {selectedPanel && selection && (
@@ -306,8 +319,8 @@ function OrbitConnectors({
     if (radius <= 0) return;
 
     const rc = rough.svg(svg);
-    const innerR = 150; // start well clear of the identity node
-    const outerR = Math.max(innerR + 12, radius - 30); // reach up to the chip
+    const innerR = 150; // start clear of the identity node
+    const outerR = Math.max(innerR + 12, radius - 30); // reach up to the card
     angles.forEach((a, i) => {
       const x1 = cx + Math.cos(a) * innerR;
       const y1 = cy + Math.sin(a) * innerR;
@@ -363,7 +376,9 @@ function IdentityNode({ template, reduce }: { template: TemplateFull; reduce: bo
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: reduce ? 0 : 0.2 }}
-      className="pointer-events-auto flex max-w-[17rem] flex-col items-center gap-3 text-center"
+      // Solid pane-coloured background (no border) so the connectors behind it
+      // never mix with the name/description text.
+      className="pointer-events-auto flex max-w-[17rem] flex-col items-center gap-3 rounded-3xl bg-background px-5 py-5 text-center"
     >
       <Avatar
         template={template}
@@ -403,6 +418,16 @@ function IdentityChip({ template }: { template: TemplateFull }) {
   );
 }
 
+/** Count badge in the panel's accent colour on its soft background. */
+function CountBadge({ panel }: { panel: OrbitPanel }) {
+  if (!panel.count || panel.count <= 1) return null;
+  return (
+    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${panel.theme.soft} ${panel.theme.icon}`}>
+      ×{panel.count}
+    </span>
+  );
+}
+
 function PanelChip({ panel, onSelect }: { panel: OrbitPanel; onSelect: (el: HTMLElement) => void }) {
   return (
     <button
@@ -410,16 +435,18 @@ function PanelChip({ panel, onSelect }: { panel: OrbitPanel; onSelect: (el: HTML
       onClick={(e) => onSelect(e.currentTarget)}
       aria-label={`Open ${panel.title}`}
       style={{ width: CHIP_WIDTH }}
-      className={`block overflow-hidden rounded-xl border text-left shadow-md transition-shadow hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 ${panel.theme.shell}`}
+      className={`forge-orbit-chip flex items-center gap-2.5 overflow-hidden rounded-xl border border-border border-l-4 ${panel.theme.border} bg-card p-2.5 text-left shadow-md transition-shadow hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1`}
     >
-      <div className={`flex h-6 items-center gap-1.5 px-2.5 ${panel.theme.header}`}>
-        {panel.icon ? <span className="flex h-3 w-3 shrink-0 items-center justify-center">{panel.icon}</span> : null}
-        <span className="min-w-0 flex-1 truncate text-[9px] font-semibold uppercase tracking-[0.12em]">{panel.title}</span>
-        {panel.count && panel.count > 1 ? (
-          <span className={`shrink-0 rounded px-1 text-[9px] font-semibold ${panel.theme.badge}`}>×{panel.count}</span>
-        ) : null}
+      <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${panel.theme.soft}`}>
+        <panel.Icon className={`h-6 w-6 ${panel.theme.icon}`} strokeWidth={2} />
       </div>
-      <div className="px-2.5 py-2">{panel.teaser}</div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{panel.title}</span>
+          <CountBadge panel={panel} />
+        </div>
+        <div className="mt-0.5">{panel.teaser}</div>
+      </div>
     </button>
   );
 }
@@ -445,21 +472,21 @@ function ExpandedCard({
       animate={enter}
       exit={away}
       transition={reduce ? REFLOW_INSTANT : REFLOW_SPRING}
-      className={`pointer-events-auto flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-2xl border shadow-xl ${panel.theme.shell}`}
+      className={`pointer-events-auto flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-border border-l-4 ${panel.theme.border} bg-card shadow-xl`}
     >
-      <div className={`flex h-9 shrink-0 items-center gap-2 px-3.5 ${panel.theme.header}`}>
-        {panel.icon ? <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">{panel.icon}</span> : null}
-        <h4 className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-[0.14em]">{panel.title}</h4>
-        {panel.count && panel.count > 1 ? (
-          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${panel.theme.badge}`}>×{panel.count}</span>
-        ) : null}
+      <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-3.5 py-2.5">
+        <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${panel.theme.soft}`}>
+          <panel.Icon className={`h-5 w-5 ${panel.theme.icon}`} strokeWidth={2} />
+        </div>
+        <h4 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{panel.title}</h4>
+        <CountBadge panel={panel} />
         <button
           type="button"
           onClick={onClose}
           aria-label="Close panel"
-          className="shrink-0 rounded-lg p-0.5 transition-colors hover:bg-black/5 dark:hover:bg-white/10"
+          className="shrink-0 rounded-lg p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3">{panel.body}</div>
@@ -500,14 +527,14 @@ function MobileStack({ template, panels }: { template: TemplateFull; panels: Orb
           {panels.map((panel) => (
             <section
               key={panel.id}
-              className={`overflow-hidden rounded-xl border shadow-sm ${panel.theme.shell}`}
+              className={`overflow-hidden rounded-xl border border-border border-l-4 ${panel.theme.border} bg-card shadow-sm`}
             >
-              <div className={`flex h-8 items-center gap-2 px-3 ${panel.theme.header}`}>
-                {panel.icon ? <span className="flex h-4 w-4 shrink-0 items-center justify-center">{panel.icon}</span> : null}
-                <h4 className="min-w-0 flex-1 truncate text-[10px] font-semibold uppercase tracking-[0.14em]">{panel.title}</h4>
-                {panel.count && panel.count > 1 ? (
-                  <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${panel.theme.badge}`}>×{panel.count}</span>
-                ) : null}
+              <div className="flex items-center gap-2.5 border-b border-border px-3 py-2">
+                <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${panel.theme.soft}`}>
+                  <panel.Icon className={`h-5 w-5 ${panel.theme.icon}`} strokeWidth={2} />
+                </div>
+                <h4 className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{panel.title}</h4>
+                <CountBadge panel={panel} />
               </div>
               <div className="px-3 py-3">{panel.body}</div>
             </section>

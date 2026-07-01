@@ -12,7 +12,25 @@
 import type { ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { Star } from "lucide-react";
+import {
+  Ban,
+  BookOpen,
+  Check,
+  Compass,
+  FileText,
+  ListChecks,
+  Link2,
+  Radio,
+  ShieldAlert,
+  Smile,
+  Sparkles,
+  Star,
+  TrendingUp,
+  UserRound,
+  Wrench,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 
 // ---------------------------------------------------------------------------
 // Template shapes (mirror plugin/src/template-registry.ts summary + full)
@@ -62,86 +80,29 @@ export interface TemplateFull extends TemplateSummary {
 // Per-section colour themes
 // ---------------------------------------------------------------------------
 
+// Panels are white cards distinguished by a coloured left accent border + a
+// coloured type icon (matching the flow-panel accent language). `border` is the
+// left-border colour (the 4px width is applied at the call site), `icon` is the
+// icon/accent text colour, `soft` is the icon chip's soft background.
 export type PreviewCardTheme = {
-  shell: string;
-  header: string;
-  badge: string;
-  marker: string;
+  border: string;
+  icon: string;
+  soft: string;
 };
 
 export const PREVIEW_CARD_THEMES: Record<string, PreviewCardTheme> = {
-  default: {
-    shell: "border-border/80 bg-card",
-    header: "border-b border-border/70 bg-secondary/70 text-foreground",
-    badge: "bg-background/80 text-muted-foreground ring-1 ring-border/70",
-    marker: "bg-secondary text-foreground",
-  },
-  forcedSkills: {
-    shell: "border-rose-300/70 bg-rose-50 dark:border-rose-900/70 dark:bg-rose-950",
-    header: "border-b border-rose-300/70 bg-rose-200/80 text-rose-950 dark:border-rose-800 dark:bg-rose-900/80 dark:text-rose-50",
-    badge: "bg-rose-950/10 text-rose-900 ring-1 ring-rose-400/40 dark:bg-white/10 dark:text-rose-50 dark:ring-rose-500/40",
-    marker: "bg-rose-200 text-rose-900 dark:bg-rose-900 dark:text-rose-100",
-  },
-  availableSkills: {
-    shell: "border-amber-300/70 bg-amber-50 dark:border-amber-900/70 dark:bg-amber-950",
-    header: "border-b border-amber-300/70 bg-amber-200/80 text-amber-950 dark:border-amber-800 dark:bg-amber-900/75 dark:text-amber-50",
-    badge: "bg-amber-950/10 text-amber-900 ring-1 ring-amber-400/40 dark:bg-white/10 dark:text-amber-50 dark:ring-amber-500/40",
-    marker: "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
-  },
-  personality: {
-    shell: "border-emerald-300/70 bg-emerald-50 dark:border-emerald-900/70 dark:bg-emerald-950",
-    header: "border-b border-emerald-300/70 bg-emerald-200/80 text-emerald-950 dark:border-emerald-800 dark:bg-emerald-900/80 dark:text-emerald-50",
-    badge: "bg-emerald-950/10 text-emerald-900 ring-1 ring-emerald-400/40 dark:bg-white/10 dark:text-emerald-50 dark:ring-emerald-500/40",
-    marker: "bg-emerald-200 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100",
-  },
-  approach: {
-    shell: "border-sky-300/70 bg-sky-50 dark:border-sky-900/70 dark:bg-sky-950",
-    header: "border-b border-sky-300/70 bg-sky-200/80 text-sky-950 dark:border-sky-800 dark:bg-sky-900/80 dark:text-sky-50",
-    badge: "bg-sky-950/10 text-sky-900 ring-1 ring-sky-400/40 dark:bg-white/10 dark:text-sky-50 dark:ring-sky-500/40",
-    marker: "bg-sky-200 text-sky-900 dark:bg-sky-900 dark:text-sky-100",
-  },
-  strengths: {
-    shell: "border-teal-300/70 bg-teal-50 dark:border-teal-900/70 dark:bg-teal-950",
-    header: "border-b border-teal-300/70 bg-teal-200/80 text-teal-950 dark:border-teal-800 dark:bg-teal-900/80 dark:text-teal-50",
-    badge: "bg-teal-950/10 text-teal-900 ring-1 ring-teal-400/40 dark:bg-white/10 dark:text-teal-50 dark:ring-teal-500/40",
-    marker: "bg-teal-200 text-teal-900 dark:bg-teal-900 dark:text-teal-100",
-  },
-  capabilities: {
-    shell: "border-blue-300/70 bg-blue-50 dark:border-blue-900/70 dark:bg-blue-950",
-    header: "border-b border-blue-300/70 bg-blue-200/80 text-blue-950 dark:border-blue-800 dark:bg-blue-900/80 dark:text-blue-50",
-    badge: "bg-blue-950/10 text-blue-900 ring-1 ring-blue-400/40 dark:bg-white/10 dark:text-blue-50 dark:ring-blue-500/40",
-    marker: "bg-blue-200 text-blue-900 dark:bg-blue-900 dark:text-blue-100",
-  },
-  antiPatterns: {
-    shell: "border-orange-300/70 bg-orange-50 dark:border-orange-900/70 dark:bg-orange-950",
-    header: "border-b border-orange-300/70 bg-orange-200/80 text-orange-950 dark:border-orange-800 dark:bg-orange-900/80 dark:text-orange-50",
-    badge: "bg-orange-950/10 text-orange-900 ring-1 ring-orange-400/40 dark:bg-white/10 dark:text-orange-50 dark:ring-orange-500/40",
-    marker: "bg-orange-200 text-orange-900 dark:bg-orange-900 dark:text-orange-100",
-  },
-  knowledge: {
-    shell: "border-violet-300/70 bg-violet-50 dark:border-violet-900/70 dark:bg-violet-950",
-    header: "border-b border-violet-300/70 bg-violet-200/80 text-violet-950 dark:border-violet-800 dark:bg-violet-900/80 dark:text-violet-50",
-    badge: "bg-violet-950/10 text-violet-900 ring-1 ring-violet-400/40 dark:bg-white/10 dark:text-violet-50 dark:ring-violet-500/40",
-    marker: "bg-violet-200 text-violet-900 dark:bg-violet-900 dark:text-violet-100",
-  },
-  tools: {
-    shell: "border-indigo-300/70 bg-indigo-50 dark:border-indigo-900/70 dark:bg-indigo-950",
-    header: "border-b border-indigo-300/70 bg-indigo-200/80 text-indigo-950 dark:border-indigo-800 dark:bg-indigo-900/80 dark:text-indigo-50",
-    badge: "bg-indigo-950/10 text-indigo-900 ring-1 ring-indigo-400/40 dark:bg-white/10 dark:text-indigo-50 dark:ring-indigo-500/40",
-    marker: "bg-indigo-200 text-indigo-900 dark:bg-indigo-900 dark:text-indigo-100",
-  },
-  channel: {
-    shell: "border-cyan-300/70 bg-cyan-50 dark:border-cyan-900/70 dark:bg-cyan-950",
-    header: "border-b border-cyan-300/70 bg-cyan-200/80 text-cyan-950 dark:border-cyan-800 dark:bg-cyan-900/80 dark:text-cyan-50",
-    badge: "bg-cyan-950/10 text-cyan-900 ring-1 ring-cyan-400/40 dark:bg-white/10 dark:text-cyan-50 dark:ring-cyan-500/40",
-    marker: "bg-cyan-200 text-cyan-900 dark:bg-cyan-900 dark:text-cyan-100",
-  },
-  source: {
-    shell: "border-stone-300/70 bg-stone-50 dark:border-stone-800 dark:bg-stone-950",
-    header: "border-b border-stone-300/70 bg-stone-200/80 text-stone-950 dark:border-stone-700 dark:bg-stone-900/80 dark:text-stone-50",
-    badge: "bg-stone-950/10 text-stone-900 ring-1 ring-stone-400/40 dark:bg-white/10 dark:text-stone-50 dark:ring-stone-500/40",
-    marker: "bg-stone-200 text-stone-900 dark:bg-stone-900 dark:text-stone-100",
-  },
+  default: { border: "border-l-slate-300 dark:border-l-slate-600", icon: "text-slate-500 dark:text-slate-400", soft: "bg-slate-100 dark:bg-slate-800/60" },
+  forcedSkills: { border: "border-l-rose-400 dark:border-l-rose-500", icon: "text-rose-500 dark:text-rose-400", soft: "bg-rose-50 dark:bg-rose-950/50" },
+  availableSkills: { border: "border-l-amber-400 dark:border-l-amber-500", icon: "text-amber-500 dark:text-amber-400", soft: "bg-amber-50 dark:bg-amber-950/50" },
+  personality: { border: "border-l-emerald-400 dark:border-l-emerald-500", icon: "text-emerald-500 dark:text-emerald-400", soft: "bg-emerald-50 dark:bg-emerald-950/50" },
+  approach: { border: "border-l-sky-400 dark:border-l-sky-500", icon: "text-sky-500 dark:text-sky-400", soft: "bg-sky-50 dark:bg-sky-950/50" },
+  strengths: { border: "border-l-teal-400 dark:border-l-teal-500", icon: "text-teal-500 dark:text-teal-400", soft: "bg-teal-50 dark:bg-teal-950/50" },
+  capabilities: { border: "border-l-blue-400 dark:border-l-blue-500", icon: "text-blue-500 dark:text-blue-400", soft: "bg-blue-50 dark:bg-blue-950/50" },
+  antiPatterns: { border: "border-l-orange-400 dark:border-l-orange-500", icon: "text-orange-500 dark:text-orange-400", soft: "bg-orange-50 dark:bg-orange-950/50" },
+  knowledge: { border: "border-l-violet-400 dark:border-l-violet-500", icon: "text-violet-500 dark:text-violet-400", soft: "bg-violet-50 dark:bg-violet-950/50" },
+  tools: { border: "border-l-indigo-400 dark:border-l-indigo-500", icon: "text-indigo-500 dark:text-indigo-400", soft: "bg-indigo-50 dark:bg-indigo-950/50" },
+  channel: { border: "border-l-cyan-400 dark:border-l-cyan-500", icon: "text-cyan-500 dark:text-cyan-400", soft: "bg-cyan-50 dark:bg-cyan-950/50" },
+  source: { border: "border-l-stone-400 dark:border-l-stone-500", icon: "text-stone-500 dark:text-stone-400", soft: "bg-stone-100 dark:bg-stone-800/60" },
 };
 
 // ---------------------------------------------------------------------------
@@ -213,6 +174,19 @@ export function previewThemeForSection(sectionKey: string): PreviewCardTheme {
   return PREVIEW_CARD_THEMES.default;
 }
 
+/** The large type icon for a role section, matched to its theme. */
+export function sectionIcon(sectionKey: string): LucideIcon {
+  const l = sectionKey.replace(/^_+/, "").toLowerCase();
+  if (l === "personality") return Smile;
+  if (l === "approach") return Compass;
+  if (l === "strengths") return TrendingUp;
+  if (l === "capabilities") return ListChecks;
+  if (l === "knowledge") return BookOpen;
+  if (l === "guardrails" || l.includes("anti") || l.includes("wont") || l === "won't_do") return ShieldAlert;
+  if (l === "role") return UserRound;
+  return FileText;
+}
+
 export function MarkdownCardBody({ content }: { content: string }) {
   return (
     <div className="prose prose-sm prose-neutral dark:prose-invert max-w-none text-sm leading-6 prose-headings:mt-0 prose-headings:mb-2 prose-headings:text-sm prose-headings:font-semibold prose-headings:leading-6 prose-p:my-2 prose-p:text-sm prose-p:leading-6 prose-ul:my-2 prose-ol:my-2 prose-li:my-1 prose-li:text-sm prose-li:leading-6 prose-blockquote:border-l-border prose-blockquote:text-muted-foreground prose-strong:text-foreground">
@@ -232,7 +206,8 @@ export interface OrbitPanel {
   id: string;
   title: string;
   theme: PreviewCardTheme;
-  icon?: ReactNode;
+  /** Large type icon -- a component, rendered at the call site's size + colour. */
+  Icon: LucideIcon;
   /** >1 when the panel clusters several same-type items. */
   count?: number;
   teaser: ReactNode;
@@ -285,6 +260,48 @@ function SkillRows({
   );
 }
 
+/** A stronger list than a bare bullet: an accent icon per row, and (when
+ *  `splitLead`) a bold lead + muted detail split on the ` — ` many capability
+ *  lines already use, giving a title/description feel without structured data. */
+function AccentBulletList({
+  items,
+  Icon,
+  tone,
+  splitLead = false,
+}: {
+  items: string[];
+  Icon: LucideIcon;
+  tone: string;
+  splitLead?: boolean;
+}) {
+  return (
+    <ul className="space-y-2.5">
+      {items.map((item, index) => {
+        let lead = item;
+        let detail = "";
+        if (splitLead) {
+          // Split only on a spaced em/en dash -- compound hyphens (churn-risk,
+          // build-vs-buy) have no surrounding spaces and stay intact.
+          const parts = item.split(/\s+[—–]\s+/);
+          if (parts.length > 1) {
+            lead = parts[0];
+            detail = parts.slice(1).join(" — ");
+          }
+        }
+        return (
+          <li key={index} className="flex gap-2.5">
+            <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${tone}`} strokeWidth={2.5} />
+            <div className="min-w-0 text-sm leading-6">
+              <span className={splitLead ? "font-semibold text-foreground" : "text-foreground/85"}>{lead}</span>
+              {detail ? <span className="text-muted-foreground"> — {detail}</span> : null}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
  * Turn a full template into the ordered list of orbit panels. Order mirrors the
  * legacy masonry (skills, role sections, strengths, capabilities, won't-do,
@@ -301,7 +318,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "primary-skills",
       title: forced.length > 1 ? "Primary skills" : "Primary skill",
       theme: PREVIEW_CARD_THEMES.forcedSkills,
-      icon: <Star className="h-3 w-3 fill-current text-rose-700 dark:text-rose-200" />,
+      Icon: Star,
       count: forced.length,
       teaser: <SkillTeaser slugs={forced} meta={t.skills?.meta} />,
       body: <SkillRows slugs={forced} meta={t.skills?.meta} />,
@@ -315,6 +332,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "skills",
       title: hinted.length > 1 ? "Skills" : "Skill",
       theme: PREVIEW_CARD_THEMES.availableSkills,
+      Icon: Sparkles,
       count: hinted.length,
       teaser: <SkillTeaser slugs={hinted} meta={t.skills?.meta} />,
       body: <SkillRows slugs={hinted} meta={t.skills?.meta} />,
@@ -332,6 +350,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: `section-${key}`,
       title: titleCaseSection(key),
       theme: previewThemeForSection(key),
+      Icon: sectionIcon(key),
       teaser: <TextTeaser text={content} />,
       body: <MarkdownCardBody content={content} />,
     });
@@ -344,6 +363,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "strengths",
       title: "Strengths",
       theme: PREVIEW_CARD_THEMES.strengths,
+      Icon: TrendingUp,
       teaser: <TextTeaser text={strengths} />,
       body: <MarkdownCardBody content={strengths} />,
     });
@@ -356,15 +376,10 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "capabilities",
       title: "Capabilities",
       theme: PREVIEW_CARD_THEMES.capabilities,
+      Icon: ListChecks,
       count: caps.length,
       teaser: <TextTeaser text={caps.slice(0, 2).join(" · ")} />,
-      body: (
-        <ul className="space-y-1.5 pl-5 text-sm leading-6 marker:text-blue-600 dark:marker:text-blue-300">
-          {caps.map((capability, index) => (
-            <li key={index}>{capability}</li>
-          ))}
-        </ul>
-      ),
+      body: <AccentBulletList items={caps} Icon={Check} tone="text-blue-500 dark:text-blue-400" splitLead />,
     });
   }
 
@@ -375,15 +390,10 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "anti-patterns",
       title: "Won't do",
       theme: PREVIEW_CARD_THEMES.antiPatterns,
+      Icon: Ban,
       count: ap.length,
       teaser: <TextTeaser text={ap.slice(0, 2).join(" · ")} />,
-      body: (
-        <ul className="space-y-1.5 pl-5 text-sm leading-6 text-foreground/85 marker:text-[hsl(var(--status-warn))] dark:marker:text-[hsl(var(--status-warn))]">
-          {ap.map((pattern, index) => (
-            <li key={index}>{pattern}</li>
-          ))}
-        </ul>
-      ),
+      body: <AccentBulletList items={ap} Icon={X} tone="text-orange-500 dark:text-orange-400" />,
     });
   }
 
@@ -394,6 +404,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "knowledge",
       title: "Knowledge",
       theme: PREVIEW_CARD_THEMES.knowledge,
+      Icon: BookOpen,
       count: knowledge.length,
       teaser: (
         <TextTeaser
@@ -422,6 +433,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "tools",
       title: "Pending tools",
       theme: PREVIEW_CARD_THEMES.tools,
+      Icon: Wrench,
       count: n,
       teaser: <TextTeaser text={`${n} dynamic tool${n === 1 ? "" : "s"}`} />,
       body: (
@@ -439,6 +451,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "channel",
       title: "Channel",
       theme: PREVIEW_CARD_THEMES.channel,
+      Icon: Radio,
       teaser: <span className="font-mono text-[11px] text-foreground/80">{channel}</span>,
       body: (
         <div className="inline-flex rounded-xl border border-cyan-200/70 bg-white/65 px-3 py-2 text-sm font-mono dark:border-cyan-900/70 dark:bg-black/10">
@@ -454,6 +467,7 @@ export function buildOrbitPanels(t: TemplateFull): OrbitPanel[] {
       id: "source",
       title: "Source",
       theme: PREVIEW_CARD_THEMES.source,
+      Icon: Link2,
       teaser: <TextTeaser text={t.credit || t.sourceProject || "Attribution"} />,
       body: (
         <div className="space-y-1.5 text-sm leading-6">
