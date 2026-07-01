@@ -13,67 +13,14 @@ export type RightPanelTool = "artifact" | "workspace" | "search" | "preview" | "
  * so main sees the latest state on its next turn without per-keystroke
  * token cost. See planning/forge-redesign/README.md.
  */
-export interface AgentDraftSkills {
-  forceLoaded?: string[];
-  hinted?: string[];
-}
-
-export interface AgentDraftKnowledgeFile {
-  path: string;      // relative to workspace, e.g. "KNOWLEDGE/product-faqs.md"
-  content: string;   // file contents verbatim (text only for v1)
-}
-
-export interface AgentDraft {
-  /** Monotonic counter bumped on every edit. Used by the message rider
-   *  to detect whether a fresh draft needs to be serialised into the
-   *  next extraSystemPrompt. */
-  version: number;
-  /** Template pack this draft was seeded from, if any (empty for "start blank"). */
-  sourceTemplateId?: string;
-  /** Shared fields (both standard and sandbox agents). */
-  id: string;
-  /** Friendly personal label (e.g. "Jake"). Editable without affecting routing. */
-  name: string;
-  /** Structural role label (e.g. "Coder", "Writer"). Shown alongside `name`. */
-  title: string;
-  description: string;
-  domain: string;
-  emoji?: string;
-  roleBody: string;        // becomes the new agent's ROLE.md
-  avatarDataUrl?: string;  // data URL set by the avatar tile; committed via avatar_set
-  skills: AgentDraftSkills;
-  /** True = customer-facing / sandboxed. Shifts the card layout and drives
-   *  main into the `sandboxed-agent` lifecycle. */
-  sandbox: boolean;
-  /** Sandbox-only fields (ignored when `sandbox === false`). */
-  owner?: string;
-  channel?: string;
-  knowledge?: AgentDraftKnowledgeFile[];
-  /** Unparsed dynamic-tool definitions bundled from a pack; tool-author
-   *  reviews each during the forge conversation. */
-  tools?: unknown[];
-}
-
-export const EMPTY_AGENT_DRAFT: AgentDraft = {
-  version: 0,
-  id: "",
-  name: "",
-  title: "",
-  description: "",
-  domain: "general",
-  roleBody: "",
-  skills: { forceLoaded: [], hinted: [] },
-  sandbox: false,
-};
-
 export type PreviewMode = "standard" | "wide";
 
 /**
- * Forge view state. `gallery` browses templates, `preview` shows one
- * template's card (read-only), `building` activates edits and the LLM-
- * driven draft mutation flow. See planning/forge-redesign/README.md.
+ * Forge view state. `gallery` browses template tiles, `preview` shows one
+ * template's card. Both are read-only -- creation happens in chat via the
+ * `agent_forge` tool, not an editable card.
  */
-export type ForgeMode = "gallery" | "preview" | "blank" | "building";
+export type ForgeMode = "gallery" | "preview";
 
 export interface ForgeFilter {
   query?: string;
@@ -206,38 +153,26 @@ export interface RightPanelContextValue {
   /** Open the approval/review pane for a trigger provider. */
   openProviderApproval: (providerId: string) => void;
 
-  // --- Forge (agent design card) ---
-  /** Current agent draft, or null when the Forge pane isn't in building mode. */
-  forgeDraft: AgentDraft | null;
-  /** Which sub-view the Forge pane is showing. */
+  // --- Forge (read-only agent catalogue) ---
+  /** Which sub-view the Forge pane is showing (gallery or preview). */
   forgeMode: ForgeMode;
   /** Current gallery filter (gallery mode only). Null when no filter is active. */
   forgeFilter: ForgeFilter | null;
-  /** Template currently being previewed or built from (preview/building modes). */
+  /** Template currently being previewed. */
   forgeSelectedTemplateId: string | null;
-  /** Summary of the template currently being previewed/built (populated
-   *  when the operator clicks a tile). Used by the chat rider so the LLM
+  /** Summary of the template currently being previewed (populated when the
+   *  operator clicks a tile). Feeds the site-context marker so the agent
    *  sees the template's human-readable name + role + description. */
   forgeSelectedTemplate: ForgeSelectedTemplate | null;
-  /** Open the Forge pane in gallery mode (default entry). */
+  /** Open the Forge catalogue in gallery mode. */
   openForgeGallery: () => void;
-  /**
-   * Open the Forge pane seeded with a draft in building mode.
-   * Used by the AgentForge form handoff and by the "Create new" tile
-   * (blank draft). Gaps are filled from EMPTY_AGENT_DRAFT.
-   */
-  openForge: (draft?: Partial<AgentDraft>) => void;
   /** Set the Forge's view mode. */
   setForgeMode: (mode: ForgeMode) => void;
   /** Replace the gallery filter (null clears it). */
   setForgeFilter: (filter: ForgeFilter | null) => void;
-  /** Record which template is being previewed/built. */
+  /** Record which template is being previewed. */
   setForgeSelectedTemplateId: (id: string | null) => void;
   setForgeSelectedTemplate: (template: ForgeSelectedTemplate | null) => void;
-  /** Patch the current draft. Bumps `version`. No-op when draft is null. */
-  updateForgeDraft: (patch: Partial<AgentDraft>) => void;
-  /** Replace the current draft outright (used by LLM-driven `forge.set_field` commands). Bumps `version`. */
-  setForgeDraft: (draft: AgentDraft) => void;
 }
 
 const RightPanelContext = createContext<RightPanelContextValue | null>(null);
@@ -263,7 +198,6 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   const [previewMode, setPreviewMode] = useState<PreviewMode>("standard");
   const [previewRefreshNonce, setPreviewRefreshNonce] = useState(0);
   const [flowdownTarget, setFlowdownTarget] = useState<FlowdownTarget | null>(null);
-  const [forgeDraft, setForgeDraftState] = useState<AgentDraft | null>(null);
   const [forgeMode, setForgeModeState] = useState<ForgeMode>("gallery");
   const [forgeFilter, setForgeFilterState] = useState<ForgeFilter | null>(null);
   const [forgeSelectedTemplateId, setForgeSelectedTemplateIdState] = useState<string | null>(null);
@@ -281,23 +215,9 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
   }, []);
 
   const openForgeGallery = useCallback(() => {
-    setForgeDraftState(null);
     setForgeModeState("gallery");
     setForgeFilterState(null);
     setForgeSelectedTemplateIdState(null);
-    setPreviewMode("wide");
-    activate({ mode: "active", tool: "forge" });
-  }, [activate]);
-
-  const openForge = useCallback((draft?: Partial<AgentDraft>) => {
-    setForgeDraftState({
-      ...EMPTY_AGENT_DRAFT,
-      ...draft,
-      // Always use the latest sandbox boolean + force a version bump on open
-      version: (draft?.version ?? 0) + 1,
-    });
-    setForgeModeState("building");
-    setForgeSelectedTemplateIdState(draft?.sourceTemplateId ?? null);
     setPreviewMode("wide");
     activate({ mode: "active", tool: "forge" });
   }, [activate]);
@@ -320,16 +240,6 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     if (template) setForgeSelectedTemplateIdState(template.id);
   }, []);
 
-  const updateForgeDraft = useCallback((patch: Partial<AgentDraft>) => {
-    setForgeDraftState((current) => {
-      if (!current) return current;
-      return { ...current, ...patch, version: current.version + 1 };
-    });
-  }, []);
-
-  const setForgeDraft = useCallback((draft: AgentDraft) => {
-    setForgeDraftState({ ...draft, version: draft.version + 1 });
-  }, []);
 
   // Show a file in the preview pane WITHOUT touching browser history (used both
   // by openPreview and by the Back/Forward restore path).
@@ -510,19 +420,15 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setFlowdownShape,
     providerApprovalTarget,
     openProviderApproval,
-    forgeDraft,
     forgeMode,
     forgeFilter,
     forgeSelectedTemplateId,
     forgeSelectedTemplate,
     openForgeGallery,
-    openForge,
     setForgeMode,
     setForgeFilter,
     setForgeSelectedTemplateId,
     setForgeSelectedTemplate,
-    updateForgeDraft,
-    setForgeDraft,
   }), [
     artifactCount,
     hasWorkspace,
@@ -548,19 +454,15 @@ export function RightPanelProvider({ artifactCount, hasWorkspace, children }: Ri
     setFlowdownShape,
     providerApprovalTarget,
     openProviderApproval,
-    forgeDraft,
     forgeMode,
     forgeFilter,
     forgeSelectedTemplateId,
     forgeSelectedTemplate,
     openForgeGallery,
-    openForge,
     setForgeMode,
     setForgeFilter,
     setForgeSelectedTemplateId,
     setForgeSelectedTemplate,
-    updateForgeDraft,
-    setForgeDraft,
   ]);
 
   return <RightPanelContext.Provider value={value}>{children}</RightPanelContext.Provider>;

@@ -17,8 +17,9 @@ template tiles (`gallery`) and looks at one (`preview`). It builds nothing --
 there are no buttons and no editable card. **You** create the agent by calling
 the **`agent_forge`** tool once the operator picks one and says go. You steer the
 catalogue with `panel_command forge.*` verbs; the pane's current mode, filter,
-and selected template id arrive on every turn's `extraSystemPrompt` rider -- the
-selected id is the `pack` you pass to `agent_forge`.
+and selected template id arrive as a hidden `site-context` marker on the
+operator's latest message (read it before replying) -- the selected id is the
+`pack` you pass to `agent_forge`.
 
 ## Opening it
 

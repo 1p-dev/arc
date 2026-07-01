@@ -13,11 +13,7 @@ import {
   sessionIndexSetTitle,
 } from "../session-index.js";
 import { parseAgentIdFromKey } from "../tools/debug-utils.js";
-import {
-  forgeActiveSessions,
-  forgeSessionStates,
-  type ForgeSessionState,
-} from "../forge-directive.js";
+import { forgeActiveSessions } from "../forge-directive.js";
 import { flowEditorSessions } from "../flow-editor-directive.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
@@ -316,20 +312,12 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
     forgeActiveSessions.set(sessionKey, Date.now());
 
+    // Title a pristine forge session "New Agent" for the sidebar. No durable
+    // kind-brand: reload-restore of the pane comes from
+    // session_index.currentPreview ({kind:"forge"}), not a session kind.
     const existing = sessionIndexGet(sessionKey);
-    const pristine = !existing || existing.messageCount === 0;
-    if (pristine) {
-      sessionIndexSetKind(sessionKey, "forge");
-      if (!existing?.title) {
-        sessionIndexSetTitle(sessionKey, "New Agent");
-      }
-      emitSessionIndexUpdated(sessionKey, {
-        action: "kind",
-        kind: "forge",
-        agentId: parseAgentIdFromKey(sessionKey) ?? "main",
-      });
-    } else {
-      api.logger.info(`[forge] activate skipped durable kind-mark for ${sessionKey} (${existing.messageCount} msgs, kind=${existing.kind ?? "null"})`);
+    if ((!existing || existing.messageCount === 0) && !existing?.title) {
+      sessionIndexSetTitle(sessionKey, "New Agent");
     }
 
     // Failsafe: clean entries older than 1 hour
@@ -337,42 +325,11 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     for (const [k, ts] of forgeActiveSessions) {
       if (ts < cutoff) forgeActiveSessions.delete(k);
     }
-    respond(true, { ok: true, kindApplied: pristine });
-  });
-  // UI publishes live Forge pane state here whenever anything the LLM
-  // needs to see changes. The `before_prompt_build` hook reads this
-  // into the system-prompt forge directive, because custom-prompt mode
-  // discards the client's extraSystemPrompt.
-  api.registerGatewayMethod("forge.session.state", ({ params, respond }: any) => {
-    const sessionKey = params?.sessionKey as string | undefined;
-    if (!sessionKey) { respond(false, { error: "missing sessionKey" }); return; }
-    const state: ForgeSessionState = {
-      mode: (params?.mode as ForgeSessionState["mode"]) ?? null,
-      selectedTemplate: params?.selectedTemplate ?? null,
-      filter: params?.filter ?? null,
-      draft: params?.draft ?? null,
-      ts: Date.now(),
-    };
-    forgeSessionStates.set(sessionKey, state);
-    // Prune old entries (> 1 hour).
-    const cutoff = Date.now() - 3600_000;
-    for (const [k, v] of forgeSessionStates) {
-      if (v.ts < cutoff) forgeSessionStates.delete(k);
-    }
     respond(true, { ok: true });
   });
-
   api.registerGatewayMethod("forge.session.deactivate", ({ params, respond }: any) => {
     const sessionKey = params?.sessionKey as string | undefined;
-    if (sessionKey) {
-      forgeActiveSessions.delete(sessionKey);
-      sessionIndexSetKind(sessionKey, null);
-      emitSessionIndexUpdated(sessionKey, {
-        action: "kind",
-        kind: null,
-        agentId: parseAgentIdFromKey(sessionKey) ?? "main",
-      });
-    }
+    if (sessionKey) forgeActiveSessions.delete(sessionKey);
     respond(true, { ok: true });
   });
 

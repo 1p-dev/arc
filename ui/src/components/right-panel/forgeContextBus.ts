@@ -19,9 +19,7 @@
 // beats the LLM fetching template metadata again, and a fresh user turn
 // always flushes it.
 
-import type { AgentDraft } from "./RightPanelContext";
-
-export type ForgeMode = "gallery" | "preview" | "blank" | "building";
+export type ForgeMode = "gallery" | "preview";
 
 export interface ForgeTemplateSummary {
   id: string;
@@ -45,15 +43,12 @@ export interface ForgeContextSnapshot {
   selectedTemplate: ForgeTemplateSummary | null;
   /** Current gallery filter. null when none is active. */
   filter: ForgeFilterSnapshot | null;
-  /** Current AgentDraft (building + blank modes only). null otherwise. */
-  draft: AgentDraft | null;
 }
 
 const EMPTY: ForgeContextSnapshot = {
   mode: null,
   selectedTemplate: null,
   filter: null,
-  draft: null,
 };
 
 let current: ForgeContextSnapshot = EMPTY;

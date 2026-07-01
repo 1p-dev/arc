@@ -630,7 +630,10 @@ export function sessionIndexSetCurrentPreview(
     !!preview &&
     typeof preview === "object" &&
     ((typeof preview.url === "string" && preview.url.length > 0) ||
-      (typeof preview.path === "string" && preview.path.length > 0));
+      (typeof preview.path === "string" && preview.path.length > 0) ||
+      // The forge catalogue is a UI-opened pane with no url/path -- persist it
+      // by kind so a fresh load can offer to re-open it.
+      preview.kind === "forge");
   const json = hasTarget ? JSON.stringify(preview) : null;
   db.prepare(
     "UPDATE session_index SET currentPreview = ?, updatedAt = ? WHERE sessionKey = ?",

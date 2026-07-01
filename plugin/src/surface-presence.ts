@@ -88,11 +88,20 @@ const SURFACE_DESCRIPTORS: Record<string, { label: string; entryWorthy: boolean;
     label: "easy-rider browser extension (operator's live browser session)",
     entryWorthy: true,
   },
+  forge: {
+    // Registry-only (NOT entry-worthy): the forge catalogue is a passive
+    // browse/select viewer that adds no formatting contract, and ForgePane
+    // remounts when the session resolves -- so an entry per transition would
+    // flood the transcript like site-assist. The standing [Active surfaces]
+    // line still reflects it.
+    label: "forge catalogue (operator is browsing agent templates alongside this chat)",
+    entryWorthy: false,
+  },
 };
 
 /** Dynamic surfaces the presence RPC accepts. Voice attaches through its own
  *  session lifecycle (voice.session.start/end), never through the RPC. */
-export const RPC_ATTACHABLE_SURFACES = new Set(["webchat", "site-assist", "easy-rider"]);
+export const RPC_ATTACHABLE_SURFACES = new Set(["webchat", "site-assist", "easy-rider", "forge"]);
 
 /** Dynamic records older than this without a refresh are swept (the UI
  *  refreshes every 60s while a viewer stays open; a crashed tab never sends

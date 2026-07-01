@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 
 /** Surfaces the gateway's `surface.presence` RPC accepts from the UI. */
-export type PresenceSurface = "webchat" | "site-assist";
+export type PresenceSurface = "webchat" | "site-assist" | "forge";
 
 const REFRESH_INTERVAL_MS = 60_000;
 // Hold a detach briefly so a transient unmount/remount (the provider's render

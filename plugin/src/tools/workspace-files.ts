@@ -776,19 +776,11 @@ const PANEL_COMMANDS = new Set([
   "flowdown.push_subflow",
   "flowdown.pop_subflow",
   "provider.approval",
-  "forge.set_field",
-  "forge.add_skill",
-  "forge.remove_skill",
-  "forge.suggest",
-  "forge.highlight",
-  "forge.commit_request",
+  // Forge catalogue is read-only browse/select -- only these steer verbs.
   "forge.gallery.filter",
   "forge.gallery.clear_filter",
   "forge.select_template",
   "forge.back_to_gallery",
-  // `forge.start_building` is a legacy alias kept for older main agents
-  // that may still try to call it -- it dispatches as a no-op client-side.
-  "forge.start_building",
   // Generic visualiser opener: `panel.open` with a `tool` (e.g. "forge")
   // opens that visualiser in the right panel from ANY chat -- the same way
   // an agent surfaces a preview. This is how main "leads in" to the forge
@@ -796,32 +788,6 @@ const PANEL_COMMANDS = new Set([
   "panel.open",
   "panel.close",
   "page.navigate",
-]);
-
-const FORGE_DRAFT_FIELDS = new Set([
-  "id",
-  "title",
-  "name",
-  "description",
-  "domain",
-  "roleBody",
-  "emoji",
-  "sandbox",
-  "owner",
-  "channel",
-]);
-
-const FORGE_HIGHLIGHT_SECTIONS = new Set([
-  "identity",
-  "title",
-  "name",
-  "purpose",
-  "personality",
-  "skills",
-  "knowledge",
-  "tools",
-  "channel",
-  "owner",
 ]);
 
 export function createPanelCommandTool() {
@@ -844,19 +810,15 @@ export function createPanelCommandTool() {
       "'flowdown.push_subflow' (requires workspaceId + path - stacks a sub-flow on top of the current), " +
       "'flowdown.pop_subflow' (returns to the previous sub-flow). " +
       "Provider approval command: 'provider.approval' (requires providerId - opens the trigger-provider approval pane before activation). " +
-      "Forge commands (only meaningful while the Forge pane is open). Three active modes: " +
-      "gallery (browsing), preview (one tile with a Forge-this button), blank (scratch form). " +
+      "Forge commands steer the read-only agent CATALOGUE (open it with `panel.open` tool=\"forge\"; two modes, " +
+      "gallery = browsing tiles, preview = one tile, both read-only). Creation happens in chat via the `agent_forge` " +
+      "tool, not the pane -- there are no editing verbs. " +
       "'forge.gallery.filter' (optional templateIds/domains - filters visible tiles; pass curated ids from CATALOGUE.md, not raw query strings), " +
       "'forge.gallery.clear_filter' (resets the gallery to show all templates), " +
       "'forge.select_template' (requires templateId - flips gallery -> preview with that template loaded), " +
-      "'forge.back_to_gallery' (returns from preview to the gallery; clears any preview overrides), " +
-      "'forge.set_field' (requires field + value - in blank mode writes to the form draft; in preview mode stashes into a preview-overrides buffer that merges into the commit payload when the operator clicks Forge this. Use this for sandbox/channel/owner overrides like 'sandboxed telegram version'), " +
-      "'forge.add_skill' / 'forge.remove_skill' (requires skill - adjusts the force-loaded skills list; blank mode only), " +
-      "'forge.suggest' (requires field + value - shows a dimmed suggestion chip; blank mode only), " +
-      "'forge.highlight' (requires section - pulses a card section to draw attention), " +
-      "'forge.commit_request' (shows a small banner nudging the operator to press Forge this / signal commit intent; optional reason string). " +
-      "'forge.start_building' is legacy and dispatches as a no-op -- use 'forge.set_field' for preview overrides instead. " +
+      "'forge.back_to_gallery' (returns from preview to the gallery). " +
       "Other: " +
+      "'panel.open' (requires tool, e.g. \"forge\" - opens that visualiser in the right panel). " +
       "'panel.close' (closes whatever right-panel tool is active). " +
       "'page.navigate' (requires path - a root-relative UI route like /settings/models) moves the operator's " +
       "current browser page. CONSENT IS MANDATORY: call it only when the operator explicitly asked to be taken " +
@@ -902,27 +864,6 @@ export function createPanelCommandTool() {
             "bad_path",
             "path must be a root-relative UI route like /settings/models (no scheme or host). Get routes from the web-ui-pages skill.",
           );
-        }
-      }
-      if (command === "forge.set_field" || command === "forge.suggest") {
-        const field = params.field as string | undefined;
-        if (!field) return err("missing_field", `${command} requires a field name.`);
-        if (!FORGE_DRAFT_FIELDS.has(field)) {
-          return err("unknown_field", `Unknown forge field: ${field}. Expected one of: ${[...FORGE_DRAFT_FIELDS].join(", ")}.`);
-        }
-        if (typeof params.value === "undefined") {
-          return err("missing_value", `${command} requires a value.`);
-        }
-      }
-      if (command === "forge.add_skill" || command === "forge.remove_skill") {
-        const skill = params.skill as string | undefined;
-        if (!skill) return err("missing_skill", `${command} requires a skill name.`);
-      }
-      if (command === "forge.highlight") {
-        const section = params.section as string | undefined;
-        if (!section) return err("missing_section", "forge.highlight requires a section.");
-        if (!FORGE_HIGHLIGHT_SECTIONS.has(section)) {
-          return err("unknown_section", `Unknown forge section: ${section}.`);
         }
       }
       if (command === "forge.select_template") {
@@ -1002,11 +943,6 @@ export function createPanelCommandTool() {
         path: params.path,
         flowName: params.flowName,
         providerId: params.providerId,
-        field: params.field,
-        value: params.value,
-        skill: params.skill,
-        section: params.section,
-        reason: params.reason,
         message: `Dispatched panel command: ${command}.`,
       });
     },

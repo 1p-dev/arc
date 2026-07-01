@@ -427,7 +427,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       ? buildImageIntentDirective(latestUserText)
       : "";
     const forgeSessionDirective = isForgeSession(sessionKey)
-      ? buildForgeSessionDirective(sessionKey)
+      ? buildForgeSessionDirective()
       : "";
     const flowEditorDirective = isFlowEditorSession(sessionKey)
       ? buildFlowEditorDirective(sessionKey)

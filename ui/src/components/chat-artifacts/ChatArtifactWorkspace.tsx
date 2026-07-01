@@ -47,6 +47,7 @@ import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import { flowdownContextBus } from "@/components/flowdown/flowdownContextBus";
 import { forgeContextBus } from "@/components/right-panel/forgeContextBus";
+import { appendSiteMarker } from "@/site-assist/site-marker";
 import { workspacePreviewPathsMatch } from "@/components/right-panel/preview-utils";
 
 const WORKSPACE_TRIGGER_TOOLS = new Set([
@@ -393,7 +394,7 @@ function ChatArtifactWorkspaceView({
   const gw = useContext(GatewayContext);
   const api = useJobsApi();
   const { forkSession, continueSession } = useSession();
-  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, previewUrl, previewUrlWatchWorkspaceId, openSeq, forgeDraft, openForge, openForgeGallery, openProviderApproval, forgeMode, forgeFilter, forgeSelectedTemplateId, forgeSelectedTemplate } = useRightPanel();
+  const { state, openTool, openLauncher, close, hasWorkspace, previewTarget, openPreview, openUrlPreview, openFlowdown, pushFlowdownSubflow, popFlowdownSubflow, refreshPreview, flowdownTarget, previewMode, previewUrl, previewUrlWatchWorkspaceId, openSeq, openForgeGallery, openProviderApproval, forgeSelectedTemplateId } = useRightPanel();
 
   // Open the Forge gallery when the parent marks this as a Forge session.
   // This comes from the bootstrap `?forge=gallery` route or from the
@@ -465,22 +466,6 @@ function ChatArtifactWorkspaceView({
     return () => clearTimeout(t);
   }, [flowEditTarget, openFlowdown, isMobile, gw, sessionKey]);
 
-  // Form handoff (AgentForge.tsx → sessionStorage draft)
-  useEffect(() => {
-    if (!sessionKey || forgeOpenedRef.current) return;
-    try {
-      const draftKey = `forge:draft:${sessionKey}`;
-      const raw = sessionStorage.getItem(draftKey);
-      if (raw) {
-        forgeOpenedRef.current = true;
-        const draft = JSON.parse(raw);
-        sessionStorage.removeItem(draftKey);
-        openForge(draft);
-        deferExpandRef.current = !isMobile;
-        if (isMobile) setMobileTab("canvas");
-      }
-    } catch { /* ignore */ }
-  }, [sessionKey, openForge, isMobile]);
   const { requestHide, requestShow, setPreviewActive } = useSidebarCollapse();
   const [forgeAutoSend, setForgeAutoSend] = useState<AutoSendMessageConfig | undefined>(undefined);
   const forgeBootstrapRequestedRef = useRef(false);
@@ -528,6 +513,13 @@ function ChatArtifactWorkspaceView({
         const ws = p.workspaceId;
         const path = p.path;
         reopen = () => openPreviewRef.current({ workspaceId: ws, path }, mode);
+      } else if (kind === "forge") {
+        // The forge catalogue is a UI-opened pane -- re-open it the same way the
+        // panel.open verb does (openForgeGallery + activate the session).
+        reopen = () => {
+          openForgeGallery();
+          if (gw && sessionKey) gw.request("forge.session.activate", { sessionKey }).catch(() => {});
+        };
       }
       if (!reopen) return;
       toast("This session had a preview open", {
@@ -569,19 +561,21 @@ function ChatArtifactWorkspaceView({
   useEffect(() => {
     if (!gw || !sessionKey) return;
     const active = state.mode === "active" ? state.tool : null;
-    // Capture whichever wide-preview kind is showing: hosted-URL (url-preview,
-    // from preview_url/host_site) or workspace-file (preview, from
-    // workspace_preview). Other panes (workspace/flowdown/forge) are not previews.
+    // Capture whichever wide-panel visualiser is showing so a later load can
+    // offer to re-open it: hosted-URL (url-preview), workspace-file (preview),
+    // or the forge catalogue (forge -- a UI-opened pane with no url/path).
     let desired: Record<string, unknown> | null = null;
     if (active === "url-preview" && previewUrl) {
       desired = { kind: "url", url: previewUrl, mode: previewMode, workspaceId: previewUrlWatchWorkspaceId };
     } else if (active === "preview" && previewTarget) {
       desired = { kind: "file", workspaceId: previewTarget.workspaceId, path: previewTarget.path, mode: previewMode };
+    } else if (active === "forge") {
+      desired = { kind: "forge", ...(forgeSelectedTemplateId ? { templateId: forgeSelectedTemplateId } : {}) };
     }
     const wasShowing = prevPreviewShownRef.current;
     prevPreviewShownRef.current = desired !== null;
     if (desired) {
-      const key = desired.kind === "url" ? `u:${desired.url}` : `f:${desired.workspaceId}/${desired.path}`;
+      const key = desired.kind === "url" ? `u:${desired.url}` : desired.kind === "file" ? `f:${desired.workspaceId}/${desired.path}` : `forge:${desired.templateId ?? ""}`;
       if (previewPersistRef.current !== key) {
         previewPersistRef.current = key;
         gw.request("session_index.setCurrentPreview", { sessionKey, preview: desired }).catch(() => {});
@@ -594,7 +588,7 @@ function ChatArtifactWorkspaceView({
       previewPersistRef.current = null;
       gw.request("session_index.setCurrentPreview", { sessionKey, preview: null }).catch(() => {});
     }
-  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId, previewTarget]);
+  }, [gw, sessionKey, state, previewUrl, previewMode, previewUrlWatchWorkspaceId, previewTarget, forgeSelectedTemplateId]);
   // When the route opens a forge gallery, land on Canvas so the template
   // gallery is the first thing the operator sees on mobile (previously the
   // `setTimeout(..., 60)` flip from the bootstrap effect could lose to a
@@ -677,31 +671,6 @@ function ChatArtifactWorkspaceView({
     };
   }, [forgeGallery, sessionKey, hydration.messages, gw, api]);
 
-  const forgeBlankPromptedRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!sessionKey) return;
-    if (state.mode !== "active" || state.tool !== "forge") return;
-    if (forgeMode !== "blank" || !forgeDraft) return;
-    if (forgeDraft.sourceTemplateId) return;
-    if (forgeDraft.version !== 1) return;
-
-    const key = `${sessionKey}:blank:${forgeDraft.version}`;
-    if (forgeBlankPromptedRef.current === key) return;
-    forgeBlankPromptedRef.current = key;
-
-    setForgeAutoSend({
-      text: buildForgeBootstrapMessage("Let's shape a new agent."),
-      extraSystemPrompt: [
-        "## Blank forge card",
-        "This is an automatic invisible bootstrap turn fired because the operator clicked Create new in the Forge.",
-        "The right pane is an empty editable forge card with Anonymous and blank Purpose, Personality, Approach, Role, Skills, and Settings cards.",
-        "Respond with exactly one short visible question:",
-        "\"What would you like this agent to do?\"",
-        "Do not mention the hidden bootstrap turn or any implementation detail.",
-      ].join("\n"),
-      suppressPreview: true,
-    });
-  }, [sessionKey, state, forgeMode, forgeDraft]);
 
   // Fork handler -- forks the current session keeping messages up to the given transcript seqs.
   const handleForkAtMessage = useCallback((transcriptSeqs: number[]) => {
@@ -849,11 +818,6 @@ function ChatArtifactWorkspaceView({
       const workspaceId = info.args?.workspaceId as string | undefined;
       const path = info.args?.path as string | undefined;
       const flowName = info.args?.flowName as string | undefined;
-      const field = info.args?.field as string | undefined;
-      const value = info.args?.value;
-      const skill = info.args?.skill as string | undefined;
-      const section = info.args?.section as string | undefined;
-      const reason = info.args?.reason as string | undefined;
       const templateId = info.args?.templateId as string | undefined;
       const query = info.args?.query as string | undefined;
       const domains = info.args?.domains as string[] | undefined;
@@ -911,49 +875,24 @@ function ChatArtifactWorkspaceView({
         // panelCommandBus. The 60ms delay mirrors the gallery-open effect
         // in the forgeGallery bootstrap above, giving React one tick to
         // mount ForgePane before we dispatch the command.
-        case "forge.set_field":
-        case "forge.add_skill":
-        case "forge.remove_skill":
-        case "forge.suggest":
-        case "forge.highlight":
-        case "forge.commit_request":
         case "forge.gallery.filter":
         case "forge.gallery.clear_filter":
         case "forge.select_template":
-        case "forge.back_to_gallery":
-        case "forge.start_building": {
+        case "forge.back_to_gallery": {
           const ensureForgeOpen = state.mode !== "active" || (state.mode === "active" && (state as { tool?: string }).tool !== "forge");
           if (ensureForgeOpen) {
             openForgeGallery();
             deferExpandRef.current = !isMobile;
             if (isMobile) setMobileTab("canvas");
-            // Activate server-side forge session for skill injection
+            // Activate the forge session (in-memory) for skill force-loading.
             if (gw && sessionKey) {
               gw.request("forge.session.activate", { sessionKey }).catch(() => {});
             }
           }
-          // Dispatch the actual command (delayed if we just opened the pane
-          // so ForgePane has time to mount and subscribe to the bus).
+          // Dispatch the browse/select command (delayed if we just opened the
+          // pane so ForgePane has time to mount and subscribe to the bus).
           const dispatch = () => {
             switch (command) {
-              case "forge.set_field":
-                if (field) panelCommandBus.dispatch({ kind: "forge", type: "set_field", field, value });
-                break;
-              case "forge.add_skill":
-                if (skill) panelCommandBus.dispatch({ kind: "forge", type: "add_skill", skill });
-                break;
-              case "forge.remove_skill":
-                if (skill) panelCommandBus.dispatch({ kind: "forge", type: "remove_skill", skill });
-                break;
-              case "forge.suggest":
-                if (field) panelCommandBus.dispatch({ kind: "forge", type: "suggest", field, value });
-                break;
-              case "forge.highlight":
-                if (section) panelCommandBus.dispatch({ kind: "forge", type: "highlight", section });
-                break;
-              case "forge.commit_request":
-                panelCommandBus.dispatch({ kind: "forge", type: "commit_request", reason });
-                break;
               case "forge.gallery.filter":
                 panelCommandBus.dispatch({ kind: "forge", type: "gallery_filter", query, domains, templateIds });
                 break;
@@ -965,9 +904,6 @@ function ChatArtifactWorkspaceView({
                 break;
               case "forge.back_to_gallery":
                 panelCommandBus.dispatch({ kind: "forge", type: "back_to_gallery" });
-                break;
-              case "forge.start_building":
-                panelCommandBus.dispatch({ kind: "forge", type: "start_building" });
                 break;
             }
           };
@@ -1316,127 +1252,29 @@ function ChatArtifactWorkspaceView({
         parts.push(lines.join("\n"));
       }
 
-      // Inject the current Forge pane state so the LLM always knows what
-      // the operator is looking at. Read from forgeContextBus (module-level
-      // ref) instead of React state -- same pattern as Flowdown. Guarded
-      // by state.tool === "forge" so a stale bus can't leak forge context
-      // into unrelated sessions.
+      // Forge pane awareness travels as a hidden site-context marker in the
+      // message body (not an extraSystemPrompt rider): it lands in the
+      // transcript, survives custom-prompt mode, and keeps the prompt prefix
+      // byte-stable for the cache. The `forge` / `create-agent` skills teach the
+      // agent to read it. Read forge state imperatively from forgeContextBus
+      // (module ref) -- feeding it reactively into this memo reintroduces the
+      // page-freezing render-loop the bus was created to avoid.
+      let forgeMarker = "";
       if (state.mode === "active" && state.tool === "forge") {
         const ctx = forgeContextBus.read();
         if (ctx.mode) {
-          const lines: string[] = [];
-
-          if (ctx.mode === "gallery") {
-            lines.push("The Forge pane is open in **gallery mode**. The operator is browsing template tiles.");
-            lines.push("");
-            lines.push("**Read the `create-agent` and `forge` skills now** if you haven't already -- they");
-            lines.push("contain the full decision tree and UI mechanics for this flow.");
-            lines.push("");
-            lines.push("Stay quiet unless they ask for help or describe what they want. If they describe what");
-            lines.push("they're after, use `panel_command` with `forge.gallery.filter` (query / domains / templateIds)");
-            lines.push("to narrow the visible tiles. `forge.gallery.clear_filter` resets. If they clearly pick one,");
-            lines.push("use `forge.select_template` with the templateId to open the preview.");
-            const f = ctx.filter;
-            if (f && (f.query || f.domains?.length || f.templateIds?.length)) {
-              lines.push("");
-              lines.push("Current filter:");
-              if (f.query) lines.push(`- query: ${f.query}`);
-              if (f.domains?.length) lines.push(`- domains: ${f.domains.join(", ")}`);
-              if (f.templateIds?.length) lines.push(`- templateIds: ${f.templateIds.join(", ")}`);
-            }
-          } else if (ctx.mode === "blank" && ctx.draft) {
-            const d = ctx.draft;
-            lines.push("The Forge pane is open in **blank card mode**. The operator is shaping an agent from scratch on an empty forge card.");
-            lines.push("");
-            lines.push("Current card state:");
-            lines.push(`- Name: ${d.name || "(empty)"}`);
-            lines.push(`- Role: ${d.title || "(empty)"}`);
-            lines.push(`- Purpose: ${d.description || "(empty)"}`);
-            lines.push(`- Audience: ${d.sandbox ? "Customer-facing (sandboxed)" : "Internal"}`);
-            const forced = d.skills.forceLoaded ?? [];
-            if (forced.length > 0) {
-              lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
-            }
-            const hinted = d.skills.hinted ?? [];
-            if (hinted.length > 0) {
-              lines.push(`- skills.hinted: ${hinted.join(", ")}`);
-            }
-            if (d.roleBody) {
-              lines.push("");
-              lines.push("The current Personality / Approach / Role body:");
-              lines.push("```markdown");
-              lines.push(d.roleBody);
-              lines.push("```");
-            } else {
-              lines.push("- Personality / Approach / Role: all empty");
-            }
-            lines.push("");
-            lines.push("Help the operator fill in the card. You can mutate it via `panel_command`");
-            lines.push("`forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`,");
-            lines.push("`forge.highlight`, or `forge.commit_request`.");
-            lines.push("When the operator is happy, they press \"Create agent\" at the bottom --");
-            lines.push("you cannot commit for them.");
-          } else if (ctx.mode === "preview") {
-            const t = ctx.selectedTemplate;
-            if (t) {
-              lines.push("The Forge pane is open in **preview mode**. The operator is looking at:");
-              lines.push("");
-              lines.push(`- **${t.name}** -- ${t.title}`);
-              lines.push(`- Template id: \`${t.id}\``);
-              if (t.description) lines.push(`- ${t.description}`);
-              if (t.sandbox) lines.push(`- Customer-facing (sandboxed)`);
-            } else {
-              lines.push("The Forge pane is open in **preview mode**. Template info is still loading.");
-            }
-            lines.push("");
-            lines.push("Preview is browse-only until the operator picks this direction.");
-            lines.push("If the operator signals intent (*'yes this one' / 'lets do this one' / 'use this' / 'build this'*),");
-            lines.push("call `panel_command` with `forge.start_building` to seed the editable forge card from this template.");
-            lines.push("If they want to keep browsing, `forge.back_to_gallery`. Always refer to the template by their");
-            lines.push(`**name** in replies (e.g. *"I'll open ${t?.name ?? "them"} up so we can tweak it"*), never the raw id.`);
-          } else if (ctx.mode === "building" && ctx.draft) {
-            const d = ctx.draft;
-            lines.push("The Forge pane is open in **building mode**. The operator is designing a new agent. Current draft:");
-            lines.push("");
-            lines.push(`- id: ${d.id || "(unset)"}`);
-            lines.push(`- title: ${d.title || "(unset)"}`);
-            lines.push(`- name: ${d.name || "(unset, operator hasn't picked a friendly label)"}`);
-            lines.push(`- domain: ${d.domain || "general"}`);
-            lines.push(`- sandbox: ${d.sandbox ? "true -- customer-facing" : "false"}`);
-            if (d.owner) lines.push(`- owner: ${d.owner}`);
-            if (d.channel) lines.push(`- channel: ${d.channel}`);
-            lines.push(`- description: ${d.description || "(unset)"}`);
-            if (ctx.selectedTemplate) {
-              lines.push(`- seeded from: **${ctx.selectedTemplate.name}** (${ctx.selectedTemplate.id})`);
-            }
-            const forced = d.skills.forceLoaded ?? [];
-            if (forced.length > 0) {
-              lines.push(`- skills.forceLoaded: ${forced.join(", ")}`);
-            }
-            const hinted = d.skills.hinted ?? [];
-            if (hinted.length > 0) {
-              lines.push(`- skills.hinted: ${hinted.join(", ")}`);
-            }
-            if (d.knowledge && d.knowledge.length > 0) {
-              lines.push(`- knowledge: ${d.knowledge.length} file(s) queued`);
-            }
-            lines.push("");
-            lines.push(
-              "Collaborate on any remaining edits. You can mutate the card via `panel_command` with " +
-              "`forge.set_field`, `forge.add_skill`, `forge.remove_skill`, `forge.suggest`, `forge.highlight`, " +
-              "or `forge.commit_request`. The operator presses the 'Create agent' button to commit -- you " +
-              "cannot commit on their behalf."
-            );
-            if (d.roleBody) {
-              lines.push("");
-              lines.push("Current ROLE.md body:");
-              lines.push("```markdown");
-              lines.push(d.roleBody);
-              lines.push("```");
-            }
+          const payload: Record<string, unknown> = { surface: "forge", mode: ctx.mode };
+          const f = ctx.filter;
+          if (f && (f.query || f.domains?.length || f.templateIds?.length)) {
+            payload.filter = {
+              ...(f.query ? { query: f.query } : {}),
+              ...(f.domains?.length ? { domains: f.domains } : {}),
+              ...(f.templateIds?.length ? { templateIds: f.templateIds } : {}),
+            };
           }
-
-          if (lines.length > 0) parts.push(lines.join("\n"));
+          const t = ctx.selectedTemplate;
+          if (t) payload.selectedTemplate = { id: t.id, name: t.name, title: t.title, sandbox: !!t.sandbox };
+          forgeMarker = `<!-- site-context: ${JSON.stringify(payload)} -->`;
         }
       }
 
@@ -1444,17 +1282,22 @@ function ChatArtifactWorkspaceView({
       // exactly what transformUserMessage sent to the LLM.
       try {
         (window as unknown as { __lastRider?: unknown }).__lastRider = {
-          fired: parts.length > 0,
+          fired: parts.length > 0 || !!forgeMarker,
           stateMode: state.mode,
           stateTool: state.mode === "active" ? state.tool : null,
           partsCount: parts.length,
           partHeads: parts.map((p) => p.split("\n")[0]),
-          forgePart: parts.find((p) => p.includes("Forge pane")) ?? null,
-          forgeBus: forgeContextBus.read(),
+          forgeMarker: forgeMarker || null,
         };
       } catch { /* ignore */ }
-      if (parts.length === 0) return text;
-      return { text, extraSystemPrompt: parts.join("\n\n") };
+      const hasParts = parts.length > 0;
+      if (!hasParts && !forgeMarker) return text;
+      const outText = forgeMarker ? appendSiteMarker(text, forgeMarker) : text;
+      return {
+        text: outText,
+        ...(forgeMarker ? { displayText: text } : {}),
+        ...(hasParts ? { extraSystemPrompt: parts.join("\n\n") } : {}),
+      };
     };
     // forge state is read imperatively from forgeContextBus inside the
     // transform; it intentionally does not appear in the dep list.

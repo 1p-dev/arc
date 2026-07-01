@@ -19,24 +19,15 @@ export type FlowdownCommand =
   | { type: "clear_selection" };
 
 /**
- * Forge commands -- LLM-originated updates to the AgentDraft the operator
- * is designing in the Forge card. Most modify draft state directly; the
- * "suggest" variant surfaces a dimmed chip the operator can accept or
- * dismiss, "highlight" pulses a section to draw attention, and
- * "commit_request" prompts the operator to press Forge.
+ * Forge commands -- LLM-originated steering of the read-only Forge catalogue
+ * (browse/select only). Creation happens in chat via the `agent_forge` tool,
+ * so there are no draft-editing verbs.
  */
 export type ForgeCommand =
-  | { type: "set_field"; field: string; value: unknown }
-  | { type: "add_skill"; skill: string }
-  | { type: "remove_skill"; skill: string }
-  | { type: "suggest"; field: string; value: unknown }
-  | { type: "highlight"; section: string }
-  | { type: "commit_request"; reason?: string }
   | { type: "gallery_filter"; query?: string; domains?: string[]; templateIds?: string[] }
   | { type: "gallery_clear_filter" }
   | { type: "select_template"; templateId: string }
-  | { type: "back_to_gallery" }
-  | { type: "start_building" };
+  | { type: "back_to_gallery" };
 
 export type PanelCommand =
   | ({ kind: "flowdown" } & FlowdownCommand)

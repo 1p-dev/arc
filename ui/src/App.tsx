@@ -46,7 +46,6 @@ const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Settings = lazyWithRetry(() => import("./pages/Settings"));
 const Skills = lazyWithRetry(() => import("./pages/Skills"));
-const AgentForge = lazyWithRetry(() => import("./pages/AgentForge"));
 const Usage = lazyWithRetry(() => import("./pages/Usage"));
 const Voice = lazyWithRetry(() => import("./pages/Voice"));
 const TestVoice = lazyWithRetry(() => import("./pages/TestVoice"));
@@ -114,7 +113,6 @@ const App = () => (
                     <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/chat/*" element={<Index />} />
                     <Route path="/agents" element={<Agents />} />
-                    <Route path="/agents/new" element={<AgentForge />} />
                     <Route path="/agents/:name/*" element={<AgentDetail />} />
                     <Route path="/activity" element={<Activity />} />
                     <Route path="/jobs" element={<JobSelector />} />

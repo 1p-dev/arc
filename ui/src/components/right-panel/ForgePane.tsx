@@ -39,6 +39,7 @@ import { toast } from "sonner";
 import { GatewayContext } from "@/gateway/store";
 import { panelCommandBus, type PanelCommand } from "@/components/flowdown/panelCommandBus";
 import { forgeContextBus } from "./forgeContextBus";
+import { useSurfacePresence } from "@/hooks/useSurfacePresence";
 import {
   useRightPanel,
   type ForgeFilter,
@@ -309,6 +310,17 @@ export default function ForgePane({ onClose }: ForgePaneProps) {
   const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
 
+  // Attach forge as a presence surface while the catalogue is mounted, so the
+  // agent's standing [Active surfaces: ...] line reflects it. Key derived from
+  // the chat URL (the pane doesn't carry the sessionKey).
+  const forgeSessionKey = useMemo(() => {
+    try {
+      const url = new URL(window.location.href);
+      return (url.pathname.match(/\/chat\/(.+)/)?.[1] ?? "").replaceAll("/", ":");
+    } catch { return ""; }
+  }, []);
+  useSurfacePresence(forgeSessionKey || undefined, "forge");
+
   // Publish Forge state to the module-level bus on EVERY render. The
   // `transformUserMessage` in ChatArtifactWorkspace reads the bus
   // synchronously when composing the extraSystemPrompt rider. Publishing
@@ -340,45 +352,17 @@ export default function ForgePane({ onClose }: ForgePaneProps) {
   {
     forgeContextBus.publish({
       mode: forgeMode,
-      draft: null,
       filter: forgeFilter,
       selectedTemplate: currentSelectedTemplate,
     });
   }
 
-  // Publish the same state to the SERVER via `forge.session.state` RPC
-  // (debounced). Custom-prompt mode drops the client's extraSystemPrompt,
-  // so the server's before_prompt_build hook reads this stored state
-  // when composing the system prompt's Forge directive.
-  const sessionKeyForForge = forgeContextBus.read() ? (() => {
-    // Best-effort: derive from the URL since the RightPanelContext
-    // doesn't carry the sessionKey. window.location works here.
-    try {
-      const url = new URL(window.location.href);
-      const chatPath = url.pathname.match(/\/chat\/(.+)/)?.[1] ?? "";
-      return chatPath.replaceAll("/", ":");
-    } catch { return ""; }
-  })() : "";
-  useEffect(() => {
-    if (!gw || !sessionKeyForForge) return;
-    const t = window.setTimeout(() => {
-      gw.request("forge.session.state", {
-        sessionKey: sessionKeyForForge,
-        mode: forgeMode,
-        selectedTemplate: currentSelectedTemplate,
-        filter: forgeFilter,
-        draft: null,
-      }).catch(() => {});
-    }, 200);
-    return () => window.clearTimeout(t);
-  }, [gw, sessionKeyForForge, forgeMode, forgeFilter, currentSelectedTemplate]);
-
-  // NOTE: deliberately no unmount-clear. ForgePane gets remounted when
-  // the chat session resolves (runtimeKey flips in Index.tsx on first
-  // message), and clearing the bus during that brief unmount races the
-  // rider, which then sends an empty snapshot. The rider separately
-  // guards on state.tool === "forge" so stale bus data can't leak into
-  // non-Forge sessions.
+  // NOTE: forge awareness now travels as a hidden site-context marker built
+  // from forgeContextBus in ChatArtifactWorkspace's transformUserMessage (there
+  // is no server-side forge.session.state RPC). Deliberately no unmount-clear on
+  // the bus: ForgePane remounts when the session resolves, and clearing during
+  // that brief unmount would race the next send; the marker is gated on
+  // state.tool === "forge" so stale bus data can't leak into non-forge sessions.
 
   // Template cache for preview/building so we only fetch each full template
   // once per session.
