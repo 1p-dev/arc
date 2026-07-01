@@ -29,6 +29,10 @@ import {
 import { referencedSecretNames, validateDefinition } from "../dynamic-tools/schema.js";
 import type { DynamicToolDefinition } from "../dynamic-tools/schema.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
+import * as fs from "fs";
+import { composeAgentsIntoConfig } from "../config-write.js";
+import { getConfigPath } from "../openclaw-paths.js";
+import { isToolReachableBySandboxAgent } from "openclaw/plugin-sdk/sandbox";
 
 const OWNER_AGENT = "main";
 
@@ -82,6 +86,15 @@ function sandboxPrefixCheck(def: DynamicToolDefinition) {
     `tool '${def.name}' targets a sandboxed agent/group ('${target}') but is not sandbox_-prefixed. ` +
       `Jailed agents can only see tools named sandbox_*. Rename it to 'sandbox_${def.name}'.`,
   );
+}
+
+/** Load + compose openclaw.json into the shape the sandbox predicate reads. */
+function loadComposedConfig(): unknown {
+  try {
+    return composeAgentsIntoConfig(JSON.parse(fs.readFileSync(getConfigPath(), "utf-8")));
+  } catch {
+    return undefined;
+  }
 }
 
 // ── tool_create ──────────────────────────────────────────────────────
@@ -412,6 +425,130 @@ export function createToolSecretDeleteTool(callerAgentId: string) {
       if (!name) return err("missing_name", "name required");
       const removed = await deleteSecret(name);
       return ok({ ok: true, name, removed, message: removed ? `Secret '${name}' deleted.` : `Secret '${name}' was not registered.` });
+    },
+  };
+}
+
+// ── tool_reachable ───────────────────────────────────────────────────
+
+export function createToolReachableTool(callerAgentId: string) {
+  return {
+    name: "tool_reachable",
+    label: "Check tool reachability for a sandboxed agent",
+    description:
+      "Deterministically check whether a sandboxed agent can reach a tool right now -- composes the SAME boundary the gateway enforces (^sandbox_ + targeting + the agent's persisted allowlist, via the shared isToolReachableBySandboxAgent predicate). Use to VERIFY a dynamic tool actually landed for a jailed agent before declaring it done. Owner-only.",
+    parameters: {
+      type: "object",
+      required: ["name", "agentId"],
+      properties: {
+        name: { type: "string", description: "Tool name to check (e.g. sandbox_create_ticket)." },
+        agentId: { type: "string", description: "The sandboxed agent id to check against." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const notOwner = ownerCheck(callerAgentId);
+      if (notOwner) return notOwner;
+
+      const { name, agentId: targetAgentId } = params as { name: string; agentId: string };
+      if (!name || !targetAgentId) return err("missing_params", "name and agentId are required");
+
+      const cfg = loadComposedConfig();
+      const reachable = isToolReachableBySandboxAgent(cfg, targetAgentId, name);
+      const sandboxed = isAgentSandboxed(targetAgentId);
+      const def = await readDefinition(name);
+
+      const hints: string[] = [];
+      if (sandboxed && !reachable) {
+        if (!name.startsWith("sandbox_")) hints.push("name is not sandbox_-prefixed");
+        if (def && !(def.availableToAgents ?? []).includes(targetAgentId) && (def.availableToGroups ?? []).length === 0) {
+          hints.push("tool does not target this agent (availableToAgents / availableToGroups)");
+        }
+        if (!def) hints.push("no dynamic-tool definition by this name -- a built-in must be in the agent's persisted sandbox allowlist");
+        hints.push("if just created: hotRegistered lands the schema, but the tool only enters the persisted allowlist when provisioning re-runs");
+      }
+
+      return ok({
+        name,
+        agentId: targetAgentId,
+        sandboxed,
+        reachable,
+        ...(def
+          ? {
+              targeting: {
+                availableToAgents: def.availableToAgents ?? [],
+                availableToGroups: def.availableToGroups ?? [],
+                retired: !!def.retiredAt,
+              },
+            }
+          : {}),
+        ...(hints.length ? { hints } : {}),
+      });
+    },
+  };
+}
+
+// ── tool_sandbox_migrate ─────────────────────────────────────────────
+
+export function createToolSandboxMigrateTool(callerAgentId: string, api: ApiHandle) {
+  return {
+    name: "tool_sandbox_migrate",
+    label: "Migrate a jailed agent's custom tools to the sandbox_ prefix",
+    description:
+      "Rename a sandboxed agent's un-prefixed dynamic tools to the sandbox_ prefix so they stay reachable under the sandbox boundary. Each tool is copied to sandbox_<name> and the old name is retired (audit history preserved). Does NOT touch AGENTS.md cues or the provisioned allowlist -- re-run provisioning and update the agent's AGENTS.md afterward. Defaults to dryRun. Owner-only.",
+    parameters: {
+      type: "object",
+      required: ["agentId"],
+      properties: {
+        agentId: { type: "string", description: "The sandboxed agent whose custom tools to migrate." },
+        dryRun: { type: "boolean", description: "Report the plan without changing anything (default true)." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      const notOwner = ownerCheck(callerAgentId);
+      if (notOwner) return notOwner;
+
+      const { agentId: targetAgentId, dryRun = true } = params as { agentId: string; dryRun?: boolean };
+      if (!targetAgentId) return err("missing_name", "agentId is required");
+
+      const targeted = snapshotCatalogue().filter(
+        (d) =>
+          !d.retiredAt &&
+          !d.name.startsWith("sandbox_") &&
+          ((d.availableToAgents ?? []).includes(targetAgentId) ||
+            (d.availableToGroups ?? []).includes("support")),
+      );
+
+      if (dryRun) {
+        return ok({
+          dryRun: true,
+          agentId: targetAgentId,
+          count: targeted.length,
+          plan: targeted.map((d) => ({ from: d.name, to: `sandbox_${d.name}` })),
+        });
+      }
+
+      const migrated: Array<{ from: string; to: string }> = [];
+      const skipped: Array<{ name: string; reason: string }> = [];
+      for (const d of targeted) {
+        const newName = `sandbox_${d.name}`;
+        if (await readDefinition(newName)) {
+          skipped.push({ name: d.name, reason: `${newName} already exists (name reserved)` });
+          continue;
+        }
+        const newDef: DynamicToolDefinition = {
+          ...d,
+          name: newName,
+          createdAt: new Date().toISOString(),
+          createdBy: callerAgentId,
+          version: 1,
+        };
+        await writeDefinition(newDef);
+        registerOne(api, newDef);
+        await retireDefinition(d.name);
+        unregisterOne(d.name);
+        migrated.push({ from: d.name, to: newName });
+      }
+      return ok({ dryRun: false, agentId: targetAgentId, migrated, skipped });
     },
   };
 }

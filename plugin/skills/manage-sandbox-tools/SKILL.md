@@ -78,19 +78,15 @@ Publishing succeeds and the agent still can't see the tool -- wrong
 prefix, wrong target, retired secret. Do not declare done on a green
 `tool_create`. Two tiers:
 
-**(a) Reachability check (deterministic).** Confirm the tool resolves
-into *that* agent's toolset:
+**(a) Reachability check (deterministic).** `tool_reachable({ name, agentId })`
+answers whether the jailed agent can reach the tool right now, using the *same*
+predicate the gateway enforces -- so it can't drift from the live boundary.
+`reachable: true` is the proof; on `false` the returned `hints` say why (wrong
+prefix, not targeted, or not yet in the persisted allowlist).
 
-- `tool_list` -- the row must show your `sandbox_`-prefixed name, and the
-  agent (or its group) in `availableToAgents` / `availableToGroups`, and
-  `referencedSecrets` all present in `tool_secret_list`.
-- The `hotRegistered` flag on the `tool_create` / `tool_update` response
-  must be `true`. If it came back `false`, the definition is on disk but
-  not live until a gateway reload -- the agent's next turn won't see it.
-
-  *(A `tool_test` variant that resolves against a named agent's sandbox
-  policy directly is planned but not shipped; until it lands, the
-  `tool_list` cross-check above is the reachability proof.)*
+Caveat: `hotRegistered: true` on `tool_create` lands the schema, but the tool
+only enters the agent's persisted allowlist when provisioning re-runs -- so a
+just-created tool can read `hotRegistered: true` yet `reachable: false` until then.
 
 **(b) Live smoke test.** Reachable in the catalogue still isn't proof the
 agent *fires* it correctly. Drive the sandboxed agent -- in a test

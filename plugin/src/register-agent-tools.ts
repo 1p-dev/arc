@@ -111,6 +111,8 @@ import {
   createToolSecretSetTool,
   createToolSecretListTool,
   createToolSecretDeleteTool,
+  createToolReachableTool,
+  createToolSandboxMigrateTool,
 } from "./tools/tool-create.js";
 import { createJobWorkspaceRepairTool } from "./tools/job-workspace-repair.js";
 import { createWorkspaceCreateTool } from "./tools/workspace-create.js";
@@ -260,6 +262,8 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     api.registerTool((ctx: any) => createToolSecretSetTool(ctx.agentId));
     api.registerTool((ctx: any) => createToolSecretListTool(ctx.agentId));
     api.registerTool((ctx: any) => createToolSecretDeleteTool(ctx.agentId));
+    api.registerTool((ctx: any) => createToolReachableTool(ctx.agentId));
+    api.registerTool((ctx: any) => createToolSandboxMigrateTool(ctx.agentId, apiHandle));
   }
 
   api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
