@@ -23,7 +23,7 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 | The request | Load |
 |---|---|
-| Store a bare secret / API key / password for Easy to keep and reuse (no dedicated connect skill exists) | `user-prompt` (`user_prompt type:secret` + persist) -- follow `agent-security` for which store |
+| Store a bare secret / API key / password for Easy to keep and reuse (no dedicated connect skill exists) | `user-prompt` (`user_prompt type:secret` + persist) -- follow `nano-agent-security` for which store |
 | Connect an email inbox | `email-connect` (comms-router owns "connect my email"; defer to it) |
 | Connect WhatsApp | `whatsapp-connect` |
 | Connect Google APIs (Drive / Sheets / Docs / Calendar / Gmail read) | `google-workspace` |
@@ -36,5 +36,5 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 ## Two things to get right
 
-- **Two stores** (see `agent-security`): system/shared keys (LLM, channel, platform) live in `env.vars` in gateway config; user-supplied service creds go through `user_prompt` secret with **persist** -- the vault is wiped on restart without it.
+- **Two stores** (see `nano-agent-security`): system/shared keys (LLM, channel, platform) live in `env.vars` in gateway config; user-supplied service creds go through `user_prompt` secret with **persist** -- the vault is wiped on restart without it.
 - **"Provider" is overloaded.** Model-provider keys -> `models-providers`. Flowdown *trigger* sources -> `provider-setup` (an event source, **not** a credential). Config credential sources -> `config-secrets`. Never send a model key into trigger setup.

@@ -167,7 +167,7 @@ export async function resolveSkillVisibility(
 ): Promise<ResolvedSkillVisibility> {
   // Route sandboxed agents through the sandbox-aware defaults so they
   // force-load only `sandbox-agent-core` (never the nano-skill stack +
-  // agent-security) and see no hints.
+  // nano-agent-security) and see no hints.
   let isSandbox = false;
   try {
     const { isAgentSandboxed } = await import("./agent-sandbox.js");

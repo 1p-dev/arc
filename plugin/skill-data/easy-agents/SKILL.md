@@ -67,7 +67,7 @@ Tool access is enforced at the profile level, plus deny lists for sensitive tool
 3. **Deny list** removes tools even if the profile or allow list grants them.
 4. **Security group** scopes credentials — agents in the same group share a `CREDENTIALS.md`; agents in different groups cannot see each other's secrets.
 
-When forging a sandboxed agent (e.g. a customer-facing assistant that must not see billing secrets), put them in their own security group, deny the tools they shouldn't have, and keep their workspace isolated. Read `sandboxed-agent` and `agent-security` skills for the full ruleset.
+When forging a sandboxed agent (e.g. a customer-facing assistant that must not see billing secrets), put them in their own security group, deny the tools they shouldn't have, and keep their workspace isolated. Read `sandboxed-agent` and `nano-agent-security` skills for the full ruleset.
 
 ## Agent capability matching
 
@@ -140,5 +140,5 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 - `easy-skills-prompts` — how to add new skills to an agent
 - `easy-memory-search` — the full memory model (memory systems, save_memory, context_search, engram, sleep)
 - `memory-system` — the create router for new memory systems (loaded after agent_create per create-agent Step 5.5)
-- `sandboxed-agent` / `agent-security` — sandboxing ruleset
+- `sandboxed-agent` / `nano-agent-security` — sandboxing ruleset
 - `cron-scheduling` — cron expression rules and delivery guardrails

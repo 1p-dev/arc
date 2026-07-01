@@ -44,7 +44,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | **Interactive pages** | `interactive-page` | **`host_site` tool + `__easy.js` shim — publish a multi-file HTML/CSS/JS page from a workspace at a GUID URL and let it post results back into chat via `Easy.message()` / `Easy.reply()`. Use when chat markdown isn't the right surface: choice pages, custom forms, pickers, drop zones, drawing pads — anything visual that the operator interacts with. Pairs with `preview_url` for inline display.** |
 | **Image Generation** | `image-generation` | **Native model image output vs. the `image_generate` tool, 4 formats, `media/generated/` save path. Read before generating images.** |
 | **Live Translator** | `live-translator` | **In-chat real-time translator for multi-language group conversations. Maintains a participant registry, declares per-language proficiency, supports @-direction targeting, catch-me-up summaries, formality matching, ambiguity flagging, and side-channel commands. Read when the operator wants to bridge a multilingual chat or meeting.** |
-| **Security** | `agent-security` | **Secret handling, credential safety, data protection. Force-loaded baseline; read on demand for the full ruleset.** |
+| **Security** | `nano-agent-security` | **Secret handling, credential safety, data protection. Force-loaded baseline; read on demand for the full ruleset.** |
 
 ## Quick facts
 

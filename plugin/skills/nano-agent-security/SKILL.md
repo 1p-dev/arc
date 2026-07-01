@@ -1,5 +1,5 @@
 ---
-name: agent-security
+name: nano-agent-security
 description: Security boundaries for all agents -- secret handling, credential safety, data protection.
 metadata:
   openclaw:

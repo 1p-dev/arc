@@ -276,7 +276,7 @@ const NANO_MAIN_EXTRAS = [
 const NANO_WORKER = ["nano-worker-responsibilities"];
 
 /** Security baseline for all non-sandbox agents. */
-const SECURITY = ["agent-security"];
+const SECURITY = ["nano-agent-security"];
 
 /**
  * Default force-loaded skills for sandboxed agents. Loaded via the same
@@ -300,7 +300,7 @@ const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember", "nano-silent-re
  *
  * Ordering within each list is the render order -- nano-skills must come
  * first (the identity/loop sets up the operating model before anything else),
- * then agent-security, then role-specific domain skills.
+ * then nano-agent-security, then role-specific domain skills.
  */
 export const ROLE_FORCE_DEFAULTS: Record<string, string[]> = {
   /**
@@ -581,7 +581,7 @@ function stripDeprecatedForceLoadedToolNames(forceLoaded: string[]): string[] {
 /**
  * Resolve the default force-loaded skills for an agent, respecting the
  * sandbox flag. Sandboxed agents get ONLY `sandbox-agent-core`; they do
- * not inherit agent-core or agent-security. Non-sandboxed agents fall
+ * not inherit agent-core or nano-agent-security. Non-sandboxed agents fall
  * through to the per-role default via getDefaultForceLoadedSkills.
  */
 export function getDefaultForceLoadedSkillsForAgent(
@@ -608,7 +608,7 @@ function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
 export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, isSandbox: boolean = false): SkillsConfig {
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
   // Sandboxed agents: force-loaded defaults to ONLY `sandbox-agent-core`
-  // (the kernel prompt), never agent-core or agent-security. Hinted list
+  // (the kernel prompt), never agent-core or nano-agent-security. Hinted list
   // is empty -- hints leak platform internals to the customer-facing LLM.
   const defaultForce = isSandbox
     ? getDefaultForceLoadedSkillsForAgent(agentId, true)
