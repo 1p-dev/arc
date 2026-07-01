@@ -29,6 +29,7 @@ import {
 import { referencedSecretNames, validateDefinition } from "../dynamic-tools/schema.js";
 import type { DynamicToolDefinition } from "../dynamic-tools/schema.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
+import { reprovisionSandboxTargets } from "../agent-reprovision.js";
 import * as fs from "fs";
 import { composeAgentsIntoConfig } from "../config-write.js";
 import { getConfigPath } from "../openclaw-paths.js";
@@ -166,15 +167,20 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
 
       await writeDefinition(def);
       const hotRegistered = registerOne(api, def);
+      // Make it live for any SANDBOXED target now, without a gateway restart:
+      // a jailed agent only dispatches tools in its persisted allowlist, which
+      // is recomputed here in-process (see agent-reprovision).
+      const reprovisioned = await reprovisionSandboxTargets(def, api.logger);
 
       return ok({
         ok: true,
         name: def.name,
         version: def.version,
         hotRegistered,
+        reprovisioned,
         missing_secrets: missing,
         message: hotRegistered
-          ? `Tool '${def.name}' registered. ${missing.length ? "Register missing secrets before it can execute successfully." : "Ready to use."}`
+          ? `Tool '${def.name}' registered${reprovisioned.length ? ` and made live for ${reprovisioned.join(", ")} (no restart)` : ""}. ${missing.length ? "Register missing secrets before it can execute successfully." : "Ready to use."}`
           : `Tool '${def.name}' saved. Hot-register failed; a gateway reload will register it on next boot.`,
       });
     },
@@ -223,14 +229,18 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
 
       await writeDefinition(merged);
       const hotRegistered = registerOne(api, merged);
+      // Re-apply to sandboxed targets in-process so the updated tool (or a
+      // changed availableToAgents) is dispatchable live -- no gateway restart.
+      const reprovisioned = await reprovisionSandboxTargets(merged, api.logger);
 
       return ok({
         ok: true,
         name: merged.name,
         version: merged.version,
         hotRegistered,
+        reprovisioned,
         message: hotRegistered
-          ? `Tool '${merged.name}' updated to v${merged.version}.`
+          ? `Tool '${merged.name}' updated to v${merged.version}${reprovisioned.length ? ` and made live for ${reprovisioned.join(", ")} (no restart)` : ""}.`
           : `Tool '${merged.name}' saved as v${merged.version}. Hot-register failed; gateway reload required.`,
       });
     },
