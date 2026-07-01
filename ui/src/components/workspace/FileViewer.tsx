@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { FileX } from "lucide-react";
+import { FileX, ChevronRight } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { MarkdownEditor } from "@/components/MarkdownEditor";
@@ -536,6 +536,99 @@ function HtmlPreview({
   );
 }
 
+/**
+ * Split a leading YAML frontmatter block off a markdown string. Frontmatter is
+ * the `---` ... `---` fence at the very top of the file (optionally preceded by
+ * a BOM). Returns the inner YAML text (without the fences) and the body that
+ * follows. When there's no frontmatter -- or the block is empty -- `frontmatter`
+ * is null and the original string is the body, so callers render as before.
+ */
+function splitFrontmatter(raw: string): { frontmatter: string | null; body: string } {
+  // Drop a leading UTF-8 BOM so the opening fence is still anchored at start.
+  const text = raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw;
+  const match = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n([\s\S]*))?$/.exec(text);
+  if (!match) return { frontmatter: null, body: raw };
+  const inner = match[1];
+  const body = match[2] ?? "";
+  if (inner.trim() === "") return { frontmatter: null, body };
+  return { frontmatter: inner, body };
+}
+
+/** Priority order for the one value we surface inline when the block is closed. */
+const FRONTMATTER_HEADLINE_KEYS = ["name", "title", "id", "slug"];
+
+/**
+ * Renders a markdown file's YAML frontmatter as a tidy, collapsible metadata
+ * panel instead of letting the raw `---` render as a stray horizontal rule with
+ * loose key/value text below it. Strict monospace, muted keys, source order and
+ * indentation preserved (we colour each raw line rather than re-parsing YAML, so
+ * nested blocks and lists survive intact). Collapsed by default with the file's
+ * name/title shown inline so it stays out of the way until wanted.
+ */
+function FrontmatterBlock({ raw }: { raw: string }) {
+  const [open, setOpen] = useState(false);
+  const lines = useMemo(() => raw.replace(/\s+$/, "").split(/\r?\n/), [raw]);
+  const { headline, fieldCount } = useMemo(() => {
+    let head: string | null = null;
+    let count = 0;
+    const found: Record<string, string> = {};
+    for (const line of lines) {
+      const m = /^([A-Za-z0-9_.-]+):\s?(.*)$/.exec(line);
+      if (!m) continue;
+      count += 1;
+      if (!(m[1] in found)) found[m[1]] = m[2].trim();
+    }
+    for (const key of FRONTMATTER_HEADLINE_KEYS) {
+      if (found[key]) { head = found[key]; break; }
+    }
+    return { headline: head, fieldCount: count };
+  }, [lines]);
+
+  return (
+    <div className="not-prose mb-5 overflow-hidden rounded-md border border-border/60 bg-muted/40 font-mono text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-muted/70"
+        aria-expanded={open}
+      >
+        <ChevronRight className={cn("h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-150", open && "rotate-90")} />
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Metadata</span>
+        {!open && headline && (
+          <span className="truncate text-muted-foreground/80">{headline}</span>
+        )}
+        <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+          {fieldCount} {fieldCount === 1 ? "field" : "fields"}
+        </span>
+      </button>
+      {open && (
+        <div className="border-t border-border/60 px-3 py-2.5 leading-relaxed">
+          {lines.map((line, i) => (
+            <FrontmatterLine key={i} line={line} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One raw YAML line, colourised: `key:` muted, value in the foreground; list
+ *  items and nested/continuation lines kept verbatim with their indentation. */
+function FrontmatterLine({ line }: { line: string }) {
+  if (line.trim() === "") return <div className="h-2" aria-hidden />;
+  const m = /^(\s*)([A-Za-z0-9_.-]+)(:)(\s?)(.*)$/.exec(line);
+  if (!m) {
+    return <div className="whitespace-pre-wrap break-words text-foreground/70">{line}</div>;
+  }
+  const [, indent, key, colon, space, value] = m;
+  return (
+    <div className="whitespace-pre-wrap break-words">
+      <span className="text-muted-foreground">{indent}{key}{colon}{space}</span>
+      <span className="text-foreground/90">{value}</span>
+    </div>
+  );
+}
+
 export default function FileViewer({
   content,
   mimeType,
@@ -577,10 +670,12 @@ export default function FileViewer({
       );
     }
 
+    const { frontmatter, body } = splitFrontmatter(content);
     return (
       <div className={cn("h-full overflow-auto p-4", className)}>
         <div className={cn("prose prose-base dark:prose-invert", wideMode ? "max-w-[720px] mx-auto" : "max-w-none")}>
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{content}</ReactMarkdown>
+          {frontmatter != null && <FrontmatterBlock raw={frontmatter} />}
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>{body}</ReactMarkdown>
         </div>
       </div>
     );
