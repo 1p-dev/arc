@@ -325,6 +325,32 @@ const ANTHROPIC: CuratedModel[] = [
   // from the lists; its full definition is preserved there for a clean
   // re-enable. Do NOT add it back here without moving it out of DISABLED.
   {
+    id: "claude-sonnet-5",
+    name: "Claude Sonnet 5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    // Standard $3/$15 in/out (cacheRead 0.1x, cacheWrite 1.25x). Introductory
+    // $2/$10 runs through 31 Aug 2026 -- we hold the durable rate here so the
+    // estimate stays correct after the intro window; the intro is noted in the
+    // description. Same Sonnet-tier price as 4.6.
+    cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    // 30 Jun 2026 -- the newest Claude model, so it sorts ABOVE Sonnet 4.6 (and,
+    // by date, above Opus 4.8) in the newest-first picker. Opus 4.8 stays the
+    // recommended flagship + platform default (recommended:true, array-first).
+    releasedAt: "2026-06-30",
+    tokenUsage: "average",
+    tagline: "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
+    description:
+      "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $3/$15 in/out ($2/$10 introductory through 31 Aug 2026). Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
+    // Near-Opus coder and reasoner -- graded for both capability routes (coder +
+    // researcher worker domains). Agentic, mid-tier cost.
+    capabilities: { coding: "native", reasoning: "native" },
+  },
+  {
     id: "claude-sonnet-4-6",
     name: "Claude Sonnet 4.6",
     provider: "anthropic",
