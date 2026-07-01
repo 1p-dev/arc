@@ -30,7 +30,7 @@ The registry is path-based (`workspace_path` + `system_root` per row), so a half
 Do these in order. Each step checks "already done?" so a re-run resumes cleanly.
 
 1. **Snapshot the binding.** `memory_system_get` — record `system_root`, `workspace_path`, `fold_project` (+ `fold_project_id`), `owners`, and the current README/READ/WRITE bodies. (Legacy `engram` systems: also note the `engram/` or `fold/engram/` sub-shape and any `memory.md`.)
-2. **Move the directory** to the target home (`exec` move). Preserve contents exactly — do not reshuffle files yet. Back up first for the legacy `engram` (it holds real user data).
+2. **Move the directory — copy, verify, only then delete.** Follow *Moving a directory safely* below to the letter. NEVER `mv` a tree in one shot, and NEVER remove the source before the destination is proven byte-complete. Preserve contents exactly — do not reshuffle files yet. This is the single most dangerous step: every file here is irreplaceable operator data.
 3. **Re-home the Fold project — no re-index.** Call **`fold-relocate`** (the dedicated tool): it re-points the system's existing Fold project at the new content dir (`<new-system-root>/memory/`) and updates the watcher **without re-scanning** — the embeddings are still valid because the files only changed absolute path, not content or relative structure. This is the whole reason migration is cheap; never fall back to detach+create+reindex (that throws the index away).
 4. **Update the registry paths.** Point `workspace_path` + `system_root` at the new home. ⚠️ Plain `memory_system_register` **nulls the Fold binding** — so either let `fold-relocate` carry the path update + binding through, or register then immediately re-assert the binding. After this step, verify the row still has its `fold_project_id`.
 5. **Normalise the on-disk shape** (only if the system isn't already two-zone):
@@ -48,13 +48,31 @@ Do these in order. Each step checks "already done?" so a re-run resumes cleanly.
 10. **Re-derive + verify.** A scan of the new root re-derives `title`/`summary` from the README automatically. Then confirm: the Files tab resolves the new `system_root`; `context_search` as the owner returns hits (proves the Fold index survived the relocate); the inbox/zones look intact.
 11. **Record the outcome** for the final report (migrated / skipped-already-v2 / skipped-busy / failed-with-recovery).
 
-## Legacy `engram` — extra care
+## Moving a directory safely (copy → verify → only then delete)
 
-`main`'s memory may still be a legacy `engram` (`is_legacy_engram = 1`) at `<ws>/engram/` or `<ws>/fold/engram/` with a `memory.md`. It holds the most valuable, oldest data. **Back it up before moving.** Normalise it into the two-zone shape (steps 5–6) and clear `is_legacy_engram` once it matches. If anything looks ambiguous, stop and surface it to the operator rather than guessing.
+This is the heart of the migration and the only place data can be lost. Treat it as sacred. Do it per system, never in a batch.
+
+1. **Pre-move inventory.** Build a manifest of the source tree: every file's relative path, its byte size, and a content hash. Record the total file count and total bytes. Include dotfiles and empty dirs. `exec` something like `find <src> -type f -printf '%P\t%s\n' | sort` plus a hash pass (`find <src> -type f -exec sha256sum {} \;`); keep the manifest in memory (and note it in the report).
+2. **Copy, do not move.** Recursively COPY the tree to the destination, preserving structure, timestamps and permissions (`cp -a`, `rsync -a`, or equivalent). The source stays untouched.
+3. **Post-move verification (must pass before anything is deleted).** Re-inventory the DESTINATION the same way. It passes only if: the file count matches exactly, every source relative path exists at the destination, and every file's size AND hash match the manifest. A single mismatch, extra file, or missing file = FAIL.
+4. **Only on a clean pass, remove the source.** Delete the old directory only after step 3 passes byte-for-byte. If step 3 fails for any reason (mismatch, tool error, interrupted copy), STOP: leave BOTH copies in place, do not delete anything, do not update the registry to the new path, and report the system as failed with the exact source + destination paths so the operator can inspect. A left-behind duplicate is safe; a deleted original is not.
+5. **Re-run safety.** If a prior run copied but hadn't yet deleted the source (both exist), re-verify the destination against the source before removing — never assume the earlier copy finished. If the destination already exists and passes verification, the copy step is a no-op.
+
+Never rely on a move that reports success without the post-move hash check. Never delete on a "probably fine". When in doubt, keep both and report.
+
+## Legacy `engram` — modernise where clean, judge where not
+
+A legacy engram (`is_legacy_engram = 1`) lives at `<ws>/engram/` or `<ws>/fold/engram/` with a `memory.md`, and it holds the most valuable, oldest data. The catch: `<ws>/fold` is **also the agent's working-corpus Fold root**, so **one Fold project indexes both** the engram memory (`engram/` subfolder) and whatever working files sit in `fold/`. That conflation means a **perfect** reshape into the clean new layout (engram at `<agent-ws>/memory/memory/`, its **own** Fold project separate from the working corpus) is not always safe: re-rooting the shared project would drop the working-corpus indexing, and telling engram content apart from stray working files isn't always clean.
+
+So treat each legacy engram as a **judgement call, per system** — modernise it only when you can do so cleanly:
+
+- **Clean case → modernise.** If you can cleanly separate the engram content from the working corpus AND re-home its Fold index without risking either, back it up first and normalise it into the new shape (the per-system procedure + *Moving a directory safely*), then clear `is_legacy_engram`.
+- **Messy case → leave it working.** If the Fold attach covers the wrong or mixed set (extra folders, working files tangled with engram content), or you cannot tell engram from working files safely, **leave the legacy system exactly as it is** — it's registered, contract-filed and searchable, so it works. Record it for the operator and move on. A working legacy shape beats a half-broken "modern" one.
+- **Never force it.** Do not attempt a reshape that could scramble the Fold index or lose engram content. When in doubt, leave it, note it, and let the operator decide.
 
 ## Hard constraints
 
-- **Never lose data.** Move, don't delete; back up the legacy engram; on any partial failure leave the system intact at whichever home it's currently consistent with, and print the exact recovery command. The migration is re-runnable — a clean resume beats a forced completion.
+- **Never lose a single user file.** This is the overriding rule; everything else yields to it. Always copy → verify (count + per-file size + hash) → only then delete, per *Moving a directory safely*. Never `mv` a tree in one shot, never delete a source before the destination is proven complete, never delete on a "probably fine". On any partial failure leave BOTH copies in place, don't update the registry, and print the exact recovery command. A left-behind duplicate is harmless; a lost original is catastrophic. The migration is re-runnable — a clean resume beats a forced completion.
 - **Preserve the index.** Always relocate Fold via `fold-relocate` (no re-index). If `fold-relocate` is unavailable or fails, **stop on that system** and report it — do not detach/recreate (that loses the embeddings and burns a full re-index).
 - **Don't touch `untouched` mounts.** For a system with a mounted zone (e.g. a Google Drive), move the system's own files and re-point the mount config to the new path, but **never move or reorganise the mount's contents** — and remember only `~/.openclaw` and `/data/state` are on the persistent volume.
 - **Keep slugs.** Migrate location + shape, not identity. Renaming a slug breaks its `fold:<slug>` source and every access/reference that names it — out of scope here.

@@ -55,21 +55,24 @@ The `memory-building` skill is the orchestrator; it pairs with `memory-system` (
 
 A memory system is a folder of structured knowledge with a defined contract. Engram is one. A public support KB is another. Personal notebooks are another. Same protocol, different shapes.
 
-**The contract — four files at the system root:**
+**The contract — files at the system root:**
 
-- `README.md` — purpose / audience / owners. Its first paragraph is the "purpose" shown in the Memories UI.
+- `README.md` — purpose / audience / owners. Its **first heading** (any level) is the system's title; a one-line `## Summary` near the top is the label shown beside its hits in another agent's search. Both are cached on the registry row (re-derived on a rescan).
 - `READ.md` — the layout: which folders and categories exist, where to look for what.
 - `WRITE.md` — the filing rules: where new entries go, naming, voice, when to update vs create.
 - `system/access.json` — per-agent ACLs: `r` (read), `w` (write), `s` (include in this agent's default `context_search` fan-out).
+- `system/settings.json` — sleep thresholds, the `memory_write_skill` (a `memory-style-*` skill), and the `zones` (below). Absent `zones` resolves to a sensible default set.
 
 **Audience is binary:** `internal` (operator-only) or `public` (customers/bots/search engines may read — every save warns the agent to keep secrets out).
 
-**Two on-disk shapes**, both registered the same way:
+**On-disk shapes** — all registered the same way; the registry row's `workspace_path` + `system_root` locate each, so nothing hardcodes a path (agents read the contract, never a fixed layout):
 
-- **New systems** (`memory_system_create`) live at `<workspace>/memories/<slug>/` with `system/` + `memory/{inbox,concepts,library}/`.
-- **Legacy engrams** (registered by the v0.2.2 upgrade) keep their existing `<workspace>/fold/` tree: contract files + `system/` + `inbox/` at the root, with the untouched `engram/` content (concepts, events, the old `memory.md`) as a subfolder.
+- **A new shared / operator system** (`memory_system_create`) lives in the pinned **"Memory systems"** workspace: `memory-systems/memories/<slug>/`.
+- **A new agent's own primary memory** lives inside that agent's workspace: `<agent-ws>/memory/` (indexed content under `.../memory/memory/`).
+- **Legacy engrams** (`is_legacy_engram=1`, from the v0.2.2 upgrade) keep their `<workspace>/fold/` tree: contract files + `system/` + `inbox/` at the root, the untouched `engram/` content (concepts, events, the old `memory.md`) as a subfolder. Transitional — modernised to the shape above where a clean move is safe, else left working in place (the `<ws>/fold` root is shared with the agent's working corpus, so a perfect split isn't always possible). See `migrate-memory-systems`.
+- Older installs may still keep a per-agent memory in a separate `workspaces/<agent>-mem` workspace; old and new homes coexist until migrated.
 
-The READ.md / WRITE.md of each system describe its own paths. No tool or agent hardcodes a layout — they read the contract.
+**Zones.** Under `memory/`, content is split into zones, each with a policy the `engram` agent honours: **curated** (`inbox` → `concepts`/`events`, continuously organised), **sharded** (`library/` reference — tidied mechanically, never by meaning), **organize-once** (`user/`, the operator's own drops — sorted once then left alone), **untouched** (a mount, never moved). The set lives in `settings.json` `zones`.
 
 Systems are created via a plain-English chat (no folder pickers): the operator says what they want to remember and who reads it; the LLM drafts the contract and confirms before building. See `memory-system`.
 
