@@ -84,9 +84,13 @@ predicate the gateway enforces -- so it can't drift from the live boundary.
 `reachable: true` is the proof; on `false` the returned `hints` say why (wrong
 prefix, not targeted, or not yet in the persisted allowlist).
 
-Caveat: `hotRegistered: true` on `tool_create` lands the schema, but the tool
-only enters the agent's persisted allowlist when provisioning re-runs -- so a
-just-created tool can read `hotRegistered: true` yet `reachable: false` until then.
+`tool_create` / `tool_update` now re-provision each sandboxed `availableToAgents`
+target **in-process**, so the tool enters that agent's persisted allowlist
+immediately -- **no gateway restart needed**. The response's
+`reprovisioned: [<agentId>, ...]` confirms which jailed agents it went live for
+(and the message says "made live for ..."). If a sandboxed target is missing from
+`reprovisioned`, the in-process snapshot refresh soft-failed -- it's corrected on
+the next boot; `tool_reachable` always tells you the current truth.
 
 **(b) Live smoke test.** Reachable in the catalogue still isn't proof the
 agent *fires* it correctly. Drive the sandboxed agent -- in a test
