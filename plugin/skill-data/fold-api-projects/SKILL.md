@@ -1,7 +1,7 @@
 ---
 name: fold-api-projects
 parent: fold-api
-description: "Inspect and manage Fold projects over HTTP: list projects and find a slug, read a project's stats/status, trigger a reindex or git sync, and watch the resulting background job to completion. Also covers creating a project (local folder or GitHub/GitLab repo) when you have the rights. Use when you need a project's slug, want to force a refresh, or are checking whether indexing finished. Trigger on 'list fold projects', 'fold project stats', 'reindex fold project', 'sync fold repo', 'fold job status', 'is fold done indexing', 'create a fold project'."
+description: "Inspect and manage Fold projects over HTTP: list projects and find a slug, read a project's stats/status, trigger a reindex or git sync, and watch the resulting background job to completion. Also covers creating a project (local folder or GitHub/GitLab repo) when you have the rights. Use when you need a project's slug, want to force a refresh, or are checking whether indexing finished. Trigger on 'list fold projects', 'fold project stats', 'reindex fold project', 'sync fold repo', 'fold job status', 'is fold done indexing', 'create a fold project', 'relocate/move a fold project without re-index'."
 metadata:
   openclaw:
     emoji: "📚"
@@ -54,6 +54,25 @@ curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" -H "Content-Type: applica
 **Quantify it before you force, and tell the operator.** `GET /projects/$PROJECT/stats` returns `total_memories` (and `memories_by_source.file`) -- that's how many items a force pass re-summarises, i.e. the order of magnitude of the spend. Show the operator the number ("this re-summarises all 1,079 memories and will cost tokens accordingly") and get an explicit yes before firing `force: true`. A plain incremental reindex needs no such ceremony; only `force` does.
 
 Reindexing also self-maintains: completed passes remove memories for files that no longer exist (orphan cleanup), and files indexed under an older chunking/summary format re-process automatically even when unchanged. So a reindex occasionally does more work than the diff would suggest -- that's the index upgrading itself, not a malfunction.
+
+## Move a project (relocate -- no re-index)
+
+`root_path` is otherwise immutable (the generic `PATCH /projects/$PROJECT` can't change it -- change-by-recreate was the old way). To move a **local** project's content to a new path on the server, move the files first, then:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $FOLD_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "new_root_path": "/data/workspaces/new/fold" }' \
+  "$FOLD_URL/projects/$PROJECT/relocate"
+```
+
+Default is a **metadata-only** swap: memories are keyed by `slug + relative path`, so the same files at the same relative paths under the new root leave every memory, vector and Qdrant point valid -- **nothing is re-embedded**. The server also quiesces in-flight jobs and re-points its own file watcher. Response: `{ project, job_id, message }` (`job_id` only when a reconcile was queued).
+
+- Add `"reindex": true` **only** if files may have been added/removed in the move -- it queues an **incremental** reconcile (hash-skips unchanged, prunes strays), the same work as calling `/reindex` afterward. **Never `force`** -- that re-embeds everything for nothing.
+- Move the files **first**: a missing or unreadable `new_root_path` is rejected with `400` and nothing changes.
+- **Local provider only.** Remote (github/gitlab) projects own their clone dir -- move them by changing the remote, not here.
+- MCP tool `project_relocate` (`{ project, new_root_path, reindex? }`) hits the same server path.
+
+For an Easy **memory system**, don't drive this raw -- the `fold_relocate` tool relocates the project AND updates the gateway registry + binding in one call (see `fold-tools`).
 
 ## Watch the job finish
 

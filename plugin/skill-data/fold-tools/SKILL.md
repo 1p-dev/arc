@@ -1,7 +1,7 @@
 ---
 name: fold-tools
 parent: fold-api
-description: "Easy's own Fold surfaces: the `fold.*` gateway RPC methods the UI calls, the `context_search` tool agents use, and the workspace-attachment state stored in the gateway DB (`foldProjectId`/`foldSubdir`). Use when attaching or detaching Fold to a workspace, reading whether a workspace has Fold, mapping container paths, or understanding the difference between the gateway methods and the raw HTTP API. Trigger on 'attach fold to a workspace', 'detach fold', 'does this workspace have fold', 'foldProjectId', 'fold gateway method', 'fold workspace prefix', 'reattach fold subdir'."
+description: "Easy's own Fold surfaces: the `fold.*` gateway RPC methods the UI calls, the `context_search` tool agents use, and the workspace-attachment state stored in the gateway DB (`foldProjectId`/`foldSubdir`). Use when attaching or detaching Fold to a workspace, reading whether a workspace has Fold, mapping container paths, or understanding the difference between the gateway methods and the raw HTTP API. Trigger on 'attach fold to a workspace', 'detach fold', 'does this workspace have fold', 'foldProjectId', 'fold gateway method', 'fold workspace prefix', 'reattach fold subdir', 'relocate fold project', 'move an indexed directory without re-index', 'fold_relocate'."
 metadata:
   openclaw:
     emoji: "🔧"
@@ -48,6 +48,14 @@ These two gateway methods do the whole operation atomically, which is exactly wh
 After an attach, fix the project's other stored references: the `memory_systems` registry row (`fold_project` / `fold_project_id` -- re-bind with `memory_system_register`) and the "Related Fold projects" list in `AGENTS.md` if the workspace tracks code repos.
 
 Reading the columns with `sqlite3 ... SELECT` is fine, and often necessary -- `workspace_get` omits them, so it's the only way to see attachment state. It's hand-**writing** them that the gateway methods exist to prevent.
+
+## Moving an indexed directory without re-indexing
+
+`root_path` is immutable, so moving a Fold-indexed dir used to mean detach + re-attach -- a **full re-index**. It no longer does. Fold's `POST /projects/:id/relocate` (see `fold-api-projects`) swaps `root_path` as a **metadata-only** op (memories key on `slug + relative path`), preserving every memory and vector -- nothing re-embedded.
+
+For a **memory system**, the agent-callable **`fold_relocate`** tool wraps it: given the system `slug` + its `new_system_root` (and `new_workspace_path`), it relocates the Fold project (via the container-translated `<new_system_root>/memory/` path) **and** carries the registry `workspace_path`/`system_root` + the full Fold binding through in the same call -- so the row keeps its `fold_project_id` (a bare `memory_system_register` would null it). Move the files **first**; it errors `new_root_missing` rather than relocate onto an empty path, and `fold_not_bound` if the system has no project yet (attach one instead -- never detach+recreate to move it). Default is metadata-only; pass `reindex: true` only if files changed in the move. `migrate-memory-systems` is the full move procedure.
+
+**Why the move is safe from the watcher.** The workspace-watcher only notifies Fold for **workspace-level** attachments (`workspaces.foldProjectId`, and only inside `foldSubdir`). A memory system binds on the `memory_systems` row, never `workspaces.foldProjectId`, so moving its directory fires **zero** notify-changes here -- no pause needed. The one exception: a legacy engram physically inside an agent's watched `fold/` subtree -- moving that DOES notify the agent's corpus project (a correct incremental prune, not corruption).
 
 ## Auto-attach
 
