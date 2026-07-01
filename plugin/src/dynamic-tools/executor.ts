@@ -12,7 +12,7 @@
  * Secrets never reach the caller. Only the projected response fields do.
  */
 
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { getDb, sqlParams } from "../db.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
 import { extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
@@ -110,6 +110,33 @@ function validateInput(
     }
   }
   return errors;
+}
+
+/**
+ * Fill omitted OPTIONAL fields from their schema-declared `default` so a
+ * `{{input.x}}` placeholder for a field the caller didn't send resolves (to the
+ * default) instead of hard-failing at substitution with
+ * `template_error: resolved to null/undefined`. This makes the documented
+ * `default` behave as authors expect ("give the optional field a default of ''").
+ *
+ * Runs AFTER validateInput, so a default that would fail validation (e.g. `""`
+ * against `format:"email"`) is not re-validated -- the caller's actual input was
+ * already checked; defaults only feed templating. Only keys the caller omitted
+ * are filled; fields with no declared `default` stay absent, so referencing one
+ * in a template is still an author error that throws.
+ */
+export function applyInputDefaults(
+  schema: DynamicToolDefinition["input_schema"],
+  input: Record<string, unknown>,
+): Record<string, unknown> {
+  const props = (schema.properties ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const out: Record<string, unknown> = { ...input };
+  for (const [key, spec] of Object.entries(props)) {
+    if (spec && "default" in spec && !(key in out)) {
+      out[key] = spec.default;
+    }
+  }
+  return out;
 }
 
 // ── Template substitution ────────────────────────────────────────────
@@ -282,6 +309,11 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
     );
   }
 
+  // 1b. Fill omitted optional fields from their schema `default` so a
+  //     {{input.x}} for an absent optional field resolves instead of throwing.
+  //     Feeds templating/idempotency below only; the audit row logs raw input.
+  const effectiveInput = applyInputDefaults(definition.input_schema, input);
+
   // 2. Resolve secrets
   const neededSecrets = referencedSecretNames(definition);
   const secrets = resolveSecrets(neededSecrets);
@@ -306,11 +338,11 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
   let resolvedHeaders: Record<string, string>;
   let resolvedBody: unknown;
   try {
-    resolvedUrl = substituteString(http.url, input, secrets);
+    resolvedUrl = substituteString(http.url, effectiveInput, secrets);
     resolvedHeaders = Object.fromEntries(
-      Object.entries(http.headers ?? {}).map(([k, v]) => [k, substituteString(v, input, secrets)]),
+      Object.entries(http.headers ?? {}).map(([k, v]) => [k, substituteString(v, effectiveInput, secrets)]),
     );
-    resolvedBody = http.body === undefined ? undefined : substituteDeep(http.body, input, secrets);
+    resolvedBody = http.body === undefined ? undefined : substituteDeep(http.body, effectiveInput, secrets);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return finish(
@@ -356,10 +388,15 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
   // 4. Idempotency key
   if (http.idempotency?.key_from && http.idempotency.key_from.length > 0) {
     const keySrc = http.idempotency.key_from
-      .map((p) => lookupPath({ input }, p))
+      .map((p) => lookupPath({ input: effectiveInput }, p))
       .map((v) => (v === undefined ? "" : String(v)))
       .join("|");
-    resolvedHeaders[http.idempotency.header_name ?? "Idempotency-Key"] = keySrc;
+    // Hash to a fixed-length ASCII token before it becomes an HTTP header:
+    // header values must be Latin-1 (ByteString), but key_from fields can carry
+    // unicode (accents, em-dash) which throws before the request is sent. sha256
+    // is deterministic, so the same logical request still maps to the same key.
+    const keyHash = createHash("sha256").update(keySrc, "utf8").digest("hex");
+    resolvedHeaders[http.idempotency.header_name ?? "Idempotency-Key"] = keyHash;
   }
 
   // 5. HTTP call with timeout
@@ -488,12 +525,13 @@ export function previewResolvedRequest(
   const redactedSecretsMap: Record<string, string> = {};
   for (const name of neededSecrets) redactedSecretsMap[name] = `<vault:${name}>`;
   const http = definition.impl;
+  const effectiveInput = applyInputDefaults(definition.input_schema, input);
   try {
-    const url = substituteString(http.url, input, redactedSecretsMap);
+    const url = substituteString(http.url, effectiveInput, redactedSecretsMap);
     const headers = Object.fromEntries(
-      Object.entries(http.headers ?? {}).map(([k, v]) => [k, substituteString(v, input, redactedSecretsMap)]),
+      Object.entries(http.headers ?? {}).map(([k, v]) => [k, substituteString(v, effectiveInput, redactedSecretsMap)]),
     );
-    const body = http.body === undefined ? undefined : substituteDeep(http.body, input, redactedSecretsMap);
+    const body = http.body === undefined ? undefined : substituteDeep(http.body, effectiveInput, redactedSecretsMap);
     const result: {
       method: HttpMethod;
       url: string;
