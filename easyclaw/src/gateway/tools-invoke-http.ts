@@ -23,7 +23,7 @@ import { resolveMainSessionKey } from "../config/sessions.js";
 import { logWarn } from "../logger.js";
 import { isTestDefaultMemorySlotDisabled } from "../plugins/config-state.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
-import { isSubagentSessionKey } from "../routing/session-key.js";
+import { classifySessionKeyShape, isSubagentSessionKey } from "../routing/session-key.js";
 import { DEFAULT_GATEWAY_HTTP_TOOL_DENY } from "../security/dangerous-tools.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
@@ -230,6 +230,23 @@ export async function handleToolsInvokeHttpRequest(
     profileAlsoAllow,
     providerProfileAlsoAllow,
   } = resolveEffectiveToolPolicy({ config: cfg, sessionKey });
+
+  // Unresolvable agent session -> fail closed. A session key shaped like an agent
+  // key but unparseable (`malformed_agent`) collapses to the trusted "main"
+  // agentId via resolveAgentIdFromSessionKey, which would SKIP the jail boundary
+  // below (main is not sandboxed). We cannot attribute the call to the agent it
+  // claimed to be, so deny it rather than run it as main. (`legacy_or_alias` and a
+  // well-formed `agent:` key both resolve honestly and are handled by the gate.)
+  if (classifySessionKeyShape(sessionKey) === "malformed_agent") {
+    sendJson(res, 403, {
+      ok: false,
+      error: {
+        type: "sandbox_boundary",
+        message: "Unresolved agent session; tool call denied",
+      },
+    });
+    return true;
+  }
 
   // Sandbox tool boundary (call-time, FAIL-CLOSED) -- enforced BEFORE tool-list
   // assembly so it holds independent of list filtering: even a prompt-injected

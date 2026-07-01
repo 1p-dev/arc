@@ -590,6 +590,31 @@ describe("POST /tools/invoke", () => {
     expect((await emptyDenied.json()).error.type).toBe("sandbox_boundary");
   });
 
+  it("fails closed on a malformed agent session key (would otherwise collapse to main)", async () => {
+    cfg = {
+      ...cfg,
+      agents: {
+        list: [
+          { id: "main", default: true },
+          { id: "sbx", sandbox: { mode: "all" }, tools: { allow: ["read"] } },
+        ],
+      },
+    };
+    // "agent:sbx" is shaped like an agent key but unparseable (missing the rest
+    // segment), so resolveAgentIdFromSessionKey collapses it to "main" -- which
+    // is NOT sandboxed, so the jail boundary below would be skipped. The gate
+    // must deny an unattributable agent session rather than run it as main.
+    const denied = await invokeToolAuthed({
+      tool: "exec",
+      args: {},
+      sessionKey: "agent:sbx",
+    });
+    expect(denied.status).toBe(403);
+    const body = await denied.json();
+    expect(body.ok).toBe(false);
+    expect(body.error.type).toBe("sandbox_boundary");
+  });
+
   it("propagates message target/thread headers into tools context for sessions_spawn", async () => {
     cfg = {
       ...cfg,
