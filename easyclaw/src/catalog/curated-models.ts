@@ -321,9 +321,31 @@ const ANTHROPIC: CuratedModel[] = [
     description:
       "Claude Opus 4.6: an earlier Opus-tier model with adaptive thinking, a 1M-token context and up to 128K output tokens. Same $5/$25 in/out pricing as Opus 4.7 and 4.8 (not a cheaper tier); superseded by them. Useful as a routing fallback or a pinned older Opus.",
   },
-  // Claude Fable 5 is currently in DISABLED (see below) -- temporarily pulled
-  // from the lists; its full definition is preserved there for a clean
-  // re-enable. Do NOT add it back here without moving it out of DISABLED.
+  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). Placed
+  // AFTER the Opus rows on purpose: Opus 4.8 stays array-first, so it remains
+  // the routing flagship / platform default; Fable is selectable + routable
+  // (e.g. the smart-jobs fallback chain) without becoming the default.
+  {
+    id: "claude-fable-5",
+    name: "Claude Fable 5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    releasedAt: "2026-06-09",
+    // "high" like Opus: 2x Opus pricing must never win the budget picker.
+    tokenUsage: "high",
+    tagline: "The best model available right now — at 2x the price of Opus 4.8",
+    description:
+      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
+    // Graded for the coding + reasoning capability routes (coder + researcher
+    // worker domains). Without this the row is invisible to curatedModelsForRole
+    // -- capability roles do NOT default (only `agentic` does).
+    capabilities: { coding: "native", reasoning: "native" },
+  },
   {
     id: "claude-sonnet-5",
     name: "Claude Sonnet 5",
@@ -1279,24 +1301,9 @@ export function harnessModelIdFor(harness: string, modelRef: string): string {
 //
 // To RE-ENABLE a model: move its row from here back into its provider array
 // above (anthropic/openai/...) -- that single move restores it everywhere.
-const DISABLED: CuratedModel[] = [
-  {
-    id: "claude-fable-5",
-    name: "Claude Fable 5",
-    provider: "anthropic",
-    api: "anthropic-messages",
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    releasedAt: "2026-06-09",
-    tokenUsage: "high",
-    tagline: "The best model available right now — at 2x the price of Opus 4.8",
-    description:
-      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
-  },
-];
+// (Empty since 2026-07-01: Claude Fable 5 was re-enabled -- moved back into
+// the ANTHROPIC array above by operator decision.)
+const DISABLED: CuratedModel[] = [];
 
 export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map((m) => `${m.provider}/${m.id}`);
 
