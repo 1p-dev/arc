@@ -392,23 +392,40 @@ cmd_agent_delete() {
   sudo rm -f "$del_key_dir/$agent_id" "$del_key_dir/$agent_id.pub"
   rm -f "$SANDBOX_KEY_DIR/$agent_id" "$SANDBOX_KEY_DIR/$agent_id.pub" 2>/dev/null || true
 
-  # Remove from openclaw.json too (idempotent)
+  # Remove the config entry too (idempotent). Two shapes exist: a legacy
+  # inline `agents.list` array in openclaw.json, and the file-backed form
+  # where each agent lives at <cfg-dir>/agents/<id>/agent.json and the raw
+  # openclaw.json has NO agents.list (indexing it blindly was a KeyError).
+  # Handle both; only rewrite openclaw.json when the inline list actually
+  # changed, and write via tmp+rename so an interrupted write can never
+  # truncate the gateway's config.
   local config_status="skipped"
   if [ "$no_unregister" -ne 1 ]; then
     [ -z "$config_path" ] && config_path=$(detect_openclaw_config || true)
     if [ -n "$config_path" ] && [ -f "$config_path" ]; then
-      sudo -u "$(stat -c %U "$config_path")" python3 -c '
-import json, sys
+      config_status=$(sudo -u "$(stat -c %U "$config_path")" python3 -c '
+import json, os, sys, tempfile
 from pathlib import Path
-p = Path(sys.argv[1])
+p = Path(sys.argv[1]); agent_id = sys.argv[2]
+removed = []
 c = json.loads(p.read_text())
-before = len(c.get("agents",{}).get("list",[]))
-c["agents"]["list"] = [a for a in c["agents"]["list"] if a.get("id") != sys.argv[2]]
-after = len(c["agents"]["list"])
-p.write_text(json.dumps(c, indent=2) + "\n")
-print(f"removed {before-after} entry")
-' "$config_path" "$agent_id" >/dev/null
-      config_status="removed:$config_path"
+agents = c.get("agents") or {}
+lst = agents.get("list")
+if isinstance(lst, list):
+    kept = [a for a in lst if not (isinstance(a, dict) and a.get("id") == agent_id)]
+    if len(kept) != len(lst):
+        c["agents"]["list"] = kept
+        fd, tmp = tempfile.mkstemp(dir=str(p.parent), prefix=".openclaw-json.")
+        with os.fdopen(fd, "w") as f:
+            f.write(json.dumps(c, indent=2) + "\n")
+        os.replace(tmp, p)
+        removed.append("inline")
+af = p.parent / "agents" / agent_id / "agent.json"
+if af.is_file():
+    af.unlink()
+    removed.append("file")
+print("removed:" + "+".join(removed) if removed else "not-found")
+' "$config_path" "$agent_id" 2>/dev/null) || config_status="error"
     fi
   fi
 
