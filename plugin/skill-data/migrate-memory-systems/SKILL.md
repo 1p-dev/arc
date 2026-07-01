@@ -43,9 +43,9 @@ Do these in order. Each step checks "already done?" so a re-run resumes cleanly.
    - **READ.md** — rewrite the layout/structure section to describe the v2 zones (`inbox/ concepts/ events/ library/ user/`) and drop any references to the old location or old folder names. Keep the system's own voice/category descriptions.
    - **WRITE.md** — make the filing rules **zone-aware**: curated inbox → `concepts/`/`events/`; `library/` is sharded (reference, mechanical tidy only); `user/` is organize-once (the operator's own drops, tidied once then left alone); `untouched` mounts are never reorganised. Remove instructions that assumed the old shape. (The per-zone consolidation behaviour itself lives in the `engram` skill — don't restate it.)
 7. **Normalise access.** Ensure `access.json` has the `*` row; **drop the retired `p` (promote) flag**; make sure the owner has `s:true` and `*` is what the operator intends. Use `memory_system_update_access` so the cache refreshes.
-8. **Write zones.** Ensure `settings.json` carries a `zones` config (default set, plus any `untouched` mount the operator has). `memory_system_settings_set` (it read-modify-writes, so it won't clobber `memory_write_skill`).
+8. **Write zones — preserve everything else in settings.** Ensure `settings.json` carries a `zones` config (default set, plus any `untouched` mount the operator has). The dir copy already brought the system's `settings.json` across, so its **sleep settings** (`threshold_files` / `threshold_minutes` / `enabled`) and `memory_write_skill` are intact — keep them. Use `memory_system_settings_set` (it read-modify-writes only the fields you pass); **never rewrite the whole settings object** — writing the full `MemorySystemSettings` blindly is the known clobber footgun that drops `memory_write_skill` and zones. A migrated system keeps the same sleep cadence it had.
 9. **De-register the old standalone workspace.** The legacy `mem-<slug>` / `<agent>-mem` had its own named-workspace row so the Files tab could resolve it. The v2 home is a subdir of an already-registered workspace (the shared "Memory systems" ws, or the agent's own), so the old row is now dangling — remove it. Do NOT create a new one.
-10. **Re-derive + verify.** A scan of the new root re-derives `title`/`summary` from the README automatically. Then confirm: the Files tab resolves the new `system_root`; `context_search` as the owner returns hits (proves the Fold index survived the relocate); the inbox/zones look intact.
+10. **Re-derive + verify (mind Fold's indexing time).** A scan of the new root re-derives `title`/`summary` from the README automatically. Then confirm: the Files tab resolves the new `system_root`; the inbox/zones look intact; and `context_search` as the owner returns hits. Because `fold_relocate` is metadata-only, the index survives the move and search should work **immediately** — if a relocated system comes back empty, treat that as a real failure, stop and investigate (do not delete the source). The exception is a system you had to **fresh-attach** (it had no prior Fold project): its new index builds over time, so give Fold a beat, check the project's stats/status before calling it searchable, and don't fail it just because the first search is empty while the index is still filling. Fold indexing is not instant.
 11. **Record the outcome** for the final report (migrated / skipped-already-v2 / skipped-busy / failed-with-recovery).
 
 ## Moving a directory safely (copy → verify → only then delete)
@@ -67,7 +67,7 @@ A legacy engram (`is_legacy_engram = 1`) lives at `<ws>/engram/` or `<ws>/fold/e
 So treat each legacy engram as a **judgement call, per system** — modernise it only when you can do so cleanly:
 
 - **Clean case → modernise.** If you can cleanly separate the engram content from the working corpus AND re-home its Fold index without risking either, back it up first and normalise it into the new shape (the per-system procedure + *Moving a directory safely*), then clear `is_legacy_engram`.
-- **Messy case → leave it working.** If the Fold attach covers the wrong or mixed set (extra folders, working files tangled with engram content), or you cannot tell engram from working files safely, **leave the legacy system exactly as it is** — it's registered, contract-filed and searchable, so it works. Record it for the operator and move on. A working legacy shape beats a half-broken "modern" one.
+- **Messy case → leave it working.** If the Fold attach covers the wrong or mixed set (extra folders, working files tangled with engram content), or you cannot tell engram from working files safely, **leave the legacy system exactly as it is** — it's registered, contract-filed and searchable, so it works. Record it for the operator and move on. A working legacy shape beats a half-broken "modern" one. **Make its `WRITE.md` match its real layout** — where its inbox, concepts, events and old `memory.md` actually live — so the engram agent and `save_memory` keep filing into the right places. A left-alone system still needs a WRITE.md that describes the shape it's in, not the shape it "should" be.
 - **Never force it.** Do not attempt a reshape that could scramble the Fold index or lose engram content. When in doubt, leave it, note it, and let the operator decide.
 
 ## Hard constraints
@@ -78,6 +78,15 @@ So treat each legacy engram as a **judgement call, per system** — modernise it
 - **Keep slugs.** Migrate location + shape, not identity. Renaming a slug breaks its `fold:<slug>` source and every access/reference that names it — out of scope here.
 - **Idempotent.** Every step is guarded by a "already in v2?" check; running the sweep twice is a no-op on already-migrated systems.
 
+## If something goes seriously wrong
+
+If a system hits something you can't safely recover — a move that half-completed and won't verify, `fold_relocate` erroring on every retry, a system you can't classify, or anything where the data looks at risk — **stop on that system.** Leave BOTH copies in place, do not touch the registry, and either move on to the others or stop the whole run if the problem is systemic. Then:
+
+1. **File it.** Load the `bug-report` skill and submit a short, factual report: what you were doing, which system (slug + both paths), the exact error, and what you left in place.
+2. **Tell the operator plainly, without alarm.** Something needs a hand from support, you've kept everything safe, and support will sort it out quickly. Ask them to contact support. For example: *"I've hit something I don't want to force on my own with one of your memories. I've left everything exactly as it was, nothing is lost. Could you contact support? They'll get it sorted quickly."*
+
+Do not retry indefinitely, do not force it, and never delete anything to "clean up". A stalled migration with all data intact is a good outcome; a forced one that lost a memory is not.
+
 ## Final report
 
-A short summary: how many migrated, skipped (already v2 / busy), and failed (with the per-system recovery note). List anything you flagged for the operator (engram ambiguity, an agent that already had a `<agent-ws>/memory`, a system you couldn't classify).
+A short summary: how many migrated, skipped (already v2 / busy), and failed (with the per-system recovery note). List anything you flagged for the operator (engram ambiguity, an agent that already had a `<agent-ws>/memory`, a system you couldn't classify, anything filed to support).
