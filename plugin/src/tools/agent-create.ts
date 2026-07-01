@@ -72,16 +72,21 @@ async function provisionSandbox(params: {
 }
 
 /**
- * Roll back OS-level sandbox provisioning. Called when subsequent steps
- * in agent creation fail. Idempotent -- safe if the sandbox is already gone.
+ * Deprovision an agent's OS-level sandbox: removes the Unix user, its home,
+ * the SSH authorized-keys + sshd drop-in, and the sandbox-keys pair (see the
+ * `agent delete` path in plugin/scripts/sandbox-agent.sh). `--no-unregister`
+ * leaves openclaw.json / per-agent config alone -- the caller owns that.
+ * Idempotent + best-effort (safe if the sandbox is already gone). Used both by
+ * create-rollback and by agent.delete (so deleting a sandboxed agent doesn't
+ * leak an orphaned oc-<id> user + keys).
  */
-async function rollbackSandbox(agentId: string): Promise<void> {
+export async function deprovisionSandboxUser(agentId: string): Promise<void> {
   try {
     await execFile("sudo", ["-n", SANDBOX_AGENT_CLI, "agent", "delete", agentId, "--no-unregister"], {
       timeout: 15_000,
     });
   } catch {
-    // Best-effort rollback; a failure here is logged but not re-thrown.
+    // Best-effort; a failure here is logged by the caller, not re-thrown.
   }
 }
 
@@ -564,7 +569,7 @@ export function createAgentCreateTool() {
         // Rollback OS sandbox if we provisioned it, so we don't leave an
         // orphaned oc-<id> user around. (No-op if sandbox was not requested.)
         if (sandboxInfo) {
-          await rollbackSandbox(normalised);
+          await deprovisionSandboxUser(normalised);
         }
         return {
           content: [{

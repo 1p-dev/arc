@@ -543,6 +543,19 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       // Non-critical
     }
 
+    // 4b) Deprovision the OS-level sandbox (Unix user + home + SSH authorized-keys
+    //     + sshd drop-in + sandbox-keys pair) for sandboxed agents. Without this,
+    //     deleting a sandboxed agent leaves an orphaned oc-<id> user + keys behind
+    //     (the config/workspace stages below don't touch the OS user). Best-effort.
+    if (agentEntry?.sandbox?.mode && agentEntry.sandbox.mode !== "off") {
+      try {
+        const { deprovisionSandboxUser } = await import("../tools/agent-create.js");
+        await deprovisionSandboxUser(agentId);
+      } catch (err) {
+        api.logger.warn(`agent.delete: sandbox deprovision failed for ${agentId}: ${err}`);
+      }
+    }
+
     // 5) Clean up plugin DB records (workspaces, mount points, applied updates)
     try {
       const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
