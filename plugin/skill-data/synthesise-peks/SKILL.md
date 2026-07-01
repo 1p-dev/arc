@@ -31,7 +31,7 @@ For a craft (forging or upgrading an agent), the output is a **pack**:
 
 So `skills.yaml` is just `forceLoaded: [<craft>-core]` — **no `hinted`**. The forge installs **every** skill body the pack ships, so the routed branches resolve from the agent's workspace even though they aren't hinted.
 
-Run the process below once for the core and once per branch. For a single new PEK on an existing agent, run it once and stop.
+Run the process below once for the core and once per branch. For a single new PEK on an existing agent, run it once and stop — this is how you **extend a forged agent whose pack fits the craft but misses the operator's specific niche** (a jurisdiction, a regulated sub-domain): synthesise one branch (`parent: <craft>-core`) from real research, scan it, install it into the agent's `<workspace>/skills/`, and wire its row into the core's routing table. Reach for this rather than papering a substantive domain gap over with a hand-written `KNOWLEDGE/` paraphrase.
 
 **Two modes.** *Pre-built* — synthesise packs ahead so operators get a clean quick-start library. *Live* — synthesise on the spot during a forge when no pack covers the need.
 
