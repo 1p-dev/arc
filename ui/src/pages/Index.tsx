@@ -870,6 +870,34 @@ export default function Dashboard() {
     if (!sessionKeyFromPath) clearSession();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Companion to the mount effect above, for CLIENT-SIDE navigation. Clicking a
+  // plain in-app link to a new-chat route (bare `/chat` or `/chat/<agent-id>`)
+  // while an existing session is on screen must drop that session and open the
+  // fresh chat. The mount effect only fires on first load; the Sidebar's "New
+  // chat" bumps chatNonce (handled below); but a raw `<Link to="/chat/dina">` is
+  // neither -- it only changes the URL. Without this the stale `activeSession`
+  // keeps `renderSessionKey` pinned to the old key (and any in-flight send-freeze
+  // keeps the old `runtimeKey`), so CAW never remounts: the URL updates but the
+  // chat looks frozen until a manual reload.
+  //
+  // Fire ONLY on the session -> new-chat transition (previous path was a session
+  // key, now it's null). The chat-start URL flip goes the other way (null -> new
+  // session key) and must keep its freeze, so tracking the previous value -- not
+  // just "is null now" -- is what keeps this from tearing down a chat mid-send.
+  const prevSessionPathRef = useRef(sessionKeyFromPath);
+  useEffect(() => {
+    const prevSessionPath = prevSessionPathRef.current;
+    prevSessionPathRef.current = sessionKeyFromPath;
+    if (sessionKeyFromPath) return; // on a session route: nothing to reset
+    if (!prevSessionPath) return; // already on a new-chat route: no stale session
+    // Just left a session for a new-chat route: clear it and release any freeze
+    // so the runtime key falls back to the URL's agent and the surface remounts
+    // blank. (The /chat/<agent-id> effect below re-selects the agent.)
+    if (activeSession) clearSession();
+    setStartedSessionKey(null);
+    setFrozenRuntimeKey(null);
+  }, [sessionKeyFromPath, activeSession, clearSession]);
+
   // Pick up session key from /chat/... URL and load it
   const sessionConsumedRef = useRef<string | null>(null);
 
@@ -1029,10 +1057,11 @@ export default function Dashboard() {
   // for who we mean; gating on it keeps the Sidebar scoped to one agent only.
   // (The ref doesn't re-run this effect, but `selected?.id` changes when the
   // index realigns, which re-fires it at the settled value.)
+  const settledAgentId = selected?.id;
   useEffect(() => {
-    if (!selected || selected.id !== intendedAgentIdRef.current) return;
-    setSelectedAgentId(selected.id);
-  }, [selected?.id, setSelectedAgentId]);
+    if (!settledAgentId || settledAgentId !== intendedAgentIdRef.current) return;
+    setSelectedAgentId(settledAgentId);
+  }, [settledAgentId, setSelectedAgentId]);
 
   // Quick-switch row: the best agents by usage (main pinned first), minus the
   // current agent -- so the one you're on is the one that "jumped" into the
