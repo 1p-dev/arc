@@ -290,6 +290,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         workspace: outcome.workspaceDir,
         knowledgeWritten: outcome.applied.knowledgeWritten,
         skillsForceLoaded: outcome.applied.forceLoaded,
+        examplePromptsWritten: outcome.applied.examplePromptsWritten,
         ...(outcome.applied.welcomeMeeting ? { welcomeUrl: `/chat/agent/${outcome.agentId}/aa/welcome` } : {}),
       });
     } catch (err: any) {
@@ -480,6 +481,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         workspace: outcome.workspaceDir,
         knowledgeWritten: outcome.applied.knowledgeWritten,
         skillsForceLoaded: outcome.applied.forceLoaded,
+        examplePromptsWritten: outcome.applied.examplePromptsWritten,
         ...(welcomeUrl ? { welcomeUrl } : {}),
         pendingTools,
         sandbox: !!draft.sandbox,
