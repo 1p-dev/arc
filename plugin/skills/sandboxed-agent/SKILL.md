@@ -74,6 +74,31 @@ bot X?" is the wrong question. The right question is "what specific
 action does the bot need to take, and what is the narrowest-possible
 tool that permits exactly that action with no extra authority?"
 
+## The jailed toolset (what it actually has)
+
+A jailed agent's tools are an exclusive allowlist enforced fail-closed at
+call time — the floor is fixed and narrow:
+
+- **`read`** — its own workspace + any read-only shared workspace. Path-jailed
+  through the sandbox fs-bridge (absolute/`..`/symlink escapes all blocked).
+- **`sandbox_search`** — workspace-scoped filename + content search (the jail's
+  only search).
+- **`suggestion_record`** — write-only channel to you (`SUGGESTIONS.md`); never
+  re-enters its prompt.
+- **`save_memory`** — memory-system route only (`target_slug`, gated per-system by
+  `access.json`). The skill-notes route is refused for jailed agents (it could
+  write into global skills other agents load).
+- **`user_prompt`** (ask the customer), **`operator_notify`** (escalate to you),
+  **`onboarding_complete`**.
+- **Owner-authored `sandbox_`-prefixed dynamic tools** — the ONLY way it takes an
+  external action, each a fixed verb with a fixed input shape (see
+  `manage-sandbox-tools`).
+
+Not in the floor, by design: shell/exec, file writes/edits, `serve_file`
+(removed — it took arbitrary host paths), internal `context_search`, web access,
+loading global skills, spawning agents, the vault. Adding to the floor is an
+owner decision made through a `sandbox_` tool, never a broadening of the base.
+
 ## Use it for
 
 - Customer support agents (product-specific questions, ticket lookups)
@@ -138,21 +163,19 @@ anything else. Every later decision refers back to that file.
 
 ## 2. Create
 
-Use `agent_create` with `sandbox: true`:
+Forge it from a **`sandbox`-tagged pack** in the catalogue (or synthesise one —
+see below). The `sandbox` tag is **authoritative**: the forge guard refuses to
+forge a worker pack as a sandboxed agent, and refuses to un-sandbox a sandbox
+pack — the two tracks can't cross. Prefer `agent_forge` (or the Forge UI's
+Customer-facing path) over the low-level `agent_create`; both resolve through the
+same pipeline and honour the tag + owner defaults. See the `create-agent` skill
+for the general flow.
 
-```
-agent_create({
-  agentId: "support-acme",
-  name: "ACME Support",
-  domain: "customer-support",
-  description: "Answers questions about ACME Widgets and looks up orders.",
-  emoji: "🛎️",
-  sandbox: true,
-  // ownerAgentId defaults to "main" -- only you can edit this agent
-})
-```
+If no catalogue pack fits the niche, **synthesise a sandbox pack** (tagged
+`sandbox: true`) with `synthesise-peks`, then forge from it. A worker pack can't
+be retrofitted into a jail — its skills assume tools the floor doesn't have.
 
-What this does:
+However it's created, this is what a sandboxed agent gets:
 
 - Provisions a dedicated Linux uid on the host (via the `sandbox-agent`
   CLI).
@@ -202,10 +225,10 @@ sandbox_workspace_share({
 ```
 
 The workspace is bind-mounted (read-only) inside the agent's uid home.
-The agent can search it via `context_search` (which is scoped to the
-agent's shared workspaces for sandboxed agents) and read individual
-files with `workspace_read_file`. Writes are refused at the kernel
-level.
+The agent finds things in it with `sandbox_search` (workspace-scoped
+filename + content search — the jail's only search; internal
+`context_search` is denied) and reads individual files with `read`.
+Writes are refused at the kernel level.
 
 Reverse with `sandbox_workspace_unshare`.
 
@@ -221,15 +244,27 @@ takes over the agent, they still cannot read your keys, because the
 agent never had them. They can only call the tools you exposed, with
 the input shape you declared.
 
-See the `tool-author` skill for the full authoring workflow. Quick shape:
+The full lifecycle — register secret → author → target + prefix → AGENTS.md cue
+→ verify reachability → update → retire — lives in the **`manage-sandbox-tools`**
+skill; follow it rather than re-deriving here. Two hard rules it enforces:
+
+- **A dynamic tool targeting a jailed agent MUST be `sandbox_`-prefixed** (rejected
+  at author time otherwise) **and explicitly targeted at it** (`availableToAgents`
+  / `availableToGroups`). That prefix + targeting is exactly what the jail's
+  reachability boundary keys on.
+- **The URL origin is author-fixed.** A `{{…}}` placeholder in the scheme/host/port
+  is refused, so a prompt-injected agent can't redirect a secret-bearing tool to
+  an attacker host.
+
+Quick shape:
 
 ```
 // One-time per external system:
 tool_secret_set({ name: "hubspot_pat", value: "..." })
 
-// Per action the agent needs to perform:
+// Per action the agent needs to perform (note the sandbox_ prefix):
 tool_create({ definition: {
-  name: "add_customer_to_crm",
+  name: "sandbox_add_customer_to_crm",
   description: "Create a CRM customer record.",
   input_schema: { required: ["email", "name"], properties: { ... } },
   impl: {
@@ -342,8 +377,11 @@ own entries. That path is how prompt-injection becomes persistent.
 
 Everything you do post-creation goes through the owner path:
 
-- Skills -- edit via `agent.skills.set` (once the wrapper is available
-  via `sandbox_agent_edit`)
+- Skills -- you install them into the agent's `<workspace>/skills/`; a jailed
+  agent discovers ONLY its workspace skills, never the global catalogue, and
+  can't load a global skill or write into its own skills dir. Synthesise a
+  sandbox pack's skills with `synthesise-peks`; edit via `agent.skills.set` /
+  `sandbox_agent_edit`.
 - Tools (group / overrides) -- edit via the Tools tab on the agent
   detail page, or via the `agent.tools.set` RPC
 - Prompt (ROLE.md, AGENTS.md, KNOWLEDGE/) -- edit via
@@ -394,7 +432,11 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 
 # Related skills
 
+- `manage-sandbox-tools` -- the full loop for giving a jailed agent external-action
+  tools (register → author + `sandbox_` prefix → cue → verify → update → retire).
 - `tool-author` -- how to design and red-team a dynamic tool before saving.
+- `synthesise-peks` -- forge a `sandbox`-tagged pack's skills when no catalogue pack fits.
+- `create-agent` -- the general creation flow the forge routes through.
 - `telegram-connect` -- bind a sandboxed agent to a Telegram bot.
 - `whatsapp-connect` -- bind a sandboxed agent to a WhatsApp Business number.
 - `email-connect` -- bind a sandboxed agent to an email address.

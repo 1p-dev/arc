@@ -35,6 +35,19 @@ Run the process below once for the core and once per branch. For a single new PE
 
 **Two modes.** *Pre-built* — synthesise packs ahead so operators get a clean quick-start library. *Live* — synthesise on the spot during a forge when no pack covers the need.
 
+## Worker packs vs sandbox packs
+
+By default a synthesised pack is for a **worker** — an internal, full-trust agent with shell, web, agent-spawning, global skills and memory systems. The whole process below assumes that.
+
+A **sandbox pack** is for a jailed, customer-facing agent (see `sandboxed-agent`), and it is a genuinely different write. Decide up front which you're making; the tracks don't cross — the forge guard refuses to forge a worker pack as sandboxed. A sandbox pack must:
+
+- **Tag `sandbox: true`** in `template.yaml` (plus `channel: <web|whatsapp|…>`, `owner: main`). That tag is authoritative — it's what routes the pack to the jailed track and badges it in the catalogue.
+- **Write every skill for the jail floor, not a worker's toolbox.** A jailed agent has only: `read` (its workspace), `sandbox_search` (workspace search), `suggestion_record` (write-only to the owner), `save_memory` (memory-system route only), `user_prompt`, `operator_notify`, and owner-authored `sandbox_`-prefixed dynamic tools. So the pack's skills must never tell the agent to run a command, fetch the web, `context_search`, load another skill, or spawn anything — those tools aren't there, and a skill that assumes them just fails in production.
+- **Route external actions through `sandbox_` tools, by name.** Where a worker skill would say "call this API," a sandbox skill says "when the customer asks to X, call the `sandbox_x` tool" — the owner authors those tools (`manage-sandbox-tools`) and the skill just names the verb. Never bake a URL, key, or `{{secret}}` into a skill.
+- **Bake in the refusal posture.** Out-of-scope or off-book requests are declined ("the form for that doesn't exist") rather than improvised. Keep the character customer-facing.
+
+Everything else — the `<craft>-core` router + branch shape, the distil-don't-reteach bar, `example-prompts.md`, install into `<workspace>/skills/` — is the same. The lifecycle around the pack (create, share workspaces read-only, connect a channel, provision `sandbox_` tools) lives in `sandboxed-agent` + `manage-sandbox-tools`; this skill only forges the skills.
+
 ## The process (order matters)
 
 1. **Seed — grab a few candidates.** Load `skill-marketplace`; search SkillsMP / SkillHub / ClawHub for the subject; pull the 3–5 most relevant. **Do not install them.** They show what exists and occasionally hide a real specific. A web search for write-ups from real sources helps too.
