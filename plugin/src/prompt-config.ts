@@ -166,10 +166,16 @@ const CONFIG_FILENAME = "prompt-config.json";
 // Tiered skills defaults (role-based, max 10 hinted per agent)
 // ---------------------------------------------------------------------------
 
-// Ordered by importance -- role-specific hints are prepended and the whole
-// list is sliced to HINT_CAP, so entries at the end of COMMON_HINTS may be
-// dropped. `things-we-can-do` is the agent's "what's possible" map and seeds
-// `context_search`; pin it first so every role keeps it.
+// Hints kept for the ROUTER/ORCHESTRATOR roles (main, coordinator) and the
+// flowdown-compiler -- NOT workers. Ordered by importance; role-specific hints
+// are prepended and the whole list is sliced to HINT_CAP, so trailing entries
+// may drop for these roles. Workers deliberately do NOT get this list any more
+// (see WORKER_COMMON): a worker force-loads the nano/router baseline every turn
+// (nano-common-router, nano-platform-reference, nano-skill-loading) plus its
+// job-worker-<domain> core, so the platform/meta capabilities these hints point
+// at are already reachable -- hinting them to a worker is duplicative token cost.
+// They stay here because main's META catalogue (things-we-can-do), user_prompt,
+// and the orchestration routers are genuinely load-bearing for main/coordinator.
 const COMMON_HINTS = [
   "things-we-can-do",
   "context-search",
@@ -185,20 +191,33 @@ const COMMON_HINTS = [
   "playwright",
 ];
 
-/** Max hinted skills per agent. Bumped from 11 to 13 so main keeps the
- * Flowdown router/tool hints without dropping the shared platform map. */
+// The ONLY common hint a WORKER keeps. `agent-memory` survives because nano-loop
+// points OUT to it for the save-routing contract rather than restating it, and
+// nothing force-loaded carries that procedure. Everything else that used to ride
+// into workers via COMMON_HINTS is now covered by the force-loaded router layer
+// and is stripped from existing workers on boot (see DEPRECATED_HINTED_SKILLS).
+const WORKER_COMMON = ["agent-memory"];
+
+/** Max hinted skills per agent. Applies to main / coordinator / flowdown-compiler,
+ * which still carry COMMON_HINTS + role-specific hints; worker roles are lean and
+ * well under the cap. */
 const HINT_CAP = 13;
 
 /**
- * Default hinted skills per agent role/id. Capped at HINT_CAP (via slice
- * in getDefaultHintedSkills). Role-specific hints MUST come first so they
- * survive the cap -- COMMON_HINTS is 12 entries, so the tail gets dropped
- * once role-specific hints are prepended.
+ * Default hinted skills per agent role/id. Capped at HINT_CAP (via slice in
+ * getDefaultHintedSkills). Worker roles use the lean WORKER_COMMON (their one or
+ * two genuinely-additive skills + agent-memory); only main, coordinator and the
+ * flowdown-compiler keep the fuller COMMON_HINTS. Role-specific hints come first.
  */
 export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
   main: ["create-agent", "work-router", "flow-router", "flowdown-tools", "system-knowledge", "schedule-router", "cron-scheduling", "web-tools", "google-workspace", ...COMMON_HINTS],
   coordinator: ["work-router", "schedule-router", "editing-documents", "job-debugger", "plan-update", "synthesize", ...COMMON_HINTS],
-  general: ["work-router", "google-workspace", "web-tools", "sidecar", ...COMMON_HINTS],
+  // Workers: lean lists -- the role's genuinely-additive skill(s) + agent-memory.
+  // The old platform/meta tail (things-we-can-do, easy-system, user-prompt,
+  // work-router, google-workspace, web-tools, sidecar, ...) is reached for free
+  // via a worker's force-loaded router layer; DEPRECATED_HINTED_SKILLS strips it
+  // from existing workers on boot.
+  general: [...WORKER_COMMON],
   "flowdown-compiler": [
     "flowdown-compiler-system",
     "flowdown",
@@ -211,19 +230,62 @@ export const ROLE_HINT_DEFAULTS: Record<string, string[]> = {
     "engineering-database-optimizer",
     ...COMMON_HINTS,
   ],
-  coder: ["git-workspace", "frontend-design", "website-builder", ...COMMON_HINTS],
-  writer: ["editing-documents", "british-writing-style", "literature-review", "fact-checker", "synthesize", ...COMMON_HINTS],
-  designer: ["frontend-design", "laws-of-ux", "website-builder", ...COMMON_HINTS],
-  researcher: ["academic-deep-research", "literature-review", "fact-checker", "jina-reader", "synthesize", ...COMMON_HINTS],
-  sysadmin: ["git-workspace", "web-tools", ...COMMON_HINTS],
-  debugger: ["job-debugger", ...COMMON_HINTS],
+  coder: ["git-workspace", ...WORKER_COMMON],
+  writer: ["editing-documents", ...WORKER_COMMON],
+  designer: ["laws-of-ux", ...WORKER_COMMON],
+  researcher: [...WORKER_COMMON],
+  sysadmin: ["git-workspace", ...WORKER_COMMON],
+  debugger: ["job-debugger", ...WORKER_COMMON],
   passthrough: [],
 };
 
-const DEFAULT_HINTS = ["work-router", "google-workspace", "web-tools", ...COMMON_HINTS];
+// Fallback for any worker id not matched above (e.g. a forged worker whose role
+// could not be inferred). Lean, like every other worker role.
+const DEFAULT_HINTS = [...WORKER_COMMON];
 
-// `things-we-can-do` is already inside COMMON_HINTS (front position), so it
-// rides into every role's defaults via the spread above and DEFAULT_HINTS.
+/**
+ * Hinted skills ALWAYS stripped from a WORKER agent's persisted `skills.hinted`
+ * on boot (agent-provision.ts), regardless of what the forge baked in at create
+ * time. These are the legacy platform/meta hints whose capability a worker now
+ * reaches for free via its force-loaded router/pointer layer (nano-common-router,
+ * nano-platform-reference, nano-skill-loading) or an always-on tool
+ * (context_search) -- so hinting them is pure duplicative token cost. The strip
+ * removes ONLY these names, so an agent's genuine per-pack hints (e.g. a content
+ * agent's seo-* / content-* skills) are preserved.
+ *
+ * Mirrors DEPRECATED_FORCE_LOADED_SKILLS but for the hint tier, with one key
+ * difference: it is applied ONLY by the on-disk boot strip
+ * (stripDeprecatedHintedFromConfig), NOT by getDefaultHintedSkills /
+ * getEffectiveSkillsConfig -- because main and coordinator legitimately keep
+ * several of these as hints (things-we-can-do, user-prompt, work-router) and
+ * resolve their hints dynamically. The boot strip skips the reserved agents
+ * (main / coordinator / flowdown-compiler) so they retain COMMON_HINTS.
+ *
+ * To retire another default worker hint, add its name here. This is intentionally
+ * `COMMON_HINTS` minus the survivor(s) in `WORKER_COMMON` (agent-memory), plus the
+ * legacy `general` extras (work-router, google-workspace, web-tools, sidecar) and
+ * the older `fold-search` alias -- kept as an explicit list (not derived) so it's
+ * obvious which names get retired. If you add a new worker survivor to
+ * WORKER_COMMON, make sure it is NOT in this list.
+ */
+export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
+  "things-we-can-do",
+  "context-search",
+  "agent-ops",
+  "easy-system",
+  "user-prompt",
+  "skill-learning",
+  "fold-api",
+  "fold-search",
+  "search-index",
+  "toolbox",
+  "keiro",
+  "playwright",
+  "work-router",
+  "google-workspace",
+  "web-tools",
+  "sidecar",
+];
 
 /**
  * Nano-skills: small, focused skills carved from the old monolithic agent-core.
@@ -1109,6 +1171,35 @@ export async function stripDeprecatedForceLoadedFromConfig(workspaceDir: string)
   const next: PromptConfig = {
     ...config,
     skills: { ...config.skills, forceLoaded: after },
+  };
+  await writePromptConfig(workspaceDir, next);
+  return { changed: true, removed };
+}
+
+/**
+ * Strip every name in `DEPRECATED_HINTED_SKILLS` from a WORKER agent's persisted
+ * `skills.hinted` list and rewrite the file. Idempotent -- safe on every boot; a
+ * no-op once nothing matches. Preserves all other hints (genuine per-pack picks).
+ *
+ * Called from agent-provision.ts for non-reserved (worker) agents only, so
+ * main / coordinator / flowdown-compiler keep their COMMON_HINTS. Unlike the
+ * force-loaded strip there is NO runtime companion in getEffectiveSkillsConfig:
+ * main/coordinator resolve hints dynamically and must retain these names, so the
+ * deprecation lives purely in this on-disk pass gated by the reserved-agent skip.
+ *
+ * Returns the removed names, or an empty result when there is no config, no
+ * hinted list, or nothing to strip.
+ */
+export async function stripDeprecatedHintedFromConfig(workspaceDir: string): Promise<{ changed: boolean; removed: string[] }> {
+  const config = await readPromptConfig(workspaceDir);
+  if (!config?.skills?.hinted?.length) return { changed: false, removed: [] };
+  const before = config.skills.hinted;
+  const removed = before.filter((n) => DEPRECATED_HINTED_SKILLS.includes(n));
+  if (removed.length === 0) return { changed: false, removed: [] };
+  const after = before.filter((n) => !DEPRECATED_HINTED_SKILLS.includes(n));
+  const next: PromptConfig = {
+    ...config,
+    skills: { ...config.skills, hinted: after },
   };
   await writePromptConfig(workspaceDir, next);
   return { changed: true, removed };

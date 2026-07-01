@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEPRECATED_HINTED_SKILLS,
   buildForgedSkillsConfig,
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
@@ -54,5 +55,28 @@ describe("prompt-config role inference", () => {
     expect(inferSkillsRoleHint({ agentId: "passthrough" })).toBe("passthrough");
     expect(getDefaultForceLoadedSkills("passthrough")).toEqual([]);
     expect(getDefaultHintedSkills("passthrough")).toEqual([]);
+  });
+
+  it("gives workers lean hint defaults (WORKER_COMMON), not the legacy meta tail", () => {
+    // general keeps only agent-memory; the platform/meta tail is covered by the
+    // force-loaded router layer and lives in DEPRECATED_HINTED_SKILLS.
+    expect(getDefaultHintedSkills("general")).toEqual(["agent-memory"]);
+    const coder = getDefaultHintedSkills("coder");
+    expect(coder).toContain("git-workspace");
+    expect(coder).toContain("agent-memory");
+    expect(coder).not.toContain("work-router");
+    expect(coder).not.toContain("things-we-can-do");
+  });
+
+  it("keeps main on the fuller COMMON_HINTS (router/orchestrator role)", () => {
+    const main = getDefaultHintedSkills("main");
+    expect(main).toContain("things-we-can-do");
+    expect(main).toContain("work-router");
+  });
+
+  it("never deprecates a kept worker hint", () => {
+    for (const kept of ["agent-memory", "git-workspace", "editing-documents", "laws-of-ux", "job-debugger"]) {
+      expect(DEPRECATED_HINTED_SKILLS).not.toContain(kept);
+    }
   });
 });
