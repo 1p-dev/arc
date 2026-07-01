@@ -33,6 +33,7 @@ export {
   getSandboxBackendManager,
   registerSandboxBackend,
   requireSandboxBackendFactory,
+  isToolReachableBySandboxAgent,
   runSshSandboxCommand,
   shellEscape,
   uploadDirectoryToSshTarget,

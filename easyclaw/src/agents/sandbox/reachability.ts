@@ -1,0 +1,49 @@
+import type { OpenClawConfig } from "../../config/config.js";
+import { resolveAgentConfig } from "../agent-scope.js";
+import { isToolAllowed } from "./tool-policy.js";
+
+/**
+ * Whether a jailed (sandboxed) agent may reach `toolName`. This is the single
+ * source of truth for the sandbox tool boundary: the gateway `/tools/invoke`
+ * call-time gate AND the plugin's tool-reachability verify both call it, so the
+ * two can never disagree.
+ *
+ * FAIL-CLOSED. The jail allowlist is read DIRECTLY from the persisted agent
+ * config -- explicit `tools.sandbox.tools.allow`, else the support-group
+ * `tools.allow`, else `[]` -> deny-all. It deliberately does NOT go through
+ * `resolveSandboxToolPolicyForAgent`, which falls back to the permissive
+ * `DEFAULT_TOOL_ALLOW` (exec/write/apply_patch/sessions_spawn/subagents) when the
+ * sandbox field is unset -- that fallback would green-light coding tools for a
+ * customer-facing jail. Deny wins over allow (glob-matched).
+ *
+ * Returns `true` for a NON-sandboxed agent (mode `"off"`): the boundary only
+ * applies to jailed agents, so callers can gate on `!isToolReachableBySandboxAgent(...)`.
+ *
+ * See planning/agent-forge-v2/sandboxed-agent-track.md.
+ */
+export function isToolReachableBySandboxAgent(
+  cfg: OpenClawConfig | undefined,
+  agentId: string | undefined,
+  toolName: string,
+): boolean {
+  const agentCfg = cfg && agentId ? resolveAgentConfig(cfg, agentId) : undefined;
+  const mode = agentCfg?.sandbox?.mode ?? cfg?.agents?.defaults?.sandbox?.mode ?? "off";
+  if (mode === "off") return true; // not jailed -> the sandbox boundary does not apply
+
+  const sandboxAllow = agentCfg?.tools?.sandbox?.tools?.allow;
+  const mainAllow = agentCfg?.tools?.allow;
+  const allow = Array.isArray(sandboxAllow)
+    ? sandboxAllow
+    : Array.isArray(mainAllow)
+      ? mainAllow
+      : [];
+  const sandboxDeny = agentCfg?.tools?.sandbox?.tools?.deny;
+  const mainDeny = agentCfg?.tools?.deny;
+  const deny = [
+    ...(Array.isArray(sandboxDeny) ? sandboxDeny : []),
+    ...(Array.isArray(mainDeny) ? mainDeny : []),
+  ];
+
+  // Fail-closed: an unset/empty allowlist reaches nothing (never DEFAULT_TOOL_ALLOW).
+  return allow.length > 0 && isToolAllowed({ allow, deny }, toolName);
+}
