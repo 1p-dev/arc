@@ -28,6 +28,7 @@ import {
 } from "../dynamic-tools/secret-store.js";
 import { referencedSecretNames, validateDefinition } from "../dynamic-tools/schema.js";
 import type { DynamicToolDefinition } from "../dynamic-tools/schema.js";
+import { isAgentSandboxed } from "../agent-sandbox.js";
 
 const OWNER_AGENT = "main";
 
@@ -44,6 +45,43 @@ function ownerCheck(callerAgentId: string) {
     return err("not_owner", `only '${OWNER_AGENT}' may author dynamic tools (called from '${callerAgentId}')`);
   }
   return null;
+}
+
+/**
+ * Groups whose members are jailed (customer-facing / sandboxed) agents. A
+ * custom tool reachable by such an agent MUST be `sandbox_`-prefixed so it
+ * resolves under the sandbox tool-policy prefix rule.
+ *
+ * Kept as a small local set on purpose: the sandbox tool-policy layer is the
+ * authoritative enforcer and fails closed, so if this misses a jailed group
+ * the only consequence is the tool is created but silently unreachable (a
+ * foot-gun this check exists to prevent), never a boundary breach.
+ */
+const SANDBOX_GROUPS = new Set(["support"]);
+
+/**
+ * Author-time guard: if a definition targets any jailed agent or sandbox
+ * group, its name must start with `sandbox_` -- otherwise the sandbox boundary
+ * (which only surfaces `^sandbox_` tools) can never expose it to that agent.
+ * Returns an error response to short-circuit, or null when the name is fine.
+ */
+function sandboxPrefixCheck(def: DynamicToolDefinition) {
+  if (def.name.startsWith("sandbox_")) return null;
+  const jailedAgent = (def.availableToAgents ?? []).find((id) => {
+    try {
+      return isAgentSandboxed(id);
+    } catch {
+      return false;
+    }
+  });
+  const jailedGroup = (def.availableToGroups ?? []).find((g) => SANDBOX_GROUPS.has(g));
+  const target = jailedAgent ?? jailedGroup;
+  if (!target) return null;
+  return err(
+    "sandbox_prefix_required",
+    `tool '${def.name}' targets a sandboxed agent/group ('${target}') but is not sandbox_-prefixed. ` +
+      `Jailed agents can only see tools named sandbox_*. Rename it to 'sandbox_${def.name}'.`,
+  );
 }
 
 // ── tool_create ──────────────────────────────────────────────────────
@@ -96,10 +134,17 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
         version: 1,
       };
 
+      const badPrefix = sandboxPrefixCheck(def);
+      if (badPrefix) return badPrefix;
+
       // Refuse to overwrite an existing tool via create (use tool_update instead).
+      // Retired names stay reserved so audit history keeps resolving to a single
+      // definition -- create under a new name to bring a capability back.
       const existing = await readDefinition(def.name);
-      if (existing && !existing.retiredAt) {
-        return err("already_exists", `tool '${def.name}' already exists; use tool_update or retire and re-create under a new name`);
+      if (existing) {
+        return existing.retiredAt
+          ? err("name_reserved", `tool '${def.name}' is retired; its name stays reserved so audit history resolves -- create it under a new name`)
+          : err("already_exists", `tool '${def.name}' already exists; use tool_update, or retire it and create under a new name`);
       }
 
       // Surface secret-registration warnings up front so main knows what still needs to be registered.
@@ -159,6 +204,9 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
       };
       const validation = validateDefinition(merged);
       if (!validation.valid) return err("invalid_definition", "definition failed validation", { issues: validation.issues });
+
+      const badPrefix = sandboxPrefixCheck(merged);
+      if (badPrefix) return badPrefix;
 
       await writeDefinition(merged);
       const hotRegistered = registerOne(api, merged);

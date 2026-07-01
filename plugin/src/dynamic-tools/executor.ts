@@ -15,7 +15,7 @@
 import { randomUUID } from "crypto";
 import { getDb, sqlParams } from "../db.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
-import { extractTemplateTokens, referencedSecretNames } from "./schema.js";
+import { extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
 import { resolveSecrets } from "./secret-store.js";
 
 export interface ExecuteParams {
@@ -318,6 +318,33 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
         ok: false,
         payload: null,
         error: { code: "template_error", message: msg },
+        meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
+      },
+      null,
+      0,
+      msg,
+    );
+  }
+
+  // 3b. The origin must stay author-fixed. Re-check here (not only at author
+  // time) so a definition loaded from disk or hand-edited cannot redirect the
+  // request -- and the resolved secret -- to another host.
+  const fixedOrigin = resolveFixedOrigin(http.url);
+  let resolvedOrigin = "";
+  try {
+    resolvedOrigin = new URL(resolvedUrl).origin;
+  } catch {
+    resolvedOrigin = "";
+  }
+  if (!fixedOrigin.ok || resolvedOrigin !== fixedOrigin.origin) {
+    const msg = fixedOrigin.ok
+      ? `resolved origin '${resolvedOrigin}' does not match the tool's fixed origin '${fixedOrigin.origin}'`
+      : `tool URL origin is not author-fixed: ${fixedOrigin.reason}`;
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: { code: "origin_not_fixed", message: msg },
         meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
       },
       null,

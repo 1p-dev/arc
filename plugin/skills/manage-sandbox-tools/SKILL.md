@@ -1,0 +1,154 @@
+---
+name: manage-sandbox-tools
+description: The operator loop for giving a sandboxed (customer-facing / jailed) agent its external-action tools and keeping that toolset healthy over time -- register secret, author, test, target, introduce, VERIFY the jailed agent can actually reach it, then update / retire. Read this when an operator says "give the support bot a tool to X", "the bot can't call its tool", "swap the API key", "add / change / remove a tool on <sandboxed agent>", or "did that tool actually land for the bot".
+metadata:
+  openclaw:
+    emoji: "\U0001F510"
+    always: false
+---
+
+# Managing a sandboxed agent's tools
+
+A jailed agent holds no credentials and cannot author, test, target, or
+retire a tool -- **every one of those actions is owner-gated to `main`,
+and `main` is you.** You do the work *for* the agent. This is not a
+convenience; it's the sandbox invariant. The agent can only *call* the
+tools you have already stood up and pointed at it.
+
+This skill is the **maintenance loop**: the tight, verifiable path from
+"the bot needs to do X" to "the jailed bot lists that tool and a real
+call returns only whitelisted fields", plus how you change it later
+without breaking the agent mid-conversation.
+
+Two skills own the parts this one deliberately doesn't:
+
+- **`tool-author`** -- how to *design and red-team one tool*: the
+  definition shape, the 8-point checklist, `tool_test` dry-run vs live.
+  Don't restate it; run it for each tool.
+- **`sandboxed-agent`** -- the whole agent lifecycle: create, KNOWLEDGE,
+  workspace sharing, channels, SUGGESTIONS triage. That's the context
+  this loop sits inside.
+
+# The loop
+
+For each capability the agent needs, in order. Steps 1-2 are `tool-author`
+territory; the value here is 3-7.
+
+## 1. Register the secret
+
+`tool_secret_set({ name, value })`, one slot per external system (per
+tool where the scopes differ). The value never leaves the vault; the
+tool references it as `{{secret:<name>}}`. `tool_secret_list` shows what
+already exists so you don't double-register.
+
+## 2. Author the tool
+
+Run the `tool-author` loop: design the definition, work the checklist,
+`tool_test({ live: false })` then `tool_test({ live: true })` on a safe
+input. Do not skip the live test -- dry-run only proves the URL resolves,
+not that the upstream accepts the request and that your `response.fields`
+whitelist actually keeps what you meant.
+
+## 3. Target it, and prefix it `sandbox_`
+
+A tool a jailed agent can reach **must** be `sandbox_`-prefixed **and**
+targeted at that agent (`availableToAgents: ["<id>"]`) or its group
+(`availableToGroups: ["support"]`). Both are load-bearing:
+
+- The sandbox boundary only surfaces `^sandbox_` tools. A non-prefixed
+  tool aimed at a jailed target is **rejected** at `tool_create` /
+  `tool_update` with `sandbox_prefix_required` -- rename it, don't try to
+  route around it.
+- Targeting without the prefix, or the prefix without targeting, both
+  leave the agent seeing nothing. The prefix is the namespace; the
+  targeting is the grant. You need both.
+
+## 4. Introduce it in the agent's AGENTS.md
+
+The schema reaches the agent through the tool's `description`; the
+*when-to-call-it* judgement reaches it through a line you write under
+`## Custom tools` in the agent's `AGENTS.md` (`workspace_write_file` --
+you own the workspace). Keep it action-oriented: *"when a user asks to X,
+call `sandbox_y(z)`"*. See `sandboxed-agent` for the section shape. If
+you skip this, the agent has the tool but no cue to fire it.
+
+## 5. VERIFY the jailed agent can actually reach it
+
+Publishing succeeds and the agent still can't see the tool -- wrong
+prefix, wrong target, retired secret. Do not declare done on a green
+`tool_create`. Two tiers:
+
+**(a) Reachability check (deterministic).** Confirm the tool resolves
+into *that* agent's toolset:
+
+- `tool_list` -- the row must show your `sandbox_`-prefixed name, and the
+  agent (or its group) in `availableToAgents` / `availableToGroups`, and
+  `referencedSecrets` all present in `tool_secret_list`.
+- The `hotRegistered` flag on the `tool_create` / `tool_update` response
+  must be `true`. If it came back `false`, the definition is on disk but
+  not live until a gateway reload -- the agent's next turn won't see it.
+
+  *(A `tool_test` variant that resolves against a named agent's sandbox
+  policy directly is planned but not shipped; until it lands, the
+  `tool_list` cross-check above is the reachability proof.)*
+
+**(b) Live smoke test.** Reachable in the catalogue still isn't proof the
+agent *fires* it correctly. Drive the sandboxed agent -- in a test
+session or through its bound channel -- with a prompt that should trigger
+the tool, and confirm it (i) invokes the `sandbox_` tool and (ii) returns
+**only** the whitelisted response fields. The agent cannot spawn or test
+itself; you drive this. (Use whatever session/message capability reaches
+that agent -- the goal is a real turn where the tool fires, not a
+particular RPC.)
+
+**Done** = the jailed agent lists the `sandbox_` tool in its toolset and
+a real call comes back with only the whitelisted fields. Anything less is
+not done.
+
+## 6. Update over time
+
+`tool_update({ name, definition })` is an **atomic replacement**: it
+version-bumps and the previous definition is not kept on disk (v1). The
+name never changes through update. The same `sandbox_prefix_required`
+guard runs -- you can't quietly drop the prefix on a targeted tool. After
+any update that changes inputs, outputs, or trigger conditions, re-run
+step 4 (fix the AGENTS.md line) and step 5 (re-verify) -- a version bump
+that silently changes the response whitelist is exactly the kind of drift
+that breaks the agent without erroring.
+
+Rotating a key is a `tool_secret_set` overwrite -- no tool edit needed,
+same slot name. Deleting a slot (`tool_secret_delete`) leaves every tool
+that references it failing with `missing_secrets` until you re-register;
+that's a live outage for the agent, so only delete a slot after retiring
+its tools.
+
+## 7. Retire when done
+
+`tool_retire({ name })` soft-deletes: the tool drops out of the agent's
+allow-list immediately but the definition stays on disk so audit history
+resolves, and **the name stays reserved** -- `tool_create` refuses it
+(`name_reserved`); bring a capability back under a new name. Remove the
+corresponding `## Custom tools` line from AGENTS.md in the same pass, or the
+agent keeps being told about a tool it no longer has.
+
+# What's machine-enforced (don't re-verify by hand)
+
+The executor and `tool-author`'s validators own these; trust them and
+spend your attention on targeting and the live test instead:
+
+- The credential never reaches the agent -- secrets resolve server-side,
+  redact to `<vault:name>` in dry-run.
+- The origin (scheme + host + port) is author-fixed; input cannot redirect
+  the call to another host (`origin_not_fixed` at call time). Path and query
+  segments may still come from input -- that's by design.
+- The response-field whitelist drops everything you didn't list before
+  the agent sees the result.
+
+Your job is the part the machine can't check: is this the *narrowest*
+tool for the job, is it pointed at the right agent, and does the jailed
+agent actually fire it and get back only what you allowed.
+
+# Related skills
+
+- `tool-author` -- design and red-team one dynamic tool (run per tool).
+- `sandboxed-agent` -- the full sandboxed-agent lifecycle this loop lives in.

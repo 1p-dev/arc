@@ -115,8 +115,6 @@ export type ContextSearchParams = {
   };
   action?: "sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults";
   sourceIds?: string[];
-  /** Internal: sandbox clamp injected by the entry guard. Never set by callers. */
-  sandbox?: { filter: string };
 };
 
 type UnifiedResult = {
@@ -244,41 +242,10 @@ export function createContextSearchTool(
     async execute(_id: string, params: Record<string, unknown>) {
       const p = params as ContextSearchParams;
       try {
-        // Sandbox clamp: before anything else, check whether this caller is a
-        // sandboxed agent. If so: no management actions, no Fold, no skills,
-        // no flows, no tools search. FTS5 only, restricted to workspace_file
-        // type, filtered to the agent's own workspace plus any explicitly-
-        // shared workspaces. This is the structural boundary that keeps
-        // customer-facing agents from searching platform internals.
-        try {
-          const { isAgentSandboxed } = await import("../agent-sandbox.js");
-          if (isAgentSandboxed(agentId)) {
-            if (p.action) return formatError("management actions are not available to sandboxed agents");
-            if (!p.query && !p.keywords) return formatError("provide query or keywords");
-            const { listSharesForAgent } = await import("../sandbox-workspaces.js");
-            const { getAgentWorkspaceIdSync } = await import("./workspace-manager.js");
-            const ownWsId = getAgentWorkspaceIdSync(agentId);
-            const shared = listSharesForAgent(agentId).map((s) => s.workspaceId);
-            const allowed = Array.from(new Set([...(ownWsId ? [ownWsId] : []), ...shared]));
-            if (allowed.length === 0) {
-              return formatError("no workspaces to search");
-            }
-            // Force FTS5-only, workspace_file type, filtered to allowed workspaces.
-            const filterClause = allowed.map((id) => `workspaceId = "${id}"`).join(" OR ");
-            const clamped: ContextSearchParams = {
-              ...p,
-              types: ["workspace_file"],
-              sources: [],
-              providers: { fts5: p.providers?.fts5 ?? DEFAULT_FTS5_LIMIT, fold: 0, skills: 0, flows: 0, triggers: 0, forge_templates: 0 },
-              sandbox: { filter: filterClause },
-            } as ContextSearchParams & { sandbox?: { filter: string } };
-            return handleSearch(agentId, clamped, workspaceDir);
-          }
-        } catch {
-          // If the sandbox check fails we fall through to default behaviour.
-          // The real security boundary is the OS-level isolation -- this
-          // clamp is a defence-in-depth.
-        }
+        // context_search is not reachable by sandboxed agents -- they are
+        // restricted to a `sandbox_`-prefixed toolset (which excludes this
+        // tool) and use the dedicated sandbox_search / sandbox_skills_* tools
+        // instead. No in-tool sandbox clamp is needed here.
 
         // Management actions
         if (p.action === "sources") return handleSources(agentId);
@@ -653,7 +620,7 @@ export async function handleSearch(
         bucketIdx: idx,
         label: "fts5",
         timeoutMs: params.timeout ?? DEFAULT_FTS5_TIMEOUT_MS,
-        promise: searchFts5(keywords, types, limits.fts5, after, before, params.sandbox?.filter),
+        promise: searchFts5(keywords, types, limits.fts5, after, before),
       });
     }
 
@@ -777,7 +744,6 @@ async function searchFts5(
   limit: number,
   after?: string,
   before?: string,
-  sandboxFilter?: string,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -787,12 +753,6 @@ async function searchFts5(
   }
   if (after) filterParts.push(`updated_at >= "${after}"`);
   if (before) filterParts.push(`updated_at <= "${before}"`);
-  // Sandbox clamp: restrict the search to the caller's permitted workspace ids.
-  // The filter string is an OR list of `workspaceId = "..."` clauses, wrapped
-  // in parens so it combines correctly with other AND'd clauses.
-  if (sandboxFilter) {
-    filterParts.push(`(${sandboxFilter})`);
-  }
 
   const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;
 

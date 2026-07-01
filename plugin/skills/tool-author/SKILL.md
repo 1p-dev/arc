@@ -53,6 +53,18 @@ tool_create({ definition: {
 }})
 ```
 
+# Naming -- the `sandbox_` prefix
+
+If any target agent or group is **sandboxed** (customer-facing / jailed),
+the tool **name must start with `sandbox_`**. Jailed agents can only see and
+call tools matching `^sandbox_`; a tool without the prefix is created but
+never reaches the agent. `tool_create` / `tool_update` reject a non-prefixed
+name when a target is sandboxed (`sandbox_prefix_required`).
+
+Name the capability, keep the prefix: `sandbox_create_ticket`,
+`sandbox_order_status`. The prefix is a namespace, not a grant -- a jailed
+agent still only sees a `sandbox_` tool that is explicitly targeted to it.
+
 # The 8-point red-team checklist
 
 Run through this list before every `tool_create` or `tool_update`. If
@@ -77,6 +89,13 @@ Query-string values may come from input. The **origin** (scheme + host
 + base path) and the **headers** are author-time fixed. If a caller
 could rewrite the origin, the tool can be pointed at an attacker-
 controlled server that exfiltrates the resolved secret.
+
+This is now **machine-enforced**: `tool_create` / `tool_update` reject a
+placeholder anywhere in the URL origin (scheme / host / port / userinfo) or
+an embedded credential, and the executor re-checks at call time that the
+resolved origin equals the author-fixed origin (fails closed with
+`origin_not_fixed`). Designing correctly is still your job -- the
+enforcement is a backstop, not a substitute for it.
 
 If you catch yourself writing `url: "{{input.endpoint}}/..."`, stop.
 Either enumerate the permitted endpoints (`enum` in the input schema
@@ -211,7 +230,7 @@ tool_secret_set({ name: "acme_api_key", value: "..." })
 **4. Definition:**
 ```
 tool_create({ definition: {
-  name: "acme_order_status",
+  name: "sandbox_acme_order_status",
   description: "Look up an ACME order's status and ETA by order id. Call this whenever the user asks about a specific order.",
   input_schema: {
     type: "object",
@@ -246,7 +265,7 @@ tool_create({ definition: {
 ```markdown
 ## Custom tools
 
-- `acme_order_status(order_id)` -- Look up an ACME order's status and
+- `sandbox_acme_order_status(order_id)` -- Look up an ACME order's status and
   ETA by id. Call this when a user asks "where's my order" or similar.
   Order ids look like `ACME-123456`.
 ```

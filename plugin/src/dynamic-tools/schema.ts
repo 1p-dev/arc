@@ -141,14 +141,8 @@ export function validateDefinition(input: unknown): ValidationResult {
     if (typeof h.url !== "string" || !h.url) {
       add("impl.url", "required non-empty string");
     } else {
-      try {
-        const u = new URL(h.url.replace(/\{\{[^}]+\}\}/g, "x")); // substitute placeholders for parse
-        if (u.protocol !== "https:" && u.protocol !== "http:") {
-          add("impl.url", "must be http or https");
-        }
-      } catch {
-        add("impl.url", "must be a valid URL template");
-      }
+      const origin = resolveFixedOrigin(h.url);
+      if (!origin.ok) add("impl.url", origin.reason);
     }
     if (h.timeout_ms !== undefined) {
       if (typeof h.timeout_ms !== "number" || h.timeout_ms < 100 || h.timeout_ms > 120_000) {
@@ -218,6 +212,51 @@ export function extractTemplateTokens(template: string): string[] {
     tokens.push(match[1].trim());
   }
   return tokens;
+}
+
+/**
+ * Distinctive, DNS-valid sentinel swapped in for {{...}} placeholders when we
+ * need to parse a URL template structurally. Alnum so it stays legal in the
+ * host position; unusual enough that a literal host would never contain it.
+ */
+const TEMPLATE_SENTINEL = "d0yntpl0placeholder";
+
+/**
+ * Resolve the fixed origin of an http(s) URL template.
+ *
+ * Placeholders ({{input.x}} / {{secret:y}}) are allowed ONLY in the path and
+ * query string. Any placeholder in the authority -- scheme, userinfo, host, or
+ * port -- is rejected: the origin a dynamic tool calls must be author-fixed so
+ * a (possibly prompt-injected) sandboxed caller cannot redirect the request,
+ * and the resolved secret, to an attacker-controlled host. Embedded URL
+ * credentials (user:pass@) are rejected for the same reason.
+ *
+ * Shared by author-time validation and the runtime executor so the guarantee
+ * holds even for definitions loaded from disk or authored before this check.
+ */
+export function resolveFixedOrigin(
+  urlTemplate: string,
+): { ok: true; origin: string } | { ok: false; reason: string } {
+  let u: URL;
+  try {
+    u = new URL(urlTemplate.replace(TEMPLATE_RE, TEMPLATE_SENTINEL));
+  } catch {
+    return { ok: false, reason: "must be a valid URL template" };
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") {
+    return { ok: false, reason: "must be http or https" };
+  }
+  if (u.username || u.password) {
+    return { ok: false, reason: "URL must not embed credentials (user:pass@host)" };
+  }
+  if (u.hostname.includes(TEMPLATE_SENTINEL) || u.port.includes(TEMPLATE_SENTINEL)) {
+    return {
+      ok: false,
+      reason:
+        "template placeholders are not allowed in the URL origin (scheme/host/port) -- only in the path and query",
+    };
+  }
+  return { ok: true, origin: u.origin };
 }
 
 /**
