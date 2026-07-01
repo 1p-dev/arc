@@ -8,10 +8,10 @@
 
 import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
-import { existsSync } from "fs";
 import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
+import { avatarPoolDir } from "../agent-provision.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -67,20 +67,6 @@ function decodeDataUrl(dataUrl: string): Buffer | null {
   const match = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
   if (!match) return null;
   return Buffer.from(match[1], "base64");
-}
-
-/** Resolve the spare-avatar-pool asset dir relative to this module, mirroring
- *  agent-provision.ts's avatarAssetsDir() candidate-path pattern. */
-function avatarPoolDir(): string {
-  const thisFile = new URL(import.meta.url).pathname;
-  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
-  const moduleDir = path.dirname(normalised);
-  const candidates = [
-    path.resolve(moduleDir, "assets", "avatar-pool"),
-    path.resolve(moduleDir, "..", "assets", "avatar-pool"),
-    path.resolve(moduleDir, "..", "..", "assets", "avatar-pool"),
-  ];
-  return candidates.find((c) => existsSync(c)) ?? candidates[1]!;
 }
 
 /** Read a spare-pool avatar image by slug. Returns null if absent or if the

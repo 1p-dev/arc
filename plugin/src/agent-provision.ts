@@ -246,6 +246,21 @@ export function avatarAssetsDir(): string {
   return candidates.find((candidate) => existsSync(candidate)) ?? candidates[1]!;
 }
 
+/** Resolve the spare-avatar-pool asset directory (plugin/assets/avatar-pool) --
+ *  the canonical home for the bundled unassigned pool images + index.json.
+ *  Same candidate-path strategy as avatarAssetsDir(). */
+export function avatarPoolDir(): string {
+  const thisFile = new URL(import.meta.url).pathname;
+  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
+  const moduleDir = path.dirname(normalised);
+  const candidates = [
+    path.resolve(moduleDir, "assets", "avatar-pool"),
+    path.resolve(moduleDir, "..", "assets", "avatar-pool"),
+    path.resolve(moduleDir, "..", "..", "assets", "avatar-pool"),
+  ];
+  return candidates.find((candidate) => existsSync(candidate)) ?? candidates[1]!;
+}
+
 /**
  * Copy an avatar asset into the agent's workspace as `avatar.png`.
  * Idempotent -- skips if the target already exists.

@@ -10,7 +10,7 @@ import { initHostSite, reconcileHostApps } from "../tools/host-site.js";
 import { readSiteSettings } from "../site-settings.js";
 import { createBrandingHttpHandler } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
-import { avatarAssetsDir } from "../agent-provision.js";
+import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -238,6 +238,60 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
   api.registerHttpRoute({
     path: "/__avatars__",
     handler: agentAvatarHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
+
+  // Spare avatar-pool HTTP route. Serves a bundled pool image by slug from
+  // plugin/assets/avatar-pool/<slug>.webp, so the Forge UI (and avatar_browse's
+  // `imageUrl`) can show pool previews without inlining base64 into RPC
+  // responses. Slug is whitelisted to kebab-case and the resolved path is
+  // prefix-checked against the pool dir to block traversal.
+  const avatarPoolHttpHandler = async (req: any, res: any) => {
+    try {
+      const parsedUrl = new URL(req.url ?? "/", "http://localhost");
+      // Path shape: /__avatar-pool__/<slug>[.webp]
+      const match = parsedUrl.pathname.match(/^\/__avatar-pool__\/([a-z0-9][a-z0-9-]*)(?:\.webp)?\/?$/);
+      if (!match) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("not found");
+        return;
+      }
+      const slug = match[1] ?? "";
+      const poolRoot = nodePath.resolve(avatarPoolDir());
+      const filePath = nodePath.resolve(poolRoot, `${slug}.webp`);
+      if (!filePath.startsWith(poolRoot + nodePath.sep)) {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("invalid slug");
+        return;
+      }
+      let data: Buffer;
+      try {
+        data = await fs.readFile(filePath);
+      } catch {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("avatar not found");
+        return;
+      }
+      res.writeHead(200, {
+        "Content-Type": "image/webp",
+        "Content-Length": data.length,
+        "Cache-Control": "public, max-age=86400",
+      });
+      res.end(data);
+    } catch (err) {
+      api.logger.warn(
+        `[__avatar-pool__] handler error: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      try {
+        res.writeHead(500, { "Content-Type": "text/plain" });
+        res.end("server error");
+      } catch { /* ignore */ }
+    }
+  };
+  api.registerHttpRoute({
+    path: "/__avatar-pool__",
+    handler: avatarPoolHttpHandler,
     auth: "plugin",
     match: "prefix",
   });
