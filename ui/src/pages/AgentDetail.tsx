@@ -1385,6 +1385,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
           <SkillPreviewModal
             skill={preview}
             workspaceDir=""
+            agentId={agentId}
             onClose={() => setPreview(null)}
           />
         </div>

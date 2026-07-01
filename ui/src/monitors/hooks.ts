@@ -1460,13 +1460,16 @@ export interface SkillFileContent {
   truncated?: boolean;
 }
 
-/** List the files in a skill's on-disk directory (recursive, capped). */
+/** List the files in a skill's on-disk directory (recursive, capped). Pass
+ *  `agentId` for a per-agent view so the server resolves that agent's workspace
+ *  (where forge-installed pack skills live); `workspaceDir` takes precedence. */
 export async function listSkillFiles(
   gw: GatewayClient,
   name: string,
   workspaceDir?: string,
+  agentId?: string,
 ): Promise<SkillFileEntry[]> {
-  const res = await gw.request("skills.files", { name, workspaceDir });
+  const res = await gw.request("skills.files", { name, workspaceDir, agentId });
   if (!res.ok) {
     throw new Error(res.error?.message ?? "skills.files failed");
   }
@@ -1479,8 +1482,9 @@ export async function readSkillFile(
   name: string,
   path: string,
   workspaceDir?: string,
+  agentId?: string,
 ): Promise<SkillFileContent> {
-  const res = await gw.request("skills.files", { name, workspaceDir, path });
+  const res = await gw.request("skills.files", { name, workspaceDir, path, agentId });
   if (!res.ok) {
     throw new Error(res.error?.message ?? "skills.files failed");
   }

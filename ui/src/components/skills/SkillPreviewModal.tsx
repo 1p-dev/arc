@@ -26,10 +26,15 @@ const CATEGORY_LABEL: Record<SkillCategory, string> = {
 export default function SkillPreviewModal({
   skill,
   workspaceDir,
+  agentId,
   onClose,
 }: {
   skill: SkillEntry | null;
   workspaceDir: string;
+  /** When set (agent skills tab), the server resolves this agent's workspace so
+   *  per-agent pack skills preview correctly. Takes lower precedence than a
+   *  non-empty workspaceDir. */
+  agentId?: string;
   onClose: () => void;
 }) {
   const gw = useContext(GatewayContext);
@@ -54,7 +59,7 @@ export default function SkillPreviewModal({
     setFiles([]);
     setSelectedPath("");
     setContent("");
-    listSkillFiles(gw, skillName, workspaceDir)
+    listSkillFiles(gw, skillName, workspaceDir, agentId)
       .then((list) => {
         if (cancelled) return;
         setFiles(list);
@@ -70,7 +75,7 @@ export default function SkillPreviewModal({
     return () => {
       cancelled = true;
     };
-  }, [open, skillName, workspaceDir, gw]);
+  }, [open, skillName, workspaceDir, agentId, gw]);
 
   // Load the selected file's content.
   useEffect(() => {
@@ -79,7 +84,7 @@ export default function SkillPreviewModal({
     setFileLoading(true);
     setFileError(null);
     setContent("");
-    readSkillFile(gw, skillName, selectedPath, workspaceDir)
+    readSkillFile(gw, skillName, selectedPath, workspaceDir, agentId)
       .then((res) => {
         if (!cancelled) setContent(res.content);
       })
@@ -92,7 +97,7 @@ export default function SkillPreviewModal({
     return () => {
       cancelled = true;
     };
-  }, [open, skillName, selectedPath, workspaceDir, gw]);
+  }, [open, skillName, selectedPath, workspaceDir, agentId, gw]);
 
   // Escape closes; lock body scroll while open.
   useEffect(() => {
