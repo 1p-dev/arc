@@ -60,7 +60,6 @@ vi.mock("../agents/workspace.js", () => {
   return {
     DEFAULT_AGENT_WORKSPACE_DIR: "/tmp/openclaw-workspace",
     DEFAULT_AGENTS_FILENAME: "AGENTS.md",
-    DEFAULT_IDENTITY_FILENAME: "IDENTITY.md",
     resolveDefaultAgentWorkspaceDir,
     ensureAgentWorkspace: vi.fn(async ({ dir }: { dir: string }) => ({ dir })),
   };

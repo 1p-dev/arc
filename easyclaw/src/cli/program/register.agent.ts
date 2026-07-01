@@ -6,7 +6,6 @@ import {
   agentsBindCommand,
   agentsDeleteCommand,
   agentsListCommand,
-  agentsSetIdentityCommand,
   agentsUnbindCommand,
 } from "../../commands/agents.js";
 import { setVerbose } from "../../globals.js";
@@ -197,56 +196,6 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
           },
           defaultRuntime,
           { hasFlags },
-        );
-      });
-    });
-
-  agents
-    .command("set-identity")
-    .description("Update an agent identity (name/theme/emoji/avatar)")
-    .option("--agent <id>", "Agent id to update")
-    .option("--workspace <dir>", "Workspace directory used to locate the agent + IDENTITY.md")
-    .option("--identity-file <path>", "Explicit IDENTITY.md path to read")
-    .option("--from-identity", "Read values from IDENTITY.md", false)
-    .option("--name <name>", "Identity name")
-    .option("--theme <theme>", "Identity theme")
-    .option("--emoji <emoji>", "Identity emoji")
-    .option("--avatar <value>", "Identity avatar (workspace path, http(s) URL, or data URI)")
-    .option("--json", "Output JSON summary", false)
-    .addHelpText(
-      "after",
-      () =>
-        `
-${theme.heading("Examples:")}
-${formatHelpExamples([
-  ['openclaw agents set-identity --agent main --name "OpenClaw" --emoji "🦞"', "Set name + emoji."],
-  ["openclaw agents set-identity --agent main --avatar avatars/openclaw.png", "Set avatar path."],
-  [
-    "openclaw agents set-identity --workspace ~/.openclaw/workspace --from-identity",
-    "Load from IDENTITY.md.",
-  ],
-  [
-    "openclaw agents set-identity --identity-file ~/.openclaw/workspace/IDENTITY.md --agent main",
-    "Use a specific IDENTITY.md.",
-  ],
-])}
-`,
-    )
-    .action(async (opts) => {
-      await runCommandWithRuntime(defaultRuntime, async () => {
-        await agentsSetIdentityCommand(
-          {
-            agent: opts.agent as string | undefined,
-            workspace: opts.workspace as string | undefined,
-            identityFile: opts.identityFile as string | undefined,
-            fromIdentity: Boolean(opts.fromIdentity),
-            name: opts.name as string | undefined,
-            theme: opts.theme as string | undefined,
-            emoji: opts.emoji as string | undefined,
-            avatar: opts.avatar as string | undefined,
-            json: Boolean(opts.json),
-          },
-          defaultRuntime,
         );
       });
     });

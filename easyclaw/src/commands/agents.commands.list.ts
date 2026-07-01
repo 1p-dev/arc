@@ -35,12 +35,7 @@ function formatSummary(summary: AgentSummary) {
     identityParts.push(summary.identityName);
   }
   const identityLine = identityParts.length > 0 ? identityParts.join(" ") : null;
-  const identitySource =
-    summary.identitySource === "identity"
-      ? "IDENTITY.md"
-      : summary.identitySource === "config"
-        ? "config"
-        : null;
+  const identitySource = summary.identitySource === "config" ? "config" : null;
 
   const lines = [`- ${header}`];
   if (identityLine) {

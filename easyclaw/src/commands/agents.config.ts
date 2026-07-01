@@ -4,12 +4,6 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
-import type { AgentIdentityFile } from "../agents/identity-file.js";
-import {
-  identityHasValues,
-  loadAgentIdentityFromWorkspace,
-  parseIdentityMarkdown as parseIdentityMarkdownFile,
-} from "../agents/identity-file.js";
 import { listRouteBindings } from "../config/bindings.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -19,7 +13,7 @@ export type AgentSummary = {
   name?: string;
   identityName?: string;
   identityEmoji?: string;
-  identitySource?: "identity" | "config";
+  identitySource?: "config";
   workspace: string;
   agentDir: string;
   model?: string;
@@ -32,7 +26,6 @@ export type AgentSummary = {
 
 type AgentEntry = NonNullable<NonNullable<OpenClawConfig["agents"]>["list"]>[number];
 
-export type AgentIdentity = AgentIdentityFile;
 export { listAgentEntries };
 
 export function findAgentEntryIndex(list: AgentEntry[], agentId: string): number {
@@ -69,18 +62,6 @@ function resolveAgentModel(cfg: OpenClawConfig, agentId: string) {
   return raw?.primary?.trim() || undefined;
 }
 
-export function parseIdentityMarkdown(content: string): AgentIdentity {
-  return parseIdentityMarkdownFile(content);
-}
-
-export function loadAgentIdentity(workspace: string): AgentIdentity | null {
-  const parsed = loadAgentIdentityFromWorkspace(workspace);
-  if (!parsed) {
-    return null;
-  }
-  return identityHasValues(parsed) ? parsed : null;
-}
-
 export function buildAgentSummaries(cfg: OpenClawConfig): AgentSummary[] {
   const defaultAgentId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const configuredAgents = listAgentEntries(cfg);
@@ -98,17 +79,12 @@ export function buildAgentSummaries(cfg: OpenClawConfig): AgentSummary[] {
 
   return ordered.map((id) => {
     const workspace = resolveAgentWorkspaceDir(cfg, id);
-    const identity = loadAgentIdentity(workspace);
     const configIdentity = configuredAgents.find(
       (agent) => normalizeAgentId(agent.id) === id,
     )?.identity;
-    const identityName = identity?.name ?? configIdentity?.name?.trim();
-    const identityEmoji = identity?.emoji ?? configIdentity?.emoji?.trim();
-    const identitySource = identity
-      ? "identity"
-      : configIdentity && (identityName || identityEmoji)
-        ? "config"
-        : undefined;
+    const identityName = configIdentity?.name?.trim();
+    const identityEmoji = configIdentity?.emoji?.trim();
+    const identitySource = identityName || identityEmoji ? "config" : undefined;
     return {
       id,
       name: resolveAgentName(cfg, id),
@@ -132,6 +108,8 @@ export function applyAgentConfig(
     workspace?: string;
     agentDir?: string;
     model?: string;
+    emoji?: string;
+    avatar?: string;
   },
 ): OpenClawConfig {
   const agentId = normalizeAgentId(params.agentId);
@@ -139,12 +117,21 @@ export function applyAgentConfig(
   const list = listAgentEntries(cfg);
   const index = findAgentEntryIndex(list, agentId);
   const base = index >= 0 ? list[index] : { id: agentId };
+  // Emoji/avatar persist to config.identity (the authoritative store that the
+  // UI reads); IDENTITY.md is no longer written.
+  const emoji = params.emoji?.trim();
+  const avatar = params.avatar?.trim();
+  const identity =
+    emoji || avatar
+      ? { ...base.identity, ...(emoji ? { emoji } : {}), ...(avatar ? { avatar } : {}) }
+      : base.identity;
   const nextEntry: AgentEntry = {
     ...base,
     ...(name ? { name } : {}),
     ...(params.workspace ? { workspace: params.workspace } : {}),
     ...(params.agentDir ? { agentDir: params.agentDir } : {}),
     ...(params.model ? { model: params.model } : {}),
+    ...(identity ? { identity } : {}),
   };
   const nextList = [...list];
   if (index >= 0) {

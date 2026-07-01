@@ -26,12 +26,10 @@ export const DEFAULT_AGENTS_FILENAME = "AGENTS.md";
 export const DEFAULT_ROLE_FILENAME = "ROLE.md";
 export const DEFAULT_USER_FILENAME = "USER.md";
 export const DEFAULT_SENTRY_FILENAME = "SENTRY.md";
-// Deprecated, no longer seeded or runtime-loaded (kept only so the type union +
-// tests/fixtures below can still name them; IDENTITY.md is also used by the
-// separate set-identity feature in identity-file.ts).
+// Deprecated, no longer seeded, read, or runtime-loaded -- kept only so the type
+// union + tests/fixtures below can still name them.
 export const DEFAULT_SOUL_FILENAME = "SOUL.md";
 export const DEFAULT_TOOLS_FILENAME = "TOOLS.md";
-export const DEFAULT_IDENTITY_FILENAME = "IDENTITY.md";
 /** Legacy Sentry checklist filename (pre-rename). Still read for back-compat. */
 export const LEGACY_SENTRY_FILENAME = "HEARTBEAT.md";
 /**
@@ -144,7 +142,7 @@ async function loadTemplate(name: string): Promise<string> {
   }
 }
 
-// Keep the legacy SOUL/TOOLS/IDENTITY names in the type union even though
+// Keep the legacy SOUL/TOOLS names in the type union even though
 // the runtime allowlist (VALID_BOOTSTRAP_NAMES, loadWorkspaceBootstrapFiles
 // entries) no longer loads them (see commit 26029f9cae). Tests and old
 // fixtures still reference these names, and the type widening keeps them
@@ -154,7 +152,6 @@ export type WorkspaceBootstrapFileName =
   | typeof DEFAULT_ROLE_FILENAME
   | typeof DEFAULT_SOUL_FILENAME
   | typeof DEFAULT_TOOLS_FILENAME
-  | typeof DEFAULT_IDENTITY_FILENAME
   | typeof DEFAULT_USER_FILENAME
   | typeof DEFAULT_SENTRY_FILENAME
   | typeof LEGACY_SENTRY_FILENAME
@@ -436,7 +433,7 @@ export async function ensureAgentWorkspace(params?: {
   }
 
   if (!state.bootstrapSeededAt && !state.setupCompletedAt && !bootstrapExists) {
-    // Legacy migration path: if USER/IDENTITY diverged from templates, or if user-content
+    // Legacy migration path: if USER diverged from its template, or if user-content
     // indicators exist, treat setup as complete and avoid recreating BOOTSTRAP for
     // already-configured workspaces.
     const userContent = await fs.readFile(userPath, "utf-8");

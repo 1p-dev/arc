@@ -473,14 +473,14 @@ describe("buildAgentSystemPrompt", () => {
       workspaceDir: "/tmp/openclaw",
       contextFiles: [
         { path: "AGENTS.md", content: "Alpha" },
-        { path: "IDENTITY.md", content: "Bravo" },
+        { path: "ROLE.md", content: "Bravo" },
       ],
     });
 
     expect(prompt).toContain("# Project Context");
     expect(prompt).toContain("## AGENTS.md");
     expect(prompt).toContain("Alpha");
-    expect(prompt).toContain("## IDENTITY.md");
+    expect(prompt).toContain("## ROLE.md");
     expect(prompt).toContain("Bravo");
   });
 

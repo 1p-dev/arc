@@ -348,21 +348,22 @@ describe("agents.create", () => {
     );
   });
 
-  it("always writes Name to IDENTITY.md even without emoji/avatar", async () => {
+  it("persists Name to config.identity even without emoji/avatar", async () => {
     const { promise } = makeCall("agents.create", {
       name: "Plain Agent",
       workspace: "/tmp/ws",
     });
     await promise;
 
-    expect(mocks.fsAppendFile).toHaveBeenCalledWith(
-      expect.stringContaining("IDENTITY.md"),
-      expect.stringContaining("- Name: Plain Agent"),
-      "utf-8",
+    expect(mocks.applyAgentConfig).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ name: "Plain Agent" }),
     );
+    // IDENTITY.md is no longer written; identity lives in config.
+    expect(mocks.fsAppendFile).not.toHaveBeenCalled();
   });
 
-  it("writes emoji and avatar to IDENTITY.md when provided", async () => {
+  it("persists emoji and avatar to config.identity when provided", async () => {
     const { promise } = makeCall("agents.create", {
       name: "Fancy Agent",
       workspace: "/tmp/ws",
@@ -371,10 +372,13 @@ describe("agents.create", () => {
     });
     await promise;
 
-    expect(mocks.fsAppendFile).toHaveBeenCalledWith(
-      expect.stringContaining("IDENTITY.md"),
-      expect.stringMatching(/- Name: Fancy Agent[\s\S]*- Emoji: 🤖[\s\S]*- Avatar:/),
-      "utf-8",
+    expect(mocks.applyAgentConfig).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        name: "Fancy Agent",
+        emoji: "🤖",
+        avatar: "https://example.com/avatar.png",
+      }),
     );
   });
 });

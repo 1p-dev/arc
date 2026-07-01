@@ -8,7 +8,6 @@ const agentsBindingsCommandMock = vi.fn();
 const agentsBindCommandMock = vi.fn();
 const agentsDeleteCommandMock = vi.fn();
 const agentsListCommandMock = vi.fn();
-const agentsSetIdentityCommandMock = vi.fn();
 const agentsUnbindCommandMock = vi.fn();
 const setVerboseMock = vi.fn();
 const createDefaultDepsMock = vi.fn(() => ({ deps: true }));
@@ -25,7 +24,6 @@ vi.mock("../../commands/agents.js", () => ({
   agentsBindCommand: agentsBindCommandMock,
   agentsDeleteCommand: agentsDeleteCommandMock,
   agentsListCommand: agentsListCommandMock,
-  agentsSetIdentityCommand: agentsSetIdentityCommandMock,
   agentsUnbindCommand: agentsUnbindCommandMock,
 }));
 
@@ -79,7 +77,6 @@ describe("registerAgentCommands", () => {
     agentsBindCommandMock.mockResolvedValue(undefined);
     agentsDeleteCommandMock.mockResolvedValue(undefined);
     agentsListCommandMock.mockResolvedValue(undefined);
-    agentsSetIdentityCommandMock.mockResolvedValue(undefined);
     agentsUnbindCommandMock.mockResolvedValue(undefined);
     createDefaultDepsMock.mockReturnValue({ deps: true });
   });
@@ -233,43 +230,6 @@ describe("registerAgentCommands", () => {
         force: true,
         json: true,
       }),
-      runtime,
-    );
-  });
-
-  it("forwards set-identity options", async () => {
-    await runCli([
-      "agents",
-      "set-identity",
-      "--agent",
-      "main",
-      "--workspace",
-      "/tmp/ws",
-      "--identity-file",
-      "/tmp/ws/IDENTITY.md",
-      "--from-identity",
-      "--name",
-      "OpenClaw",
-      "--theme",
-      "ops",
-      "--emoji",
-      ":lobster:",
-      "--avatar",
-      "https://example.com/openclaw.png",
-      "--json",
-    ]);
-    expect(agentsSetIdentityCommandMock).toHaveBeenCalledWith(
-      {
-        agent: "main",
-        workspace: "/tmp/ws",
-        identityFile: "/tmp/ws/IDENTITY.md",
-        fromIdentity: true,
-        name: "OpenClaw",
-        theme: "ops",
-        emoji: ":lobster:",
-        avatar: "https://example.com/openclaw.png",
-        json: true,
-      },
       runtime,
     );
   });
