@@ -16,7 +16,7 @@ import {
   mergeAlsoAllowPolicy,
   resolveToolProfilePolicy,
 } from "../agents/tool-policy.js";
-import { resolveSandboxConfigForAgent } from "../agents/sandbox/config.js";
+import { resolveAgentConfig } from "../agents/agent-scope.js";
 import { isToolAllowed as isSandboxToolAllowed } from "../agents/sandbox/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
 import { loadConfig } from "../config/config.js";
@@ -234,17 +234,35 @@ export async function handleToolsInvokeHttpRequest(
 
   // Sandbox tool boundary (call-time, FAIL-CLOSED) -- enforced BEFORE tool-list
   // assembly so it holds independent of list filtering. A jailed (sandboxed) agent
-  // may invoke a tool ONLY if it is explicitly present in that agent's resolved
-  // sandbox allowlist: even a prompt-injected agent that NAMES a tool it was never
-  // shown is denied, and an EMPTY allowlist denies everything (no fail-open, unlike
-  // isToolAllowed's empty-allow default). Reads the persisted sandbox policy, so it
-  // is unaffected by the main-allowlist strip -- the authoritative jail boundary.
-  // See planning/agent-forge-v2/sandboxed-agent-track.md.
-  const sandboxCfg = resolveSandboxConfigForAgent(cfg, agentId);
-  if (sandboxCfg.mode !== "off") {
-    const sandboxPolicy = { allow: sandboxCfg.tools.allow, deny: sandboxCfg.tools.deny };
-    const reachable =
-      sandboxPolicy.allow.length > 0 && isSandboxToolAllowed(sandboxPolicy, toolName);
+  // may invoke a tool ONLY if it is explicitly present in that agent's persisted
+  // jail allowlist, so even a prompt-injected agent that NAMES a tool it was never
+  // shown is denied.
+  //
+  // The allowlist is read DIRECTLY from the persisted agent config -- NOT via
+  // resolveSandboxToolPolicyForAgent, which falls back to the permissive
+  // DEFAULT_TOOL_ALLOW (exec/write/apply_patch/sessions_spawn/subagents) when
+  // tools.sandbox.tools.allow is unset; that would green-light coding tools for a
+  // customer-facing jail. Prefer the explicit sandbox allowlist, else the agent's
+  // support/exclusive tools.allow; an unset/empty allowlist denies EVERYTHING
+  // (fail-closed, never DEFAULT_TOOL_ALLOW). See
+  // planning/agent-forge-v2/sandboxed-agent-track.md.
+  const agentCfg = agentId ? resolveAgentConfig(cfg, agentId) : undefined;
+  const sandboxMode = agentCfg?.sandbox?.mode ?? cfg?.agents?.defaults?.sandbox?.mode ?? "off";
+  if (sandboxMode !== "off") {
+    const sandboxAllow = agentCfg?.tools?.sandbox?.tools?.allow;
+    const mainAllow = agentCfg?.tools?.allow;
+    const allow = Array.isArray(sandboxAllow)
+      ? sandboxAllow
+      : Array.isArray(mainAllow)
+        ? mainAllow
+        : [];
+    const sandboxDeny = agentCfg?.tools?.sandbox?.tools?.deny;
+    const mainDeny = agentCfg?.tools?.deny;
+    const deny = [
+      ...(Array.isArray(sandboxDeny) ? sandboxDeny : []),
+      ...(Array.isArray(mainDeny) ? mainDeny : []),
+    ];
+    const reachable = allow.length > 0 && isSandboxToolAllowed({ allow, deny }, toolName);
     if (!reachable) {
       sendJson(res, 403, {
         ok: false,

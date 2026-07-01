@@ -527,22 +527,32 @@ describe("POST /tools/invoke", () => {
       agents: {
         list: [
           { id: "main", default: true },
+          // REAL jail shape: the support group persists the allowlist into
+          // tools.allow, with NO explicit tools.sandbox.tools.allow. This is the
+          // regression case -- resolveSandboxToolPolicyForAgent would fall back to
+          // the permissive DEFAULT_TOOL_ALLOW (exec/write/spawn) here.
           {
             id: "sbx",
             sandbox: { mode: "all" },
+            tools: { allow: ["read"] },
+          },
+          // Explicit sandbox-field path also enforced.
+          {
+            id: "sbxfield",
+            sandbox: { mode: "all" },
             tools: { sandbox: { tools: { allow: ["read"] } } },
           },
+          // No allowlist at all -> deny everything (fail-closed).
           {
             id: "sbxempty",
             sandbox: { mode: "all" },
-            tools: { sandbox: { tools: { allow: [] } } },
           },
         ],
       },
     };
 
-    // A tool NOT in the sandbox allowlist is denied at the invoke boundary,
-    // independent of any list filtering.
+    // A coding tool must be denied even though DEFAULT_TOOL_ALLOW contains it --
+    // the gate must NOT inherit that permissive fallback (the "big bug").
     const denied = await invokeToolAuthed({
       tool: "exec",
       args: {},
@@ -553,6 +563,14 @@ describe("POST /tools/invoke", () => {
     expect(deniedBody.ok).toBe(false);
     expect(deniedBody.error.type).toBe("sandbox_boundary");
 
+    // Same via the explicit sandbox field.
+    const fieldDenied = await invokeToolAuthed({
+      tool: "exec",
+      args: {},
+      sessionKey: "agent:sbxfield:main",
+    });
+    expect(fieldDenied.status).toBe(403);
+
     // A tool IN the allowlist is NOT blocked by the sandbox gate (it proceeds;
     // may 404 if the test registry has no such tool, but never 403).
     const allowed = await invokeToolAuthed({
@@ -562,8 +580,7 @@ describe("POST /tools/invoke", () => {
     });
     expect(allowed.status).not.toBe(403);
 
-    // An EMPTY allowlist denies EVERYTHING (fail-closed -- the key property;
-    // isToolAllowed alone would fail OPEN on an empty allow).
+    // No allowlist -> deny EVERYTHING (fail-closed; never DEFAULT_TOOL_ALLOW).
     const emptyDenied = await invokeToolAuthed({
       tool: "read",
       args: {},
