@@ -95,6 +95,10 @@ export interface AgentTemplate {
    *  `<pack>/avatar.png` if present. The Forge gallery renders this
    *  directly and it's copied into the agent's workspace at commit time. */
   avatarDataUrl?: string;
+  /** Apparent gender of the pack avatar, from `<pack>/avatar.json`. */
+  avatarGender?: "male" | "female" | "androgynous";
+  /** One-line visual description of the pack avatar, from `<pack>/avatar.json`. */
+  avatarDescription?: string;
   /** ROLE.md decomposed into top-level `#` sections so the Forge card can
    *  render each block separately (e.g. Personality / Approach / Role).
    *  Order preserved via `sectionOrder`. Content is the markdown body of
@@ -409,6 +413,27 @@ async function loadPackAvatar(packDir: string): Promise<string | undefined> {
 }
 
 /**
+ * Read a pack's `avatar.json` (name / gender / description) if present.
+ * Returns undefined for packs that don't ship one.
+ */
+async function loadPackAvatarMeta(
+  packDir: string,
+): Promise<{ gender?: "male" | "female" | "androgynous"; description?: string } | undefined> {
+  try {
+    const raw = await fs.readFile(path.join(packDir, "avatar.json"), "utf-8");
+    const parsed = JSON.parse(raw) as { gender?: unknown; description?: unknown };
+    const gender = ["male", "female", "androgynous"].includes(String(parsed.gender))
+      ? (parsed.gender as "male" | "female" | "androgynous")
+      : undefined;
+    const description = typeof parsed.description === "string" ? parsed.description : undefined;
+    if (!gender && !description) return undefined;
+    return { gender, description };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Load a single pack directory into an `AgentTemplate`. Returns null if the
  * pack is missing required files or has a malformed `template.yaml`.
  */
@@ -499,8 +524,9 @@ async function loadPack(
     files.map((f) => ({ path: `KNOWLEDGE/${f.path}`, content: f.content })),
   );
 
-  // avatar.{webp,png,jpg} -- optional.
+  // avatar.{webp,png,jpg} -- optional. avatar.json sidecar (gender/description) too.
   const avatarDataUrl = await loadPackAvatar(packDir);
+  const avatarMeta = await loadPackAvatarMeta(packDir);
 
   // Decompose ROLE.md into `#` sections so the Forge card can render
   // each block separately.
@@ -546,6 +572,8 @@ async function loadPack(
     tools,
     knowledge: knowledgeFiles.length > 0 ? knowledgeFiles : undefined,
     avatarDataUrl,
+    avatarGender: avatarMeta?.gender,
+    avatarDescription: avatarMeta?.description,
     roleSections: Object.keys(roleSections).length > 0 ? roleSections : undefined,
     sectionOrder: sectionOrder.length > 0 ? sectionOrder : undefined,
   };

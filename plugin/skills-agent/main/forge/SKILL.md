@@ -66,6 +66,11 @@ you"); walk `tool-author` for any `pendingTools`. Then finish the one-go build
 the shape was agreed before you fired it. Always `agent_forge`, never raw
 `agent_create` (which yields a blank shell). Full parameter set: `create-agent`.
 
+If the role was hand-written or synthesised (no pack avatar), or the operator wants
+a different look than the pack ships, `avatar_browse` the spare pool (filter by
+gender/category/text) then `avatar_set({ agentId, source: "pool:<slug>" })` to set
+the avatar after creation.
+
 ## Don't mass-create a roster
 
 Operators often arrive with a hiring list ("an SEO specialist, a copywriter, an

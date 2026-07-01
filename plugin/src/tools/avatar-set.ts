@@ -8,11 +8,15 @@
 
 import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
+import { existsSync } from "fs";
 import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
 
 const AVATAR_FILENAME = "avatar.webp";
+
+/** Matches a spare-pool avatar reference: `pool:<slug>` (slug is kebab-case). */
+const POOL_SLUG_RE = /^pool:([a-z0-9][a-z0-9-]*)$/;
 
 const AvatarSetInput = {
   type: "object",
@@ -25,7 +29,7 @@ const AvatarSetInput = {
     source: {
       type: "string",
       description:
-        "Image source: an http/https URL to download, or a base64 data URL (data:image/...;base64,...). The image will be saved as avatar.webp in the agent's workspace.",
+        'Image source: "pool:<slug>" for a spare-pool avatar (get slugs from avatar_browse), an http/https URL to download, or a base64 data URL (data:image/...;base64,...). Saved as avatar.webp in the agent\'s workspace.',
     },
   },
 } as const;
@@ -65,12 +69,39 @@ function decodeDataUrl(dataUrl: string): Buffer | null {
   return Buffer.from(match[1], "base64");
 }
 
+/** Resolve the spare-avatar-pool asset dir relative to this module, mirroring
+ *  agent-provision.ts's avatarAssetsDir() candidate-path pattern. */
+function avatarPoolDir(): string {
+  const thisFile = new URL(import.meta.url).pathname;
+  const normalised = process.platform === "win32" ? thisFile.slice(1) : thisFile;
+  const moduleDir = path.dirname(normalised);
+  const candidates = [
+    path.resolve(moduleDir, "assets", "avatar-pool"),
+    path.resolve(moduleDir, "..", "assets", "avatar-pool"),
+    path.resolve(moduleDir, "..", "..", "assets", "avatar-pool"),
+  ];
+  return candidates.find((c) => existsSync(c)) ?? candidates[1]!;
+}
+
+/** Read a spare-pool avatar image by slug. Returns null if absent or if the
+ *  resolved path escapes the pool dir (guards against a malformed slug). */
+async function readPoolAvatar(slug: string): Promise<Buffer | null> {
+  const dir = path.resolve(avatarPoolDir());
+  const filePath = path.resolve(dir, `${slug}.webp`);
+  if (!filePath.startsWith(dir + path.sep)) return null;
+  try {
+    return await fs.readFile(filePath);
+  } catch {
+    return null;
+  }
+}
+
 export function createAvatarSetTool() {
   return {
     name: "avatar_set",
     label: "Set Agent Avatar",
     description:
-      "Set an agent's avatar from a URL or base64 data URL.",
+      'Set an agent\'s avatar from the spare pool (source: "pool:<slug>" -- browse with avatar_browse), a URL, or a base64 data URL.',
     parameters: AvatarSetInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId, source } = params as { agentId: string; source: string };
@@ -91,7 +122,14 @@ export function createAvatarSetTool() {
 
       let buffer: Buffer;
 
-      if (source.startsWith("data:")) {
+      const poolMatch = POOL_SLUG_RE.exec(source);
+      if (poolMatch) {
+        const decoded = await readPoolAvatar(poolMatch[1]!);
+        if (!decoded) {
+          return { content: [{ type: "text", text: JSON.stringify({ error: "pool_slug_not_found", message: `No pool avatar for slug '${poolMatch[1]}' (browse with avatar_browse)` }) }] };
+        }
+        buffer = decoded;
+      } else if (source.startsWith("data:")) {
         const decoded = decodeDataUrl(source);
         if (!decoded) {
           return { content: [{ type: "text", text: JSON.stringify({ error: "invalid_data_url" }) }] };
@@ -104,7 +142,7 @@ export function createAvatarSetTool() {
           return { content: [{ type: "text", text: JSON.stringify({ error: "download_failed", message: err.message }) }] };
         }
       } else {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "invalid_source", message: "source must be an http(s) URL or data: URL" }) }] };
+        return { content: [{ type: "text", text: JSON.stringify({ error: "invalid_source", message: "source must be pool:<slug>, an http(s) URL, or a data: URL" }) }] };
       }
 
       if (buffer.length > 5 * 1024 * 1024) {

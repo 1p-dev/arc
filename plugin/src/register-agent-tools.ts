@@ -49,6 +49,7 @@ import {
 import { createSuggestionRecordTool } from "./tools/suggestion-record.js";
 import { createSandboxAgentEditTool } from "./tools/sandbox-agent-edit.js";
 import { createAvatarSetTool } from "./tools/avatar-set.js";
+import { createAvatarBrowseTool } from "./tools/avatar-browse.js";
 import { createOnboardingCompleteTool } from "./tools/onboarding-complete.js";
 import { createVoiceCredentialSaveTool } from "./tools/voice-credential-save.js";
 import { createAudioSayTool } from "./tools/audio-say.js";
@@ -226,6 +227,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   api.registerTool(() => createAgentInspectTool());
   api.registerTool((_ctx: any) => createAvatarSetTool());
+  api.registerTool((_ctx: any) => createAvatarBrowseTool());
   api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId, ctx.sessionKey, ctx.workspaceDir));
 
   // --- Runtime self-identity (model + signed-in provider account) ---
