@@ -2,7 +2,12 @@ import path from "node:path";
 import { isPathInside } from "../../infra/path-guards.js";
 import type { SandboxBackendCommandParams, SandboxBackendCommandResult } from "./backend.js";
 import { SANDBOX_PINNED_MUTATION_PYTHON } from "./fs-bridge-mutation-helper.js";
-import type { SandboxFsBridge, SandboxFsStat, SandboxResolvedPath } from "./fs-bridge.js";
+import {
+  parseListedFilePaths,
+  type SandboxFsBridge,
+  type SandboxFsStat,
+  type SandboxResolvedPath,
+} from "./fs-bridge.js";
 import {
   isPathInsideContainerRoot,
   normalizeContainerPath as normalizeSandboxContainerPath,
@@ -227,6 +232,32 @@ class RemoteShellSandboxFsBridge implements SandboxFsBridge {
       size: Number(sizeRaw),
       mtimeMs: Number(mtimeRaw) * 1000,
     };
+  }
+
+  async listFiles(params: {
+    dir?: string;
+    cwd?: string;
+    maxFiles: number;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
+    const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
+    const exists = await this.remotePathExists(target.containerPath, params.signal);
+    if (!exists) return [];
+    // Canonicalize + mount-check the walk root; each hit is re-validated by readFile.
+    const canonical = await this.resolveCanonicalPath({
+      containerPath: target.containerPath,
+      action: "list files",
+      signal: params.signal,
+    });
+    const result = await this.runRemoteScript({
+      script:
+        'set -eu\ncd -- "$1"\n' +
+        'find . -type f ! -path "./.git/*" ! -path "./node_modules/*" 2>/dev/null | head -n "$2"',
+      args: [canonical, String(Math.max(0, Math.floor(params.maxFiles)))],
+      signal: params.signal,
+      allowFailure: true,
+    });
+    return parseListedFilePaths(result.stdout.toString("utf8"));
   }
 
   private getMounts(): MountInfo[] {

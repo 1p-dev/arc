@@ -191,6 +191,23 @@ class OpenShellFsBridge implements SandboxFsBridge {
     };
   }
 
+  async listFiles(params: {
+    dir?: string;
+    cwd?: string;
+    maxFiles: number;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
+    const target = this.resolveTarget({ filePath: params.dir ?? ".", cwd: params.cwd });
+    const hostPath = this.requireHostPath(target);
+    await assertLocalPathSafety({
+      target,
+      root: target.mountHostRoot,
+      allowMissingLeaf: false,
+      allowFinalSymlinkForUnlink: false,
+    });
+    return listLocalRegularFiles(hostPath, Math.max(0, Math.floor(params.maxFiles)));
+  }
+
   private ensureWritable(target: ResolvedMountPath, action: string) {
     if (this.sandbox.workspaceAccess !== "rw" || !target.writable) {
       throw new Error(`Sandbox path is read-only; cannot ${action}: ${target.containerPath}`);
@@ -290,6 +307,39 @@ class OpenShellFsBridge implements SandboxFsBridge {
 function isPathInside(root: string, target: string): boolean {
   const relative = path.relative(root, target);
   return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+/**
+ * Bounded, symlink-skipping recursive file listing over a local mirror path.
+ * lstat semantics (readdir withFileTypes) so symlinks are never followed or
+ * returned; skips .git/node_modules; returns posix paths relative to `rootHostPath`,
+ * capped at `max`. (Inlined rather than shared with core src/** to respect the
+ * extension import boundary.)
+ */
+async function listLocalRegularFiles(rootHostPath: string, max: number): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (absDir: string, relDir: string): Promise<void> => {
+    if (out.length >= max) return;
+    let entries;
+    try {
+      entries = await fsPromises.readdir(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (out.length >= max) return;
+      if (entry.isSymbolicLink()) continue;
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        await walk(path.join(absDir, entry.name), rel);
+      } else if (entry.isFile()) {
+        out.push(rel);
+      }
+    }
+  };
+  await walk(rootHostPath, "");
+  return out;
 }
 
 async function assertLocalPathSafety(params: {

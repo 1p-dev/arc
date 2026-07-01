@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveSandboxPath } from "../sandbox-paths.js";
 import type { SandboxFsBridge, SandboxFsStat, SandboxResolvedPath } from "../sandbox/fs-bridge.js";
+import { listRegularFilesUnderHostPath } from "../sandbox/list-workspace-files.js";
 
 export function createSandboxFsBridgeFromResolver(
   resolvePath: (filePath: string, cwd?: string) => SandboxResolvedPath,
@@ -72,6 +73,13 @@ export function createSandboxFsBridgeFromResolver(
         }
         throw error;
       }
+    },
+    listFiles: async ({ dir, cwd, maxFiles }) => {
+      const target = resolvePath(dir ?? ".", cwd);
+      if (!target.hostPath) {
+        throw new Error(`Expected hostPath for ${target.containerPath}`);
+      }
+      return listRegularFilesUnderHostPath(target.hostPath, maxFiles);
     },
   };
 }

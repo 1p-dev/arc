@@ -9,6 +9,7 @@ import {
 } from "./fs-bridge-mutation-helper.js";
 import { SandboxFsPathGuard } from "./fs-bridge-path-safety.js";
 import { buildStatPlan, type SandboxFsCommandPlan } from "./fs-bridge-shell-command-plans.js";
+import { listRegularFilesUnderHostPath } from "./list-workspace-files.js";
 import {
   buildSandboxFsMounts,
   resolveSandboxFsPathWithMounts,
@@ -60,6 +61,20 @@ export type SandboxFsBridge = {
     cwd?: string;
     signal?: AbortSignal;
   }): Promise<SandboxFsStat | null>;
+  /**
+   * List regular files under `dir` (default: the workspace root), returned as
+   * paths relative to `dir` (posix, no leading `./`), capped at `maxFiles`.
+   * Excludes symlinks (so the walk cannot escape the tree) and .git/node_modules.
+   * OPTIONAL: a backend that cannot enumerate returns undefined here and callers
+   * (e.g. sandbox_search) degrade gracefully. Each returned path is still meant to
+   * be read via readFile, which re-validates the sandbox boundary per file.
+   */
+  listFiles?(params: {
+    dir?: string;
+    cwd?: string;
+    maxFiles: number;
+    signal?: AbortSignal;
+  }): Promise<string[]>;
 };
 
 export function createSandboxFsBridge(params: { sandbox: SandboxContext }): SandboxFsBridge {
@@ -246,6 +261,22 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
     };
   }
 
+  async listFiles(params: {
+    dir?: string;
+    cwd?: string;
+    maxFiles: number;
+    signal?: AbortSignal;
+  }): Promise<string[]> {
+    // The Docker bridge resolves to a host mirror path (the same one readFile uses
+    // to avoid Docker exec). Enumerate that directly with a symlink-skipping node
+    // walk: root-correct (no parent-anchoring that breaks on the mount root) and
+    // symlink-safe (lstat, never follows out of the tree). Each hit is still read
+    // back through the guarded readFile.
+    const target = this.resolveResolvedPath({ filePath: params.dir ?? ".", cwd: params.cwd });
+    if (!target.hostPath) return [];
+    return listRegularFilesUnderHostPath(target.hostPath, params.maxFiles);
+  }
+
   private async runCommand(
     script: string,
     options: RunCommandOptions = {},
@@ -320,6 +351,22 @@ class SandboxFsBridgeImpl implements SandboxFsBridge {
 
 function allowsWrites(access: SandboxWorkspaceAccess): boolean {
   return access === "rw";
+}
+
+/**
+ * Parse `find . -type f` stdout (one `./rel` path per line) into workspace-root
+ * relative posix paths (leading `./` stripped, blank lines dropped). Shared by
+ * every bridge impl that lists via a `find` command.
+ */
+export function parseListedFilePaths(stdout: string): string[] {
+  const out: string[] = [];
+  for (const line of stdout.split("\n")) {
+    const trimmed = line.replace(/\r$/, "");
+    if (!trimmed) continue;
+    const rel = trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
+    if (rel && rel !== "." && rel !== "..") out.push(rel);
+  }
+  return out;
 }
 
 function coerceStatType(typeRaw?: string): "file" | "directory" | "other" {

@@ -43,6 +43,7 @@ import {
   wrapToolWorkspaceRootGuardWithOptions,
   wrapToolParamNormalization,
 } from "./pi-tools.read.js";
+import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import type { SandboxContext } from "./sandbox.js";
@@ -491,6 +492,12 @@ export function createOpenClawCodingTools(options?: {
               : createSandboxedWriteTool({ root: sandboxRoot, bridge: sandboxFsBridge! }),
           ]
         : []
+      : []),
+    // sandbox_search: read-only workspace search for jailed agents (fills their
+    // no-search gap). Constructed whenever sandboxed (no write access needed);
+    // reachability is still gated by the jail allowlist (SANDBOX_BUILTINS).
+    ...(sandboxRoot
+      ? [createSandboxedSearchTool({ root: sandboxRoot, bridge: sandboxFsBridge! })]
       : []),
     ...(applyPatchTool ? [applyPatchTool as unknown as AnyAgentTool] : []),
     execTool as unknown as AnyAgentTool,
