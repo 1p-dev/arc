@@ -616,3 +616,74 @@ export function createMemorySystemSleepTriggerTool() {
     },
   };
 }
+
+/**
+ * fold_relocate — move a memory system's Fold project to its new on-disk home
+ * WITHOUT a re-index. Used by the `migrate-memory-systems` skill AFTER it has
+ * physically moved the system directory. Re-points the existing Fold project at
+ * `<new_system_root>/memory/` (metadata-only by default) and carries the
+ * registry paths + Fold binding through in one call, so the row keeps its
+ * fold_project_id. Never detaches/recreates — that would throw the index away.
+ */
+export function createFoldRelocateTool() {
+  return {
+    name: "fold_relocate",
+    label: "Relocate Memory System Fold Project",
+    description:
+      "Move a memory system's Fold project to a new on-disk location WITHOUT re-indexing — preserves every memory, vector and embedding. Call this AFTER you've physically moved the system directory to its new home. It re-points the system's existing Fold project at the new indexed content dir (<new_system_root>/memory/) and updates the registry (workspace_path + system_root) while KEEPING the Fold binding (fold_project_id) — one call, no separate re-register. Default is a metadata-only move (files are at the same relative paths under the new root, so nothing is re-embedded). Set reindex:true ONLY if files may have been added/removed during the move — it runs a cheap incremental reconcile (hash-skips unchanged files), never a full re-embed. If the system has no Fold project yet it errors (fold_not_bound) — attach one at the new location instead; never detach+recreate to move it.",
+    parameters: {
+      type: "object",
+      required: ["slug", "new_system_root"],
+      properties: {
+        slug: { type: "string", description: "Memory system slug to relocate." },
+        new_system_root: {
+          type: "string",
+          description: "Absolute path to the system's NEW root — the folder you just moved it to. The Fold-indexed content is resolved as <new_system_root>/memory/.",
+        },
+        new_workspace_path: {
+          type: "string",
+          description: "Optional. Absolute path to the Easy workspace the system now belongs to (e.g. the shared 'Memory systems' workspace, or an agent's own workspace). Omit to keep the current workspace_path.",
+        },
+        reindex: {
+          type: "boolean",
+          description: "Default false (pure metadata move). Set true only if files may have changed during the move — queues a cheap incremental reconcile that hash-skips unchanged files. Never triggers a full re-embed.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
+        const newSystemRoot = typeof params.new_system_root === "string" ? params.new_system_root.trim() : "";
+        if (!slug) return err("invalid_slug", "slug required");
+        if (!newSystemRoot) return err("invalid_system_root", "new_system_root required");
+        const newWorkspacePath =
+          typeof params.new_workspace_path === "string" && params.new_workspace_path.trim()
+            ? params.new_workspace_path.trim()
+            : undefined;
+        const reindex = params.reindex === true;
+
+        const { relocateFoldForMemorySystem } = await import("./fold-manager.js");
+        const out = await relocateFoldForMemorySystem({ slug, newSystemRoot, newWorkspacePath, reindex });
+        log("fold_relocate", { slug, new_system_root: newSystemRoot, root_path: out.rootPath, reindex, job_id: out.jobId });
+        emitMemorySystemsUpdated(slug, { action: "fold_relocate" });
+        return ok({
+          slug,
+          system_root: newSystemRoot,
+          root_path: out.rootPath,
+          job_id: out.jobId,
+          message: `Relocated "${slug}" Fold project to ${out.rootPath}${reindex ? " (incremental reconcile queued)" : " (metadata only — no re-index)"}. Registry paths + Fold binding updated.`,
+        });
+      } catch (e: any) {
+        const msg = e?.message ?? String(e);
+        // Map known throw reasons to stable codes so the skill can branch.
+        const code =
+          /fold_not_configured/.test(msg) ? "fold_not_configured"
+          : /memory_system_not_found/.test(msg) ? "not_found"
+          : /fold_not_bound/.test(msg) ? "fold_not_bound"
+          : /new_root_missing/.test(msg) ? "new_root_missing"
+          : "relocate_failed";
+        return err(code, msg);
+      }
+    },
+  };
+}

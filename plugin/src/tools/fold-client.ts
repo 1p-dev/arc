@@ -79,6 +79,13 @@ export type FoldReindexResponse = {
   message: string;
 };
 
+export type FoldRelocateResponse = {
+  project: FoldProject;
+  /** Present only when `reindex: true` queued an incremental reconcile. */
+  job_id?: string | null;
+  message?: string;
+};
+
 export type FoldNotifyChangesResponse = {
   job_id: string;
   message: string;
@@ -239,6 +246,30 @@ export class FoldClient {
       "POST",
       `/projects/${encodeURIComponent(idOrSlug)}/reindex`,
       opts?.force ? { force: true } : undefined,
+    );
+  }
+
+  /**
+   * Move a LOCAL project's `root_path` to a new location. By default this is a
+   * pure metadata swap: memories are keyed by `slug + relative path`, so the
+   * same files at the same relative paths under the new root leave every
+   * memory/vector/Qdrant point valid — nothing is re-embedded and Qdrant is not
+   * touched. The server also re-points its own file watcher and quiesces any
+   * in-flight index jobs. Pass `reindex: true` to additionally queue an
+   * incremental (non-force) reconcile that hash-skips unchanged files and prunes
+   * anything that didn't make the move. Move the files FIRST — the new dir must
+   * exist and be readable or the server rejects with 400. Local provider only.
+   */
+  async relocateProject(
+    idOrSlug: string,
+    params: { new_root_path: string; reindex?: boolean },
+  ): Promise<FoldRelocateResponse> {
+    return this.request(
+      "POST",
+      `/projects/${encodeURIComponent(idOrSlug)}/relocate`,
+      params.reindex
+        ? { new_root_path: params.new_root_path, reindex: true }
+        : { new_root_path: params.new_root_path },
     );
   }
 

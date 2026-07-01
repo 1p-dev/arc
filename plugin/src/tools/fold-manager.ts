@@ -179,6 +179,71 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   return project;
 }
 
+/**
+ * Move a MEMORY SYSTEM's Fold project to a new on-disk home WITHOUT a re-index.
+ *
+ * The caller (the `migrate-memory-systems` skill) has already physically moved
+ * the system directory to `newSystemRoot`. This re-points the existing Fold
+ * project at the new indexed content dir (`<newSystemRoot>/memory/`) via Fold's
+ * metadata-only relocate, then carries the registry paths + the FULL Fold
+ * binding through in one step — a plain `registerMemorySystem` would null the
+ * binding, so we re-assert `fold_project_id` (and slug/url/token-var) here.
+ *
+ * No pause/resume of the Easy watcher is needed. Memory-system projects bind on
+ * the `memory_systems` row, never `workspaces.foldProjectId`, and the
+ * workspace-watcher only notifies Fold for workspace-level fold attachments
+ * (and only inside the attached `foldSubdir`). So moving a memory-system
+ * directory fires zero notify-changes from here. Fold quiesces its own in-flight
+ * jobs and re-points its own watcher inside the relocate call.
+ *
+ * Throws on a real failure (not configured / no binding / missing new path /
+ * Fold error) so the migration can stop on that system rather than silently
+ * losing or re-embedding the index.
+ */
+export async function relocateFoldForMemorySystem(params: {
+  slug: string;
+  newSystemRoot: string;
+  newWorkspacePath?: string;
+  reindex?: boolean;
+}): Promise<{ project: FoldProject; jobId: string | null; rootPath: string }> {
+  const client = getFoldClient();
+  if (!client) throw new Error("fold_not_configured");
+
+  const { getMemorySystem, registerMemorySystem, inboxPath } = await import("../memory-systems.js");
+  const row = getMemorySystem(params.slug);
+  if (!row) throw new Error("memory_system_not_found");
+  const projectId = row.fold_project_id ?? row.fold_project;
+  if (!projectId) throw new Error("fold_not_bound");
+
+  // The Fold-indexed content is `<system_root>/memory/` (inboxPath's parent
+  // resolves the legacy shapes too). The files were already moved here, so the
+  // dir must exist before Fold is told to point at it.
+  const newIndexedRoot = path.dirname(inboxPath(params.newSystemRoot));
+  if (!fs.existsSync(newIndexedRoot)) {
+    throw new Error(`new_root_missing: ${newIndexedRoot} (move the files before relocating)`);
+  }
+
+  const res = await client.relocateProject(projectId, {
+    new_root_path: toFoldPath(newIndexedRoot),
+    reindex: params.reindex,
+  });
+
+  // Carry the path update + the FULL binding through so the registry row keeps
+  // its fold_project_id (a bare re-register nulls it).
+  registerMemorySystem({
+    slug: row.slug,
+    workspace_path: params.newWorkspacePath ?? row.workspace_path,
+    system_root: params.newSystemRoot,
+    fold_project: row.fold_project,
+    fold_project_id: row.fold_project_id,
+    fold_endpoint_url: row.fold_endpoint_url,
+    fold_token_var: row.fold_token_var,
+    is_legacy_engram: row.is_legacy_engram,
+  });
+
+  return { project: res.project, jobId: res.job_id ?? null, rootPath: res.project.root_path };
+}
+
 // ---------------------------------------------------------------------------
 // Idempotent auto-attach for all `kind === 'agent'` workspaces.
 // Called at plugin startup. Skips silently when Fold is not configured, when

@@ -81,6 +81,7 @@ import {
   createMemorySystemUpdateAccessTool,
   createMemorySystemSearchAccessTool,
   createMemorySystemRegisterTool,
+  createFoldRelocateTool,
 } from "./tools/memory-system-manage.js";
 import { createSkillsRefreshTool } from "./tools/skills-refresh.js";
 import { createSkillsLoadTool } from "./tools/skills-load.js";
@@ -357,6 +358,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // caller. Available to every active agent (granted via TOOLS_ANY_ACTIVE).
   api.registerTool((ctx: any) => createMemorySystemSearchAccessTool(ctx.agentId));
   api.registerTool(() => createMemorySystemRegisterTool());
+  api.registerTool(() => createFoldRelocateTool());
 
   // --- Flowdown linting ---
   api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
