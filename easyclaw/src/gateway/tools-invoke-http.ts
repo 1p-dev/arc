@@ -16,6 +16,8 @@ import {
   mergeAlsoAllowPolicy,
   resolveToolProfilePolicy,
 } from "../agents/tool-policy.js";
+import { resolveSandboxConfigForAgent } from "../agents/sandbox/config.js";
+import { isToolAllowed as isSandboxToolAllowed } from "../agents/sandbox/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
 import { loadConfig } from "../config/config.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
@@ -229,6 +231,32 @@ export async function handleToolsInvokeHttpRequest(
     profileAlsoAllow,
     providerProfileAlsoAllow,
   } = resolveEffectiveToolPolicy({ config: cfg, sessionKey });
+
+  // Sandbox tool boundary (call-time, FAIL-CLOSED) -- enforced BEFORE tool-list
+  // assembly so it holds independent of list filtering. A jailed (sandboxed) agent
+  // may invoke a tool ONLY if it is explicitly present in that agent's resolved
+  // sandbox allowlist: even a prompt-injected agent that NAMES a tool it was never
+  // shown is denied, and an EMPTY allowlist denies everything (no fail-open, unlike
+  // isToolAllowed's empty-allow default). Reads the persisted sandbox policy, so it
+  // is unaffected by the main-allowlist strip -- the authoritative jail boundary.
+  // See planning/agent-forge-v2/sandboxed-agent-track.md.
+  const sandboxCfg = resolveSandboxConfigForAgent(cfg, agentId);
+  if (sandboxCfg.mode !== "off") {
+    const sandboxPolicy = { allow: sandboxCfg.tools.allow, deny: sandboxCfg.tools.deny };
+    const reachable =
+      sandboxPolicy.allow.length > 0 && isSandboxToolAllowed(sandboxPolicy, toolName);
+    if (!reachable) {
+      sendJson(res, 403, {
+        ok: false,
+        error: {
+          type: "sandbox_boundary",
+          message: `Tool '${toolName}' is not reachable from a sandboxed agent`,
+        },
+      });
+      return true;
+    }
+  }
+
   const profilePolicy = resolveToolProfilePolicy(profile);
   const providerProfilePolicy = resolveToolProfilePolicy(providerProfile);
 

@@ -521,6 +521,58 @@ describe("POST /tools/invoke", () => {
     expect(body.error.type).toBe("not_found");
   });
 
+  it("denies a tool outside the sandboxed agent's allowlist (fail-closed jail boundary)", async () => {
+    cfg = {
+      ...cfg,
+      agents: {
+        list: [
+          { id: "main", default: true },
+          {
+            id: "sbx",
+            sandbox: { mode: "all" },
+            tools: { sandbox: { tools: { allow: ["read"] } } },
+          },
+          {
+            id: "sbxempty",
+            sandbox: { mode: "all" },
+            tools: { sandbox: { tools: { allow: [] } } },
+          },
+        ],
+      },
+    };
+
+    // A tool NOT in the sandbox allowlist is denied at the invoke boundary,
+    // independent of any list filtering.
+    const denied = await invokeToolAuthed({
+      tool: "exec",
+      args: {},
+      sessionKey: "agent:sbx:main",
+    });
+    expect(denied.status).toBe(403);
+    const deniedBody = await denied.json();
+    expect(deniedBody.ok).toBe(false);
+    expect(deniedBody.error.type).toBe("sandbox_boundary");
+
+    // A tool IN the allowlist is NOT blocked by the sandbox gate (it proceeds;
+    // may 404 if the test registry has no such tool, but never 403).
+    const allowed = await invokeToolAuthed({
+      tool: "read",
+      args: {},
+      sessionKey: "agent:sbx:main",
+    });
+    expect(allowed.status).not.toBe(403);
+
+    // An EMPTY allowlist denies EVERYTHING (fail-closed -- the key property;
+    // isToolAllowed alone would fail OPEN on an empty allow).
+    const emptyDenied = await invokeToolAuthed({
+      tool: "read",
+      args: {},
+      sessionKey: "agent:sbxempty:main",
+    });
+    expect(emptyDenied.status).toBe(403);
+    expect((await emptyDenied.json()).error.type).toBe("sandbox_boundary");
+  });
+
   it("propagates message target/thread headers into tools context for sessions_spawn", async () => {
     cfg = {
       ...cfg,
