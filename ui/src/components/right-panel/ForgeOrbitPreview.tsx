@@ -6,8 +6,9 @@
  * detail section the template exposes (`buildOrbitPanels`) orbits it as a small
  * white card -- a coloured left accent border + a large type icon mark the
  * category. Each card is tethered to the centre by a hand-drawn (rough.js)
- * dashed connector. The ring rotates slowly and pauses only when the pointer is
- * over a card (or one is focused/selected). Selecting a card promotes it: an
+ * dashed connector. The ring rotates slowly and pauses only while the pointer
+ * is over a card (or one is keyboard-focused); it keeps orbiting while an
+ * expanded card is open. Selecting a card promotes it: an
  * expanded card travels from the card's position to the centre and grows to the
  * full body, while the avatar demotes into the vacated slot. Selecting dims the
  * orbit; clicking the dimmed area, the close button, or Escape re-centres.
@@ -48,6 +49,11 @@ const SPIN_SECONDS = 90;
 const CHIP_WIDTH = 184;
 const ORBIT_STYLE_ID = "forge-orbit-styles";
 
+/** Synthetic selection id for the centre identity node -- selecting it expands
+ *  an identity-detail card via the same Selection mechanics as the satellites
+ *  (no orbit slot is vacated; the node just grows in place). */
+const IDENTITY_ID = "__identity__";
+
 // framer-motion transitions for the promote/demote reflow. Reduced motion swaps
 // these for instant.
 const REFLOW_SPRING = { type: "spring", stiffness: 260, damping: 30 } as const;
@@ -59,8 +65,9 @@ type Selection = { id: string; fromX: number; fromY: number };
 
 /** Inject the counter-rotating keyframes + the pause rules once. Kept out of
  *  global CSS so the whole orbit lives in one file (VoiceOrb precedent). The
- *  spin pauses only when a card (`.forge-orbit-chip`) is hovered/focused or a
- *  panel is selected -- NOT on hovering the whole panel. */
+ *  spin pauses only while a card (`.forge-orbit-chip`) is hovered/focused --
+ *  NOT on hovering the whole panel, and it keeps orbiting while an expanded
+ *  card is open (the backdrop blocks chip hover, so no accidental pauses). */
 function ensureOrbitStyles(): void {
   if (typeof document === "undefined") return;
   if (document.getElementById(ORBIT_STYLE_ID)) return;
@@ -74,9 +81,7 @@ function ensureOrbitStyles(): void {
 .forge-orbit-stage:has(.forge-orbit-chip:hover) .forge-orbit-spin,
 .forge-orbit-stage:has(.forge-orbit-chip:hover) .forge-orbit-counter,
 .forge-orbit-stage:has(.forge-orbit-chip:focus-visible) .forge-orbit-spin,
-.forge-orbit-stage:has(.forge-orbit-chip:focus-visible) .forge-orbit-counter,
-.forge-orbit-stage[data-frozen="true"] .forge-orbit-spin,
-.forge-orbit-stage[data-frozen="true"] .forge-orbit-counter { animation-play-state: paused; }
+.forge-orbit-stage:has(.forge-orbit-chip:focus-visible) .forge-orbit-counter { animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) {
   .forge-orbit-spin, .forge-orbit-counter { animation: none !important; }
 }
@@ -186,13 +191,21 @@ function OrbitStage({
     return { radius: r, angles: angs };
   }, [n, size.w, size.h]);
 
+  const identitySelected = selection?.id === IDENTITY_ID;
   const selectedPanel = panels.find((p) => p.id === selection?.id) ?? null;
   // Base "frozen" on the resolved panel, not the raw id: a template switch can
   // leave a selection pointing at a section the new template lacks for one frame
   // (before the reset effect runs), and we must not strand a backdrop over it.
-  const frozen = selectedPanel != null;
+  // (The identity always resolves -- it exists on every template.)
+  const frozen = selectedPanel != null || identitySelected;
   const spinStyle = reduce ? undefined : { animationDuration: `${SPIN_SECONDS}s` };
-  const ringClass = reduce ? "absolute inset-0" : "forge-orbit-spin absolute inset-0";
+  // The rotating wrappers are full-stage divs stacked ABOVE the identity node
+  // (z-10 vs z-5) -- without pointer-events-none they swallow every click on the
+  // centre avatar (a transparent div is still a hit target). The chips re-enable
+  // pointer events on themselves.
+  const ringClass = reduce
+    ? "pointer-events-none absolute inset-0"
+    : "forge-orbit-spin pointer-events-none absolute inset-0";
 
   // Measure the clicked card against the stage centre so the expanded card can
   // travel out of it. getBoundingClientRect is absolute screen space, so it
@@ -215,7 +228,6 @@ function OrbitStage({
   return (
     <div
       ref={stageRef}
-      data-frozen={frozen ? "true" : "false"}
       className="forge-orbit-stage relative flex-1 min-h-0 overflow-hidden bg-background"
     >
       {/* Layer 0: connector lines -- behind everything, rotating. */}
@@ -226,10 +238,18 @@ function OrbitStage({
       </div>
 
       {/* Layer 5: idle identity -- static, on a solid bg so the lines behind it
-          never cross its text. */}
+          never cross its text. Clickable: selecting it expands the identity
+          detail card, same as selecting a satellite. */}
       <div className="pointer-events-none absolute inset-0 z-[5] flex items-center justify-center p-6">
         <AnimatePresence initial={false}>
-          {!selectedPanel && <IdentityNode key="identity" template={template} reduce={reduce} />}
+          {!frozen && (
+            <IdentityNode
+              key="identity"
+              template={template}
+              reduce={reduce}
+              onSelect={(el) => pick(IDENTITY_ID, el)}
+            />
+          )}
         </AnimatePresence>
       </div>
 
@@ -272,6 +292,15 @@ function OrbitStage({
       {/* Expanded panel -- travels out of the card, on top of the dimmed orbit. */}
       <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center p-6">
         <AnimatePresence initial={false}>
+          {identitySelected && selection && (
+            <ExpandedIdentityCard
+              key="identity-detail"
+              template={template}
+              from={selection}
+              reduce={reduce}
+              onClose={() => onSelect(null)}
+            />
+          )}
           {selectedPanel && selection && (
             <ExpandedCard
               key={selectedPanel.id}
@@ -369,16 +398,27 @@ function Avatar({ template, className, glyphClassName }: { template: TemplateFul
   );
 }
 
-function IdentityNode({ template, reduce }: { template: TemplateFull; reduce: boolean }) {
+function IdentityNode({
+  template,
+  reduce,
+  onSelect,
+}: {
+  template: TemplateFull;
+  reduce: boolean;
+  onSelect: (el: HTMLElement) => void;
+}) {
   return (
-    <motion.div
+    <motion.button
+      type="button"
+      onClick={(e) => onSelect(e.currentTarget)}
+      aria-label={`Show details for ${template.name || template.title}`}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: reduce ? 0 : 0.2 }}
       // Solid pane-coloured background (no border) so the connectors behind it
       // never mix with the name/description text.
-      className="pointer-events-auto flex max-w-[17rem] flex-col items-center gap-3 rounded-3xl bg-background px-5 py-5 text-center"
+      className="pointer-events-auto flex max-w-[17rem] cursor-pointer flex-col items-center gap-3 rounded-3xl bg-background px-5 py-5 text-center focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
     >
       <Avatar
         template={template}
@@ -397,6 +437,81 @@ function IdentityNode({ template, reduce }: { template: TemplateFull; reduce: bo
         {template.description && (
           <p className="mt-2 line-clamp-4 text-sm leading-snug text-foreground/80">{template.description}</p>
         )}
+      </div>
+    </motion.button>
+  );
+}
+
+/** Expanded identity detail -- the centre node's "more detail on select": full
+ *  un-clamped description plus the identity facts the idle node doesn't show
+ *  (domain, category, channel, template kind). Primary-accented left border to
+ *  read as the "who" card among the section cards. */
+function ExpandedIdentityCard({
+  template,
+  from,
+  reduce,
+  onClose,
+}: {
+  template: TemplateFull;
+  from: Selection;
+  reduce: boolean;
+  onClose: () => void;
+}) {
+  const enter = { opacity: 1, scale: 1, x: 0, y: 0 };
+  const away = reduce
+    ? { opacity: 0, scale: 1, x: 0, y: 0 }
+    : { opacity: 0, scale: 0.6, x: from.fromX, y: from.fromY };
+  const meta: Array<[string, string]> = [
+    ["Domain", template.domain],
+    ["Category", template.category],
+    ...(template.sandbox && template.channel ? ([["Channel", template.channel]] as Array<[string, string]>) : []),
+    ["Template", `${template.format === "pack" ? "Pack" : "Simple"} · ${template.source}`],
+  ];
+  return (
+    <motion.div
+      initial={away}
+      animate={enter}
+      exit={away}
+      transition={reduce ? REFLOW_INSTANT : REFLOW_SPRING}
+      className="pointer-events-auto flex max-h-full w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-border border-l-4 border-l-primary bg-card shadow-xl"
+    >
+      <div className="flex shrink-0 items-center gap-3 border-b border-border px-3.5 py-2.5">
+        <Avatar
+          template={template}
+          className="h-12 w-12 shrink-0 rounded-lg border border-border"
+          glyphClassName="text-2xl"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-semibold text-foreground">{template.name || template.title}</div>
+          <div className="truncate text-xs text-muted-foreground">{template.title}</div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close panel"
+          className="shrink-0 rounded-lg p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
+        {template.sandbox && (
+          <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            <Shield className="h-3 w-3" />
+            Customer-facing
+          </div>
+        )}
+        {template.description && (
+          <p className="text-sm leading-6 text-foreground/85">{template.description}</p>
+        )}
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-border pt-3">
+          {meta.filter(([, v]) => !!v).map(([label, value]) => (
+            <div key={label} className="min-w-0">
+              <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</dt>
+              <dd className="truncate text-sm text-foreground/85">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </motion.div>
   );
@@ -435,7 +550,7 @@ function PanelChip({ panel, onSelect }: { panel: OrbitPanel; onSelect: (el: HTML
       onClick={(e) => onSelect(e.currentTarget)}
       aria-label={`Open ${panel.title}`}
       style={{ width: CHIP_WIDTH }}
-      className={`forge-orbit-chip flex items-center gap-2.5 overflow-hidden rounded-xl border border-border border-l-4 ${panel.theme.border} bg-card p-2.5 text-left shadow-md transition-shadow hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1`}
+      className={`forge-orbit-chip pointer-events-auto flex items-center gap-2.5 overflow-hidden rounded-xl border border-border border-l-4 ${panel.theme.border} bg-card p-2.5 text-left shadow-md transition-shadow hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1`}
     >
       <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg ${panel.theme.soft}`}>
         <panel.Icon className={`h-6 w-6 ${panel.theme.icon}`} strokeWidth={2} />
