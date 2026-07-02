@@ -141,9 +141,10 @@ tool `verification: pending` and grants it to NO agent; the passing
 allowlist immediately -- **no gateway restart needed**. The tool_test response's
 `reprovisioned: [<agentId>, ...]` confirms which jailed agents it went live for.
 A later `tool_update` resets to pending and WITHDRAWS the tool until you
-re-test. If a sandboxed target is ever missing from `reprovisioned`, the
-in-process snapshot refresh soft-failed -- corrected on the next boot;
-`tool_reachable` always tells you the current truth.
+re-test. `reprovisioned` lists agents whose persisted allowlist CHANGED
+on this call -- re-running tool_test on an already-live tool returns `[]`
+and that is a no-op, NOT a failure. `tool_reachable` always tells you the
+current truth; trust it over inferences from an empty list.
 
 **(b) Live smoke test.** Reachable in the catalogue still isn't proof the
 agent *fires* it correctly. Drive the sandboxed agent -- in a test

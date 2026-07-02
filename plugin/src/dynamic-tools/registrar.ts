@@ -40,8 +40,18 @@ function buildToolFactory(def: DynamicToolDefinition): (ctx: unknown) => unknown
       description: def.description,
       parameters: def.input_schema,
       async execute(_id: string, params: Record<string, unknown>) {
+        // Resolve the CURRENT definition from disk at call time. The closure's
+        // `def` is a snapshot from registration: tool_test's verification stamp
+        // (and any tool_update) lands on disk + re-registers, but an earlier
+        // factory instance can still be the one a session constructs from --
+        // executing its stale snapshot made jailed agents hit `unverified_tool`
+        // on tools the owner had just verified (live incident 2026-07-02,
+        // session d08769f9). Disk is the one source of truth across module
+        // instances and processes; retiredAt rides along so retire also
+        // fail-closes here via the executor's retired check.
+        const live = (await readDefinition(def.name)) ?? def;
         const result = await executeDynamicTool({
-          definition: def,
+          definition: live,
           input: params ?? {},
           agentId: callerAgentId,
           ...(callerSession !== undefined && { sessionKey: callerSession }),
