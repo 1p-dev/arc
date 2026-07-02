@@ -941,14 +941,14 @@ export default function Dashboard() {
   // No continueSession: there's no session to resume, just a chosen agent.
   useEffect(() => {
     if (!newChatAgentId || agents.length === 0) return;
-    // main is the default agent -> canonicalise /chat/main back to bare /chat.
-    if (newChatAgentId === "main") {
-      navigate("/chat", { replace: true });
-      return;
-    }
+    // Select FIRST, canonicalise after: /chat/main must still move the
+    // composer onto main (the Sidebar's agent picker deep-links main this
+    // way); the old early return left the previous agent composing.
     intendedAgentIdRef.current = newChatAgentId;
     const idx = agents.findIndex((a) => a.id === newChatAgentId);
     if (idx >= 0) setSelectedIndex(idx);
+    // main is the default agent -> canonicalise /chat/main back to bare /chat.
+    if (newChatAgentId === "main") navigate("/chat", { replace: true });
   }, [newChatAgentId, agents, navigate]);
 
   // A blank chat composes for MAIN. selectedIndex starts at 0 -- whatever

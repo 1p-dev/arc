@@ -38,6 +38,18 @@ import {
 } from "@/components/ui/alert-dialog";
 
 type NavItem = { to: string; label: string; icon: typeof MessageSquare };
+
+// A chat-surface path shows a BLANK chat unless its /chat/* splat is a
+// session: `agent/<id>/aa/<uuid>` -- >=3 segments starting "agent"
+// (Index.tsx's disambiguation rule). Bare /chat and single-segment
+// /chat/<agent-id> are still new chats.
+function isNewChatPath(pathname: string): boolean {
+  if (pathname === "/" || pathname === "/chat") return true;
+  if (!pathname.startsWith("/chat/")) return false;
+  const segments = pathname.slice("/chat/".length).split("/").filter(Boolean);
+  return !(segments[0] === "agent" && segments.length >= 3);
+}
+
 // Day label -- same logic as Activity page
 
 function dateLabel(ts: number): string {
@@ -316,7 +328,15 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
   const pickAgent = useCallback((id: string | null) => {
     setSelectedAgentId(id);
     setPickingAgent(false);
-  }, [setSelectedAgentId]);
+    // On a blank chat the pick also swaps WHO the composer writes to:
+    // deep-link the agent and let Index's /chat/<agent-id> effect select it
+    // (main canonicalises back to bare /chat there). With a session open, or
+    // off the chat surface, the pick only scopes this list -- it must never
+    // tear down an open thread. "All agents" (null) is a list filter only.
+    if (id && isNewChatPath(location.pathname)) {
+      navigate(`/chat/${id}`, { replace: true });
+    }
+  }, [setSelectedAgentId, navigate, location.pathname]);
 
   // Crossfade on scope change: fade the list OUT the moment the agent scope
   // changes, then back IN only once the new scope's data has loaded -- so we
@@ -986,15 +1006,9 @@ export default function Sidebar() {
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
   const isDevItemActive = advancedItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
 
-  // "New chat" lights up only when the chat surface shows a BLANK chat. The
-  // /chat/* splat is a session only when it's `agent/<id>/aa/<uuid>` (>=3
-  // segments starting "agent" -- Index.tsx's disambiguation rule); bare /chat
-  // and single-segment /chat/<agent-id> are still new chats. An open session
-  // highlights its own row in the recent list instead of this nav item.
-  const chatSplat = location.pathname === "/chat" ? "" : location.pathname.startsWith("/chat/") ? location.pathname.slice("/chat/".length) : null;
-  const chatSegments = chatSplat === null ? null : chatSplat.split("/").filter(Boolean);
-  const isSessionPath = chatSegments !== null && chatSegments[0] === "agent" && chatSegments.length >= 3;
-  const isNewChatActive = location.pathname === "/" || (chatSegments !== null && !isSessionPath);
+  // "New chat" lights up only when the chat surface shows a BLANK chat; an
+  // open session highlights its own row in the recent list instead.
+  const isNewChatActive = isNewChatPath(location.pathname);
 
   // Collapse any open nav menu section. Standalone nav items do this on
   // click; the recent-chats list does it too (via onNavigate) so opening a
