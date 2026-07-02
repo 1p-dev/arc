@@ -285,6 +285,9 @@ export const DEPRECATED_HINTED_SKILLS: readonly string[] = [
   "google-workspace",
   "web-tools",
   "sidecar",
+  // Retired outright (not router-covered): the skill was hardwired to a
+  // nonexistent private project and is pruned from the bundle (2026-07-02).
+  "fact-checker",
 ];
 
 /**
