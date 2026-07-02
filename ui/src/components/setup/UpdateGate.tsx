@@ -56,6 +56,10 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   const [hasShownGate, setHasShownGate] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Preview hack: force the gate to render without a real pending update, so the
+  // walkthrough UI can be eyeballed. Drives the same render path as a real
+  // pending update; never touches server state (this browser's view only).
+  const [forcedSnapshot, setForcedSnapshot] = useState<UpdateStatus | null>(null);
 
   const pollOnce = useCallback(async () => {
     try {
@@ -109,6 +113,37 @@ export function UpdateGate({ children }: { children: ReactNode }) {
       }
     };
   }, [pending, pollOnce]);
+
+  // Expose the preview hack on window. From the browser console:
+  //   __forceUpdateGate()                    -> 0.3.52 -> 0.3.53
+  //   __forceUpdateGate("1.0.0", "1.1.0")    -> custom versions
+  //   __clearUpdateGate()                    -> hide it again
+  useEffect(() => {
+    const w = window as unknown as {
+      __forceUpdateGate?: (from?: string, to?: string) => void;
+      __clearUpdateGate?: () => void;
+    };
+    w.__forceUpdateGate = (from = "0.3.52", to = "0.3.53") => {
+      setForcedSnapshot({
+        pending: true,
+        lastVersion: from,
+        currentVersion: to,
+        clearedReason: null,
+        disabledReason: null,
+      });
+    };
+    w.__clearUpdateGate = () => setForcedSnapshot(null);
+    return () => {
+      delete w.__forceUpdateGate;
+      delete w.__clearUpdateGate;
+    };
+  }, []);
+
+  // Preview hack short-circuit: render the live walkthrough regardless of the
+  // real probe/pending state.
+  if (forcedSnapshot) {
+    return <UpdateChat snapshot={forcedSnapshot} />;
+  }
 
   if (!probeDone) {
     return <>{children}</>;
@@ -193,24 +228,27 @@ function UpdateBanner({
   onManageProviders: () => void;
 }) {
   return (
-    <div className="border-b border-border bg-card px-4 py-3 shrink-0">
+    // Red alert header with white writing -- updates are a required, safety
+    // relevant action, so this bar is deliberately high-visibility rather than
+    // the muted card style.
+    <div className="border-b border-red-700 bg-red-600 px-4 py-3 shrink-0">
       <div className="max-w-3xl mx-auto flex items-center gap-3">
-        <RefreshCw className="w-4 h-4 text-muted-foreground shrink-0" />
+        <RefreshCw className="w-5 h-5 text-white shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-medium text-foreground flex items-center gap-2 flex-wrap">
-            <span>Your platform is ready to update:</span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums">
+          <p className="text-base font-semibold text-white flex items-center gap-2 flex-wrap">
+            <span>Required update</span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/20 text-white text-xs font-semibold tabular-nums">
               {from} <span aria-hidden="true">→</span> {to}
             </span>
           </p>
-          <p className="text-xs text-muted-foreground">
-            Your Easy installation runs on a server dedicated to you, so you&apos;re in full control of when updates happen. Follow the prompts below to apply these updates.
+          <p className="text-sm text-white/90 whitespace-nowrap">
+            Updates are crucial to continued safe operation, please follow the instructions carefully.
           </p>
         </div>
         <button
           type="button"
           onClick={onManageProviders}
-          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border border-border bg-background hover:bg-accent transition-colors"
+          className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-xl border border-white/40 bg-transparent text-white hover:bg-white/10 transition-colors"
         >
           <Plug2 className="w-3.5 h-3.5" />
           <span>Manage providers</span>
