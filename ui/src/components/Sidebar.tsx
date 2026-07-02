@@ -7,6 +7,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { useHelpUrl } from "@/hooks/use-help-url";
 import { useAgentList } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -784,10 +785,6 @@ const SIDEBAR_DEFAULT_WIDTH = 260;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 340;
 
-// Built-in help centre. A deployment can point Help at its own docs via the
-// HELP_URL env var on the gateway, surfaced to the client as settings.helpUrl.
-const DEFAULT_HELP_URL = "https://host.example.com/help/";
-
 function AccountMenuContent({
   side,
   align,
@@ -799,8 +796,7 @@ function AccountMenuContent({
   onSettings: () => void;
   onLogout: () => void | Promise<void>;
 }) {
-  const { settings } = useSiteSettings();
-  const helpUrl = settings.helpUrl || DEFAULT_HELP_URL;
+  const helpUrl = useHelpUrl();
   return (
     <DropdownMenuContent align={align} side={side} className="min-w-[220px]">
       <DropdownMenuItem onClick={onSettings}>
