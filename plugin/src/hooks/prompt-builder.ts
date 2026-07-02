@@ -17,8 +17,9 @@ import {
 import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility, readSkillContent } from "../skills-visibility.js";
 import { resolveToolVisibility } from "../tools-visibility.js";
-import { isActiveSandboxMode } from "../agent-sandbox.js";
+import { isAgentSandboxed } from "../agent-sandbox.js";
 import { listToolsForAgent } from "../dynamic-tools/catalogue.js";
+import { composeAgentsIntoConfig } from "../config-write.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
 import { detectPromptSource } from "../prompt-source.js";
@@ -139,10 +140,23 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // sandbox_ dynamics. Fail-closed: EasyClaw only keeps names also in the
         // jail-filtered constructed array, and dispatch is independently gated by
         // isToolReachableBySandboxAgent -- this can never widen the jail.
-        const isSandbox = isActiveSandboxMode(agentEntry?.sandbox);
+        // Detect sandbox via the cached helper (reads the COMPOSED config):
+        // file-backed agents like a jailed `test` are NOT in the raw
+        // ctx.config.agents.list, so agentEntry?.sandbox is undefined there.
+        const isSandbox = isAgentSandboxed(agentId);
         let allow: string[];
         if (isSandbox) {
-          const sb = (agentEntry?.tools?.sandbox?.tools ?? {}) as { allow?: string[]; deny?: string[] };
+          // The jail floor lives on the agent's config entry -- compose so
+          // file-backed agents resolve (their per-agent agent.json isn't in the
+          // raw list). Falls back to the raw entry, then the global default.
+          let sbEntry = agentEntry;
+          if (!sbEntry?.tools?.sandbox?.tools?.allow) {
+            try {
+              const composed = composeAgentsIntoConfig(ctx.config as any);
+              sbEntry = (composed?.agents?.list ?? []).find((a: any) => a.id === agentId) ?? sbEntry;
+            } catch { /* fall through to raw entry / global default */ }
+          }
+          const sb = (sbEntry?.tools?.sandbox?.tools ?? {}) as { allow?: string[]; deny?: string[] };
           const globalSb = ((ctx.config as any)?.tools?.sandbox?.tools ?? {}) as { allow?: string[] };
           const floor = (sb.allow && sb.allow.length > 0 ? sb.allow : globalSb.allow) ?? [];
           const deny = new Set(sb.deny ?? []);
