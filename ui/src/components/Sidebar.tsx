@@ -955,6 +955,25 @@ export default function Sidebar() {
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
   const isDevItemActive = advancedItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
 
+  // "New chat" lights up only when the chat surface shows a BLANK chat. The
+  // /chat/* splat is a session only when it's `agent/<id>/aa/<uuid>` (>=3
+  // segments starting "agent" -- Index.tsx's disambiguation rule); bare /chat
+  // and single-segment /chat/<agent-id> are still new chats. An open session
+  // highlights its own row in the recent list instead of this nav item.
+  const chatSplat = location.pathname === "/chat" ? "" : location.pathname.startsWith("/chat/") ? location.pathname.slice("/chat/".length) : null;
+  const chatSegments = chatSplat === null ? null : chatSplat.split("/").filter(Boolean);
+  const isSessionPath = chatSegments !== null && chatSegments[0] === "agent" && chatSegments.length >= 3;
+  const isNewChatActive = location.pathname === "/" || (chatSegments !== null && !isSessionPath);
+
+  // Collapse any open nav menu section. Standalone nav items do this on
+  // click; the recent-chats list does it too (via onNavigate) so opening a
+  // chat doesn't leave a stale expanded section above the thread list.
+  const collapseMenus = useCallback(() => {
+    setOpenMenu(null);
+    localStorage.removeItem(OPEN_MENU_KEY);
+    setAdvancedSubOpen(false);
+  }, []);
+
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
@@ -964,7 +983,7 @@ export default function Sidebar() {
       <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 px-3 space-y-1"} shrink-0`}>
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
-            ? location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/")
+            ? isNewChatActive
             : item.to === "/automations"
               ? AUTOMATIONS_PATHS.some((p) => location.pathname === p || location.pathname.startsWith(p + "/"))
               : location.pathname === item.to;
@@ -985,11 +1004,7 @@ export default function Sidebar() {
                     }
                     // Standalone top-level item (no children): collapse any open
                     // menu section so a sibling section doesn't linger open.
-                    if (!item.children) {
-                      setOpenMenu(null);
-                      localStorage.removeItem(OPEN_MENU_KEY);
-                      setAdvancedSubOpen(false);
-                    }
+                    if (!item.children) collapseMenus();
                   }}
                   className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-2.5 py-1.5 gap-2"} flex items-center rounded-full text-sm font-normal transition-colors ${newChatClasses}`}
                   title={collapsed && !mobileOpen ? item.label : undefined}
@@ -1109,7 +1124,7 @@ export default function Sidebar() {
           transparent via `contents` when shown) so expanding doesn't re-mount
           and re-fetch the list -- that re-draw was the jerk on open. */}
       <div className={collapsed && !mobileOpen ? "hidden" : "contents"}>
-        <SidebarRecentChats />
+        <SidebarRecentChats onNavigate={collapseMenus} />
       </div>
 
       {/*
