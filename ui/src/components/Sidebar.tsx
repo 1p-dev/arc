@@ -574,18 +574,18 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 );
               }
               return (
-                <div key={s.key} className={`group relative rounded-l-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors ${isActive ? "bg-sidebar-accent" : ""}`}>
+                <div key={s.key} className={`group relative rounded-l-full transition-colors ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent"}`}>
                   <button
                     onClick={() => openSession(s.key)}
-                    className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
+                    className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"}`}
                     title={title}
                     aria-current={isActive ? "page" : undefined}
                   >
-                    <Pin className={`w-4 h-4 shrink-0 ${isActive ? "text-primary fill-primary" : "text-brand-icon"}`} strokeWidth={2} />
+                    <Pin className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground fill-current" : "text-brand-icon"}`} strokeWidth={2} />
                     <span className="truncate flex-1">{title}</span>
                   </button>
                   {busyKeys.has(s.key) ? (
-                    <span className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground">
+                    <span className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 ${isActive ? "text-sidebar-primary-foreground/80" : "text-muted-foreground"}`}>
                       <Loader2 className="w-3 h-3 animate-spin" />
                     </span>
                   ) : (
@@ -593,7 +593,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                       <DropdownMenuTrigger asChild>
                         <button
                           onClick={(e) => e.stopPropagation()}
-                          className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
+                          className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
                         >
                           <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                         </button>
@@ -643,10 +643,10 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                   );
                 }
                 return (
-                  <div key={s.key} className={`group relative rounded-l-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors ${isActive ? "bg-sidebar-accent" : ""}`}>
+                  <div key={s.key} className={`group relative rounded-l-full transition-colors ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent"}`}>
                     <button
                       onClick={() => openSession(s.key)}
-                      className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
+                      className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"}`}
                       title={title}
                       aria-current={isActive ? "page" : undefined}
                     >
@@ -657,10 +657,10 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                        * makes the list read as "chat thread with a
                        * timestamp" rather than just a clickable string.
                        */}
-                      <MessageSquare className={`w-4 h-4 shrink-0 ${isActive ? "text-primary fill-primary" : "text-brand-icon"}`} strokeWidth={2} />
+                      <MessageSquare className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground fill-current" : "text-brand-icon"}`} strokeWidth={2} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          {isPinned && <Pin className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {isPinned && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
                           <span className="truncate">{title}</span>
                         </div>
                       </div>
@@ -674,7 +674,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                         <DropdownMenuTrigger asChild>
                           <button
                             onClick={(e) => e.stopPropagation()}
-                            className="absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 text-muted-foreground hover:text-foreground data-[state=open]:text-foreground transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-sidebar-accent to-40% [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"
+                            className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
                           >
                             <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                           </button>
