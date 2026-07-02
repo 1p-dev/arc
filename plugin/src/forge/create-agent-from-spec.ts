@@ -99,6 +99,36 @@ async function resolvePackSandboxTag(spec: AgentSpec): Promise<boolean | undefin
   return undefined;
 }
 
+/**
+ * The search aliases the new agent's capability profile should carry:
+ * explicit spec values win, otherwise the source pack's template.yaml
+ * `searchKeywords`. Resolution mirrors resolvePackSandboxTag (bundled via
+ * the template registry, synthesised via the pack dir); pack-less specs get
+ * none. Never blocks creation -- aliases are routing sugar, not structure.
+ */
+async function resolveSearchKeywords(spec: AgentSpec): Promise<string[] | undefined> {
+  if (Array.isArray(spec.searchKeywords) && spec.searchKeywords.length > 0) {
+    return spec.searchKeywords;
+  }
+  try {
+    const src = spec.source;
+    if (src?.kind === "synthesised") {
+      const { loadPackFromDir } = await import("../template-registry.js");
+      const t = await loadPackFromDir(src.dir);
+      return t?.searchKeywords;
+    }
+    const id = spec.sourceTemplateId || (src?.kind === "bundled" ? src.id : "");
+    if (id) {
+      const { getTemplate } = await import("../template-registry.js");
+      const t = await getTemplate(id);
+      return t?.searchKeywords;
+    }
+  } catch {
+    // Alias lookup must never block creation.
+  }
+  return undefined;
+}
+
 export async function createAgentFromSpec(
   spec: AgentSpec,
   ctx: CreateAgentFromSpecCtx,
@@ -200,6 +230,12 @@ export async function createAgentFromSpec(
     description,
     strengths: description,
   };
+  // Carry the pack's search aliases onto the agent's capability profile so
+  // context_search routes to the forged agent by the same operator language
+  // as its template ("vacation" finds the forged Travel Agent, not just the
+  // pack it came from).
+  const searchKeywords = await resolveSearchKeywords(spec);
+  if (searchKeywords && searchKeywords.length > 0) createParams.searchKeywords = searchKeywords;
   if (mergedSkills.length > 0) createParams.skills = mergedSkills;
   if (spec.sandbox) createParams.sandbox = true;
   if (spec.owner) createParams.ownerAgentId = spec.owner;

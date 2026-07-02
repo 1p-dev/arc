@@ -117,8 +117,12 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     const { persistAgentProfile, persistPreloadSkills } = await import("../tools/debug-utils.js");
     const existing = getAgentProfile(agentId);
 
-    // Build merged profile
+    // Build merged profile. Spread the existing profile FIRST so fields this
+    // handler doesn't manage (model, emoji, voice, description, avatarAsset,
+    // searchKeywords, ...) survive a profile edit -- the old hardcoded rebuild
+    // silently stripped them from memory AND profile.json.
     const merged = {
+      ...(existing ?? {}),
       agentId,
       name: existing?.name ?? agentId,
       domain: domain ?? existing?.domain ?? "general",

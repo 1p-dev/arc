@@ -175,6 +175,7 @@ export function createAgentCreateTool() {
         domain,
         description,
         strengths,
+        searchKeywords,
         skills,
         preloadSkills,
         sandbox,
@@ -188,6 +189,7 @@ export function createAgentCreateTool() {
         domain: string;
         description?: string;
         strengths?: string;
+        searchKeywords?: string[];
         skills?: string[];
         preloadSkills?: string[];
         sandbox?: boolean;
@@ -301,6 +303,12 @@ export function createAgentCreateTool() {
       }
 
       const resolvedPreloadSkills = preloadSkills ?? [`job-worker-${domain}`];
+      // Index-time search aliases (usually the source pack's template.yaml
+      // searchKeywords, resolved by createAgentFromSpec). Normalise to a
+      // clean string[] or drop the field entirely.
+      const resolvedSearchKeywords = Array.isArray(searchKeywords)
+        ? searchKeywords.map(String).map((k) => k.trim()).filter(Boolean)
+        : [];
 
       // Any failure between here and the config write should roll back
       // the OS sandbox provisioning (if we did it) so we don't leave an
@@ -316,6 +324,7 @@ export function createAgentCreateTool() {
         capabilities: [`${domain}-specialist`],
         strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
         antiPatterns: [],
+        ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
         preloadSkills: resolvedPreloadSkills,
       });
 
@@ -328,6 +337,7 @@ export function createAgentCreateTool() {
         capabilities: [`${domain}-specialist`],
         strengths: strengths ?? description ?? `Specialist in ${domain} tasks.`,
         antiPatterns: [],
+        ...(resolvedSearchKeywords.length > 0 ? { searchKeywords: resolvedSearchKeywords } : {}),
         preloadSkills: resolvedPreloadSkills,
       });
       await persistPreloadSkills(normalised, resolvedPreloadSkills);

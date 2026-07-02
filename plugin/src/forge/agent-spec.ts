@@ -42,6 +42,14 @@ export interface AgentSpec {
   knowledge?: Array<{ path: string; content: string }>;
   tools?: unknown[];
   /**
+   * Index-time search aliases for the new agent's capability profile.
+   * Usually resolved from the source pack's template.yaml `searchKeywords`
+   * by the orchestrator (explicit values here win). Lands on the agent's
+   * AgentProfile so the context_search `agents` provider can route to the
+   * forged agent by the same operator language as its template.
+   */
+  searchKeywords?: string[];
+  /**
    * Where the pack came from. Optional + additive. When absent, the
    * orchestrator falls back to `sourceTemplateId`
    * (= `{ kind: "bundled", id: sourceTemplateId }`).

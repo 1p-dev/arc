@@ -320,9 +320,96 @@ function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
   return 0;
 }
 
-function contains(haystack: string | undefined, token: string): boolean {
-  if (!haystack) return false;
-  return haystack.toLowerCase().includes(token);
+/**
+ * Word-start containment: the token must begin at a word boundary in the
+ * haystack ("nda" matches "NDA review" and "NDAs" but NOT "standard",
+ * "boundary" or "agenda"), and may extend past the word end ("design"
+ * matches "designer"). Raw substring matching let short tokens leak --
+ * "nda" alone hit 19 of 77 packs via standard/mandatory/agenda -- which
+ * un-gated exactly the queries the keyword channel exists to compress.
+ * Shared by BOTH routing scorers below (templates + live agents) so the
+ * two surfaces gate identically.
+ */
+export function matchesToken(haystack: string | undefined, token: string): boolean {
+  if (!haystack || !token) return false;
+  const h = haystack.toLowerCase();
+  let i = h.indexOf(token);
+  while (i !== -1) {
+    if (i === 0 || !isWordChar(h.charCodeAt(i - 1))) return true;
+    i = h.indexOf(token, i + 1);
+  }
+  return false;
+}
+
+function isWordChar(code: number): boolean {
+  return (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+}
+
+const contains = matchesToken;
+
+// ---------------------------------------------------------------------------
+// Live-agent scorer -- the context_search `agents` provider's twin of
+// scoreTemplate. Lives here (not in context-search.ts) so both routing
+// scorers share one matcher + weight-tier scheme and stay testable without
+// pulling in the gateway tool stack.
+// ---------------------------------------------------------------------------
+
+export function scoreAgent(
+  p: AgentProfileLike,
+  tokens: string[],
+  synonyms: Record<string, string[]>,
+): number {
+  let rawTotal = 0;
+  let matched = 0;
+  let hasPrimaryHit = false;
+
+  for (const tok of tokens) {
+    let hit = agentFieldHit(p, tok);
+    if (hit === 0 && synonyms[tok]) {
+      for (const syn of synonyms[tok]) {
+        const synHit = agentFieldHit(p, syn);
+        if (synHit > 0) { hit = Math.max(1, synHit - 1); break; }
+      }
+    }
+    if (hit > 0) {
+      rawTotal += hit;
+      matched++;
+      if (hit >= 3) hasPrimaryHit = true;
+    }
+  }
+  if (matched === 0 || !hasPrimaryHit) return 0;
+  const coverage = matched / tokens.length;
+  // Live agents get a 1.5x boost over forge templates so they rank first
+  return rawTotal * coverage * 1.5;
+}
+
+/** The AgentProfile fields the scorer reads -- structural, so this module
+ *  doesn't import the agent registry. */
+export type AgentProfileLike = {
+  agentId: string;
+  name: string;
+  domain: string;
+  strengths: string;
+  description?: string;
+  capabilities?: string[];
+  searchKeywords?: string[];
+};
+
+function agentFieldHit(p: AgentProfileLike, tok: string): number {
+  // Word-start matching (shared with the template scorer) so short tokens
+  // like "nda" don't leak into standard/boundary/agenda and un-gate noise.
+  const c = (h: string | undefined) => contains(h, tok);
+  if (c(p.name) || c(p.agentId)) return 5;
+  // Index-time search aliases carried from the source pack's template.yaml
+  // at forge time -- same tier + semantics as the template scorer (an alias
+  // hit alone clears the primary gate, so a forged Travel Agent is findable
+  // by "vacation" just like its template).
+  if (p.searchKeywords) {
+    for (const k of p.searchKeywords) if (c(k)) return 4;
+  }
+  if (c(p.description) || c(p.strengths) || c(p.domain)) return 3;
+  if (p.capabilities) for (const cap of p.capabilities) if (c(cap)) return 2;
+  return 0;
 }
 
 // ---------------------------------------------------------------------------

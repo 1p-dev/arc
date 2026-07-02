@@ -9,6 +9,7 @@ import { describe, it, expect } from "vitest";
 import {
   tokenise,
   scoreTemplate,
+  matchesToken,
 } from "../../plugin/src/forge-templates.js";
 import type { AgentTemplate } from "../../plugin/src/template-registry.js";
 
@@ -46,6 +47,43 @@ describe("tokenise", () => {
 
   it("returns empty for stopwords-only input", () => {
     expect(tokenise("the a an for")).toEqual([]);
+  });
+});
+
+describe("matchesToken (word-start matching)", () => {
+  it("matches a whole word", () => {
+    expect(matchesToken("NDA review checklist", "nda")).toBe(true);
+  });
+
+  it("matches a word prefix (design -> designer)", () => {
+    expect(matchesToken("Expert UI designer", "design")).toBe(true);
+  });
+
+  it("does NOT match mid-word (the nda leak)", () => {
+    expect(matchesToken("standard operating procedure", "nda")).toBe(false);
+    expect(matchesToken("boundary conditions", "nda")).toBe(false);
+    expect(matchesToken("meeting agenda", "nda")).toBe(false);
+    expect(matchesToken("mandatory fields", "nda")).toBe(false);
+  });
+
+  it("treats hyphens as word boundaries (ids and slugs)", () => {
+    expect(matchesToken("travel-agent", "agent")).toBe(true);
+    expect(matchesToken("pre-signature review", "signature")).toBe(true);
+    expect(matchesToken("data-pipeline engineer", "pipeline")).toBe(true);
+  });
+
+  it("matches plurals via prefix (nda -> NDAs)", () => {
+    expect(matchesToken("Handles NDAs and MSAs", "nda")).toBe(true);
+  });
+
+  it("scans past a mid-word hit to a later word-start hit", () => {
+    expect(matchesToken("standard nda template", "nda")).toBe(true);
+  });
+
+  it("handles empty inputs", () => {
+    expect(matchesToken(undefined, "nda")).toBe(false);
+    expect(matchesToken("", "nda")).toBe(false);
+    expect(matchesToken("anything", "")).toBe(false);
   });
 });
 
@@ -175,6 +213,39 @@ describe("scoreTemplate", () => {
 
     it("title still outranks an alias", () => {
       expect(scoreTemplate(travel, tokenise("travel"))).toBe(5);
+    });
+
+    it("matches any word inside a multi-word alias", () => {
+      // "trip planning" alias: both "trip" (start) and "planning" (after space)
+      expect(scoreTemplate(travel, tokenise("trip"))).toBe(4);
+      expect(scoreTemplate(travel, tokenise("planning"))).toBe(4);
+    });
+  });
+
+  describe("word-start gating (the nda leak, scorer level)", () => {
+    const noisy = makeTemplate({
+      id: "ops-runbook-writer",
+      name: "Rae",
+      title: "Runbook Writer",
+      domain: "operations",
+      description: "Writes standard operating procedures and meeting agendas.",
+      capabilities: ["mandatory-field auditing", "boundary-case documentation"],
+    });
+
+    it("'nda' no longer leaks into standard/agenda/mandatory/boundary", () => {
+      // Every field contains 'nda' as a mid-word substring; none should hit.
+      expect(scoreTemplate(noisy, tokenise("nda"), true)).toBe(0);
+    });
+
+    it("a genuine NDA template still matches", () => {
+      const reviewer = makeTemplate({
+        id: "contract-reviewer",
+        title: "Contract Reviewer",
+        domain: "legal",
+        description: "Reviews MSAs and NDAs before signature.",
+        searchKeywords: ["nda", "msa", "redline"],
+      });
+      expect(scoreTemplate(reviewer, tokenise("nda"))).toBe(4);
     });
   });
 

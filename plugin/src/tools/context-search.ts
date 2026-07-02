@@ -972,7 +972,7 @@ async function searchAgentsProvider(
   keywords: string,
   limit: number,
 ): Promise<UnifiedResult[]> {
-  const { tokenise, SYNONYMS } = await import("../forge-templates.js");
+  const { tokenise, SYNONYMS, scoreAgent } = await import("../forge-templates.js");
   const { isAgentSandboxed } = await import("../agent-sandbox.js");
   const profiles = getAllAgentProfiles();
   if (profiles.length === 0) return [];
@@ -1008,43 +1008,6 @@ async function searchAgentsProvider(
       snippet: desc,
     };
   });
-}
-
-function scoreAgent(
-  p: AgentProfile,
-  tokens: string[],
-  synonyms: Record<string, string[]>,
-): number {
-  let rawTotal = 0;
-  let matched = 0;
-  let hasPrimaryHit = false;
-
-  for (const tok of tokens) {
-    let hit = agentFieldHit(p, tok);
-    if (hit === 0 && synonyms[tok]) {
-      for (const syn of synonyms[tok]) {
-        const synHit = agentFieldHit(p, syn);
-        if (synHit > 0) { hit = Math.max(1, synHit - 1); break; }
-      }
-    }
-    if (hit > 0) {
-      rawTotal += hit;
-      matched++;
-      if (hit >= 3) hasPrimaryHit = true;
-    }
-  }
-  if (matched === 0 || !hasPrimaryHit) return 0;
-  const coverage = matched / tokens.length;
-  // Live agents get a 1.5x boost over forge templates so they rank first
-  return rawTotal * coverage * 1.5;
-}
-
-function agentFieldHit(p: AgentProfile, tok: string): number {
-  const c = (h: string | undefined) => h ? h.toLowerCase().includes(tok) : false;
-  if (c(p.name) || c(p.agentId)) return 5;
-  if (c(p.description) || c(p.strengths) || c(p.domain)) return 3;
-  if (p.capabilities) for (const cap of p.capabilities) if (c(cap)) return 2;
-  return 0;
 }
 
 async function searchForgeTemplatesProvider(
