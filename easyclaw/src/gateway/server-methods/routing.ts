@@ -15,6 +15,7 @@ import {
   deleteSessionRoutingRows,
   getSessionRoute,
   readRoutingTable,
+  readUnavailableModels,
   setSessionRoute,
   writeRoutingTable,
 } from "../../agents/routing/store.js";
@@ -74,7 +75,11 @@ export const routingHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    respond(true, { table: readRoutingTable() }, undefined);
+    // `unavailable` lets control-plane surfaces mark chain entries the
+    // compiler will skip (flagged not_in_catalog / model_not_found) instead
+    // of letting a chain shrink silently. Additive: routing.* registers
+    // params-only schemas, so older clients simply ignore the field.
+    respond(true, { table: readRoutingTable(), unavailable: readUnavailableModels() }, undefined);
   },
 
   "routing.set": async ({ params, respond }) => {

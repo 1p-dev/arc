@@ -30,12 +30,26 @@ export type RoutingTable = {
   migratedFrom?: string;
 };
 
+/** A configured chain entry the router's compiler skipped (see gateway router.ts). */
+export type RouteDroppedModel = {
+  ref: string;
+  reason: "unparseable" | "not_in_catalog" | "flagged_unavailable";
+};
+
 export type ResolvedRoute = {
   primary: { provider: string; model: string };
   fallbacks: string[];
   role?: string;
-  source: "activation" | "session" | "rule" | "default" | "platform";
+  source: "activation" | "session" | "rule" | "capability" | "default" | "platform";
   matchedRuleId?: string;
+  /** Configured entries the winning chain lost at compile time (absent when none). */
+  dropped?: RouteDroppedModel[];
+};
+
+/** A routing_unavailable flag row: a model the router skips wherever it appears. */
+export type RoutingUnavailableModel = {
+  modelKey: string;
+  reason: "not_in_catalog" | "model_not_found";
 };
 
 export type RoutingPredicateProviderInfo = {
@@ -74,6 +88,21 @@ export function useRoutingApi() {
     const res = await gw.request("routing.get", {});
     if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
     return ((res.payload as { table?: RoutingTable }).table ?? {}) as RoutingTable;
+  }, [gw]);
+
+  // getTable + the unavailable flags, one round trip. Older gateways omit
+  // `unavailable`; treat that as "no flags".
+  const getRouting = useCallback(async (): Promise<{
+    table: RoutingTable;
+    unavailable: RoutingUnavailableModel[];
+  }> => {
+    const res = await gw.request("routing.get", {});
+    if (!res.ok) throw new Error(errMessage(res.error, "routing.get failed"));
+    const payload = res.payload as {
+      table?: RoutingTable;
+      unavailable?: RoutingUnavailableModel[];
+    };
+    return { table: payload.table ?? {}, unavailable: payload.unavailable ?? [] };
   }, [gw]);
 
   const setTable = useCallback(
@@ -120,8 +149,8 @@ export function useRoutingApi() {
   // object per render would refire those effects every render (visible as a
   // flickering page stuck in a load loop).
   return useMemo(
-    () => ({ getTable, setTable, test, providers, getSessionRoute, setSessionRoute }),
-    [getTable, setTable, test, providers, getSessionRoute, setSessionRoute],
+    () => ({ getTable, getRouting, setTable, test, providers, getSessionRoute, setSessionRoute }),
+    [getTable, getRouting, setTable, test, providers, getSessionRoute, setSessionRoute],
   );
 }
 

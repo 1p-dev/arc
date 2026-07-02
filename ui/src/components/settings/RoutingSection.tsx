@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Route,
   Trash2,
+  TriangleAlert,
   Wand2,
   X,
 } from "lucide-react";
@@ -28,10 +29,12 @@ import {
   useRoutingApi,
   withDefaultChain,
   type ResolvedRoute,
+  type RouteDroppedModel,
   type RoutingPredicate,
   type RoutingPredicateProviderInfo,
   type RoutingRule,
   type RoutingTable,
+  type RoutingUnavailableModel,
 } from "@/gateway/routing";
 import { useAgentList, useConnectedModels } from "@/monitors/hooks";
 import {
@@ -51,6 +54,13 @@ import {
 
 const SURFACE_OPTIONS = ["ui", "fold", "cli", "voice", "extension", "messaging", "api"];
 const TASK_OPTIONS = ["job", "flow", "run"];
+
+/** Human labels for route.dropped reasons (Simulate's "Ignored" row). */
+const DROPPED_REASON_LABELS: Record<RouteDroppedModel["reason"], string> = {
+  unparseable: "unparseable ref",
+  not_in_catalog: "not in catalogue",
+  flagged_unavailable: "flagged unavailable",
+};
 
 // Named lists are HIDDEN for now (operator call, 2026-06-12): the gateway
 // supports them but nothing creates them yet, so an empty management panel
@@ -205,6 +215,8 @@ function RuleEditModal(props: {
   providers: RoutingPredicateProviderInfo[];
   roles: readonly string[];
   agents: { id: string }[];
+  /** routing_unavailable flags -- rows the router skips get an "Ignored" pill. */
+  unavailableModels?: RoutingUnavailableModel[];
   onSave: (next: RoutingRule) => void;
   onClose: () => void;
   /** Header label — "Add Rule" for a brand-new rule, "Edit Rule" otherwise. */
@@ -400,6 +412,7 @@ function RuleEditModal(props: {
               connectedModels={connectedModels}
               connectedProviders={connectedProviders}
               role={draft.role}
+              unavailableModels={props.unavailableModels}
             />
           )}
         </div>
@@ -541,6 +554,16 @@ function SimulateBox(props: { agents: { id: string }[] }) {
               <span className="text-xs text-muted-foreground w-20 shrink-0">Fallbacks</span>
               <span className="text-sm font-mono text-foreground">
                 {result.fallbacks.join(" → ")}
+              </span>
+            </div>
+          )}
+          {(result.dropped?.length ?? 0) > 0 && (
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs text-muted-foreground w-20 shrink-0">Ignored</span>
+              <span className="text-sm font-mono text-amber-600 dark:text-amber-400">
+                {(result.dropped ?? [])
+                  .map((d) => `${d.ref} (${DROPPED_REASON_LABELS[d.reason] ?? d.reason})`)
+                  .join(", ")}
               </span>
             </div>
           )}
@@ -714,6 +737,9 @@ export function RoutingSection() {
   const [draft, setDraft] = useState<RoutingTable>({});
   const [providersInfo, setProvidersInfo] = useState<RoutingPredicateProviderInfo[]>([]);
   const [roles, setRoles] = useState<readonly string[]>([]);
+  // routing_unavailable flags: models the compiler skips wherever a chain
+  // names them. Drives the per-row "Ignored" pills.
+  const [unavailable, setUnavailable] = useState<RoutingUnavailableModel[]>([]);
   const [editingRuleIdx, setEditingRuleIdx] = useState<number | null>(null);
   const [confirmDeleteIdx, setConfirmDeleteIdx] = useState<number | null>(null);
   // A brand-new rule being composed in the modal. It is NOT in `draft` until
@@ -734,9 +760,13 @@ export function RoutingSection() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [table, info] = await Promise.all([routing.getTable(), routing.providers()]);
+      const [{ table, unavailable: flags }, info] = await Promise.all([
+        routing.getRouting(),
+        routing.providers(),
+      ]);
       setServerTable(table);
       setDraft(clone(table));
+      setUnavailable(flags);
       setProvidersInfo(info.providers);
       setRoles(info.roles);
     } catch (err) {
@@ -796,12 +826,23 @@ export function RoutingSection() {
     if (status !== "connected") return;
     const unsub = gw.on("routing.event", (event: unknown) => {
       const type = (event as { type?: string } | undefined)?.type;
+      // A model was just flagged unavailable (compile drop or dispatch
+      // feedback): refresh the flags so "Ignored" pills appear live. Flags
+      // are display state, not the operator's draft, so no dirty guard.
+      if (type === "route.model_unavailable") {
+        routing
+          .getRouting()
+          .then(({ unavailable: flags }) => setUnavailable(flags))
+          .catch(() => {});
+        return;
+      }
       if (type !== "route.table_updated") return;
       const guard = externalRefetchGuard.current;
       if (guard.dirty || guard.saving || guard.modalOpen) return;
       routing
-        .getTable()
-        .then((table) => {
+        .getRouting()
+        .then(({ table, unavailable: flags }) => {
+          setUnavailable(flags);
           setServerTable((prev) =>
             JSON.stringify(prev) === JSON.stringify(table) ? prev : table,
           );
@@ -842,35 +883,46 @@ export function RoutingSection() {
   const defaultChain = listRefModels(draft, draft.default);
   const rules = draft.rules ?? [];
 
-  // With no default chain selected, show (read-only) what the platform will
-  // actually pick -- the first provider's first non-specialised model -- so
-  // an empty editor never reads as "no model". Re-resolves on routing
-  // events (e.g. the operator drags the provider order).
-  const [implicitDefault, setImplicitDefault] = useState<string | null>(null);
+  // The EFFECTIVE default-context route (routing.test with an empty context):
+  // powers both the implicit-default banner (no chain configured) and the
+  // dropped-entries warning (a configured chain the compiler shrank). The
+  // resolver reports what it actually skipped via route.dropped, so this
+  // never has to guess client-side. Re-resolves on routing events (e.g. the
+  // operator drags the provider order, or a model gets flagged).
+  const [defaultRoute, setDefaultRoute] = useState<ResolvedRoute | null>(null);
   const noDefaultConfigured = !loading && defaultChain.length === 0;
   useEffect(() => {
-    if (status !== "connected" || !noDefaultConfigured) return;
+    if (status !== "connected") return;
     let cancelled = false;
-    const fetchImplicit = () => {
+    const fetchDefaultRoute = () => {
       routing
         .test({})
         .then((route) => {
-          if (!cancelled) {
-            setImplicitDefault(`${route.primary.provider}/${route.primary.model}`);
-          }
+          if (!cancelled) setDefaultRoute(route);
         })
         .catch(() => {});
     };
-    fetchImplicit();
+    fetchDefaultRoute();
     const unsub = gw.on("routing.event", (event: unknown) => {
       const type = (event as { type?: string } | undefined)?.type;
-      if (type && type !== "route.resolved") fetchImplicit();
+      if (type && type !== "route.resolved") fetchDefaultRoute();
     });
     return () => {
       cancelled = true;
       unsub();
     };
-  }, [status, noDefaultConfigured, routing, gw]);
+  }, [status, routing, gw]);
+  const implicitDefault = defaultRoute
+    ? `${defaultRoute.primary.provider}/${defaultRoute.primary.model}`
+    : null;
+  // Dropped entries only matter on the Default tab when the default/platform
+  // chain answered -- a session/rule route reporting drops belongs to that
+  // rule's editor, not this banner.
+  const defaultDropped =
+    defaultRoute && (defaultRoute.source === "default" || defaultRoute.source === "platform")
+      ? (defaultRoute.dropped ?? [])
+      : [];
+  const effectiveDefaultChainLength = defaultRoute ? defaultRoute.fallbacks.length + 1 : null;
 
   if (loading) {
     return (
@@ -920,6 +972,30 @@ export function RoutingSection() {
       {/* ── Default: the catch-all chain ──────────────────── */}
       {subTab === "default" && (
         <div className="space-y-4">
+          {defaultDropped.length > 0 && (
+            <div className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-amber-500/40 bg-amber-500/10">
+              <TriangleAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0 space-y-1">
+                <p className="text-sm text-foreground">
+                  <span className="font-semibold">
+                    {defaultDropped.length === 1
+                      ? "One model in this chain is being ignored"
+                      : `${defaultDropped.length} models in this chain are being ignored`}
+                  </span>
+                  {" — routing skips "}
+                  <span className="font-mono">
+                    {defaultDropped.map((d: RouteDroppedModel) => d.ref).join(", ")}
+                  </span>
+                  .
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {effectiveDefaultChainLength !== null && effectiveDefaultChainLength <= 1
+                    ? "Your effective chain has no fallback: if the remaining model's provider hits a rate limit or cooldown, runs fail instead of switching model. Replace or remove the ignored entries."
+                    : "They are not in the model catalogue or were reported unavailable by their provider. Replace or remove them — they cannot serve as fallbacks."}
+                </p>
+              </div>
+            </div>
+          )}
           {noDefaultConfigured && (
             <div className="flex items-start gap-2.5 px-4 py-3.5 rounded-xl border border-brand-icon/25 bg-brand-icon/5">
               <Info className="w-4 h-4 text-brand-icon shrink-0 mt-0.5" />
@@ -947,6 +1023,7 @@ export function RoutingSection() {
             connectedModels={connectedModels}
             connectedProviders={connectedProviders}
             saving={saving}
+            unavailableModels={unavailable}
           />
         </div>
       )}
@@ -1144,6 +1221,7 @@ export function RoutingSection() {
                     connectedModels={connectedModels}
                     connectedProviders={connectedProviders}
                     saving={saving}
+                    unavailableModels={unavailable}
                   />
                 ))}
             </div>
@@ -1203,6 +1281,7 @@ export function RoutingSection() {
           providers={providersInfo}
           roles={roles}
           agents={agents}
+          unavailableModels={unavailable}
           onSave={(next) => updateRule(editingRuleIdx, next)}
           onClose={() => setEditingRuleIdx(null)}
         />
@@ -1215,6 +1294,7 @@ export function RoutingSection() {
           providers={providersInfo}
           roles={roles}
           agents={agents}
+          unavailableModels={unavailable}
           title="Add Rule"
           // Commit only on Done; closing (Cancel or X) discards the rule.
           onSave={(next) =>

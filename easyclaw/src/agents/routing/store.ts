@@ -645,6 +645,22 @@ export function readUnavailableModelKeys(): Set<string> {
   return new Set(rows.map((r) => r.model_key));
 }
 
+/**
+ * The unavailable flags with their reasons, for control-plane surfaces
+ * (routing.get) so the UI can mark chain entries the compiler will skip.
+ */
+export function readUnavailableModels(): Array<Pick<RoutingUnavailableRow, "modelKey" | "reason">> {
+  const s = open();
+  if (!s) {
+    return [];
+  }
+  const rows = s.db.prepare(`SELECT model_key, reason FROM routing_unavailable`).all() as Array<{
+    model_key: string;
+    reason: RoutingUnavailableRow["reason"];
+  }>;
+  return rows.map((r) => ({ modelKey: r.model_key, reason: r.reason }));
+}
+
 /** Drop flags written under a different catalogue signature (model/provider change detected). */
 export function purgeStaleUnavailable(currentCatalogSignature: string): number {
   const s = open();

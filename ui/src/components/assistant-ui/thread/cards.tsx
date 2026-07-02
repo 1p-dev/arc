@@ -3,6 +3,7 @@
 // system-event badges (sentry, reminder, job completion, cron, abort).
 
 import { useContext, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   Activity,
   Bell,
@@ -558,6 +559,15 @@ const ErrorBubbleCard = ({
                   {m.name}
                 </button>
               ))}
+            </div>
+          )}
+          {canSwitch && (
+            <div className="mt-1.5 text-[11px] text-muted-foreground">
+              Adjust{" "}
+              <Link to="/settings/models" className="text-info hover:underline">
+                model routing
+              </Link>{" "}
+              if you want this to fail over automatically.
             </div>
           )}
         </div>

@@ -71,6 +71,18 @@ const log = createSubsystemLogger("model-router");
  * change re-tries them.
  */
 
+/**
+ * A configured chain entry the compiler had to skip. Carried on the resolved
+ * route so operators can SEE a chain that silently shrank (a flagged model in
+ * the default chain once collapsed a tenant's chain to one entry and turned a
+ * provider cooldown into a hard "All models failed (1)").
+ */
+export type RouteDroppedModel = {
+  /** The configured ref as written (unparseable) or normalised "provider/model". */
+  ref: string;
+  reason: "unparseable" | "not_in_catalog" | "flagged_unavailable";
+};
+
 export type ResolvedRoute = {
   primary: ModelRef;
   /** Raw "provider/model" strings, ready for runWithModelFallback's fallbacksOverride. */
@@ -78,12 +90,16 @@ export type ResolvedRoute = {
   role?: string;
   source: "activation" | "session" | "rule" | "capability" | "default" | "platform";
   matchedRuleId?: string;
+  /** Configured entries the winning chain lost at compile time (absent when none). */
+  dropped?: RouteDroppedModel[];
 };
 
 type CompiledChain = {
   refs: ModelRef[];
   /** Normalised "provider/model" strings of `refs`. */
   raw: string[];
+  /** Configured entries this chain lost at compile time. */
+  dropped: RouteDroppedModel[];
 };
 
 type CompiledRule = {
@@ -267,6 +283,7 @@ function compileChain(params: {
 }): CompiledChain {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
+  const dropped: RouteDroppedModel[] = [];
   const seen = new Set<string>();
   for (const value of params.models) {
     const resolved = resolveModelRefFromString({
@@ -276,6 +293,7 @@ function compileChain(params: {
     });
     if (!resolved) {
       announceOnce(params.cacheKey, `unparseable model ${JSON.stringify(value)}`, params.where);
+      dropped.push({ ref: String(value ?? ""), reason: "unparseable" });
       continue;
     }
     const key = modelKey(resolved.ref.provider, resolved.ref.model);
@@ -296,17 +314,20 @@ function compileChain(params: {
         where: params.where,
         reason: "not_in_catalog",
       });
+      dropped.push({ ref: key, reason: "not_in_catalog" });
       continue;
     }
     if (params.unavailable.has(key)) {
       // Already flagged (e.g. dispatch said model_not_found); skip quietly --
-      // the flag's own event already announced it.
+      // the flag's own event already announced it. Still recorded in `dropped`
+      // so the route reports the shrink.
+      dropped.push({ ref: key, reason: "flagged_unavailable" });
       continue;
     }
     refs.push(resolved.ref);
     raw.push(key);
   }
-  return { refs, raw };
+  return { refs, raw, dropped };
 }
 
 function resolveListRef(params: {
@@ -509,7 +530,7 @@ function implicitDefaultChain(cfg: OpenClawConfig, providerOrder?: string[]): Co
   if (refs.length === 0) {
     refs.push({ provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL });
   }
-  return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)) };
+  return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)), dropped: [] };
 }
 
 /**
@@ -591,6 +612,7 @@ function toResolved(params: {
     role: params.role,
     source: params.source,
     matchedRuleId: params.matchedRuleId,
+    ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
   };
   if (route.role) {
     const grade = assessModelForRole(
@@ -692,8 +714,15 @@ export function resolveRoute(params: {
   // Computed per call, NOT cached in CompiledRoutes -- it depends on cfg
   // (models.providers), which can change without a store-revision bump (hot
   // config reload), and the compiled cache keys only on revision + catalogue.
+  const implicit = implicitDefaultChain(cfg, compiled.providerOrder);
+  // A configured default chain that lost EVERY entry lands here; keep its
+  // dropped report so the collapse stays visible on the resolved route.
+  const defaultDropped = compiled.defaultChain?.dropped ?? [];
   return toResolved({
-    chain: implicitDefaultChain(cfg, compiled.providerOrder),
+    chain:
+      defaultDropped.length > 0
+        ? { ...implicit, dropped: [...defaultDropped, ...implicit.dropped] }
+        : implicit,
     source: "platform",
     sessionId: ctx.sessionId,
   });

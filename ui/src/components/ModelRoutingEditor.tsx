@@ -15,6 +15,7 @@ import { ProviderLogo } from "@/components/ProviderLogo";
 import { displayModelName } from "@/components/modelProviders";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
+import type { RoutingUnavailableModel } from "@/gateway/routing";
 
 // ---------------------------------------------------------------------------
 // Component
@@ -52,6 +53,14 @@ interface ModelRoutingEditorProps {
    * catalogue without being routed at work they are bad at.
    */
   role?: string;
+  /**
+   * routing_unavailable flags from `routing.get`: models the router's compiler
+   * SKIPS wherever they appear. Rows matching a flag (and rows that resolve to
+   * no connected model at all) get an amber "Ignored" pill -- without it a
+   * chain can silently shrink and an operator only finds out when a provider
+   * cooldown has nothing to fail over to.
+   */
+  unavailableModels?: RoutingUnavailableModel[];
 }
 
 export function ModelRoutingEditor({
@@ -68,6 +77,7 @@ export function ModelRoutingEditor({
   label = "Model Routing",
   subtitle = "Primary model first, then fallbacks in order.",
   role,
+  unavailableModels,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
   // Row whose full information modal is open (Info button on each row).
@@ -152,6 +162,25 @@ export function ModelRoutingEditor({
   const resolveModel = (id: string) =>
     connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
 
+  // Why the router would skip this row, if it would. Flag matches come from
+  // the gateway (authoritative); the "not connected" case is a client-side
+  // read of the same catalogue the gateway filters against. Guarded on a
+  // non-empty connectedModels so a loading list can't mark everything.
+  const resolveIgnoredTitle = (id: string): string | undefined => {
+    const m = resolveModel(id);
+    const keys = m ? [`${m.provider}/${m.id}`, id] : [id];
+    const flagged = unavailableModels?.find((u) => keys.includes(u.modelKey));
+    if (flagged) {
+      return flagged.reason === "model_not_found"
+        ? "Routing skips this model: its provider reported it as not found. Remove or replace it — it cannot serve as a fallback."
+        : "Routing skips this model: it is not in the model catalogue (removed, renamed, or its provider is gone). Remove or replace it — it cannot serve as a fallback.";
+    }
+    if (!m && connectedModels.length > 0) {
+      return "This model is not among your connected models — its provider may be disconnected or the id unknown. Routing skips entries the catalogue does not know.";
+    }
+    return undefined;
+  };
+
   const resolveProvider = (id: string): string | undefined => {
     const parts = id.split("/");
     return parts.length >= 2 ? parts[0] : undefined;
@@ -189,6 +218,7 @@ export function ModelRoutingEditor({
               const isOver = overIdx === i && dragging !== null && dragging !== i;
               const provider = resolveProvider(modelId);
               const roleGrade = resolveRoleGrade(modelId);
+              const ignoredTitle = resolveIgnoredTitle(modelId);
 
               return (
                 <div
@@ -243,6 +273,15 @@ export function ModelRoutingEditor({
                         >
                           <TriangleAlert className="w-3 h-3" />
                           {roleGrade === "unsupported" ? `No ${role}` : `Weak ${role}`}
+                        </span>
+                      )}
+                      {ignoredTitle && (
+                        <span
+                          className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-semibold text-amber-600 dark:text-amber-400"
+                          title={ignoredTitle}
+                        >
+                          <TriangleAlert className="w-3 h-3" />
+                          Ignored
                         </span>
                       )}
                     </div>

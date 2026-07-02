@@ -18,6 +18,7 @@ import {
   pruneRoutingReferences,
   purgeStaleUnavailable,
   readRoutingTable,
+  readUnavailableModels,
   setRoutingDbPathForTests,
   setSessionRoute,
   sweepSessionRoutingRows,
@@ -359,6 +360,63 @@ describe("routing store", () => {
     expect(purgeStaleUnavailable("new-signature")).toBe(1);
     const result = maintainRoutingStore();
     expect(result.expiredActivations).toBe(0);
+  });
+
+  it("a flagged fallback shrinks the default chain AND is reported as dropped (mai incident)", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET, GPT] } });
+
+    const healthy = resolveRoute({ cfg: {}, context: {} });
+    expect(healthy.fallbacks).toEqual([GPT]);
+    expect(healthy.dropped).toBeUndefined();
+
+    // Dispatch feedback flags the only fallback (e.g. model_not_found).
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+    const route = resolveRoute({ cfg: {}, context: {} });
+    expect(route.source).toBe("default");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.fallbacks).toEqual([]);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable" }]);
+  });
+
+  it("drops (and flags) a chain entry the catalogue does not know, reporting it as dropped", () => {
+    freshStore();
+    const BOGUS = "xai-img-test/grok-4.3";
+    _routerInternals.primedCatalogForTests = {
+      known: new Set([SONNET]),
+      capabilities: new Map(),
+      firstModelByProvider: new Map([["anthropic", "claude-sonnet-4-6"]]),
+      signature: "test",
+    };
+    try {
+      writeRoutingTable({ default: { models: [SONNET, BOGUS] } });
+      const route = resolveRoute({ cfg: {}, context: {} });
+      expect(route.source).toBe("default");
+      expect(route.fallbacks).toEqual([]);
+      expect(route.dropped).toEqual([{ ref: BOGUS, reason: "not_in_catalog" }]);
+      // The drop also flags the store so the UI can mark the entry.
+      expect(readUnavailableModels()).toEqual([{ modelKey: BOGUS, reason: "not_in_catalog" }]);
+    } finally {
+      _routerInternals.primedCatalogForTests = null;
+    }
+  });
+
+  it("a fully collapsed default chain falls to platform but keeps the dropped report", () => {
+    freshStore();
+    const cfg = {
+      models: { providers: { anthropic: { models: [{ id: "claude-sonnet-4-6" }] } } },
+    } as unknown as OpenClawConfig;
+    writeRoutingTable({ default: { models: [GPT, HAIKU] } });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+    flagModelUnavailable({ modelKey: HAIKU, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg, context: {} });
+    expect(route.source).toBe("platform");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toEqual([
+      { ref: GPT, reason: "flagged_unavailable" },
+      { ref: HAIKU, reason: "flagged_unavailable" },
+    ]);
   });
 });
 
