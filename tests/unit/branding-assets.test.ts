@@ -32,6 +32,7 @@ import { buildWebManifest } from "../../plugin/src/branding/manifest.js";
 import { decodeDataUrl, brandSourceFromSettings } from "../../plugin/src/branding/source.js";
 import { brandingFile } from "../../plugin/src/branding/paths.js";
 import { materialiseBranding, readBrandingIndex, brandSourceHash } from "../../plugin/src/branding/materialise.js";
+import { toClientSettings } from "../../plugin/src/site-settings.js";
 import { reconcileBranding } from "../../plugin/src/branding/reconcile.js";
 import { ICONS, MASTER_FILE, MANIFEST_FILE, INDEX_FILE, ICO_FILE, BRANDING_DIRNAME } from "../../plugin/src/branding/spec.js";
 
@@ -208,5 +209,46 @@ describe("branding/paths traversal guard", () => {
     const resolved = brandingFile("/state", "../../openclaw.json");
     expect(resolved.endsWith(path.join("/state", BRANDING_DIRNAME, "openclaw.json"))).toBe(true);
     expect(resolved).not.toContain("..");
+  });
+});
+
+describe("site-settings/toClientSettings", () => {
+  // Pins the wire/echo invariant: this shape goes over the settings RPC AND is
+  // echoed at the unauthenticated /__branding__/settings.json (the login
+  // screen brands itself from it pre-auth) — image dataURLs must never leave,
+  // and the has* flags must reflect the materialised index when present.
+  it("strips image dataURLs and derives has* flags from the dataURLs when no index exists", () => {
+    const client = toClientSettings(
+      {
+        siteName: "Meadow",
+        siteDescription: "desc",
+        userName: "Op",
+        siteLogoDataUrl: PNG_DATA_URL,
+        topbarLogoDataUrl: PNG_DATA_URL,
+        updatedAt: 7,
+      },
+      null,
+    );
+    expect(client.hasSiteLogo).toBe(true);
+    expect(client.hasTopbarLogo).toBe(true);
+    expect(client.hasUserAvatar).toBe(false);
+    expect(client.siteLogoDataUrl).toBeUndefined();
+    expect(client.topbarLogoDataUrl).toBeUndefined();
+    expect(client.userAvatarDataUrl).toBeUndefined();
+    expect(client.updatedAt).toBe(7);
+  });
+
+  it("prefers the materialised index over dataURL presence", () => {
+    const client = toClientSettings(
+      {
+        siteName: "Meadow",
+        siteDescription: "desc",
+        userName: "Op",
+        siteLogoDataUrl: PNG_DATA_URL,
+      },
+      { hasLogo: false, hasTopbarLogo: false, hasUserAvatar: true } as any,
+    );
+    expect(client.hasSiteLogo).toBe(false);
+    expect(client.hasUserAvatar).toBe(true);
   });
 });

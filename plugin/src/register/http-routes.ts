@@ -7,8 +7,8 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { jobsHttpHandler } from "../http-handler.js";
 import { serveFileHttpHandler } from "../tools/serve-file.js";
 import { initHostSite, reconcileHostApps } from "../tools/host-site.js";
-import { readSiteSettings } from "../site-settings.js";
-import { createBrandingHttpHandler } from "../branding/index.js";
+import { readSiteSettings, toClientSettings } from "../site-settings.js";
+import { createBrandingHttpHandler, readBrandingIndex } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
 
@@ -70,13 +70,19 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
     path: "/__branding__",
     handler: createBrandingHttpHandler(stateDir, async () => {
       const s = await readSiteSettings(stateDir);
+      // Same client shape as the site.settings.get RPC: has* flags from the
+      // materialised index, no image dataURLs. This endpoint is reachable
+      // without the gateway bearer token (favicons/manifest load pre-auth),
+      // and the login screen reads it to brand itself before sign-in — the
+      // raw settings must never be echoed here.
+      const client = toClientSettings(s, await readBrandingIndex(stateDir));
       return {
         siteName: s.siteName,
         siteDescription: s.siteDescription,
         accentColor: s.accentColor,
         version: s.updatedAt ?? 0,
-        hasLogo: Boolean(s.siteLogoDataUrl),
-        settingsJson: s,
+        hasLogo: client.hasSiteLogo,
+        settingsJson: client,
       };
     }),
     auth: "plugin",

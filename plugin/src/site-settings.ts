@@ -282,8 +282,12 @@ export async function writeSiteSettings(
  * remain the on-disk source (and the hosted assets are materialised from them on
  * every write + the boot reconcile); the SET path still accepts a dataURL on
  * upload.
+ *
+ * Also the shape echoed at the unauthenticated `/__branding__/settings.json`
+ * route (see register/http-routes.ts) — the login screen reads it pre-auth, so
+ * it must carry the `has*` flags without the heavy dataURLs.
  */
-function toClientSettings(
+export function toClientSettings(
   settings: SiteSettings,
   index?: BrandingIndex | null,
 ): SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean } {

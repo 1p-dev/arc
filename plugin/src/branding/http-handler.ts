@@ -29,7 +29,8 @@ export interface BrandMeta {
   version: number;
   /** Whether a custom logo has been materialised. */
   hasLogo: boolean;
-  /** Optional full settings object echoed at `settings.json`. */
+  /** Client-shaped settings echoed at `settings.json` — `has*` flags, no image
+   *  dataURLs (this route is unauthenticated; the login screen reads it). */
   settingsJson?: unknown;
 }
 
