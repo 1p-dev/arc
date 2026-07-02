@@ -133,9 +133,13 @@ export async function searchForgeTemplates(
   const tokens = tokenise(query);
   if (tokens.length === 0) return [];
 
+  // Corpus-frequency pass: common tokens get downweighted (idf), so the very
+  // words that generate weak cross-pack brushes suppress themselves.
+  const idf = buildIdf(templates, tokens);
+
   const scored: ForgeTemplateSearchResult[] = [];
   for (const t of templates) {
-    const score = scoreTemplate(t, tokens, options.relaxed === true);
+    const score = scoreTemplate(t, tokens, options.relaxed === true, idf);
     if (score > 0) scored.push({ template: t, score });
   }
 
@@ -176,7 +180,23 @@ export function tokenise(query: string): string[] {
 }
 
 
-export function scoreTemplate(t: ForgeTemplateLite, tokens: string[], relaxed = false): number {
+/**
+ * Score one template against the query tokens.
+ *
+ * `idf` (optional) is a per-token multiplier in (0,1] supplied by
+ * `searchForgeTemplates`: inverse document frequency over the live corpus, so
+ * tokens that appear in many templates ("booking", "research", "planning")
+ * contribute proportionally less than rare, discriminating ones. The gate and
+ * coverage stay on RAW hits -- idf shapes ranking, never eligibility. Omitted
+ * (direct calls, tests): every token counts at full field weight, exactly the
+ * pre-idf behaviour.
+ */
+export function scoreTemplate(
+  t: ForgeTemplateLite,
+  tokens: string[],
+  relaxed = false,
+  idf?: (tok: string) => number,
+): number {
   let rawTotal = 0;
   let matchedOriginal = 0;
   let hasPrimaryHit = false;
@@ -198,7 +218,10 @@ export function scoreTemplate(t: ForgeTemplateLite, tokens: string[], relaxed = 
       }
     }
     if (hit > 0) {
-      rawTotal += hit;
+      // idf keyed on the ORIGINAL token even for synonym hits: a raw token
+      // that missed everywhere has df=0 -> idf 1, so synonym matches keep
+      // their (already tier-discounted) weight.
+      rawTotal += hit * (idf ? idf(tok) : 1);
       matchedOriginal++;
       if (hit >= 3) hasPrimaryHit = true;
     }
@@ -213,9 +236,47 @@ export function scoreTemplate(t: ForgeTemplateLite, tokens: string[], relaxed = 
   return rawTotal * coverage;
 }
 
+/**
+ * Build the normalised-idf function for a token set over the live corpus.
+ * df(tok) = number of templates where the raw token hits ANY scored field
+ * (substring-consistent with bestFieldHit). BM25-style idf, normalised so a
+ * df=1 token keeps its full field weight (multiplier 1) and a token found in
+ * every template tends toward 0. Computed inline per search -- the corpus is
+ * ~80 lite entries, so the extra pass is microseconds and never goes stale
+ * (no build artifact, user templates included automatically).
+ */
+export function buildIdf(
+  templates: ForgeTemplateLite[],
+  tokens: string[],
+): (tok: string) => number {
+  const n = templates.length;
+  if (n === 0) return () => 1;
+  const df = new Map<string, number>();
+  for (const tok of tokens) {
+    let count = 0;
+    for (const t of templates) if (bestFieldHit(t, tok) > 0) count++;
+    df.set(tok, count);
+  }
+  const idfMax = Math.log(1 + (n - 0.5) / 1.5); // df=1 reference
+  return (tok: string) => {
+    const d = df.get(tok) ?? 0;
+    if (d <= 1 || idfMax <= 0) return 1;
+    const raw = Math.log(1 + (n - d + 0.5) / (d + 0.5));
+    return Math.min(1, raw / idfMax);
+  };
+}
+
 function bestFieldHit(t: ForgeTemplateLite, tok: string): number {
   // Weight 5: title, name, or id
   if (contains(t.title, tok) || contains(t.name, tok) || contains(t.id, tok)) return 5;
+
+  // Weight 4: index-time search aliases (searchKeywords in template.yaml) --
+  // operator-language synonyms written once at authoring/forge time
+  // ("vacation", "airfare" on a travel pack). High weight on purpose: an
+  // alias hit alone should qualify the template (it clears the primary gate).
+  if (t.searchKeywords) {
+    for (const k of t.searchKeywords) if (contains(k, tok)) return 4;
+  }
 
   // Weight 3: description, strengths, category, domain
   if (

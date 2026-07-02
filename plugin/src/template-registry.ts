@@ -64,6 +64,11 @@ export interface AgentTemplate {
   sourceProject?: string;
   /** Credit / licence line */
   credit?: string;
+  /** Index-time search aliases (operator-language synonyms: "vacation",
+   *  "airfare", "trip planning" on a travel pack). Written once at pack
+   *  authoring / forge time, scored at high weight by the template search so
+   *  a user's phrasing hits even when no role/description token matches. */
+  searchKeywords?: string[];
 
   // ---------------------------------------------------------------------
   // Pack-only fields (undefined for simple templates)
@@ -148,6 +153,8 @@ export interface AgentTemplateSummary {
   /** Workspace-relative paths of the pack's bundled knowledge files
    *  (paths only, never content -- content stays in the full template). */
   knowledgePaths?: string[];
+  /** Index-time search aliases -- see AgentTemplate.searchKeywords. */
+  searchKeywords?: string[];
 }
 
 /**
@@ -181,6 +188,8 @@ export interface ForgeTemplateLite {
     meta?: Record<string, { name?: string; description?: string; emoji?: string }>;
   };
   knowledgePaths?: string[];
+  /** Index-time search aliases -- see AgentTemplate.searchKeywords. */
+  searchKeywords?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -338,6 +347,10 @@ async function loadTemplatesFromDir(
         sourceUrl: meta.source_url ? String(meta.source_url) : undefined,
         sourceProject: meta.source_project ? String(meta.source_project) : undefined,
         credit: meta.credit ? String(meta.credit) : undefined,
+        searchKeywords: (() => {
+          const kw = toStringArray(meta.searchKeywords ?? meta.search_keywords);
+          return kw.length > 0 ? kw : undefined;
+        })(),
         avatarDataUrl,
       });
     } catch {
@@ -660,6 +673,10 @@ async function loadPack(
     sourceUrl: creditObj?.sourceUrl ?? creditObj?.source_url ?? (meta.source_url ? String(meta.source_url) : undefined),
     sourceProject: creditObj?.sourceProject ?? creditObj?.source_project ?? (meta.source_project ? String(meta.source_project) : undefined),
     credit,
+    searchKeywords: (() => {
+      const kw = toStringArray(meta.searchKeywords ?? meta.search_keywords);
+      return kw.length > 0 ? kw : undefined;
+    })(),
     sandbox: sandboxFlag,
     channel: meta.channel ? String(meta.channel) : undefined,
     owner: meta.owner ? String(meta.owner) : undefined,
@@ -822,6 +839,7 @@ function buildTemplateSearchText(t: AgentTemplate): string {
     t.title,
     t.domain,
     t.category,
+    ...(t.searchKeywords ?? []),
     t.description,
     t.strengths ?? "",
     ...(t.capabilities ?? []),
@@ -875,6 +893,7 @@ export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
     channel: t.channel,
     skills: t.skills,
     knowledgePaths: t.knowledge?.length ? t.knowledge.map((k) => k.path) : undefined,
+    searchKeywords: t.searchKeywords?.length ? t.searchKeywords : undefined,
   };
 }
 
@@ -902,6 +921,7 @@ function summaryToLite(s: AgentTemplateSummary): ForgeTemplateLite {
     channel: s.channel,
     skills: s.skills,
     knowledgePaths: s.knowledgePaths,
+    searchKeywords: s.searchKeywords,
   };
 }
 
@@ -922,6 +942,7 @@ function templateToLite(t: AgentTemplate): ForgeTemplateLite {
     channel: t.channel,
     skills: t.skills,
     knowledgePaths: t.knowledge?.length ? t.knowledge.map((k) => k.path) : undefined,
+    searchKeywords: t.searchKeywords?.length ? t.searchKeywords : undefined,
   };
 }
 

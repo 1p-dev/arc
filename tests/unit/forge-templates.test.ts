@@ -154,6 +154,52 @@ describe("scoreTemplate", () => {
     expect(partial).toBeGreaterThan(0);
   });
 
+  describe("searchKeywords aliases (weight 4)", () => {
+    const travel = makeTemplate({
+      id: "travel-agent",
+      name: "Marco",
+      title: "Travel Agent",
+      domain: "travel",
+      description: "Plans trips end to end.",
+      searchKeywords: ["vacation", "airfare", "trip planning"],
+    });
+
+    it("scores an alias hit at weight 4", () => {
+      expect(scoreTemplate(travel, tokenise("vacation"))).toBe(4);
+    });
+
+    it("alias hit clears the strict primary-field gate on its own", () => {
+      // "vacation" appears nowhere in id/title/domain/description -- only the alias.
+      expect(scoreTemplate(travel, tokenise("vacation"), false)).toBeGreaterThan(0);
+    });
+
+    it("title still outranks an alias", () => {
+      expect(scoreTemplate(travel, tokenise("travel"))).toBe(5);
+    });
+  });
+
+  describe("idf multiplier", () => {
+    const de = makeTemplate({
+      id: "data-engineer",
+      name: "Sara",
+      title: "Data Engineer",
+      domain: "data-platform",
+      description: "Expert data engineer specializing in building reliable data pipelines.",
+    });
+
+    it("scales token contributions without touching gate or coverage", () => {
+      const tokens = tokenise("data engineer");
+      expect(scoreTemplate(de, tokens)).toBe(10); // no idf: unchanged baseline
+      const half = scoreTemplate(de, tokens, false, () => 0.5);
+      expect(half).toBe(5);
+    });
+
+    it("omitted idf is identical to multiplier 1", () => {
+      const tokens = tokenise("data engineer");
+      expect(scoreTemplate(de, tokens, false, () => 1)).toBe(scoreTemplate(de, tokens));
+    });
+  });
+
   describe("relaxed mode", () => {
     // "chatbot" only hits websiteConcierge's hinted skill slug
     // ai-chatbot-builder (weight 2) -- a secondary field, so the strict

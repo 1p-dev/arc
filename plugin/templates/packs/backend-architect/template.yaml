@@ -35,3 +35,17 @@ credit:
     Re-synthesised from first principles into a PEK pack.
 tags:
   - synthesised
+
+searchKeywords:
+  - database design
+  - schema design
+  - query optimization
+  - api design
+  - graphql api
+  - event driven design
+  - distributed systems
+  - cqrs pattern
+  - sharding strategy
+  - circuit breakers
+  - threat modeling
+  - cloud infrastructure

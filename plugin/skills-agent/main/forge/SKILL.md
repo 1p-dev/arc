@@ -8,8 +8,6 @@ metadata:
 disable-model-invocation: true
 ---
 
-> **Engineering reference: [ARCHITECTURE.md](ARCHITECTURE.md)** (pack format, template registry, RPC surface). Read it when editing Forge code, not when using the pane.
-
 # The Forge
 
 The Forge is a **read-only catalogue** in the right panel: the operator browses

@@ -204,6 +204,46 @@ describe("renderTemplateSection", () => {
   });
 });
 
+describe("searchKeywords + idf over the lite index", () => {
+  it("projects searchKeywords into the lite shape and matches via alias", async () => {
+    await writeIndex([
+      indexEntry({ searchKeywords: ["zzgetaway", "zzairfare deals"] }),
+    ]);
+    const all = await listTemplatesLite();
+    expect(all.find((x) => x.id === "zz-lite-template")?.searchKeywords).toEqual([
+      "zzgetaway",
+      "zzairfare deals",
+    ]);
+    // Alias-only hit qualifies even in strict mode (weight 4 >= primary gate).
+    const hits = await searchForgeTemplates("zzgetaway", 10);
+    expect(hits.find((r) => r.template.id === "zz-lite-template")?.score).toBe(4);
+  });
+
+  it("idf downweights corpus-common tokens so rare-token matches outrank them", async () => {
+    // "zzalpha" appears in 9 descriptions (common); "zzbeta" in exactly 1 (rare).
+    const padders = Array.from({ length: 8 }, (_, i) =>
+      indexEntry({
+        id: `zz-pad-${i}`,
+        name: `Pad${i}`,
+        description: `A padder that mentions zzalpha in passing.`,
+      }),
+    );
+    await writeIndex([
+      ...padders,
+      indexEntry({ id: "zz-common", name: "Comm", description: "All about zzalpha work." }),
+      indexEntry({ id: "zz-rare", name: "Rare", description: "All about zzbeta work." }),
+    ]);
+
+    const hits = await searchForgeTemplates("zzalpha zzbeta", 20);
+    const common = hits.find((r) => r.template.id === "zz-common");
+    const rare = hits.find((r) => r.template.id === "zz-rare");
+    expect(rare).toBeDefined();
+    expect(common).toBeDefined();
+    // Same field weight (description), same coverage -- only idf separates them.
+    expect(rare!.score).toBeGreaterThan(common!.score);
+  });
+});
+
 describe("listForgeTemplatesByCategory", () => {
   it("groups templates by category", async () => {
     await writeIndex([

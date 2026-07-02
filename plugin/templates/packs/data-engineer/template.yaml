@@ -37,3 +37,16 @@ credit:
 
 tags:
   - synthesised
+searchKeywords:
+  - etl pipeline
+  - ingestion pipeline
+  - dbt models
+  - warehouse modeling
+  - streaming pipeline
+  - kafka
+  - airflow dag
+  - backfill
+  - web scraping
+  - schema contract
+  - freshness check
+  - cdc connector
