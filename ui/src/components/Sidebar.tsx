@@ -462,6 +462,35 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     }
   };
 
+  // Sticky-header push fade. When the next day group's header pushes the
+  // current stuck one up past the container top, the outgoing header's text
+  // stays visible sliding over the top strip of the list -- an ugly artefact.
+  // Fade the header's CHILDREN out in proportion to how far it's been pushed
+  // (via a CSS var read by the `[&>*]:opacity-...` class on each header) while
+  // keeping the header's own opaque bg-sidebar, so the outgoing strip reads as
+  // blank space sliding under a cover. The bg must stay: the Pinned header is a
+  // direct child of the scroll content so it sticks for the whole scroll and
+  // sits beneath every later header -- a transparent outgoing strip would let
+  // it peek through mid-swap. Direct style writes (no re-render), paint-only.
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const updateHeaderPushFade = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const containerTop = el.getBoundingClientRect().top;
+    el.querySelectorAll<HTMLElement>("[data-push-header]").forEach((h) => {
+      const r = h.getBoundingClientRect();
+      const push = containerTop - r.top; // >0 once the header is being pushed out
+      const fade = push <= 0 ? 1 : Math.max(0, 1 - push / Math.max(1, r.height * 0.6));
+      h.style.setProperty("--push-fade", String(fade));
+      // A pushed header's (invisible) button shouldn't swallow clicks.
+      h.style.pointerEvents = fade < 1 ? "none" : "";
+    });
+  }, []);
+  // Re-evaluate when the list content changes (headers move without a scroll).
+  useEffect(() => {
+    updateHeaderPushFade();
+  }, [updateHeaderPushFade, groups, visiblePins, pickingAgent]);
+
   if (loading && sessions.length === 0) {
     return <div className="flex-1 min-h-0" />;
   }
@@ -493,8 +522,10 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
           no scrollbar) instead of shifting with the chat list. */}
       <div className="px-3 shrink-0 mb-1">{agentSwitcher}</div>
       <div
+        ref={scrollRef}
         className="flex-1 min-h-0 overflow-y-auto scrollbar-thin-fade pl-2"
         onScroll={(e) => {
+          updateHeaderPushFade();
           const el = e.currentTarget;
           if (hasMore && !loading && el.scrollHeight - el.scrollTop - el.clientHeight < 280) {
             loadMore();
@@ -537,7 +568,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
       {/* Pinned section */}
       {pinnedSessions.length > 0 && (
         <>
-          <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar">
+          <div data-push-header className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]">
             <button
               onClick={() => navigate("/search?scope=sessions&pinned=1")}
               className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
@@ -614,7 +645,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
       ) : (
         groups.map((group, gi) => (
           <div key={group.label}>
-            <div className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar">
+            <div data-push-header className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]">
               <button
                 onClick={() => navigate("/search?scope=sessions")}
                 className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap hover:text-foreground transition-colors"
