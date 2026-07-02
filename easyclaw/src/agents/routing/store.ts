@@ -226,6 +226,12 @@ export function maintainRoutingStore(params?: { liveSessionKeys?: ReadonlySet<st
   if (mutated) {
     bump(s);
   }
+  if (agedUnavailable > 0) {
+    // Cleared flags change what the compiler skips; nudge live UI surfaces
+    // (Ignored pills, the shrink banner) to refetch. Log-only before the
+    // gateway wires the event sink, so the boot-time pass is harmless.
+    emitRouteEvent({ type: "route.table_updated" });
+  }
   return { expiredActivations, sweptSessionRows, agedUnavailable };
 }
 
@@ -678,6 +684,11 @@ export function purgeStaleUnavailable(currentCatalogSignature: string): number {
   ).n;
   if (before !== after) {
     bump(s);
+    // Flags were re-tried (model/provider change): tell live UI surfaces so
+    // stale Ignored pills / shrink banners clear without a reload. No loop:
+    // the refetch's primeRouterCatalog sees an unchanged signature and purges
+    // nothing on the next pass.
+    emitRouteEvent({ type: "route.table_updated" });
   }
   return before - after;
 }

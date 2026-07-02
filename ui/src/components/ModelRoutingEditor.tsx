@@ -162,23 +162,26 @@ export function ModelRoutingEditor({
   const resolveModel = (id: string) =>
     connectedModels.find((m) => `${m.provider}/${m.id}` === id || m.id === id);
 
-  // Why the router would skip this row, if it would. Flag matches come from
-  // the gateway (authoritative); the "not connected" case is a client-side
-  // read of the same catalogue the gateway filters against. Guarded on a
-  // non-empty connectedModels so a loading list can't mark everything.
+  // Why the router would skip this row, if it would. ONLY the gateway's
+  // routing_unavailable flags decide — the compiler writes a flag for every
+  // chain entry it drops, so they are the authoritative signal. (A client-side
+  // "not in connectedModels" heuristic was removed here: it false-positived on
+  // alias/bare-id entries the gateway resolves fine.) A bare-id entry is
+  // flagged under the gateway's normalized "provider/id" key, so bare rows
+  // also match a flag by its model segment.
   const resolveIgnoredTitle = (id: string): string | undefined => {
     const m = resolveModel(id);
     const keys = m ? [`${m.provider}/${m.id}`, id] : [id];
-    const flagged = unavailableModels?.find((u) => keys.includes(u.modelKey));
-    if (flagged) {
-      return flagged.reason === "model_not_found"
-        ? "Routing skips this model: its provider reported it as not found. Remove or replace it — it cannot serve as a fallback."
-        : "Routing skips this model: it is not in the model catalogue (removed, renamed, or its provider is gone). Remove or replace it — it cannot serve as a fallback.";
-    }
-    if (!m && connectedModels.length > 0) {
-      return "This model is not among your connected models — its provider may be disconnected or the id unknown. Routing skips entries the catalogue does not know.";
-    }
-    return undefined;
+    const bare = !id.includes("/");
+    const flagged = unavailableModels?.find(
+      (u) =>
+        keys.includes(u.modelKey) ||
+        (bare && u.modelKey.slice(u.modelKey.indexOf("/") + 1) === id),
+    );
+    if (!flagged) return undefined;
+    return flagged.reason === "model_not_found"
+      ? "Routing skips this model: its provider reported it as not found. Remove or replace it — it cannot serve as a fallback."
+      : "Routing skips this model: it is not in the model catalogue (removed, renamed, or its provider is gone). Remove or replace it — it cannot serve as a fallback.";
   };
 
   const resolveProvider = (id: string): string | undefined => {

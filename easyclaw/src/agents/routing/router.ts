@@ -351,13 +351,17 @@ function resolveListRef(params: {
       announceOnce(params.compiled.cacheKey, `unknown role "${params.use.role}"`, params.where);
       return null;
     }
-    return compileChain({
+    const chain = compileChain({
       models: curatedModelsForRole(params.use.role),
       cacheKey: params.compiled.cacheKey,
       where: params.where,
       aliasIndex: params.compiled.aliasIndex,
       unavailable: params.compiled.unavailable,
     });
+    // A role ref is catalogue-derived: curated models the operator doesn't
+    // have are EXPECTED filtering, not a configured chain shrinking. Reporting
+    // them as dropped would bury the real signal in noise.
+    return { ...chain, dropped: [] };
   }
   return compileChain({
     models: params.use.models,
@@ -651,6 +655,13 @@ export function resolveRoute(params: {
   const ctx = params.context;
   const compiled = compileRoutes(cfg);
 
+  // Drops carried down from higher-precedence tiers that FULLY collapsed
+  // (e.g. a per-chat /model pin whose model got flagged): the fall-through is
+  // silent by design, but the winning route must still report what vanished.
+  const bypassed: RouteDroppedModel[] = [];
+  const withBypassed = (chain: CompiledChain): CompiledChain =>
+    bypassed.length > 0 ? { ...chain, dropped: [...bypassed, ...chain.dropped] } : chain;
+
   const activation = getRouteActivation(ctx.sessionId);
   if (activation) {
     const chain = resolveListRef({ use: activation.use, compiled, where: "activation" });
@@ -662,20 +673,26 @@ export function resolveRoute(params: {
         sessionId: ctx.sessionId,
       });
     }
+    if (chain) {
+      bypassed.push(...chain.dropped);
+    }
   }
 
   const sessionRoute = ctx.sessionRouting ?? getSessionRoute(ctx.sessionId);
   if (sessionRoute) {
     const chain = resolveListRef({ use: sessionRoute, compiled, where: "session" });
     if (chain && chain.refs.length > 0) {
-      return toResolved({ chain, source: "session", sessionId: ctx.sessionId });
+      return toResolved({ chain: withBypassed(chain), source: "session", sessionId: ctx.sessionId });
+    }
+    if (chain) {
+      bypassed.push(...chain.dropped);
     }
   }
 
   for (const rule of compiled.rules) {
     if (rule.predicates.every((pred) => matchesPredicate(pred, ctx))) {
       return toResolved({
-        chain: rule.chain,
+        chain: withBypassed(rule.chain),
         source: "rule",
         role: rule.role,
         matchedRuleId: rule.id,
@@ -694,7 +711,7 @@ export function resolveRoute(params: {
     const chain = resolveListRef({ use: { role: ctx.scope }, compiled, where: "capability" });
     if (chain && chain.refs.length > 0) {
       return toResolved({
-        chain,
+        chain: withBypassed(chain),
         source: "capability",
         role: ctx.scope,
         sessionId: ctx.sessionId,
@@ -704,7 +721,7 @@ export function resolveRoute(params: {
 
   if (compiled.defaultChain && compiled.defaultChain.refs.length > 0) {
     return toResolved({
-      chain: compiled.defaultChain,
+      chain: withBypassed(compiled.defaultChain),
       source: "default",
       sessionId: ctx.sessionId,
     });
@@ -719,10 +736,11 @@ export function resolveRoute(params: {
   // dropped report so the collapse stays visible on the resolved route.
   const defaultDropped = compiled.defaultChain?.dropped ?? [];
   return toResolved({
-    chain:
+    chain: withBypassed(
       defaultDropped.length > 0
         ? { ...implicit, dropped: [...defaultDropped, ...implicit.dropped] }
         : implicit,
+    ),
     source: "platform",
     sessionId: ctx.sessionId,
   });

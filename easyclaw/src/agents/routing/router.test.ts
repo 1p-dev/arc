@@ -401,6 +401,18 @@ describe("routing store", () => {
     }
   });
 
+  it("a fully collapsed per-chat pin falls through but carries its dropped report", () => {
+    freshStore();
+    writeRoutingTable({ default: { models: [SONNET] } });
+    setSessionRoute("agent:main:pinned", { models: [GPT] });
+    flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
+
+    const route = resolveRoute({ cfg: {}, context: { sessionId: "agent:main:pinned" } });
+    expect(route.source).toBe("default");
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe(SONNET);
+    expect(route.dropped).toEqual([{ ref: GPT, reason: "flagged_unavailable" }]);
+  });
+
   it("a fully collapsed default chain falls to platform but keeps the dropped report", () => {
     freshStore();
     const cfg = {
