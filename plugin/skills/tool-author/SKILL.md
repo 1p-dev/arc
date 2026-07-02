@@ -158,10 +158,15 @@ asks about a specific order. Order ids look like `ACME-123456`."
    `tool_test({ name, input, live: false, accept_dry_run: true })`.
    Any later `tool_update` resets to pending and withdraws the tool --
    re-test after every change.
-7. **Document** it on the target agent's `AGENTS.md` under
-   `## Custom tools` (see the `sandboxed-agent` skill for shape).
+7. **Index it** in the target agent's `AGENTS.md` under `## Custom tools`
+   -- a router-style table (when-the-user / call / returns) that the agent
+   reads to know what it can do. Add the row only once the tool is LIVE
+   (verified), and remove it the moment the tool is retired or an update
+   withdraws it. `manage-sandbox-tools` owns this index and its
+   keep-in-lockstep rule.
 8. **Retire** if no longer needed: `tool_retire({ name })`. Retired
-   tool names stay reserved so audit history keeps resolving.
+   tool names stay reserved so audit history keeps resolving; pull its
+   row from `## Custom tools` in the same turn.
 
 # When in doubt
 

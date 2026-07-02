@@ -82,14 +82,45 @@ targeted at that agent (`availableToAgents: ["<id>"]`) or its group
   leave the agent seeing nothing. The prefix is the namespace; the
   targeting is the grant. You need both.
 
-## 4. Introduce it in the agent's AGENTS.md
+## 4. Maintain the agent's `## Custom tools` index (AGENTS.md)
 
-The schema reaches the agent through the tool's `description`; the
-*when-to-call-it* judgement reaches it through a line you write under
-`## Custom tools` in the agent's `AGENTS.md` (`workspace_write_file` --
-you own the workspace). Keep it action-oriented: *"when a user asks to X,
-call `sandbox_y(z)`"*. See `sandboxed-agent` for the section shape. If
-you skip this, the agent has the tool but no cue to fire it.
+Every jailed agent's `AGENTS.md` carries a **router-style `## Custom
+tools` section**: the canonical index the agent reads to know what it can
+do. The schema reaches the agent through each tool's `description`; this
+section supplies the *which-tool-for-which-request* map -- one row per
+LIVE tool, action-first, so the agent picks the right tool instead of
+guessing. You own the workspace, so you write it with
+`workspace_write_file`.
+
+Shape (keep it a tight table; it is a map, not prose):
+
+```markdown
+## Custom tools
+
+| When the user... | Call | Returns |
+|---|---|---|
+| asks where their order is | `sandbox_order_status(order_id)` | status, ETA |
+| asks to book / reschedule | `sandbox_create_booking(date, party)` | booking id, confirmed time |
+```
+
+**This index is kept in lockstep with the live toolset -- that is the
+rule, not a nicety:**
+
+- **Add a row only when the tool goes LIVE** (after the `tool_test` that
+  flips it to `verified` -- step 5). A pending/unverified tool the agent
+  can't call must NOT appear, or the agent is told about a capability it
+  doesn't have.
+- **Remove the row the SAME turn a tool leaves the live set** -- on
+  `tool_retire`, and also when a `tool_update` resets it to pending
+  (that WITHDRAWS the tool until re-tested; see step 6). A row for a tool
+  the agent can't currently call is worse than no row: it makes the agent
+  promise something that fails.
+- **One source of truth:** the section must list exactly the agent's
+  currently-callable `sandbox_` tools -- no more, no less. When in doubt,
+  reconcile it against `tool_reachable` for each tool.
+
+If you skip this, the agent has the tool but no cue to fire it (or a cue
+for a tool it no longer has).
 
 ## 5. VERIFY the jailed agent can actually reach it
 
@@ -132,11 +163,13 @@ not done.
 `tool_update({ name, definition })` is an **atomic replacement**: it
 version-bumps and the previous definition is not kept on disk (v1). The
 name never changes through update. The same `sandbox_prefix_required`
-guard runs -- you can't quietly drop the prefix on a targeted tool. After
-any update that changes inputs, outputs, or trigger conditions, re-run
-step 4 (fix the AGENTS.md line) and step 5 (re-verify) -- a version bump
-that silently changes the response whitelist is exactly the kind of drift
-that breaks the agent without erroring.
+guard runs -- you can't quietly drop the prefix on a targeted tool.
+`tool_update` also **resets verification to pending and WITHDRAWS the
+tool** from its agents until you re-test -- so the moment you update,
+**pull its row from `## Custom tools`** (step 4), then re-run step 5 and
+add the row back once it re-verifies. A version bump that silently
+changes the response whitelist is exactly the kind of drift that breaks
+the agent without erroring.
 
 Rotating a key is a `tool_secret_set` overwrite -- no tool edit needed,
 same slot name. Deleting a slot (`tool_secret_delete`) leaves every tool
@@ -149,9 +182,10 @@ its tools.
 `tool_retire({ name })` soft-deletes: the tool drops out of the agent's
 allow-list immediately but the definition stays on disk so audit history
 resolves, and **the name stays reserved** -- `tool_create` refuses it
-(`name_reserved`); bring a capability back under a new name. Remove the
-corresponding `## Custom tools` line from AGENTS.md in the same pass, or the
-agent keeps being told about a tool it no longer has.
+(`name_reserved`); bring a capability back under a new name. **In the
+same turn, delete its row from `## Custom tools`** (step 4) -- a retired
+tool with a live row is the exact drift the index rule exists to prevent:
+the agent keeps promising a capability it no longer has.
 
 # What's machine-enforced (don't re-verify by hand)
 

@@ -266,26 +266,25 @@ children) -- design there, don't re-derive here.
 
 ## 6. Introduce the tool to the agent
 
-Every dynamic tool you give the agent gets a line in its `AGENTS.md`
-under a `## Custom tools` section:
+Every jailed agent's `AGENTS.md` carries a **router-style `## Custom
+tools` index** -- the map the agent reads to know what it can do:
 
 ```markdown
 ## Custom tools
 
-- `add_customer_to_crm(email, name, tags?)` -- Create a new CRM record
-  when a user asks to sign up or register. Returns the new record id.
-- `check_order_status(order_id)` -- Look up an order's current status
-  and ETA. Use when users ask "where's my order".
+| When the user... | Call | Returns |
+|---|---|---|
+| asks to sign up / register | `sandbox_add_customer_to_crm(email, name)` | new record id |
+| asks "where's my order" | `sandbox_order_status(order_id)` | status, ETA |
 ```
 
-This is how the agent learns about the tool in natural language. The
-schema arrives via the tool's description; the *when to call it*
-guidance comes from your note. Keep entries action-oriented:
-*"when a user asks to X, call Y with Z"*.
-
-Update this section whenever you add or retire a tool. You can edit
-`AGENTS.md` directly with `workspace_write_file` on the agent's
-workspace -- you own it.
+The schema arrives via each tool's description; this index supplies the
+*which-tool-for-which-request* judgement. **Keep it in lockstep with the
+live toolset:** add a row only when the tool goes live (verified), and
+remove it the moment the tool is retired or an update withdraws it -- a
+row for a tool the agent can't call makes it promise something that
+fails. Edit `AGENTS.md` with `workspace_write_file` (you own the
+workspace). The full rule lives in `manage-sandbox-tools`.
 
 ## 7. Connect the agent to a channel
 
