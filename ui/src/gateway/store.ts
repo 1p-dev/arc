@@ -72,15 +72,17 @@ const initialConnectPromise = tryInitialConnect();
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.
 //
-// Also surface the gateway connection state as toasts: one when the live
-// connection drops (for any reason) and one when it comes back. Guarded so the
-// initial connect is silent and we don't double-toast on the multi-step
-// handshake. A stable toast id means the "reconnected" toast replaces the
-// still-open "lost" toast rather than stacking.
+// Also surface REAL gateway restarts as a toast. A dropped websocket alone
+// (proxy blip, laptop sleep, reconnect storm) is not a restart and shows
+// nothing -- the connection indicator already covers the down state. Restart
+// detection compares `snapshot.bootedAtMs` (the UTC instant the gateway
+// process booted, constant per boot) across reconnects: a moved marker is a
+// real restart. Older gateways without the marker fall back to toasting on
+// every reconnect. Guarded so the initial connect is silent and we don't
+// double-toast on the multi-step handshake.
 // A single stable toast id for ALL gateway connection state, so there is only
-// ever one gateway toast on screen -- a "reconnected" replaces the open "lost"
-// in place, and rapid flaps update that one toast rather than stacking three
-// "Gateway reconnected" toasts.
+// ever one gateway toast on screen -- rapid flaps update that one toast rather
+// than stacking three copies.
 const GATEWAY_CONN_TOAST = "gateway-connection";
 // Non-terminal states that mean an established connection has dropped.
 const GATEWAY_DOWN_STATUSES = new Set(["reconnecting", "error"]);
@@ -219,8 +221,14 @@ function ReloadCountdownToast({ reconnectedAt }: { reconnectedAt: string }) {
 // Rendered `unstyled` so sonner doesn't wrap our card in its own toast chrome.
 // We own the whole card at a fixed width so the layout never reflows. On a stale
 // UI build we render the auto-reload countdown (ReloadCountdownToast); otherwise
-// a plain "connection is back" notice that never auto-dismisses.
-function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): void {
+// a plain notice that never auto-dismisses. `restartConfirmed` picks the copy:
+// a bootedAtMs-verified restart says "restarted"; the no-marker fallback keeps
+// the vaguer "reconnected" so we never claim a restart we can't prove.
+function showGatewayReconnectedToast(
+  reconnectedAt: string,
+  uiStale: boolean,
+  restartConfirmed: boolean,
+): void {
   toast.custom(
     (id) =>
       uiStale
@@ -244,12 +252,14 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
               createElement(
                 "div",
                 { className: "text-sm font-medium text-foreground" },
-                "Gateway reconnected",
+                restartConfirmed ? "Gateway restarted" : "Gateway reconnected",
               ),
               createElement(
                 "div",
                 { className: "text-sm text-muted-foreground" },
-                `The live connection is back. · ${reconnectedAt}`,
+                restartConfirmed
+                  ? `The gateway restarted and is back online. · ${reconnectedAt}`
+                  : `The live connection is back. · ${reconnectedAt}`,
               ),
             ),
             createElement(
@@ -272,6 +282,9 @@ function showGatewayReconnectedToast(reconnectedAt: string, uiStale: boolean): v
   );
 }
 
+// bootedAtMs reported by the gateway process on the previous connect. Primed
+// on the (silent) initial connect; compared on every reconnect.
+let lastGatewayBootMs: number | null = null;
 // Bumped per reconnect episode so a slow staleness probe from an earlier
 // episode can never overwrite a newer toast.
 let reconnectEpoch = 0;
@@ -283,18 +296,33 @@ gatewayClient.onStatus((status) => {
     invalidateServerConfig();
     invalidateWorkspaceList();
     gatewayClient.request("sessions.subscribe").catch(() => {});
+    // The hello-ok snapshot is already stored when status flips to connected.
+    const bootMs = gatewayClient.snapshot?.bootedAtMs ?? null;
     if (gatewayConnectionDown) {
       gatewayConnectionDown = false;
+      // Restart iff the boot marker moved. When either side of the comparison
+      // is missing (gateway predates bootedAtMs) we can't tell, so fall back
+      // to the old behaviour of toasting on every reconnect -- but with the
+      // unconfirmed "reconnected" copy.
+      const restartConfirmed =
+        bootMs !== null && lastGatewayBootMs !== null && bootMs !== lastGatewayBootMs;
+      const markerMissing = bootMs === null || lastGatewayBootMs === null;
       const reconnectedAt = nowLocalTime();
       const epoch = ++reconnectEpoch;
-      showGatewayReconnectedToast(reconnectedAt, uiBuildKnownStale());
-      // The gateway just came back, possibly from an update. Ask it which UI
-      // build it serves now; if it differs from the loaded bundle, redraw the
-      // toast with the red Reload affordance (same id, replaces in place).
+      if (restartConfirmed || markerMissing) {
+        showGatewayReconnectedToast(reconnectedAt, uiBuildKnownStale(), restartConfirmed);
+      }
+      // Re-check the served UI build even when the boot marker says "same
+      // process" (belt and braces -- a stale bundle must always offer the
+      // reload). If it differs from the loaded bundle, redraw the toast with
+      // the red Reload affordance (same id, replaces in place).
       void checkUiBuildStale().then((stale) => {
-        if (stale && epoch === reconnectEpoch) showGatewayReconnectedToast(reconnectedAt, true);
+        if (stale && epoch === reconnectEpoch) {
+          showGatewayReconnectedToast(reconnectedAt, true, restartConfirmed);
+        }
       });
     }
+    lastGatewayBootMs = bootMs;
     gatewayEverConnected = true;
   } else if (GATEWAY_DOWN_STATUSES.has(status) && gatewayEverConnected && !gatewayConnectionDown) {
     // No "connection lost" toast -- the UI already surfaces the down state

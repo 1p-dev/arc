@@ -13,6 +13,11 @@ import { normalizeMainKey } from "../../routing/session-key.js";
 import { resolveGatewayAuth } from "../auth.js";
 import type { Snapshot } from "../protocol/index.js";
 
+// The UTC instant this gateway process started, captured once. Derived from
+// process.uptime() rather than module-load time so a slow boot (module graph
+// compilation happens before this file loads) doesn't shift the marker.
+const BOOTED_AT_MS = Date.now() - Math.round(process.uptime() * 1000);
+
 let presenceVersion = 1;
 let healthVersion = 1;
 let healthCache: HealthSummary | null = null;
@@ -41,6 +46,7 @@ export function buildGatewaySnapshot(): Snapshot {
     health: emptyHealth,
     stateVersion: { presence: presenceVersion, health: healthVersion },
     uptimeMs,
+    bootedAtMs: BOOTED_AT_MS,
     // Surface resolved paths so UIs can display the true config location.
     configPath,
     stateDir: STATE_DIR,

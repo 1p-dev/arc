@@ -114,6 +114,10 @@ export interface GatewaySnapshot {
   health: HealthSnapshot;
   stateVersion?: Record<string, number>;
   uptimeMs?: number;
+  /** UTC ms the gateway process booted. Constant for the lifetime of one
+   *  gateway process; a changed value across reconnects means a real restart
+   *  (vs a transient websocket drop). Absent on older gateways. */
+  bootedAtMs?: number;
   authMode?: string;
   sessionDefaults?: {
     defaultAgentId: string;

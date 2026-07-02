@@ -49,6 +49,11 @@ export const SnapshotSchema = Type.Object(
     health: HealthSnapshotSchema,
     stateVersion: StateVersionSchema,
     uptimeMs: Type.Integer({ minimum: 0 }),
+    // UTC ms the gateway process started. Constant across every hello from one
+    // boot (unlike uptimeMs, which is recomputed per snapshot), so clients can
+    // compare it across reconnects to tell a real gateway restart from a
+    // transient socket drop. Optional for older peers that predate the field.
+    bootedAtMs: Type.Optional(Type.Integer({ minimum: 0 })),
     configPath: Type.Optional(NonEmptyString),
     stateDir: Type.Optional(NonEmptyString),
     sessionDefaults: Type.Optional(SessionDefaultsSchema),
