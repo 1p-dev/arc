@@ -6,15 +6,19 @@
  * - `agent.tools.set` -- write group + overrides, resolve, patch openclaw.json
  * - `agent.tools.catalogue` -- list groups + every known tool for the picker
  *
- * Config writes go through a direct openclaw.json update. The gateway's
- * config watcher detects the change and hot-reloads (agents.list[].tools is
- * in the hot path -- no SIGUSR1 needed). Run health monitor + cron are not
- * affected by tool changes.
+ * Config writes go through `mutateConfigFile` (locked composed read + atomic
+ * write + in-process runtime snapshot refresh), so the running gateway sees
+ * the change immediately -- no dependence on the config-file watcher, which
+ * never fires on k8s volumes. Resolution goes through `resolveAgentTools`,
+ * the same path the provisioning sweep uses, so operator saves keep the
+ * agent's dynamic tools and a sandboxed agent stays pinned to the jail group.
  */
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as fs from "fs/promises";
-import { writeConfigAtomic } from "../config-atomic-write.js";
 import { getConfigPath } from "../openclaw-paths.js";
+import { resolveAgentTools } from "../agent-provision.js";
+import { isActiveSandboxMode } from "../agent-sandbox.js";
+import type { AgentRole } from "../agent-workspace-bootstrap.js";
 
 import {
   getGroupTemplate,
@@ -68,14 +72,22 @@ async function handleGet(ctx: GatewayMethodContext): Promise<void> {
   }
 
   const stored = getAgentToolConfig(agentId);
-  const currentTools = await readCurrentAgentTools(agentId);
+  const entry = await readAgentEntry(agentId);
+  const currentTools = (entry?.tools as ResolvedToolConfig | undefined) ?? {};
 
   // If no stored config, report the currently-resolved group as "default" so
   // the UI can show the user which group the agent lands in today.
   const group = stored?.group ?? inferGroupFromConfig(currentTools);
   const alsoAllow = stored?.alsoAllow ?? [];
   const deny = stored?.deny ?? [];
-  const resolved = group ? resolveTools(group, { alsoAllow, deny }) : currentTools;
+  // Resolve through the SAME path set/clear writes (dynamic tools applied,
+  // sandbox pinned to the jail group) so get can never report a config that
+  // set would refuse to apply.
+  const resolved = entry
+    ? resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isActiveSandboxMode(entry.sandbox))
+    : group
+      ? resolveTools(group, { alsoAllow, deny })
+      : currentTools;
 
   ctx.respond(true, {
     agentId,
@@ -113,7 +125,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
       ctx.respond(false, { error: "clear_failed", message: String(err) });
       return;
     }
-    const fallback = await reconcileAgentTools(agentId, null, logger);
+    const fallback = await reconcileAgentTools(agentId, logger);
     ctx.respond(true, { agentId, cleared: true, resolved: fallback });
     return;
   }
@@ -137,7 +149,7 @@ async function handleSet(ctx: GatewayMethodContext, logger: Logger): Promise<voi
     return;
   }
 
-  const resolved = await reconcileAgentTools(agentId, stored, logger);
+  const resolved = await reconcileAgentTools(agentId, logger);
   ctx.respond(true, { agentId, stored, resolved });
 }
 
@@ -164,15 +176,27 @@ function sanitiseList(value: unknown): string[] {
   return value.filter((v): v is string => typeof v === "string" && v.length > 0);
 }
 
-async function readCurrentAgentTools(agentId: string): Promise<ResolvedToolConfig> {
+async function readAgentEntry(agentId: string): Promise<Record<string, any> | null> {
   try {
     const raw = await fs.readFile(getConfigPath(), "utf-8");
     const config = composeAgentsIntoConfig(JSON.parse(raw));
-    const entry = (config?.agents?.list ?? []).find((a: any) => a.id === agentId);
-    return (entry?.tools as ResolvedToolConfig | undefined) ?? {};
+    return (config?.agents?.list ?? []).find((a: any) => a.id === agentId) ?? null;
   } catch {
-    return {};
+    return null;
   }
+}
+
+/**
+ * Role derivation for resolveAgentTools, shared by get + set/clear. Mirrors
+ * the boot sweep's profile check, PLUS the deny-all signal the sweep never
+ * needs: core `passthrough` is enforced by a separate boot path the sweep
+ * skips, so without this branch a `clear` here would live-widen deny-all to
+ * the worker toolset until the next boot.
+ */
+function deriveStoredRole(entry: Record<string, any>): AgentRole {
+  if (entry.tools?.deny?.includes("*")) return "passthrough";
+  if (entry.tools?.profile === "messaging") return "coordinator";
+  return "worker";
 }
 
 /** Best-effort guess of the group for an agent that has no stored override. */
@@ -190,62 +214,39 @@ function inferGroupFromConfig(tools: ResolvedToolConfig): ToolGroup {
 }
 
 /**
- * Write the resolved tool config for an agent back to openclaw.json.
- * Re-reads the file to avoid clobbering other concurrent writers.
+ * Recompute the agent's effective tool config and write it back, live.
+ *
+ * Resolution is `resolveAgentTools` -- the SAME path the boot provisioning
+ * sweep uses -- so the stored override (just written or just cleared by the
+ * caller) is layered on the group template, the agent's dynamic tools are
+ * re-applied (`applyDynamicTools`; the old inline resolveTools() call here
+ * silently dropped them), and a sandboxed agent stays pinned to the jail
+ * group regardless of any stored override. Persisted via `mutateConfigFile`,
+ * whose atomic write also refreshes the in-process runtime snapshot -- the
+ * old `writeConfigAtomic` was disk-only and relied on a file watcher that
+ * never fires on k8s volumes.
  */
-async function reconcileAgentTools(
-  agentId: string,
-  stored: { group: ToolGroup; alsoAllow: string[]; deny: string[] } | null,
-  logger: Logger,
-): Promise<ResolvedToolConfig> {
-  let raw: string;
+async function reconcileAgentTools(agentId: string, logger: Logger): Promise<ResolvedToolConfig> {
+  let target: ResolvedToolConfig = {};
   try {
-    raw = await fs.readFile(getConfigPath(), "utf-8");
-  } catch (err) {
-    logger.warn(`agent.tools.set: failed to read openclaw.json: ${String(err)}`);
-    return {};
-  }
-  let config: any;
-  try {
-    config = composeAgentsIntoConfig(JSON.parse(raw));
-  } catch (err) {
-    logger.warn(`agent.tools.set: failed to parse openclaw.json: ${String(err)}`);
-    return {};
-  }
-  const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
-  if (!list) {
-    logger.warn("agent.tools.set: agents.list missing in openclaw.json");
-    return {};
-  }
-  const entry = list.find((a) => a.id === agentId);
-  if (!entry) {
-    logger.warn(`agent.tools.set: agent ${agentId} not found in openclaw.json`);
-    return {};
-  }
-
-  // If stored is null we fall back to a safe default based on the current
-  // entry's role hints. Otherwise resolve from the stored group + overrides.
-  let target: ResolvedToolConfig;
-  if (stored) {
-    target = resolveTools(stored.group, {
-      alsoAllow: stored.alsoAllow,
-      deny: stored.deny,
+    const result = await mutateConfigFile((config) => {
+      const list = Array.isArray(config?.agents?.list) ? (config.agents.list as any[]) : null;
+      const entry = list?.find((a) => a.id === agentId);
+      if (!entry) return SKIP_WRITE;
+      const isSandbox = isActiveSandboxMode(entry.sandbox);
+      target = resolveAgentTools(agentId, deriveStoredRole(entry), !!entry.default, isSandbox);
+      entry.tools = target;
+      return true;
     });
-  } else {
-    const inferred = inferGroupFromConfig(entry.tools ?? {});
-    target = resolveTools(inferred);
-  }
-
-  entry.tools = target;
-
-  try {
-    await writeConfigAtomic(getConfigPath(), config);
+    if (result === SKIP_WRITE) {
+      logger.warn(`agent.tools.set: agent ${agentId} not found in openclaw.json`);
+      return {};
+    }
     logger.info(
       `agent.tools.set: wrote ${agentId} (${target.profile ?? "no-profile"}, ${((target.allow ?? target.alsoAllow) ?? []).length} allow, ${(target.deny ?? []).length} deny)`,
     );
   } catch (err) {
     logger.warn(`agent.tools.set: failed to write openclaw.json: ${String(err)}`);
   }
-
   return target;
 }

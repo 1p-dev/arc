@@ -94,8 +94,13 @@ function defaultGroupForRole(role: AgentRole, isDefault: boolean, isSandbox: boo
  * Resolve the effective tool config for an agent by layering operator
  * overrides on top of the group template. Falls back to the role default
  * when no operator config exists. `isSandbox` pins the group to `support`.
+ *
+ * Exported as THE single resolution path: the boot sweep (below), the
+ * agent.tools.set RPC (agent-tools-rpc.ts), and any future writer must all
+ * resolve through here so dynamic tools (`applyDynamicTools`) and the sandbox
+ * support-group pin can never be dropped by a parallel implementation.
  */
-function resolveAgentTools(
+export function resolveAgentTools(
   agentId: string,
   role: AgentRole,
   isDefault: boolean,
