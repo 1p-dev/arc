@@ -154,6 +154,29 @@ export async function resolveSkill(
   return null;
 }
 
+/**
+ * Workspace-only skill resolution. For JAILED (sandboxed) agents, which may load
+ * ONLY their own `<workspace>/skills/` skills -- never global / role / custom /
+ * child. Returns null for anything outside the workspace (the caller renders it
+ * as a miss). Same host-side read as the workspace branch of resolveSkill; no
+ * fs-bridge needed (a jailed agent's pack skills are installed host-side under
+ * ~/.openclaw/workspaces/<id>/skills/).
+ */
+export async function resolveWorkspaceSkill(
+  skillName: string,
+  workspaceDir?: string,
+): Promise<ResolvedSkill | null> {
+  if (!workspaceDir) return null;
+  const hit = await findWorkspaceSkill(workspaceDir, skillName);
+  if (!hit) return null;
+  return {
+    dir: hit.dir,
+    skillFile: path.join(hit.dir, "SKILL.md"),
+    content: hit.content,
+    source: "workspace",
+  };
+}
+
 /** Read the NOTES.md sibling of a resolved skill, or null if absent. */
 export async function readSkillNotes(skillDir: string): Promise<string | null> {
   return readIfExists(path.join(skillDir, "NOTES.md"));

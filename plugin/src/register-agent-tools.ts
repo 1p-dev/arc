@@ -326,6 +326,11 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- Skills search & refresh ---
   api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId));
   api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
+  // Jailed variant: workspace-only skill loading for sandboxed agents. Gated by
+  // the SANDBOX_BUILTINS floor (non-sandbox agents never have it in their allow).
+  api.registerTool((ctx: any) =>
+    createSkillsLoadTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey, { sandbox: true }),
+  );
   api.registerTool((_ctx: any) => createSkillsRefreshTool(api.logger));
 
   // --- Tools search + load + self-management (tiered tool visibility) ---

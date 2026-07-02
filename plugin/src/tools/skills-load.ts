@@ -29,7 +29,7 @@
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
-import { resolveSkill, readSkillNotes } from "../skill-resolution.js";
+import { resolveSkill, resolveWorkspaceSkill, readSkillNotes } from "../skill-resolution.js";
 import { loadSkill } from "../skills-visibility.js";
 
 /**
@@ -117,16 +117,34 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[]): string
   ].join("\n");
 }
 
-export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, registrationSessionKey?: string) {
+export function createSkillsLoadTool(
+  workspaceDir?: string,
+  agentId?: string,
+  registrationSessionKey?: string,
+  opts?: { sandbox?: boolean },
+) {
+  const sandbox = opts?.sandbox === true;
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
   const hintedSkillsPromise = agentId
     ? resolveEffectiveHintedSkills(agentId, workspaceDir)
     : Promise.resolve(undefined);
+  // Jailed agents resolve ONLY their own workspace skills; suggestions on a miss
+  // are likewise limited to workspace-local skills (never the global catalogue).
+  const resolveOne = sandbox
+    ? (name: string) => resolveWorkspaceSkill(name, workspaceDir)
+    : (name: string) => resolveSkill(name, workspaceDir, agentId);
+  const suggest = async (name: string, limit: number): Promise<SearchableSkill[]> => {
+    const hinted = await hintedSkillsPromise;
+    const results = await searchSkills(name, limit, workspaceDir, agentRole, hinted);
+    return sandbox ? results.filter((s) => s.isWorkspaceLocal === true) : results;
+  };
   return {
-    name: "skills_load",
-    label: "Load Skill",
-    description:
-      "Load one or more skills by exact name. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
+    name: sandbox ? "sandbox_skills_load" : "skills_load",
+    label: sandbox ? "Load Workspace Skill" : "Load Skill",
+    description: sandbox
+      ? "Load one or more of YOUR OWN workspace skills by exact name. Only skills in your workspace are available to you. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
+        "Pass `preview: true` for a cheap scan (frontmatter + first ~10 body lines). Pass `persistent: true` to keep a skill loaded for the rest of this session. Misses fall back to your workspace skills that came closest."
+      : "Load one or more skills by exact name. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
       "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
       "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, survives compaction).\n\n" +
       "Workspace-local skills take precedence over global. Misses fall back to fuzzy-match suggestions.",
@@ -163,7 +181,7 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
 
       const resolved = await Promise.all(
         names.map(async (name) => {
-          const hit = await resolveSkill(name, workspaceDir, agentId);
+          const hit = await resolveOne(name);
           if (!hit) return { name, hit: null as null };
           const notes = await readSkillNotes(hit.dir);
           return { name, hit, notes };
@@ -206,8 +224,7 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
             : "";
           return warn + body + persistFooter;
         }
-        const hintedSkills = await hintedSkillsPromise;
-        const suggestions = await searchSkills(only.name, 8, workspaceDir, agentRole, hintedSkills);
+        const suggestions = await suggest(only.name, 8);
         // Single-miss legacy heading uses `#`, not `##`.
         const body = formatSuggestions(only.name, suggestions).replace(/^## /, "# ");
         return body;
@@ -257,9 +274,8 @@ export function createSkillsLoadTool(workspaceDir?: string, agentId?: string, re
       }
 
       if (misses.length > 0) {
-        const hintedSkills = await hintedSkillsPromise;
         const missBlocks = await Promise.all(
-          misses.map(async (name) => formatSuggestions(name, await searchSkills(name, 6, workspaceDir, agentRole, hintedSkills))),
+          misses.map(async (name) => formatSuggestions(name, await suggest(name, 6))),
         );
         if (hits.length === 0) {
           // All misses -- lead with a top-level heading so agents notice.
