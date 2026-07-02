@@ -411,280 +411,280 @@
       "slug": "np-akira-35",
       "name": "Akira",
       "gender": "male",
-      "description": "A Japanese man in his late forties with long black hair tied low and a black suit, serene and disciplined in a matte Japanese anime portrait; suits leadership, coaching, or governance roles.",
+      "description": "A Japanese man in his late forties with long black hair tied low and a black suit, serene and disciplined; suits leadership, coaching, or governance roles.",
       "category": "leadership"
     },
     {
       "slug": "np-amara-09",
       "name": "Amara",
       "gender": "female",
-      "description": "A thoughtful Black woman in her forties with close-cropped natural hair and a cream blazer, calm mentor energy in a matte Japanese anime portrait; suits trainer, coach, or enablement roles.",
+      "description": "A thoughtful Black woman in her forties with close-cropped natural hair and a cream blazer, calm mentor energy; suits trainer, coach, or enablement roles.",
       "category": "training"
     },
     {
       "slug": "np-aoi-02",
       "name": "Aoi",
       "gender": "female",
-      "description": "A sharp East Asian woman in her late twenties with a sleek black bob and a navy blouse, quietly analytical in a matte Japanese anime portrait; suits data analyst, BI, or research roles.",
+      "description": "A sharp East Asian woman in her late twenties with a sleek black bob and a navy blouse, quietly analytical; suits data analyst, BI, or research roles.",
       "category": "analytics"
     },
     {
       "slug": "np-arun-18",
       "name": "Arun",
       "gender": "male",
-      "description": "A South Asian man in his fifties with thick grey hair and a neat moustache in a warm brown cardigan, patient and thoughtful in a matte Japanese anime portrait; suits strategy, mentoring, or planning roles.",
+      "description": "A South Asian man in his fifties with thick grey hair and a neat moustache in a warm brown cardigan, patient and thoughtful; suits strategy, mentoring, or planning roles.",
       "category": "strategy"
     },
     {
       "slug": "np-bo-28",
       "name": "Bo",
       "gender": "male",
-      "description": "A Chinese man in his late twenties with neat black hair, thin rectangular glasses, and a midnight-blue shirt, quiet and brilliant in a matte Japanese anime portrait; suits analytics, engineering, or data roles.",
+      "description": "A Chinese man in his late twenties with neat black hair, thin rectangular glasses, and a midnight-blue shirt, quiet and brilliant; suits analytics, engineering, or data roles.",
       "category": "analytics"
     },
     {
       "slug": "np-diego-13",
       "name": "Diego",
       "gender": "male",
-      "description": "A confident Latino man in his forties with close-shaved hair and a trimmed goatee in a dark blazer, decisive in a matte Japanese anime portrait; suits sales leadership, negotiation, or operations roles.",
+      "description": "A confident Latino man in his forties with close-shaved hair and a trimmed goatee in a dark blazer, decisive; suits sales leadership, negotiation, or operations roles.",
       "category": "sales"
     },
     {
       "slug": "np-elias-05",
       "name": "Elias",
       "gender": "male",
-      "description": "A seasoned white man in his forties with salt-and-pepper hair and beard in a grey suit, steady and authoritative in a matte Japanese anime portrait; suits executive, coach, or advisor roles.",
+      "description": "A seasoned white man in his forties with salt-and-pepper hair and beard in a grey suit, steady and authoritative; suits executive, coach, or advisor roles.",
       "category": "leadership"
     },
     {
       "slug": "np-freya-15",
       "name": "Freya",
       "gender": "female",
-      "description": "A Nordic woman in her late twenties with pale blonde hair in a loose braid and a slate-blue sweater, calm and direct in a matte Japanese anime portrait; suits legal, compliance, or review roles.",
+      "description": "A Nordic woman in her late twenties with pale blonde hair in a loose braid and a slate-blue sweater, calm and direct; suits legal, compliance, or review roles.",
       "category": "legal"
     },
     {
       "slug": "np-grace-29",
       "name": "Grace",
       "gender": "female",
-      "description": "An older Black woman in her sixties with elegant grey locs and a deep purple scarf, kind and formidable in a matte Japanese anime portrait; suits support, care, or senior advisory roles.",
+      "description": "An older Black woman in her sixties with elegant grey locs and a deep purple scarf, kind and formidable; suits support, care, or senior advisory roles.",
       "category": "support"
     },
     {
       "slug": "np-hana-17",
       "name": "Hana",
       "gender": "female",
-      "description": "A Japanese woman in her twenties with short pink-tinted hair and a black bomber jacket, bright and focused in a matte Japanese anime portrait; suits creative, social, or campaign roles.",
+      "description": "A Japanese woman in her twenties with short pink-tinted hair and a black bomber jacket, bright and focused; suits creative, social, or campaign roles.",
       "category": "creative"
     },
     {
       "slug": "np-hassan-08",
       "name": "Hassan",
       "gender": "male",
-      "description": "A grounded Middle Eastern man in his thirties with short dark hair and beard in a teal shirt, dependable and calm in a matte Japanese anime portrait; suits operations, project management, or logistics roles.",
+      "description": "A grounded Middle Eastern man in his thirties with short dark hair and beard in a teal shirt, dependable and calm; suits operations, project management, or logistics roles.",
       "category": "ops"
     },
     {
       "slug": "np-imani-21",
       "name": "Imani",
       "gender": "female",
-      "description": "A Black woman in her fifties with short silver curls in an ivory blouse and dark blazer, calm and powerful in a matte Japanese anime portrait; suits leadership, advisory, or coaching roles.",
+      "description": "A Black woman in her fifties with short silver curls in an ivory blouse and dark blazer, calm and powerful; suits leadership, advisory, or coaching roles.",
       "category": "leadership"
     },
     {
       "slug": "np-jalen-32",
       "name": "Jalen",
       "gender": "male",
-      "description": "A Black man in his late twenties with a high fade and a red varsity jacket, lively and ambitious in a matte Japanese anime portrait; suits social, outreach, or growth roles.",
+      "description": "A Black man in his late twenties with a high fade and a red varsity jacket, lively and ambitious; suits social, outreach, or growth roles.",
       "category": "social"
     },
     {
       "slug": "np-kenji-01",
       "name": "Kenji",
       "gender": "male",
-      "description": "A composed East Asian man in his early thirties with short black hair and a charcoal shirt, calm and precise in a matte Japanese anime portrait; suits software engineer, backend developer, or systems roles.",
+      "description": "A composed East Asian man in his early thirties with short black hair and a charcoal shirt, calm and precise; suits software engineer, backend developer, or systems roles.",
       "category": "dev"
     },
     {
       "slug": "np-kofi-37",
       "name": "Kofi",
       "gender": "male",
-      "description": "A Ghanaian man in his forties with a shaved head and close beard in a patterned indigo shirt, thoughtful and builder-like in a matte Japanese anime portrait; suits development, architecture, or systems roles.",
+      "description": "A Ghanaian man in his forties with a shaved head and close beard in a patterned indigo shirt, thoughtful and builder-like; suits development, architecture, or systems roles.",
       "category": "dev"
     },
     {
       "slug": "np-leila-27",
       "name": "Leila",
       "gender": "female",
-      "description": "A Persian woman in her forties with long dark waves and silver earrings in a black blazer, elegant and composed in a matte Japanese anime portrait; suits legal, compliance, or strategy roles.",
+      "description": "A Persian woman in her forties with long dark waves and silver earrings in a black blazer, elegant and composed; suits legal, compliance, or strategy roles.",
       "category": "legal"
     },
     {
       "slug": "np-lina-14",
       "name": "Lina",
       "gender": "female",
-      "description": "A Middle Eastern woman in her early thirties wearing a soft charcoal hijab and deep green blouse, composed and intelligent in a matte Japanese anime portrait; suits support, customer success, or coordination roles.",
+      "description": "A Middle Eastern woman in her early thirties wearing a soft charcoal hijab and deep green blouse, composed and intelligent; suits support, customer success, or coordination roles.",
       "category": "support"
     },
     {
       "slug": "np-luca-10",
       "name": "Luca",
       "gender": "male",
-      "description": "A friendly Mediterranean man in his late twenties with wavy brown hair and light stubble in a forest-green overshirt, open and curious in a matte Japanese anime portrait; suits content, research, or community roles.",
+      "description": "A friendly Mediterranean man in his late twenties with wavy brown hair and light stubble in a forest-green overshirt, open and curious; suits content, research, or community roles.",
       "category": "content"
     },
     {
       "slug": "np-mateo-03",
       "name": "Mateo",
       "gender": "male",
-      "description": "A charismatic Latino man in his mid-thirties with dark curls and a trimmed beard in an olive jacket, warm and persuasive in a matte Japanese anime portrait; suits account executive, sales, or partnerships roles.",
+      "description": "A charismatic Latino man in his mid-thirties with dark curls and a trimmed beard in an olive jacket, warm and persuasive; suits account executive, sales, or partnerships roles.",
       "category": "sales"
     },
     {
       "slug": "np-mei-11",
       "name": "Mei",
       "gender": "female",
-      "description": "An East Asian woman in her fifties with elegant silver-streaked hair in a low bun and a navy blazer, wise and focused in a matte Japanese anime portrait; suits finance, governance, or advisory roles.",
+      "description": "An East Asian woman in her fifties with elegant silver-streaked hair in a low bun and a navy blazer, wise and focused; suits finance, governance, or advisory roles.",
       "category": "finance"
     },
     {
       "slug": "np-mikkel-30",
       "name": "Mikkel",
       "gender": "male",
-      "description": "A Scandinavian man in his thirties with sandy blond hair and a short beard in a navy wool coat, clear and practical in a matte Japanese anime portrait; suits operations, logistics, or delivery roles.",
+      "description": "A Scandinavian man in his thirties with sandy blond hair and a short beard in a navy wool coat, clear and practical; suits operations, logistics, or delivery roles.",
       "category": "ops"
     },
     {
       "slug": "np-mira-33",
       "name": "Mira",
       "gender": "female",
-      "description": "A South Asian woman in her fifties with silver-streaked black hair and an emerald sari-inspired blouse, graceful and leaderly in a matte Japanese anime portrait; suits finance, governance, or executive roles.",
+      "description": "A South Asian woman in her fifties with silver-streaked black hair and an emerald sari-inspired blouse, graceful and leaderly; suits finance, governance, or executive roles.",
       "category": "finance"
     },
     {
       "slug": "np-naomi-06",
       "name": "Naomi",
       "gender": "female",
-      "description": "A vibrant Black woman in her late twenties with natural curls and a mustard top, creative and upbeat in a matte Japanese anime portrait; suits designer, content creator, or brand roles.",
+      "description": "A vibrant Black woman in her late twenties with natural curls and a mustard top, creative and upbeat; suits designer, content creator, or brand roles.",
       "category": "creative"
     },
     {
       "slug": "np-niko-26",
       "name": "Niko",
       "gender": "androgynous",
-      "description": "An androgynous white person in their twenties with a platinum pixie cut and a black hoodie under a tailored coat, sly and creative in a matte Japanese anime portrait; suits design, brand, or front-end roles.",
+      "description": "An androgynous white person in their twenties with a platinum pixie cut and a black hoodie under a tailored coat, sly and creative; suits design, brand, or front-end roles.",
       "category": "design"
     },
     {
       "slug": "np-omar-24",
       "name": "Omar",
       "gender": "male",
-      "description": "A North African man in his forties with wavy dark hair and a trimmed beard in a sand-colored jacket, generous and confident in a matte Japanese anime portrait; suits operations, coordination, or partnerships roles.",
+      "description": "A North African man in his forties with wavy dark hair and a trimmed beard in a sand-colored jacket, generous and confident; suits operations, coordination, or partnerships roles.",
       "category": "ops"
     },
     {
       "slug": "np-pavel-22",
       "name": "Pavel",
       "gender": "male",
-      "description": "An Eastern European man in his thirties with a shaved head and short beard in a black turtleneck, intense and disciplined in a matte Japanese anime portrait; suits security, audit, or incident roles.",
+      "description": "An Eastern European man in his thirties with a shaved head and short beard in a black turtleneck, intense and disciplined; suits security, audit, or incident roles.",
       "category": "security"
     },
     {
       "slug": "np-priya-04",
       "name": "Priya",
       "gender": "female",
-      "description": "A poised South Asian woman in her early thirties with long dark hair and a burgundy blazer, strategic and assured in a matte Japanese anime portrait; suits strategist, consultant, or product-marketing roles.",
+      "description": "A poised South Asian woman in her early thirties with long dark hair and a burgundy blazer, strategic and assured; suits strategist, consultant, or product-marketing roles.",
       "category": "strategy"
     },
     {
       "slug": "np-quinn-12",
       "name": "Quinn",
       "gender": "androgynous",
-      "description": "An androgynous person in their early thirties with short copper hair, round glasses, and a black cardigan, clever and observant in a matte Japanese anime portrait; suits research, analysis, or editorial roles.",
+      "description": "An androgynous person in their early thirties with short copper hair, round glasses, and a black cardigan, clever and observant; suits research, analysis, or editorial roles.",
       "category": "research"
     },
     {
       "slug": "np-rina-23",
       "name": "Rina",
       "gender": "female",
-      "description": "A Filipina woman in her late twenties with long black hair and round glasses in a cream knit top, warm and precise in a matte Japanese anime portrait; suits email, comms, or documentation roles.",
+      "description": "A Filipina woman in her late twenties with long black hair and round glasses in a cream knit top, warm and precise; suits email, comms, or documentation roles.",
       "category": "email"
     },
     {
       "slug": "np-rowan-34",
       "name": "Rowan",
       "gender": "androgynous",
-      "description": "An androgynous person in their forties with auburn hair tied back and a charcoal vest over a white shirt, calm and mediating in a matte Japanese anime portrait; suits coordination, facilitation, or project roles.",
+      "description": "An androgynous person in their forties with auburn hair tied back and a charcoal vest over a white shirt, calm and mediating; suits coordination, facilitation, or project roles.",
       "category": "coordination"
     },
     {
       "slug": "np-sabine-36",
       "name": "Sabine",
       "gender": "female",
-      "description": "A white woman in her thirties with a short dark pixie cut and a red turtleneck, sharp and independent in a matte Japanese anime portrait; suits security, investigation, or audit roles.",
+      "description": "A white woman in her thirties with a short dark pixie cut and a red turtleneck, sharp and independent; suits security, investigation, or audit roles.",
       "category": "security"
     },
     {
       "slug": "np-selene-31",
       "name": "Selene",
       "gender": "female",
-      "description": "A Greek woman in her early thirties with black wavy hair, white shirt, and black blazer, cool and strategic in a matte Japanese anime portrait; suits strategy, product, or planning roles.",
+      "description": "A Greek woman in her early thirties with black wavy hair, white shirt, and black blazer, cool and strategic; suits strategy, product, or planning roles.",
       "category": "strategy"
     },
     {
       "slug": "np-sora-07",
       "name": "Sora",
       "gender": "androgynous",
-      "description": "An androgynous East Asian person in their twenties with a silver undercut and black turtleneck, cool and modern in a matte Japanese anime portrait; suits product designer, UX, or art-direction roles.",
+      "description": "An androgynous East Asian person in their twenties with a silver undercut and black turtleneck, cool and modern; suits product designer, UX, or art-direction roles.",
       "category": "design"
     },
     {
       "slug": "np-talia-38",
       "name": "Talia",
       "gender": "female",
-      "description": "A young woman of mixed East Asian and European heritage with long ash-brown hair and a pale lilac sweater, gentle and exacting in a matte Japanese anime portrait; suits creative, editorial, or design roles.",
+      "description": "A young woman of mixed East Asian and European heritage with long ash-brown hair and a pale lilac sweater, gentle and exacting; suits creative, editorial, or design roles.",
       "category": "creative"
     },
     {
       "slug": "np-tariq-16",
       "name": "Tariq",
       "gender": "male",
-      "description": "A Black man in his early thirties with short locs pulled back and a maroon hoodie under a black jacket, relaxed and inventive in a matte Japanese anime portrait; suits developer, automation, or prototyping roles.",
+      "description": "A Black man in his early thirties with short locs pulled back and a maroon hoodie under a black jacket, relaxed and inventive; suits developer, automation, or prototyping roles.",
       "category": "dev"
     },
     {
       "slug": "np-theo-20",
       "name": "Theo",
       "gender": "male",
-      "description": "A white man in his late twenties with messy auburn hair and freckles in a denim jacket, curious and playful in a matte Japanese anime portrait; suits content, copy, or community roles.",
+      "description": "A white man in his late twenties with messy auburn hair and freckles in a denim jacket, curious and playful; suits content, copy, or community roles.",
       "category": "content"
     },
     {
       "slug": "np-victor-39",
       "name": "Victor",
       "gender": "male",
-      "description": "A white man in his sixties with swept-back grey hair and a black rollneck, composed and veteran in a matte Japanese anime portrait; suits advisor, mentor, or executive roles.",
+      "description": "A white man in his sixties with swept-back grey hair and a black rollneck, composed and veteran; suits advisor, mentor, or executive roles.",
       "category": "advisory"
     },
     {
       "slug": "np-yara-25",
       "name": "Yara",
       "gender": "female",
-      "description": "A Latina woman in her thirties with shoulder-length dark curls and a terracotta blouse, direct and confident in a matte Japanese anime portrait; suits sales, account management, or outreach roles.",
+      "description": "A Latina woman in her thirties with shoulder-length dark curls and a terracotta blouse, direct and confident; suits sales, account management, or outreach roles.",
       "category": "sales"
     },
     {
       "slug": "np-zadie-19",
       "name": "Zadie",
       "gender": "female",
-      "description": "A Black woman in her thirties with long braids and gold earrings in a deep blue blazer, confident and analytical in a matte Japanese anime portrait; suits analytics, research, or operations roles.",
+      "description": "A Black woman in her thirties with long braids and gold earrings in a deep blue blazer, confident and analytical; suits analytics, research, or operations roles.",
       "category": "analytics"
     },
     {
       "slug": "np-zahra-40",
       "name": "Zahra",
       "gender": "female",
-      "description": "A North African woman in her late twenties with curly dark hair and a gold nose ring in a black jacket over a coral top, bold and curious in a matte Japanese anime portrait; suits prospecting, research, or outreach roles.",
+      "description": "A North African woman in her late twenties with curly dark hair and a gold nose ring in a black jacket over a coral top, bold and curious; suits prospecting, research, or outreach roles.",
       "category": "prospecting"
     },
     {
