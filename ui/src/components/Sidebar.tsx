@@ -285,8 +285,16 @@ const PINS_EXPANDED = 50;
 export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } = {}) {
   const agents = useAgentList();
   const navigate = useNavigate();
-  const { continueSession, forkSession, selectedAgentId, setSelectedAgentId } = useSession();
+  const location = useLocation();
+  const { activeSession, continueSession, forkSession, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
+
+  // Highlight the open chat's row. Only meaningful on the chat surface -- on
+  // other pages activeSession lingers from the last visit, so no highlight
+  // (matching the path-based isActive of the nav items above). Keys are
+  // lowercased because deep-linked URLs can differ in case from the index.
+  const onChatSurface = location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/");
+  const activeKey = onChatSurface ? activeSession?.key.toLowerCase() : undefined;
 
   const { sessions, pinned, loading, hasMore, loadMore, refetch } = useSidebarSessions(agents, selectedAgentId);
   // When the chat surface has scoped us to one agent, label the recent group
@@ -550,6 +558,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
           <div className="space-y-0.5">
             {visiblePins.map((s) => {
               const title = displayTitle(cleanTitle(s.label || s.pinLabel || s.key) || s.key);
+              const isActive = s.key.toLowerCase() === activeKey;
               if (renamingKey === s.key) {
                 return (
                   <div key={s.key} className="px-3 py-1.5">
@@ -565,11 +574,12 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 );
               }
               return (
-                <div key={s.key} className="group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
+                <div key={s.key} className={`group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors ${isActive ? "bg-sidebar-accent" : ""}`}>
                   <button
                     onClick={() => openSession(s.key)}
                     className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                     title={title}
+                    aria-current={isActive ? "page" : undefined}
                   >
                     <Pin className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
                     <span className="truncate flex-1">{title}</span>
@@ -617,6 +627,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 const raw = sessionTitle(s) || cleanTitle(s.pinLabel ?? "") || s.key;
                 const title = displayTitle(raw);
                 const isPinned = effectivePinnedKeys.has(s.key);
+                const isActive = s.key.toLowerCase() === activeKey;
                 if (renamingKey === s.key) {
                   return (
                     <div key={s.key} className="px-3 py-1.5">
@@ -632,11 +643,12 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                   );
                 }
                 return (
-                  <div key={s.key} className="group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors">
+                  <div key={s.key} className={`group relative rounded-full hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent transition-colors ${isActive ? "bg-sidebar-accent" : ""}`}>
                     <button
                       onClick={() => openSession(s.key)}
                       className="w-full text-left px-2.5 py-1.5 text-sm font-normal text-sidebar-foreground flex items-center gap-2.5 min-w-0"
                       title={title}
+                      aria-current={isActive ? "page" : undefined}
                     >
                       {/*
                        * Figma history rows show a brand-navy speech bubble
