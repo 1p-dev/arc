@@ -21,7 +21,8 @@
  */
 
 import * as fs from "fs/promises";
-import { existsSync } from "fs";
+import { existsSync, readFileSync, readdirSync } from "fs";
+import { createHash } from "crypto";
 import * as path from "path";
 import { fileURLToPath } from "url";
 
@@ -47,13 +48,33 @@ try {
   manifest = { avatars: [] };
 }
 
+// Exclude any pool image a catalogue pack already wears as its avatar --
+// the pool is for NEW agents, and offering a face that's already a pack
+// persona would duplicate it. Matching is by content hash, so a pack
+// adopting a pool avatar later drops it from browse on the next rebuild.
+const packsDir = path.join(pluginRoot, "templates", "packs");
+const packAvatarHashes = new Set();
+if (existsSync(packsDir)) {
+  for (const id of readdirSync(packsDir)) {
+    const avatarPath = path.join(packsDir, id, "avatar.webp");
+    if (!existsSync(avatarPath)) continue;
+    packAvatarHashes.add(createHash("md5").update(readFileSync(avatarPath)).digest("hex"));
+  }
+}
+
 const entries = Array.isArray(manifest.avatars) ? manifest.avatars : [];
 const kept = [];
 let missing = 0;
+let usedByPacks = 0;
 for (const a of entries) {
   if (!a || typeof a.slug !== "string") continue;
-  if (!existsSync(path.join(poolDir, `${a.slug}.webp`))) {
+  const imgPath = path.join(poolDir, `${a.slug}.webp`);
+  if (!existsSync(imgPath)) {
     missing++;
+    continue;
+  }
+  if (packAvatarHashes.has(createHash("md5").update(readFileSync(imgPath)).digest("hex"))) {
+    usedByPacks++;
     continue;
   }
   kept.push({
@@ -71,5 +92,6 @@ await fs.writeFile(outPath, JSON.stringify({ count: kept.length, avatars: kept }
 
 console.log(
   `Avatar pool index built: ${kept.length} avatars -> ${path.relative(pluginRoot, outPath)}` +
-    (missing ? ` (${missing} catalogue entries had no image, skipped)` : ""),
+    (missing ? ` (${missing} catalogue entries had no image, skipped)` : "") +
+    (usedByPacks ? ` (${usedByPacks} excluded: image already worn by a pack)` : ""),
 );

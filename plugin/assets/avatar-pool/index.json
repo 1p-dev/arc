@@ -1,5 +1,5 @@
 {
-  "count": 147,
+  "count": 129,
   "avatars": [
     {
       "slug": "ai-lead-scoring-architect",
@@ -51,25 +51,11 @@
       "category": "analytics"
     },
     {
-      "slug": "analytics-performance-reporter",
-      "name": "Mei",
-      "gender": "female",
-      "description": "A poised woman with dark hair in a low bun and a navy tailored suit presenting soaring growth charts to a boardroom; suits performance reporter, executive-insights analyst, or business-intelligence presenter roles.",
-      "category": "analytics"
-    },
-    {
       "slug": "analytics-tracking-setup-pro",
       "name": "Nadia",
       "gender": "female",
       "description": "An intense woman with dark hair and safety glasses in a black tech jacket working glowing tag-manager and pixel-tracking code in a blue-lit server room; suits analytics-tracking engineer, GTM/tagging specialist, or martech implementation roles.",
       "category": "analytics"
-    },
-    {
-      "slug": "coder",
-      "name": "Jake",
-      "gender": "male",
-      "description": "An intense young man with tousled dark hair in a grey hoodie, hunched among glowing code editors in a dim war-room with a focused, no-nonsense stare; suits software engineer, backend developer, or debugging specialist roles.",
-      "category": "Orphan / pre-assembled"
     },
     {
       "slug": "content-analyst",
@@ -90,13 +76,6 @@
       "name": "Julian",
       "gender": "male",
       "description": "A thoughtful man in his thirties with tousled brown hair, hand resting on his chin in a warm book-lined study surrounded by annotation notes; suits long-form writer, researcher, or editorial strategist roles.",
-      "category": "content"
-    },
-    {
-      "slug": "content-newsletter-writer",
-      "name": "Nadia",
-      "gender": "female",
-      "description": "A warm, approachable woman in her early thirties with short black hair and a cozy knit cardigan, smiling amid subscriber-growth charts in a homey office; suits newsletter writer, community manager, or audience-growth roles.",
       "category": "content"
     },
     {
@@ -135,13 +114,6 @@
       "category": "copy"
     },
     {
-      "slug": "copy-editor",
-      "name": "Margot",
-      "gender": "female",
-      "description": "A stern, precise woman in her thirties with a tight dark bun and rimless glasses, in a black shirt surrounded by floating style-guide documents and reference books, exuding meticulous authority perfect for a copy editor, proofreader, or editorial standards lead.",
-      "category": "copy"
-    },
-    {
       "slug": "copy-email-copywriter",
       "name": "Julian",
       "gender": "male",
@@ -167,13 +139,6 @@
       "name": "Priya",
       "gender": "female",
       "description": "A confident woman in her thirties with straight dark hair and a grey cardigan over a white shirt, seated amid glowing lead-funnel and opt-in mockups in a warm office, radiating savvy composure suited to a lead-magnet writer, funnel strategist, or content marketer.",
-      "category": "copy"
-    },
-    {
-      "slug": "copy-script-writer",
-      "name": "Diego",
-      "gender": "male",
-      "description": "A friendly man in his late twenties with wavy dark hair and a black henley, seated in a studio between a boom mic and film camera amid floating storyboard panels, exuding creative warmth ideal for a scriptwriter, video producer, or narrative content creator.",
       "category": "copy"
     },
     {
@@ -226,13 +191,6 @@
       "category": "design"
     },
     {
-      "slug": "design-system-builder",
-      "name": "Vera",
-      "gender": "female",
-      "description": "A determined woman in her thirties with dark hair in a slicked bun and a black jacket in a server-lit studio surrounded by UI component and design-token panels; suits design-system architect, UI engineer, or component-library roles.",
-      "category": "design"
-    },
-    {
       "slug": "design-video-producer",
       "name": "Rhys",
       "gender": "male",
@@ -265,13 +223,6 @@
       "name": "Nadia",
       "gender": "female",
       "description": "A bright, smiling young woman wearing AR smart-glasses and a bold cyberpunk jacket, surrounded by colourful drag-and-drop automation nodes; suits no-code builder, automation specialist, or workflow designer roles.",
-      "category": "dev"
-    },
-    {
-      "slug": "dev-python",
-      "name": "Rahul",
-      "gender": "male",
-      "description": "A warm, approachable young man with curly dark hair in a black hoodie, backed by dual monitors of Python code and the Python logo; suits Python developer, data engineer, or automation scripter roles.",
       "category": "dev"
     },
     {
@@ -364,13 +315,6 @@
       "gender": "male",
       "description": "A man in his thirties with short dark hair and a black jacket, gazing up at a blue grid of floating design-token and email-module cards; thoughtful and precise, fitting template builder, front-end developer, or design-systems engineer roles.",
       "category": "email"
-    },
-    {
-      "slug": "finance-cash-flow-planner",
-      "name": "Julian",
-      "gender": "male",
-      "description": "A sharp-featured man in his thirties with dark swept-back hair and a tailored all-black suit, wearing an intense analytical gaze before glowing inflow-outflow charts and runway projections; suits a cash-flow planner, treasury analyst, or financial strategist.",
-      "category": "finance"
     },
     {
       "slug": "finance-pricing-architect",
@@ -485,13 +429,6 @@
       "category": "ops"
     },
     {
-      "slug": "ops-tool-stack-manager",
-      "name": "Nadia",
-      "gender": "female",
-      "description": "A sharp young woman with dark hair pulled back, in a sleek tactical tech-suit amid glowing data streams and system-architecture panels in a server room, radiating intense command; suits systems operator, tool-stack manager, or infrastructure-ops roles.",
-      "category": "ops"
-    },
-    {
       "slug": "osint-backlink-investigator",
       "name": "Theo",
       "gender": "male",
@@ -503,13 +440,6 @@
       "name": "Rune",
       "gender": "male",
       "description": "A sharp-featured man in his thirties with slicked dark hair and a grey suit, lit red by 'typosquat alert' and 'warning' dashboards, his stern intense expression fitting brand-protection, fraud-monitoring, or threat-intelligence roles.",
-      "category": "osint"
-    },
-    {
-      "slug": "osint-company-researcher",
-      "name": "Silas",
-      "gender": "male",
-      "description": "A composed man in his thirties with short hair, glasses, and a dark shirt, surrounded by floating revenue charts and filing dashboards, his focused analytical look suiting corporate researcher, due-diligence analyst, or business-intelligence roles.",
       "category": "osint"
     },
     {
@@ -576,13 +506,6 @@
       "category": "pr"
     },
     {
-      "slug": "pr-event-comms-planner",
-      "name": "Marco",
-      "gender": "male",
-      "description": "A composed man in his early thirties with neat dark hair and a sleek black shirt, standing amid stage lighting, flight cases, and event-timeline screens on a production floor; suits event-comms planner, launch producer, or PR logistics roles.",
-      "category": "pr"
-    },
-    {
       "slug": "pr-ghostwriter",
       "name": "Julian",
       "gender": "male",
@@ -608,13 +531,6 @@
       "name": "Elena",
       "gender": "female",
       "description": "A warm, thirty-something woman with dark ponytailed hair in a grey hoodie, seated in a call-centre lit by glowing conversation-tree overlays, calm and reassuring in vibe; suits call-script writer, sales-enablement, or customer-success roles.",
-      "category": "prospecting"
-    },
-    {
-      "slug": "prospecting-enrichment-specialist",
-      "name": "Adrian",
-      "gender": "male",
-      "description": "A sharp-featured young man with short dark hair and a headset in a sleek black top, framed by glowing contact-record and CRM-sync panels, intense and focused; suits data-enrichment analyst, CRM specialist, or operations roles.",
       "category": "prospecting"
     },
     {
@@ -688,13 +604,6 @@
       "category": "Orphan / pre-assembled"
     },
     {
-      "slug": "sales-audit-builder",
-      "name": "Diana",
-      "gender": "female",
-      "description": "A late-thirties woman with dark hair pulled back and a sharp, no-nonsense expression, in a charcoal suit before floating gap-analysis dashboards; suits auditors, compliance analysts, or sales-ops strategists.",
-      "category": "sales"
-    },
-    {
       "slug": "sales-case-study-builder",
       "name": "Ravi",
       "gender": "male",
@@ -702,24 +611,10 @@
       "category": "sales"
     },
     {
-      "slug": "sales-churn-prevention",
-      "name": "Nora",
-      "gender": "female",
-      "description": "A warm auburn-haired woman in her late twenties, softly smiling in a navy blouse surrounded by retention dashboards and save-campaign flows; suits customer-success managers, retention specialists, or account strategists.",
-      "category": "sales"
-    },
-    {
       "slug": "sales-coach",
       "name": "Renata",
       "gender": "female",
       "description": "A poised fifty-something woman with silver-streaked wavy hair in a navy blazer, gazing confidently past rep-development frameworks in a boardroom; suits sales coaches, enablement leads, or team mentors.",
-      "category": "sales"
-    },
-    {
-      "slug": "sales-lead-nurturer",
-      "name": "Owen",
-      "gender": "male",
-      "description": "An approachable young man with light brown hair in a dark shirt, gently smiling before a CRM nurture-pipeline overlay; suits lead-nurturing reps, CRM specialists, or relationship-focused SDRs.",
       "category": "sales"
     },
     {
@@ -804,13 +699,6 @@
       "name": "Nadia",
       "gender": "female",
       "description": "A determined woman with short curly dark hair in a navy top, framed by A/B-test results and a conversion-funnel graphic on an orange-lit screen; sharp and focused, suiting CRO optimiser, growth analyst, or experimentation-lead roles.",
-      "category": "seo"
-    },
-    {
-      "slug": "seo-global-pro",
-      "name": "Mei",
-      "gender": "female",
-      "description": "A confident woman with long dark hair in a black wrap blouse, standing before a glowing world map studded with hreflang tags and regional-market charts; polished and worldly, suiting international SEO lead, localization strategist, or global-marketing roles.",
       "category": "seo"
     },
     {
@@ -944,20 +832,6 @@
       "name": "Cyrus",
       "gender": "male",
       "description": "A sharp young man in his late twenties with slicked dark hair and a sleek leather jacket, framed by glowing micro-learning module screens; his intense, focused look suits instructional designer, learning strategist, or e-learning developer roles.",
-      "category": "training"
-    },
-    {
-      "slug": "training-skills-assessor",
-      "name": "Marcus",
-      "gender": "male",
-      "description": "A serious middle-aged man in glasses and a dark suit standing in a modern office overlaid with skill-rubric and scoring panels; his exacting, evaluative demeanor suits skills assessor, training evaluator, or competency analyst roles.",
-      "category": "training"
-    },
-    {
-      "slug": "training-tutorial-creator",
-      "name": "Diego",
-      "gender": "male",
-      "description": "A confident, friendly man in his late thirties with dark hair and a hoodie, seated in a recording studio with a mic and step-by-step tutorial storyboards; his approachable warmth suits tutorial creator, video instructor, or online course producer roles.",
       "category": "training"
     },
     {
