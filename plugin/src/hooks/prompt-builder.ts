@@ -1,8 +1,9 @@
 import * as fs from "fs/promises";
+import * as nodeFs from "node:fs";
 import * as os from "os";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getStateDir, getWorkspacesDir } from "../openclaw-paths.js";
+import { getConfigPath, getStateDir, getWorkspacesDir } from "../openclaw-paths.js";
 
 import type { Run } from "../types.js";
 import {
@@ -18,7 +19,7 @@ import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility, readSkillContent } from "../skills-visibility.js";
 import { resolveToolVisibility } from "../tools-visibility.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { readAgentEntryFile } from "../config-write.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
 import { detectPromptSource } from "../prompt-source.js";
@@ -145,19 +146,26 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         const isSandbox = isAgentSandboxed(agentId);
         let allow: string[];
         if (isSandbox) {
-          // The jail floor lives on the agent's config entry -- compose so
-          // file-backed agents resolve (their per-agent agent.json isn't in the
-          // raw list). Falls back to the raw entry, then the global default.
+          // The jail floor lives on the agent's config entry. The tools-phase
+          // hook ctx carries NO config (easyclaw builds earlyHookCtx without a
+          // config field), so ctx.config is undefined here and composing it
+          // can never resolve a file-backed agent -- read the agent's own
+          // registration file instead (the same on-disk source
+          // isAgentSandboxed composes from). Falls back to the raw entry,
+          // then the global default read from disk.
           let sbEntry = agentEntry;
           if (!sbEntry?.tools?.sandbox?.tools?.allow) {
-            try {
-              const composed = composeAgentsIntoConfig(ctx.config as any);
-              sbEntry = (composed?.agents?.list ?? []).find((a: any) => a.id === agentId) ?? sbEntry;
-            } catch { /* fall through to raw entry / global default */ }
+            sbEntry = readAgentEntryFile(agentId) ?? sbEntry;
           }
           const sb = (sbEntry?.tools?.sandbox?.tools ?? {}) as { allow?: string[]; deny?: string[] };
-          const globalSb = ((ctx.config as any)?.tools?.sandbox?.tools ?? {}) as { allow?: string[] };
-          const persistedAllow = (sb.allow && sb.allow.length > 0 ? sb.allow : globalSb.allow) ?? [];
+          let globalAllow: string[] | undefined = ((ctx.config as any)?.tools?.sandbox?.tools ?? {}).allow;
+          if (!globalAllow && !sb.allow?.length) {
+            try {
+              const diskConfig = JSON.parse(nodeFs.readFileSync(getConfigPath(), "utf-8"));
+              globalAllow = diskConfig?.tools?.sandbox?.tools?.allow;
+            } catch { /* kernel floor below still guarantees a usable set */ }
+          }
+          const persistedAllow = (sb.allow && sb.allow.length > 0 ? sb.allow : globalAllow) ?? [];
           const deny = new Set(sb.deny ?? []);
           // Guaranteed base + targeted sandbox_ dynamics via the (now-live)
           // sandbox branch of getEffectiveToolsConfig, so a jailed agent always
@@ -445,7 +453,9 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // a small G1 patch (see planning/tiered-tools-visibility/README.md).
     // Phase 1 only renders the hint table -- promotions are recorded in the
     // session map but have no observable effect until the patch ships.
-    const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
+    // Jailed agents have no tools_load, so hinting discoverable tools at them
+    // is noise -- pass isSandbox so the sandbox branch (hinted: []) applies.
+    const toolsVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, isAgentSandboxed(agentId));
     console.log(`[tools-visibility] agent=${agentId} force=${toolsVisibility.forceLoaded.length} hinted=${toolsVisibility.hinted.length} discoverable=${toolsVisibility.discoverable.length}`);
     const toolsPrompt = [
       buildHintedToolsSection(toolsVisibility.hinted),

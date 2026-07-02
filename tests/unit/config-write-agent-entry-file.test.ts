@@ -1,0 +1,81 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { readAgentEntryFile } from "../../plugin/src/config-write.js";
+
+// readAgentEntryFile is the tools-phase hook's source for a jailed agent's
+// persisted allowlist. The hook ctx carries NO config (easyclaw's
+// earlyHookCtx has no config field), so this direct per-agent file read is
+// the only path that resolves file-backed agents there -- if it breaks,
+// jailed agents silently fall back to the kernel floor and lose their
+// persisted extras (sandbox_search, sandbox_skills_load, ...).
+
+let dir: string;
+const savedEnv: Record<string, string | undefined> = {};
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-entry-file-"));
+  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH"]) {
+    savedEnv[k] = process.env[k];
+  }
+  process.env.OPENCLAW_STATE_DIR = dir;
+  delete process.env.OPENCLAW_CONFIG_PATH;
+});
+
+afterEach(() => {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function writeAgentFile(id: string, agent: Record<string, unknown> | null): void {
+  const agentDir = path.join(dir, "agents", id);
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(agentDir, "agent.json"),
+    agent === null ? "{not json" : JSON.stringify({ schemaVersion: 1, agent }),
+  );
+}
+
+describe("readAgentEntryFile", () => {
+  it("returns the inner agent entry with its sandbox tools intact", () => {
+    writeAgentFile("test", {
+      id: "test",
+      name: "Test",
+      tools: {
+        sandbox: {
+          tools: {
+            allow: ["read", "save_memory", "sandbox_search", "sandbox_skills_load"],
+            deny: ["serve_file"],
+          },
+        },
+      },
+      sandbox: { mode: "all" },
+    });
+    const entry = readAgentEntryFile("test");
+    expect(entry?.id).toBe("test");
+    expect(entry?.tools?.sandbox?.tools?.allow).toEqual([
+      "read",
+      "save_memory",
+      "sandbox_search",
+      "sandbox_skills_load",
+    ]);
+    expect(entry?.tools?.sandbox?.tools?.deny).toEqual(["serve_file"]);
+  });
+
+  it("returns undefined for a missing agent, empty id, or unparseable file", () => {
+    expect(readAgentEntryFile("nope")).toBeUndefined();
+    expect(readAgentEntryFile("")).toBeUndefined();
+    writeAgentFile("broken", null);
+    expect(readAgentEntryFile("broken")).toBeUndefined();
+  });
+
+  it("returns undefined when the wrapper has no valid agent id", () => {
+    writeAgentFile("anon", { name: "No Id" });
+    expect(readAgentEntryFile("anon")).toBeUndefined();
+  });
+});
