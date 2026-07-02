@@ -136,9 +136,13 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     // Update in-memory registry
     regAgent(merged);
 
-    // Persist profile.json
+    // Persist profile.json -- WITHOUT `model`: boot/init applies the
+    // openclaw.json model.primary override in-memory only ("runtime only,
+    // not persisted"), so writing it here would leave a stale pin in
+    // profile.json that outlives the config override being changed/removed.
+    const { model: _runtimeOnlyModel, ...persistable } = merged;
     try {
-      await persistAgentProfile(merged);
+      await persistAgentProfile(persistable);
     } catch (err) {
       api.logger.warn(`agent.profile.update: failed to persist profile: ${err}`);
     }
