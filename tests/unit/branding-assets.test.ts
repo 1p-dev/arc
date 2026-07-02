@@ -252,3 +252,63 @@ describe("site-settings/toClientSettings", () => {
     expect(client.hasUserAvatar).toBe(true);
   });
 });
+
+describe("site-settings/toClientSettings helpUrl (HELP_URL env)", () => {
+  // The env-derived help URL rides the authenticated settings RPC but is
+  // never persisted, and the pre-auth /__branding__/settings.json echo opts
+  // out. The client hands it to window.open() behind a strict ^https?://
+  // check, so only canonical http(s) hrefs may go on the wire.
+  const base = { siteName: "Meadow", siteDescription: "desc", userName: "Op" };
+  const saved = process.env.HELP_URL;
+  afterEach(() => {
+    if (saved === undefined) delete process.env.HELP_URL;
+    else process.env.HELP_URL = saved;
+  });
+
+  it("echoes a valid http(s) HELP_URL", () => {
+    process.env.HELP_URL = "https://support.example.com/easy/";
+    expect(toClientSettings(base, null).helpUrl).toBe("https://support.example.com/easy/");
+  });
+
+  it("trims surrounding whitespace", () => {
+    process.env.HELP_URL = "  https://support.example.com/  ";
+    expect(toClientSettings(base, null).helpUrl).toBe("https://support.example.com/");
+  });
+
+  it("canonicalises lenient WHATWG forms so the client's ^https?:// gate accepts them", () => {
+    // `https:host` (missing //), backslashes, and internal tabs all parse as
+    // https — echoing them raw would be silently dropped client-side and the
+    // deployment's HELP_URL would vanish without trace.
+    process.env.HELP_URL = "https:help.acme.com";
+    expect(toClientSettings(base, null).helpUrl).toBe("https://help.acme.com/");
+    process.env.HELP_URL = "https:\\\\help.acme.com\\docs";
+    expect(toClientSettings(base, null).helpUrl).toBe("https://help.acme.com/docs");
+  });
+
+  it("omits helpUrl when the env var is unset", () => {
+    delete process.env.HELP_URL;
+    expect(toClientSettings(base, null).helpUrl).toBeUndefined();
+  });
+
+  it("omits helpUrl for the pre-auth echo even when the env var is set", () => {
+    process.env.HELP_URL = "https://support.example.com/easy/";
+    const client = toClientSettings(base, null, { includeHelpUrl: false });
+    expect(client.helpUrl).toBeUndefined();
+    expect(client.siteName).toBe("Meadow");
+  });
+
+  it("rejects non-http(s), malformed, and oversized values", () => {
+    const bad = [
+      "javascript:alert(1)",
+      "data:text/html,hi",
+      "file:///etc/passwd",
+      "not a url",
+      "   ",
+      `https://example.com/${"a".repeat(2100)}`,
+    ];
+    for (const value of bad) {
+      process.env.HELP_URL = value;
+      expect(toClientSettings(base, null).helpUrl, `should reject: ${value.slice(0, 40)}`).toBeUndefined();
+    }
+  });
+});

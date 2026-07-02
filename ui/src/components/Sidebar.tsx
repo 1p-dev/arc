@@ -784,7 +784,9 @@ const SIDEBAR_DEFAULT_WIDTH = 260;
 const SIDEBAR_MIN_WIDTH = 220;
 const SIDEBAR_MAX_WIDTH = 340;
 
-const HELP_URL = "https://host.example.com/help/";
+// Built-in help centre. A deployment can point Help at its own docs via the
+// HELP_URL env var on the gateway, surfaced to the client as settings.helpUrl.
+const DEFAULT_HELP_URL = "https://host.example.com/help/";
 
 function AccountMenuContent({
   side,
@@ -797,6 +799,8 @@ function AccountMenuContent({
   onSettings: () => void;
   onLogout: () => void | Promise<void>;
 }) {
+  const { settings } = useSiteSettings();
+  const helpUrl = settings.helpUrl || DEFAULT_HELP_URL;
   return (
     <DropdownMenuContent align={align} side={side} className="min-w-[220px]">
       <DropdownMenuItem onClick={onSettings}>
@@ -804,7 +808,7 @@ function AccountMenuContent({
         Settings
       </DropdownMenuItem>
       <DropdownMenuItem
-        onClick={() => window.open(HELP_URL, "_blank", "noopener,noreferrer")}
+        onClick={() => window.open(helpUrl, "_blank", "noopener,noreferrer")}
       >
         <HelpCircle className="w-4 h-4 mr-2" strokeWidth={2} />
         Help

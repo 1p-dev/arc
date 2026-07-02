@@ -10,6 +10,35 @@ const DEFAULT_SITE_SETTINGS: SiteSettings = {
 
 const MAX_LOGO_DATA_URL_CHARS = 3_000_000;
 
+const MAX_HELP_URL_CHARS = 2048;
+
+/**
+ * Deployment-provided help-centre URL: the HELP_URL env var on the gateway
+ * process. White-label deployments point the sidebar Help item at their own
+ * docs; unset instances fall back to the UI's built-in default. Env-derived
+ * only — never persisted in site-settings.json, so the settings RPC can
+ * neither edit it nor leak it into a save. Restricted to http(s) because the
+ * client passes it straight to window.open(): a javascript:/data: value must
+ * never reach the wire.
+ */
+function resolveHelpUrl(): string | undefined {
+  const raw = process.env.HELP_URL?.trim();
+  if (!raw || raw.length > MAX_HELP_URL_CHARS) return undefined;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    // Echo the canonicalised href, never the raw string. WHATWG parsing is
+    // lenient — `https:host` (missing //), backslashes, stray tabs all parse
+    // as https — but the client re-validates with a strict `^https?://` check
+    // before window.open, so a raw echo of those forms would be silently
+    // dropped client-side and the misconfigured deployment would fall back to
+    // the default with no trace. The href is the form both sides agree on.
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface SiteSettings {
   siteName: string;
   siteDescription: string;
@@ -286,18 +315,26 @@ export async function writeSiteSettings(
  * Also the shape echoed at the unauthenticated `/__branding__/settings.json`
  * route (see register/http-routes.ts) — the login screen reads it pre-auth, so
  * it must carry the `has*` flags without the heavy dataURLs.
+ *
+ * `helpUrl` is injected here from the HELP_URL env var (see resolveHelpUrl)
+ * rather than stored: it rides the authenticated settings RPC but never
+ * touches the on-disk settings. The pre-auth `/__branding__` echo opts out
+ * via `includeHelpUrl: false` — no pre-auth surface consumes it, and an
+ * operator's help-desk URL shouldn't be published to anonymous origins
+ * (the endpoint serves with `Access-Control-Allow-Origin: *`).
  */
 export function toClientSettings(
   settings: SiteSettings,
   index?: BrandingIndex | null,
-): SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean } {
+  opts?: { includeHelpUrl?: boolean },
+): SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } {
   // Prefer the materialised BrandingIndex (authoritative on-disk truth) over the
   // raw dataURLs: if a materialise failed (disk full, rename error) the dataURL
   // is still in settings but the hosted PNG is absent, and reporting `has*: true`
   // would point the UI at a 404. The index reflects what was actually written.
   // Falls back to the dataURL presence when no index exists yet (pre-first
   // materialise — the boot reconcile writes one before any real GET).
-  const out: SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean } = {
+  const out: SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } = {
     ...settings,
     hasSiteLogo: index ? index.hasLogo : Boolean(settings.siteLogoDataUrl),
     hasTopbarLogo: index ? index.hasTopbarLogo : Boolean(settings.topbarLogoDataUrl),
@@ -306,6 +343,10 @@ export function toClientSettings(
   delete out.siteLogoDataUrl;
   delete out.topbarLogoDataUrl;
   delete out.userAvatarDataUrl;
+  if (opts?.includeHelpUrl !== false) {
+    const helpUrl = resolveHelpUrl();
+    if (helpUrl) out.helpUrl = helpUrl;
+  }
   return out;
 }
 

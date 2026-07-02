@@ -74,8 +74,10 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       // materialised index, no image dataURLs. This endpoint is reachable
       // without the gateway bearer token (favicons/manifest load pre-auth),
       // and the login screen reads it to brand itself before sign-in — the
-      // raw settings must never be echoed here.
-      const client = toClientSettings(s, await readBrandingIndex(stateDir));
+      // raw settings must never be echoed here. helpUrl is omitted too:
+      // nothing pre-auth consumes it, and this route serves with CORS *,
+      // so the operator's help-desk URL stays off the anonymous surface.
+      const client = toClientSettings(s, await readBrandingIndex(stateDir), { includeHelpUrl: false });
       return {
         siteName: s.siteName,
         siteDescription: s.siteDescription,
