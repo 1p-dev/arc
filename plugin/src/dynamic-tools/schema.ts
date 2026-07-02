@@ -29,6 +29,31 @@ export type DynamicToolImpl =
       idempotency?: { key_from: string[]; header_name?: string };
     }
   | {
+      /**
+       * Alias: wrap an EXISTING platform tool. No HTTP, no shim process, no
+       * per-tool secret -- the target executes in-process under the owner's
+       * capability; the caller only ever reaches the narrowed schema below.
+       * The target must be on the alias-target allowlist (author-time and
+       * call-time enforced): never exec/vault/serve_file-class tools.
+       */
+      kind: "alias";
+      /** Registered tool name to invoke (must be alias-allowlisted). */
+      target: string;
+      /**
+       * Author-fixed arguments for the target. Pinned always wins -- a caller
+       * input mapped onto the same target parameter is ignored.
+       */
+      pinned?: Record<string, unknown>;
+      /**
+       * Caller-input -> target-parameter name mapping. Only mapped inputs
+       * reach the target; unmapped caller fields are dropped. A missing map
+       * entry for an input field is an author choice, not an error.
+       */
+      map?: Record<string, string>;
+      /** Wall-clock timeout in ms. Defaults to 20000 if omitted. */
+      timeout_ms?: number;
+    }
+  | {
       /** v2 script handler. Reserved; not executed in v1. */
       kind: "script";
       /** Declared secret names the handler is allowed to read. */
@@ -191,10 +216,54 @@ export function validateDefinition(input: unknown): ValidationResult {
         add("impl.url", `secret reference '{{${tok}}}' not allowed in URL -- put in headers`);
       }
     }
+  } else if (def.impl.kind === "alias") {
+    const a = def.impl;
+    // Prototype-clobbering key names are rejected outright: as pinned keys or
+    // map targets they would silently vanish at JSON serialization (or swap a
+    // local prototype) instead of reaching the target -- always an author bug.
+    const forbiddenKey = (k: string) => k === "__proto__" || k === "constructor" || k === "prototype";
+    if (typeof a.target !== "string" || !NAME_RE.test(a.target)) {
+      add("impl.target", "must be a registered tool name (snake_case)");
+    }
+    if (a.pinned !== undefined && (typeof a.pinned !== "object" || a.pinned === null || Array.isArray(a.pinned))) {
+      add("impl.pinned", "must be an object of author-fixed target arguments");
+    } else if (a.pinned) {
+      for (const k of Object.keys(a.pinned)) {
+        if (forbiddenKey(k)) add(`impl.pinned.${k}`, "forbidden key name");
+      }
+    }
+    if (a.map !== undefined) {
+      if (typeof a.map !== "object" || a.map === null || Array.isArray(a.map)) {
+        add("impl.map", "must be an object mapping input field -> target parameter name");
+      } else {
+        for (const [from, to] of Object.entries(a.map)) {
+          if (typeof to !== "string" || !to) add(`impl.map.${from}`, "target parameter name must be a non-empty string");
+          else if (forbiddenKey(to) || forbiddenKey(from)) add(`impl.map.${from}`, "forbidden key name");
+          if (a.pinned && Object.prototype.hasOwnProperty.call(a.pinned, to as string)) {
+            add(`impl.map.${from}`, `maps onto pinned target parameter '${to}' -- pinned always wins, remove one`);
+          }
+        }
+      }
+    }
+    if (a.timeout_ms !== undefined) {
+      if (typeof a.timeout_ms !== "number" || a.timeout_ms < 100 || a.timeout_ms > 120_000) {
+        add("impl.timeout_ms", "must be a number in [100, 120000]");
+      }
+    }
+    // Template tokens make no sense in alias defs: pinned values are literals,
+    // caller input flows only through `map`. Reject to avoid author confusion.
+    const scanTemplates = (v: unknown, path: string) => {
+      if (typeof v === "string" && extractTemplateTokens(v).length > 0) {
+        add(path, "template placeholders are not supported in alias impls (pinned values are literals; use `map` for caller input)");
+      } else if (v && typeof v === "object") {
+        for (const [k, x] of Object.entries(v)) scanTemplates(x, `${path}.${k}`);
+      }
+    };
+    scanTemplates(a.pinned ?? {}, "impl.pinned");
   } else if (def.impl.kind === "script") {
     add("impl.kind", "script handlers are reserved; not supported in v1");
   } else {
-    add("impl.kind", "must be 'http' (v1)");
+    add("impl.kind", "must be 'http' or 'alias'");
   }
 
   // response
@@ -219,6 +288,35 @@ export function validateDefinition(input: unknown): ValidationResult {
   }
 
   return { valid: issues.length === 0, issues };
+}
+
+// ── Alias helpers ────────────────────────────────────────────────────
+
+/**
+ * Build the target tool's arguments for an alias impl: mapped caller inputs
+ * first, then pinned values on top (pinned ALWAYS wins -- callers can never
+ * override an author-fixed argument). Unmapped caller fields are dropped and
+ * reported so previews/tests can show the author what never reaches the
+ * target. Pure -- no I/O.
+ */
+export function buildAliasArgs(
+  impl: { pinned?: Record<string, unknown>; map?: Record<string, string> },
+  effectiveInput: Record<string, unknown>,
+): { args: Record<string, unknown>; dropped: string[] } {
+  const args: Record<string, unknown> = {};
+  const dropped: string[] = [];
+  const map = impl.map ?? {};
+  const pinned = impl.pinned ?? {};
+  for (const [from, to] of Object.entries(map)) {
+    if (from in effectiveInput && !Object.prototype.hasOwnProperty.call(pinned, to)) {
+      args[to] = effectiveInput[from];
+    }
+  }
+  for (const key of Object.keys(effectiveInput)) {
+    if (!(key in map)) dropped.push(key);
+  }
+  Object.assign(args, pinned);
+  return { args, dropped: dropped.sort() };
 }
 
 // ── Template helpers ─────────────────────────────────────────────────

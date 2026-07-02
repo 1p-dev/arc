@@ -234,10 +234,13 @@ Reverse with `sandbox_workspace_unshare`.
 
 ## 5. Tools (credential boundary)
 
-Anything the agent needs to do against an external system is a **custom
-tool you author**. The sandboxed agent never holds credentials -- you
-hold them in the secret store; the tool resolves them server-side at
-invocation time.
+Anything the agent needs to do beyond its jail floor is a **custom tool
+you author** -- an `alias` tool wrapping an existing platform capability
+(no HTTP, no secret), or an `http` tool calling an external API. The
+sandboxed agent never holds credentials: for http tools you hold them in
+the secret store and they resolve server-side at invocation time; for
+alias tools no secret exists at all -- the credential stays wherever the
+target platform tool already keeps it.
 
 This is where the sandbox gets its teeth: if a prompt-injection attacker
 takes over the agent, they still cannot read your keys, because the
@@ -252,33 +255,14 @@ skill; follow it rather than re-deriving here. Two hard rules it enforces:
   at author time otherwise) **and explicitly targeted at it** (`availableToAgents`
   / `availableToGroups`). That prefix + targeting is exactly what the jail's
   reachability boundary keys on.
-- **The URL origin is author-fixed.** A `{{…}}` placeholder in the scheme/host/port
-  is refused, so a prompt-injected agent can't redirect a secret-bearing tool to
-  an attacker host.
+- **The URL origin is author-fixed** (http kind). A `{{…}}` placeholder in the
+  scheme/host/port is refused, so a prompt-injected agent can't redirect a
+  secret-bearing tool to an attacker host. Alias tools have the equivalent:
+  the target is allowlisted and its pinned args always win over caller input.
 
-Quick shape:
-
-```
-// One-time per external system:
-tool_secret_set({ name: "hubspot_pat", value: "..." })
-
-// Per action the agent needs to perform (note the sandbox_ prefix):
-tool_create({ definition: {
-  name: "sandbox_add_customer_to_crm",
-  description: "Create a CRM customer record.",
-  input_schema: { required: ["email", "name"], properties: { ... } },
-  impl: {
-    kind: "http",
-    method: "POST",
-    url: "https://api.hubspot.com/crm/v3/objects/contacts",
-    headers: { "Authorization": "Bearer {{secret:hubspot_pat}}" },
-    body: { properties: { email: "{{input.email}}", firstname: "{{input.name}}" } },
-    timeout_ms: 10000,
-  },
-  response: { fields: ["id", "properties.createdate"] },
-  availableToAgents: ["support-acme"],
-}})
-```
+The definition shape, kind decision, and red-team checklists live in
+**`tool-author`** (and its `tool-author-alias` / `tool-author-http`
+children) -- design there, don't re-derive here.
 
 ## 6. Introduce the tool to the agent
 

@@ -15,8 +15,9 @@
 import { createHash, randomUUID } from "crypto";
 import { isAgentSandboxed } from "../agent-sandbox.js";
 import { getDb, sqlParams } from "../db.js";
+import { AliasTimeoutError, invokeAliasTarget, isAliasableTarget } from "./alias-targets.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
-import { extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
+import { buildAliasArgs, extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
 import { resolveSecrets } from "./secret-store.js";
 
 export interface ExecuteParams {
@@ -306,7 +307,7 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
     );
   }
 
-  if (definition.impl.kind !== "http") {
+  if (definition.impl.kind !== "http" && definition.impl.kind !== "alias") {
     return finish(
       {
         ok: false,
@@ -340,6 +341,60 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
   //     {{input.x}} for an absent optional field resolves instead of throwing.
   //     Feeds templating/idempotency below only; the audit row logs raw input.
   const effectiveInput = applyInputDefaults(definition.input_schema, input);
+
+  // ── Alias path: invoke an allowlisted platform tool in-process. No HTTP,
+  // no secrets, no templating -- pinned args + mapped caller inputs go to the
+  // target, and the result flows through the same response.fields whitelist.
+  // The allowlist is re-checked here (not only at author time) so a
+  // hand-edited definition on disk cannot reach a non-aliasable tool.
+  if (definition.impl.kind === "alias") {
+    const aliasImpl = definition.impl;
+    if (!isAliasableTarget(aliasImpl.target)) {
+      return finish(
+        {
+          ok: false,
+          payload: null,
+          error: {
+            code: "unaliasable_target",
+            message: `target '${aliasImpl.target}' is not on the alias-target allowlist`,
+          },
+          meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
+        },
+        null,
+        0,
+        "unaliasable_target",
+      );
+    }
+    const { args } = buildAliasArgs(aliasImpl, effectiveInput);
+    const timeoutMs = aliasImpl.timeout_ms ?? 20_000;
+    try {
+      const raw = await invokeAliasTarget(aliasImpl.target, args, { agentId, sessionKey, timeoutMs });
+      const projected = projectFields(raw, definition.response.fields);
+      return finish(
+        {
+          ok: true,
+          payload: projected,
+          meta: { durationMs: Date.now() - startNs, outcome: "ok" },
+        },
+        null,
+        Object.keys(projected).length,
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTimeout = err instanceof AliasTimeoutError;
+      return finish(
+        {
+          ok: false,
+          payload: null,
+          error: { code: isTimeout ? "timeout" : "alias_target_error", message: msg },
+          meta: { durationMs: Date.now() - startNs, outcome: isTimeout ? "timeout" : "executor_error" },
+        },
+        null,
+        0,
+        msg,
+      );
+    }
+  }
 
   // 2. Resolve secrets
   const neededSecrets = referencedSecretNames(definition);
@@ -542,7 +597,27 @@ export function previewResolvedRequest(
   referenced_secrets: string[];
   resolved_secrets_present: string[];
   resolved_secrets_missing: string[];
+} | {
+  kind: "alias";
+  target: string;
+  target_allowlisted: boolean;
+  resolved_args: Record<string, unknown>;
+  dropped_input_fields: string[];
+  response_fields: string[];
 } | { error: string } {
+  if (definition.impl.kind === "alias") {
+    const a = definition.impl;
+    const effectiveInput = applyInputDefaults(definition.input_schema, input);
+    const { args, dropped } = buildAliasArgs(a, effectiveInput);
+    return {
+      kind: "alias",
+      target: a.target,
+      target_allowlisted: isAliasableTarget(a.target),
+      resolved_args: args,
+      dropped_input_fields: dropped,
+      response_fields: definition.response.fields,
+    };
+  }
   if (definition.impl.kind !== "http") return { error: "unsupported_impl" };
   const neededSecrets = referencedSecretNames(definition);
   const presentSecrets = resolveSecrets(neededSecrets);

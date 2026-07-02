@@ -22,9 +22,11 @@ without breaking the agent mid-conversation.
 
 Two skills own the parts this one deliberately doesn't:
 
-- **`tool-author`** -- how to *design and red-team one tool*: the
-  definition shape, the 8-point checklist, `tool_test` dry-run vs live.
-  Don't restate it; run it for each tool.
+- **`tool-author`** -- how to *design and red-team one tool*: the kind
+  decision (`alias` wraps an existing platform tool; `http` calls an
+  external API -- each has a child skill), the shared shape, the
+  checklists, `tool_test` dry-run vs live. Don't restate it; run it for
+  each tool.
 - **`sandboxed-agent`** -- the whole agent lifecycle: create, KNOWLEDGE,
   workspace sharing, channels, SUGGESTIONS triage. That's the context
   this loop sits inside.
@@ -34,8 +36,9 @@ Two skills own the parts this one deliberately doesn't:
 For each capability the agent needs, in order. Steps 1-2 are `tool-author`
 territory; the value here is 3-7.
 
-## 1. Register the secret
+## 1. Register the secret (HTTP tools only)
 
+Alias tools reference no secret -- skip to step 2. For `http` tools:
 `tool_secret_set({ name, value })`, one slot per external system (per
 tool where the scopes differ). The value never leaves the vault; the
 tool references it as `{{secret:<name>}}`. `tool_secret_list` shows what
@@ -43,18 +46,14 @@ already exists so you don't double-register.
 
 ## 2. Author the tool
 
-Run the `tool-author` loop: design the definition, work the checklist,
-`tool_test({ live: false })` then `tool_test({ live: true })` on a safe
-input. Do not skip the live test -- dry-run only proves the URL resolves,
-not that the upstream accepts the request and that your `response.fields`
-whitelist actually keeps what you meant.
-
-If the upstream is a service you host yourself (a localhost shim/bridge),
-set it up FIRST and properly: managed unit (`systemd --user`), and
-registered in the service registry per the `nano-services` skill
-(`~/.openclaw/services.json`) -- see tool-author's "Locally-hosted
-upstreams" section. An unregistered, unmanaged shim is how a verified
-tool silently dies on the next restart.
+Run the `tool-author` loop: pick the kind, design the definition, work
+the kind child's checklist, `tool_test({ live: false })` then
+`tool_test({ live: true })` on a safe input. Do not skip the live test --
+dry-run only proves the shape resolves, not that the capability
+underneath accepts the call and that your `response.fields` whitelist
+actually keeps what you meant. Self-hosted HTTP upstreams (shims) have
+their own managed-unit + `nano-services` registration discipline --
+tool-author-http's "Locally-hosted upstreams" section owns it.
 
 **Testing is machine-enforced, not etiquette.** `tool_create` and
 `tool_update` leave the tool `verification: pending`: a pending tool is
@@ -102,15 +101,18 @@ prefix, wrong target, retired secret. Do not declare done on a green
 answers whether the jailed agent can reach the tool right now, using the *same*
 predicate the gateway enforces -- so it can't drift from the live boundary.
 `reachable: true` is the proof; on `false` the returned `hints` say why (wrong
-prefix, not targeted, or not yet in the persisted allowlist).
+prefix, not targeted, not yet verified, or not yet in the persisted allowlist).
 
-`tool_create` / `tool_update` now re-provision each sandboxed `availableToAgents`
-target **in-process**, so the tool enters that agent's persisted allowlist
-immediately -- **no gateway restart needed**. The response's
-`reprovisioned: [<agentId>, ...]` confirms which jailed agents it went live for
-(and the message says "made live for ..."). If a sandboxed target is missing from
-`reprovisioned`, the in-process snapshot refresh soft-failed -- it's corrected on
-the next boot; `tool_reachable` always tells you the current truth.
+Going live is gated on the mandatory test (step 2): `tool_create` leaves the
+tool `verification: pending` and grants it to NO agent; the passing
+`tool_test({ live: true })` is what promotes it AND re-provisions each sandboxed
+`availableToAgents` target **in-process**, so it enters that agent's persisted
+allowlist immediately -- **no gateway restart needed**. The tool_test response's
+`reprovisioned: [<agentId>, ...]` confirms which jailed agents it went live for.
+A later `tool_update` resets to pending and WITHDRAWS the tool until you
+re-test. If a sandboxed target is ever missing from `reprovisioned`, the
+in-process snapshot refresh soft-failed -- corrected on the next boot;
+`tool_reachable` always tells you the current truth.
 
 **(b) Live smoke test.** Reachable in the catalogue still isn't proof the
 agent *fires* it correctly. Drive the sandboxed agent -- in a test
@@ -157,10 +159,14 @@ The executor and `tool-author`'s validators own these; trust them and
 spend your attention on targeting and the live test instead:
 
 - The credential never reaches the agent -- secrets resolve server-side,
-  redact to `<vault:name>` in dry-run.
-- The origin (scheme + host + port) is author-fixed; input cannot redirect
-  the call to another host (`origin_not_fixed` at call time). Path and query
-  segments may still come from input -- that's by design.
+  redact to `<vault:name>` in dry-run (http); alias tools hold no secret
+  at all -- the credential stays wherever the target tool already keeps it.
+- (http) The origin (scheme + host + port) is author-fixed; input cannot
+  redirect the call to another host (`origin_not_fixed` at call time).
+  Path and query segments may still come from input -- that's by design.
+- (alias) The target must be on the alias allowlist -- rejected at author
+  time AND at call time (`unaliasable_target`); pinned args always win
+  over caller input; unmapped input never reaches the target.
 - The response-field whitelist drops everything you didn't list before
   the agent sees the result.
 - An untested tool never reaches a customer: created/updated definitions

@@ -26,6 +26,7 @@ import {
   listSecretNames,
   setSecret,
 } from "../dynamic-tools/secret-store.js";
+import { aliasTargetRejectionReason } from "../dynamic-tools/alias-targets.js";
 import { referencedSecretNames, validateDefinition } from "../dynamic-tools/schema.js";
 import type { DynamicToolDefinition } from "../dynamic-tools/schema.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
@@ -89,6 +90,18 @@ function sandboxPrefixCheck(def: DynamicToolDefinition) {
   );
 }
 
+/**
+ * Author-time guard for alias impls: the target must be alias-allowlisted.
+ * The executor re-checks fail-closed at call time (definitions load from
+ * disk), same dual-enforcement pattern as the fixed-origin check.
+ */
+function aliasTargetCheck(def: DynamicToolDefinition) {
+  if (def.impl.kind !== "alias") return null;
+  const reason = aliasTargetRejectionReason(def.impl.target);
+  if (!reason) return null;
+  return err("unaliasable_target", `alias target rejected: ${reason}`);
+}
+
 /** Load + compose openclaw.json into the shape the sandbox predicate reads. */
 function loadComposedConfig(): unknown {
   try {
@@ -107,7 +120,7 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
     name: "tool_create",
     label: "Create dynamic tool",
     description:
-      "Author a new HTTP-backed tool that sandboxed agents can call. You provide the URL template, headers (with {{secret:name}} refs), input schema, and response-field whitelist. The tool is registered immediately and becomes callable on the next turn for agents matched by availableToAgents / availableToGroups. Owner-only. Follow the `tool-author` skill's red-team checklist before calling.",
+      "Author a new dynamic tool that sandboxed agents can call. Two kinds: impl.kind 'alias' wraps an existing allowlisted platform tool with pinned args + an input map (no HTTP, no secret); impl.kind 'http' calls an external API via a fixed URL template with {{secret:name}} refs. Both take a strict input schema and response-field whitelist. The tool registers as verification:pending -- invisible to targets until tool_test passes. Owner-only. Follow the `tool-author` skill (and its kind child) before calling.",
     parameters: {
       type: "object",
       required: ["definition"],
@@ -153,6 +166,8 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
 
       const badPrefix = sandboxPrefixCheck(def);
       if (badPrefix) return badPrefix;
+      const badAlias = aliasTargetCheck(def);
+      if (badAlias) return badAlias;
 
       // Refuse to overwrite an existing tool via create (use tool_update instead).
       // Retired names stay reserved so audit history keeps resolving to a single
@@ -236,6 +251,8 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
 
       const badPrefix = sandboxPrefixCheck(merged);
       if (badPrefix) return badPrefix;
+      const badAlias = aliasTargetCheck(merged);
+      if (badAlias) return badAlias;
 
       await writeDefinition(merged);
       const hotRegistered = registerOne(api, merged);
@@ -399,7 +416,9 @@ export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
           mode: "dry_run",
           preview,
           verified: def.verification?.status !== "pending",
-          message: "Dry-run only -- inspect the resolved URL/headers/body, then run live=true to verify the tool end-to-end (jailed agents refuse unverified tools).",
+          message: def.impl.kind === "alias"
+            ? "Dry-run only -- check resolved_args is exactly the target call you meant (pinned wins, unmapped input is dropped) and target_allowlisted is true, then run live=true to verify end-to-end (jailed agents refuse unverified tools)."
+            : "Dry-run only -- inspect the resolved URL/headers/body, then run live=true to verify the tool end-to-end (jailed agents refuse unverified tools).",
         });
       }
 
