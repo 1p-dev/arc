@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import remarkBreaks from "remark-breaks";
 import {
   CheckCircle2, XCircle, AlertTriangle, ChevronDown, ChevronUp,
   Clock, Zap, ArrowLeft, MessageSquare,
@@ -226,8 +229,12 @@ export default function CronRunHistory({ jobId, jobName, loadRuns, onBack, highl
                       </div>
                     )}
                     {entry.summary && (
-                      <div className="text-xs bg-muted rounded p-2 whitespace-pre-wrap max-h-40 overflow-auto">
-                        {entry.summary}
+                      <div className="text-sm bg-muted rounded p-2.5 max-h-96 overflow-auto prose prose-sm prose-neutral dark:prose-invert max-w-none prose-headings:mt-0 prose-headings:mb-1 prose-headings:text-sm prose-headings:font-semibold prose-p:my-1 prose-p:text-sm prose-p:leading-6 prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-li:text-sm prose-li:leading-6 prose-pre:my-1 prose-pre:p-2 prose-code:text-xs prose-blockquote:border-l-border prose-blockquote:text-muted-foreground prose-strong:text-foreground prose-table:my-1 prose-hr:my-2">
+                        {/* remarkBreaks keeps single newlines as line breaks --
+                            summaries are often plain text where the old
+                            whitespace-pre-wrap preserved them; without it,
+                            markdown would collapse those lines together. */}
+                        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{entry.summary}</ReactMarkdown>
                       </div>
                     )}
                     {entry.deliveryError && (
