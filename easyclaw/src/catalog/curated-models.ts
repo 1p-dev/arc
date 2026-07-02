@@ -1239,6 +1239,62 @@ export function curatedModelsForRole(role: ModelRole): string[] {
   return out;
 }
 
+/**
+ * FIRST-CLASS FALLBACK CHAIN for the media tools (image / pdf): the first
+ * dispatchable row per provider group that accepts `kind` input (rows are
+ * flagship-first, so that is the provider's current flagship), excluding
+ * chat-unsupported specialists (image generators) and disabled rows, in
+ * CURATED group order (Anthropic first).
+ *
+ * FUTURE AGENTS — the catalogue is the ONLY source of model truth. Fallback
+ * chains and model choices are derived HERE from the rows' input tags and
+ * capability grades; when you refresh the catalogue (add or retire models),
+ * nothing else needs touching: the image tool (src/agents/tools/image-tool.ts)
+ * and pdf tool (pdf-tool.ts) follow automatically. NEVER pin a
+ * `provider/model` id inside a tool or a test: pinned ids rot as the
+ * catalogue moves and the tool starts failing with "Unknown model: …"
+ * (exactly how oc_image broke on 2026-07-02 — see
+ * engram/inbox/2026-07-02-oc-image-bundled-media-understanding-providers.md).
+ * If a tool needs a different capability slice, add a helper HERE that derives
+ * it from the rows (tags + capabilities), and grade the rows instead.
+ */
+export function curatedMediaFallbackChain(kind: "image" | "document"): string[] {
+  const flagshipPerProvider = (accepts: (m: CuratedModel) => boolean): string[] => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const rows of Object.values(CURATED)) {
+      for (const m of rows) {
+        if (!m.api || seen.has(m.provider) || !accepts(m)) {
+          continue;
+        }
+        if (effectiveCapabilities(m).chat === "unsupported") {
+          continue;
+        }
+        const ref = `${m.provider}/${m.id}`;
+        if (isDisabledModel(ref)) {
+          continue;
+        }
+        seen.add(m.provider);
+        out.push(ref);
+      }
+    }
+    return out;
+  };
+
+  if (kind === "image") {
+    return flagshipPerProvider((m) => m.input.includes("image"));
+  }
+  // document: providers with native PDF input lead; image-capable providers
+  // follow (the pdf tool's extraction fallback renders PDF pages to images,
+  // so any vision model can still serve a PDF).
+  const native = flagshipPerProvider((m) => m.input.includes("document"));
+  const nativeProviders = new Set(native.map((ref) => ref.slice(0, ref.indexOf("/"))));
+  const extraction = flagshipPerProvider((m) => m.input.includes("image")).filter(
+    (ref) => !nativeProviders.has(ref.slice(0, ref.indexOf("/"))),
+  );
+  return [...native, ...extraction];
+}
+
 // ── Coding-harness model namespaces ──────────────────────────────────────────
 // The acpx coding harnesses each expose their models in their OWN CLI namespace,
 // which may differ from the catalogue ids above. The Model Router + curated rows

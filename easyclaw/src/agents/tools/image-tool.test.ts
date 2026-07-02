@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.models.js";
 import type {
@@ -130,13 +131,24 @@ vi.mock("../openclaw-tools.js", async () => {
   };
 });
 
+// Auth single-store: every agent resolves the ONE canonical auth store under
+// (test-isolated) HOME — a per-agentDir auth-profiles.json is ignored. Write
+// the canonical file and clean it up after the test.
+function canonicalAuthStorePath(): string {
+  return path.join(os.homedir(), ".openclaw", "agents", "default", "agent", "auth-profiles.json");
+}
+
 async function writeAuthProfiles(agentDir: string, profiles: unknown) {
+  const payload = `${JSON.stringify(profiles, null, 2)}\n`;
   await fs.mkdir(agentDir, { recursive: true });
-  await fs.writeFile(
-    path.join(agentDir, "auth-profiles.json"),
-    `${JSON.stringify(profiles, null, 2)}\n`,
-    "utf8",
-  );
+  await fs.writeFile(path.join(agentDir, "auth-profiles.json"), payload, "utf8");
+  const canonical = canonicalAuthStorePath();
+  await fs.mkdir(path.dirname(canonical), { recursive: true });
+  await fs.writeFile(canonical, payload, "utf8");
+}
+
+async function removeCanonicalAuthProfiles() {
+  await fs.rm(canonicalAuthStorePath(), { force: true });
 }
 
 async function createOpenClawCodingToolsWithFreshModules(options?: CreateOpenClawCodingToolsArgs) {
@@ -281,10 +293,18 @@ function createMinimaxImageConfig(): OpenClawConfig {
   };
 }
 
-function createDefaultImageFallbackExpectation(primary: string) {
+// Expected refs derive from the curated catalogue — never pin model ids in
+// tests; the catalogue is the only source of model truth.
+function curatedImageChainFor(providers: string[]): string[] {
+  return curatedMediaFallbackChain("image").filter((ref) =>
+    providers.includes(ref.slice(0, ref.indexOf("/"))),
+  );
+}
+
+function createDefaultImageFallbackExpectation(primary: string, authedProviders: string[]) {
   return {
     primary,
-    fallbacks: ["openai/gpt-5-mini", "anthropic/claude-opus-4-5"],
+    fallbacks: curatedImageChainFor(authedProviders).filter((ref) => ref !== primary),
   };
 }
 
@@ -489,9 +509,10 @@ describe("image tool implicit imageModel config", () => {
     installImageUnderstandingProviderStubs(minimaxProvider, moonshotProvider);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     imageProviderHarness.reset();
     __testing.setProviderDepsForTest();
+    await removeCanonicalAuthProfiles();
   });
 
   it("stays disabled without auth when no pairing is possible", async () => {
@@ -511,9 +532,17 @@ describe("image tool implicit imageModel config", () => {
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
       const cfg: OpenClawConfig = {
         agents: { defaults: { model: { primary: "minimax/MiniMax-M2.7" } } },
+        models: {
+          providers: {
+            minimax: {
+              baseUrl: "https://api.minimax.io",
+              models: [makeModelDefinition("MiniMax-M2.7", ["text"])],
+            },
+          },
+        },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation("minimax/MiniMax-VL-01"),
+        createDefaultImageFallbackExpectation("minimax/MiniMax-VL-01", ["anthropic", "openai"]),
       );
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
@@ -537,25 +566,46 @@ describe("image tool implicit imageModel config", () => {
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
       const cfg: OpenClawConfig = {
         agents: { defaults: { model: { primary: "minimax-portal/MiniMax-M2.7" } } },
+        models: {
+          providers: {
+            "minimax-portal": {
+              baseUrl: "https://api.minimax.io",
+              models: [makeModelDefinition("MiniMax-M2.7", ["text"])],
+            },
+          },
+        },
       };
       expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation("minimax-portal/MiniMax-VL-01"),
+        createDefaultImageFallbackExpectation("minimax-portal/MiniMax-VL-01", [
+          "anthropic",
+          "openai",
+        ]),
       );
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
   });
 
-  it("pairs zai primary with glm-4.6v (and fallbacks) when auth exists", async () => {
+  it("zai primary falls back to catalogue image flagships (no curated zai vision model)", async () => {
     await withTempAgentDir(async (agentDir) => {
       vi.stubEnv("ZAI_API_KEY", "zai-test");
       vi.stubEnv("OPENAI_API_KEY", "openai-test");
       vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
       const cfg: OpenClawConfig = {
         agents: { defaults: { model: { primary: "zai/glm-4.7" } } },
+        models: {
+          providers: {
+            zai: {
+              baseUrl: "https://api.z.ai/api/paas/v4",
+              models: [makeModelDefinition("glm-4.7", ["text"])],
+            },
+          },
+        },
       };
-      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual(
-        createDefaultImageFallbackExpectation("zai/glm-4.6v"),
-      );
+      const [expectedPrimary, ...expectedFallbacks] = curatedImageChainFor(["anthropic", "openai"]);
+      expect(resolveImageModelConfigForTool({ cfg, agentDir })).toEqual({
+        primary: expectedPrimary,
+        fallbacks: expectedFallbacks,
+      });
       expect(createImageTool({ config: cfg, agentDir })).not.toBeNull();
     });
   });

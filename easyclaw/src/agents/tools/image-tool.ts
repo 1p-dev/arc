@@ -1,11 +1,13 @@
 import { Type } from "@sinclair/typebox";
+import { curatedMediaFallbackChain } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import { getMediaUnderstandingProvider } from "../../media-understanding/provider-registry.js";
 import { buildProviderRegistry } from "../../media-understanding/runner.js";
 import { loadWebMedia } from "../../media/web-media.js";
 import type { MediaUnderstandingProvider } from "../../plugin-sdk/media-understanding.js";
 import { resolveUserPath } from "../../utils.js";
-import { isMinimaxVlmProvider } from "../minimax-vlm.js";
+import { isMinimaxVlmProvider, MINIMAX_VLM_MODEL_ID } from "../minimax-vlm.js";
 import {
   coerceImageAssistantText,
   coerceImageModelConfig,
@@ -35,9 +37,26 @@ import {
 } from "./tool-runtime.helpers.js";
 
 const DEFAULT_PROMPT = "Describe the image.";
-const ANTHROPIC_IMAGE_PRIMARY = "anthropic/claude-opus-4-6";
-const ANTHROPIC_IMAGE_FALLBACK = "anthropic/claude-opus-4-5";
 const DEFAULT_MAX_IMAGES = 20;
+
+// Providers whose bundled media-understanding adapter can describe images.
+// Candidate MODEL refs are derived from the curated catalogue — never pin a
+// model id here (see curatedMediaFallbackChain in
+// catalog/curated-models.ts); this set only trims the catalogue list to
+// providers the image path can actually execute.
+const IMAGE_CAPABLE_MEDIA_PROVIDERS: ReadonlySet<string> = new Set(
+  BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS.filter(
+    (provider) =>
+      (provider.capabilities ?? []).includes("image") &&
+      typeof provider.describeImage === "function",
+  ).map((provider) => provider.id),
+);
+
+function curatedImageModelCandidates(): string[] {
+  return curatedMediaFallbackChain("image").filter((ref) =>
+    IMAGE_CAPABLE_MEDIA_PROVIDERS.has(ref.slice(0, ref.indexOf("/"))),
+  );
+}
 
 const imageToolProviderDeps = {
   buildProviderRegistry,
@@ -76,7 +95,7 @@ function resolveImageToolMaxTokens(modelMaxTokens: number | undefined, requested
  * - Prefer explicit config (`agents.defaults.imageModel`).
  * - Otherwise, try to "pair" the primary model with an image-capable model:
  *   - same provider (best effort)
- *   - fall back to OpenAI/Anthropic when available
+ *   - then the curated catalogue's image-capable flagship per provider
  */
 export function resolveImageModelConfigForTool(params: {
   cfg?: OpenClawConfig;
@@ -97,29 +116,25 @@ export function resolveImageModelConfigForTool(params: {
     cfg: params.cfg,
     provider: primary.provider,
   });
+  // Candidates come from the curated catalogue (capability-routed, never
+  // pinned): the primary provider's image-capable flagship first, then one
+  // flagship per remaining provider. buildToolModelConfigFromCandidates
+  // dedupes and drops providers without credentials.
+  const curatedCandidates = curatedImageModelCandidates();
   const primaryCandidates = (() => {
     if (isMinimaxVlmProvider(primary.provider)) {
-      return [`${primary.provider}/MiniMax-VL-01`];
+      return [`${primary.provider}/${MINIMAX_VLM_MODEL_ID}`];
     }
     if (providerVisionFromConfig) {
       return [providerVisionFromConfig];
     }
-    if (primary.provider === "zai") {
-      return ["zai/glm-4.6v"];
-    }
-    if (primary.provider === "openai") {
-      return ["openai/gpt-5-mini"];
-    }
-    if (primary.provider === "anthropic") {
-      return [ANTHROPIC_IMAGE_PRIMARY];
-    }
-    return [];
+    return curatedCandidates.filter((ref) => ref.startsWith(`${primary.provider}/`));
   })();
 
   return buildToolModelConfigFromCandidates({
     explicit,
     agentDir: params.agentDir,
-    candidates: [...primaryCandidates, "openai/gpt-5-mini", ANTHROPIC_IMAGE_FALLBACK],
+    candidates: [...primaryCandidates, ...curatedCandidates],
   });
 }
 

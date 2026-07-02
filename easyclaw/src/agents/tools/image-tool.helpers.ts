@@ -1,5 +1,6 @@
 import type { AssistantMessage } from "@mariozechner/pi-ai";
 import type { OpenClawConfig } from "../../config/config.js";
+import { MINIMAX_VLM_MODEL_ID } from "../minimax-vlm.js";
 import { extractAssistantText } from "../pi-embedded-utils.js";
 import { coerceToolModelConfig, type ToolModelConfig } from "./model-config.helpers.js";
 
@@ -67,7 +68,7 @@ export function resolveProviderVisionModelFromConfig(params: {
     params.provider === "minimax"
       ? models.find(
           (m) =>
-            (m?.id ?? "").trim() === "MiniMax-VL-01" &&
+            (m?.id ?? "").trim() === MINIMAX_VLM_MODEL_ID &&
             Array.isArray(m?.input) &&
             m.input.includes("image"),
         )
