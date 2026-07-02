@@ -35,5 +35,9 @@ You auto-search your **own** memory plus any system explicitly granted to you. E
 ## The Memories UI
 - **`ui-memories`** — the `/manage/memories` page: the operator browses systems and entries, edits/deletes them, and manages per-agent access (the search toggles).
 
+## Keep the registry honest (operator/main)
+- `memory_system_rescan` — reconcile the registry from disk: re-derives every system's title/summary/categories from its README (same sweep as the UI Rescan button) and registers on-disk systems that have no row yet. Bindings and files untouched; cheap, idempotent.
+- `memory_system_attach_fold` — switch on search for a registered system that has **no Fold project yet** (`memory_system_list` shows `fold_project` null). Creates the project at its content dir and stores the binding; indexing takes a little while. Moving an already-indexed system is `fold_relocate` (see `fold-tools`), never detach+recreate.
+
 ## Fold directly
 - **`fold-api`** / **`fold-tools`** — drive a Fold instance over HTTP / the `fold.*` gateway RPCs, beyond what `context_search` already covers.

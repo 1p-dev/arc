@@ -436,6 +436,15 @@ export function getMemorySystem(slug: string): MemorySystemRow | null {
   return row ? rowFromDb(row) : null;
 }
 
+/** Look a system up by its on-disk root — the true idempotency key for scan
+ *  sweeps, where the same engram may have been registered under any of several
+ *  slug conventions ("engram", "<agent>-engram", …). */
+export function findMemorySystemBySystemRoot(systemRoot: string): MemorySystemRow | null {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM memory_systems WHERE system_root = ?").get(...sqlParams(systemRoot));
+  return row ? rowFromDb(row) : null;
+}
+
 export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
   const row = getMemorySystem(slug);
   if (!row) return null;
@@ -448,16 +457,7 @@ export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
  * missing or invalid — caller is expected to verify presence first.
  */
 export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
-  const {
-    slug,
-    workspace_path,
-    system_root,
-    fold_project = null,
-    fold_project_id = null,
-    fold_endpoint_url = null,
-    fold_token_var = null,
-    is_legacy_engram = false,
-  } = input;
+  const { slug, workspace_path, system_root } = input;
   if (!slug) throw new Error("slug is required");
   if (!system_root) throw new Error("system_root is required");
   if (!contractFilesPresent(system_root)) {
@@ -472,8 +472,19 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   const summary = summaryFromReadme(files.readme_md);
   const categories = listCategoryDirs(system_root);
   const db = getDb();
-  const existing = db.prepare("SELECT created_at FROM memory_systems WHERE slug = ?").get(...sqlParams(slug)) as any;
+  const existing = db
+    .prepare("SELECT created_at, fold_project, fold_project_id, fold_endpoint_url, fold_token_var, is_legacy_engram FROM memory_systems WHERE slug = ?")
+    .get(...sqlParams(slug)) as any;
   const created_at = existing?.created_at ?? now;
+  // Fold binding + legacy flag: field ABSENT (undefined) = preserve what the
+  // row already has; explicit null = clear (the set_fold_project RPC's
+  // documented unbind path). A bare re-register (scan sweep, title refresh)
+  // must never strip a live binding or demote a legacy engram.
+  const fold_project = input.fold_project === undefined ? (existing?.fold_project ?? null) : input.fold_project;
+  const fold_project_id = input.fold_project_id === undefined ? (existing?.fold_project_id ?? null) : input.fold_project_id;
+  const fold_endpoint_url = input.fold_endpoint_url === undefined ? (existing?.fold_endpoint_url ?? null) : input.fold_endpoint_url;
+  const fold_token_var = input.fold_token_var === undefined ? (existing?.fold_token_var ?? null) : input.fold_token_var;
+  const is_legacy_engram = input.is_legacy_engram === undefined ? !!existing?.is_legacy_engram : input.is_legacy_engram;
 
   db.prepare(`
     INSERT INTO memory_systems
@@ -934,13 +945,36 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
       const systemRoot = newShapeRoot ?? oldShapeRoot;
       if (systemRoot) {
         try {
-          registerMemorySystem({
-            slug: "engram",
-            workspace_path: wsPath,
-            system_root: systemRoot,
-            is_legacy_engram: true,
-          });
-          report.registered.push("engram");
+          // Slug resolution keyed on the on-disk root, NOT a hardcoded
+          // "engram": engrams get registered under several conventions
+          // ("engram" for main, "<agent>-engram" from update passes), and a
+          // multi-workspace scan with one shared slug clobbered whichever
+          // workspace scanned first (row repointed, wrong Fold binding
+          // carried). Refresh the root's own row when it has one; otherwise
+          // claim a slug that no other workspace holds.
+          const existingForRoot = findMemorySystemBySystemRoot(systemRoot);
+          let slug = existingForRoot?.slug ?? null;
+          if (!slug) {
+            const base = require("path").basename(wsPath);
+            const candidates = base === "main"
+              ? ["engram", "main-engram"]
+              : [`${base}-engram`, `${base}-engram-2`];
+            slug = candidates.find((c) => {
+              const row = getMemorySystem(c);
+              return !row || row.workspace_path === wsPath;
+            }) ?? null;
+          }
+          if (!slug) {
+            report.errors.push({ path: systemRoot, reason: "no free engram slug (existing rows hold all candidates)" });
+          } else {
+            registerMemorySystem({
+              slug,
+              workspace_path: wsPath,
+              system_root: systemRoot,
+              is_legacy_engram: true,
+            });
+            report.registered.push(slug);
+          }
         } catch (e: any) {
           report.errors.push({ path: systemRoot, reason: e?.message ?? String(e) });
         }

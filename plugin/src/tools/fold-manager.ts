@@ -104,15 +104,41 @@ export async function foldAttach(params: {
     try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
   }
 
-  const project = await client.createProject({
-    slug: params.slug || wsSlug,
-    name: params.name || wsName,
-    description: params.description || `Workspace: ${wsName}`,
-    provider: "local",
-    root_path: toFoldPath(indexedRoot),
-    include: params.include ?? ["**/*"],
-    exclude: params.exclude,
-  });
+  // Fold PROJECT slugs are a single namespace shared with memory-system
+  // projects, and duplicate-named agents share a workspace slug (two "Eira"
+  // agents both slug to "eira"). Deployed Fold returns 409 ALREADY_EXISTS on a
+  // duplicate slug, which used to leave the second agent's corpus silently
+  // unattached (foldProjectId null) — the workspace-side twin of the
+  // attachFoldToMemorySystem collision. Retry with numeric suffixes; the
+  // stored binding is the immutable project UUID, so the slug is cosmetic.
+  const baseSlug = params.slug || wsSlug;
+  const slugCandidates = [baseSlug, `${baseSlug}-2`, `${baseSlug}-3`, `${baseSlug}-4`];
+  let project: FoldProject | undefined;
+  let lastCreateErr: unknown;
+  for (const candidate of slugCandidates) {
+    try {
+      project = await client.createProject({
+        slug: candidate,
+        name: params.name || wsName,
+        description: params.description || `Workspace: ${wsName}`,
+        provider: "local",
+        root_path: toFoldPath(indexedRoot),
+        include: params.include ?? ["**/*"],
+        exclude: params.exclude,
+      });
+      break;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/\(409\)|already[_ ]exists/i.test(msg)) {
+        lastCreateErr = err; // slug taken (e.g. by a same-named agent's project) -- try the next
+        continue;
+      }
+      throw err; // a real failure (Fold unreachable / bad root_path / ...)
+    }
+  }
+  if (!project) {
+    throw lastCreateErr ?? new Error(`fold_slug_exhausted: no free Fold slug for workspace '${baseSlug}'`);
+  }
 
   // Store the Fold project ID + subdir on the workspace row
   const now = new Date().toISOString();

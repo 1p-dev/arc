@@ -22,6 +22,8 @@ That is the **entire** write set. **Never move anything. Never delete anything. 
 
 Two backstops on top of that: **back up each file before you overwrite it**, and after the rebuild **check the memory tree is byte-identical** to before — if a single byte changed, restore from the backup. Losing a memory or a note is the one unrecoverable mistake; this design makes it impossible, not merely unlikely.
 
+**This is LLM work, done with your eyes open — never one big script.** The whole reason this is a skill and not a tool is that the surfaces vary too much for mechanical rules: an operator sentence inside a ROLE.md, a hand-tuned example prompt, a stub that isn't quite a stub. So: one agent at a time means literally that — never write a single script that rebuilds several agents (or an agent's whole file set) in one shot, and never decide a file's fate by keyword or size heuristic. Look at each file, judge it, write that one file. Small commands to copy/hash/verify one file at a time are fine; an unattended sweep is not. (A live 0.3.53 run bulk-scripted seven rebuilds — it got away with it, and it was still wrong.)
+
 ## What a reforge is for
 
 An older-template agent can be rebuilt with the newer PEK pack that fits it: fresher skills, a sharper ROLE, better starter prompts. You refresh only the pack-origin parts above and leave everything the agent has made its own untouched. Run it on **one agent at a time**, only for a confident pack match, never on a custom agent with no clean match.
@@ -73,7 +75,7 @@ Same discipline as `migrate-memory-systems`, but here the danger is an OVERWRITE
 
 ## Hard constraints
 
-- One agent at a time. Confident match only. Never a custom agent with no clean pack.
+- One agent at a time, one file at a time, judged with the file in front of you. No bulk scripts, no keyword/size heuristics. Confident match only. Never a custom agent with no clean pack.
 - Never touch the memory, the notes, `USER.md`, `AGENTS.md`, or the identity.
 - Fail-closed: no clean verify, no rebuild — restore and report.
 - Keep the operator out of it. The 0.3.53 step already asked them once; you just do the careful work and report at the end.

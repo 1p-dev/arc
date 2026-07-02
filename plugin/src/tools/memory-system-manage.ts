@@ -14,6 +14,8 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 
+import { existsSync } from "node:fs";
+
 import {
   applySettingsToRow,
   contractFilesPresent,
@@ -27,6 +29,7 @@ import {
   readSettings,
   registerMemorySystem,
   releaseSleep,
+  scanForMemorySystems,
   updateAccessJson,
   writeSettings,
   type AccessJson,
@@ -436,15 +439,20 @@ export function createMemorySystemRegisterTool() {
           }
         }
 
+        // Binding fields the caller didn't provide (and enrichment couldn't
+        // fill) go through as ABSENT, not null: registerMemorySystem preserves
+        // absent fields, so a bare re-register refreshes derived fields
+        // without stripping an existing Fold binding — the tool's documented
+        // idempotence. Explicit clearing is the set_fold_project RPC's job.
         const row = registerMemorySystem({
           slug,
           workspace_path: wsPath,
           system_root: systemRoot,
-          fold_project: foldProject,
-          fold_project_id: foldProjectId,
-          fold_endpoint_url: foldEndpointUrl,
-          fold_token_var: foldTokenVar,
-          is_legacy_engram: isLegacy,
+          fold_project: foldProject ?? undefined,
+          fold_project_id: foldProjectId ?? undefined,
+          fold_endpoint_url: foldEndpointUrl ?? undefined,
+          fold_token_var: foldTokenVar ?? undefined,
+          is_legacy_engram: params.is_legacy_engram === undefined ? undefined : isLegacy,
         });
         log("register", {
           slug,
@@ -682,6 +690,166 @@ export function createFoldRelocateTool() {
           : /fold_not_bound/.test(msg) ? "fold_not_bound"
           : /new_root_missing/.test(msg) ? "new_root_missing"
           : "relocate_failed";
+        return err(code, msg);
+      }
+    },
+  };
+}
+
+/**
+ * memory_system_rescan — reconcile the registry from disk. The agent-tool
+ * face of the same sweep the Memories UI "Rescan" button runs: re-derives
+ * every registered system's title / summary / categories / audience from its
+ * contract files (Fold bindings are preserved — registerMemorySystem keeps
+ * absent binding fields), then optionally discovers unregistered systems
+ * across all known workspaces. Added after the 0.3.53 live run on ai.host.example.com,
+ * where the update note said "rescan" and no tool existed to do it.
+ */
+export function createMemorySystemRescanTool() {
+  return {
+    name: "memory_system_rescan",
+    label: "Rescan Memory Systems",
+    description:
+      "Reconcile the memory-system registry from disk. For every registered system (or just one, via slug) it re-reads the contract files at the CURRENT system_root and re-derives the cached title (README first heading), summary (## Summary line), categories, audience and access — the same reconcile the Memories page's Rescan button runs. Fold bindings and paths are untouched. Unless a slug is given it also sweeps every known workspace for memory systems that exist on disk but were never registered (engram-shaped and memories/<slug> layouts with contract files present) and registers them. Cheap and idempotent: no files are written, nothing is re-indexed, safe to run repeatedly. Use after editing a README title/summary by hand, after an update pass that touched contract files, or to verify every memory on disk has a registry row.",
+    parameters: {
+      type: "object",
+      properties: {
+        slug: {
+          type: "string",
+          description: "Optional. Rescan only this system (refresh its derived fields from disk). Omit to rescan every registered system AND discover unregistered ones.",
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const one = typeof params.slug === "string" && params.slug.trim() ? params.slug.trim() : null;
+        const rows = one ? [getMemorySystem(one)] : listMemorySystems();
+        if (one && !rows[0]) return err("not_found", `memory system not found: ${one}`);
+
+        const refreshed: string[] = [];
+        const titles_changed: Array<{ slug: string; from: string | null; to: string | null }> = [];
+        const errors: Array<{ slug: string; reason: string }> = [];
+        for (const row of rows) {
+          if (!row) continue;
+          if (!existsSync(row.system_root)) {
+            errors.push({ slug: row.slug, reason: `system_root missing on disk: ${row.system_root}` });
+            continue;
+          }
+          try {
+            // Bare re-register: refreshes derived fields; binding fields are
+            // absent so registerMemorySystem preserves the row's Fold binding.
+            const next = registerMemorySystem({
+              slug: row.slug,
+              workspace_path: row.workspace_path,
+              system_root: row.system_root,
+            });
+            refreshed.push(row.slug);
+            if ((next.title ?? null) !== (row.title ?? null)) {
+              titles_changed.push({ slug: row.slug, from: row.title ?? null, to: next.title ?? null });
+            }
+          } catch (e: any) {
+            errors.push({ slug: row.slug, reason: e?.message ?? String(e) });
+          }
+        }
+
+        // Discovery sweep (full rescan only): find on-disk systems with no row.
+        let discovered: string[] = [];
+        let skipped_v1_engrams: string[] = [];
+        if (!one) {
+          const known = new Set(listMemorySystems().map((r) => r.slug));
+          const { getDb } = await import("../db.js");
+          const wsRows = getDb().prepare("SELECT localPath FROM workspaces").all() as Array<{ localPath: string | null }>;
+          const paths = wsRows.map((w) => w.localPath).filter((p): p is string => typeof p === "string" && p.length > 0);
+          const report = scanForMemorySystems(paths);
+          discovered = report.registered.filter((s) => !known.has(s));
+          skipped_v1_engrams = report.skipped_v1_engrams;
+          for (const e of report.errors) errors.push({ slug: e.path, reason: e.reason });
+        }
+
+        log("rescan", { scope: one ?? "all", refreshed: refreshed.length, discovered: discovered.length, errors: errors.length });
+        emitMemorySystemsUpdated("*", { action: "scan" });
+        return ok({
+          refreshed,
+          titles_changed,
+          discovered,
+          ...(skipped_v1_engrams.length ? { skipped_v1_engrams } : {}),
+          ...(errors.length ? { errors } : {}),
+          message:
+            `Rescanned ${refreshed.length} system(s)` +
+            (titles_changed.length ? `; ${titles_changed.length} title(s) refreshed` : "") +
+            (discovered.length ? `; discovered + registered: ${discovered.join(", ")}` : "") +
+            (errors.length ? `; ${errors.length} error(s) — see errors[]` : "") +
+            ".",
+        });
+      } catch (e: any) {
+        return err("rescan_failed", e?.message ?? String(e));
+      }
+    },
+  };
+}
+
+/**
+ * memory_system_attach_fold — switch on search for a memory system that has
+ * no Fold project yet. The agent-tool face of the internal
+ * attachFoldToMemorySystem(): creates a Fold project rooted at the system's
+ * content dir (<system_root>/memory/), collision-safe on slugs (retries
+ * <slug>-mem/-mem-2/... when the bare slug is taken, e.g. by the agent's own
+ * workspace-corpus project), and stores the full binding on the registry row.
+ * Added after the 0.3.53 live run, where the update note named the internal
+ * function and the agent had no way to call it — five memories stayed
+ * unsearchable.
+ */
+export function createMemorySystemAttachFoldTool() {
+  return {
+    name: "memory_system_attach_fold",
+    label: "Attach Fold to Memory System",
+    description:
+      "Make a registered memory system searchable: create a NEW Fold project for it, rooted at its content dir (<system_root>/memory/), and store the binding on the registry row. Use for a system that has NO Fold project yet (memory_system_list shows fold_project null) — indexing starts from the files already on disk, so nothing is lost and nothing needs moving first. Idempotent: if the system is already bound this is a no-op that returns the existing binding. Slug collisions with other Fold projects (e.g. the agent's own workspace corpus) are handled automatically with a -mem suffix. NOT for moving an already-indexed system — that is fold_relocate (this tool never touches an existing index). Fold indexing is not instant: after attaching, give the index a little while to build before judging search results.",
+    parameters: {
+      type: "object",
+      required: ["slug"],
+      properties: {
+        slug: { type: "string", description: "Memory system slug (from memory_system_list) to attach a Fold project to." },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const slug = typeof params.slug === "string" ? params.slug.trim() : "";
+        if (!slug) return err("invalid_slug", "slug required");
+
+        const { isFoldConfigured } = await import("./fold-client.js");
+        if (!isFoldConfigured()) return err("fold_not_configured", "Fold is not configured on this install (no FOLD_URL).");
+
+        const row = getMemorySystem(slug);
+        if (!row) return err("not_found", `memory system not found: ${slug}`);
+        if (row.fold_project || row.fold_project_id) {
+          return ok({
+            slug,
+            already_bound: true,
+            fold_project: row.fold_project,
+            fold_project_id: row.fold_project_id,
+            message: `"${slug}" already has a Fold project (${row.fold_project ?? row.fold_project_id}) — nothing to do. To move it, use fold_relocate.`,
+          });
+        }
+
+        const { attachFoldToMemorySystem } = await import("./fold-manager.js");
+        const project = await attachFoldToMemorySystem(slug);
+        if (!project) {
+          return err("attach_failed", `Fold attach for "${slug}" did not complete — check the gateway log ([memory-systems]/[fold]) and retry.`);
+        }
+
+        log("attach_fold", { slug, fold_project: project.slug, fold_project_id: project.id, root_path: project.root_path });
+        emitMemorySystemsUpdated(slug, { action: "attach_fold" });
+        return ok({
+          slug,
+          fold_project: project.slug,
+          fold_project_id: project.id,
+          root_path: project.root_path,
+          message: `Attached Fold project "${project.slug}" to memory system "${slug}". Indexing builds over the next little while — an empty first search does not mean it failed; check progress via project stats before judging.`,
+        });
+      } catch (e: any) {
+        const msg = e?.message ?? String(e);
+        const code = /fold_slug_exhausted/.test(msg) ? "fold_slug_exhausted" : "attach_failed";
         return err(code, msg);
       }
     },
