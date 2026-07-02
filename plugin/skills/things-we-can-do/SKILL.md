@@ -211,6 +211,8 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 - **Create a new agent** (worker / coordinator / sandboxed customer-facing).
   Keywords: *agent creation, forge, sandboxed vs worker*
+- **Organise agents into teams** (org chart, rosters, managers, who works for whom).
+  Keywords: *team skill, team roster, team-management, org chart*
 - **Build a new skill with the operator** (interactive co-design).
   Keywords: *skill authoring, training mode, co-design a skill*
 - **Install / search / package skills from external catalogues.**

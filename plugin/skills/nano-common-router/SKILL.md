@@ -29,6 +29,7 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 - Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
 - Make or change a document FILE — make a PDF, export to Word/DOCX, convert markdown/HTML to PDF/DOCX/EPUB, edit/redact/fill an existing PDF → `pandoc` to generate from markdown/HTML, `nano-pdf` to edit an existing PDF; if the operator is writing the document live in chat, `editing-documents`.
 - Create or equip an agent / bot (worker, coordinator, customer-facing) → `create-agent`.
+- Create or change a TEAM of agents, add / move / remove an agent from a team → `team-management`. Just reading "who works for whom" / the org chart → `team-skill` (load by name; if it doesn't exist, offer `team-management` to set teams up).
 - Give an agent a TOOL — author / wrap / connect a capability as a custom tool, rotate a tool key, "the bot can't use its tool", install a CLI, MCP → `tools-router`.
 - Remember / recall something, or set up / query / assign a memory space (multiple memory systems exist) → `memory-router`.
 - Set up or change voice, or place a call → `voice-setup`.

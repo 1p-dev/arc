@@ -13,6 +13,8 @@ Easy runs a team of named agents. The operator chats with any of them. Each agen
 
 ## The default team
 
+This table is the shipped default. Operators can define their own live team structure — an org chart with rosters, managers, and sub-teams — as a shared `team-skill` maintained via the `team-management` skill. When a `team-skill` exists, **it** is the authoritative roster; the table below is just what ships.
+
 | Agent | Role | Good at |
 |-------|------|---------|
 | **Agency** (`main`) | Main agent | The everything agent. First point of contact. Full tool access. Spawns jobs, builds things, delegates. |
@@ -135,6 +137,7 @@ Full cron rules, schedule syntax, and guardrails live in the `cron-scheduling` s
 
 ## Related skills
 
+- `team-management` — operator-defined teams: the shared `team-skill` org chart, sub-team pages, rosters, and each agent's AGENTS.md membership block
 - `easy-workspaces` — how the workspace an agent is provisioned into works
 - `easy-orchestration` — how the coordinator uses the team to run jobs
 - `easy-skills-prompts` — how to add new skills to an agent

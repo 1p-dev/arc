@@ -26,6 +26,7 @@ Nothing below describes internal code or deploy ops. Detail of that nature is pr
 | Big picture | `easy-architecture` | What Easy is at a glance, what pieces the user sees, and creative ways features compose |
 | UI tour | `easy-ui` | Every page in the UI, what the user does on each, how to guide them to the right surface |
 | Agents | `easy-agents` | The default team, forging new agents, tool profiles, sandboxing, cron jobs |
+| Teams | `team-management` | Operator-defined teams: the `team-skill` org chart, sub-team pages, rosters, who works for whom, adding/removing agents from teams |
 | Jobs & orchestration | `easy-orchestration` | Jobs, tasks, runs, coordinator, planning, approval gates, job vs. flow |
 | Workspaces & canvas | `easy-workspaces` | Workspaces, live preview canvas, write-then-preview pattern, Fold attachment, cloud sync |
 | Skills & prompt control | `easy-skills-prompts` | Skills, learning loop, per-agent prompt config, bootstrap files, update delivery |
