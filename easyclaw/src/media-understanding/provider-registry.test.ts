@@ -22,6 +22,19 @@ describe("media-understanding provider registry", () => {
     expect(deepgramProvider?.capabilities).toEqual(["audio"]);
   });
 
+  it("registers bundled image-capable providers without any plugin load", () => {
+    // Regression: platform configs carry a plugins.allow list that excludes every
+    // bundled extension, so the image tool must not depend on plugin enablement.
+    const registry = buildMediaUnderstandingRegistry();
+    for (const id of ["google", "openai", "anthropic", "zai", "minimax", "moonshot"]) {
+      const provider = getMediaUnderstandingProvider(id, registry);
+      expect(provider?.id, id).toBe(id);
+      expect(provider?.capabilities, id).toContain("image");
+      expect(provider?.describeImage, id).toBeTypeOf("function");
+    }
+    expect(getMediaUnderstandingProvider("mistral", registry)?.capabilities).toContain("audio");
+  });
+
   it("merges plugin-registered media providers into the active registry", async () => {
     const pluginRegistry = createEmptyPluginRegistry();
     pluginRegistry.mediaUnderstandingProviders.push({
