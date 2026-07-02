@@ -5,16 +5,16 @@
  * newly-created or synthesised agent, then pass that slug to avatar_set as
  * source: "pool:<slug>".
  *
- * Returns metadata (slug, name, gender, description, category) plus a relative
- * `imageUrl` (served by the /__avatar-pool__/<slug> gateway route). Pass
- * `includeImages: true` to also inline a bounded number of base64 data URLs
- * (field `image`) so the agent can show previews in chat (embed as
- * `![name](image)`). Bytes are never inlined by default and are hard-capped
- * when requested -- see engram/concepts/problems/agent-avatar-inline-bloat.md.
+ * Returns metadata only (slug, name, gender, description, category) plus a
+ * relative `imageUrl` served by the /__avatar-pool__/<slug> gateway route --
+ * embed it in chat markdown (`![name](imageUrl)`) to show previews. Image
+ * BYTES are never inlined in the response (no base64/data URLs): a handful of
+ * previews would otherwise flood the model context -- see
+ * engram/concepts/problems/agent-avatar-inline-bloat.md.
  *
  * The runtime index lives at plugin/assets/avatar-pool/index.json (built by
  * scripts/build-avatar-pool-index.mjs); the image bytes are the sibling
- * <slug>.webp files.
+ * <slug>.webp files, read on demand by the HTTP route and avatar_set.
  */
 
 import * as fs from "fs/promises";
@@ -38,9 +38,6 @@ interface AvatarPoolIndex {
 
 const MAX_LIMIT = 25;
 const DEFAULT_LIMIT = 10;
-// Hard cap on base64 previews inlined per call. Each webp is ~15-25 KB base64,
-// so this bounds the response; metadata is unbounded, image bytes are not.
-const MAX_INLINE_IMAGES = 8;
 
 let cachedIndex: AvatarPoolIndex | null = null;
 
@@ -54,19 +51,6 @@ async function loadIndex(): Promise<AvatarPoolIndex> {
     cachedIndex = { count: 0, avatars: [] };
   }
   return cachedIndex;
-}
-
-/** Read a pool image as a base64 data URL, guarding against a malformed slug. */
-async function readImageDataUrl(slug: string): Promise<string | undefined> {
-  const dir = path.resolve(avatarPoolDir());
-  const filePath = path.resolve(dir, `${slug}.webp`);
-  if (!filePath.startsWith(dir + path.sep)) return undefined;
-  try {
-    const buf = await fs.readFile(filePath);
-    return `data:image/webp;base64,${buf.toString("base64")}`;
-  } catch {
-    return undefined;
-  }
 }
 
 const AvatarBrowseInput = {
@@ -89,10 +73,6 @@ const AvatarBrowseInput = {
       type: "number",
       description: `Max results to return (default ${DEFAULT_LIMIT}, hard cap ${MAX_LIMIT}).`,
     },
-    includeImages: {
-      type: "boolean",
-      description: `Also inline each returned avatar's image as a base64 data URL (field \`image\`) so you can show previews in chat -- embed as ![name](image). Bounded to the first ${MAX_INLINE_IMAGES} results; narrow the filter for previews of the rest. Default false (metadata + imageUrl only).`,
-    },
   },
 } as const;
 
@@ -101,15 +81,14 @@ export function createAvatarBrowseTool() {
     name: "avatar_browse",
     label: "Browse Avatar Pool",
     description:
-      'Browse the spare avatar pool by gender / category / free-text to pick an avatar for a new or synthesised agent. Returns metadata (slug, name, gender, description, category) + a relative imageUrl; pass includeImages:true to also inline bounded base64 previews for chat. Assign a chosen slug with avatar_set source "pool:<slug>".',
+      'Browse the spare avatar pool by gender / category / free-text to pick an avatar for a new or synthesised agent. Returns metadata (slug, name, gender, description, category) + a relative imageUrl per result -- show previews in chat by embedding it as markdown (![name](imageUrl)); never inline image bytes. Assign a chosen slug with avatar_set source "pool:<slug>".',
     parameters: AvatarBrowseInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { gender, category, query, limit, includeImages } = params as {
+      const { gender, category, query, limit } = params as {
         gender?: string;
         category?: string;
         query?: string;
         limit?: number;
-        includeImages?: boolean;
       };
 
       const index = await loadIndex();
@@ -135,34 +114,17 @@ export function createAvatarBrowseTool() {
       const page = results.slice(0, cap);
 
       // Every entry carries a cheap relative image URL (served by the
-      // /__avatar-pool__/<slug> route, resolves against the gateway like
-      // /__avatars__/<id>). Optionally inline bounded base64 previews.
-      const imgBudget = includeImages ? MAX_INLINE_IMAGES : 0;
-      const out: Record<string, unknown>[] = [];
-      for (let i = 0; i < page.length; i++) {
-        const a = page[i]!;
-        const entry: Record<string, unknown> = {
-          slug: a.slug,
-          name: a.name,
-          gender: a.gender,
-          description: a.description,
-          category: a.category,
-          imageUrl: `/__avatar-pool__/${a.slug}`,
-        };
-        if (i < imgBudget) {
-          const img = await readImageDataUrl(a.slug);
-          if (img) entry.image = img;
-        }
-        out.push(entry);
-      }
-
-      const notes: string[] = [];
-      if (page.length < total) {
-        notes.push(`${total - page.length} more match -- narrow with gender/category/query or raise limit (max ${MAX_LIMIT}).`);
-      }
-      if (includeImages && page.length > imgBudget) {
-        notes.push(`Inlined the first ${imgBudget} previews only (cap ${MAX_INLINE_IMAGES}); narrow the filter for previews of the rest.`);
-      }
+      // /__avatar-pool__/<slug> route, same-origin like /__avatars__/<id>).
+      // Previews render by embedding it in chat markdown -- image bytes are
+      // NEVER inlined here (a handful of base64 previews would flood context).
+      const out = page.map((a) => ({
+        slug: a.slug,
+        name: a.name,
+        gender: a.gender,
+        description: a.description,
+        category: a.category,
+        imageUrl: `/__avatar-pool__/${a.slug}`,
+      }));
 
       return {
         content: [
@@ -173,7 +135,10 @@ export function createAvatarBrowseTool() {
               total,
               returned: out.length,
               avatars: out,
-              ...(notes.length ? { note: notes.join(" ") } : {}),
+              hint: "Show previews by embedding imageUrl in chat markdown: ![<name>](<imageUrl>). Never fetch/inline the image bytes.",
+              ...(page.length < total
+                ? { note: `${total - page.length} more match -- narrow with gender/category/query or raise limit (max ${MAX_LIMIT}).` }
+                : {}),
             }),
           },
         ],

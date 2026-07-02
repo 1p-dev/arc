@@ -1,6 +1,6 @@
 ---
 name: avatar-pool
-description: How to give a new or synthesised agent a face from the spare avatar pool -- browse it with avatar_browse (filter by gender/category/text, show the operator base64 previews via includeImages), assign one with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> gateway route). Load this when forging a CRAFT or synthesised agent (they ship no avatar) or when swapping an agent's look. Referenced by create-agent, forge, synthesise-peks.
+description: How to give a new or synthesised agent a face from the spare avatar pool -- browse it with avatar_browse (filter by gender/category/text, show the operator previews by embedding each result's imageUrl in chat markdown, never inlined bytes), assign one with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> gateway route). Load this when forging a CRAFT or synthesised agent (they ship no avatar) or when swapping an agent's look. Referenced by create-agent, forge, synthesise-peks.
 metadata:
   openclaw:
     emoji: "\U0001F5BC"
@@ -21,8 +21,8 @@ pick, **`avatar_set`** to apply.
 
 ## 1. Browse -- `avatar_browse`
 
-`avatar_browse({ gender?, category?, query?, limit?, includeImages? })` returns
-pool entries, each `{ slug, name, gender, description, category, imageUrl, image? }`:
+`avatar_browse({ gender?, category?, query?, limit? })` returns pool entries,
+each `{ slug, name, gender, description, category, imageUrl }`:
 
 - **Filter** to narrow the pool: `gender` (`male` | `female` | `androgynous`),
   `category` (loose contains-match on the source group, e.g. `finance`, `dev`,
@@ -30,16 +30,15 @@ pool entries, each `{ slug, name, gender, description, category, imageUrl, image
   results (default 10, max 25).
 - **`description`** is a one-line read of the face (age, attire, vibe, the persona
   it suits) -- use it to judge fit.
-- **`imageUrl`** is a relative gateway path (`/__avatar-pool__/<slug>`) a UI can
-  render directly.
-- **`includeImages: true`** additionally inlines up to **8** base64 `image` data
-  URLs so you can **show the operator previews in chat**: embed each as
-  `![<name>](<image>)`. It's opt-in and hard-capped on purpose (never dump the
-  whole pool as bytes) -- narrow the filter first, then request previews.
+- **`imageUrl`** is a relative gateway path (`/__avatar-pool__/<slug>`) that the
+  chat UI resolves against the platform origin -- it IS the preview.
 
-**Show, don't tell.** When the operator is choosing, browse with a tight filter +
-`includeImages: true` and render the handful of `![name](image)` previews so they
-pick by sight, not by slug.
+**Show, don't tell.** When the operator is choosing, browse with a tight filter
+and embed the shortlist's images in your chat reply as markdown --
+`![Nadia](/__avatar-pool__/content-newsletter-writer)` -- so they pick by sight,
+not by slug. **Never fetch, inline, or paste image bytes / base64 data URLs**:
+the URL embed renders the same preview for a few characters, while inlined
+bytes flood the context (see `agent-avatar-inline-bloat`).
 
 ## 2. Assign -- `avatar_set`
 
