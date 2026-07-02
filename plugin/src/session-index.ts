@@ -34,12 +34,16 @@ export type SessionIndexRow = {
    *  open, or null. Used to offer a re-open on a fresh load. See
    *  sessionIndexSetCurrentPreview. */
   currentPreview: string | null;
-  /** True once the user has manually set the title. The auto-titler will not
-   *  overwrite a user-set title. See sessionIndexSetTitle. */
+  /** Positive title provenance: 'user' | 'auto' | 'derived' | 'system', or
+   *  null = unknown/legacy. A row with a title but null source is treated as
+   *  potentially user-named and is never auto-retitled. See
+   *  sessionIndexSetTitle. */
+  titleSource: string | null;
+  /** True once the user has manually set the title (titleSource = 'user').
+   *  Kept for compatibility; derived from titleSource. */
   titleSetByUser: boolean;
-  /** True once the LLM auto-titler has titled this session. Makes auto-titling
-   *  run at most once per session (idempotent across reloads/tabs/fast flows),
-   *  independent of any in-memory UI state. See sessionIndexSetTitle. */
+  /** True once the LLM auto-titler has titled this session (titleSource =
+   *  'auto'). Kept for compatibility; derived from titleSource. */
   titleSetByAuto: boolean;
 };
 
@@ -280,8 +284,9 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     handoffFromSessionKey: row.handoffFromSessionKey != null ? String(row.handoffFromSessionKey) : null,
     handoffFromAgentId: row.handoffFromAgentId != null ? String(row.handoffFromAgentId) : null,
     currentPreview: row.currentPreview != null ? String(row.currentPreview) : null,
-    titleSetByUser: row.titleSetByUser === 1 || row.titleSetByUser === true,
-    titleSetByAuto: row.titleSetByAuto === 1 || row.titleSetByAuto === true,
+    titleSource: row.titleSource != null ? String(row.titleSource) : null,
+    titleSetByUser: row.titleSource === "user",
+    titleSetByAuto: row.titleSource === "auto",
   };
 }
 
@@ -304,13 +309,20 @@ export function sessionIndexOnStart(params: {
   const humanised = humaniseSessionKey(params.sessionKey);
   const initialTitle = humanised !== params.sessionKey ? humanised : null;
 
+  // The humanised channel seed is a machine title: stamp titleSource 'derived'
+  // exactly when the seed is what fills the (previously absent) title, so the
+  // LLM auto-titler may later replace it. Existing titles and their provenance
+  // are never touched here (COALESCE keeps the old title).
   db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
        title     = COALESCE(session_index.title, excluded.title),
+       titleSource = CASE
+         WHEN session_index.title IS NULL AND excluded.title IS NOT NULL THEN 'derived'
+         ELSE session_index.titleSource END,
        updatedAt = excluded.updatedAt,
        deletedAt = NULL`,
   ).run(...sqlParams(
@@ -318,6 +330,7 @@ export function sessionIndexOnStart(params: {
     params.sessionId,
     agentId,
     initialTitle,
+    initialTitle != null ? "derived" : null,
     ts,
     ts,
   ));
@@ -364,8 +377,10 @@ export function sessionIndexOnMessage(params: {
   const snippet = takeLines(text, 4);
 
   const existing = db.prepare(
-    "SELECT firstText, title FROM session_index WHERE sessionKey = ?",
-  ).get(...sqlParams(sessionKey)) as { firstText: string | null; title: string | null } | undefined;
+    "SELECT firstText, title, titleSource FROM session_index WHERE sessionKey = ?",
+  ).get(...sqlParams(sessionKey)) as
+    | { firstText: string | null; title: string | null; titleSource: string | null }
+    | undefined;
 
   const isFirst = !existing?.firstText;
 
@@ -373,12 +388,19 @@ export function sessionIndexOnMessage(params: {
   // a raw key, or a placeholder like "Voice call"). Not just on the first
   // message: a voice session's first real utterance arrives several skipped
   // synthetic messages in. Good titles (auto-title, manual rename, channel
-  // metadata) are never bad, so they are never overwritten here.
+  // metadata) are never bad, so they are never overwritten here. A user-owned
+  // title is never replaced even if it trips isBadTitle (e.g. a numeric name).
   // Prefer metadata (group_subject / conversation_label) over first-line text.
-  const titleCandidate = params.role === "user" && isBadTitle(existing?.title)
-    ? (extractTitleFromMetadata(text) || deriveTitleFromText(text))
-    : null;
+  const titleCandidate =
+    params.role === "user" &&
+    existing?.titleSource !== "user" &&
+    isBadTitle(existing?.title)
+      ? (extractTitleFromMetadata(text) || deriveTitleFromText(text))
+      : null;
 
+  // When the candidate lands it is a machine ('derived') title, replaceable by
+  // the LLM auto-titler later. Bound twice: once for the COALESCE, once for the
+  // provenance stamp.
   if (isFirst) {
     // First real message for this index row: set firstText, firstTextAt, and title if needed
     db.prepare(
@@ -388,11 +410,12 @@ export function sessionIndexOnMessage(params: {
          lastText    = ?,
          lastTextAt  = ?,
          title       = COALESCE(?, session_index.title),
+         titleSource = CASE WHEN ? IS NOT NULL THEN 'derived' ELSE titleSource END,
          agentId     = ?,
          messageCount = messageCount + 1,
          updatedAt   = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, agentId, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, ts, sessionKey));
   } else {
     // Subsequent messages: update lastText, and fill the title in if the
     // session still doesn't have a real one (titleCandidate is null otherwise).
@@ -401,10 +424,11 @@ export function sessionIndexOnMessage(params: {
          lastText     = ?,
          lastTextAt   = ?,
          title        = COALESCE(?, session_index.title),
+         titleSource  = CASE WHEN ? IS NOT NULL THEN 'derived' ELSE titleSource END,
          messageCount = messageCount + 1,
          updatedAt    = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, titleCandidate, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, ts, sessionKey));
   }
 }
 
@@ -559,30 +583,40 @@ export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: 
   ).run(...sqlParams(Math.floor(tokens), now(), sessionKey));
 }
 
-/** Who is setting a session title:
+/** Who is setting a session title via sessionIndexSetTitle:
  *  - `"user"`   -- an explicit human rename (locks the title).
- *  - `"auto"`   -- the LLM auto-titler (marks the session auto-titled; runs once).
+ *  - `"auto"`   -- the LLM auto-titler (at-most-once).
  *  - `"system"` -- an automatic placeholder/seed ("New Agent", "Edit: <flow>",
- *    fork copy). Writes display text but sets NO provenance flag, so both the
- *    auto-titler and a manual rename can still replace it. */
+ *    fork copy).
+ *  The hooks additionally stamp `'derived'` (cheap first-message/channel
+ *  titles) directly. Rows with a title but NULL provenance are legacy/unknown
+ *  and only a `"user"` write may touch them. */
 export type TitleSource = "user" | "auto" | "system";
 
+/** Machine-authored title provenances -- safe for other machine writers to
+ *  replace. NULL/legacy and 'user' are NOT in this list, and 'auto' is
+ *  excluded so LLM titling stays at-most-once. */
+const REPLACEABLE_TITLE_SOURCES = "('derived','system')";
+
 /**
- * Update a session's title, honouring provenance.
+ * Update a session's title, honouring positive provenance (`titleSource`).
  *
- * `source` (default `"system"`) decides what happens:
- *  - `"user"`   -- a human rename. Always wins. A non-empty title locks the
- *    session (`titleSetByUser = 1`); a blank title clears BOTH provenance flags
- *    so the session can be auto-titled afresh.
- *  - `"auto"`   -- the LLM auto-titler. Writes only when the session has no real
- *    title yet (`titleSetByUser = 0 AND titleSetByAuto = 0`) and marks it
- *    `titleSetByAuto = 1`, so auto-titling happens at most once -- idempotent
- *    across reloads, tabs, and races.
- *  - `"system"` -- an automatic placeholder/seed ("New Agent", "Edit: <flow>",
- *    fork copy). Writes display text (unless the user owns the title) but sets
- *    NO provenance flag, so both the auto-titler and a manual rename can still
- *    replace it. This is the DEFAULT, so a caller that forgets to pass a source
- *    can never wrongly lock a title (the "stuck on New Agent" bug).
+ * The safety rule: machine writers may only replace titles that are POSITIVELY
+ * known to be machine-authored (`titleSource` 'derived' or 'system') or absent.
+ * A title with NULL provenance is legacy/unknown -- very possibly a name the
+ * user typed before provenance existed -- and only an explicit `"user"` write
+ * may touch it. Old threads therefore keep whatever title they have.
+ *
+ * `source` (default `"system"`) decides the branch:
+ *  - `"user"`   -- a human rename. Always wins. Non-empty -> titleSource
+ *    'user' (locked). Blank -> title and provenance cleared, so the session
+ *    becomes eligible for fresh derived + LLM titling.
+ *  - `"auto"`   -- the LLM auto-titler. Writes only when the title is absent or
+ *    'derived'/'system'; stamps 'auto'. 'auto' is not itself replaceable, so
+ *    LLM titling is at-most-once -- idempotent across reloads, tabs, races.
+ *  - `"system"` -- placeholder/seed ("New Agent", "Edit: <flow>", fork copy).
+ *    Same eligibility as "auto"; stamps 'system' (still replaceable). DEFAULT,
+ *    so a caller that forgets to pass a source can never lock a title.
  *
  * Returns whether a row was actually written.
  */
@@ -605,38 +639,29 @@ export function sessionIndexSetTitle(
 
   let res;
   if (source === "user") {
-    // A non-empty rename locks the title; a blank rename clears both flags so
-    // the session becomes eligible for auto-titling again.
-    const lock = typeof title === "string" && title.trim().length > 0 ? 1 : 0;
+    // A non-empty rename locks the title; a blank rename clears title AND
+    // provenance so the session is fresh for derived/LLM titling again.
+    const isBlank = !(typeof title === "string" && title.trim().length > 0);
     res = db.prepare(
       `UPDATE session_index
           SET title = ?,
               pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
-              titleSetByUser = ?,
-              titleSetByAuto = CASE WHEN ? = 1 THEN titleSetByAuto ELSE 0 END,
+              titleSource = ?,
               updatedAt = ?
         WHERE sessionKey = ?`,
-    ).run(...sqlParams(title, title, lock, lock, ts, sessionKey));
-  } else if (source === "auto") {
-    // Auto-title only a session that has no real title yet -- idempotent.
-    res = db.prepare(
-      `UPDATE session_index
-          SET title = ?,
-              pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
-              titleSetByAuto = 1,
-              updatedAt = ?
-        WHERE sessionKey = ? AND titleSetByUser = 0 AND titleSetByAuto = 0`,
-    ).run(...sqlParams(title, title, ts, sessionKey));
+    ).run(...sqlParams(title, title, isBlank ? null : "user", ts, sessionKey));
   } else {
-    // System placeholder/seed: write display text unless the user owns the
-    // title; never touch provenance flags.
+    // Machine write ("auto" or "system"): only onto absent or known
+    // machine-authored titles. NULL-provenance titles (legacy) are untouchable.
     res = db.prepare(
       `UPDATE session_index
           SET title = ?,
               pinLabel = CASE WHEN isPinned = 1 THEN ? ELSE pinLabel END,
+              titleSource = ?,
               updatedAt = ?
-        WHERE sessionKey = ? AND titleSetByUser = 0`,
-    ).run(...sqlParams(title, title, ts, sessionKey));
+        WHERE sessionKey = ?
+          AND (title IS NULL OR title = '' OR titleSource IN ${REPLACEABLE_TITLE_SOURCES})`,
+    ).run(...sqlParams(title, title, source, ts, sessionKey));
   }
   return Number(res?.changes ?? 0) > 0;
 }
