@@ -12,6 +12,7 @@ import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
 import { avatarPoolDir } from "../agent-provision.js";
+import { emitAgentsUpdated } from "../events/publishers.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -172,6 +173,11 @@ export function createAvatarSetTool(callerAgentId?: string) {
           // Non-fatal
         }
       }
+
+      // Live UI nudge: agents.updated makes every open UI refetch agent
+      // identity; combined with the mtime-versioned avatarUrl the gateway
+      // now builds, the new face appears without a reload.
+      emitAgentsUpdated({ action: "avatar_set", agentId });
 
       return {
         content: [{ type: "text", text: JSON.stringify({ ok: true, agentId, path: avatarPath }) }],

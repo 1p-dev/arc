@@ -525,8 +525,27 @@ function listConfiguredAgentIds(cfg: OpenClawConfig): string[] {
 // agents produces a 30+ MB single WebSocket response frame and kills the
 // connection. The plugin registers a `/__avatars__/<agentId>` HTTP route
 // which the UI lazy-loads on demand.
-function buildAgentAvatarUrl(agentId: string): string {
-  return `/__avatars__/${encodeURIComponent(agentId)}`;
+//
+// The `?v=<mtime>` param versions the URL by the avatar FILE's mtime, so
+// when avatar_set writes a new workspace avatar the URL changes and the
+// browser's cached copy (the route serves Cache-Control: max-age) can't
+// stick -- without it the UI kept the old face until cache expiry, even
+// across reloads. A stat per agent per agents.list call is cheap (the
+// expensive thing this route replaced was read+base64 per agent).
+function buildAgentAvatarUrl(cfg: OpenClawConfig, agentId: string, avatarFile?: string): string {
+  const base = `/__avatars__/${encodeURIComponent(agentId)}`;
+  try {
+    const workspace = path.resolve(resolveAgentWorkspaceDir(cfg, agentId));
+    const file = avatarFile?.trim() || "avatar.webp";
+    const resolved = path.resolve(workspace, file);
+    if (resolved !== workspace && !resolved.startsWith(workspace + path.sep)) {
+      return base;
+    }
+    const st = fs.statSync(resolved);
+    return `${base}?v=${Math.floor(st.mtimeMs).toString(36)}`;
+  } catch {
+    return base;
+  }
 }
 
 export function listAgentsForGateway(cfg: OpenClawConfig): {
@@ -553,7 +572,7 @@ export function listAgentsForGateway(cfg: OpenClawConfig): {
           emoji: entry.identity.emoji?.trim() || undefined,
           avatar: entry.identity.avatar?.trim() || undefined,
           avatarUrl: entry.identity.avatar?.trim()
-            ? buildAgentAvatarUrl(normalizeAgentId(entry.id))
+            ? buildAgentAvatarUrl(cfg, normalizeAgentId(entry.id), entry.identity.avatar)
             : undefined,
         }
       : undefined;
