@@ -35,7 +35,7 @@ operator actually said.
 When the operator describes a need, match with a verbose template search:
 
     context_search({ keywords: "<their words>", providers: { forge_templates: 20,
-      fts5: 0, skills: 0, flows: 0, triggers: 0, fold: 0 }, verbose: true, relaxed: true })
+      fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true })
 
 `verbose` returns the full catalogue section per matching template
 (description, strengths, capabilities, will-nots, skills) covering bundled

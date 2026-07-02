@@ -878,7 +878,7 @@ export function createPanelCommandTool() {
           if (!tmpl) {
             return err(
               "unknown_template",
-              `Template '${templateId}' does not exist. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, fold: 0 }, verbose: true, relaxed: true }), then retry with a real one.`,
+              `Template '${templateId}' does not exist. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }), then retry with a real one.`,
             );
           }
         } catch {
@@ -898,7 +898,7 @@ export function createPanelCommandTool() {
         if (hasQuery && !hasTemplateIds && !hasDomains) {
           return err(
             "catalogue_required",
-            "forge.gallery.filter rejects raw 'query' strings -- substring match over name/title misses skills and capabilities, so you almost never get useful results. Run context_search({ keywords: \"<the operator's words>\", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, fold: 0 }, verbose: true, relaxed: true }), reason over the returned sections, pick 3-6 best-fit ids, and retry with { templateIds: [<ids>] }. If the operator named one specific template, use forge.select_template instead.",
+            "forge.gallery.filter rejects raw 'query' strings -- substring match over name/title misses skills and capabilities, so you almost never get useful results. Run context_search({ keywords: \"<the operator's words>\", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }), reason over the returned sections, pick 3-6 best-fit ids, and retry with { templateIds: [<ids>] }. If the operator named one specific template, use forge.select_template instead.",
           );
         }
         if (!hasQuery && !hasDomains && !hasTemplateIds) {
@@ -922,7 +922,7 @@ export function createPanelCommandTool() {
             if (invalid.length > 0 && invalid.length === ids.length) {
               return err(
                 "all_templates_unknown",
-                `None of the template ids exist: ${invalid.join(", ")}. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, fold: 0 }, verbose: true, relaxed: true }).`,
+                `None of the template ids exist: ${invalid.join(", ")}. Search for valid ids with context_search({ keywords: "<the operator's words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, tools: 0, fold: 0 }, verbose: true, relaxed: true }).`,
               );
             }
             if (invalid.length > 0) {

@@ -230,6 +230,10 @@ export function createContextSearchTool(
               description:
                 "Max Flowdown runtime hits (registered event providers + trigger subscriptions) (0 = skip). Default: 2.",
             },
+            tools: {
+              type: "number",
+              description: "Max agent-tool matches (0 = skip). Default: 2.",
+            },
             forge_templates: {
               type: "number",
               description:
@@ -742,18 +746,22 @@ export async function handleSearch(
   }
 
   // Per-bucket dedup + interleave + cap. Default total limit scales with
-  // fold source count; in two-query mode we apply the same cap per bucket
-  // (halved per-provider caps already reduce per-bucket fan-out). Never cap
-  // below an explicitly-requested provider limit -- asking for 20 templates
-  // (the Forge matching flow) must not be silently truncated to ~12.
+  // fold source count. When the caller PINS explicit provider caps (the Forge
+  // matching flow sends forge_templates:20 with the rest 0), honour their SUM
+  // plus headroom for the always-on `agents` provider -- otherwise the round-
+  // robin interleave lets agents/tools evict requested template results and
+  // "ask for 20" silently returns ~17. Regular searches (no explicit caps)
+  // keep the fold-scaled default.
+  const AGENTS_HEADROOM = 5; // searchAgentsProvider returns up to 5, uncapped by a param
   const explicitProviderCaps = Object.values(params.providers ?? {}).filter(
     (n): n is number => typeof n === "number" && Number.isFinite(n),
   );
+  const explicitSum = explicitProviderCaps.reduce((a, b) => a + b, 0);
   const perBucketLimit =
     params.limit ??
     Math.max(
       7 + foldSources.length * providerDefaults.fold,
-      ...(explicitProviderCaps.length > 0 ? explicitProviderCaps : [0]),
+      explicitProviderCaps.length > 0 ? explicitSum + AGENTS_HEADROOM : 0,
     );
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
