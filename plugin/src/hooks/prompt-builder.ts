@@ -18,7 +18,6 @@ import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility, readSkillContent } from "../skills-visibility.js";
 import { resolveToolVisibility } from "../tools-visibility.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { listToolsForAgent } from "../dynamic-tools/catalogue.js";
 import { composeAgentsIntoConfig } from "../config-write.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
@@ -158,14 +157,20 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           }
           const sb = (sbEntry?.tools?.sandbox?.tools ?? {}) as { allow?: string[]; deny?: string[] };
           const globalSb = ((ctx.config as any)?.tools?.sandbox?.tools ?? {}) as { allow?: string[] };
-          const floor = (sb.allow && sb.allow.length > 0 ? sb.allow : globalSb.allow) ?? [];
+          const persistedAllow = (sb.allow && sb.allow.length > 0 ? sb.allow : globalSb.allow) ?? [];
           const deny = new Set(sb.deny ?? []);
-          const dynamics = listToolsForAgent(agentId, "support")
-            .filter((n) => n.startsWith("sandbox_"))
-            .sort();
-          // Stable order (allow-array order, then sorted dynamics) keeps the
-          // prompt-prefix cache hot across the agent's sessions.
-          allow = [...new Set([...floor, ...dynamics])].filter((n) => !deny.has(n));
+          // Guaranteed base + targeted sandbox_ dynamics via the (now-live)
+          // sandbox branch of getEffectiveToolsConfig, so a jailed agent always
+          // has a usable floor even if the persisted allowlist can't be read;
+          // union the persisted jail allow on top for onboarding_complete /
+          // suggestion_record / sandbox_search etc. EasyClaw's baseTools
+          // intersection then keeps only names in the jail-filtered constructed
+          // array, so any non-jail names in the kernel (tools_search, ...) are
+          // dropped and this stays fail-closed.
+          const sandboxVisibility = resolveToolVisibility(promptConfig, agentId, sessionKey, true);
+          const kernel = sandboxVisibility.forceLoaded.map((t) => t.name);
+          // Stable order keeps the prompt-prefix cache hot across sessions.
+          allow = [...new Set([...kernel, ...persistedAllow])].filter((n) => !deny.has(n));
         } else {
           const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
           allow = visibility.forceLoaded.map((t) => t.name);
