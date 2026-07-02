@@ -30,7 +30,8 @@ each `{ slug, name, gender, description, category, imageUrl }`:
 - **Filter** to narrow the pool: `gender` (`male` | `female` | `androgynous`),
   `category` (loose contains-match on the source group, e.g. `finance`, `dev`,
   `sales`), `query` (free-text over name/description/category). `limit` caps
-  results (default 10, max 25).
+  results (default 10, max 25). **Order is randomised on every call**, so the
+  pool churns -- browse again for a different set; don't assume a stable order.
 - **`description`** is a one-line read of the face (age, attire, vibe, the persona
   it suits) -- use it to judge fit.
 - **`imageUrl`** is a relative gateway path (`/__avatar-pool__/<slug>`) that the

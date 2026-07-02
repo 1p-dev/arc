@@ -152,7 +152,7 @@ export function createAvatarBrowseTool() {
     name: "avatar_browse",
     label: "Browse Avatar Pool",
     description:
-      'Browse the spare avatar pool by gender / category / free-text to pick an avatar for a new or synthesised agent. Returns metadata (slug, name, gender, description, category) + a relative imageUrl per result -- show previews in chat by embedding it as markdown (![name](imageUrl)); never inline image bytes. Avatars already worn by this instance\'s agents are hidden unless includeUsed. Assign a chosen slug with avatar_set source "pool:<slug>".',
+      'Browse the spare avatar pool by gender / category / free-text to pick an avatar for a new or synthesised agent. Returns metadata (slug, name, gender, description, category) + a relative imageUrl per result -- show previews in chat by embedding it as markdown (![name](imageUrl)); never inline image bytes. Results come in a fresh random order each call (browse again for different faces). Avatars already worn by this instance\'s agents are hidden unless includeUsed. Assign a chosen slug with avatar_set source "pool:<slug>".',
     parameters: AvatarBrowseInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { gender, category, query, limit, includeUsed } = params as {
@@ -190,11 +190,23 @@ export function createAvatarBrowseTool() {
       };
       let hiddenUsed = 0;
       if (includeUsed) {
-        results = [...results].sort((x, y) => Number(isUsed(x)) - Number(isUsed(y)));
+        results = [...results];
       } else {
         const fresh = results.filter((a) => !isUsed(a));
         hiddenUsed = results.length - fresh.length;
         results = fresh;
+      }
+
+      // Randomise the order on every call (Fisher-Yates) so repeated browses
+      // churn through the whole pool instead of always surfacing the same
+      // alphabetical first page. With includeUsed, in-use faces still sort
+      // last (stable partition after the shuffle).
+      for (let i = results.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [results[i], results[j]] = [results[j]!, results[i]!];
+      }
+      if (includeUsed) {
+        results = [...results.filter((a) => !isUsed(a)), ...results.filter(isUsed)];
       }
 
       const cap = Math.min(Math.max(1, Number(limit) || DEFAULT_LIMIT), MAX_LIMIT);
