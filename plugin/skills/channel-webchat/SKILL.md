@@ -111,6 +111,8 @@ This is so important, you must not forget. Everything should be a link, not a co
 
 **Inside tables, links still need full `[label](url)` syntax.** A reference in a `| cell |` is dead text unless you wrap it — `[job <id>](/jobs/<id>)`, `[report.md](workspace://<uuid>/report.md)` — exactly as in prose. A bare path or id in a cell is **not** autolinked (only full `http(s)://` URLs auto-link), so it renders as plain, unclickable text. Tables are the easiest place to forget the wrapper: scan every cell before sending.
 
+**Correct usage of tables** Always consider that putting too many columns, or columns that contain large items etc, may cause columns to render as thin vertical strips. Small screens are common. It may not be the best layout for that data.
+
 ## Don't
 
 - **Truncate** — no length cap; write the answer the question deserves.
