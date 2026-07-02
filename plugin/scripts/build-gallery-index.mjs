@@ -80,7 +80,12 @@ const summaries = templates
 // 3. Write the index + clean up.
 // ---------------------------------------------------------------------------
 
-await fs.writeFile(outputPath, JSON.stringify(summaries, null, 2), "utf8");
+// Write atomically (temp + rename) so a gateway reading the index concurrently
+// (e.g. a dev instance running a search during this rebuild) can never observe
+// a half-written file -- listTemplatesLite would otherwise catch the torn read.
+const outputTmp = `${outputPath}.tmp`;
+await fs.writeFile(outputTmp, JSON.stringify(summaries, null, 2), "utf8");
+await fs.rename(outputTmp, outputPath);
 
 await fs.unlink(tmpFile).catch(() => {});
 

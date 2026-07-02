@@ -268,9 +268,16 @@ function userTemplatesDir(): string {
   return path.join(os.homedir(), ".openclaw", "agent-templates");
 }
 
+/** Loader options. `lite` skips heavy reads (avatar base64, KNOWLEDGE file
+ *  contents) that the avatar-free `ForgeTemplateLite` shape discards anyway --
+ *  used by the per-call template-search scan so it doesn't re-read every user
+ *  pack's images and knowledge corpus on every context_search. */
+type LoadOpts = { lite?: boolean };
+
 async function loadTemplatesFromDir(
   dir: string,
   source: "bundled" | "user",
+  opts: LoadOpts = {},
 ): Promise<AgentTemplate[]> {
   let entries: string[];
   try {
@@ -294,20 +301,23 @@ async function loadTemplatesFromDir(
       // leave `name` holding the same value so existing UI keeps rendering.
       // Operators personalise the friendly name at create time in the Forge.
       const roleLabel = String(meta.title ?? meta.name ?? id);
-      // Check for a co-located avatar image (<slug>.webp / .png / .jpg)
+      // Check for a co-located avatar image (<slug>.webp / .png / .jpg).
+      // Skipped in lite mode -- the lite shape has no avatar.
       let avatarDataUrl: string | undefined;
-      for (const [ext, mime] of [
-        [".webp", "image/webp"],
-        [".png", "image/png"],
-        [".jpg", "image/jpeg"],
-        [".jpeg", "image/jpeg"],
-      ] as const) {
-        try {
-          const buf = await fs.readFile(path.join(dir, id + ext));
-          avatarDataUrl = `data:${mime};base64,${buf.toString("base64")}`;
-          break;
-        } catch {
-          // try next
+      if (!opts.lite) {
+        for (const [ext, mime] of [
+          [".webp", "image/webp"],
+          [".png", "image/png"],
+          [".jpg", "image/jpeg"],
+          [".jpeg", "image/jpeg"],
+        ] as const) {
+          try {
+            const buf = await fs.readFile(path.join(dir, id + ext));
+            avatarDataUrl = `data:${mime};base64,${buf.toString("base64")}`;
+            break;
+          } catch {
+            // try next
+          }
         }
       }
 
@@ -373,6 +383,34 @@ async function walkTextFiles(
       } catch {
         // skip non-text / unreadable
       }
+    }
+    if (out.length >= 256) break;
+  }
+  return out;
+}
+
+/**
+ * Paths-only variant of {@link walkTextFiles}: lists KNOWLEDGE file paths
+ * without reading any content. Used by the `lite` pack loader, which only
+ * needs `knowledgePaths` -- reading the full corpus just to discard it made
+ * every template-search scan pay unbounded IO per user pack.
+ */
+async function walkFilePaths(root: string, relPrefix = ""): Promise<string[]> {
+  const out: string[] = [];
+  let entries: { name: string; isDirectory: () => boolean; isFile: () => boolean }[];
+  try {
+    entries = await fs.readdir(root, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (e.name.startsWith(".")) continue;
+    const abs = path.join(root, e.name);
+    const rel = relPrefix ? path.posix.join(relPrefix, e.name) : e.name;
+    if (e.isDirectory()) {
+      out.push(...(await walkFilePaths(abs, rel)));
+    } else if (e.isFile()) {
+      out.push(rel);
     }
     if (out.length >= 256) break;
   }
@@ -493,6 +531,7 @@ async function loadPack(
   packDir: string,
   id: string,
   source: "bundled" | "user",
+  opts: LoadOpts = {},
 ): Promise<AgentTemplate | null> {
   // template.yaml -- required
   let metaRaw: string;
@@ -570,15 +609,19 @@ async function loadPack(
     // absent is fine
   }
 
-  // KNOWLEDGE/ -- optional directory, read as UTF-8 text files.
+  // KNOWLEDGE/ -- optional directory. In lite mode read only the paths (the
+  // lite shape keeps `knowledgePaths`, not content); otherwise read the full
+  // UTF-8 corpus (written into the new agent's workspace at commit time).
   const knowledgeDir = path.join(packDir, "KNOWLEDGE");
-  const knowledgeFiles = await walkTextFiles(knowledgeDir).then((files) =>
-    files.map((f) => ({ path: `KNOWLEDGE/${f.path}`, content: f.content })),
-  );
+  const knowledgeFiles = opts.lite
+    ? (await walkFilePaths(knowledgeDir)).map((p) => ({ path: `KNOWLEDGE/${p}`, content: "" }))
+    : (await walkTextFiles(knowledgeDir)).map((f) => ({ path: `KNOWLEDGE/${f.path}`, content: f.content }));
 
-  // avatar.{webp,png,jpg} -- optional. avatar.json sidecar (gender/description) too.
-  const avatarDataUrl = await loadPackAvatar(packDir);
-  const avatarMeta = await loadPackAvatarMeta(packDir);
+  // avatar.{webp,png,jpg} -- optional. avatar.json sidecar (gender/description)
+  // too. Both skipped in lite mode -- the lite shape carries no avatar, and
+  // base64-encoding every user pack's image on each search is pure waste.
+  const avatarDataUrl = opts.lite ? undefined : await loadPackAvatar(packDir);
+  const avatarMeta = opts.lite ? undefined : await loadPackAvatarMeta(packDir);
 
   // Decompose ROLE.md into `#` sections so the Forge card can render
   // each block separately.
@@ -638,6 +681,7 @@ async function loadPack(
 async function loadPacksFromDir(
   baseDir: string,
   source: "bundled" | "user",
+  opts: LoadOpts = {},
 ): Promise<AgentTemplate[]> {
   const packsRoot = path.join(baseDir, "packs");
   let entries: { name: string; isDirectory: () => boolean }[];
@@ -650,7 +694,7 @@ async function loadPacksFromDir(
   for (const e of entries) {
     if (!e.isDirectory()) continue;
     if (e.name.startsWith(".")) continue;
-    const pack = await loadPack(path.join(packsRoot, e.name), e.name, source);
+    const pack = await loadPack(path.join(packsRoot, e.name), e.name, source, opts);
     if (pack) out.push(pack);
   }
   return out;
@@ -893,38 +937,61 @@ let cachedLite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } 
  * file, reuse the cached projection while the mtime matches, otherwise
  * parse + project + drop the parsed array (the ~28KB-per-pack avatar
  * strings never survive the call). User templates are scanned live each
- * call (rare, small -- operator edits show up without a restart) and win
- * on id collision. Deliberately does NOT ride `loadTemplates()` /
- * `listSummaries()`, so template search never pins the avatar-heavy
- * `cachedTemplates` / `cachedSummaries` arrays resident.
+ * call (rare, small -- operator edits show up without a restart) via the
+ * `lite` loader path, which skips avatar base64 and KNOWLEDGE-content reads
+ * (only paths survive into the lite shape). User templates win on id
+ * collision. Deliberately does NOT ride `loadTemplates()` / `listSummaries()`,
+ * so template search never pins the avatar-heavy `cachedTemplates` /
+ * `cachedSummaries` arrays resident.
  *
- * Dev fallback: if the index file is missing (before the first
- * `npm run build:index`), fall back to the full loader with a warning --
- * same behaviour as `listSummaries()`.
+ * Fallbacks:
+ *  - Index genuinely absent (dev setup before the first `npm run build:index`):
+ *    fall back to the full loader once, with a warning.
+ *  - Index present but this read got a torn/corrupt file (a concurrent
+ *    non-atomic rewrite): serve the last good projection if we have one, else
+ *    skip bundled this call. We do NOT fall back to `loadTemplates()` here --
+ *    that would pin the avatar-heavy cache for the process lifetime over a
+ *    transient blip, defeating the whole point. Self-heals on the next call.
  */
 export async function listTemplatesLite(): Promise<ForgeTemplateLite[]> {
   let bundled: ForgeTemplateLite[];
+  const indexPath = galleryIndexPath();
+  let stat: Awaited<ReturnType<typeof fs.stat>> | null = null;
   try {
-    const indexPath = galleryIndexPath();
-    const stat = await fs.stat(indexPath);
+    stat = await fs.stat(indexPath);
+  } catch {
+    stat = null;
+  }
+  if (stat) {
     if (cachedLite && cachedLite.path === indexPath && cachedLite.mtimeMs === stat.mtimeMs) {
       bundled = cachedLite.entries;
     } else {
-      const raw = await fs.readFile(indexPath, "utf8");
-      const parsed = JSON.parse(raw) as AgentTemplateSummary[];
-      bundled = parsed.map(summaryToLite);
-      cachedLite = { path: indexPath, mtimeMs: stat.mtimeMs, entries: bundled };
+      try {
+        const raw = await fs.readFile(indexPath, "utf8");
+        const parsed = JSON.parse(raw) as AgentTemplateSummary[];
+        bundled = parsed.map(summaryToLite);
+        cachedLite = { path: indexPath, mtimeMs: stat.mtimeMs, entries: bundled };
+      } catch (err) {
+        // Index exists but is unreadable/corrupt this call (likely a torn read
+        // mid-rewrite). Serve last-good if any; never warm the heavy cache.
+        console.warn(`[template-registry] gallery-index.json unreadable this call: ${err instanceof Error ? err.message : String(err)}`);
+        bundled = cachedLite?.entries ?? [];
+      }
     }
-  } catch {
-    // Dev fallback -- index not built yet. Slow (full walk) but correct.
+  } else {
+    // Index genuinely absent (dev before first build:index). No lite source
+    // exists, so fall back to the full loader once.
     console.warn("[template-registry] gallery-index.json missing, lite list falling back to full loader");
     const all = await loadTemplates();
     bundled = all.filter((t) => t.source === "bundled").map(templateToLite);
   }
 
+  // Lite user scan: skip avatar base64 + KNOWLEDGE content reads (only paths
+  // are needed by the lite shape). Keeps template search cheap on instances
+  // with several user packs -- it runs on every keyword context_search.
   const [userSimple, userPacks] = await Promise.all([
-    loadTemplatesFromDir(userTemplatesDir(), "user"),
-    loadPacksFromDir(userTemplatesDir(), "user"),
+    loadTemplatesFromDir(userTemplatesDir(), "user", { lite: true }),
+    loadPacksFromDir(userTemplatesDir(), "user", { lite: true }),
   ]);
 
   const byId = new Map<string, ForgeTemplateLite>();

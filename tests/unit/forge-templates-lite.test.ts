@@ -215,3 +215,54 @@ describe("listForgeTemplatesByCategory", () => {
     expect(byCategory.get("ZZ Other")?.some((t) => t.id === "zz-lite-other")).toBe(true);
   });
 });
+
+describe("listTemplatesLite torn-read resilience", () => {
+  it("serves the last-good projection and does not throw when the index is corrupt", async () => {
+    await writeIndex([indexEntry({})]);
+    const first = await listTemplatesLite();
+    expect(first.some((x) => x.id === "zz-lite-template")).toBe(true);
+
+    // Simulate a torn write: valid-stat but unparseable content, new mtime so
+    // the cache can't short-circuit. Must NOT throw, and must serve last-good.
+    const indexPath = path.join(tmpDir, "packs", "_gallery-index.json");
+    await fs.writeFile(indexPath, "{ this is not json", "utf8");
+    const t = new Date(Date.now() + 5000);
+    await fs.utimes(indexPath, t, t);
+
+    const second = await listTemplatesLite();
+    expect(second.some((x) => x.id === "zz-lite-template")).toBe(true); // last-good, no crash
+  });
+});
+
+describe("lite user-pack scan (avatar-free, knowledge paths only)", () => {
+  it("surfaces a user pack with knowledgePaths but does not require reading avatar/knowledge content", async () => {
+    await writeIndex([indexEntry({})]);
+    // Build a user pack on disk under a temp HOME so ~/.openclaw/agent-templates resolves to it.
+    const home = await fs.mkdtemp(path.join(os.tmpdir(), "lite-home-"));
+    const prevHome = process.env.HOME;
+    const prevUserProfile = process.env.USERPROFILE;
+    process.env.HOME = home;
+    process.env.USERPROFILE = home;
+    try {
+      const packDir = path.join(home, ".openclaw", "agent-templates", "packs", "zz-user-pack");
+      await fs.mkdir(path.join(packDir, "KNOWLEDGE"), { recursive: true });
+      await fs.writeFile(
+        path.join(packDir, "template.yaml"),
+        "id: zz-user-pack\nname: Ulf\ntitle: User Pack\ndomain: zz-user\ndescription: A user pack.\ncategory: ZZ User\n",
+        "utf8",
+      );
+      await fs.writeFile(path.join(packDir, "KNOWLEDGE", "guide.md"), "big knowledge content".repeat(50), "utf8");
+
+      const all = await listTemplatesLite();
+      const up = all.find((x) => x.id === "zz-user-pack");
+      expect(up).toBeDefined();
+      expect(up!.source).toBe("user");
+      expect(up!.knowledgePaths).toEqual(["KNOWLEDGE/guide.md"]); // path present, content never surfaced
+      expect(up).not.toHaveProperty("avatarDataUrl");
+    } finally {
+      if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
+      if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile;
+      await fs.rm(home, { recursive: true, force: true });
+    }
+  });
+});

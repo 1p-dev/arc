@@ -70,6 +70,11 @@ const DEFAULT_TOOLS_LIMIT = 2;
 // matching flow explicitly asks for more (providers.forge_templates 10-20,
 // verbose + relaxed).
 const DEFAULT_FORGE_TEMPLATES_LIMIT = 3;
+// Existing-team-agent hits: capped and overridable like every other provider
+// so a regular search can dial them down or off (providers.agents:0). Both
+// this and forge_templates default to <=5 to keep regular results low-noise --
+// only genuinely-scored matches surface (the primary-field gate stays on).
+const DEFAULT_AGENTS_LIMIT = 5;
 
 /** How many results to fetch from Fold before banding trims them */
 const FOLD_RAW_FETCH = 10;
@@ -116,6 +121,7 @@ export type ContextSearchParams = {
     triggers?: number;
     tools?: number;
     forge_templates?: number;
+    agents?: number;
   };
   /** Expand forge_templates hits to their full catalogue section (description,
    *  strengths, capabilities, will-nots, skills) instead of a one-line snippet.
@@ -239,6 +245,12 @@ export function createContextSearchTool(
               description:
                 "Max Forge gallery template results (0 = skip). Default: 3. " +
                 "The Forge matching flow asks for 10-20 together with verbose + relaxed.",
+            },
+            agents: {
+              type: "number",
+              description:
+                "Max existing-team-agent matches (0 = skip). Default: 5. " +
+                "Dial down or set 0 to cut agent-suggestion noise from a regular search.",
             },
           },
           description: "Per-provider result limit overrides.",
@@ -549,7 +561,7 @@ export async function handleSearch(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2 }
+    ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2, agents: 2 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
@@ -558,6 +570,7 @@ export async function handleSearch(
         triggers: DEFAULT_TRIGGERS_LIMIT,
         fold: DEFAULT_FOLD_LIMIT,
         forge_templates: DEFAULT_FORGE_TEMPLATES_LIMIT,
+        agents: DEFAULT_AGENTS_LIMIT,
       };
 
   const timeoutMs = params.timeout ?? DEFAULT_TIMEOUT_MS;
@@ -570,6 +583,7 @@ export async function handleSearch(
     fold: params.providers?.fold ?? providerDefaults.fold,
     forge_templates:
       params.providers?.forge_templates ?? providerDefaults.forge_templates,
+    agents: params.providers?.agents ?? providerDefaults.agents,
   };
 
   // Time filters
@@ -609,6 +623,7 @@ export async function handleSearch(
     if (limits.flows > 0 && workspaceDir) skipped.push("flows (no timestamp support)");
     if (limits.triggers > 0) skipped.push("triggers (no timestamp support)");
     if (limits.forge_templates > 0) skipped.push("forge_templates (no timestamp support)");
+    if (limits.agents > 0) skipped.push("agents (no timestamp support)");
   }
 
   // Two query buckets: q1 always runs, q2 runs only when params.query2 is set.
@@ -703,12 +718,12 @@ export async function handleSearch(
       });
     }
 
-    if (keywords && !hasTimeFilter) {
+    if (limits.agents > 0 && keywords && !hasTimeFilter) {
       searches.push({
         bucketIdx: idx,
         label: "agents",
         timeoutMs,
-        promise: searchAgentsProvider(keywords),
+        promise: searchAgentsProvider(keywords, limits.agents),
       });
     }
 
@@ -748,20 +763,22 @@ export async function handleSearch(
   // Per-bucket dedup + interleave + cap. Default total limit scales with
   // fold source count. When the caller PINS explicit provider caps (the Forge
   // matching flow sends forge_templates:20 with the rest 0), honour their SUM
-  // plus headroom for the always-on `agents` provider -- otherwise the round-
-  // robin interleave lets agents/tools evict requested template results and
-  // "ask for 20" silently returns ~17. Regular searches (no explicit caps)
-  // keep the fold-scaled default.
-  const AGENTS_HEADROOM = 5; // searchAgentsProvider returns up to 5, uncapped by a param
+  // so the round-robin interleave can't evict requested results and "ask for
+  // 20" silently returns ~17. `agents` runs at its default when not pinned, so
+  // add its effective limit as headroom in that case (avoids double-counting
+  // when it IS pinned, since then it's already in the sum). Regular searches
+  // (no explicit caps) keep the fold-scaled default.
   const explicitProviderCaps = Object.values(params.providers ?? {}).filter(
     (n): n is number => typeof n === "number" && Number.isFinite(n),
   );
   const explicitSum = explicitProviderCaps.reduce((a, b) => a + b, 0);
+  const agentsHeadroom =
+    params.providers?.agents === undefined ? limits.agents : 0;
   const perBucketLimit =
     params.limit ??
     Math.max(
       7 + foldSources.length * providerDefaults.fold,
-      explicitProviderCaps.length > 0 ? explicitSum + AGENTS_HEADROOM : 0,
+      explicitProviderCaps.length > 0 ? explicitSum + agentsHeadroom : 0,
     );
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
@@ -953,6 +970,7 @@ async function searchTriggersProvider(
 
 async function searchAgentsProvider(
   keywords: string,
+  limit: number,
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS } = await import("../forge-templates.js");
   const { isAgentSandboxed } = await import("../agent-sandbox.js");
@@ -978,7 +996,7 @@ async function searchAgentsProvider(
   }
   scored.sort((a, b) => b.score - a.score || a.profile.agentId.localeCompare(b.profile.agentId));
 
-  return scored.slice(0, 5).map(({ profile: p, score }) => {
+  return scored.slice(0, Math.max(1, limit)).map(({ profile: p, score }) => {
     const label = p.name || p.agentId;
     const domain = p.domain ? `[${p.domain}]` : "";
     const desc = truncate(p.strengths || p.description || "", 220);
