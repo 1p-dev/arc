@@ -8,8 +8,10 @@
  *   4. ~/.openclaw/skill-data/<name>/SKILL.md      (child skills)
  *
  * Returns the directory plus the parsed SKILL.md content so callers don't
- * have to reread it. Used by skills_load (display) and save_memory (write
- * NOTES.md alongside the skill).
+ * have to reread it. Used by skills_load (display) and save_memory (as a
+ * skill-name typo guard). Skill NOTES.md are NOT resolved here any more --
+ * they live in exactly two homes keyed by skill name (agent workspace +
+ * shared custom-skills) and are read via ./skill-notes.ts.
  */
 
 import * as fs from "fs/promises";
@@ -175,9 +177,4 @@ export async function resolveWorkspaceSkill(
     content: hit.content,
     source: "workspace",
   };
-}
-
-/** Read the NOTES.md sibling of a resolved skill, or null if absent. */
-export async function readSkillNotes(skillDir: string): Promise<string | null> {
-  return readIfExists(path.join(skillDir, "NOTES.md"));
 }

@@ -574,8 +574,10 @@ const teamOrchestration = {
         nodePath.join(ocDir, "skill-data"),
       ];
       // Shared-skill export/import targets custom-skills ONLY — bundled system
-      // skills are never exported. System notes (NOTES.md) are harvested from /
-      // restored onto the bundled system skill dirs.
+      // skills are never exported. System notes (NOTES.md): harvested from the
+      // bundled dirs on legacy (pre two-home migration) instances, but always
+      // RESTORED into custom-skills (the shared notes home) — see
+      // src/backup/apply.ts systemNoteApplier.
       configureSkillRoots([customSkillsDir]);
       configureSkillApplyRoot(customSkillsDir);
       configureSystemSkillRoots(systemSkillDirs);

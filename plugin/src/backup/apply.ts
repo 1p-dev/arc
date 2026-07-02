@@ -29,6 +29,7 @@ import { getDb, sqlParams } from "../db.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { restoreRedacted } from "./redact.js";
 import { splitFlowId, flowArchiveSegment } from "./pack.js";
+import { mergeNoteContents } from "../skill-notes.js";
 import { getFlowProvider } from "../flowProviderRegistry.js";
 
 export type CollisionResolution = "overwrite" | "skip" | "clone";
@@ -284,15 +285,19 @@ export const skillApplier: EntityApplier = {
 };
 
 // ---------------------------------------------------------------------------
-// System-note applier: restore an operator NOTES.md onto the matching BUNDLED
-// system skill (only if that skill is present on this instance). Never creates
-// or modifies the skill itself.
+// System-note applier: restore an operator NOTES.md refinement for a BUNDLED
+// system skill. The gate stays "only if that skill is present on this
+// instance" (checked against the bundled dirs), but the restore destination
+// is the SHARED notes home (`<skillApplyRoot>/<id>/NOTES.md`, i.e.
+// custom-skills) — never the deploy-managed skill dir itself, which
+// skills-sync overwrites and which loaders no longer read notes from. An
+// existing shared NOTES.md is merged, not clobbered.
 // ---------------------------------------------------------------------------
 
 let systemNoteApplyRoots: string[] = [];
 
-/** Directories holding bundled system skills, where NOTES.md are restored
- *  (e.g. ~/.openclaw/skills and ~/.openclaw/skill-data). */
+/** Directories holding bundled system skills (e.g. ~/.openclaw/skills and
+ *  ~/.openclaw/skill-data) — used only to check the skill exists here. */
 export function configureSystemNoteApplyRoots(roots: string[]): void {
   systemNoteApplyRoots = roots.slice();
 }
@@ -313,10 +318,10 @@ function findSystemSkillDirForApply(id: string): string | null {
 export const systemNoteApplier: EntityApplier = {
   type: "systemNote",
   exists(id) {
-    const dir = findSystemSkillDirForApply(id);
-    if (!dir) return false;
+    // Notes live in the shared home now — that's what a restore would touch.
+    if (!skillApplyRoot) return false;
     try {
-      return statSync(join(dir, "NOTES.md")).isFile();
+      return statSync(join(assertUnder(skillApplyRoot, id), "NOTES.md")).isFile();
     } catch {
       return false;
     }
@@ -332,9 +337,12 @@ export const systemNoteApplier: EntityApplier = {
       "NOTES.md",
     );
     if (!existsSync(srcFile)) return false;
-    // Only attach to a system skill that actually exists on this instance.
-    const destDir = findSystemSkillDirForApply(entity.id);
-    if (!destDir) return false;
+    // Only attach notes for a bundled system skill that exists on this instance.
+    if (!findSystemSkillDirForApply(entity.id)) return false;
+    if (!skillApplyRoot) {
+      throw new Error("skill apply root not configured");
+    }
+    const destDir = assertUnder(skillApplyRoot, entity.id);
     const destFile = join(destDir, "NOTES.md");
     const prior = existsSync(destFile) ? readFileSync(destFile) : null;
     ctx.fsUndo?.push(() => {
@@ -345,7 +353,14 @@ export const systemNoteApplier: EntityApplier = {
         // best effort
       }
     });
-    copyFileSync(srcFile, destFile);
+    mkdirSync(destDir, { recursive: true });
+    if (prior != null && ctx.resolution === "overwrite") {
+      // Merge rather than clobber: the shared file may hold newer lessons
+      // saved since the backup was taken.
+      writeFileSync(destFile, mergeNoteContents(prior.toString("utf-8"), readFileSync(srcFile, "utf-8")));
+    } else {
+      copyFileSync(srcFile, destFile);
+    }
     return true;
   },
 };

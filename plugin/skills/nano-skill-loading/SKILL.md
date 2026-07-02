@@ -24,11 +24,11 @@ the search result is a debug breadcrumb, not an instruction to read it.
    `skill-data/` rather than the visible skills folder, so they would not
    normally appear in the prompt. The file-reading tool cannot find these
    without you guessing the right path; `skills_load` resolves them by name.
-2. **Auto-attaches `NOTES.md`.** When a skill has a sibling `NOTES.md`
-   (accumulated lessons and corrections from prior sessions), `skills_load`
-   appends it under a `## Skill Notes` section. The file-reading tool returns
-   only the bare `SKILL.md` and silently drops the notes -- you operate on a
-   stale skill and repeat past mistakes.
+2. **Auto-attaches skill notes.** Accumulated lessons live in per-skill
+   `NOTES.md` files (your workspace folder + the shared folder);
+   `skills_load` appends both under "Skill notes from ..." headings. The
+   file-reading tool returns only the bare `SKILL.md` and silently drops
+   the notes -- you operate on a stale skill and repeat past mistakes.
 
 Reading a skill file directly is therefore not "the same as `skills_load`
 minus a tool call". It is a strictly worse load that misses content.

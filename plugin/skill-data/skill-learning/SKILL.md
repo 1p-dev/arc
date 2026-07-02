@@ -84,17 +84,17 @@ When you get corrected:
 
 1. Acknowledge the correction clearly.
 2. Decide the right home for the lesson:
-   - **Small correction, edge case, refined step** an existing skill missed -> `save_memory({ skill: "<name>", lesson: "..." })`. Appends to `<skill-dir>/NOTES.md`; `skills_load` surfaces it under "Skill Notes" every time the skill loads. Use this for any do-this-not-that lesson where rewriting the body is overkill.
+   - **Small correction, edge case, refined step** an existing skill missed -> `save_memory({ skill: "<name>", lesson: "..." })`. Appends to the skill's notes (shared with all agents by default; `scope: "agent"` keeps it private to your workspace); `skills_load` surfaces it under the skill-notes sections every time the skill loads. Use this for any do-this-not-that lesson where rewriting the body is overkill.
    - **Recurring or systemic mistake** (twice or more, or the body is misleading) -> edit the SKILL.md itself.
    - **Worth a whole new skill** -> run the loop above.
 3. Frame a rewrite as a "do this, not that" guide -- include what went wrong and why the correct approach works, as a "Common pitfalls" section.
 
 ## NOTES.md -- the per-skill lesson file
 
-Every skill folder may have a `NOTES.md` sibling. It is append-only and surfaces automatically:
+Lessons live in `NOTES.md` files keyed by skill name, in two homes: the instance-shared skills folder (default) and the agent's own workspace skill folder. Append-only; surfaces automatically:
 
-- **Write**: `save_memory({ skill: "<name>", lesson: "...", kind: "mistake" | "preference" | ... })`. Resolves the skill (workspace > custom > role > global > child), creates `NOTES.md` if missing, prepends the dated entry.
-- **Read**: `skills_load` always reads `NOTES.md` when present and appends it under "Skill Notes". Treat those as authoritative corrections to the body.
+- **Write**: `save_memory({ skill: "<name>", lesson: "...", kind: "mistake" | "preference" | ... })`. `scope: "shared"` (default) for common knowledge; `"agent"` only for lessons about your own experience/domain.
+- **Read**: `skills_load` attaches both homes — "Skill notes from user's folder" then "Skill notes from shared folder" — wherever the SKILL.md itself resolved from. Treat those as authoritative corrections to the body.
 - **Graduate**: if a NOTES.md entry survives multiple sessions or every load needs it, fold it into the body and trim NOTES.md.
 
 ## Maintenance

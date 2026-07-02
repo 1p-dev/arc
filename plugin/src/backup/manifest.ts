@@ -12,7 +12,10 @@ export type EntityType =
   // skills (~/.openclaw/skills, skill-data, skills-<role>) are NEVER exported;
   // only their operator refinements travel, as the "systemNote" type below.
   | "skill"
-  // "systemNote" = a NOTES.md refinement saved onto a bundled system skill.
+  // "systemNote" = a NOTES.md refinement for a bundled system skill. Since the
+  // skill-notes two-home model (2026-07) these live in the shared custom-skills
+  // home and normally travel with the "skill" entity; the type remains for
+  // pre-migration exports, and applies restore into the shared home.
   | "systemNote"
   | "workspace"
   | "job"

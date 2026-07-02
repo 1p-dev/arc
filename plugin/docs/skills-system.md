@@ -177,6 +177,10 @@ Custom agents can override this via `preloadSkills` in their profile.
 5. `ensureSkillsEnabled()` updates `openclaw.json` to enable core skills and disable deferred ones
 6. `buildSearchIndex()` populates the in-memory index
 
+### Skill notes (NOTES.md)
+
+A skill's accumulated lessons live in `NOTES.md` files keyed by skill name in exactly two homes, decoupled from where the SKILL.md resolves (`src/skill-notes.ts`): the agent's workspace folder (`<workspace>/skills/<name>/`, `save_memory` `scope: "agent"`) and the instance-shared home (`~/.openclaw/custom-skills/<name>/`, `scope: "shared"`, default). The notes folder is created on demand and never contains a copied skill body. `skills_load` attaches both under "Skill notes from user's folder" / "Skill notes from shared folder" (jailed agents: workspace side only). A marker-less boot sweep (`migrateLegacySkillNotesToShared`, called from `ensureOrchestrationSkills`) moves any NOTES.md out of the deploy-managed dirs (`skills/`, `skills-<role>/`, `skill-data/`) into the shared home, merging dated entries with dedup.
+
 ### Snapshot caching
 
 OpenClaw caches each agent's skill list in its session store (`~/.openclaw/agents/<name>/sessions/sessions.json` under `skillsSnapshot`). These snapshots survive gateway restarts and only refresh when `snapshotVersion` bumps (triggered by the file watcher). After removing or restructuring skills, clear snapshots manually and restart the gateway.

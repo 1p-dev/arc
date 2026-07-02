@@ -7,10 +7,15 @@
  *   3. ~/.openclaw/skills/<name>/SKILL.md         (global synced)
  *   4. ~/.openclaw/skill-data/<name>/SKILL.md     (child skills)
  *
- * Each hit returns the raw SKILL.md with a one-line source header. If a
- * `NOTES.md` sits next to the SKILL.md, its contents are appended under a
- * `## Skill Notes` section so accumulated lessons surface every time the
- * skill loads.
+ * Each hit returns the raw SKILL.md with a one-line source header. Skill
+ * notes (accumulated lessons) are then appended from the two notes homes
+ * (see ../skill-notes.ts) -- the agent's own workspace folder first, the
+ * instance-shared folder second -- each under its own heading ("Skill notes
+ * from user's folder" / "Skill notes from shared folder") so the agent can
+ * tell private lessons from shared ones. Notes are keyed by skill name and
+ * attach regardless of which directory the SKILL.md itself resolved from.
+ * Jailed (sandboxed) agents get only their own workspace notes -- shared
+ * notes never enter jailed contexts.
  *
  * When multiple skills are requested, every hit is concatenated into a
  * single result (each block separated by `---`) and every miss is rolled
@@ -29,7 +34,8 @@
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
-import { resolveSkill, resolveWorkspaceSkill, readSkillNotes } from "../skill-resolution.js";
+import { resolveSkill, resolveWorkspaceSkill } from "../skill-resolution.js";
+import { readSkillNoteSources, type SkillNoteSources } from "../skill-notes.js";
 import { loadSkill } from "../skills-visibility.js";
 
 /**
@@ -45,11 +51,14 @@ import { loadSkill } from "../skills-visibility.js";
  */
 const MAX_OUTPUT_CHARS = 92_000;
 
-function formatHit(name: string, source: string, filePath: string, content: string, notes: string | null): string {
+function formatHit(name: string, source: string, filePath: string, content: string, notes: SkillNoteSources | null): string {
   const head = `# Skill: ${name}\nSource: ${source} (\`${filePath}\`)\n\n${content}`;
-  if (!notes || !notes.trim()) return head;
+  const sections: string[] = [];
+  if (notes?.user) sections.push(`## Skill notes from user's folder\n\n${notes.user.trim()}\n`);
+  if (notes?.shared) sections.push(`## Skill notes from shared folder\n\n${notes.shared.trim()}\n`);
+  if (sections.length === 0) return head;
   const sep = content.endsWith("\n") ? "" : "\n";
-  return `${head}${sep}\n## Skill Notes\n\n${notes.trim()}\n`;
+  return `${head}${sep}\n${sections.join("\n")}`;
 }
 
 function formatPreview(name: string, source: string, filePath: string, content: string): string {
@@ -183,12 +192,19 @@ export function createSkillsLoadTool(
         names.map(async (name) => {
           const hit = await resolveOne(name);
           if (!hit) return { name, hit: null as null };
-          const notes = await readSkillNotes(hit.dir);
+          // Notes attach by skill NAME from the two notes homes, regardless of
+          // which directory the SKILL.md resolved from. Jailed agents get only
+          // their own workspace notes.
+          const notes = await readSkillNoteSources(name, {
+            workspaceDir,
+            workspaceSkillDir: hit.source === "workspace" ? hit.dir : undefined,
+            includeShared: !sandbox,
+          });
           return { name, hit, notes };
         }),
       );
 
-      const hits = resolved.filter((r): r is { name: string; hit: NonNullable<typeof r.hit>; notes: string | null } => r.hit !== null);
+      const hits = resolved.filter((r): r is { name: string; hit: NonNullable<typeof r.hit>; notes: SkillNoteSources } => r.hit !== null);
       const misses = resolved.filter((r) => r.hit === null).map((r) => r.name);
 
       // Persistent mode: pin every successful hit into SessionEntry.loadedSkills

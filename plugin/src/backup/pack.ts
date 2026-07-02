@@ -135,7 +135,10 @@ export function configureSkillRoots(roots: string[]): void {
 }
 
 /** Roots for BUNDLED system skills — used ONLY to harvest NOTES.md refinements
- *  (the "systemNote" entity). The skills themselves are never exported. */
+ *  (the "systemNote" entity). The skills themselves are never exported.
+ *  Since the skill-notes two-home model (2026-07), notes live in the shared
+ *  custom-skills home and ride along with the "skill" entity instead — these
+ *  roots only yield systemNotes on instances that haven't migrated yet. */
 export function configureSystemSkillRoots(roots: string[]): void {
   systemSkillRoots = roots.slice();
 }
