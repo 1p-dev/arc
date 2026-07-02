@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 Every catalogue **pack** ships its own avatar, but a **CRAFT** build (`agent_forge`
 with a hand-written `roleBody`) or a **synthesised** pack (`agent_forge` with
-`synthesisedDir`) starts with **no avatar**. The platform bundles a pool of ~130
+`synthesisedDir`) starts with **no avatar**. The platform bundles a pool of ~160
 spare, professionally-styled avatars you assign to those agents (or use to swap a
 pack's default look). **Every suggestion is a fresh face** -- duplication is guarded
 twice: images worn by a catalogue pack are excluded when the index is built, and
