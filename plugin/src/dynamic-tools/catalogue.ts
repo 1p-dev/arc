@@ -21,10 +21,23 @@ export function listCatalogue(): DynamicToolDefinition[] {
   return [..._catalogue];
 }
 
+/**
+ * A tool pending its mandatory test is not granted or advertised anywhere:
+ * every consumer of the targeting queries (allowlist resolution, the
+ * provisioning sweep, sandbox reprovision, prompt advertisement) flows
+ * through here, so `pending` uniformly means invisible-and-unusable until
+ * tool_test passes. Legacy definitions without a verification field are
+ * grandfathered.
+ */
+function isGrantable(def: DynamicToolDefinition): boolean {
+  return def.verification?.status !== "pending";
+}
+
 /** All tools visible to a specific agent. Union of per-agent and per-group targeting. */
 export function listToolsForAgent(agentId: string, agentGroup: string | null): string[] {
   const out = new Set<string>();
   for (const def of _catalogue) {
+    if (!isGrantable(def)) continue;
     if (def.availableToAgents?.includes(agentId)) out.add(def.name);
     if (agentGroup && def.availableToGroups?.includes(agentGroup)) out.add(def.name);
   }
@@ -35,6 +48,7 @@ export function listToolsForAgent(agentId: string, agentGroup: string | null): s
 export function listToolsForGroup(group: string): string[] {
   const out = new Set<string>();
   for (const def of _catalogue) {
+    if (!isGrantable(def)) continue;
     if (def.availableToGroups?.includes(group)) out.add(def.name);
   }
   return Array.from(out).sort();

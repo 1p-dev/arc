@@ -75,6 +75,25 @@ export interface DynamicToolDefinition {
   version: number;
   /** Set by tool_retire; runtime refuses execution when present. */
   retiredAt?: string;
+  /**
+   * Mandatory-test state. `tool_create` writes `{status:"pending"}` and the
+   * executor REFUSES sandboxed callers while it is pending -- an untested
+   * tool (wrong JSON shape, missed parameter) must never flail in front of
+   * a customer-facing jailed agent. A successful owner-run `tool_test`
+   * promotes it to `verified`; `tool_update` resets it to pending (a new
+   * version may change shapes). Definitions predating this field have no
+   * `verification` at all and are grandfathered (no gate).
+   */
+  verification?: {
+    status: "pending" | "verified";
+    /** Set on promotion to verified. */
+    testedAt?: string;
+    /** "live" = upstream actually called; "dry_run" = resolved-request only
+     * (accepted explicitly for side-effectful upstreams). */
+    mode?: "live" | "dry_run";
+    /** Agent that ran the verifying tool_test. */
+    by?: string;
+  };
 }
 
 // ── Validation ───────────────────────────────────────────────────────

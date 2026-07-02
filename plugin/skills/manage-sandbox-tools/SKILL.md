@@ -49,6 +49,26 @@ input. Do not skip the live test -- dry-run only proves the URL resolves,
 not that the upstream accepts the request and that your `response.fields`
 whitelist actually keeps what you meant.
 
+If the upstream is a service you host yourself (a localhost shim/bridge),
+set it up FIRST and properly: managed unit (`systemd --user`), and
+registered in the service registry per the `nano-services` skill
+(`~/.openclaw/services.json`) -- see tool-author's "Locally-hosted
+upstreams" section. An unregistered, unmanaged shim is how a verified
+tool silently dies on the next restart.
+
+**Testing is machine-enforced, not etiquette.** `tool_create` and
+`tool_update` leave the tool `verification: pending`: a pending tool is
+excluded from every allowlist and prompt (the jailed agent never sees
+it), and the executor refuses it as defense-in-depth (`unverified_tool`).
+A passing `tool_test({ live: true })` promotes it to `verified` and THAT
+is the go-live moment -- the tool reaches its target agents automatically,
+no restart. If the upstream is side-effectful and no safe live input
+exists (a real booking, a payment), verify from the dry-run with
+`tool_test({ live: false, accept_dry_run: true })` -- that is an explicit
+"I checked the shapes myself" and should be the exception, not the habit.
+Every `tool_update` resets to pending and withdraws the tool: re-test
+after every change.
+
 ## 3. Target it, and prefix it `sandbox_`
 
 A tool a jailed agent can reach **must** be `sandbox_`-prefixed **and**
@@ -143,6 +163,11 @@ spend your attention on targeting and the live test instead:
   segments may still come from input -- that's by design.
 - The response-field whitelist drops everything you didn't list before
   the agent sees the result.
+- An untested tool never reaches a customer: created/updated definitions
+  stay `verification: pending` -- invisible to target agents, refused at
+  the executor -- until your `tool_test({ live: true })` passes (or you
+  explicitly accept a dry-run for side-effectful upstreams). Passing the
+  test is also what makes the tool live; there is no separate step.
 
 Your job is the part the machine can't check: is this the *narrowest*
 tool for the job, is it pointed at the right agent, and does the jailed

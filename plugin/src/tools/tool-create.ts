@@ -146,6 +146,9 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
         createdAt: new Date().toISOString(),
         createdBy: callerAgentId,
         version: 1,
+        // Mandatory-test gate: jailed callers are refused while pending.
+        // A successful tool_test promotes to verified (see createToolTestTool).
+        verification: { status: "pending" },
       };
 
       const badPrefix = sandboxPrefixCheck(def);
@@ -167,21 +170,25 @@ export function createToolCreateTool(callerAgentId: string, api: ApiHandle) {
 
       await writeDefinition(def);
       const hotRegistered = registerOne(api, def);
-      // Make it live for any SANDBOXED target now, without a gateway restart:
-      // a jailed agent only dispatches tools in its persisted allowlist, which
-      // is recomputed here in-process (see agent-reprovision).
-      const reprovisioned = await reprovisionSandboxTargets(def, api.logger);
+      // NOT reprovisioned here: a pending tool is excluded from the targeting
+      // queries (catalogue.isGrantable), so it reaches no allowlist and no
+      // prompt until tool_test passes -- verification is the go-live moment
+      // (reprovisionSandboxTargets runs there, no restart needed).
 
       return ok({
         ok: true,
         name: def.name,
         version: def.version,
         hotRegistered,
-        reprovisioned,
         missing_secrets: missing,
+        verified: false,
         message: hotRegistered
-          ? `Tool '${def.name}' registered${reprovisioned.length ? ` and made live for ${reprovisioned.join(", ")} (no restart)` : ""}. ${missing.length ? "Register missing secrets before it can execute successfully." : "Ready to use."}`
-          : `Tool '${def.name}' saved. Hot-register failed; a gateway reload will register it on next boot.`,
+          ? `Tool '${def.name}' registered but NOT LIVE: it stays invisible and unusable to its target agents until a tool_test passes (mandatory). ` +
+            `${missing.length ? "First register the missing secrets. " : ""}` +
+            `You MUST now (1) dry-run: tool_test { name: '${def.name}', input: <representative sample>, live: false } and check the resolved URL/headers/body, ` +
+            `then (2) live-test: tool_test { ..., live: true } and check the projected response fields are what the agent needs. ` +
+            `Fix any shape/parameter mismatch via tool_update and re-test. A passing test makes it live for its targets automatically.`
+          : `Tool '${def.name}' saved. Hot-register failed; a gateway reload will register it on next boot. It is NOT VERIFIED -- run tool_test after the reload.`,
       });
     },
   };
@@ -220,6 +227,9 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
         createdAt: existing.createdAt,
         createdBy: existing.createdBy,
         version: existing.version + 1,
+        // An update may change shapes/parameters -- verification resets and
+        // the tool MUST be re-tested before jailed agents can run it again.
+        verification: { status: "pending" },
       };
       const validation = validateDefinition(merged);
       if (!validation.valid) return err("invalid_definition", "definition failed validation", { issues: validation.issues });
@@ -229,8 +239,9 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
 
       await writeDefinition(merged);
       const hotRegistered = registerOne(api, merged);
-      // Re-apply to sandboxed targets in-process so the updated tool (or a
-      // changed availableToAgents) is dispatchable live -- no gateway restart.
+      // Reprovision PRUNES here: verification reset to pending, so the
+      // targeting queries exclude the tool and the recomputed allowlists
+      // withdraw it from its target agents until tool_test passes again.
       const reprovisioned = await reprovisionSandboxTargets(merged, api.logger);
 
       return ok({
@@ -239,9 +250,11 @@ export function createToolUpdateTool(callerAgentId: string, api: ApiHandle) {
         version: merged.version,
         hotRegistered,
         reprovisioned,
+        verified: false,
         message: hotRegistered
-          ? `Tool '${merged.name}' updated to v${merged.version}${reprovisioned.length ? ` and made live for ${reprovisioned.join(", ")} (no restart)` : ""}.`
-          : `Tool '${merged.name}' saved as v${merged.version}. Hot-register failed; gateway reload required.`,
+          ? `Tool '${merged.name}' updated to v${merged.version}. Verification RESET: it is withdrawn from its target agents ` +
+            `until you re-run tool_test (dry-run, then live) against the new definition and it passes -- then it goes live again automatically.`
+          : `Tool '${merged.name}' saved as v${merged.version}. Hot-register failed; gateway reload required. Verification reset -- re-run tool_test after the reload.`,
       });
     },
   };
@@ -309,6 +322,9 @@ export function createToolListTool() {
           referencedSecrets: referencedSecretNames(d),
           retiredAt: d.retiredAt ?? null,
           implKind: d.impl.kind,
+          // "pending" = jailed agents refuse it until tool_test passes;
+          // null = legacy definition predating mandatory verification.
+          verification: d.verification ?? null,
         }));
       return ok({ tools: rows, count: rows.length });
     },
@@ -317,12 +333,12 @@ export function createToolListTool() {
 
 // ── tool_test ────────────────────────────────────────────────────────
 
-export function createToolTestTool(callerAgentId: string) {
+export function createToolTestTool(callerAgentId: string, api: ApiHandle) {
   return {
     name: "tool_test",
     label: "Test dynamic tool (dry-run or live)",
     description:
-      "Preview or execute a dynamic tool against sample input. Defaults to dry-run: returns the resolved URL/headers/body (secrets redacted as '<vault:name>') without hitting the upstream. Set live=true to actually call the upstream; the result is the same projection the sandboxed agent would see. Owner-only.",
+      "Preview or execute a dynamic tool against sample input. Defaults to dry-run: returns the resolved URL/headers/body (secrets redacted as '<vault:name>') without hitting the upstream. Set live=true to actually call the upstream; the result is the same projection the sandboxed agent would see. A SUCCESSFUL live test marks the tool verified -- jailed agents refuse to run a tool until this has happened, so testing after tool_create / tool_update is MANDATORY, not optional. For upstreams where a live call has side effects (bookings, payments), test with safe input if at all possible; only if none exists, pass accept_dry_run=true to verify from the dry-run preview alone. Owner-only.",
     parameters: {
       type: "object",
       required: ["name", "input"],
@@ -330,25 +346,61 @@ export function createToolTestTool(callerAgentId: string) {
         name: { type: "string" },
         input: { type: "object" },
         live: { type: "boolean" },
+        accept_dry_run: {
+          type: "boolean",
+          description:
+            "With live=false: mark the tool verified from the dry-run alone. ONLY for side-effectful upstreams where no safe live input exists -- you take responsibility for the response shape being right.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const notOwner = ownerCheck(callerAgentId);
       if (notOwner) return notOwner;
 
-      const { name, input = {}, live = false } = params as {
+      const { name, input = {}, live = false, accept_dry_run = false } = params as {
         name: string;
         input?: Record<string, unknown>;
         live?: boolean;
+        accept_dry_run?: boolean;
       };
       if (!name) return err("missing_name", "name is required");
 
       const def = await readDefinition(name);
       if (!def) return err("not_found", `tool '${name}' does not exist`);
 
+      // Promote to verified, refresh the registered closure + catalogue (the
+      // registered factory captured the pre-stamp definition), then make it
+      // LIVE for sandboxed targets: verification is the go-live moment -- the
+      // targeting queries exclude pending tools, so this reprovision is what
+      // first grants the tool to its target agents (no restart needed).
+      const markVerified = async (mode: "live" | "dry_run") => {
+        const stamped: DynamicToolDefinition = {
+          ...def,
+          verification: { status: "verified", testedAt: new Date().toISOString(), mode, by: callerAgentId },
+        };
+        await writeDefinition(stamped);
+        registerOne(api, stamped);
+        return reprovisionSandboxTargets(stamped, api.logger);
+      };
+
       if (!live) {
         const preview = previewResolvedRequest(def, input);
-        return ok({ mode: "dry_run", preview });
+        if (accept_dry_run) {
+          const reprovisioned = await markVerified("dry_run");
+          return ok({
+            mode: "dry_run",
+            preview,
+            verified: true,
+            reprovisioned,
+            message: `Tool '${name}' marked verified from the dry-run preview and made live${reprovisioned.length ? ` for ${reprovisioned.join(", ")}` : ""}. You accepted responsibility for the response shape -- if the upstream's real response differs from the declared projection, the jailed agent gets empty fields.`,
+          });
+        }
+        return ok({
+          mode: "dry_run",
+          preview,
+          verified: def.verification?.status !== "pending",
+          message: "Dry-run only -- inspect the resolved URL/headers/body, then run live=true to verify the tool end-to-end (jailed agents refuse unverified tools).",
+        });
       }
 
       const result = await executeDynamicTool({
@@ -356,7 +408,22 @@ export function createToolTestTool(callerAgentId: string) {
         input,
         agentId: callerAgentId,
       });
-      return ok({ mode: "live", result });
+      if (result.ok) {
+        const reprovisioned = await markVerified("live");
+        return ok({
+          mode: "live",
+          result,
+          verified: true,
+          reprovisioned,
+          message: `Tool '${name}' VERIFIED -- live call succeeded and it is now LIVE${reprovisioned.length ? ` for ${reprovisioned.join(", ")}` : " for its target agents"} (no restart). Check the projected fields above actually contain what the agent needs; if not, fix via tool_update (which resets verification + withdraws the tool) and re-test.`,
+        });
+      }
+      return ok({
+        mode: "live",
+        result,
+        verified: false,
+        message: `Live test FAILED -- the tool stays unverified and jailed agents will refuse it. Fix the definition via tool_update (check URL template, parameter names, input_schema, response.fields against the upstream) and re-run tool_test.`,
+      });
     },
   };
 }

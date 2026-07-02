@@ -260,7 +260,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     api.registerTool((ctx: any) => createToolUpdateTool(ctx.agentId, apiHandle));
     api.registerTool((ctx: any) => createToolRetireTool(ctx.agentId));
     api.registerTool((_ctx: any) => createToolListTool());
-    api.registerTool((ctx: any) => createToolTestTool(ctx.agentId));
+    api.registerTool((ctx: any) => createToolTestTool(ctx.agentId, apiHandle));
     api.registerTool((ctx: any) => createToolSecretSetTool(ctx.agentId));
     api.registerTool((ctx: any) => createToolSecretListTool(ctx.agentId));
     api.registerTool((ctx: any) => createToolSecretDeleteTool(ctx.agentId));

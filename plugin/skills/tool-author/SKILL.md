@@ -198,18 +198,48 @@ separate review checklist for scripted handlers.
    explain why.
 3. **Register secrets** needed: `tool_secret_set({ name, value })`.
 4. **Write** the definition. Run through the 8-point checklist.
-5. **Dry-run preview**: `tool_test({ name, input: {...}, live: false })`
+5. **Create** via `tool_create({ definition })`. The tool registers but
+   is **NOT live**: it stays `verification: pending` -- invisible and
+   unusable to its target agents -- until a test passes. (tool_test
+   reads the stored definition, so create comes before test.)
+6. **Dry-run preview**: `tool_test({ name, input: {...}, live: false })`
    -- shows the resolved URL / headers / body with secrets redacted as
    `<vault:name>`. Verify the URL is what you meant, headers look right,
    response projection returns the fields you expect.
-6. **Live test**: `tool_test({ name, input: {...}, live: true })` with
-   a safe input (read-only endpoint, or a test record you can delete).
-7. **Publish** via `tool_create({ definition })`. The tool is
-   hot-registered; the target agent's next turn sees it.
+7. **Live test (MANDATORY)**: `tool_test({ name, input: {...}, live: true })`
+   with a safe input (read-only endpoint, or a test record you can
+   delete). A passing live test promotes the tool to `verified` and makes
+   it live for its targets automatically -- this is the go-live moment.
+   JSON shapes and parameter names are exactly what this step catches;
+   there is no path to a working tool that skips it. Only when the
+   upstream is side-effectful and NO safe live input exists, verify
+   explicitly from the preview with
+   `tool_test({ name, input, live: false, accept_dry_run: true })`.
+   Any later `tool_update` resets to pending and withdraws the tool --
+   re-test after every change.
 8. **Document** it on the target agent's `AGENTS.md` under
    `## Custom tools` (see the `sandboxed-agent` skill for shape).
 9. **Retire** if no longer needed: `tool_retire({ name })`. Retired
    tool names stay reserved so audit history keeps resolving.
+
+# Locally-hosted upstreams (shims / bridges)
+
+If the tool's upstream is a service **you** build and host on this
+machine (an OAuth shim, an API bridge on localhost), the service is part
+of the tool's contract and gets the same discipline as the definition:
+
+- **Run it managed, not ad hoc.** A `systemd --user` unit (or the
+  platform's service mechanism), never a bare `nohup`/backgrounded
+  process -- the tool must survive a host restart or its verification is
+  meaningless.
+- **Register it** per the `nano-services` skill: record the service in
+  `~/.openclaw/services.json` (and update it on every change/removal).
+  That registry is how the system knows the service exists, so health
+  checks and "why is the bot's tool failing" investigations find it
+  instead of discovering a mystery process.
+- Do BOTH **before** `tool_create` -- the live test in step 7 then proves
+  the whole chain (service up + request shape + response projection), not
+  just a lucky process that happened to be running.
 
 # Example walkthrough
 

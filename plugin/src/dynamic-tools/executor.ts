@@ -13,6 +13,7 @@
  */
 
 import { createHash, randomUUID } from "crypto";
+import { isAgentSandboxed } from "../agent-sandbox.js";
 import { getDb, sqlParams } from "../db.js";
 import type { DynamicToolDefinition, HttpMethod } from "./schema.js";
 import { extractTemplateTokens, referencedSecretNames, resolveFixedOrigin } from "./schema.js";
@@ -276,6 +277,32 @@ export async function executeDynamicTool(params: ExecuteParams): Promise<Execute
       null,
       0,
       "retired",
+    );
+  }
+
+  // Mandatory-test gate: a tool still pending verification must never run
+  // for a jailed (customer-facing) caller -- wrong JSON shapes or missed
+  // parameters would flail in front of a customer. The owner (tool_test
+  // path) is not sandboxed, so testing itself always passes this gate.
+  // Legacy definitions without a `verification` field are grandfathered.
+  if (definition.verification?.status === "pending" && isAgentSandboxed(agentId)) {
+    return finish(
+      {
+        ok: false,
+        payload: null,
+        error: {
+          code: "unverified_tool",
+          message:
+            `tool '${definition.name}' has not been verified yet and cannot be used. ` +
+            `Tell the operator: the tool's owner (main) must run tool_test ` +
+            `{ name: '${definition.name}', input: {...}, live: true } with representative ` +
+            `input, fix any issues, and only then is it callable.`,
+        },
+        meta: { durationMs: Date.now() - startNs, outcome: "executor_error" },
+      },
+      null,
+      0,
+      "unverified_tool",
     );
   }
 
