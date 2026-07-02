@@ -1,0 +1,71 @@
+---
+name: avatar-pool
+description: How to give a new or synthesised agent a face from the spare avatar pool -- browse it with avatar_browse (filter by gender/category/text, show the operator base64 previews via includeImages), assign one with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> gateway route). Load this when forging a CRAFT or synthesised agent (they ship no avatar) or when swapping an agent's look. Referenced by create-agent, forge, synthesise-peks.
+metadata:
+  openclaw:
+    emoji: "\U0001F5BC"
+    always: false
+disable-model-invocation: true
+---
+
+# The spare avatar pool
+
+Every catalogue **pack** ships its own avatar, but a **CRAFT** build (`agent_forge`
+with a hand-written `roleBody`) or a **synthesised** pack (`agent_forge` with
+`synthesisedDir`) starts with **no avatar**. The platform bundles a pool of ~150
+spare, professionally-styled avatars you assign to those agents (or use to swap a
+pack's default look). Two tools do the whole job: **`avatar_browse`** to pick,
+**`avatar_set`** to apply.
+
+## 1. Browse -- `avatar_browse`
+
+`avatar_browse({ gender?, category?, query?, limit?, includeImages? })` returns
+pool entries, each `{ slug, name, gender, description, category, imageUrl, image? }`:
+
+- **Filter** to narrow the pool: `gender` (`male` | `female` | `androgynous`),
+  `category` (loose contains-match on the source group, e.g. `finance`, `dev`,
+  `sales`), `query` (free-text over name/description/category). `limit` caps
+  results (default 10, max 25).
+- **`description`** is a one-line read of the face (age, attire, vibe, the persona
+  it suits) -- use it to judge fit.
+- **`imageUrl`** is a relative gateway path (`/__avatar-pool__/<slug>`) a UI can
+  render directly.
+- **`includeImages: true`** additionally inlines up to **8** base64 `image` data
+  URLs so you can **show the operator previews in chat**: embed each as
+  `![<name>](<image>)`. It's opt-in and hard-capped on purpose (never dump the
+  whole pool as bytes) -- narrow the filter first, then request previews.
+
+**Show, don't tell.** When the operator is choosing, browse with a tight filter +
+`includeImages: true` and render the handful of `![name](image)` previews so they
+pick by sight, not by slug.
+
+## 2. Assign -- `avatar_set`
+
+`avatar_set({ agentId, source: "pool:<slug>" })` copies that pool image into the
+agent's workspace as its avatar. (`source` also accepts an `http(s)` URL or a
+`data:` URL if the operator supplies their own image.) Call it right after
+`agent_forge` returns the new `agentId`.
+
+## 3. Match the name to the gender
+
+The persona **name** must read as the same gender as the **face**. Unisex names
+(Sam, Quinn, Wren, Pax…) fit any avatar; a strongly-gendered name must match the
+image. **The pool's own FirstName labels are NOT reliable** -- always trust the
+`gender` field `avatar_browse` returns (read from the image), not the slug.
+
+## How the pool is hosted (reference)
+
+- Images ship as real files at `plugin/assets/avatar-pool/<slug>.webp` (bundled
+  with the plugin -- the Dockerfile copies the tree; no base64 inlining).
+- A metadata index `plugin/assets/avatar-pool/index.json`
+  (`slug/name/gender/description/category`) is generated at build by
+  `plugin/scripts/build-avatar-pool-index.mjs` from the catalogue
+  `planning/agent-template-catalogue/avatar-gender-pool.json`. `avatar_browse`
+  reads this index; it never walks the image dir.
+- At runtime the gateway serves each image at **`/__avatar-pool__/<slug>`**
+  (`plugin/src/register/http-routes.ts`, `image/webp`, kebab-slug whitelist +
+  path-traversal guard), which is what `imageUrl` points to. To add avatars: drop
+  new `<slug>.webp` files in and rebuild the index.
+
+Go deeper: the enrichment/classification lives in the catalogue JSON; the shared
+`avatarPoolDir()` resolver is in `plugin/src/agent-provision.ts`.

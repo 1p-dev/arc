@@ -67,9 +67,9 @@ the shape was agreed before you fired it. Always `agent_forge`, never raw
 `agent_create` (which yields a blank shell). Full parameter set: `create-agent`.
 
 If the role was hand-written or synthesised (no pack avatar), or the operator wants
-a different look than the pack ships, `avatar_browse` the spare pool (filter by
-gender/category/text) then `avatar_set({ agentId, source: "pool:<slug>" })` to set
-the avatar after creation.
+a different look than the pack ships, you can set one from the spare avatar pool after
+creation -- **load the `avatar-pool` skill** (browse with previews -> `avatar_set` a
+`pool:<slug>`).
 
 ## Don't mass-create a roster
 

@@ -70,7 +70,7 @@ Everything else — the `<craft>-core` router + branch shape, the distil-don't-r
 
 6. **Read back, verify, test, install.** Render the draft to the operator ("does this capture it?"); **verify the bar** — zero persona/boilerplate, concrete + current (real numbers/sources, corrects stale claims), every branch `parent:<core>` and deferring basics to it, the core slug unique; trigger-test (`skill-learning`); security-scan (`scan_skill.py` from `skill-marketplace`); install into the agent's `<workspace>/skills/` — or `custom-skills/` to share — **never the global `~/.openclaw/skills/`**; `skills_refresh`. Tag the pack **`synthesised`** in `template.yaml` until a human verifies it (then `verified`). Record a one-line engram note.
 
-A freshly synthesised pack ships **no avatar**, so when it's forged (`agent_forge synthesisedDir`), give the new agent a fitting face from the spare pool: `avatar_browse` (filter by gender / category / free-text) → `avatar_set({ agentId, source: "pool:<slug>" })`, matching the persona name to the avatar's gender. See `create-agent`.
+A freshly synthesised pack ships **no avatar**, so when it's forged (`agent_forge synthesisedDir`), give the new agent a fitting face from the spare pool — **load the `avatar-pool` skill** (browse with previews → `avatar_set` a `pool:<slug>`, matching the persona name to the avatar's gender).
 
 ## Guardrails
 
