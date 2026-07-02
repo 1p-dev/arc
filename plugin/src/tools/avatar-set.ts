@@ -20,11 +20,12 @@ const POOL_SLUG_RE = /^pool:([a-z0-9][a-z0-9-]*)$/;
 
 const AvatarSetInput = {
   type: "object",
-  required: ["agentId", "source"],
+  required: ["source"],
   properties: {
     agentId: {
       type: "string",
-      description: "The agent ID to set the avatar for.",
+      description:
+        "The agent ID to set the avatar for. Defaults to YOURSELF (the calling agent). Setting another agent's avatar is allowed only for the main agent.",
     },
     source: {
       type: "string",
@@ -82,23 +83,39 @@ async function readPoolAvatar(slug: string): Promise<Buffer | null> {
   }
 }
 
-export function createAvatarSetTool() {
+export function createAvatarSetTool(callerAgentId?: string) {
   return {
     name: "avatar_set",
     label: "Set Agent Avatar",
     description:
-      'Set an agent\'s avatar from the spare pool (source: "pool:<slug>" -- browse with avatar_browse), a URL, or a base64 data URL.',
+      'Set an avatar -- your OWN by default (omit agentId) -- from the spare pool (source: "pool:<slug>" -- browse with avatar_browse), a URL, or a base64 data URL. Only the main agent may set another agent\'s avatar.',
     parameters: AvatarSetInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { agentId, source } = params as { agentId: string; source: string };
+      const { agentId: targetParam, source } = params as { agentId?: string; source: string };
 
-      if (!agentId || !source) {
-        return { content: [{ type: "text", text: JSON.stringify({ error: "missing_params", message: "agentId and source are required" }) }] };
+      if (!source) {
+        return { content: [{ type: "text", text: JSON.stringify({ error: "missing_params", message: "source is required" }) }] };
+      }
+      // Self-serve default: no agentId means "me".
+      const agentId =
+        typeof targetParam === "string" && targetParam.trim() ? targetParam.trim() : callerAgentId;
+      if (!agentId) {
+        return { content: [{ type: "text", text: JSON.stringify({ error: "missing_params", message: "agentId is required (caller identity unavailable)" }) }] };
       }
 
       const config = await readConfig();
       if (!config) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "config_not_found" }) }] };
+      }
+
+      // Cross-agent changes are an operator power: only the main/default
+      // agent may retarget. Everyone else changes their own avatar only.
+      if (callerAgentId && agentId !== callerAgentId) {
+        const caller = findAgent(config, callerAgentId);
+        const callerIsMain = callerAgentId === "main" || caller?.default === true;
+        if (!callerIsMain) {
+          return { content: [{ type: "text", text: JSON.stringify({ error: "not_permitted", message: `You can only change your own avatar (call avatar_set without agentId). Changing '${agentId}' requires the main agent.` }) }] };
+        }
       }
 
       const agent = findAgent(config, agentId);

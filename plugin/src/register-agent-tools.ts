@@ -226,7 +226,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createAgentForgeTool());
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   api.registerTool(() => createAgentInspectTool());
-  api.registerTool((_ctx: any) => createAvatarSetTool());
+  // Avatar self-serve: the caller's agentId makes avatar_set default to
+  // "change MY avatar" and gates cross-agent changes to main (in-tool).
+  api.registerTool((ctx: any) => createAvatarSetTool(ctx?.agentId));
   api.registerTool((_ctx: any) => createAvatarBrowseTool());
   api.registerTool((ctx: any) => createOnboardingCompleteTool(ctx.agentId, ctx.sessionKey, ctx.workspaceDir));
 

@@ -1,6 +1,6 @@
 ---
 name: avatar-pool
-description: How to give a new or synthesised agent a face from the spare avatar pool -- browse it with avatar_browse (filter by gender/category/text, show the operator previews by embedding each result's imageUrl in chat markdown, never inlined bytes), assign one with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> gateway route). Load this when forging a CRAFT or synthesised agent (they ship no avatar) or when swapping an agent's look. Referenced by create-agent, forge, synthesise-peks.
+description: How to pick a face from the spare avatar pool -- for a newly forged agent, or to change YOUR OWN avatar (any agent can restyle itself; omit agentId in avatar_set). Browse with avatar_browse (filter by gender/category/text, show previews by embedding each result's imageUrl in chat markdown, never inlined bytes), assign with avatar_set source "pool:<slug>", match the persona name to the avatar's apparent gender, and how the pool is hosted (bundled images served by the /__avatar-pool__/<slug> gateway route). Load when forging a CRAFT or synthesised agent (they ship no avatar), when swapping an agent's look, or when asked to change your own avatar. Referenced by create-agent, forge, synthesise-peks.
 metadata:
   openclaw:
     emoji: "\U0001F5BC"
@@ -46,10 +46,15 @@ bytes flood the context (see `agent-avatar-inline-bloat`).
 
 ## 2. Assign -- `avatar_set`
 
-`avatar_set({ agentId, source: "pool:<slug>" })` copies that pool image into the
-agent's workspace as its avatar. (`source` also accepts an `http(s)` URL or a
-`data:` URL if the operator supplies their own image.) Call it right after
-`agent_forge` returns the new `agentId`.
+`avatar_set({ source: "pool:<slug>" })` copies that pool image into the agent's
+workspace as its avatar. (`source` also accepts an `http(s)` URL or a `data:`
+URL if the operator supplies their own image.)
+
+- **Changing YOUR OWN avatar** (any agent may): omit `agentId` -- the tool
+  targets you. Browse, show the operator the shortlist, apply the pick.
+- **Changing ANOTHER agent's avatar** (main only): pass its `agentId` -- e.g.
+  right after `agent_forge` returns a new agent's id. Non-main callers get
+  `not_permitted`; don't retry with tricks, just tell the operator to ask main.
 
 ## 3. Match the name to the gender
 
