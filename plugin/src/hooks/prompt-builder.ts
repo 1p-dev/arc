@@ -17,6 +17,8 @@ import {
 import { resolveRoleHint } from "../role-resolvers.js";
 import { resolveSkillVisibility, readSkillContent } from "../skills-visibility.js";
 import { resolveToolVisibility } from "../tools-visibility.js";
+import { isActiveSandboxMode } from "../agent-sandbox.js";
+import { listToolsForAgent } from "../dynamic-tools/catalogue.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
 import { detectPromptSource } from "../prompt-source.js";
@@ -125,8 +127,35 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // restarts and forks, so the old transcript self-heal path
         // is no longer needed -- the store is the source of truth.
 
-        const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
-        const allow = visibility.forceLoaded.map((t) => t.name);
+        // Sandboxed (jailed) agents: advertise the actual jail allowlist, not a
+        // role kernel. The tools phase used to call resolveToolVisibility WITHOUT
+        // isSandbox, so getEffectiveToolsConfig took the non-sandbox branch and
+        // returned the WORKER_TOOL_KERNEL; EasyClaw then intersects that with the
+        // jail-filtered constructed tools (attempt.ts baseTools step), leaving a
+        // jailed agent with only [read, save_memory] -- its own sandbox_ tools
+        // and most builtins never reached the model. Source `allow` from the
+        // persisted jail floor (agents.list[].tools.sandbox.tools.allow, else the
+        // global default, minus deny) unioned with this agent's targeted
+        // sandbox_ dynamics. Fail-closed: EasyClaw only keeps names also in the
+        // jail-filtered constructed array, and dispatch is independently gated by
+        // isToolReachableBySandboxAgent -- this can never widen the jail.
+        const isSandbox = isActiveSandboxMode(agentEntry?.sandbox);
+        let allow: string[];
+        if (isSandbox) {
+          const sb = (agentEntry?.tools?.sandbox?.tools ?? {}) as { allow?: string[]; deny?: string[] };
+          const globalSb = ((ctx.config as any)?.tools?.sandbox?.tools ?? {}) as { allow?: string[] };
+          const floor = (sb.allow && sb.allow.length > 0 ? sb.allow : globalSb.allow) ?? [];
+          const deny = new Set(sb.deny ?? []);
+          const dynamics = listToolsForAgent(agentId, "support")
+            .filter((n) => n.startsWith("sandbox_"))
+            .sort();
+          // Stable order (allow-array order, then sorted dynamics) keeps the
+          // prompt-prefix cache hot across the agent's sessions.
+          allow = [...new Set([...floor, ...dynamics])].filter((n) => !deny.has(n));
+        } else {
+          const visibility = resolveToolVisibility(promptConfig, agentId, sessionKey);
+          allow = visibility.forceLoaded.map((t) => t.name);
+        }
 
         // Flow Runtime v4 — when this session has open pending asks
         // (Pattern A injection), the LLM needs the mediator tools
