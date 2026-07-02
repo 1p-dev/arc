@@ -14,9 +14,12 @@ Every catalogue **pack** ships its own avatar, but a **CRAFT** build (`agent_for
 with a hand-written `roleBody`) or a **synthesised** pack (`agent_forge` with
 `synthesisedDir`) starts with **no avatar**. The platform bundles a pool of ~130
 spare, professionally-styled avatars you assign to those agents (or use to swap a
-pack's default look). Every face in it is **unique to the pool** -- images already
-worn by a catalogue pack are auto-excluded at index build, so a browse pick never
-duplicates an existing persona. Two tools do the whole job: **`avatar_browse`** to
+pack's default look). **Every suggestion is a fresh face** -- duplication is guarded
+twice: images worn by a catalogue pack are excluded when the index is built, and
+images already worn by one of *this instance's* live agents are hidden at browse
+time (the result notes how many were hidden; `includeUsed: true` shows them too,
+flagged `inUse` and sorted last -- only reach for one deliberately, e.g. the
+operator wants matching faces). Two tools do the whole job: **`avatar_browse`** to
 pick, **`avatar_set`** to apply.
 
 ## 1. Browse -- `avatar_browse`
