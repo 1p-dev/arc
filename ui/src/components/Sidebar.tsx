@@ -980,17 +980,22 @@ export default function Sidebar() {
 
   const sidebarContent = (
     <>
-      <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 px-3 space-y-1"} shrink-0`}>
+      <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 pl-3 space-y-1"} shrink-0`}>
         {visibleNavItems.map((item) => {
           const isActive = item.to === "/"
             ? isNewChatActive
             : item.to === "/automations"
               ? AUTOMATIONS_PATHS.some((p) => location.pathname === p || location.pathname.startsWith(p + "/"))
               : location.pathname === item.to;
+          // A parent whose CHILD is the current page shows the light accent
+          // bar; the child row itself carries the primary selected colour.
+          // Only leaf items get the primary treatment directly.
           const newChatClasses = isActive
-            ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+            ? item.children
+              ? "bg-sidebar-accent text-brand-icon"
+              : "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
             : "text-sidebar-foreground hover:bg-sidebar-accent";
-          const iconColorClass = isActive ? "text-sidebar-primary-foreground" : "text-brand-icon";
+          const iconColorClass = isActive && !item.children ? "text-sidebar-primary-foreground" : "text-brand-icon";
           return (
             <div key={item.to}>
               <div className="relative">
@@ -1006,7 +1011,7 @@ export default function Sidebar() {
                     // menu section so a sibling section doesn't linger open.
                     if (!item.children) collapseMenus();
                   }}
-                  className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-2.5 py-1.5 gap-2"} flex items-center rounded-full text-sm font-normal transition-colors ${newChatClasses}`}
+                  className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 rounded-l-full"} flex items-center text-sm font-normal transition-colors ${newChatClasses}`}
                   title={collapsed && !mobileOpen ? item.label : undefined}
                 >
                   <item.icon className={`w-5 h-5 shrink-0 ${iconColorClass}`} strokeWidth={2} />
@@ -1034,16 +1039,16 @@ export default function Sidebar() {
                 )}
               </div>
               {item.children && (openMenu === item.to) && (!collapsed || mobileOpen) && item.children.map((child) => {
-                const childActive = location.pathname === child.to;
+                const childActive = location.pathname === child.to || location.pathname.startsWith(child.to + "/");
                 return (
                   <NavLink
                     key={child.to}
                     to={child.to}
-                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-full text-sm font-normal transition-colors ${
-                      childActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                    className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
+                      childActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
                     }`}
                   >
-                    <child.icon className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
+                    <child.icon className={`w-4 h-4 shrink-0 ${childActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                     <span>{child.label}</span>
                   </NavLink>
                 );
@@ -1054,8 +1059,8 @@ export default function Sidebar() {
         <button
           onClick={() => toggleMenu("manage")}
           title={collapsed && !mobileOpen ? "Manage" : undefined}
-          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center" : "px-2.5 py-1.5 gap-2 w-full"} flex items-center rounded-full text-sm font-normal transition-colors ${
-            isManageItemActive && !manageMenuOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+          className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal transition-colors ${
+            isManageItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
           }`}
         >
           <LayoutGrid className="w-5 h-5 shrink-0 text-brand-icon" strokeWidth={2} />
@@ -1075,11 +1080,11 @@ export default function Sidebar() {
                   key={item.to}
                   to={item.to}
                   onClick={() => setAdvancedSubOpen(false)}
-                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-full text-sm font-normal transition-colors ${
-                    isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
+                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
                 >
-                  <item.icon className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
+                  <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                   <span className="flex-1">{item.label}</span>
                 </NavLink>
               );
@@ -1089,8 +1094,8 @@ export default function Sidebar() {
                 {/* Advanced is nested INSIDE Manage -- its own independent toggle. */}
                 <button
                   onClick={() => setAdvancedSubOpen((v) => !v)}
-                  className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-full text-sm font-normal transition-colors ${
-                    isDevItemActive && !advancedSubOpen ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
+                    isDevItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
                 >
                   <FlaskConical className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
@@ -1103,11 +1108,11 @@ export default function Sidebar() {
                     <NavLink
                       key={item.to}
                       to={item.to}
-                      className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-full text-sm font-normal transition-colors ${
-                        isActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                      className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
+                        isActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
                       }`}
                     >
-                      <item.icon className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
+                      <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                       <span>{item.label}</span>
                     </NavLink>
                   );
