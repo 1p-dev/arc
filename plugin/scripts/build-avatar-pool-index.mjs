@@ -53,12 +53,28 @@ try {
 // persona would duplicate it. Matching is by content hash, so a pack
 // adopting a pool avatar later drops it from browse on the next rebuild.
 const packsDir = path.join(pluginRoot, "templates", "packs");
-const packAvatarHashes = new Set();
+const reservedHashes = new Set();
 if (existsSync(packsDir)) {
   for (const id of readdirSync(packsDir)) {
     const avatarPath = path.join(packsDir, id, "avatar.webp");
     if (!existsSync(avatarPath)) continue;
-    packAvatarHashes.add(createHash("md5").update(readFileSync(avatarPath)).digest("hex"));
+    reservedHashes.add(createHash("md5").update(readFileSync(avatarPath)).digest("hex"));
+  }
+}
+
+// The legacy core-agent assets (plugin/assets/avatars/) are reserved too --
+// those faces belong to the provisioned core agents (general, coordinator,
+// coder, researcher, ...). The pool staging holds DIFFERENT-BYTE copies of
+// some of those exact faces (e.g. pool "general" == core general.webp
+// re-encoded), so hash matching alone can't bridge them: exclude by content
+// hash AND by same-name slug.
+const legacyDir = path.join(pluginRoot, "assets", "avatars");
+const reservedSlugs = new Set();
+if (existsSync(legacyDir)) {
+  for (const f of readdirSync(legacyDir)) {
+    if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
+    reservedHashes.add(createHash("md5").update(readFileSync(path.join(legacyDir, f))).digest("hex"));
+    reservedSlugs.add(f.replace(/\.(webp|png|jpe?g)$/i, ""));
   }
 }
 
@@ -73,7 +89,10 @@ for (const a of entries) {
     missing++;
     continue;
   }
-  if (packAvatarHashes.has(createHash("md5").update(readFileSync(imgPath)).digest("hex"))) {
+  if (
+    reservedSlugs.has(a.slug) ||
+    reservedHashes.has(createHash("md5").update(readFileSync(imgPath)).digest("hex"))
+  ) {
     usedByPacks++;
     continue;
   }
@@ -93,5 +112,5 @@ await fs.writeFile(outPath, JSON.stringify({ count: kept.length, avatars: kept }
 console.log(
   `Avatar pool index built: ${kept.length} avatars -> ${path.relative(pluginRoot, outPath)}` +
     (missing ? ` (${missing} catalogue entries had no image, skipped)` : "") +
-    (usedByPacks ? ` (${usedByPacks} excluded: image already worn by a pack)` : ""),
+    (usedByPacks ? ` (${usedByPacks} excluded: face reserved by a pack or core agent)` : ""),
 );

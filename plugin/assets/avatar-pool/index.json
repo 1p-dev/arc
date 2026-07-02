@@ -1,5 +1,5 @@
 {
-  "count": 129,
+  "count": 124,
   "avatars": [
     {
       "slug": "ai-lead-scoring-architect",
@@ -62,13 +62,6 @@
       "name": "Elliot",
       "gender": "male",
       "description": "A sharp-eyed young man in his late twenties with dark hair and glasses, ringed by glowing engagement funnels and ROI charts, wearing an intense focused stare; suits content analyst, performance marketer, or data-storytelling roles.",
-      "category": "content"
-    },
-    {
-      "slug": "content-auditor",
-      "name": "Adrian",
-      "gender": "male",
-      "description": "A composed man in his thirties, dark suit and rimless glasses, standing in a records archive amid floating quality-metric panels with a serious authoritative gaze; suits content auditor, compliance reviewer, or QA lead roles.",
       "category": "content"
     },
     {
@@ -331,13 +324,6 @@
       "category": "finance"
     },
     {
-      "slug": "general",
-      "name": "Sam",
-      "gender": "male",
-      "description": "A friendly late-twenties man with short brown hair in a casual dark jacket, seated at a cluttered desk amid glowing task cards with an approachable, capable smile; suits generalist assistant, project coordinator, or operations roles.",
-      "category": "Orphan / pre-assembled"
-    },
-    {
       "slug": "leadgen-data-cleaner",
       "name": "Adrian",
       "gender": "male",
@@ -597,13 +583,6 @@
       "category": "prospecting"
     },
     {
-      "slug": "researcher",
-      "name": "Iris",
-      "gender": "female",
-      "description": "A poised young woman in a charcoal blazer with glasses pushed up, standing in a book-lined library surrounded by floating documents and data charts with a curious, sharp expression; suits research analyst, strategist, or investigator roles.",
-      "category": "Orphan / pre-assembled"
-    },
-    {
       "slug": "sales-case-study-builder",
       "name": "Ravi",
       "gender": "male",
@@ -814,13 +793,6 @@
       "category": "social"
     },
     {
-      "slug": "sysadmin",
-      "name": "Rex",
-      "gender": "male",
-      "description": "A rugged forty-something man with a buzzcut and tactical vest standing in a cable-strewn server room lit by amber diagnostic overlays with a steady, vigilant gaze; suits sysadmin, DevOps engineer, or infrastructure security roles.",
-      "category": "Orphan / pre-assembled"
-    },
-    {
       "slug": "training-documentation-writer",
       "name": "Ellis",
       "gender": "male",
@@ -896,13 +868,6 @@
       "gender": "female",
       "description": "Confident woman with a brown ponytail in a utility vest and cargo trousers standing between code editors and a device mockup in a warm-lit studio; suits website builder, full-stack developer, or freelance web designer roles.",
       "category": "webdev"
-    },
-    {
-      "slug": "writer",
-      "name": "Mia",
-      "gender": "female",
-      "description": "A contemplative woman with dark wavy hair in a black turtleneck, absorbed in handwritten pages under a warm desk lamp in a cosy book-lined study; suits copywriter, editor, or long-form storyteller roles.",
-      "category": "Orphan / pre-assembled"
     }
   ]
 }
