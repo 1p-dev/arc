@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   applyPiCompactionSettingsFromConfig,
+  applyPiRetryDefaults,
+  DEFAULT_EMBEDDED_PI_MAX_RETRIES,
   DEFAULT_PI_COMPACTION_RESERVE_TOKENS_FLOOR,
   resolveCompactionReserveTokensFloor,
 } from "./pi-settings.js";
@@ -119,6 +121,61 @@ describe("applyPiCompactionSettingsFromConfig", () => {
 
     expect(result.compaction.keepRecentTokens).toBe(20_000);
     expect(settingsManager.applyOverrides).not.toHaveBeenCalled();
+  });
+});
+
+describe("applyPiRetryDefaults", () => {
+  it("applies the platform retry budget when no settings file sets one", () => {
+    const settingsManager = {
+      getGlobalSettings: () => ({}),
+      getProjectSettings: () => ({}),
+      applyOverrides: vi.fn(),
+    };
+
+    const result = applyPiRetryDefaults({ settingsManager });
+
+    expect(result).toEqual({ didOverride: true, maxRetries: DEFAULT_EMBEDDED_PI_MAX_RETRIES });
+    expect(settingsManager.applyOverrides).toHaveBeenCalledWith({
+      retry: { maxRetries: DEFAULT_EMBEDDED_PI_MAX_RETRIES },
+    });
+  });
+
+  it("respects an explicit operator maxRetries, whatever it is", () => {
+    const settingsManager = {
+      getGlobalSettings: () => ({ retry: { maxRetries: 5 } }),
+      getProjectSettings: () => ({}),
+      applyOverrides: vi.fn(),
+    };
+
+    const result = applyPiRetryDefaults({ settingsManager });
+
+    expect(result).toEqual({ didOverride: false, maxRetries: 5 });
+    expect(settingsManager.applyOverrides).not.toHaveBeenCalled();
+  });
+
+  it("project settings win over global, and zero is a valid explicit value", () => {
+    const settingsManager = {
+      getGlobalSettings: () => ({ retry: { maxRetries: 5 } }),
+      getProjectSettings: () => ({ retry: { maxRetries: 0 } }),
+      applyOverrides: vi.fn(),
+    };
+
+    const result = applyPiRetryDefaults({ settingsManager });
+
+    expect(result).toEqual({ didOverride: false, maxRetries: 0 });
+    expect(settingsManager.applyOverrides).not.toHaveBeenCalled();
+  });
+
+  it("ignores a malformed maxRetries and applies the platform budget", () => {
+    const settingsManager = {
+      getGlobalSettings: () => ({ retry: { maxRetries: "lots" } }),
+      getProjectSettings: () => ({}),
+      applyOverrides: vi.fn(),
+    };
+
+    const result = applyPiRetryDefaults({ settingsManager });
+
+    expect(result).toEqual({ didOverride: true, maxRetries: DEFAULT_EMBEDDED_PI_MAX_RETRIES });
   });
 });
 

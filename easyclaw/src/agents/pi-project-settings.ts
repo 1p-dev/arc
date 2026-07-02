@@ -10,7 +10,7 @@ import { normalizePluginsConfig, resolveEffectiveEnableState } from "../plugins/
 import { loadPluginManifestRegistry } from "../plugins/manifest-registry.js";
 import { isRecord } from "../utils.js";
 import { loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
-import { applyPiCompactionSettingsFromConfig } from "./pi-settings.js";
+import { applyPiCompactionSettingsFromConfig, applyPiRetryDefaults } from "./pi-settings.js";
 
 const log = createSubsystemLogger("embedded-pi-settings");
 
@@ -190,5 +190,6 @@ export function createPreparedEmbeddedPiSettingsManager(params: {
     settingsManager,
     cfg: params.cfg,
   });
+  applyPiRetryDefaults({ settingsManager });
   return settingsManager;
 }

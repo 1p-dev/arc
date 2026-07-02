@@ -98,6 +98,56 @@ export function applyPiCompactionSettingsFromConfig(params: {
   };
 }
 
+/**
+ * Platform default for pi's in-place auto-retry budget (pi's own default is 3).
+ *
+ * Pi's AgentSession retries retryable provider errors INSIDE a single embedded
+ * attempt (blanket regex: quota-429s, 5xx, network blips all match) with
+ * exponential backoff (baseDelayMs 2s -> 2s/4s/8s sleeps), starving the
+ * runner's own rotation/model-failover for ~30s on a provider that cannot
+ * recover (e.g. a subscription window exhausted). Two retries keep a real
+ * safety net for transient errors on paths the model-fallback chain does NOT
+ * guard (single-model chains, pinned sessions with no fallbacks) while roughly
+ * halving the worst-case stall (2s+4s ≈ 6s of sleep + 3 round trips).
+ * Suppressing retry only for GENUINE quota rate-limits is a planned follow-up
+ * (the classifier exists: isTransientProviderLimitMessage).
+ */
+export const DEFAULT_EMBEDDED_PI_MAX_RETRIES = 2;
+
+type PiRetrySettingsSnapshot = { retry?: { maxRetries?: unknown } };
+
+type PiRetrySettingsManagerLike = {
+  getGlobalSettings: () => PiRetrySettingsSnapshot;
+  getProjectSettings: () => PiRetrySettingsSnapshot;
+  applyOverrides: (overrides: { retry: { maxRetries: number } }) => void;
+};
+
+function readExplicitMaxRetries(snapshot: PiRetrySettingsSnapshot): number | undefined {
+  return toNonNegativeInt(snapshot.retry?.maxRetries);
+}
+
+/**
+ * Apply the platform retry budget UNLESS the operator explicitly set one in a
+ * pi settings file (global agent-dir, project .pi/, or an enabled plugin
+ * bundle -- all of which land in the manager's raw snapshots). An explicit
+ * value is operator intent and wins, whatever it is.
+ */
+export function applyPiRetryDefaults(params: { settingsManager: PiRetrySettingsManagerLike }): {
+  didOverride: boolean;
+  maxRetries: number;
+} {
+  const explicit =
+    readExplicitMaxRetries(params.settingsManager.getProjectSettings()) ??
+    readExplicitMaxRetries(params.settingsManager.getGlobalSettings());
+  if (explicit !== undefined) {
+    return { didOverride: false, maxRetries: explicit };
+  }
+  params.settingsManager.applyOverrides({
+    retry: { maxRetries: DEFAULT_EMBEDDED_PI_MAX_RETRIES },
+  });
+  return { didOverride: true, maxRetries: DEFAULT_EMBEDDED_PI_MAX_RETRIES };
+}
+
 /** Decide whether Pi's internal auto-compaction should be disabled for this run. */
 export function shouldDisablePiAutoCompaction(params: {
   contextEngineInfo?: ContextEngineInfo;
