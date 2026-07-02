@@ -42,7 +42,8 @@ import {
 } from "../flowRuntimeSearch.js";
 import {
   searchForgeTemplates,
-  type ForgeTemplateSearchResult,
+  listForgeTemplatesByCategory,
+  renderTemplateSection,
 } from "../forge-templates.js";
 import {
   getAllAgentProfiles,
@@ -65,7 +66,10 @@ const DEFAULT_FLOWS_LIMIT = 2;
 const DEFAULT_TRIGGERS_LIMIT = 2;
 const DEFAULT_FOLD_LIMIT = 5;
 const DEFAULT_TOOLS_LIMIT = 2;
-const DEFAULT_FORGE_TEMPLATES_LIMIT = 8;
+// Keep template hits a light garnish on regular searches -- the Forge
+// matching flow explicitly asks for more (providers.forge_templates 10-20,
+// verbose + relaxed).
+const DEFAULT_FORGE_TEMPLATES_LIMIT = 3;
 
 /** How many results to fetch from Fold before banding trims them */
 const FOLD_RAW_FETCH = 10;
@@ -113,6 +117,14 @@ export type ContextSearchParams = {
     tools?: number;
     forge_templates?: number;
   };
+  /** Expand forge_templates hits to their full catalogue section (description,
+   *  strengths, capabilities, will-nots, skills) instead of a one-line snippet.
+   *  The Forge matching flow sets this; regular searches stay compact. */
+  verbose?: boolean;
+  /** Loosen forge_templates matching (waive the primary-field gate) so weaker
+   *  matches surface. The Forge matching flow sets this; regular searches
+   *  stay strict -- no match means no result. */
+  relaxed?: boolean;
   action?: "sources" | "sync" | "set_defaults" | "add_defaults" | "remove_defaults";
   sourceIds?: string[];
 };
@@ -220,10 +232,25 @@ export function createContextSearchTool(
             },
             forge_templates: {
               type: "number",
-              description: "Max Forge gallery template results (0 = skip). Default: 8.",
+              description:
+                "Max Forge gallery template results (0 = skip). Default: 3. " +
+                "The Forge matching flow asks for 10-20 together with verbose + relaxed.",
             },
           },
           description: "Per-provider result limit overrides.",
+        },
+        verbose: {
+          type: "boolean",
+          description:
+            "Expand each forge_templates hit to its full catalogue section (description, strengths, " +
+            "capabilities, will-nots, skills) instead of a one-line snippet. Use when matching an operator's " +
+            "intent to agent templates (the Forge flow); leave off for regular searches.",
+        },
+        relaxed: {
+          type: "boolean",
+          description:
+            "Loosen forge_templates matching so weaker (secondary-field / synonym-only) matches surface. " +
+            "Use with `verbose` in the Forge matching flow; regular searches stay strict.",
         },
         action: {
           type: "string",
@@ -518,7 +545,7 @@ export async function handleSearch(
   // provider caps always win.
   const hasQuery2 = !!params.query2;
   const providerDefaults = hasQuery2
-    ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 4 }
+    ? { fts5: 3, skills: 1, tools: 1, flows: 1, triggers: 1, fold: 3, forge_templates: 2 }
     : {
         fts5: DEFAULT_FTS5_LIMIT,
         skills: DEFAULT_SKILLS_LIMIT,
@@ -665,7 +692,10 @@ export async function handleSearch(
         bucketIdx: idx,
         label: "forge_templates",
         timeoutMs,
-        promise: searchForgeTemplatesProvider(keywords, limits.forge_templates),
+        promise: searchForgeTemplatesProvider(keywords, limits.forge_templates, {
+          verbose: params.verbose === true,
+          relaxed: params.relaxed === true,
+        }),
       });
     }
 
@@ -713,9 +743,18 @@ export async function handleSearch(
 
   // Per-bucket dedup + interleave + cap. Default total limit scales with
   // fold source count; in two-query mode we apply the same cap per bucket
-  // (halved per-provider caps already reduce per-bucket fan-out).
+  // (halved per-provider caps already reduce per-bucket fan-out). Never cap
+  // below an explicitly-requested provider limit -- asking for 20 templates
+  // (the Forge matching flow) must not be silently truncated to ~12.
+  const explicitProviderCaps = Object.values(params.providers ?? {}).filter(
+    (n): n is number => typeof n === "number" && Number.isFinite(n),
+  );
   const perBucketLimit =
-    params.limit ?? 7 + foldSources.length * providerDefaults.fold;
+    params.limit ??
+    Math.max(
+      7 + foldSources.length * providerDefaults.fold,
+      ...(explicitProviderCaps.length > 0 ? explicitProviderCaps : [0]),
+    );
   for (const b of buckets) {
     const deduped = deduplicateResults(b.results);
     b.results = interleaveAndCap(deduped, perBucketLimit);
@@ -985,11 +1024,52 @@ function agentFieldHit(p: AgentProfile, tok: string): number {
 async function searchForgeTemplatesProvider(
   keywords: string,
   limit: number,
+  options: { verbose?: boolean; relaxed?: boolean } = {},
 ): Promise<UnifiedResult[]> {
-  const results = await searchForgeTemplates(keywords, limit);
+  const results = await searchForgeTemplates(keywords, limit, { relaxed: options.relaxed });
+
+  // Verbose zero-hit fallback: return the compact all-templates listing so
+  // the Forge matching flow always has a next move (reason over the full id
+  // list, re-search with different words, or offer build-from-scratch).
+  // Regular (non-verbose) searches stay strict: no match, no result.
+  if (results.length === 0 && options.verbose) {
+    const byCategory = await listForgeTemplatesByCategory();
+    if (byCategory.size === 0) return [];
+    const lines: string[] = [
+      "No template matched those keywords. Full catalogue below -- reason over it, re-search with different words, or offer build-from-scratch.",
+    ];
+    for (const cat of [...byCategory.keys()].sort()) {
+      const entries = byCategory
+        .get(cat)!
+        .map((t) => `\`${t.id}\`${t.name ? ` (${t.name})` : ""}`)
+        .join(", ");
+      lines.push(`- **${cat}**: ${entries}`);
+    }
+    return [
+      {
+        provider: "forge_templates",
+        type: "template",
+        path: `Forge templates -- no match for "${truncate(keywords, 80)}"`,
+        snippet: lines.join("\n"),
+      },
+    ];
+  }
+
   return results.map(({ template: t, score }) => {
     const namePart = t.name && t.name !== t.title ? `${t.name}, ${t.title}` : (t.title || t.name);
     const path = t.category ? `${namePart} (${t.category.toLowerCase()})` : namePart;
+
+    // Verbose: the full catalogue section (multi-line markdown) -- the Forge
+    // matching flow reasons over these instead of a retired CATALOGUE.md read.
+    if (options.verbose) {
+      return {
+        provider: "forge_templates",
+        type: "template",
+        score,
+        path: truncate(path, 120),
+        snippet: renderTemplateSection(t),
+      };
+    }
 
     const domainPrefix = t.domain ? `${t.domain} -- ` : "";
     const sentence = firstSentence(t.description || "");
@@ -1434,7 +1514,15 @@ function formatResults(opts: {
           : r.provider;
       const scoreStr = r.score != null ? ` ${r.score.toFixed(2)}` : "";
       lines.push(`[${providerTag}]${scoreStr} | ${r.path}`);
-      lines.push(`  ${r.snippet}`);
+      if (r.snippet.includes("\n")) {
+        // Multi-line snippet (verbose template sections, catalogue listings):
+        // render as an indented block so the markdown structure survives.
+        for (const snippetLine of r.snippet.split("\n")) {
+          lines.push(snippetLine ? `  ${snippetLine}` : "");
+        }
+      } else {
+        lines.push(`  ${r.snippet}`);
+      }
       // Same-file sections Fold grouped under this hit: list the extra spans so
       // the agent can read each directly instead of re-searching the file.
       // Most relevant first, trimmed to a few; note the overflow so the agent

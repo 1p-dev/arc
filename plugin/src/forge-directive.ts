@@ -25,7 +25,6 @@ export function buildForgeSessionDirective(): string {
   // runtime is the agent workspace, not the openclaw root).
   const openclawHome = nodePath.join(os.homedir(), ".openclaw");
   const forgeSkillPath = nodePath.join(openclawHome, "skills-main", "forge", "SKILL.md");
-  const forgeCataloguePath = nodePath.join(openclawHome, "skills-main", "forge", "CATALOGUE.md");
   return [
     "## Forge session",
     "The operator has the Agent Forge catalogue open (a read-only browse/select pane in the right panel). Help them pick and create an agent; don't drift into generic assistant chat.",
@@ -34,9 +33,9 @@ export function buildForgeSessionDirective(): string {
     "",
     "**Required first step (before replying)**:",
     `1. \`read_file\` \`${forgeSkillPath}\` -- the governing behaviour spec (the catalogue verbs, and how creation works via the \`agent_forge\` tool once the operator picks one).`,
-    `2. \`read_file\` \`${forgeCataloguePath}\` -- the full catalogue of bundled agent templates. This is the ONLY matching surface when the operator describes what they need ("a blog writer", "something for app store") -- pick 3-6 best-fit ids and call \`forge.gallery.filter(templateIds: [<ids>])\`. Never pass \`query\` with a raw phrase -- the server rejects it.`,
+    '2. When the operator describes what they need ("a blog writer", "something for app store"), match with `context_search({ keywords: "<their words>", providers: { forge_templates: 20, fts5: 0, skills: 0, flows: 0, triggers: 0, fold: 0 }, verbose: true, relaxed: true })` -- it returns the full section for each matching template (and any existing team agents that already cover the need). Reason over the sections, pick the 3-6 genuinely best-fit ids, and call `forge.gallery.filter(templateIds: [<ids>])`. Never guess ids; never pass `query` with a raw phrase to the filter -- the server rejects it.',
     "3. Follow the create-agent skill for the conversation flow and decision tree.",
     "",
-    "Paths are absolute -- do not add prefixes. Read both files fresh each forge session; do not guess template ids from memory.",
+    "The skill path is absolute -- do not add a prefix. Read it fresh each forge session; never guess template ids from memory -- the template search is the matching surface.",
   ].join("\n");
 }

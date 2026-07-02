@@ -129,6 +129,58 @@ export interface AgentTemplateSummary {
    *  fetching each full template. Built in `templateToSummary` from fields
    *  already in memory -- no extra file reads. */
   searchText?: string;
+
+  // ---------------------------------------------------------------------
+  // Rich text fields for template search + section rendering. Small text,
+  // carried in the pre-built gallery index so the forge_templates search
+  // provider can score field-by-field and render full catalogue sections
+  // without loading the avatar-heavy full templates. See ForgeTemplateLite.
+  // ---------------------------------------------------------------------
+  strengths?: string;
+  capabilities?: string[];
+  antiPatterns?: string[];
+  channel?: string;
+  skills?: {
+    forceLoaded?: string[];
+    hinted?: string[];
+    meta?: Record<string, { name?: string; description?: string; emoji?: string }>;
+  };
+  /** Workspace-relative paths of the pack's bundled knowledge files
+   *  (paths only, never content -- content stays in the full template). */
+  knowledgePaths?: string[];
+}
+
+/**
+ * Avatar-free projection of a template: everything the forge_templates
+ * search provider needs to score a query field-by-field AND render the
+ * full catalogue section for a hit -- and nothing heavy. No avatarDataUrl
+ * (~28KB base64 per pack), no searchText blob, no body/roleSections, no
+ * knowledge content.
+ *
+ * Both `AgentTemplate` and (post-`build:index`) `AgentTemplateSummary`
+ * satisfy this shape structurally, so the scorer keeps compiling against
+ * synthetic full templates in tests.
+ */
+export interface ForgeTemplateLite {
+  id: string;
+  name: string;
+  title: string;
+  domain: string;
+  description: string;
+  emoji: string;
+  category: string;
+  source: "bundled" | "user";
+  strengths?: string;
+  capabilities?: string[];
+  antiPatterns?: string[];
+  sandbox?: boolean;
+  channel?: string;
+  skills?: {
+    forceLoaded?: string[];
+    hinted?: string[];
+    meta?: Record<string, { name?: string; description?: string; emoji?: string }>;
+  };
+  knowledgePaths?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -771,7 +823,119 @@ export function templateToSummary(t: AgentTemplate): AgentTemplateSummary {
     credit: t.credit,
     avatarDataUrl: t.avatarDataUrl,
     searchText: buildTemplateSearchText(t),
+    // Rich text fields for the forge_templates search provider (scoring +
+    // full-section rendering without the avatar-heavy full template load).
+    strengths: t.strengths || undefined,
+    capabilities: t.capabilities?.length ? t.capabilities : undefined,
+    antiPatterns: t.antiPatterns?.length ? t.antiPatterns : undefined,
+    channel: t.channel,
+    skills: t.skills,
+    knowledgePaths: t.knowledge?.length ? t.knowledge.map((k) => k.path) : undefined,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Lite template access (avatar-free) -- the forge_templates search path
+// ---------------------------------------------------------------------------
+
+/** Project a summary (gallery-index entry) down to the lite shape. Field
+ *  references are copied; the heavy `avatarDataUrl` / `searchText` strings
+ *  are never touched, so the parsed index array can be GC'd right away. */
+function summaryToLite(s: AgentTemplateSummary): ForgeTemplateLite {
+  return {
+    id: s.id,
+    name: s.name,
+    title: s.title,
+    domain: s.domain,
+    description: s.description,
+    emoji: s.emoji,
+    category: s.category,
+    source: s.source,
+    strengths: s.strengths,
+    capabilities: s.capabilities,
+    antiPatterns: s.antiPatterns,
+    sandbox: s.sandbox,
+    channel: s.channel,
+    skills: s.skills,
+    knowledgePaths: s.knowledgePaths,
+  };
+}
+
+function templateToLite(t: AgentTemplate): ForgeTemplateLite {
+  return {
+    id: t.id,
+    name: t.name,
+    title: t.title,
+    domain: t.domain,
+    description: t.description,
+    emoji: t.emoji,
+    category: t.category,
+    source: t.source,
+    strengths: t.strengths || undefined,
+    capabilities: t.capabilities?.length ? t.capabilities : undefined,
+    antiPatterns: t.antiPatterns?.length ? t.antiPatterns : undefined,
+    sandbox: t.sandbox,
+    channel: t.channel,
+    skills: t.skills,
+    knowledgePaths: t.knowledge?.length ? t.knowledge.map((k) => k.path) : undefined,
+  };
+}
+
+/** Bundled lite entries keyed on the gallery index file's path + mtime.
+ *  ~150KB of text for ~80 templates -- the only thing the lite path keeps
+ *  resident. */
+let cachedLite: { path: string; mtimeMs: number; entries: ForgeTemplateLite[] } | null = null;
+
+/**
+ * List all templates in the lite (avatar-free) shape.
+ *
+ * Bundled entries come from the pre-built `_gallery-index.json`: stat the
+ * file, reuse the cached projection while the mtime matches, otherwise
+ * parse + project + drop the parsed array (the ~28KB-per-pack avatar
+ * strings never survive the call). User templates are scanned live each
+ * call (rare, small -- operator edits show up without a restart) and win
+ * on id collision. Deliberately does NOT ride `loadTemplates()` /
+ * `listSummaries()`, so template search never pins the avatar-heavy
+ * `cachedTemplates` / `cachedSummaries` arrays resident.
+ *
+ * Dev fallback: if the index file is missing (before the first
+ * `npm run build:index`), fall back to the full loader with a warning --
+ * same behaviour as `listSummaries()`.
+ */
+export async function listTemplatesLite(): Promise<ForgeTemplateLite[]> {
+  let bundled: ForgeTemplateLite[];
+  try {
+    const indexPath = galleryIndexPath();
+    const stat = await fs.stat(indexPath);
+    if (cachedLite && cachedLite.path === indexPath && cachedLite.mtimeMs === stat.mtimeMs) {
+      bundled = cachedLite.entries;
+    } else {
+      const raw = await fs.readFile(indexPath, "utf8");
+      const parsed = JSON.parse(raw) as AgentTemplateSummary[];
+      bundled = parsed.map(summaryToLite);
+      cachedLite = { path: indexPath, mtimeMs: stat.mtimeMs, entries: bundled };
+    }
+  } catch {
+    // Dev fallback -- index not built yet. Slow (full walk) but correct.
+    console.warn("[template-registry] gallery-index.json missing, lite list falling back to full loader");
+    const all = await loadTemplates();
+    bundled = all.filter((t) => t.source === "bundled").map(templateToLite);
+  }
+
+  const [userSimple, userPacks] = await Promise.all([
+    loadTemplatesFromDir(userTemplatesDir(), "user"),
+    loadPacksFromDir(userTemplatesDir(), "user"),
+  ]);
+
+  const byId = new Map<string, ForgeTemplateLite>();
+  for (const t of bundled) byId.set(t.id, t);
+  for (const t of [...userSimple, ...userPacks]) byId.set(t.id, templateToLite(t));
+
+  return [...byId.values()].sort((a, b) => {
+    const catCmp = a.category.localeCompare(b.category);
+    if (catCmp !== 0) return catCmp;
+    return a.name.localeCompare(b.name);
+  });
 }
 
 /**
@@ -822,6 +986,9 @@ export async function saveUserTemplate(
     "utf-8",
   );
 
-  // Invalidate cache
+  // Invalidate caches (summaries too -- gallery tiles would go stale after
+  // an in-process template save otherwise; lite entries rescan the user dir
+  // every call so only the full/summary caches need nulling).
   cachedTemplates = null;
+  cachedSummaries = null;
 }

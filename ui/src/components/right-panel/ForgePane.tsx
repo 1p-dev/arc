@@ -595,11 +595,12 @@ function normaliseCategory(raw: string): string {
 function applyFilter(all: TemplateSummary[], filter: ForgeFilter | null): TemplateSummary[] {
   if (!filter) return all;
   const { query, domains, templateIds } = filter;
-  // The primary matching surface is CATALOGUE.md: main reads it, reasons
-  // about intent, and passes the winning ids in via `templateIds`. `query`
-  // here is a plain-text fallback for a literal typed string -- tokenised
-  // substring AND-match across the core fields plus the content `searchText`
-  // haystack (skills / capabilities / role text / knowledge).
+  // The primary matching surface is the forge_templates search (a verbose
+  // context_search): main searches, reasons over the returned sections, and
+  // passes the winning ids in via `templateIds`. `query` here is a
+  // plain-text fallback for a literal typed string -- tokenised substring
+  // AND-match across the core fields plus the content `searchText` haystack
+  // (skills / capabilities / role text / knowledge).
   const tokens = query?.trim().toLowerCase().split(/\s+/).filter(Boolean) ?? [];
   return all.filter((t) => {
     if (templateIds?.length && !templateIds.includes(t.id)) return false;

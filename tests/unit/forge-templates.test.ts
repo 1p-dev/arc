@@ -153,4 +153,26 @@ describe("scoreTemplate", () => {
     expect(partial).toBeLessThan(full);
     expect(partial).toBeGreaterThan(0);
   });
+
+  describe("relaxed mode", () => {
+    // "chatbot" only hits websiteConcierge's hinted skill slug
+    // ai-chatbot-builder (weight 2) -- a secondary field, so the strict
+    // primary-field gate rejects it while relaxed lets it through.
+    it("waives the primary-field gate", () => {
+      const tokens = tokenise("chatbot");
+      expect(scoreTemplate(websiteConcierge, tokens)).toBe(0);
+      expect(scoreTemplate(websiteConcierge, tokens, true)).toBe(2);
+    });
+
+    it("still returns 0 when nothing matches at all", () => {
+      expect(scoreTemplate(frontendDev, tokenise("quantum physics"), true)).toBe(0);
+    });
+
+    it("does not change already-qualifying scores", () => {
+      const tokens = tokenise("website builder");
+      expect(scoreTemplate(websiteConcierge, tokens, true)).toBe(
+        scoreTemplate(websiteConcierge, tokens),
+      );
+    });
+  });
 });
