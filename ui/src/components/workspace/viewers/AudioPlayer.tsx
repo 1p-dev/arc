@@ -98,7 +98,7 @@ export default function AudioPlayer({
 
     // VU meter state -- lives entirely outside React.
     let analyser: AnalyserNode | null = null;
-    let freqData: Uint8Array | null = null;
+    let freqData: Uint8Array<ArrayBuffer> | null = null;
     let audioCtx: AudioContext | null = null;
     // Smoothed bar heights and peak hold per bar.
     const VU_BARS = 64;

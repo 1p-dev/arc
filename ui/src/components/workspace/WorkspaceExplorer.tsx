@@ -95,7 +95,7 @@ function toWorkspacePath(currentPath: string, fileName: string): string {
   return currentPath ? `${currentPath}/${fileName}` : fileName;
 }
 
-function decodeBase64(base64: string): Uint8Array {
+function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
   const text = atob(base64);
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i += 1) {
