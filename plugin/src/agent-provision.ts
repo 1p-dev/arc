@@ -112,6 +112,20 @@ export function resolveAgentTools(
   // are the ceiling, not the floor.
   if (isSandbox) {
     const base = resolveTools("support");
+    // EasyClaw's construction pipeline INTERSECTS the top-level allow
+    // (agentPolicy step) with the jail policy (the "sandbox tools.allow"
+    // step) -- see applyToolPolicyPipeline in easyclaw pi-tools.ts. Jail
+    // floor names missing from the top-level allow (sandbox_search,
+    // sandbox_skills_load -- in SANDBOX_BUILTINS but not SUPPORT_TOOLS)
+    // are therefore stripped at construction even though the fail-closed
+    // invoke gate (isToolReachableBySandboxAgent) permits them. Union the
+    // jail allow into the exclusive allow so construction and dispatch
+    // agree; the jail deny (serve_file) still wins in the sandbox step
+    // and the invoke gate, so this widens nothing.
+    const jailAllow = base.sandbox?.tools?.allow ?? [];
+    if (jailAllow.length > 0) {
+      base.allow = Array.from(new Set([...(base.allow ?? []), ...jailAllow])).sort();
+    }
     const dynamicNames = listToolsForAgent(agentId, "support");
     return applyDynamicTools(base, dynamicNames);
   }
