@@ -144,6 +144,13 @@ function isDuplicateLesson(entry: string, contents: Array<string | null>): boole
  * coordinator wrote 5+ entries about "don't call flow_runs_get with
  * placeholder ids" in one session, polluting future skill loads for every
  * other coordinator).
+ *
+ * The read-modify-write is serialized per destination path (see withFileLock):
+ * an agent can issue two save_memory calls for the same skill in one turn, and
+ * the runtime dispatches them concurrently. Without the lock both reads see the
+ * same base file and the second write clobbers the first — one lesson silently
+ * lost. The lock makes the second append see the first's entry (so dedup works
+ * and nothing is dropped). Different files stay concurrent.
  */
 export async function appendSkillNote(
   dir: string,
@@ -151,15 +158,39 @@ export async function appendSkillNote(
   dedupAgainst: Array<string | null> = [],
 ): Promise<{ written: boolean; reason?: string; path: string }> {
   const notesPath = path.join(dir, "NOTES.md");
-  const existing = await readIfExists(notesPath);
-  if (isDuplicateLesson(entry, [existing, ...dedupAgainst])) {
-    return { written: false, reason: "duplicate_lesson_recent", path: notesPath };
-  }
-  await fs.mkdir(dir, { recursive: true });
-  const body = (existing ?? "").trimStart();
-  const next = body ? `${entry}\n${body}` : `${entry}\n`;
-  await fs.writeFile(notesPath, next, "utf-8");
-  return { written: true, path: notesPath };
+  return withFileLock(notesPath, async () => {
+    const existing = await readIfExists(notesPath);
+    if (isDuplicateLesson(entry, [existing, ...dedupAgainst])) {
+      return { written: false, reason: "duplicate_lesson_recent", path: notesPath };
+    }
+    await fs.mkdir(dir, { recursive: true });
+    const body = (existing ?? "").trimStart();
+    const next = body ? `${entry}\n${body}` : `${entry}\n`;
+    await fs.writeFile(notesPath, next, "utf-8");
+    return { written: true, path: notesPath };
+  });
+}
+
+/**
+ * Per-path in-process serialization. All skill-note writes happen inside the
+ * gateway process, so an in-memory promise chain keyed by absolute path is
+ * enough to stop concurrent read-modify-writes to the same file from losing an
+ * entry. Cross-process concurrency is out of scope (nothing else writes these).
+ */
+const fileLocks = new Map<string, Promise<unknown>>();
+
+function withFileLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = fileLocks.get(key) ?? Promise.resolve();
+  // Run fn after prev settles (either way); the next waiter chains off this run.
+  const run = prev.then(fn, fn);
+  // Store a swallowed tail so a rejection here never poisons the next waiter,
+  // and drop the entry once this is the last writer to bound the map.
+  const tail = run.then(
+    () => { if (fileLocks.get(key) === tail) fileLocks.delete(key); },
+    () => { if (fileLocks.get(key) === tail) fileLocks.delete(key); },
+  );
+  fileLocks.set(key, tail);
+  return run;
 }
 
 // ---------------------------------------------------------------------------
