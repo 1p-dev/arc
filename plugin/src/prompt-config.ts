@@ -14,6 +14,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { listToolsForAgent } from "./dynamic-tools/catalogue.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -628,8 +629,18 @@ export function getEffectiveToolsConfig(
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded);
   if (isSandbox) {
+    const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");
+    // ADVERTISEMENT half of jailed reachability: a sandboxed agent has no
+    // tools_load and hints are suppressed, so its targeted `sandbox_` dynamic
+    // tools must ride the API tools field every turn or the model can never
+    // call them -- hot-registered + allowlisted but unadvertised was exactly
+    // the "agent apologises instead of using its tool" failure. Enforcement
+    // is unchanged: dispatch still passes the fail-closed invoke gate
+    // (isToolReachableBySandboxAgent), and only `sandbox_`-prefixed dynamics
+    // targeted at THIS agent (or its `support` group) are added.
+    const dynamics = listToolsForAgent(agentId, "support").filter((n) => n.startsWith("sandbox_"));
     return {
-      forceLoaded: configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox"),
+      forceLoaded: [...new Set([...base, ...dynamics])],
       hinted: [],
     };
   }
