@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { createOpenClawTools } from "../agents/openclaw-tools.js";
 import { runBeforeToolCallHook } from "../agents/pi-tools.before-tool-call.js";
 import { resolveToolLoopDetectionConfig } from "../agents/pi-tools.js";
@@ -285,8 +286,21 @@ export async function handleToolsInvokeHttpRequest(
     ? resolveSubagentToolPolicy(cfg)
     : undefined;
 
-  // Build tool list (core + plugin tools).
+  // Build tool list (core + plugin tools). Bind the CALLING agent's workspace:
+  // resolveEffectiveToolPolicy already resolved `agentId` from sessionKey, but
+  // without an explicit workspaceDir createOpenClawTools falls through to
+  // resolveWorkspaceRoot(undefined) === process.cwd() (the gateway's cwd), so
+  // every workspace-scoped tool (save_memory agent-scope, workspace-local
+  // skill/notes resolution, workspace_write_file, ...) would operate on the
+  // wrong tree regardless of which agent the caller named. Use the gateway's
+  // canonical agentId->workspace resolver, the same one the memory managers and
+  // run path use. When agentId is unresolved the sessionKey is a main/default
+  // session, so fall back to the default agent's workspace (matching how the
+  // sandbox gate above treats an absent agentId as the default).
+  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId ?? resolveDefaultAgentId(cfg));
+
   const allTools = createOpenClawTools({
+    workspaceDir,
     agentSessionKey: sessionKey,
     agentChannel: messageChannel ?? undefined,
     agentAccountId: accountId,
