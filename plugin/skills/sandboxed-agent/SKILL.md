@@ -144,6 +144,14 @@ credentials. Those are workers, not sandboxed agents.
 
 ## 1. Design (talk to the operator first)
 
+**This conversation IS the agent's onboarding.** A sandboxed agent never
+onboards itself -- there is no self-onboarding gate, and the first person
+to message it can be a customer, not the operator. Everything the agent
+needs to do its job is gathered here, up front, and written in by you
+(ROLE.md, KNOWLEDGE/, memory) so the agent is born configured. Whatever
+can't be gathered now is your follow-up with the operator -- never the
+agent's opening line to a user.
+
 Before you call any tool, have a short conversation:
 
 1. **Purpose** -- what exactly will this agent do? Who are its users?
@@ -334,7 +342,30 @@ If the operator doesn't know which channel they want, default to web
 chat -- it's the simplest to test and requires zero provisioning. They
 can add a channel later with no change to the agent itself.
 
-## 8. Review suggestions
+## 8. Confirm before handover -- ready to work, ready to go
+
+Created is not working. Before the operator (or a customer) touches the
+agent, prove it works -- pick the checks that fit THIS agent, but the
+bar is fixed: **ready to work, ready to go**. The toolkit (full detail
+in `create-agent` Step 5.7):
+
+1. **Infra** -- `sandbox-agent check <id>`: uid, keys, SSH path all
+   verified. Catches the known provisioning failure modes (missing
+   identity file, CLI recreate wiping metadata).
+2. **Toolset** -- `agent_inspect <agentId>`: the resolved tools are
+   exactly the jail floor + your `sandbox_` tools, nothing broader.
+   `tool_reachable` per dynamic tool.
+3. **Live round-trip** -- one real customer-shaped question; the reply
+   must reflect ROLE.md + KNOWLEDGE/, not a generic persona.
+4. **Live tool call** -- the agent exercises one representative
+   `sandbox_` tool end-to-end (the live-smoke technique in
+   `manage-sandbox-tools`).
+
+A support bot with tools and a channel binding gets all four. **Do not
+hand over the chat link -- and do not connect the production channel --
+until the checks you picked are green.**
+
+## 9. Review suggestions
 
 The agent writes to `SUGGESTIONS.md` (via the `suggestion_record` tool)
 whenever it notices something worth escalating:

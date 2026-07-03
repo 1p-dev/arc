@@ -68,12 +68,18 @@ one"), call `agent_forge({ pack: "<selected id>", name, ownerProfile? })`. It
 routes through the one creation pipeline: mints the agent, installs the pack's
 skills + welcome-pek + avatar, seeds ROLE.md, attaches Fold, and returns
 `{ agentId, chatUrl, agentUrl, installedSkills, welcomeUrl?, pendingTools }`.
-Relay `chatUrl` / `agentUrl` verbatim (don't hand-write URLs); hand over
-`welcomeUrl` if present ("meet your new agent -- it has a few questions for
-you"); walk `tool-author` for any `pendingTools`. Then finish the one-go build
-(memory system, agreed follow-ups) per `create-agent` -- no fresh confirmation,
-the shape was agreed before you fired it. Always `agent_forge`, never raw
-`agent_create` (which yields a blank shell). Full parameter set: `create-agent`.
+Relay `chatUrl` / `agentUrl` verbatim (don't hand-write URLs); walk
+`tool-author` for any `pendingTools`. Then finish the one-go build (memory
+system + hydration, agreed follow-ups, and -- for sandboxed agents -- the
+ready-to-work confirmation) per `create-agent` -- no fresh confirmation of the
+*shape*, that was agreed before you fired it. Onboarding splits by audience
+(create-agent has the full rule): for an **internal worker**, the onboarding
+conversation belongs to the agent itself -- point the operator at `welcomeUrl`
+("meet your new agent -- it has a few questions for you"), or at its chat when
+there's no pack meeting; for a **sandboxed agent**, YOU conduct onboarding
+up-front and don't hand over the link until the confirmation pass is green.
+Always `agent_forge`, never raw `agent_create` (which yields a blank shell).
+Full parameter set: `create-agent`.
 
 If the role was hand-written or synthesised (no pack avatar), or the operator wants
 a different look than the pack ships, you can set one from the spare avatar pool after

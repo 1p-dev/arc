@@ -85,14 +85,21 @@ export interface ApplyPackResult {
  *
  *   1. Overwrite ROLE.md with the pack body + a first-person identity anchor
  *   2. Write KNOWLEDGE/ seed files (sandbox packs ship a corpus)
- *   3. Write ONBOARDING.md for sandboxed agents
- *   4. Persist skills.forceLoaded to prompt-config.json (so the pack sticks)
- *   5. Tag the agent (category from template, or domain fallback)
- *   6. Install the pack's bundled skill bodies into <workspace>/skills/
- *   7. Overwrite the avatar with the pack's bytes
- *   8. Install the pack's welcome-pek.md (first-meeting instructions)
- *   9. Owner-seed USER.md (internal workers only) so it knows the owner
- *  10. Install example-prompts.md (chat-home starters) from spec or pack
+ *   3. Persist skills.forceLoaded to prompt-config.json (so the pack sticks)
+ *   4. Tag the agent (category from template, or domain fallback)
+ *   5. Install the pack's bundled skill bodies into <workspace>/skills/
+ *   6. Overwrite the avatar with the pack's bytes
+ *   7. Install the pack's welcome-pek.md (first-meeting instructions)
+ *   8. Owner-seed USER.md (internal workers only) so it knows the owner
+ *   9. Install example-prompts.md (chat-home starters) from spec or pack
+ *
+ * No self-onboarding gate is seeded: agents are BORN CONFIGURED. The forge
+ * conducts onboarding up-front (gathers the essentials from the operator and
+ * writes them into ROLE.md / KNOWLEDGE/ / memory before handover) and then
+ * confirms the agent works -- see the create-agent / sandboxed-agent skills.
+ * (ONBOARDING.md used to be written here for sandboxed agents; existing
+ * agents that still carry one keep working -- it stays always-loaded and
+ * `onboarding_complete` still clears it.)
  *
  * Extracted from `agent.forge.commit` so EVERY creation path (the Forge UI,
  * the conversational create-agent worker flow, and the live-synthesis hook)
@@ -164,40 +171,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 3) Write ONBOARDING.md for sandboxed agents. This file is
-  //    always-loaded in the prompt (via ALWAYS_LOADED_FILES) when
-  //    present, so the agent's first response tells the customer it
-  //    needs configuring before it can help. Once onboarding is
-  //    complete, the agent (or the operator via main) deletes the
-  //    file and the instruction disappears from future sessions.
-  if (draft.sandbox) {
-    const onboardingPath = nodePath.join(workspaceDir, "ONBOARDING.md");
-    try {
-      await fs.writeFile(onboardingPath, [
-        "# Onboarding required",
-        "",
-        "You have not been configured yet. Before you can help anyone, you need",
-        "to understand what your job is and how to do it.",
-        "",
-        "**Do not attempt to answer user questions or perform tasks.** Instead:",
-        "",
-        "1. Introduce yourself briefly (your name and general role).",
-        "2. Explain that you need to be set up before you can help.",
-        "3. Ask what information, knowledge, or instructions you need to do",
-        "   your job well -- product details, FAQs, tone guidelines, escalation",
-        "   rules, anything the operator wants you to know.",
-        "4. Once the operator has provided what you need, save it to your",
-        "   KNOWLEDGE/ folder, then call the `onboarding_complete` tool to",
-        "   mark setup as done (this deletes ONBOARDING.md for you).",
-        "",
-        "After deleting this file you are fully operational and can serve users.",
-      ].join("\n") + "\n", "utf-8");
-    } catch (err) {
-      logger.warn(`[forge.commit] failed to write ONBOARDING.md for ${newAgentId}: ${err}`);
-    }
-  }
-
-  // 4) Persist skills.forceLoaded to prompt-config.json. Without this,
+  // 3) Persist skills.forceLoaded to prompt-config.json. Without this,
   //    non-sandbox workers get the role-default force-load (based on
   //    agent id match in ROLE_FORCE_DEFAULTS) -- but a newly-forged
   //    agent has a unique id so the defaults wouldn't apply. Writing
@@ -242,7 +216,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     logger.warn(`[forge.commit] failed to persist skills for ${newAgentId}: ${err}`);
   }
 
-  // 5) Tag the new agent. Fresh installs only seed Management +
+  // 4) Tag the new agent. Fresh installs only seed Management +
   //    System tags; without this the forged agent would land in the
   //    UI untagged and orphaned from the category sort. Precedence:
   //      - sandbox? → "Customer Facing"
@@ -275,7 +249,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     logger.warn(`[forge.commit] failed to tag ${newAgentId}: ${err}`);
   }
 
-  // 6) Install the pack's bundled skills into the new agent's OWN
+  // 5) Install the pack's bundled skills into the new agent's OWN
   //    workspace (<workspace>/skills/) -- not the shared global dir --
   //    so a pack belongs to the agent forged from it. The force-load
   //    resolver (resolveSkillVisibility), skills_load (resolveSkill),
@@ -363,7 +337,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 7) Overwrite the agent's avatar with the pack's bytes. agent_create
+  // 6) Overwrite the agent's avatar with the pack's bytes. agent_create
   //    has already copied a domain-fallback webp to <workspace>/avatar.webp
   //    and set identity.avatar = "avatar.webp" in openclaw.json. If we
   //    write to avatar.png here (old code) the operator sees the generic
@@ -400,7 +374,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 8) Install the pack's welcome-pek.md (first-meeting instructions) into the
+  // 7) Install the pack's welcome-pek.md (first-meeting instructions) into the
   //    agent's workspace. Packs ship welcome-pek.md at the pack ROOT -- a sibling
   //    of skills/ -- so it lives at dirname(packSkillsDir) for BOTH bundled and
   //    synthesised packs (materialisePack returns <root>/skills for each). When
@@ -424,7 +398,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 9) Owner-seed USER.md. So an internal worker knows who the platform owner is
+  // 8) Owner-seed USER.md. So an internal worker knows who the platform owner is
   //    from birth -- and the first-meeting pre-fill walks in already configured
   //    (welcome-pek tells the agent to read USER.md). USER.md is per-agent +
   //    seed-once + runtime-write-protected; the create flow seeds it server-side
@@ -453,14 +427,14 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 10) Install example-prompts.md (the chat-home starter prompts shown under the
-  //     composer on a new chat). Two sources, spec wins: an explicit
-  //     draft.examplePrompts array (agent-composed on the craft/conversational
-  //     paths) is written verbatim (one prompt per blank-line paragraph, the
-  //     format resolveExamplePrompts parses); otherwise a pack-shipped
-  //     example-prompts.md at the pack ROOT is copied (sibling of skills/, same
-  //     as welcome-pek.md -- works for bundled + synthesised). When neither
-  //     exists the agent falls back at runtime to main's default-example-prompts.md.
+  // 9) Install example-prompts.md (the chat-home starter prompts shown under the
+  //    composer on a new chat). Two sources, spec wins: an explicit
+  //    draft.examplePrompts array (agent-composed on the craft/conversational
+  //    paths) is written verbatim (one prompt per blank-line paragraph, the
+  //    format resolveExamplePrompts parses); otherwise a pack-shipped
+  //    example-prompts.md at the pack ROOT is copied (sibling of skills/, same
+  //    as welcome-pek.md -- works for bundled + synthesised). When neither
+  //    exists the agent falls back at runtime to main's default-example-prompts.md.
   let examplePromptsWritten = false;
   try {
     const promptsDest = nodePath.join(workspaceDir, "example-prompts.md");

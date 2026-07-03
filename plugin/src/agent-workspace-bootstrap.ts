@@ -18,6 +18,7 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { workspaceStatePath } from "./openclaw-paths.js";
 import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "./prompt-config.js";
 
 // ---------------------------------------------------------------------------
@@ -36,6 +37,27 @@ async function writeIfMissing(filePath: string, content: string): Promise<boolea
     if (err.code === "EEXIST") return false;
     throw err;
   }
+}
+
+/**
+ * Mark the workspace "born configured": seed `.openclaw/workspace-state.json`
+ * with `setupCompletedAt` at creation. Created agents don't self-onboard --
+ * the forge/main conducts onboarding up-front and confirms the agent works
+ * (see the create-agent / sandboxed-agent skills). Without this marker,
+ * EasyClaw's per-turn workspace state machine (ensureAgentWorkspace) sees an
+ * un-onboarded workspace and seeds a BOOTSTRAP.md self-gate into it -- the
+ * exact gate this replaces. Main is untouched: its first-run BOOTSTRAP.md
+ * flow goes through seedMainAgentWorkspace, not here. Seed-once: an existing
+ * state file (however it got there) is left alone.
+ */
+async function markSetupCompleted(workspace: string): Promise<boolean> {
+  const stateFile = workspaceStatePath(workspace);
+  await ensureDir(path.dirname(stateFile));
+  const state = {
+    version: 1,
+    setupCompletedAt: new Date().toISOString(),
+  };
+  return writeIfMissing(stateFile, `${JSON.stringify(state, null, 2)}\n`);
 }
 
 // ---------------------------------------------------------------------------
@@ -194,6 +216,10 @@ export async function bootstrapAgentWorkspace(params: {
   const smartConfig = await buildSmartDefault(workspace, roleHint);
   const wrotePromptConfig = await writePromptConfigIfMissing(workspace, smartConfig);
   if (wrotePromptConfig) filesWritten.push("prompt-config.json");
+
+  // Born configured -- see markSetupCompleted.
+  const wroteState = await markSetupCompleted(workspace);
+  if (wroteState) filesWritten.push(".openclaw/workspace-state.json");
 
   return { workspace, filesWritten };
 }

@@ -1,6 +1,6 @@
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getWorkspacesDir } from "../openclaw-paths.js";
+import { getWorkspacesDir, workspaceStatePath } from "../openclaw-paths.js";
 
 import { getBuildInfo } from "../build-info.js";
 import { ensureGatewayWarmup, getGatewayWarmupState } from "../gateway-warmup.js";
@@ -38,7 +38,7 @@ export function registerStatusRpcs(api: OpenClawPluginApi): void {
       try {
         const fsSync = require("fs");
         const wsDir = nodePath.join(getWorkspacesDir(), "main");
-        const statePath = nodePath.join(wsDir, ".openclaw", "workspace-state.json");
+        const statePath = workspaceStatePath(wsDir);
         const raw = fsSync.readFileSync(statePath, "utf-8");
         if (raw.includes('"setupCompletedAt"')) g.__onboardingDone = true;
       } catch { /* leave false */ }

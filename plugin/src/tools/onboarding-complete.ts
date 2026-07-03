@@ -22,11 +22,9 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getWorkspacesDir } from "../openclaw-paths.js";
+import { getWorkspacesDir, workspaceStatePath } from "../openclaw-paths.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
 
-const WORKSPACE_STATE_DIRNAME = ".openclaw";
-const WORKSPACE_STATE_FILENAME = "workspace-state.json";
 const WORKSPACE_STATE_VERSION = 1;
 const BOOTSTRAP_FILENAME = "BOOTSTRAP.md";
 const ONBOARDING_FILENAME = "ONBOARDING.md";
@@ -114,7 +112,7 @@ export function createOnboardingCompleteTool(
       if (emoji) identityUpdates["identity.emoji"] = emoji;
 
       const dir = workspaceDir || path.join(getWorkspacesDir(), agentId);
-      const stateFile = path.join(dir, WORKSPACE_STATE_DIRNAME, WORKSPACE_STATE_FILENAME);
+      const stateFile = workspaceStatePath(dir);
       const bootstrapFile = path.join(dir, BOOTSTRAP_FILENAME);
       const onboardingFile = path.join(dir, ONBOARDING_FILENAME);
 
