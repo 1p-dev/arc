@@ -295,7 +295,7 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
 const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
-export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } = {}) {
+export function SidebarRecentChats({ onNavigate, menuPulse }: { onNavigate?: () => void; menuPulse?: number } = {}) {
   const agents = useAgentList();
   const navigate = useNavigate();
   const location = useLocation();
@@ -319,6 +319,12 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     : null;
 
   const [pickingAgent, setPickingAgent] = useState(false);
+  // Clicking anything in the nav above collapses the picker back to the chat
+  // list: navigations via the route, non-navigating interactions (menu
+  // section toggles, New-chat-on-blank-chat) via the menuPulse counter.
+  useEffect(() => {
+    setPickingAgent(false);
+  }, [location.pathname, menuPulse]);
   const scopeLabel = selectedAgentId ? filterAgentName : "All agents";
   const { usage } = useAgentUsage();
   const rankedAgents = useMemo(
@@ -519,7 +525,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
     <button
       type="button"
       onClick={() => setPickingAgent((v) => !v)}
-      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-full text-sm font-normal transition-colors ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
+      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={`Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >
@@ -538,9 +544,9 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
       className="flex-1 min-h-0 flex flex-col transition-opacity duration-150 ease-out"
       style={{ opacity: scopeFading ? 0 : 1 }}
     >
-      {/* Fixed row outside the scroll area so it aligns with the nav (px-3,
+      {/* Fixed row outside the scroll area so it aligns with the nav (pl-3,
           no scrollbar) instead of shifting with the chat list. */}
-      <div className="px-3 shrink-0 mb-1">{agentSwitcher}</div>
+      <div className="pl-3 shrink-0 mb-1">{agentSwitcher}</div>
       <div
         ref={scrollRef}
         className="flex-1 min-h-0 overflow-y-auto scrollbar-thin-fade pl-2"
@@ -553,11 +559,11 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
         }}
       >
       {pickingAgent ? (
-        <div className="space-y-0.5 pr-1">
+        <div className="space-y-0.5">
           <button
             type="button"
             onClick={() => pickAgent(null)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-sidebar-accent transition-colors min-h-[44px]"
+            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-l-full hover:bg-sidebar-accent transition-colors min-h-[44px]"
           >
             <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${!selectedAgentId ? "ring-2 ring-primary" : ""}`}>
               <Users className="w-4 h-4 text-brand-icon" strokeWidth={2} />
@@ -573,7 +579,7 @@ export function SidebarRecentChats({ onNavigate }: { onNavigate?: () => void } =
                 key={a.id}
                 type="button"
                 onClick={() => pickAgent(a.id)}
-                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg hover:bg-sidebar-accent transition-colors min-h-[44px]"
+                className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-l-full hover:bg-sidebar-accent transition-colors min-h-[44px]"
                 title={name}
               >
                 <img src={getAgentAvatarUrl(a)} onError={handleAvatarError(a)} alt="" className={`w-6 h-6 rounded-full object-cover shrink-0 ${active ? "ring-2 ring-primary" : ""}`} draggable={false} />
@@ -988,7 +994,13 @@ export default function Sidebar() {
     ?? null;
   const visibleNavItems = navItems;
 
+  // Bumped on nav interactions that don't necessarily change the route
+  // (menu section toggles, standalone clicks on the current page) so the
+  // chat list's agent picker can collapse itself on any nav click.
+  const [menuPulse, setMenuPulse] = useState(0);
+
   const toggleMenu = useCallback((key: string) => {
+    setMenuPulse((p) => p + 1);
     setOpenMenu((prev) => {
       const next = prev === key ? null : key;
       if (next) localStorage.setItem(OPEN_MENU_KEY, next);
@@ -1014,6 +1026,7 @@ export default function Sidebar() {
   // click; the recent-chats list does it too (via onNavigate) so opening a
   // chat doesn't leave a stale expanded section above the thread list.
   const collapseMenus = useCallback(() => {
+    setMenuPulse((p) => p + 1);
     setOpenMenu(null);
     localStorage.removeItem(OPEN_MENU_KEY);
     setAdvancedSubOpen(false);
@@ -1138,7 +1151,7 @@ export default function Sidebar() {
               <>
                 {/* Advanced is nested INSIDE Manage -- its own independent toggle. */}
                 <button
-                  onClick={() => setAdvancedSubOpen((v) => !v)}
+                  onClick={() => { setAdvancedSubOpen((v) => !v); setMenuPulse((p) => p + 1); }}
                   className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
                     isDevItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
@@ -1174,7 +1187,7 @@ export default function Sidebar() {
           transparent via `contents` when shown) so expanding doesn't re-mount
           and re-fetch the list -- that re-draw was the jerk on open. */}
       <div className={collapsed && !mobileOpen ? "hidden" : "contents"}>
-        <SidebarRecentChats onNavigate={collapseMenus} />
+        <SidebarRecentChats onNavigate={collapseMenus} menuPulse={menuPulse} />
       </div>
 
       {/*
