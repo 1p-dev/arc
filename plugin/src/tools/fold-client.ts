@@ -5,6 +5,8 @@
  * This client wraps the REST API exposed by a Fold instance.
  */
 
+import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
@@ -127,6 +129,27 @@ export type FoldEmbeddingProvider = {
 // Client
 // ---------------------------------------------------------------------------
 
+/**
+ * Hard ceiling on any single Fold API request. Fold requests used to be
+ * signal-less fetches: a caller that gave up (tool timeout) left the request
+ * running, burning the Fold container's small CPU quota behind its back --
+ * the 2026-07-03 context_search pile-up. Every request now carries an abort
+ * signal with this backstop even when the caller passes none.
+ */
+const FOLD_REQUEST_BACKSTOP_MS = 30_000;
+
+/**
+ * Max concurrent Fold /search requests per endpoint, process-wide (all
+ * FoldClient instances pointing at the same baseUrl share one gate). Tenant
+ * fold containers run with ~0.2 CPU; a handful of concurrent semantic
+ * searches is all they can serve inside a per-source deadline.
+ * EASY_FOLD_SEARCH_CONCURRENCY overrides; 0 = unbounded.
+ */
+const FOLD_SEARCH_CONCURRENCY_DEFAULT = 3;
+
+/** Gate options for search(): timeoutMs (post-admission deadline) + admitWithinMs (queue-wait bound). */
+export type FoldSearchGateOptions = GateRunOptions;
+
 export class FoldClient {
   private baseUrl: string;
   private token: string;
@@ -141,6 +164,7 @@ export class FoldClient {
     path: string,
     body?: unknown,
     query?: Record<string, string | number | undefined>,
+    signal?: AbortSignal,
   ): Promise<T> {
     const url = new URL(`${this.baseUrl}${path}`);
     if (query) {
@@ -156,27 +180,54 @@ export class FoldClient {
       headers["Content-Type"] = "application/json";
     }
 
-    const res = await fetch(url.toString(), {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-
-    if (!res.ok) {
-      let detail = "";
-      try {
-        const errBody = (await res.json()) as { error?: { message?: string }; message?: string };
-        detail = errBody?.error?.message || errBody?.message || "";
-      } catch {
-        detail = await res.text().catch(() => "");
+    // Combine the caller's signal (gate deadline) with the local backstop so
+    // no Fold request can outlive an abandoned caller. fetch rejects with the
+    // abort reason, so gate errors surface with their own name/message. The
+    // wiring must span the BODY reads too -- a stalled body would otherwise
+    // hang uncancellably past the header phase, pinning a gate slot.
+    const controller = new AbortController();
+    const backstop = setTimeout(
+      () => controller.abort(new Error(`Fold API ${method} ${path} timed out (${FOLD_REQUEST_BACKSTOP_MS}ms backstop)`)),
+      FOLD_REQUEST_BACKSTOP_MS,
+    );
+    backstop.unref?.();
+    let onAbort: (() => void) | undefined;
+    if (signal) {
+      if (signal.aborted) {
+        clearTimeout(backstop);
+        throw abortReasonError(signal);
       }
-      throw new Error(`Fold API ${method} ${path} failed (${res.status}): ${detail}`);
+      onAbort = () => controller.abort(signal.reason);
+      signal.addEventListener("abort", onAbort, { once: true });
     }
 
-    if (res.status === 204 || res.headers.get("content-length") === "0") {
-      return {} as T;
+    try {
+      const res = await fetch(url.toString(), {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        let detail = "";
+        try {
+          const errBody = (await res.json()) as { error?: { message?: string }; message?: string };
+          detail = errBody?.error?.message || errBody?.message || "";
+        } catch {
+          detail = await res.text().catch(() => "");
+        }
+        throw new Error(`Fold API ${method} ${path} failed (${res.status}): ${detail}`);
+      }
+
+      if (res.status === 204 || res.headers.get("content-length") === "0") {
+        return {} as T;
+      }
+      return (await res.json()) as T;
+    } finally {
+      clearTimeout(backstop);
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
     }
-    return (await res.json()) as T;
   }
 
   // -- Health ---------------------------------------------------------------
@@ -298,11 +349,28 @@ export class FoldClient {
 
   // -- Search ---------------------------------------------------------------
 
+  /**
+   * Semantic search, admitted through the per-endpoint concurrency gate.
+   * All searches against this baseUrl -- from any FoldClient instance, any
+   * session, any tool call -- queue FIFO behind the gate width, so a fan-out
+   * burst degrades to queueing instead of flooring the Fold container.
+   * `opts.timeoutMs` is an execution deadline measured after admission;
+   * `opts.admitWithinMs` sheds the search (GateSkippedError) if the backend
+   * is saturated. Omit both for plain gated behaviour (non-search Fold API
+   * calls stay ungated).
+   */
   async search(
     projectIdOrSlug: string,
     params: { query: string; limit?: number; min_score?: number; source?: "agent" | "file" | "git"; after?: string; before?: string },
+    opts?: FoldSearchGateOptions,
   ): Promise<{ query: string; results: FoldSearchResult[] }> {
-    return this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/search`, params);
+    const gate = getGate(
+      `fold-search:${this.baseUrl}`,
+      gateWidthFromEnv("EASY_FOLD_SEARCH_CONCURRENCY", FOLD_SEARCH_CONCURRENCY_DEFAULT),
+    );
+    return gate.run(opts ?? {}, (signal) =>
+      this.request("POST", `/projects/${encodeURIComponent(projectIdOrSlug)}/search`, params, undefined, signal),
+    );
   }
 
   // -- LLM Providers --------------------------------------------------------

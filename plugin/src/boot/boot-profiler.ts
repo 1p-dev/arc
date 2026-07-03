@@ -31,13 +31,14 @@
  * Each unique span name is recorded only the FIRST time it completes, so the
  * report stays a clean cold-boot picture despite register() firing ~6 times.
  *
- * No `api` dependency (only node builtins) so api-less modules -- skills-sync,
- * events, search-documents -- can call it. All static imports (no static/dynamic
- * mix; openclaw guardrail).
+ * No `api` dependency (node builtins plus the dependency-free request-gate
+ * sibling) so api-less modules -- skills-sync, events, search-documents --
+ * can call it. All static imports (no static/dynamic mix; openclaw guardrail).
  */
 
 import * as fs from "node:fs";
 import * as os from "node:os";
+import { getGate, gateWidthFromEnv } from "../request-gate.js";
 import * as nodePath from "node:path";
 
 const MB = 1024 * 1024;
@@ -352,51 +353,15 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
 // runBootSequence + register() fire ~12 heavy async tasks at once. Unbounded,
 // they saturate the event loop and inflate every wall time 3-5x (the #89 live
 // trace shows nearly every task starting at ~+98s and running 38-95s under
-// mutual contention). Routing the heavy ones through a small semaphore caps how
-// many run concurrently, keeping the loop responsive and the peak RSS lower.
+// mutual contention). Routing the heavy ones through the shared request-gate
+// semaphore caps how many run concurrently, keeping the loop responsive and
+// the peak RSS lower.
 //
 // Concurrency: EASY_BOOT_CONCURRENCY overrides; 0 disables the bound (restores
-// the old fire-everything-at-once behaviour); default = cpus-1 (min 3).
-
-type LimiterState = { active: number; max: number; queue: Array<() => void> };
-
-function bootConcurrency(): number {
-  const raw = process.env.EASY_BOOT_CONCURRENCY;
-  if (raw !== undefined && raw.trim() !== "") {
-    const n = Number(raw);
-    if (Number.isFinite(n)) return n <= 0 ? Infinity : n;
-  }
-  // Default 2: a mai sweep showed boot peak RSS plateaus at concurrency 2
-  // (cutting ~560MB of boot-task stacking vs cpus-1, with no further gain at 1).
-  // The boot tasks are mostly IO/compile-bound, so 2 in flight balances
-  // de-contention against wall time. Override with EASY_BOOT_CONCURRENCY.
-  return 2;
-}
-
-function getLimiter(): LimiterState {
-  const g = globalThis as Record<string, unknown>;
-  let lim = g.__easyBootLimiter as LimiterState | undefined;
-  if (!lim) {
-    lim = { active: 0, max: bootConcurrency(), queue: [] };
-    g.__easyBootLimiter = lim;
-  }
-  return lim;
-}
-
-async function acquireSlot(lim: LimiterState): Promise<void> {
-  if (lim.active < lim.max) {
-    lim.active++;
-    return;
-  }
-  await new Promise<void>((resolve) => lim.queue.push(resolve));
-  lim.active++;
-}
-
-function releaseSlot(lim: LimiterState): void {
-  lim.active--;
-  const next = lim.queue.shift();
-  if (next) next();
-}
+// the old fire-everything-at-once behaviour). Default 2: a mai sweep showed
+// boot peak RSS plateaus at concurrency 2 (cutting ~560MB of boot-task
+// stacking vs cpus-1, with no further gain at 1). The boot tasks are mostly
+// IO/compile-bound, so 2 in flight balances de-contention against wall time.
 
 /**
  * Run a heavy boot task through the shared concurrency limiter, timed like
@@ -407,13 +372,8 @@ function releaseSlot(lim: LimiterState): void {
 export async function bootRun<T>(name: string, fn: () => Promise<T>): Promise<T> {
   const st = getState();
   if (st.stopped) return fn();
-  const lim = getLimiter();
-  await acquireSlot(lim);
-  try {
-    return await bootTime(name, fn);
-  } finally {
-    releaseSlot(lim);
-  }
+  const gate = getGate("boot-tasks", gateWidthFromEnv("EASY_BOOT_CONCURRENCY", 2));
+  return gate.run({}, () => bootTime(name, fn));
 }
 
 function scheduleEmit(st: ProfilerState): void {

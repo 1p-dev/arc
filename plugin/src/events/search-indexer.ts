@@ -4,6 +4,7 @@ import type { PluginLogger } from "openclaw/plugin-sdk";
 import { buildJobSearchDocuments, buildTaskSearchDocuments, buildWorkspaceFileSearchDocuments } from "./search-documents.js";
 import type { DomainEvent, DomainEventSink } from "./types.js";
 import { bootTime } from "../boot/boot-profiler.js";
+import { abortReasonError, getGate, gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
 
 type SearchIndexerConfig = {
   url?: string;
@@ -378,7 +379,13 @@ export async function triggerSearchIndexerFullReindex(): Promise<SearchIndexerRe
   };
 }
 
-export async function querySearchIndex(params: SearchQueryParams): Promise<SearchQueryResult> {
+/** Gate options for querySearchIndex: timeoutMs (post-admission deadline) + admitWithinMs (queue-wait bound). */
+export type SearchIndexGateOptions = GateRunOptions;
+
+export async function querySearchIndex(
+  params: SearchQueryParams,
+  opts?: SearchIndexGateOptions,
+): Promise<SearchQueryResult> {
   const config = resolveConfig();
   if (!config.url) {
     return { hits: [], query: params.q, processingTimeMs: 0 };
@@ -392,7 +399,19 @@ export async function querySearchIndex(params: SearchQueryParams): Promise<Searc
   if (typeof params.offset === "number") endpoint.searchParams.set("offset", String(params.offset));
   if (params.sort?.length) endpoint.searchParams.set("sort", params.sort.join(","));
 
-  const payload = await requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET", READ_REQUEST_TIMEOUT_MS);
+  // FTS queries are CPU-bound SQL (0.4-1.8s each on a 200m-CPU container);
+  // more than ~2 in flight contend past any sane deadline. One process-wide
+  // gate covers every read path (context_search, files-search, UI RPC).
+  // SEARCH_INDEXER_CONCURRENCY overrides; 0 = unbounded.
+  const gate = getGate("search-indexer-read", gateWidthFromEnv("SEARCH_INDEXER_CONCURRENCY", 2));
+  // Keep the transport backstop above the caller's deadline, so a caller who
+  // asks for MORE time than the 10s default actually gets it (and the gate's
+  // named timeout error, not a generic transport error, reports the expiry).
+  const transportMs = Math.max(READ_REQUEST_TIMEOUT_MS, (opts?.timeoutMs ?? 0) + 1_000);
+  const payload = await gate.run(
+    opts ?? {},
+    (signal) => requestJson<SearchQueryResult>(endpoint, undefined, config.apiKey, "GET", transportMs, signal),
+  );
   return {
     hits: Array.isArray(payload?.hits) ? payload.hits : [],
     query: payload?.query ?? params.q,
@@ -419,15 +438,26 @@ async function requestJson<T>(
   apiKey?: string,
   method: "GET" | "POST" = "POST",
   timeoutMs = READ_REQUEST_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<T> {
   const payload = body === undefined ? "" : JSON.stringify(body);
   const client = url.protocol === "https:" ? https : http;
 
+  if (signal?.aborted) {
+    throw abortReasonError(signal);
+  }
+
   return await new Promise<T>((resolve, reject) => {
     let settled = false;
+    let onAbort: (() => void) | undefined;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    };
     const timer = setTimeout(() => {
       if (!settled) {
         settled = true;
+        cleanup();
         req.destroy();
         reject(new Error(`search_indexer_timeout: ${method} ${url.pathname} did not respond within ${timeoutMs}ms`));
       }
@@ -456,7 +486,7 @@ async function requestJson<T>(
         res.on("end", () => {
           if (settled) return;
           settled = true;
-          clearTimeout(timer);
+          cleanup();
           const status = res.statusCode ?? 500;
           if (status >= 200 && status < 300) {
             const text = Buffer.concat(chunks).toString("utf8").trim();
@@ -468,10 +498,24 @@ async function requestJson<T>(
       },
     );
 
+    // Caller-supplied abort (the gate's post-admission deadline): close the
+    // socket NOW instead of waiting for the transport timeout above, so an
+    // abandoned query stops occupying the indexer.
+    if (signal) {
+      onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        req.destroy();
+        reject(abortReasonError(signal));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+
     req.on("error", (err) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       reject(err);
     });
     if (method === "POST" && payload) {

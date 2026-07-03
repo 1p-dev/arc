@@ -93,7 +93,13 @@ async function runSearch(
   if (workspaceId) {
     searches.push({
       label: "fts5",
-      promise: searchWorkspaceFiles(keywords, DEFAULT_FTS5_LIMIT, workspaceId),
+      // Mirror the outer withTimeout in the indexer gate: if this call's race
+      // expires while the query is still queued, the gate sheds it instead of
+      // leaving an orphan to run against the indexer with no consumer.
+      promise: searchWorkspaceFiles(keywords, DEFAULT_FTS5_LIMIT, workspaceId, {
+        admitWithinMs: timeoutMs,
+        timeoutMs,
+      }),
     });
   }
 
@@ -143,14 +149,18 @@ async function searchWorkspaceFiles(
   keywords: string,
   limit: number,
   workspaceId: string,
+  gateOpts?: { timeoutMs?: number; admitWithinMs?: number },
 ): Promise<Result[]> {
   const safeWs = workspaceId.replace(/"/g, "");
   const filter = `type = "workspace_file" AND workspace_id = "${safeWs}"`;
-  const result: SearchQueryResult = await querySearchIndex({
-    q: keywords,
-    filter,
-    limit,
-  });
+  const result: SearchQueryResult = await querySearchIndex(
+    {
+      q: keywords,
+      filter,
+      limit,
+    },
+    gateOpts,
+  );
   const out: Result[] = [];
   for (const hit of result.hits) {
     const wsPath = (hit.workspace_path as string) ?? (hit.title as string) ?? "";

@@ -75,7 +75,12 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
   api.registerGatewayMethod("search.query", async ({ params, respond }: any) => {
     try {
       const { q, type, filter, limit, offset, sort } = (params ?? {}) as SearchQueryParams;
-      const result = await querySearchIndex({ q: q || "", type, filter, limit, offset, sort });
+      // Interactive UI path: shed fast when the shared indexer gate is
+      // saturated rather than parking the user's request behind agent traffic.
+      const result = await querySearchIndex(
+        { q: q || "", type, filter, limit, offset, sort },
+        { admitWithinMs: 4_000 },
+      );
       respond(true, result);
     } catch (error) {
       respond(false, { error: "search_query_failed", message: error instanceof Error ? error.message : String(error) });

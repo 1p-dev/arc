@@ -55,13 +55,18 @@ export function createSearchQueryTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { q, type, filter, limit, offset } = params as SearchQueryParams;
       try {
-        const result = await querySearchIndex({
-          q: q || "",
-          type,
-          filter,
-          limit,
-          offset,
-        });
+        // Bound the queue wait on the shared indexer gate: a saturated
+        // backend returns a clean error instead of parking the tool call.
+        const result = await querySearchIndex(
+          {
+            q: q || "",
+            type,
+            filter,
+            limit,
+            offset,
+          },
+          { admitWithinMs: 8_000 },
+        );
         return ok({
           hits: result.hits,
           query: result.query,

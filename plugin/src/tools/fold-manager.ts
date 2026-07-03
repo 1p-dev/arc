@@ -501,7 +501,10 @@ export async function foldSearch(
   if (!row) throw new Error("workspace_not_found");
   if (!row.foldProjectId) throw new Error("fold_not_attached");
 
-  return client.search(row.foldProjectId, params);
+  // Bounded queue wait + execution deadline on the shared per-endpoint gate:
+  // this UI/agent-facing path must not park indefinitely behind a
+  // context_search fan-out.
+  return client.search(row.foldProjectId, params, { admitWithinMs: 8_000, timeoutMs: 10_000 });
 }
 
 // ---------------------------------------------------------------------------

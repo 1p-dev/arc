@@ -68,6 +68,8 @@ This refreshes the source list from every configured Fold endpoint.
 
 Three actions, pick the one that matches your intent.
 
+**Hard cap: 8 defaults.** `set_defaults` and `add_defaults` refuse any list that would exceed 8 sources — every fold source is one remote request per query per call against a small search backend, and wide lists just spread the same result budget thinner. 3–5 well-chosen sources is typical. If a search resolves more than 8 (defaults plus memory-system grants), it searches the top 8 by priority and opens the output with a `SOURCES TRIMMED` warning naming what was skipped — respond by pruning `remove_defaults`, not by retrying. For a one-off wide search, pin `sources: [...]` per call (also capped at 8; more fails fast).
+
 ### Replace the full list
 
 ```
@@ -100,7 +102,7 @@ Attach another agent's Fold source to your defaults when their work materially f
 - A debugger working on platform code wants the platform repo's source.
 - A writer needs a researcher's accumulated notes.
 
-Don't blindly attach every available source -- each one adds latency and noise to every search. Pick the ones whose content you would actually search for.
+Don't blindly attach every available source -- each one adds latency and noise to every search, and the defaults list is capped at 8. Pick the ones whose content you would actually search for.
 
 ## When sources don't show up
 

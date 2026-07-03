@@ -53,6 +53,7 @@ import { getAgentWorkspaceIdSync, workspaceGetDefault } from "./workspace-manage
 import {
   type FoldSearchResult,
 } from "./fold-client.js";
+import { gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -60,6 +61,25 @@ import {
 
 const DEFAULT_TIMEOUT_MS = 2000;
 const DEFAULT_FTS5_TIMEOUT_MS = 5000;
+/**
+ * Fold per-source execution deadline, measured AFTER admission by the
+ * per-endpoint gate (see fold-client / request-gate). Post-admission, a
+ * gated search competes with at most gate-width-1 others, so 3500ms covers
+ * the realistic worst case; the old 2000ms was measured across queue wait
+ * and manufactured spurious timeouts under fan-out.
+ */
+const DEFAULT_FOLD_TIMEOUT_MS = 3500;
+/**
+ * Max dynamic (Fold) sources one search fans out to, and the ceiling on an
+ * agent's stored defaults. Every fold source is one remote request per query
+ * per call against a ~0.2-CPU container; 8 sources x 2 queries = 16 remote
+ * sub-searches is already generous against the skill's own 3-5 guidance.
+ * Pinned `sources:[...]` beyond this fail fast; default-resolved lists are
+ * trimmed by priority with a warning (memory-system grants union in at
+ * search time, outside the agent's control -- erroring mid-task would teach
+ * retry-thrash, not source hygiene).
+ */
+const MAX_SEARCH_SOURCES = 8;
 const DEFAULT_FTS5_LIMIT = 5;
 const DEFAULT_SKILLS_LIMIT = 2;
 const DEFAULT_FLOWS_LIMIT = 2;
@@ -88,6 +108,19 @@ const FOLD_HARD_CEILING = 10;
  * the server gives us (it caps related_sections at 5).
  */
 const FOLD_SECTIONS_SHOWN = 5;
+
+/**
+ * Per-call admission budget for the remote (gated) providers: a sub-search
+ * not admitted to its backend gate within this window is shed and reported
+ * as "skipped (search backend at capacity)" -- distinct from a timeout --
+ * so a pile-up degrades to partial results instead of a wall of blind
+ * timeout errors. CONTEXT_SEARCH_BUDGET_MS overrides; 0 disables shedding.
+ */
+function searchCallBudgetMs(): number | undefined {
+  // gateWidthFromEnv's "<= 0 -> unbounded" sentinel maps to "no deadline" here.
+  const v = gateWidthFromEnv("CONTEXT_SEARCH_BUDGET_MS", 12_000);
+  return Number.isFinite(v) ? v : undefined;
+}
 
 const ALL_FTS5_TYPES = [
   "job",
@@ -185,7 +218,7 @@ export function createContextSearchTool(
           type: "array",
           items: { type: "string" },
           description:
-            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Overrides agent defaults for this call.",
+            "Dynamic source IDs to search (e.g. [\"fold:agency-agent\"]). Overrides agent defaults for this call. Max 8 -- more fails fast.",
         },
         limit: {
           type: "number",
@@ -194,7 +227,7 @@ export function createContextSearchTool(
         timeout: {
           type: "number",
           description:
-            "Override all provider timeouts in ms. Default is 2000, except the fts5 provider which uses 5000.",
+            "Override all provider timeouts in ms. Defaults: 2000 (in-process providers), 3500 (Fold sources), 5000 (fts5). Fold/fts5 deadlines are measured after backend admission, not queue wait.",
         },
         types: {
           type: "array",
@@ -339,7 +372,7 @@ async function handleSources(agentId: string): Promise<string> {
 
   const lines: string[] = [];
   lines.push(
-    `context_search: sources | ${sources.length} dynamic available | ${defaults.size} selected`,
+    `context_search: sources | ${sources.length} dynamic available | ${defaults.size}/${MAX_SEARCH_SOURCES} selected`,
   );
   lines.push("");
   lines.push("Built-in (always active):");
@@ -429,6 +462,13 @@ async function handleSetDefaults(
   if (sourceIds.length === 0) {
     return "context_search: error | sourceIds must be a non-empty array";
   }
+  if (sourceIds.length > MAX_SEARCH_SOURCES) {
+    return formatError(
+      `too many sources: ${sourceIds.length} requested, max ${MAX_SEARCH_SOURCES} defaults. ` +
+        `Every fold source is one remote request per query per call -- pick the ones that matter, ` +
+        `and pin sources:[...] per call for one-off wide searches.`,
+    );
+  }
 
   const validation = await validateSourceIds(sourceIds);
   if (validation) return validation;
@@ -449,6 +489,14 @@ async function handleAddDefaults(
   if (validation) return validation;
 
   const before = new Set(getAgentSourceIds(agentId));
+  const union = new Set([...before, ...sourceIds]);
+  if (union.size > MAX_SEARCH_SOURCES) {
+    return formatError(
+      `too many sources: adding these would make ${union.size} defaults (max ${MAX_SEARCH_SOURCES}). ` +
+        `Current: ${[...before].join(", ") || "(none)"}. ` +
+        `remove_defaults first, or pin sources:[...] per call for one-off searches.`,
+    );
+  }
   addAgentDefaults(agentId, sourceIds);
   const after = getAgentSourceIds(agentId);
   const added = sourceIds.filter((id) => !before.has(id));
@@ -599,13 +647,31 @@ export async function handleSearch(
   // memory system it has marked search-default (`s:true`) — so the Memory
   // toggle on the agent page directly controls what gets searched, with no
   // "tell the agent to use it" step.
+  // Memory-system grants come FIRST: they are operator-controlled (the Memory
+  // toggle on the agent page), so the MAX_SEARCH_SOURCES trim below must never
+  // silently drop them in favour of agent-managed defaults.
   const dynamicSourceIds =
     params.sources ??
-    Array.from(new Set([...getAgentSourceIds(agentId), ...getAgentMemorySystemSourceIds(agentId)]));
+    Array.from(new Set([...getAgentMemorySystemSourceIds(agentId), ...getAgentSourceIds(agentId)]));
   const foldSources: ContextSource[] = [];
   for (const id of dynamicSourceIds) {
     const s = getSource(id);
     if (s && s.type === "fold") foldSources.push(s);
+  }
+
+  // Source-count ceiling. An explicitly pinned oversized list is the caller's
+  // specific request -- fail fast before any promise is created. A
+  // default-resolved list (agent defaults, priority-ordered, plus
+  // memory-system grants) is trimmed instead: refusing a mid-task search over
+  // state the agent may not control teaches retry-thrash, not hygiene.
+  let trimmedSources: string[] = [];
+  if (foldSources.length > MAX_SEARCH_SOURCES) {
+    if (params.sources) {
+      return formatError(
+        `too many sources: ${foldSources.length} pinned, max ${MAX_SEARCH_SOURCES} -- split into two searches or trim the list`,
+      );
+    }
+    trimmedSources = foldSources.splice(MAX_SEARCH_SOURCES).map((s) => s.id);
   }
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
@@ -642,9 +708,17 @@ export async function handleSearch(
     bucketIdx: number;
     label: string;
     timeoutMs: number;
+    /**
+     * Remote providers (fold, fts5) enforce their own deadline through the
+     * backend gate (post-admission abort) -- they are NOT wrapped in the
+     * wall-clock withTimeout race, which would count queue wait against the
+     * deadline and leak the request it abandons.
+     */
+    gated?: boolean;
     promise: Promise<UnifiedResult[]>;
   };
   const searches: TaggedSearch[] = [];
+  const admitWithinMs = searchCallBudgetMs();
 
   const queryInputs: Array<{ query?: string; keywords: string }> = [
     { query: params.query, keywords: params.keywords ?? params.query ?? "" },
@@ -662,11 +736,16 @@ export async function handleSearch(
     if (!query && !keywords) continue;
 
     if (limits.fts5 > 0 && keywords) {
+      const fts5TimeoutMs = params.timeout ?? DEFAULT_FTS5_TIMEOUT_MS;
       searches.push({
         bucketIdx: idx,
         label: "fts5",
-        timeoutMs: params.timeout ?? DEFAULT_FTS5_TIMEOUT_MS,
-        promise: searchFts5(keywords, types, limits.fts5, after, before),
+        timeoutMs: fts5TimeoutMs,
+        gated: true,
+        promise: searchFts5(keywords, types, limits.fts5, after, before, {
+          timeoutMs: fts5TimeoutMs,
+          admitWithinMs,
+        }),
       });
     }
 
@@ -728,22 +807,32 @@ export async function handleSearch(
     }
 
     if (query && limits.fold > 0) {
+      const foldTimeoutMs = params.timeout ?? DEFAULT_FOLD_TIMEOUT_MS;
       for (const source of foldSources) {
         searches.push({
           bucketIdx: idx,
           label: source.id,
-          timeoutMs,
-          promise: searchFoldSource(source, query, limits.fold, after, before),
+          timeoutMs: foldTimeoutMs,
+          gated: true,
+          promise: searchFoldSource(source, query, limits.fold, after, before, {
+            timeoutMs: foldTimeoutMs,
+            admitWithinMs,
+          }),
         });
       }
     }
   }
 
-  // Single fan-out across all buckets' searches
+  // Single fan-out across all buckets' searches. Gated (remote) providers
+  // enforce their own post-admission deadline; only in-process providers get
+  // the wall-clock race.
   const settled = await Promise.allSettled(
-    searches.map(({ promise, timeoutMs: providerTimeoutMs }) => withTimeout(promise, providerTimeoutMs)),
+    searches.map(({ promise, timeoutMs: providerTimeoutMs, gated }) =>
+      gated ? promise : withTimeout(promise, providerTimeoutMs),
+    ),
   );
 
+  let backpressureSkips = 0;
   for (let i = 0; i < settled.length; i++) {
     const outcome = settled[i];
     const { bucketIdx, label } = searches[i];
@@ -751,8 +840,14 @@ export async function handleSearch(
       buckets[bucketIdx].results.push(...outcome.value);
     } else {
       const reason = outcome.reason;
-      if (reason instanceof TimeoutError) {
-        buckets[bucketIdx].errors.push(`[${label}] timed out (${timeoutMs}ms)`);
+      // Classify by error name, not instanceof: gate errors may cross bundle
+      // copies, and an abort can surface as a DOMException (not an Error).
+      const name = (reason as { name?: unknown } | null | undefined)?.name;
+      if (name === "GateSkippedError") {
+        backpressureSkips++;
+        buckets[bucketIdx].errors.push(`[${label}] skipped (search backend at capacity)`);
+      } else if (name === "TimeoutError" || name === "GateTimeoutError") {
+        buckets[bucketIdx].errors.push(`[${label}] timed out (${searches[i].timeoutMs}ms)`);
       } else {
         const msg = reason instanceof Error ? reason.message : String(reason);
         buckets[bucketIdx].errors.push(`[${label}] error: ${msg}`);
@@ -795,6 +890,8 @@ export async function handleSearch(
     agentId,
     agentHasDefaults: dynamicSourceIds.length > 0 || !!params.sources,
     autoAttached,
+    backpressureSkips,
+    trimmedSources,
   });
 }
 
@@ -808,6 +905,7 @@ async function searchFts5(
   limit: number,
   after?: string,
   before?: string,
+  gateOpts?: GateRunOptions,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -820,11 +918,14 @@ async function searchFts5(
 
   const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;
 
-  const result: SearchQueryResult = await querySearchIndex({
-    q: keywords,
-    filter,
-    limit,
-  });
+  const result: SearchQueryResult = await querySearchIndex(
+    {
+      q: keywords,
+      filter,
+      limit,
+    },
+    gateOpts,
+  );
 
   return result.hits
     .map((hit) => {
@@ -1125,6 +1226,7 @@ async function searchFoldSource(
   softCap: number,
   after?: string,
   before?: string,
+  gateOpts?: GateRunOptions,
 ): Promise<UnifiedResult[]> {
   const client = getClientForSource(source);
   if (!client) return [];
@@ -1140,7 +1242,7 @@ async function searchFoldSource(
   if (foldAfter) searchParams.after = foldAfter;
   if (foldBefore) searchParams.before = foldBefore;
 
-  const { results } = await client.search(slug, searchParams);
+  const { results } = await client.search(slug, searchParams, gateOpts);
   const mapped = results.map((r: FoldSearchResult): UnifiedResult => {
     const filePath = (r.metadata?.file_path as string) ?? "";
     const path = filePath ? `${filePath}${foldLineRange(r)}` : r.title ?? "";
@@ -1378,6 +1480,10 @@ function formatResults(opts: {
   agentId: string;
   agentHasDefaults: boolean;
   autoAttached?: string | null;
+  /** Sub-searches shed by gate admission deadline (backend at capacity). */
+  backpressureSkips?: number;
+  /** Source ids dropped by the MAX_SEARCH_SOURCES priority trim. */
+  trimmedSources?: string[];
 }): string {
   const lines: string[] = [];
   const multi = opts.buckets.length > 1;
@@ -1402,9 +1508,20 @@ function formatResults(opts: {
   if (multi) flags.push(`${opts.buckets.length} queries`);
   flags.push(`${totalResults} results`);
   if (totalErrors > 0) flags.push(`${totalErrors} error(s)`);
+  if (opts.backpressureSkips) flags.push(`${opts.backpressureSkips} skipped (backpressure)`);
 
   lines.push(`context_search: ${queryStr} | ${flags.join(" | ")}`);
   lines.push("");
+
+  if (opts.trimmedSources && opts.trimmedSources.length > 0) {
+    const searched = MAX_SEARCH_SOURCES;
+    const total = searched + opts.trimmedSources.length;
+    lines.push(
+      `⚠️ SOURCES TRIMMED: searched ${searched}/${total} by priority; skipped ${opts.trimmedSources.join(", ")}. ` +
+        `Trim your defaults (remove_defaults) or pin sources:[...] for a one-off wide search.`,
+    );
+    lines.push("");
+  }
 
   if (opts.autoAttached) {
     lines.push(
@@ -1604,7 +1721,7 @@ function formatResults(opts: {
         "  limit: 20                   -- total result cap",
       );
       lines.push(
-        "  timeout: 5000               -- override all provider timeouts in ms (default: 2000; fts5 uses 5000)",
+        "  timeout: 5000               -- override all provider timeouts in ms (defaults: 2000; fold 3500; fts5 5000)",
       );
       lines.push(
         '  types: ["job", "task"]      -- restrict FTS5 to specific document types',

@@ -1,0 +1,175 @@
+/**
+ * Shared FIFO concurrency gates for remote back-ends.
+ *
+ * A gate bounds how many callers run a section at once, PROCESS-WIDE: the
+ * plugin runs in-process in the gateway, so one gate governs every invocation
+ * path that reaches the same backend -- parallel tool calls in a single
+ * assistant turn, concurrent sessions/subagents, and the loopback
+ * /tools/invoke path. This is the protection an in-call batcher cannot give
+ * (pi-agent-core dispatches a turn's tool calls in parallel with no cap).
+ *
+ * States live in a globalThis registry so a bundle carrying a duplicate copy
+ * of this module still shares ONE gate per key per process (same pattern as
+ * the boot profiler's __easyBootLimiter).
+ *
+ * Semantics:
+ * - Admission is FIFO. `admitWithinMs` bounds the queue wait: a caller not
+ *   admitted in time rejects with GateSkippedError and its work NEVER STARTS
+ *   (true load shedding, distinct from a timeout).
+ * - `timeoutMs` starts counting AFTER admission and aborts the supplied
+ *   AbortSignal with a GateTimeoutError -- queue wait no longer eats the
+ *   execution deadline, and the abort actually releases the backend instead
+ *   of leaking an abandoned request.
+ *
+ * Keep this module dependency-free (no plugin/api/plugin-sdk imports):
+ * boot-profiler imports it and must stay callable from api-less modules
+ * (skills-sync, events, search-documents).
+ */
+
+export class GateSkippedError extends Error {
+  constructor(key: string, waitedMs: number) {
+    super(`not admitted by gate "${key}" within ${waitedMs}ms`);
+    this.name = "GateSkippedError";
+  }
+}
+
+export class GateTimeoutError extends Error {
+  constructor(key: string, ms: number) {
+    super(`timed out (${ms}ms after admission by gate "${key}")`);
+    this.name = "GateTimeoutError";
+  }
+}
+
+type Waiter = { admit: () => void; cancelled: boolean };
+
+type GateState = { active: number; max: number; queue: Waiter[] };
+
+export type GateRunOptions = {
+  /** Max ms to wait for admission; reject with GateSkippedError after. Omit to wait indefinitely. */
+  admitWithinMs?: number;
+  /** Abort the run's signal this many ms AFTER admission. Omit for no execution deadline. */
+  timeoutMs?: number;
+};
+
+function gateRegistry(): Map<string, GateState> {
+  const g = globalThis as Record<string, unknown>;
+  let m = g.__easyRequestGates as Map<string, GateState> | undefined;
+  if (!m) {
+    m = new Map();
+    g.__easyRequestGates = m;
+  }
+  return m;
+}
+
+export class Gate {
+  constructor(
+    private readonly key: string,
+    private readonly state: GateState,
+  ) {}
+
+  private acquire(admitWithinMs?: number): Promise<void> {
+    const st = this.state;
+    if (st.active < st.max) {
+      st.active++;
+      return Promise.resolve();
+    }
+    return new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const waiter: Waiter = {
+        cancelled: false,
+        admit: () => {
+          if (timer) clearTimeout(timer);
+          st.active++;
+          resolve();
+        },
+      };
+      if (admitWithinMs !== undefined && Number.isFinite(admitWithinMs) && admitWithinMs >= 0) {
+        timer = setTimeout(() => {
+          waiter.cancelled = true;
+          // Remove eagerly: under sustained shedding, cancelled waiters would
+          // otherwise pile up in the queue until a release() sweeps past them.
+          const idx = st.queue.indexOf(waiter);
+          if (idx !== -1) st.queue.splice(idx, 1);
+          reject(new GateSkippedError(this.key, admitWithinMs));
+        }, admitWithinMs);
+        timer.unref?.();
+      }
+      st.queue.push(waiter);
+    });
+  }
+
+  private release(): void {
+    const st = this.state;
+    st.active--;
+    // Re-check the width: getGate refreshes max per call, so a shrunk width
+    // must actually drain instead of back-filling every freed slot.
+    if (st.active >= st.max) return;
+    while (st.queue.length > 0) {
+      const next = st.queue.shift()!;
+      if (next.cancelled) continue;
+      next.admit(); // increments active
+      break;
+    }
+  }
+
+  /**
+   * Run `fn` under the gate. The AbortSignal fires `timeoutMs` after
+   * admission (reason: GateTimeoutError) -- pass it into the underlying
+   * HTTP request so an expired deadline cancels the request for real.
+   */
+  async run<T>(opts: GateRunOptions, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    await this.acquire(opts.admitWithinMs);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (opts.timeoutMs !== undefined && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0) {
+      const ms = opts.timeoutMs;
+      timer = setTimeout(() => controller.abort(new GateTimeoutError(this.key, ms)), ms);
+      timer.unref?.();
+    }
+    try {
+      return await fn(controller.signal);
+    } finally {
+      if (timer) clearTimeout(timer);
+      this.release();
+    }
+  }
+}
+
+/**
+ * Get (or create) the process-wide gate for `key`. `max` <= 0 or non-finite
+ * means unbounded. The width is refreshed on every call so an env-derived
+ * value applies without a restart ordering concern; shrinking below the
+ * in-flight count just pauses new admissions until it drains.
+ */
+export function getGate(key: string, max: number): Gate {
+  const registry = gateRegistry();
+  const normMax = Number.isFinite(max) && max > 0 ? max : Infinity;
+  let state = registry.get(key);
+  if (!state) {
+    state = { active: 0, max: normMax, queue: [] };
+    registry.set(key, state);
+  } else {
+    state.max = normMax;
+  }
+  return new Gate(key, state);
+}
+
+/**
+ * Normalise an abort reason to an Error, preserving its name -- the
+ * context_search settle loop classifies gate failures by `error.name`
+ * (GateSkippedError / GateTimeoutError), so the reason must pass through
+ * un-wrapped.
+ */
+export function abortReasonError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason ?? "aborted"));
+}
+
+/** Parse a concurrency width from an env var: unset/blank -> fallback, <= 0 -> unbounded. */
+export function gateWidthFromEnv(envName: string, fallback: number): number {
+  const raw = process.env[envName];
+  if (raw !== undefined && raw.trim() !== "") {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n <= 0 ? Infinity : n;
+  }
+  return fallback;
+}
