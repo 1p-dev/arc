@@ -288,7 +288,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ssh-keygen -A
 
 # sshd listens on loopback only -- agents are gateway-internal, not exposed.
-RUN printf 'ListenAddress 127.0.0.1\nPasswordAuthentication no\nPermitRootLogin no\nUsePAM no\nInclude /etc/ssh/sshd_config.d/*.conf\n' \
+# NOTE: no `Include` line here. This file lives INSIDE /etc/ssh/sshd_config.d/,
+# which the main /etc/ssh/sshd_config already includes -- adding a self-include
+# makes sshd fail at startup with "Too many recursive configuration includes"
+# and sandbox agents become unreachable (the drop-in is loaded twice).
+RUN printf 'ListenAddress 127.0.0.1\nPasswordAuthentication no\nPermitRootLogin no\nUsePAM no\n' \
     > /etc/ssh/sshd_config.d/50-sandbox.conf
 
 # Create data directories (including persistent toolbox)
@@ -334,6 +338,21 @@ RUN chmod +x /usr/local/bin/claw-stream
 COPY plugin/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
 RUN chmod 755 /usr/local/bin/sandbox-agent \
     && chown root:root /usr/local/bin/sandbox-agent
+
+# Gateway-user elevation: the gateway runs as `node` (see start.sh) and shells
+# out to `sudo -n sandbox-agent ...` to provision jailed agents (create the
+# oc-<id> Linux user, ssh keys, sshd drop-in). Without this NOPASSWD grant the
+# very first sandboxed-agent create fails with "sudo: a password is required"
+# and the operator is left with a cryptic mid-provision error (2026-07-03,
+# tenant 1a2b3c4e). Mirrors the bare-metal deploy's per-gateway-user rule and
+# the CLI's own `admin enable` sudoers shape (planning/sandbox-agent-runtime).
+# Scoped to this one root-owned binary; sandboxed agents run as separate uids
+# and never receive this grant.
+RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/sandbox-agent\n' \
+      > /etc/sudoers.d/51-sandbox-gateway \
+    && chmod 0440 /etc/sudoers.d/51-sandbox-gateway \
+    && chown root:root /etc/sudoers.d/51-sandbox-gateway \
+    && visudo -cf /etc/sudoers.d/51-sandbox-gateway
 
 # ── Lockfile-keyed dependency installs ───────────────────────────────
 # npm ci layers keyed ONLY on package.json + lockfile, so source changes
