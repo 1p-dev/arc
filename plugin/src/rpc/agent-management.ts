@@ -481,162 +481,24 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." }); return;
     }
 
-    const agentWorkspace = agentEntry.workspace ?? nodePath.join(getWorkspacesDir(), agentId);
-    const { getDb } = await import("../db.js");
-    const db = getDb();
-
-    // 1) Optionally move workspace files to default workspace
-    if (moveFilesToDefault) {
-      try {
-        const defaultWsRow = db.prepare("SELECT localPath FROM workspaces WHERE isDefault = 1").get() as { localPath: string } | undefined;
-        const defaultPath = defaultWsRow?.localPath;
-        if (defaultPath && agentWorkspace) {
-          const destDir = nodePath.join(defaultPath, `_archived-${agentId}`);
-          await fs.mkdir(destDir, { recursive: true });
-          const entries = await fs.readdir(agentWorkspace, { withFileTypes: true });
-          for (const entry of entries) {
-            const src = nodePath.join(agentWorkspace, entry.name);
-            const dst = nodePath.join(destDir, entry.name);
-            try {
-              await fs.cp(src, dst, { recursive: true });
-            } catch {
-              // Best-effort copy
-            }
-          }
-        }
-      } catch (err) {
-        api.logger.warn(`agent.delete: failed to move files to default workspace: ${err}`);
-      }
+    // The full teardown lives in the shared core (agent-delete-core.ts) —
+    // one implementation for this RPC (trashes data, the UI contract) and the
+    // confirm-locked agent_delete tool (keeps data). The core also writes the
+    // deletion tombstone that stops the upsert-only agent-files mirror from
+    // resurrecting the registration off a stale composed config.
+    const { teardownAgentRegistration } = await import("../agent-delete-core.js");
+    const report = await teardownAgentRegistration({
+      agentId,
+      agentEntry,
+      trashData: true,
+      moveFilesToDefault: !!moveFilesToDefault,
+      logger: api.logger,
+    });
+    if (!report.registrationRemoved) {
+      const prune = report.steps.find((s) => s.step === "registration_prune");
+      respond(false, { error: "registration_prune_failed", steps: report.steps, message: prune?.note });
+      return;
     }
-
-    // 2) Detach Fold project if attached
-    try {
-      const wsRows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string; foldProjectId: string | null }>;
-      const { isFoldConfigured } = await import("../tools/fold-client.js");
-      if (isFoldConfigured()) {
-        const { foldDetach: detachFold } = await import("../tools/fold-manager.js");
-        for (const ws of wsRows) {
-          if (ws.foldProjectId) {
-            try { await detachFold(ws.id); } catch { /* non-critical */ }
-          }
-        }
-      }
-    } catch {
-      // Fold not available -- continue
-    }
-
-    // 3) Disconnect workspace remotes (Google Drive etc.)
-    try {
-      const { workspaceRemotesDisconnect: disconnectRemote } = await import("../tools/workspace-sync.js");
-      // Remotes are job-scoped; agent workspaces may have remotes via mount points
-      const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
-      for (const ws of wsRows) {
-        const mountRows = db.prepare("SELECT remoteId FROM workspace_mount_points WHERE workspaceId = ?").all(ws.id) as Array<{ remoteId: string }>;
-        for (const mount of mountRows) {
-          try {
-            await disconnectRemote({ remoteId: mount.remoteId, removeConfig: true });
-          } catch { /* best effort */ }
-        }
-      }
-    } catch {
-      // Sync not available -- continue
-    }
-
-    // 4) Unassign from security group + remove credentials symlink
-    try {
-      const { unassignAgentFromGroup, unlinkCredentials } = await import("../security-groups.js");
-      unassignAgentFromGroup(agentId);
-      await unlinkCredentials(agentWorkspace);
-    } catch {
-      // Non-critical
-    }
-
-    // 4b) Deprovision the OS-level sandbox (Unix user + home + SSH authorized-keys
-    //     + sshd drop-in + sandbox-keys pair) for sandboxed agents. Without this,
-    //     deleting a sandboxed agent leaves an orphaned oc-<id> user + keys behind
-    //     (the config/workspace stages below don't touch the OS user). Best-effort.
-    if (agentEntry?.sandbox?.mode && agentEntry.sandbox.mode !== "off") {
-      try {
-        const { deprovisionSandboxUser } = await import("../tools/agent-create.js");
-        await deprovisionSandboxUser(agentId);
-      } catch (err) {
-        api.logger.warn(`agent.delete: sandbox deprovision failed for ${agentId}: ${err}`);
-      }
-    }
-
-    // 5) Clean up plugin DB records (workspaces, mount points, applied updates)
-    try {
-      const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
-      for (const ws of wsRows) {
-        db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
-      }
-      db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);
-      db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
-      db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
-    } catch (err) {
-      api.logger.warn(`agent.delete: DB cleanup error: ${err}`);
-    }
-
-    // 6) Unregister from in-memory agent registry + delete persisted profile
-    try {
-      const { unregisterAgent } = await import("../agent-registry.js");
-      unregisterAgent(agentId);
-    } catch { /* non-critical */ }
-    try {
-      const agentDir = statePath("agents", agentId);
-      const profilePath = nodePath.join(agentDir, "profile.json");
-      await fs.unlink(profilePath).catch(() => {});
-    } catch { /* non-critical */ }
-
-    // 7) Remove from plugin-state.json (preloadSkills)
-    try {
-      const pluginStatePath = statePath("extensions", "team-orchestration", "plugin-state.json");
-      const raw = await fs.readFile(pluginStatePath, "utf-8");
-      const state = JSON.parse(raw);
-      if (state.preloadSkills?.[agentId]) {
-        delete state.preloadSkills[agentId];
-        await fs.writeFile(pluginStatePath, JSON.stringify(state, null, 2) + "\n", "utf-8");
-      }
-    } catch { /* non-critical */ }
-
-    // 8) Move workspace + agent dirs to trash (before the config prune below)
-    try {
-      const trashBase = statePath(".trash");
-      await fs.mkdir(trashBase, { recursive: true });
-      const ts = Date.now();
-      if (agentWorkspace) {
-        try { await fs.rename(agentWorkspace, nodePath.join(trashBase, `ws-${agentId}-${ts}`)); } catch { /* best effort */ }
-      }
-      const agentDir = statePath("agents", agentId);
-      try { await fs.rename(agentDir, nodePath.join(trashBase, `agent-${agentId}-${ts}`)); } catch { /* best effort */ }
-    } catch { /* non-critical */ }
-
-    // 9) Prune the agent from openclaw.json and refresh the gateway's in-memory
-    //    config snapshot IN-PROCESS -- no restart. The old path stamped
-    //    OPENCLAW_RESTART_AT and relied on the config-file watcher to restart
-    //    the gateway, but that watcher does not fire on k8s volumes (atomic
-    //    writes to /data/state deliver no fs events), so deletes silently
-    //    needed a pod restart to take effect. mutateConfigFile holds the
-    //    shared config write lock and re-reads the FRESH disk config inside
-    //    it, so the prune can't interleave with a concurrent agent_create /
-    //    site_admin write and clobber it. Write BEFORE responding so the
-    //    success means the agent is actually gone from the running gateway.
-    try {
-      // Remove the per-agent registration file first (OPENCLAW_AGENT_FILES):
-      // the write-through mirror only upserts, and a surviving agent.json
-      // would resurrect the agent on the next compose. Harmless no-op when
-      // the file does not exist. Usually already gone with the agentDir
-      // trash move above, but that move is best-effort.
-      await fs.unlink(statePath("agents", agentId, "agent.json")).catch(() => {});
-      const { mutateConfigFile } = await import("../config-write.js");
-      await mutateConfigFile((fresh) => {
-        if (Array.isArray(fresh?.agents?.list)) {
-          fresh.agents.list = fresh.agents.list.filter((a: any) => a.id !== agentId);
-        }
-      });
-    } catch (err) {
-      api.logger.warn(`agent.delete: config prune failed: ${err}`);
-    }
-    respond(true, { deleted: true, agentId });
+    respond(true, { deleted: true, agentId, steps: report.steps, ...(report.softConfigWarning ? { warning: report.softConfigWarning } : {}) });
   });
 }

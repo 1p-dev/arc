@@ -194,6 +194,16 @@ const CORE_AGENTS: AgentDef[] = BUILTIN_PROFILES.filter(
   voice: p.voice,
 }));
 
+/**
+ * Is this a core-provisioned agent id? `ensureCoreAgents` re-creates these on
+ * every boot, so deleting one is a foot-gun (it silently resurrects). Used by
+ * `agent_delete` to refuse. `main` is not in CORE_AGENTS (EasyClaw's own
+ * default slot) — callers guard it separately.
+ */
+export function isCoreAgentId(agentId: string): boolean {
+  return CORE_AGENTS.some((a) => a.id === agentId);
+}
+
 function agentWorkspaceDir(agentId: string): string {
   return workspaceDir(agentId);
 }

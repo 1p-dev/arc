@@ -7,6 +7,9 @@ import {
   agentFilePath,
   agentFilesEnabled,
   agentFilesMode,
+  clearAgentDeletionTombstone,
+  hasAgentDeletionTombstone,
+  writeAgentDeletionTombstone,
   composeAgentsListFromFiles,
   deleteAgentEntryFile,
   listAgentEntryFiles,
@@ -360,5 +363,37 @@ describe("migrateAgentsListToFiles", () => {
       "helper",
       "main",
     ]);
+  });
+});
+
+describe("deletion tombstone", () => {
+  it("the mirror refuses to re-create a tombstoned agent file (stale-list resurrection)", () => {
+    // Agent existed, then was deleted: file gone, tombstone present.
+    writeAgentDeletionTombstone("helper", env);
+    expect(hasAgentDeletionTombstone("helper", env)).toBe(true);
+
+    // A config write carrying a STALE list (composed before the deletion)
+    // mirrors upsert-only -- without the tombstone this would re-materialise
+    // helper's agent.json and resurrect the deleted agent.
+    const written = syncAgentEntryFilesBestEffort(baseConfig(), { env });
+    expect(fs.existsSync(agentFilePath("helper", env))).toBe(false);
+    // main (not tombstoned) still mirrors normally.
+    expect(fs.existsSync(agentFilePath("main", env))).toBe(true);
+    expect(written).toBe(1);
+  });
+
+  it("updates to an EXISTING file are not blocked by a stale tombstone", () => {
+    writeAgentFile("helper", { id: "helper", name: "Old Name" });
+    writeAgentDeletionTombstone("helper", env);
+    const changed = writeAgentEntryFileIfChanged({ id: "helper", name: "New Name" } as never, env);
+    expect(changed).toBe(true);
+  });
+
+  it("clearing the tombstone re-enables mirroring for an intentionally reused id", () => {
+    writeAgentDeletionTombstone("helper", env);
+    clearAgentDeletionTombstone("helper", env);
+    expect(hasAgentDeletionTombstone("helper", env)).toBe(false);
+    syncAgentEntryFilesBestEffort(baseConfig(), { env });
+    expect(fs.existsSync(agentFilePath("helper", env))).toBe(true);
   });
 });

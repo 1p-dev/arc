@@ -95,6 +95,49 @@ export function agentFilePath(agentId: string, env: NodeJS.ProcessEnv = process.
   return path.join(resolveAgentsDir(env), agentId, AGENT_FILE_BASENAME);
 }
 
+/**
+ * Deletion tombstone: `<agentsDir>/<id>/.deleted`. The mirror is upsert-only
+ * by design (a stale agents.list must never DELETE agents), but that means a
+ * config write carrying a list composed BEFORE a deletion silently
+ * re-materialises the deleted agent's file. The tombstone closes that race:
+ * deletion writes it, the mirror refuses to re-create a tombstoned file, and
+ * intentional re-creation (agent_create for the same id) clears it first.
+ */
+export function agentDeletionTombstonePath(agentId: string, env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(resolveAgentsDir(env), agentId, ".deleted");
+}
+
+export function writeAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
+  const id = normalizeAgentId(agentId);
+  if (!id) {
+    return;
+  }
+  const p = agentDeletionTombstonePath(id, env);
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, `${new Date().toISOString()}\n`, "utf-8");
+}
+
+export function clearAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
+  const id = normalizeAgentId(agentId);
+  if (!id) {
+    return;
+  }
+  try {
+    fs.unlinkSync(agentDeletionTombstonePath(id, env));
+  } catch {
+    // no tombstone -- fine
+  }
+}
+
+export function hasAgentDeletionTombstone(agentId: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    fs.statSync(agentDeletionTombstonePath(agentId, env));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export type AgentEntryFileReadResult = {
   entries: AgentEntry[];
   issues: string[];
@@ -255,7 +298,14 @@ export function writeAgentEntryFileIfChanged(
       return false;
     }
   } catch {
-    // missing or unreadable -- write it
+    // Missing or unreadable. Before writing, honour a deletion tombstone: a
+    // missing file + tombstone means the agent was DELETED, and this entry is
+    // a stale list from a config composed before the deletion (the mirror
+    // fires on every writeConfigFile, from any process, without the plugin's
+    // config lock). Re-creating it here would silently resurrect the agent.
+    if (hasAgentDeletionTombstone(id, env)) {
+      return false;
+    }
   }
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
@@ -264,7 +314,13 @@ export function writeAgentEntryFileIfChanged(
   return true;
 }
 
-/** Remove one agent's file. The only deletion path -- the mirror never deletes. */
+/**
+ * Remove one agent's file. The only deletion path -- the mirror never deletes.
+ * Also drops the deletion tombstone: without it, the next writeConfigFile
+ * from ANY process holding a config composed before this deletion would
+ * re-materialise the file via the upsert-only mirror. Intentional re-creation
+ * (agents.create / agent_create) clears the tombstone first.
+ */
 export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = process.env): void {
   const id = normalizeAgentId(agentId);
   if (!id) {
@@ -274,6 +330,11 @@ export function deleteAgentEntryFile(agentId: string, env: NodeJS.ProcessEnv = p
     fs.unlinkSync(agentFilePath(id, env));
   } catch {
     // already gone -- fine
+  }
+  try {
+    writeAgentDeletionTombstone(id, env);
+  } catch {
+    // best-effort: a missing tombstone only re-opens the (narrow) stale-write race
   }
 }
 

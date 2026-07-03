@@ -1,0 +1,166 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+// agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
+// admin TOOL surface had create/update/inspect only, and hand-editing
+// openclaw.json is forbidden). Contract under test:
+//   - preview by default: no `confirm` (or a wrong one) changes NOTHING
+//   - `confirm` must equal the exact agentId to execute
+//   - protected: main, default agent, core-provisioned agents
+//   - executes the shared teardown: config entry + agent.json + deletion
+//     TOMBSTONE (stops the upsert-only mirror resurrecting the id off a
+//     stale config write) + profile.json
+//   - preview/result enumerate breakage: channel bindings that go dead,
+//     cron jobs that fall through to the default agent
+//   - never touches workspace/session/memory data
+
+let stateDir: string;
+const savedEnv: Record<string, string | undefined> = {};
+
+vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+  writeConfigFile: vi.fn(async () => {}),
+}));
+
+beforeAll(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agent-delete-"));
+  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "OPENCLAW_AGENT_FILES"]) {
+    savedEnv[k] = process.env[k];
+  }
+  process.env.OPENCLAW_STATE_DIR = stateDir;
+  delete process.env.OPENCLAW_CONFIG_PATH;
+  // Vitest defaults agentFilesMode() to "off"; force the real default ("only")
+  // so the file-layer deletion path is what's under test.
+  process.env.OPENCLAW_AGENT_FILES = "only";
+
+  fs.writeFileSync(
+    path.join(stateDir, "openclaw.json"),
+    JSON.stringify({ agents: { list: [] } }, null, 2),
+  );
+});
+
+afterAll(() => {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+function writeAgentFile(id: string, extra: Record<string, unknown> = {}): string {
+  const agentDir = path.join(stateDir, "agents", id);
+  fs.mkdirSync(agentDir, { recursive: true });
+  const filePath = path.join(agentDir, "agent.json");
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify({ schemaVersion: 1, agent: { id, name: id, workspace: path.join(stateDir, "ws", id), ...extra } }, null, 2),
+  );
+  return filePath;
+}
+
+function parse(res: any): any {
+  return JSON.parse(res.content[0].text);
+}
+
+describe("agent_delete confirm lock", () => {
+  it("is a no-change preview without confirm", async () => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const file = writeAgentFile("scratch-a");
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-a" }));
+    expect(res.deleted).toBe(false);
+    expect(res.requires_confirm).toBe(true);
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it("a WRONG confirm string is still a preview", async () => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const file = writeAgentFile("scratch-b");
+    for (const bad of ["scratch", "SCRATCH-B", "scratch-b ", "yes", true]) {
+      const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-b", confirm: bad as any }));
+      expect(res.deleted).toBe(false);
+      expect(res.requires_confirm).toBe(true);
+    }
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it("preview enumerates channel bindings and cron jobs that will break", async () => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    writeAgentFile("scratch-impact");
+    fs.writeFileSync(
+      path.join(stateDir, "openclaw.json"),
+      JSON.stringify({
+        agents: { list: [] },
+        bindings: [
+          { channel: "telegram", agentId: "scratch-impact", scope: { kind: "chat", id: "123" } },
+          { channel: "whatsapp", agentId: "someone-else" },
+        ],
+      }, null, 2),
+    );
+    fs.mkdirSync(path.join(stateDir, "cron"), { recursive: true });
+    fs.writeFileSync(
+      path.join(stateDir, "cron", "jobs.json"),
+      JSON.stringify({ version: 1, jobs: [
+        { id: "j1", name: "hourly-digest", agentId: "scratch-impact" },
+        { id: "j2", name: "other", agentId: "someone-else" },
+      ] }),
+    );
+
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-impact" }));
+    expect(res.breaks.channel_bindings_go_dead).toEqual(["telegram:chat:123"]);
+    expect(res.breaks.cron_jobs_fall_to_default_agent).toEqual(["hourly-digest"]);
+
+    // reset config for later tests
+    fs.writeFileSync(path.join(stateDir, "openclaw.json"), JSON.stringify({ agents: { list: [] } }, null, 2));
+  });
+
+  it("deletes registration (entry + file + tombstone + profile) when confirm matches exactly", async () => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const file = writeAgentFile("scratch-c");
+    const profile = path.join(stateDir, "agents", "scratch-c", "profile.json");
+    fs.writeFileSync(profile, JSON.stringify({ agentId: "scratch-c" }));
+    // Data that must survive:
+    const ws = path.join(stateDir, "ws", "scratch-c");
+    fs.mkdirSync(ws, { recursive: true });
+    fs.writeFileSync(path.join(ws, "ROLE.md"), "# role\n");
+    const sessions = path.join(stateDir, "agents", "scratch-c", "sessions");
+    fs.mkdirSync(sessions, { recursive: true });
+    fs.writeFileSync(path.join(sessions, "abc.jsonl"), "{}\n");
+
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "scratch-c", confirm: "scratch-c" }));
+    expect(res.deleted).toBe(true);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(fs.existsSync(profile)).toBe(false);
+    // The tombstone that blocks mirror resurrection:
+    expect(fs.existsSync(path.join(stateDir, "agents", "scratch-c", ".deleted"))).toBe(true);
+    // Data untouched:
+    expect(fs.existsSync(path.join(ws, "ROLE.md"))).toBe(true);
+    expect(fs.existsSync(path.join(sessions, "abc.jsonl"))).toBe(true);
+    expect(res.left_behind.session_transcripts).toBe(1);
+    expect(res.left_behind.workspace_exists).toBe(true);
+    // The teardown ran as steps and the defining one succeeded:
+    expect(res.steps.find((s: any) => s.step === "registration_prune")?.ok).toBe(true);
+  });
+
+  it("refuses main, core agents, and the default agent even with confirm", async () => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const tool = createAgentDeleteTool();
+
+    const main = parse(await tool.execute("t", { agentId: "main", confirm: "main" }));
+    expect(main.error).toBe("protected_agent");
+
+    const core = parse(await tool.execute("t", { agentId: "coordinator", confirm: "coordinator" }));
+    expect(core.error).toBe("core_agent");
+
+    const file = writeAgentFile("scratch-default", { default: true });
+    const dflt = parse(await tool.execute("t", { agentId: "scratch-default", confirm: "scratch-default" }));
+    expect(dflt.error).toBe("protected_agent");
+    expect(fs.existsSync(file)).toBe(true);
+  });
+
+  it("returns not_found for unknown agents", async () => {
+    const { createAgentDeleteTool } = await import("../../plugin/src/tools/agent-delete.js");
+    const res = parse(await createAgentDeleteTool().execute("t", { agentId: "no-such-agent", confirm: "no-such-agent" }));
+    expect(res.error).toBe("not_found");
+  });
+});

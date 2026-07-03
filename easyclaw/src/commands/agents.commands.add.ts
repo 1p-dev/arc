@@ -7,6 +7,7 @@ import {
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveAuthStorePath } from "../agents/auth-profiles/paths.js";
+import { clearAgentDeletionTombstone } from "../config/agent-files.js";
 import { writeConfigFile } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../routing/session-key.js";
@@ -342,6 +343,9 @@ export async function agentsAddCommand(
       }
     }
 
+    // Intentional (re-)creation clears any deletion tombstone, or the mirror
+    // would refuse to persist this agent's file and the add wouldn't stick.
+    clearAgentDeletionTombstone(agentId);
     await writeConfigFile(nextConfig);
     logConfigUpdated(runtime);
     await ensureWorkspaceAndSessions(workspaceDir, runtime, {

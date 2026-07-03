@@ -22,7 +22,7 @@ import {
   listAgentEntries,
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
-import { deleteAgentEntryFile } from "../../config/agent-files.js";
+import { clearAgentDeletionTombstone, deleteAgentEntryFile } from "../../config/agent-files.js";
 import { loadConfig, writeConfigFile } from "../../config/config.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
@@ -549,6 +549,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
     await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap });
     await fs.mkdir(resolveSessionTranscriptsDirForAgent(agentId), { recursive: true });
 
+    // Intentional (re-)creation clears any deletion tombstone, or the mirror
+    // would refuse to persist this agent's file and the create wouldn't stick.
+    clearAgentDeletionTombstone(agentId);
     await writeConfigFile(nextConfig);
 
     respond(true, { ok: true, agentId, name: rawName, workspace: workspaceDir }, undefined);
