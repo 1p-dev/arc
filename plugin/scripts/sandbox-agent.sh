@@ -276,10 +276,18 @@ cmd_agent_create() {
   # that `repair` can fix any single missing artifact regardless of
   # which other artifacts happen to exist.
 
-  # 1. User
+  # 1. User. `-p '*'` sets the shadow password field to `*` (a valid,
+  # disabled entry -- no password can ever authenticate) rather than
+  # useradd's default `!` (LOCKED). This matters where sshd runs with
+  # `UsePAM no` (the gateway container's /etc/ssh/sshd_config.d/50-sandbox.conf):
+  # without PAM, sshd does its own account-validity check and treats a
+  # `!`-locked account as an "invalid user", rejecting even pubkey auth
+  # ("userauth_pubkey: disabled because of invalid user"). `*` is the standard
+  # key-only service-account convention; pubkey auth is unaffected on hosts
+  # where PAM is enabled (bare-metal), so this is safe cross-platform.
   if ! getent passwd "$user" >/dev/null 2>&1; then
     local uid; uid=$(allocate_uid)
-    sudo useradd -u "$uid" -s /bin/bash -d "$home_dir" -M "$user"
+    sudo useradd -u "$uid" -s /bin/bash -d "$home_dir" -M -p '*' "$user"
   fi
   local uid; uid=$(id -u "$user")
   local gid; gid=$(id -g "$user")
