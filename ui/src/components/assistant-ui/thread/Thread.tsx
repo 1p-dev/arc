@@ -432,13 +432,42 @@ const Thread = ({
     const recompute = () => {
       stickToBottomRef.current = !lockReleasedRef.current && dist() <= SCROLL_LOCK_PX;
     };
+    // The release must only fire for scrolls the OPERATOR made. The browser
+    // moves scrollTop up on its own -- scroll anchoring compensating for
+    // content changing shape above the fold (a reasoning card collapsing as
+    // its reply streams grows the height NET, so the `shrank` guard misses
+    // it), clamps after sibling resizes -- and one phantom "scroll-up" trips
+    // the latch, after which every follow observer refuses to pin: the
+    // "sent a message and it didn't stick" stranding. Track real input
+    // (wheel, touch, scrollbar drag, scroll keys) and require it within the
+    // release window. 1500ms covers touch momentum, which keeps firing
+    // scroll events well after the last touchmove.
+    let lastInputAt = 0;
+    let scrollbarDrag = false;
+    const markInput = () => { lastInputAt = Date.now(); };
+    const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
+    const onPointerDown = (e: PointerEvent) => {
+      // Only a press on the scrollbar itself is scroll intent (target is the
+      // viewport, offsetX past clientWidth = the scrollbar strip). Content
+      // clicks must not open a release window.
+      if (e.target === el && e.offsetX >= el.clientWidth) {
+        scrollbarDrag = true;
+        markInput();
+      }
+    };
+    const onPointerUp = () => {
+      if (scrollbarDrag) { scrollbarDrag = false; markInput(); }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) markInput();
+    };
     const onScroll = () => {
       const top = el.scrollTop;
       const height = el.scrollHeight;
       // Content shrinking (a tool/reasoning card collapsing) clamps scrollTop down
       // and fires a scroll event -- not an operator scroll-up, so ignore it.
       const shrank = height < lastHeight;
-      if (top < lastTop - 1 && !shrank && dist() > 2) lockReleasedRef.current = true;
+      if (top < lastTop - 1 && !shrank && dist() > 2 && userIntent()) lockReleasedRef.current = true;
       else if (dist() <= 2) lockReleasedRef.current = false; // back at bottom -> re-arm
       lastTop = top;
       lastHeight = height;
@@ -447,14 +476,23 @@ const Thread = ({
     // Wheel up is the operator's intent even before the scroll lands, so release a
     // frame earlier and stop the band re-pinning them mid-gesture.
     const onWheel = (e: WheelEvent) => {
+      markInput();
       if (e.deltaY < 0 && dist() > 2) { lockReleasedRef.current = true; recompute(); }
     };
     recompute();
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: true });
+    el.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
+    el.addEventListener("touchmove", markInput, { passive: true });
+    el.addEventListener("keydown", onKeyDown);
     return () => {
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      el.removeEventListener("touchmove", markInput);
+      el.removeEventListener("keydown", onKeyDown);
     };
   }, []);
 
@@ -683,7 +721,13 @@ const Thread = ({
       <ThreadPrimitive.Viewport
         ref={viewportRef}
         className={cn(
-          "scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out",
+          // overflow-anchor:none -- the follow system owns scrollTop. Native
+          // scroll anchoring adjusts it upward when content reshapes above
+          // the fold (reasoning card collapse mid-stream), which reads as an
+          // operator scroll-up to the release latch. Load-older prepends do
+          // their own manual compensation (anchoredLoadOlder), so nothing
+          // here relies on the native behaviour.
+          "scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out [overflow-anchor:none]",
           // `scrollbar-gutter: stable both-edges` reserves a scrollbar-width gutter
           // on BOTH sides (keeps the centered desktop column symmetric). On mobile
           // that wastes ~15px on the left for nothing, so drop it there -- the
