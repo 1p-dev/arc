@@ -56,6 +56,43 @@ export function readHealDb(mainWorkspace: string): HealDb | null {
   }
 }
 
+/**
+ * Wait until the fold server answers /health, bounded. The fold container
+ * starts in parallel with the gateway and is routinely ~20-30s behind it
+ * (live tenant roll 2026-07-03: the heal sweep fired 22s before fold was up
+ * and every call failed). Boot sweeps must wait for readiness or they no-op
+ * until the NEXT roll. Returns false when fold never came up (or isn't
+ * configured) — callers skip without writing the heal marker so the next
+ * boot retries.
+ */
+export async function waitForFold(opts?: {
+  timeoutMs?: number;
+  intervalMs?: number;
+  logger?: Log;
+}): Promise<boolean> {
+  if (!isFoldConfigured()) return false;
+  const client = getFoldClient();
+  if (!client) return false;
+  const timeoutMs = opts?.timeoutMs ?? 10 * 60_000;
+  const intervalMs = opts?.intervalMs ?? 15_000;
+  const deadline = Date.now() + timeoutMs;
+  let attempt = 0;
+  for (;;) {
+    try {
+      await client.health();
+      if (attempt > 0) opts?.logger?.info?.(`[fold-heal] fold is up (after ${attempt} retr${attempt === 1 ? "y" : "ies"})`);
+      return true;
+    } catch {
+      if (Date.now() + intervalMs > deadline) {
+        opts?.logger?.warn?.(`[fold-heal] fold not reachable within ${Math.round(timeoutMs / 1000)}s — boot sweeps skipped (will retry next boot)`);
+        return false;
+      }
+      attempt++;
+      await new Promise((r) => setTimeout(r, intervalMs));
+    }
+  }
+}
+
 function writeHealDb(mainWorkspace: string, db: HealDb): void {
   const p = healDbPath(mainWorkspace);
   fs.mkdirSync(path.dirname(p), { recursive: true });

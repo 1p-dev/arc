@@ -96,7 +96,14 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
       }
       return foldNotifyChanges(target.workspaceId, files);
     }
-    return foldNotifyChangesForMemorySystem(target.slug, files);
+    const result = await foldNotifyChangesForMemorySystem(target.slug, files);
+    if (!result) {
+      // Unbound row (or fold unconfigured). Say so — a silent drop here cost
+      // a live debugging session: every tenant row was unbound and the
+      // notifier looked broken when it was actually declining correctly.
+      logger?.info?.(`[fold-notify] skipping ${describe(target)} (no fold binding on the registry row)`);
+    }
+    return result;
   }
 
   function flush(key: string): void {

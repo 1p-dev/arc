@@ -55,6 +55,7 @@ const foldMock = {
   reindexProject: vi.fn(),
   listProjects: vi.fn(),
   deleteProject: vi.fn(),
+  health: vi.fn(),
 };
 
 vi.mock("../../plugin/src/tools/fold-client.js", () => ({
@@ -421,6 +422,21 @@ describe("runFoldBindingHealSweep", () => {
     expect(result.ran).toBe(false);
     expect(result.reason).toBe("orphan_sweep_failed");
     expect(readHealDb(mainWs)).toBeNull();
+  });
+});
+
+describe("waitForFold", () => {
+  it("returns true once fold answers health, false when it never does", async () => {
+    const { waitForFold } = await import("../../plugin/src/fold-heal.js");
+    // Live tenant roll 2026-07-03: fold came up ~22s AFTER the sweep fired
+    // and the whole roll-to-fix pass no-opped. The wait retries past that.
+    foldMock.health
+      .mockRejectedValueOnce(new Error("connect ECONNREFUSED"))
+      .mockResolvedValue({ status: "healthy", version: "t", timestamp: "t" });
+    expect(await waitForFold({ timeoutMs: 500, intervalMs: 10 })).toBe(true);
+
+    foldMock.health.mockReset().mockRejectedValue(new Error("connect ECONNREFUSED"));
+    expect(await waitForFold({ timeoutMs: 50, intervalMs: 10 })).toBe(false);
   });
 });
 
