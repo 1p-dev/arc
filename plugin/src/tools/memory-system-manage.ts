@@ -755,6 +755,7 @@ export function createMemorySystemRescanTool() {
         // Discovery sweep (full rescan only): find on-disk systems with no row.
         let discovered: string[] = [];
         let skipped_v1_engrams: string[] = [];
+        let skipped_duplicates: { slug: string; path: string; registered_root: string }[] = [];
         if (!one) {
           const known = new Set(listMemorySystems().map((r) => r.slug));
           const { getDb } = await import("../db.js");
@@ -763,21 +764,24 @@ export function createMemorySystemRescanTool() {
           const report = scanForMemorySystems(paths);
           discovered = report.registered.filter((s) => !known.has(s));
           skipped_v1_engrams = report.skipped_v1_engrams;
+          skipped_duplicates = report.skipped_duplicates;
           for (const e of report.errors) errors.push({ slug: e.path, reason: e.reason });
         }
 
-        log("rescan", { scope: one ?? "all", refreshed: refreshed.length, discovered: discovered.length, errors: errors.length });
+        log("rescan", { scope: one ?? "all", refreshed: refreshed.length, discovered: discovered.length, duplicates: skipped_duplicates.length, errors: errors.length });
         emitMemorySystemsUpdated("*", { action: "scan" });
         return ok({
           refreshed,
           titles_changed,
           discovered,
           ...(skipped_v1_engrams.length ? { skipped_v1_engrams } : {}),
+          ...(skipped_duplicates.length ? { skipped_duplicates } : {}),
           ...(errors.length ? { errors } : {}),
           message:
             `Rescanned ${refreshed.length} system(s)` +
             (titles_changed.length ? `; ${titles_changed.length} title(s) refreshed` : "") +
             (discovered.length ? `; discovered + registered: ${discovered.join(", ")}` : "") +
+            (skipped_duplicates.length ? `; ${skipped_duplicates.length} duplicate cop(y/ies) ignored (slug already live elsewhere — see skipped_duplicates[]; delete the orphan dir to silence this)` : "") +
             (errors.length ? `; ${errors.length} error(s) — see errors[]` : "") +
             ".",
         });
@@ -804,7 +808,7 @@ export function createMemorySystemAttachFoldTool() {
     name: "memory_system_attach_fold",
     label: "Attach Fold to Memory System",
     description:
-      "Make a registered memory system searchable: create a NEW Fold project for it, rooted at its content dir (<system_root>/memory/), and store the binding on the registry row. Use for a system that has NO Fold project yet (memory_system_list shows fold_project null) — indexing starts from the files already on disk, so nothing is lost and nothing needs moving first. Idempotent: if the system is already bound this is a no-op that returns the existing binding. Slug collisions with other Fold projects (e.g. the agent's own workspace corpus) are handled automatically with a -mem suffix. NOT for moving an already-indexed system — that is fold_relocate (this tool never touches an existing index). Fold indexing is not instant: after attaching, give the index a little while to build before judging search results.",
+      "Make a registered memory system searchable — and REPAIR a broken binding. Creates a Fold project rooted at the system's content dir (<system_root>/memory/) when none exists; when a binding already exists it is VERIFIED against the system's current root and healed: a stale root (system moved / re-created elsewhere) is relocated + reindexed, a deleted project is replaced, a half-binding (missing slug or id) is repaired on the row. So this is the right call for 'the memory shows unattached' or 'search finds nothing' — safe to run any time, it never duplicates a healthy binding. Slug collisions with other Fold projects (e.g. the agent's own workspace corpus) are handled automatically with a -mem suffix. Fold indexing is not instant: after attaching, give the index a little while to build before judging search results.",
     parameters: {
       type: "object",
       required: ["slug"],
@@ -822,15 +826,13 @@ export function createMemorySystemAttachFoldTool() {
 
         const row = getMemorySystem(slug);
         if (!row) return err("not_found", `memory system not found: ${slug}`);
-        if (row.fold_project || row.fold_project_id) {
-          return ok({
-            slug,
-            already_bound: true,
-            fold_project: row.fold_project,
-            fold_project_id: row.fold_project_id,
-            message: `"${slug}" already has a Fold project (${row.fold_project ?? row.fold_project_id}) — nothing to do. To move it, use fold_relocate.`,
-          });
-        }
+        // NOTE: a pre-existing binding is NOT a short-circuit. attachFold
+        // verifies it against the system's current root and heals what it
+        // finds (stale root → relocate + reindex; deleted project → fresh
+        // attach; half-binding → row repair). The old "already bound —
+        // nothing to do" early return made this tool unable to repair
+        // exactly the broken states it exists for (easy-support-kb).
+        const hadBinding = !!(row.fold_project || row.fold_project_id);
 
         const { attachFoldToMemorySystem } = await import("./fold-manager.js");
         const project = await attachFoldToMemorySystem(slug);
@@ -838,14 +840,17 @@ export function createMemorySystemAttachFoldTool() {
           return err("attach_failed", `Fold attach for "${slug}" did not complete — check the gateway log ([memory-systems]/[fold]) and retry.`);
         }
 
-        log("attach_fold", { slug, fold_project: project.slug, fold_project_id: project.id, root_path: project.root_path });
+        log("attach_fold", { slug, fold_project: project.slug, fold_project_id: project.id, root_path: project.root_path, verified_existing: hadBinding });
         emitMemorySystemsUpdated(slug, { action: "attach_fold" });
         return ok({
           slug,
           fold_project: project.slug,
           fold_project_id: project.id,
           root_path: project.root_path,
-          message: `Attached Fold project "${project.slug}" to memory system "${slug}". Indexing builds over the next little while — an empty first search does not mean it failed; check progress via project stats before judging.`,
+          verified_existing: hadBinding,
+          message: hadBinding
+            ? `Verified "${slug}"'s Fold binding (project "${project.slug}", root ${project.root_path}) — checked against the system's current home and repaired if it was stale.`
+            : `Attached Fold project "${project.slug}" to memory system "${slug}". Indexing builds over the next little while — an empty first search does not mean it failed; check progress via project stats before judging.`,
         });
       } catch (e: any) {
         const msg = e?.message ?? String(e);

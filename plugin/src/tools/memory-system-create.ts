@@ -21,6 +21,8 @@ import { existsSync } from "fs";
 import * as path from "path";
 import {
   registerMemorySystem,
+  getMemorySystem,
+  contractFilesPresent,
   parseAccessJson,
   writeSettings,
   applySettingsToRow,
@@ -53,7 +55,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
     name: "memory_system_create",
     label: "Create Memory System",
     description:
-      "Commit a new memory system the operator has just agreed to. Writes README.md / READ.md / WRITE.md at the system root and system/access.json under the operator-config zone, then scaffolds memory/inbox/, memory/concepts/<cats>/, memory/library/ under the Fold-indexed zone. Registers the system so the Memories page and save_memory router pick it up. Call this AFTER you've agreed the shape with the operator in plain English; do not call it speculatively. Pass the FULL bodies of README/READ/WRITE as you've drafted them — this tool does not template-substitute. Audience is binary: 'internal' (operator-only) or 'public' (customers/bots can read; the public-write warning will fire on every save). Idempotent on (slug, workspace_path): re-calling updates the registry row but does not overwrite existing files.",
+      "Commit a new memory system the operator has just agreed to. Writes README.md / READ.md / WRITE.md at the system root and system/access.json under the operator-config zone, then scaffolds memory/inbox/, memory/concepts/<cats>/, memory/library/ under the Fold-indexed zone. Registers the system so the Memories page and save_memory router pick it up. Call this AFTER you've agreed the shape with the operator in plain English; do not call it speculatively. Pass the FULL bodies of README/READ/WRITE as you've drafted them — this tool does not template-substitute. Audience is binary: 'internal' (operator-only) or 'public' (customers/bots can read; the public-write warning will fire on every save). Idempotent on slug: re-calling refreshes the registered system IN PLACE (files are never overwritten, the home is never re-derived, a live Fold binding is never touched); it will not move an existing system.",
     parameters: {
       type: "object",
       required: ["slug", "audience", "readme", "read", "write", "categories"],
@@ -186,6 +188,29 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         }
         if (!wsPath) {
           return err("missing_workspace", "workspace_path is required (no default available in this context)");
+        }
+
+        // Re-create semantics: an existing registered system is refreshed IN
+        // PLACE — placement is never re-derived for a live slug. Placement
+        // depends on transient state (does the owner agent exist yet? does
+        // <agent-ws>/memory exist?), so a second create for the same slug can
+        // resolve to a DIFFERENT home; honouring that would silently split
+        // the system from its Fold index (live incident: easy-support-kb was
+        // created once before its agent existed and once after — new files
+        // landed in the new home while Fold kept indexing the abandoned one).
+        // An explicit workspace_path that disagrees with the registered home
+        // is a MOVE, which this tool does not do — fail loudly instead.
+        const existingRow = getMemorySystem(slug);
+        if (existingRow && contractFilesPresent(existingRow.system_root)) {
+          if (explicitWs && path.join(explicitWs, "memories", slug) !== existingRow.system_root) {
+            return err(
+              "exists_elsewhere",
+              `memory system "${slug}" already lives at ${existingRow.system_root}; create refreshes in place and never moves a system. To relocate it, move the files and re-point the index (fold_relocate / the migrate-memory-systems path).`,
+            );
+          }
+          wsPath = existingRow.workspace_path;
+          systemRoot = existingRow.system_root;
+          isAgentPrimary = !!agentWs && systemRoot === path.join(agentWs, "memory");
         }
 
         // Default access. Three shapes (no `p`/promote flag — retired):
@@ -326,12 +351,17 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         // access.json lives under system/ — operator config, never searched.
         await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
 
-        // Register in SQLite
+        // Register in SQLite. fold_project stays ABSENT unless the operator
+        // explicitly named one: registerMemorySystem treats explicit null as
+        // "clear the binding" (the unbind path), so passing the unset param
+        // through as null wiped the slug half of a live binding on every
+        // re-create — the half-bound state the attach tool then refused to
+        // repair.
         const row = registerMemorySystem({
           slug,
           workspace_path: wsPath,
           system_root: systemRoot,
-          fold_project: foldProject,
+          ...(foldProject ? { fold_project: foldProject } : {}),
           is_legacy_engram: false,
         });
         // Sync settings.json values into the row (thresholds, sleep_enabled)

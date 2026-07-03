@@ -157,9 +157,15 @@ export async function foldAttach(params: {
  * memory shares the agent's workspace with the working-corpus `fold/` project,
  * so the two are deliberately separate Fold projects — different concerns.
  *
- * Best-effort + idempotent: no-ops when Fold isn't configured or the system
- * already carries a binding; never throws. A failure leaves the memory fully
- * usable, just not yet searchable (attach later via the UI / fold-api).
+ * Verify-and-heal, not a blind no-op: an existing binding is CHECKED against
+ * the system's current root before being trusted. A binding goes stale two
+ * ways — the project was deleted externally, or the system's root moved while
+ * the project kept indexing the abandoned dir (live incident: easy-support-kb,
+ * re-created after its agent existed so its home changed). Stale roots are
+ * relocated, dead bindings are cleared and re-attached, half-bindings (slug or
+ * id missing on the row) are repaired. Throws on real Fold failures (create /
+ * relocate errors) — callers log; a failure leaves the memory fully usable,
+ * just not yet searchable.
  */
 export async function attachFoldToMemorySystem(slug: string): Promise<FoldProject | null> {
   if (!isFoldConfigured()) return null;
@@ -169,19 +175,67 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   const { getMemorySystem, registerMemorySystem, inboxPath } = await import("../memory-systems.js");
   const row = getMemorySystem(slug);
   if (!row) return null;
-  if (row.fold_project || row.fold_project_id) {
-    // Already bound — hand back the existing project when we can, else skip.
-    if (row.fold_project_id) {
-      try { return await client.getProject(row.fold_project_id); } catch { /* deleted externally — leave as-is */ }
-    }
-    return null;
-  }
 
   // The Fold-indexed content is `<system_root>/memory/` (inboxPath resolves the
   // legacy shapes too; its parent is the indexed root). Ensure it exists so
   // Fold doesn't scan a missing dir.
   const indexedRoot = path.dirname(inboxPath(row.system_root));
   try { fs.mkdirSync(indexedRoot, { recursive: true }); } catch { /* best effort */ }
+
+  if (row.fold_project || row.fold_project_id) {
+    let project: FoldProject | null = null;
+    try {
+      project = await client.getProject(row.fold_project_id || row.fold_project!);
+    } catch { /* deleted externally — cleared + re-attached below */ }
+
+    if (project && project.root_path === toFoldPath(indexedRoot)) {
+      // Healthy binding. Repair the ROW if it's a half-binding (slug or id
+      // missing) so the Memories UI and context_search resolve it again.
+      if (!row.fold_project || !row.fold_project_id) {
+        registerMemorySystem({
+          slug,
+          workspace_path: row.workspace_path,
+          system_root: row.system_root,
+          fold_project: project.slug,
+          fold_project_id: project.id,
+          fold_endpoint_url: row.fold_endpoint_url,
+          fold_token_var: row.fold_token_var,
+          is_legacy_engram: row.is_legacy_engram,
+        });
+      }
+      return project;
+    }
+
+    if (project) {
+      // Stale root — the system lives somewhere else now. Re-point the project
+      // at the current home and reindex; relocate carries the full binding
+      // (incl. a repaired slug/id pair) back onto the row.
+      const res = await relocateFoldForMemorySystem({ slug, newSystemRoot: row.system_root, reindex: true });
+      registerMemorySystem({
+        slug,
+        workspace_path: row.workspace_path,
+        system_root: row.system_root,
+        fold_project: res.project.slug,
+        fold_project_id: res.project.id,
+        fold_endpoint_url: row.fold_endpoint_url,
+        fold_token_var: row.fold_token_var,
+        is_legacy_engram: row.is_legacy_engram,
+      });
+      return res.project;
+    }
+
+    // Project gone — clear the dead binding and fall through to a fresh attach.
+    registerMemorySystem({
+      slug,
+      workspace_path: row.workspace_path,
+      system_root: row.system_root,
+      fold_project: null,
+      fold_project_id: null,
+      fold_endpoint_url: null,
+      fold_token_var: null,
+      is_legacy_engram: row.is_legacy_engram,
+    });
+  }
 
   // The Fold PROJECT slug shares a namespace with WORKSPACE projects (foldAttach
   // slugs a workspace project by the workspace/agent id). For an agent's PRIMARY

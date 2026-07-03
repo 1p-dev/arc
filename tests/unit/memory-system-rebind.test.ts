@@ -1,0 +1,277 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The easy-support-kb incident (2026-07-03, ai.host.example.com): a memory system
+// created once before its owner agent existed (→ shared home) and once after
+// (→ agent workspace) ended up with its registry row pointing at the new home,
+// its Fold project indexing the abandoned one, its binding slug wiped, the
+// attach tool refusing to repair ("already bound"), and the boot scan flipping
+// the row back to the orphan every sweep. Four fixes, tested here:
+//   1. create passes fold_project only when explicitly given (no binding wipe)
+//   2. create refreshes an existing system IN PLACE (placement never re-derived)
+//   3. attachFoldToMemorySystem verifies + heals (stale root, dead project,
+//      half-binding) instead of blindly no-oping
+//   4. the scan sweep skips duplicate copies whose slug is live elsewhere
+
+let stateDir: string;
+const savedEnv: Record<string, string | undefined> = {};
+
+// One state dir for the whole file: db.ts caches its handle per process.
+beforeAll(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "mem-rebind-"));
+  for (const k of ["OPENCLAW_STATE_DIR", "OPENCLAW_CONFIG_PATH", "FOLD_URL", "FOLD_WORKSPACE_PREFIX"]) {
+    savedEnv[k] = process.env[k];
+  }
+  process.env.OPENCLAW_STATE_DIR = stateDir;
+  delete process.env.OPENCLAW_CONFIG_PATH;
+  delete process.env.FOLD_WORKSPACE_PREFIX;
+  process.env.FOLD_URL = "http://fold.test.invalid:3030";
+});
+
+afterAll(() => {
+  for (const [k, v] of Object.entries(savedEnv)) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+// Fold client mock (fix 3 exercises attach/relocate/create against it)
+// ---------------------------------------------------------------------------
+
+const foldMock = {
+  getProject: vi.fn(),
+  relocateProject: vi.fn(),
+  createProject: vi.fn(),
+};
+
+vi.mock("../../plugin/src/tools/fold-client.js", () => ({
+  isFoldConfigured: () => true,
+  getFoldClient: () => foldMock,
+}));
+
+beforeEach(() => {
+  foldMock.getProject.mockReset();
+  foldMock.relocateProject.mockReset();
+  foldMock.createProject.mockReset();
+});
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function seedContractFiles(systemRoot: string): void {
+  fs.mkdirSync(path.join(systemRoot, "system"), { recursive: true });
+  fs.mkdirSync(path.join(systemRoot, "memory", "inbox"), { recursive: true });
+  fs.writeFileSync(path.join(systemRoot, "README.md"), "# Test system\n\nPurpose line.\n");
+  fs.writeFileSync(path.join(systemRoot, "READ.md"), "read\n");
+  fs.writeFileSync(path.join(systemRoot, "WRITE.md"), "write\n");
+  fs.writeFileSync(
+    path.join(systemRoot, "system", "access.json"),
+    JSON.stringify({
+      audience: "internal",
+      owners: ["main"],
+      agents: { "*": { r: true, w: true, s: true }, main: { r: true, w: true, s: true } },
+    }, null, 2),
+  );
+}
+
+const CREATE_BODY = {
+  audience: "internal",
+  readme: "# Test system\n\nPurpose line.",
+  read: "read rules",
+  write: "write rules",
+  categories: ["general"],
+};
+
+// ---------------------------------------------------------------------------
+// Fixes 1 + 2 — create tool re-create semantics
+// ---------------------------------------------------------------------------
+
+describe("memory_system_create re-create semantics", () => {
+  it("re-create preserves an existing Fold binding and never re-derives the home", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { getMemorySystem, registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+
+    const wsA = path.join(stateDir, "ws-a");
+    const first = await tool.execute("t", { slug: "kb-one", workspace_path: wsA, ...CREATE_BODY }) as any;
+    expect(first.status).toBe("ok");
+    const rootA = path.join(wsA, "memories", "kb-one");
+    expect(getMemorySystem("kb-one")?.system_root).toBe(rootA);
+
+    // Simulate a live binding (what attach writes).
+    registerMemorySystem({
+      slug: "kb-one",
+      workspace_path: wsA,
+      system_root: rootA,
+      fold_project: "kb-one",
+      fold_project_id: "11111111-aaaa-bbbb-cccc-222222222222",
+    });
+
+    // Re-create with the SAME explicit home: binding must survive (fix 1).
+    const again = await tool.execute("t", { slug: "kb-one", workspace_path: wsA, ...CREATE_BODY }) as any;
+    expect(again.status).toBe("ok");
+    const row = getMemorySystem("kb-one")!;
+    expect(row.fold_project).toBe("kb-one");
+    expect(row.fold_project_id).toBe("11111111-aaaa-bbbb-cccc-222222222222");
+    expect(row.system_root).toBe(rootA);
+
+    // Re-create with NO placement hints (would re-derive to the shared home
+    // pre-fix): the registered home must win (fix 2). No explicit ws and no
+    // owner agent → old code would call ensureMemorySystemsWorkspace; the
+    // existing-row branch must short-circuit placement before that matters.
+    const third = await tool.execute("t", { slug: "kb-one", ...CREATE_BODY }) as any;
+    expect(third.status).toBe("ok");
+    expect(getMemorySystem("kb-one")?.system_root).toBe(rootA);
+    expect(getMemorySystem("kb-one")?.fold_project_id).toBe("11111111-aaaa-bbbb-cccc-222222222222");
+  });
+
+  it("refuses a re-create that points at a different explicit home (a move)", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const tool = createMemorySystemCreateTool();
+
+    const wsA = path.join(stateDir, "ws-move-a");
+    const wsB = path.join(stateDir, "ws-move-b");
+    const first = await tool.execute("t", { slug: "kb-move", workspace_path: wsA, ...CREATE_BODY }) as any;
+    expect(first.status).toBe("ok");
+
+    const moved = await tool.execute("t", { slug: "kb-move", workspace_path: wsB, ...CREATE_BODY }) as any;
+    expect(moved.status).toBe("error");
+    expect(moved.error).toBe("exists_elsewhere");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix 4 — scan sweep slug-collision guard
+// ---------------------------------------------------------------------------
+
+describe("scanForMemorySystems duplicate guard", () => {
+  it("skips a duplicate copy whose slug is live elsewhere; self-heals a dead root", async () => {
+    const { registerMemorySystem, getMemorySystem, scanForMemorySystems } = await import("../../plugin/src/memory-systems.js");
+
+    // Live system registered at ws-live.
+    const wsLive = path.join(stateDir, "ws-live");
+    const liveRoot = path.join(wsLive, "memories", "kb-dup");
+    seedContractFiles(liveRoot);
+    registerMemorySystem({ slug: "kb-dup", workspace_path: wsLive, system_root: liveRoot });
+
+    // Orphaned duplicate copy under another workspace's memories/.
+    const wsOrphan = path.join(stateDir, "ws-orphan");
+    const orphanRoot = path.join(wsOrphan, "memories", "kb-dup");
+    seedContractFiles(orphanRoot);
+
+    const report = scanForMemorySystems([wsOrphan]);
+    expect(report.skipped_duplicates).toEqual([
+      { slug: "kb-dup", path: orphanRoot, registered_root: liveRoot },
+    ]);
+    expect(getMemorySystem("kb-dup")?.system_root).toBe(liveRoot);
+
+    // Dead registered root (files removed) → the scan may re-home the slug.
+    fs.rmSync(liveRoot, { recursive: true, force: true });
+    const heal = scanForMemorySystems([wsOrphan]);
+    expect(heal.registered).toContain("kb-dup");
+    expect(getMemorySystem("kb-dup")?.system_root).toBe(orphanRoot);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fix 3 — attachFoldToMemorySystem verifies + heals
+// ---------------------------------------------------------------------------
+
+describe("attachFoldToMemorySystem verify-and-heal", () => {
+  it("repairs a half-binding (id only) when the project root is healthy", async () => {
+    const { registerMemorySystem, getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+
+    const ws = path.join(stateDir, "ws-half");
+    const root = path.join(ws, "memories", "kb-half");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-half",
+      workspace_path: ws,
+      system_root: root,
+      fold_project_id: "half-id-0001",
+    });
+    expect(getMemorySystem("kb-half")?.fold_project).toBeNull();
+
+    foldMock.getProject.mockResolvedValue({
+      id: "half-id-0001",
+      slug: "kb-half",
+      root_path: path.join(root, "memory"),
+    });
+
+    const project = await attachFoldToMemorySystem("kb-half");
+    expect(project?.id).toBe("half-id-0001");
+    expect(foldMock.relocateProject).not.toHaveBeenCalled();
+    expect(foldMock.createProject).not.toHaveBeenCalled();
+    // Row repaired: slug half restored.
+    expect(getMemorySystem("kb-half")?.fold_project).toBe("kb-half");
+  });
+
+  it("relocates the project when its root is stale (system moved)", async () => {
+    const { registerMemorySystem, getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+
+    const ws = path.join(stateDir, "ws-stale");
+    const root = path.join(ws, "memories", "kb-stale");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-stale",
+      workspace_path: ws,
+      system_root: root,
+      fold_project: "kb-stale",
+      fold_project_id: "stale-id-0001",
+    });
+
+    const abandoned = path.join(stateDir, "abandoned", "kb-stale", "memory");
+    foldMock.getProject.mockResolvedValue({ id: "stale-id-0001", slug: "kb-stale", root_path: abandoned });
+    foldMock.relocateProject.mockImplementation(async (_id: string, p: { new_root_path: string }) => ({
+      project: { id: "stale-id-0001", slug: "kb-stale", root_path: p.new_root_path },
+      job_id: "job-1",
+    }));
+
+    const project = await attachFoldToMemorySystem("kb-stale");
+    expect(foldMock.relocateProject).toHaveBeenCalledWith("stale-id-0001", {
+      new_root_path: path.join(root, "memory"),
+      reindex: true,
+    });
+    expect(project?.root_path).toBe(path.join(root, "memory"));
+    const row = getMemorySystem("kb-stale")!;
+    expect(row.fold_project).toBe("kb-stale");
+    expect(row.fold_project_id).toBe("stale-id-0001");
+  });
+
+  it("clears a dead binding (project deleted) and attaches a fresh project", async () => {
+    const { registerMemorySystem, getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const { attachFoldToMemorySystem } = await import("../../plugin/src/tools/fold-manager.js");
+
+    const ws = path.join(stateDir, "ws-dead");
+    const root = path.join(ws, "memories", "kb-dead");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-dead",
+      workspace_path: ws,
+      system_root: root,
+      fold_project: "kb-dead",
+      fold_project_id: "dead-id-0001",
+    });
+
+    foldMock.getProject.mockRejectedValue(new Error("project not found (404)"));
+    foldMock.createProject.mockImplementation(async (p: { slug: string; root_path: string }) => ({
+      id: "fresh-id-0002",
+      slug: p.slug,
+      root_path: p.root_path,
+    }));
+
+    const project = await attachFoldToMemorySystem("kb-dead");
+    expect(foldMock.createProject).toHaveBeenCalled();
+    expect(project?.id).toBe("fresh-id-0002");
+    const row = getMemorySystem("kb-dead")!;
+    expect(row.fold_project_id).toBe("fresh-id-0002");
+    expect(row.fold_project).toBe("kb-dead");
+  });
+});

@@ -650,6 +650,10 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
 export interface ScanReport {
   registered: string[];
   skipped_v1_engrams: string[];
+  /** Duplicate on-disk copies whose slug is already registered at a different,
+   *  still-live root (e.g. an abandoned first home after a re-create). Skipped
+   *  so they can't steal the slug and flip the live system's root every sweep. */
+  skipped_duplicates: { slug: string; path: string; registered_root: string }[];
   errors: { path: string; reason: string }[];
 }
 
@@ -925,7 +929,7 @@ export function findSleepCandidates(): SleepCandidate[] {
 }
 
 export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
-  const report: ScanReport = { registered: [], skipped_v1_engrams: [], errors: [] };
+  const report: ScanReport = { registered: [], skipped_v1_engrams: [], skipped_duplicates: [], errors: [] };
 
   for (const wsPath of workspacePaths) {
     if (!isDir(wsPath)) continue;
@@ -992,6 +996,26 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
           if (entry.name.startsWith(".")) continue;
           const systemRoot = join(memoriesParent, entry.name);
           if (!contractFilesPresent(systemRoot)) continue;
+          // Slug-collision guard: when this slug is already registered at a
+          // DIFFERENT root that still has its contract files, this dir is a
+          // duplicate/orphaned copy (e.g. the abandoned first home left behind
+          // by a re-create) — re-registering it would steal the slug and flip
+          // the live system's root on every sweep. Skip and report. A dead
+          // registered root (contract files gone) still falls through, so a
+          // genuinely moved system keeps self-healing.
+          const existingForSlug = getMemorySystem(entry.name);
+          if (
+            existingForSlug &&
+            existingForSlug.system_root !== systemRoot &&
+            contractFilesPresent(existingForSlug.system_root)
+          ) {
+            report.skipped_duplicates.push({
+              slug: entry.name,
+              path: systemRoot,
+              registered_root: existingForSlug.system_root,
+            });
+            continue;
+          }
           try {
             registerMemorySystem({
               slug: entry.name,
