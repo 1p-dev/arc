@@ -223,9 +223,14 @@ function NowProvider({ children }: { children: ReactNode }) {
 function ScrollToBottomPill({
   viewportRef,
   contentRef,
+  onJump,
 }: {
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
+  /** Shared engage-and-hold jump (same as the composer's on-send scroll): a
+   *  plain one-shot scrollTo lands short while content is still settling and
+   *  strands the operator above the bottom with the latch stuck released. */
+  onJump: () => void;
 }) {
   // Identity of the newest message, keyed by its timestamp. The window is
   // end-anchored, so the last message is always the newest; its createdAt is
@@ -286,13 +291,7 @@ function ScrollToBottomPill({
     <div className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center z-20">
       <button
         type="button"
-        onClick={() => {
-          const el = viewportRef.current;
-          // Instant, not smooth: a smooth scroll chases a moving target while a
-          // reply streams in and lands short, re-triggering the pill. Jumping to
-          // the bottom lets assistant-ui re-pin and follow the stream.
-          el?.scrollTo({ top: el.scrollHeight, behavior: "auto" });
-        }}
+        onClick={onJump}
         aria-hidden={!visible}
         tabIndex={visible ? 0 : -1}
         className={cn(
@@ -400,14 +399,6 @@ const Thread = ({
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Jump to the bottom -- identical to the "scroll to end" pill. Fired by the
-  // composer on any send (click, Enter, double-Enter-to-queue): landing at the
-  // bottom hands off to the viewport's scroll lock, which follows the reply down.
-  const scrollToBottom = useCallback(() => {
-    const el = viewportRef.current;
-    el?.scrollTo({ top: el.scrollHeight, behavior: "auto" });
-  }, []);
-
   // The agent-card slider (`aboveComposer`) sits in-flow above the composer, so
   // its height change (0 <-> N when cards appear/disappear) shrinks/grows the
   // viewport's clientHeight. The viewport's own observers watch its content, not
@@ -465,6 +456,41 @@ const Thread = ({
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("wheel", onWheel);
     };
+  }, []);
+
+  // Jump to the bottom -- fired by the composer on any send (click, Enter,
+  // double-Enter-to-queue) and by the "scroll to end" pill. A single scrollTo
+  // is NOT enough: at send time the new bubble hasn't laid out yet and the
+  // agent-card slider's ~300ms height transition hasn't run, so scrollHeight is
+  // read stale and the jump lands short of the true bottom. Landing short means
+  // the release latch never re-arms (that needs the very bottom), so every
+  // follow observer refuses to pin and the operator is stranded mid-thread.
+  // Instead: re-arm the lock explicitly (send / pill-tap are unambiguous
+  // intent), then hold the bottom across the settling frames -- the same rAF
+  // tick-until-stable pattern as the settle-then-reveal pin -- and hand off to
+  // the band follow once the height is quiet. A wheel-up during the hold
+  // re-releases the latch and stops the loop at once, so it never fights a
+  // fresh deliberate scroll-up.
+  const scrollToBottom = useCallback(() => {
+    lockReleasedRef.current = false;
+    let stableFrames = 0;
+    let lastH = -1;
+    const start = Date.now();
+    const tick = () => {
+      const el = viewportRef.current;
+      if (!el) return;
+      if (lockReleasedRef.current) return; // operator scrolled up mid-hold
+      el.scrollTop = el.scrollHeight;
+      const h = el.scrollHeight;
+      if (h === lastH) stableFrames += 1;
+      else { stableFrames = 0; lastH = h; }
+      // 3 stable frames = settled (the band follow takes over from here). The
+      // 700ms cap outlasts the slider's 300ms transition but won't force-pin a
+      // long-streaming reply indefinitely.
+      if (stableFrames >= 3 || Date.now() - start > 700) return;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }, []);
 
   // The streaming follow. assistant-ui's autoScroll only re-pins within 1px of
@@ -714,7 +740,7 @@ const Thread = ({
         <FlowingRope active={threadIsRunning} />
       </div>
       <div className="relative">
-        <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} />
+        <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} onJump={scrollToBottom} />
         {aboveComposer != null && (
           // Match the composer's width + position exactly (same flat/compact/
           // centred-max-width logic as composer.tsx) so the agent bar lines up
