@@ -79,10 +79,18 @@ tool that permits exactly that action with no extra authority?"
 A jailed agent's tools are an exclusive allowlist enforced fail-closed at
 call time — the floor is fixed and narrow:
 
-- **`read`** — its own workspace + any read-only shared workspace. Path-jailed
-  through the sandbox fs-bridge (absolute/`..`/symlink escapes all blocked).
-- **`sandbox_search`** — workspace-scoped filename + content search (the jail's
-  only search).
+- **`read`** — its OWN workspace only. Path-jailed through the sandbox
+  fs-bridge (absolute/`..`/symlink escapes all blocked). Shared workspaces are
+  NOT visible here — they're served by `sandbox_search_get_file` below.
+- **`sandbox_search`** — own-workspace filename + content search.
+- **`sandbox_memory_search`** — semantic search over the memory systems the
+  agent is granted (its knowledge base). Runs host-side; Fold credentials
+  never enter the jail. Called with no query it lists every granted source.
+- **`sandbox_search_get_file`** — read a granted file (memory system or shared
+  workspace) in byte windows (10KB default, offset/length paging). This is how
+  the agent consumes shared workspaces and KB files.
+- **`sandbox_skills_load`** — its own workspace skills only, never the global
+  catalogue.
 - **`suggestion_record`** — write-only channel to you (`SUGGESTIONS.md`); never
   re-enters its prompt.
 - **`save_memory`** — memory-system route only (`target_slug`, gated per-system by
@@ -232,13 +240,27 @@ sandbox_workspace_share({
 })
 ```
 
-The workspace is bind-mounted (read-only) inside the agent's uid home.
-The agent finds things in it with `sandbox_search` (workspace-scoped
-filename + content search — the jail's only search; internal
-`context_search` is denied) and reads individual files with `read`.
-Writes are refused at the kernel level.
+A share is a pure **access grant** (a DB row) — nothing is mounted or
+copied into the jail. The agent lists and reads the workspace's files
+host-side through `sandbox_search_get_file({ workspace: "<id>" })`
+(omit `path` to list; reads are byte-windowed, 10KB default). Reads
+always hit the live files, so there is no staleness; revoking the grant
+cuts access instantly. Its own-workspace tools (`read`,
+`sandbox_search`) never see shared workspaces — that is by design.
 
 Reverse with `sandbox_workspace_unshare`.
+
+## 4b. Memory systems (the real knowledge base)
+
+For a knowledge base that should be searchable (not just readable),
+prefer a **memory system** over a shared workspace: create one (audience
+`public` for customer-facing content), grant the agent read access via
+the Memories UI (or `memory_system_update_access`), and the agent
+queries it with `sandbox_memory_search` — semantic search, snippets with
+file paths, then `sandbox_search_get_file({ memory_system: "<slug>" })`
+for the full content. Internal-audience systems are never exposed to a
+jail through the `*` fallback — grant the agent a named `r: true` entry
+when it should read one.
 
 ## 5. Tools (credential boundary)
 
@@ -436,6 +458,7 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 | Share a workspace | `sandbox_workspace_share` |
 | Unshare | `sandbox_workspace_unshare` |
 | List shares | `sandbox_workspace_list` |
+| Grant a memory system (KB) | Memories UI, or `memory_system_update_access` |
 | Register a secret | `tool_secret_set` |
 | Author a tool | `tool_create` |
 | Update a tool | `tool_update` |

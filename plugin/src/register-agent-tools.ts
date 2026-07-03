@@ -48,6 +48,10 @@ import {
   createSandboxWorkspaceUnshareTool,
   createSandboxWorkspaceListTool,
 } from "./tools/sandbox-workspace-share.js";
+import {
+  createSandboxMemorySearchTool,
+  createSandboxSearchGetFileTool,
+} from "./tools/sandbox-memory-search.js";
 import { createSuggestionRecordTool } from "./tools/suggestion-record.js";
 import { createSandboxAgentEditTool } from "./tools/sandbox-agent-edit.js";
 import { createAvatarSetTool } from "./tools/avatar-set.js";
@@ -251,6 +255,11 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createSandboxWorkspaceShareTool(ctx.agentId));
   api.registerTool((ctx: any) => createSandboxWorkspaceUnshareTool(ctx.agentId));
   api.registerTool((_ctx: any) => createSandboxWorkspaceListTool());
+
+  // --- Sandbox KB proxy (jailed agents; host-side Fold search + granted-file reads) ---
+  // Gated by the SANDBOX_BUILTINS floor; every check keys on the caller's agent id.
+  api.registerTool((ctx: any) => createSandboxMemorySearchTool(ctx.agentId));
+  api.registerTool((ctx: any) => createSandboxSearchGetFileTool(ctx.agentId));
 
   // --- Sandbox agent notebook (sandboxed agents only; writes to their own SUGGESTIONS.md) ---
   api.registerTool((ctx: any) => createSuggestionRecordTool(ctx.agentId));

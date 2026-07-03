@@ -79,7 +79,8 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
     name: "sandbox_search",
     label: "Search Workspace",
     description:
-      "Search your workspace for text in file names and file contents. Returns matching files with line numbers and snippets. Scoped to your own workspace only.",
+      "Search YOUR OWN workspace for text in file names and file contents. Returns matching files with line numbers and snippets. " +
+      "This never sees knowledge bases or shared workspaces granted to you -- search those with sandbox_memory_search and read them with sandbox_search_get_file.",
     parameters: SandboxSearchSchema,
     execute: async (_toolCallId, rawArgs, signal): Promise<AgentToolResult<unknown>> => {
       const args = (rawArgs ?? {}) as {
@@ -199,6 +200,22 @@ export function createSandboxedSearchTool(params: SandboxSearchToolParams): AnyA
         }
       }
 
+      // Empty results must say what was (and was NOT) searched: this tool is
+      // hard-scoped to the agent's own workspace, and jailed agents' knowledge
+      // bases live elsewhere (served by the host-side proxy tools). A bare
+      // `hits: []` reads as "that knowledge does not exist" and sent live
+      // support agents chasing nothing (incident 2026-07-03).
+      if (hits.length === 0) {
+        return jsonResult({
+          ok: true,
+          query,
+          hits,
+          filesScanned,
+          truncated,
+          note:
+            "No matches -- but this searched ONLY your own workspace files. Knowledge bases and shared workspaces are NOT searched by this tool: use sandbox_memory_search({ query }) for granted memory systems, and sandbox_search_get_file to list/read granted files.",
+        });
+      }
       return jsonResult({ ok: true, query, hits, filesScanned, truncated });
     },
   };

@@ -1,9 +1,13 @@
 /**
  * Plugin tools: sandbox_workspace_share + sandbox_workspace_unshare.
  *
- * Main-side tools for granting a sandboxed agent read-only access to a
- * named workspace. Writes the DB row, calls the sandbox-agent CLI to
- * create the bind-mount, returns the resolved mount path.
+ * Main-side tools for granting a sandboxed agent read access to a named
+ * workspace. A share is a pure ACCESS GRANT (a DB row) -- the sandboxed
+ * agent reads granted files through the host-side proxy tool
+ * `sandbox_search_get_file` (see sandbox-memory-search.ts). Nothing is
+ * mounted or copied; revoking the row revokes access instantly.
+ *
+ * (The old bind-mount transport is retired -- see sandbox-workspaces.ts.)
  *
  * Owner-gated: the calling agent must be the owner of the target
  * sandboxed agent (`ownerAgentId`, default "main").
@@ -19,9 +23,6 @@ import {
   deleteShare,
   getShare,
   listSharesForAgent,
-  mountPathForShare,
-  mountShare,
-  unmountShare,
 } from "../sandbox-workspaces.js";
 
 type AgentEntry = {
@@ -43,19 +44,13 @@ async function readAgentEntry(agentId: string): Promise<AgentEntry | null> {
   }
 }
 
-/**
- * Parse the sandbox uid / user from an agent entry's sandbox block.
- * SSH target looks like "oc-support@127.0.0.1" -- we take the part
- * before the '@'.
- */
-function sandboxUserFromEntry(entry: AgentEntry): string | null {
-  const target = entry.sandbox?.ssh?.target;
-  if (!target || typeof target !== "string") return null;
-  const at = target.indexOf("@");
-  if (at <= 0) return null;
-  const user = target.slice(0, at);
-  if (!/^[a-z][a-z0-9-]*$/.test(user)) return null;
-  return user;
+async function dirExists(p: string | undefined | null): Promise<boolean> {
+  if (!p) return false;
+  try {
+    return (await fs.stat(p)).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 function ok(payload: Record<string, unknown>) {
@@ -66,6 +61,11 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
   return { content: [{ type: "text", text: JSON.stringify({ error: code, message, ...extra }) }] };
 }
 
+/** How the granted agent actually consumes a share -- appended to responses so
+ *  operators stop looking for a mount path that no longer exists. */
+const ACCESS_HINT =
+  "The agent reads it via its sandbox tools: sandbox_search_get_file({ workspace: \"<id>\" }) lists files, plus a path to read one (10KB windows).";
+
 // ── sandbox_workspace_share ──────────────────────────────────────────
 
 export function createSandboxWorkspaceShareTool(callerAgentId: string) {
@@ -73,7 +73,7 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
     name: "sandbox_workspace_share",
     label: "Share workspace with sandboxed agent",
     description:
-      "Grant a sandboxed agent read-only access to a named workspace. Creates a DB row and a read-only bind-mount at /home/<sandbox-user>/workspaces/<workspace-slug>/. Owner-only (you must be the owner of the target agent). Reversible via sandbox_workspace_unshare.",
+      "Grant a sandboxed agent read access to a named workspace. Creates an access-grant row; the agent then reads the workspace's files host-side via its sandbox_search_get_file tool (no mounts, nothing copied). Owner-only (you must be the owner of the target agent). Reversible via sandbox_workspace_unshare.",
     parameters: {
       type: "object",
       required: ["agentId", "workspaceId"],
@@ -103,62 +103,39 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
       if (!entry) return err("agent_not_found", `agent '${agentId}' not found in openclaw.json`);
       if (!entry.sandbox) return err("not_sandboxed", `agent '${agentId}' is not sandboxed`);
 
-      const sandboxUser = sandboxUserFromEntry(entry);
-      if (!sandboxUser) return err("bad_sandbox_entry", `could not parse sandbox user from agent '${agentId}'`);
-
       const workspace = await workspaceGet(workspaceId);
       if (!workspace) return err("workspace_not_found", `workspace '${workspaceId}' not found`);
       if (!workspace.localPath) return err("workspace_no_path", `workspace '${workspaceId}' has no localPath`);
 
-      // If already shared, return the existing row (idempotent-ish).
+      const rootExists = await dirExists(workspace.localPath);
+
+      // If already shared, re-validate the grant target instead of parroting
+      // the row: a share whose workspace dir is gone grants nothing.
       const existing = getShare(agentId, workspaceId);
       if (existing) {
-        return ok({ share: existing, created: false, message: "already shared" });
+        return ok({
+          share: existing,
+          created: false,
+          workspace_root_exists: rootExists,
+          message: rootExists
+            ? `already shared. ${ACCESS_HINT}`
+            : `already shared, but the workspace's directory is MISSING on disk (${workspace.localPath}) -- the grant serves nothing until the files are restored.`,
+        });
       }
 
-      const mountPath = mountPathForShare(sandboxUser, workspace.slug);
-
-      // Create DB row first -- if the mount fails, we'll have a stale row,
-      // but reconcileMountsOnStartup retries on next boot. Remove the row
-      // if the caller explicitly unshares.
       const share = insertShare({
         agentId,
         workspaceId,
         sharedBy: callerAgentId,
-        mountPath,
       });
-
-      try {
-        await mountShare({
-          sandboxUser,
-          sourcePath: workspace.localPath,
-          mountPath,
-        });
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        // Classify before promising recovery: a capability/permission refusal
-        // is NOT retryable — boot reconcile re-runs this exact mount and fails
-        // the same way forever (k8s pods lack CAP_SYS_ADMIN; live incident:
-        // easy-support-2, 2026-07-03). The old unconditional "reconcile will
-        // retry" hint sent the agent and operator chasing a recovery path
-        // that does not exist.
-        const capabilityFailure = /cannot mount|not permitted|permission denied|password is required/i.test(msg);
-        return err(
-          "mount_failed",
-          msg,
-          {
-            share,
-            hint: capabilityFailure
-              ? "This host cannot create bind mounts (container without CAP_SYS_ADMIN) — restarts/reconcile will NOT fix it; the share stays configured for when a working share transport lands. Unshare to remove. Meanwhile give the agent its knowledge via KNOWLEDGE/ files in its own workspace (always loaded, mount-independent)."
-              : "DB row created; reconcile will retry on next startup, or unshare to remove.",
-          },
-        );
-      }
 
       return ok({
         share,
         created: true,
-        message: `workspace '${workspace.slug}' shared read-only at ${mountPath}`,
+        workspace_root_exists: rootExists,
+        message: rootExists
+          ? `workspace '${workspace.slug}' granted read-only to '${agentId}'. ${ACCESS_HINT}`
+          : `grant created, but workspace '${workspace.slug}' has NO files on disk yet (${workspace.localPath}) -- the agent will see an empty listing until content exists.`,
       });
     },
   };
@@ -171,7 +148,7 @@ export function createSandboxWorkspaceUnshareTool(callerAgentId: string) {
     name: "sandbox_workspace_unshare",
     label: "Unshare workspace from sandboxed agent",
     description:
-      "Revoke a sandboxed agent's read-only access to a named workspace. Removes the DB row and tears down the bind-mount. Idempotent -- safe to call if already unshared.",
+      "Revoke a sandboxed agent's read access to a named workspace. Removes the access-grant row; revocation is immediate. Idempotent -- safe to call if already unshared.",
     parameters: {
       type: "object",
       required: ["agentId", "workspaceId"],
@@ -195,13 +172,11 @@ export function createSandboxWorkspaceUnshareTool(callerAgentId: string) {
         return ok({ removed: false, message: "no share exists" });
       }
 
-      // Tear down mount first (best-effort), then drop the row.
-      await unmountShare(existing.mountPath);
       deleteShare(agentId, workspaceId);
 
       return ok({
         removed: true,
-        message: `unshared workspace '${workspaceId}' from agent '${agentId}'`,
+        message: `unshared workspace '${workspaceId}' from agent '${agentId}' -- access revoked immediately`,
       });
     },
   };
@@ -214,7 +189,7 @@ export function createSandboxWorkspaceListTool() {
     name: "sandbox_workspace_list",
     label: "List workspaces shared with a sandboxed agent",
     description:
-      "Return the list of named workspaces currently shared with a sandboxed agent. Includes mountPath, sharedAt, and sharedBy for each entry.",
+      "Return the named workspaces currently granted to a sandboxed agent, with whether each workspace's directory actually exists on disk (a grant over a missing directory serves nothing).",
     parameters: {
       type: "object",
       required: ["agentId"],
@@ -225,8 +200,17 @@ export function createSandboxWorkspaceListTool() {
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId } = params as { agentId: string };
       if (!agentId) return err("missing_params", "agentId required");
-      const shares = listSharesForAgent(agentId);
-      return ok({ agentId, shares, count: shares.length });
+      const rows = listSharesForAgent(agentId);
+      const shares: Array<Record<string, unknown>> = [];
+      for (const row of rows) {
+        const ws = await workspaceGet(row.workspaceId);
+        shares.push({
+          ...row,
+          ...(ws?.slug ? { slug: ws.slug } : {}),
+          workspace_root_exists: await dirExists(ws?.localPath),
+        });
+      }
+      return ok({ agentId, shares, count: shares.length, hint: ACCESS_HINT });
     },
   };
 }

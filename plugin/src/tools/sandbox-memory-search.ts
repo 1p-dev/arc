@@ -1,0 +1,730 @@
+/**
+ * Sandbox KB proxy tools: `sandbox_memory_search` + `sandbox_search_get_file`.
+ *
+ * Knowledge transport for JAILED (sandboxed) agents. The old transport --
+ * read-only bind mounts of shared workspaces into the jail -- needed
+ * CAP_SYS_ADMIN the k8s pods don't have, and the fs-bridge never whitelisted
+ * the mounts anyway, so jailed agents could not reach their knowledge base at
+ * all (live incident: easy-support-2, 2026-07-03; full analysis in
+ * planning/sandbox-kb-pipeline-fix-prompt.md). Operator decision (2026-07-03):
+ * serve knowledge through HOST-SIDE tools instead of OS-level sharing. No
+ * mounts, no ACL copies, no staleness (every read hits the live file), instant
+ * revocation (drop the grant row / access flag).
+ *
+ * - `sandbox_memory_search` runs Fold search SERVER-SIDE against the memory
+ *   systems the calling agent is granted. Fold endpoints/tokens never enter
+ *   the jail; the jail only ever sees snippets + relative paths.
+ * - `sandbox_search_get_file` fetches a granted file (memory system or shared
+ *   workspace) with byte-window paging. Its path resolution IS the jail
+ *   boundary for KB reads -- see `resolveFileUnderRoot`.
+ *
+ * Access model (fail-closed):
+ * - Memory systems: owner or NAMED `r: true` entry always grants; the `*`
+ *   fallback row is honoured ONLY for `audience: "public"` systems. Internal
+ *   systems default `*: { r: true, w: true }` for intra-instance convenience
+ *   (see memory-system-create.ts) -- honouring that from a customer-facing
+ *   jail would leak every internal engram to the public. An explicit named
+ *   entry with `r: false` beats the fallback either way.
+ * - Workspaces: a `sandbox_workspace_shares` row IS the grant (the share
+ *   tools stopped mounting anything -- see sandbox-workspaces.ts).
+ *
+ * Both tools are jail floor built-ins (SANDBOX_BUILTINS) and work identically
+ * on bare metal and k8s. Non-sandboxed agents never get them in their allow
+ * lists; even if invoked, every check keys on the caller's own agent id, so
+ * nothing widens.
+ */
+import * as fs from "fs/promises";
+import * as path from "path";
+
+import {
+  listMemorySystems,
+  getMemorySystem,
+  inboxPath,
+  type MemorySystemRow,
+} from "../memory-systems.js";
+import {
+  FoldClient,
+  getFoldClient,
+  type FoldSearchResult,
+} from "./fold-client.js";
+import { listSharesForAgent, getShare } from "../sandbox-workspaces.js";
+import { workspaceGet } from "./workspace-manager.js";
+
+// ── Limits ───────────────────────────────────────────────────────────
+
+/** Operator-specified default read window: 10KB. A single larger read needs
+ *  the explicit `allow_large` override -- the default stays 10k so a small
+ *  jailed model can't blow its own context by accident. */
+export const DEFAULT_WINDOW_BYTES = 10 * 1024;
+/** Hard ceiling even with `allow_large` -- one read can never exceed this. */
+export const MAX_OVERRIDE_WINDOW_BYTES = 256 * 1024;
+/** Listing mode (get_file without `path`) returns at most this many entries. */
+const MAX_LIST_ENTRIES = 500;
+/** Fan-out ceiling per search call; mirrors context_search's MAX_SEARCH_SOURCES. */
+const MAX_SYSTEMS_PER_SEARCH = 8;
+const DEFAULT_HITS_PER_SYSTEM = 5;
+const MAX_HITS_PER_SYSTEM = 20;
+const SNIPPET_MAX = 300;
+/** Post-admission Fold deadline + admission budget -- same shape as
+ *  context_search's gated fan-out (fold-client routes every search through
+ *  the shared per-endpoint gate, so a burst queues instead of flooring Fold). */
+const FOLD_TIMEOUT_MS = 3500;
+const FOLD_ADMIT_WITHIN_MS = 12_000;
+
+function ok(payload: Record<string, unknown>) {
+  return { content: [{ type: "text", text: JSON.stringify(payload, null, 2) }] };
+}
+
+function err(code: string, message: string, extra: Record<string, unknown> = {}) {
+  return { content: [{ type: "text", text: JSON.stringify({ error: code, message, ...extra }) }] };
+}
+
+// ── Access checks ────────────────────────────────────────────────────
+
+export type JailGrant = "owner" | "named" | "public_fallback";
+
+/**
+ * May a JAILED agent read this memory system's content? Named entry (or
+ * ownership) always decides; the `*` fallback only counts for public-audience
+ * systems (see the module header for why internal `*` must not leak).
+ */
+export function jailReadAccess(row: MemorySystemRow, agentId: string | undefined): JailGrant | null {
+  if (!agentId) return null;
+  if (row.access_json.owners.includes(agentId)) return "owner";
+  const named = row.access_json.agents[agentId];
+  if (named) return named.r === true ? "named" : null;
+  if (row.audience === "public" && row.access_json.agents["*"]?.r === true) {
+    return "public_fallback";
+  }
+  return null;
+}
+
+/** Every memory system the calling agent may read through the jail. */
+export function grantedMemorySystems(
+  agentId: string | undefined,
+): Array<{ row: MemorySystemRow; via: JailGrant }> {
+  let systems: MemorySystemRow[];
+  try {
+    systems = listMemorySystems();
+  } catch {
+    return [];
+  }
+  const out: Array<{ row: MemorySystemRow; via: JailGrant }> = [];
+  for (const row of systems) {
+    const via = jailReadAccess(row, agentId);
+    if (via) out.push({ row, via });
+  }
+  return out;
+}
+
+/**
+ * The on-disk root the system's Fold project indexes -- `<system_root>/memory`
+ * for modern two-zone systems, the legacy engram shapes via inboxPath's
+ * fallbacks. MUST stay the same computation attachFoldToMemorySystem uses for
+ * the project's root_path, so search-hit `file_path`s (project-root-relative)
+ * resolve 1:1 through sandbox_search_get_file.
+ */
+export function indexedRootForSystem(row: MemorySystemRow): string {
+  return path.dirname(inboxPath(row.system_root));
+}
+
+// ── Fold client resolution (host-side; creds never enter the jail) ──
+
+const _clientCache = new Map<string, FoldClient>();
+
+/** Client for a system's fold binding: dedicated endpoint when the row names
+ *  one (mirrors context-sources getClientForSource), else the global client. */
+function clientForSystem(row: MemorySystemRow): FoldClient | null {
+  if (row.fold_endpoint_url && row.fold_token_var) {
+    const token = process.env[row.fold_token_var];
+    if (!token) return null;
+    const url = row.fold_endpoint_url.replace(/\/+$/, "");
+    const key = `${url}|${row.fold_token_var}`;
+    let client = _clientCache.get(key);
+    if (!client) {
+      client = new FoldClient(url, token);
+      _clientCache.set(key, client);
+    }
+    return client;
+  }
+  return getFoldClient();
+}
+
+// ── Path resolution: THE jail boundary for KB reads ──────────────────
+
+export type ResolvedFile =
+  | { ok: true; absPath: string; size: number }
+  | { ok: false; error: string; message: string };
+
+/**
+ * Resolve a caller-supplied relative path under a granted root. This is the
+ * security boundary between a jailed agent and the host filesystem -- every
+ * check here is deliberate:
+ *
+ * 1. Lexical rejections BEFORE any filesystem access: absolute paths (POSIX,
+ *    Windows drive, `~`), backslashes (never legitimate in these roots; on
+ *    POSIX they'd be literal filename bytes an operator never writes), NUL
+ *    bytes, `..` segments, oversized input.
+ * 2. The ROOT is canonicalised (realpath) first; a missing root fails closed.
+ * 3. Lexical containment of the joined path against the real root (belt and
+ *    braces -- unreachable after the `..` rejection, kept as a second wall).
+ * 4. The TARGET is canonicalised (realpath) -- this resolves symlinks INSIDE
+ *    the granted root, and the containment re-check after it blocks any
+ *    symlink that points outside (file or directory component). Case tricks
+ *    on case-insensitive filesystems normalise here too.
+ * 5. Only regular files pass. Encoded separators (`%2e%2e%2f`, …) are never
+ *    decoded -- they stay literal filename bytes that simply won't exist.
+ *
+ * A path that fails containment reports plain `not_found`-grade errors and
+ * never confirms whether anything exists outside the grant.
+ */
+export async function resolveFileUnderRoot(root: string, relPath: string): Promise<ResolvedFile> {
+  if (typeof relPath !== "string" || relPath.trim().length === 0) {
+    return { ok: false, error: "bad_path", message: "path must be a non-empty relative path" };
+  }
+  if (relPath.length > 1024) {
+    return { ok: false, error: "bad_path", message: "path too long (max 1024 chars)" };
+  }
+  if (relPath.includes("\0")) {
+    return { ok: false, error: "bad_path", message: "path contains a NUL byte" };
+  }
+  if (relPath.includes("\\")) {
+    return { ok: false, error: "bad_path", message: "backslashes are not allowed in paths -- use forward slashes" };
+  }
+  if (path.isAbsolute(relPath) || /^[A-Za-z]:/.test(relPath) || relPath.startsWith("~")) {
+    return { ok: false, error: "bad_path", message: "absolute paths are not allowed -- pass a path relative to the granted root" };
+  }
+  if (relPath.split("/").some((seg) => seg === "..")) {
+    return { ok: false, error: "bad_path", message: "'..' segments are not allowed" };
+  }
+
+  let realRoot: string;
+  try {
+    realRoot = await fs.realpath(root);
+  } catch {
+    return { ok: false, error: "root_missing", message: "the granted root does not exist on disk (tell the operator)" };
+  }
+
+  const joined = path.resolve(realRoot, relPath);
+  if (joined !== realRoot && !joined.startsWith(realRoot + path.sep)) {
+    return { ok: false, error: "bad_path", message: "path escapes the granted root" };
+  }
+
+  let realTarget: string;
+  try {
+    realTarget = await fs.realpath(joined);
+  } catch {
+    return { ok: false, error: "not_found", message: `no such file under the granted root: ${relPath}` };
+  }
+  if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
+    // A symlink inside the root points outside it. Same message shape as
+    // not_found -- do not confirm anything about the link target.
+    return { ok: false, error: "not_found", message: `no such file under the granted root: ${relPath}` };
+  }
+
+  let st;
+  try {
+    st = await fs.stat(realTarget);
+  } catch {
+    return { ok: false, error: "not_found", message: `no such file under the granted root: ${relPath}` };
+  }
+  if (!st.isFile()) {
+    return { ok: false, error: "not_a_file", message: `not a regular file: ${relPath} (omit \`path\` to list files)` };
+  }
+  return { ok: true, absPath: realTarget, size: st.size };
+}
+
+// ── Windowed read (operator-specified contract) ──────────────────────
+
+export type FileWindow = {
+  offset: number;
+  bytes_returned: number;
+  end_offset: number;
+  total_size: number;
+  /** True whenever the file continues past end_offset -- the read did NOT
+   *  return the rest of the file. Continue from next_offset. Never silent. */
+  trimmed: boolean;
+  next_offset: number | null;
+  /** Set when the caller asked for more than the returned window allowed:
+   *  the 10KB default cap (pass allow_large to exceed) or the hard ceiling. */
+  window_capped?: string;
+  encoding: "utf8" | "base64";
+  content: string;
+  note?: string;
+};
+
+/**
+ * Read `length` bytes at byte `offset`. Contract (operator-specified,
+ * 2026-07-03): any byte offset, any length; DEFAULT window 10KB; a single
+ * read beyond 10KB requires the explicit `allowLarge` override (hard ceiling
+ * 256KB either way); every response says whether it was trimmed and exactly
+ * where it stopped (bytes returned, end offset, total size) so the caller can
+ * continue from that point. Binary windows (NUL sniff) come back base64.
+ * A window cut mid-multibyte-UTF-8 shows replacement chars at the edges --
+ * re-read across the boundary if that matters.
+ */
+export async function readFileWindow(
+  absPath: string,
+  totalSize: number,
+  opts: { offset?: number; length?: number; allowLarge?: boolean },
+): Promise<FileWindow | { error: string; message: string }> {
+  const offset = opts.offset ?? 0;
+  if (!Number.isInteger(offset) || offset < 0) {
+    return { error: "bad_offset", message: "offset must be a non-negative integer (bytes)" };
+  }
+  const requested = opts.length ?? DEFAULT_WINDOW_BYTES;
+  if (!Number.isInteger(requested) || requested <= 0) {
+    return { error: "bad_length", message: "length must be a positive integer (bytes)" };
+  }
+
+  let effective = requested;
+  let windowCapped: string | undefined;
+  if (!opts.allowLarge && effective > DEFAULT_WINDOW_BYTES) {
+    effective = DEFAULT_WINDOW_BYTES;
+    windowCapped = `requested ${requested} bytes > the ${DEFAULT_WINDOW_BYTES}-byte default window; returned ${DEFAULT_WINDOW_BYTES}. Pass allow_large: true if you really need a bigger single read, or continue from next_offset.`;
+  }
+  if (effective > MAX_OVERRIDE_WINDOW_BYTES) {
+    effective = MAX_OVERRIDE_WINDOW_BYTES;
+    windowCapped = `requested ${requested} bytes > the ${MAX_OVERRIDE_WINDOW_BYTES}-byte hard ceiling; returned ${MAX_OVERRIDE_WINDOW_BYTES}. Continue from next_offset.`;
+  }
+
+  if (offset >= totalSize) {
+    return {
+      offset,
+      bytes_returned: 0,
+      end_offset: offset,
+      total_size: totalSize,
+      trimmed: false,
+      next_offset: null,
+      encoding: "utf8",
+      content: "",
+      note: totalSize === 0 ? "file is empty" : `offset ${offset} is at/beyond end of file (total_size ${totalSize})`,
+    };
+  }
+
+  const buf = Buffer.alloc(Math.min(effective, totalSize - offset));
+  let handle: fs.FileHandle | null = null;
+  let bytesRead = 0;
+  try {
+    handle = await fs.open(absPath, "r");
+    const res = await handle.read(buf, 0, buf.length, offset);
+    bytesRead = res.bytesRead;
+  } finally {
+    await handle?.close();
+  }
+
+  const window = buf.subarray(0, bytesRead);
+  const isBinary = window.includes(0);
+  const endOffset = offset + bytesRead;
+  const trimmed = endOffset < totalSize;
+  return {
+    offset,
+    bytes_returned: bytesRead,
+    end_offset: endOffset,
+    total_size: totalSize,
+    trimmed,
+    next_offset: trimmed ? endOffset : null,
+    ...(windowCapped ? { window_capped: windowCapped } : {}),
+    encoding: isBinary ? "base64" : "utf8",
+    content: isBinary ? window.toString("base64") : window.toString("utf8"),
+  };
+}
+
+// ── Bounded listing (get_file without `path`) ────────────────────────
+
+/** Walk a granted root: regular files only, dot-entries and symlinks skipped
+ *  (symlinked dirs could cycle or escape; reads still go through realpath
+ *  containment regardless). Capped at MAX_LIST_ENTRIES. */
+export async function listFilesUnderRoot(
+  root: string,
+): Promise<{ files: Array<{ path: string; size: number }>; truncated: boolean } | { error: string; message: string }> {
+  let realRoot: string;
+  try {
+    realRoot = await fs.realpath(root);
+  } catch {
+    return { error: "root_missing", message: "the granted root does not exist on disk (tell the operator)" };
+  }
+  const files: Array<{ path: string; size: number }> = [];
+  let truncated = false;
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    if (truncated) return;
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (truncated) return;
+      if (e.name.startsWith(".")) continue;
+      if (e.isSymbolicLink()) continue;
+      const childRel = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        await walk(path.join(dir, e.name), childRel);
+      } else if (e.isFile()) {
+        if (files.length >= MAX_LIST_ENTRIES) {
+          truncated = true;
+          return;
+        }
+        let size = 0;
+        try {
+          size = (await fs.stat(path.join(dir, e.name))).size;
+        } catch {
+          continue;
+        }
+        files.push({ path: childRel, size });
+      }
+    }
+  };
+  await walk(realRoot, "");
+  return { files, truncated };
+}
+
+// ── sandbox_memory_search ────────────────────────────────────────────
+
+type SystemSearchOutcome = {
+  system: string;
+  title: string | null;
+  audience: string;
+  hits: Array<{
+    path: string;
+    lines?: string;
+    score?: number;
+    snippet: string;
+    sections?: Array<{ lines: string; score?: number }>;
+  }>;
+  indexed_memories?: number;
+  note?: string;
+};
+
+function lineRange(r: { line_start?: number; line_end?: number }): string | undefined {
+  if (r.line_start != null && r.line_end != null) return `${r.line_start}-${r.line_end}`;
+  if (r.line_start != null) return `${r.line_start}`;
+  return undefined;
+}
+
+function truncateSnippet(s: string): string {
+  const clean = s.replace(/\s+/g, " ").trim();
+  return clean.length > SNIPPET_MAX ? `${clean.slice(0, SNIPPET_MAX - 1)}…` : clean;
+}
+
+async function searchOneSystem(
+  row: MemorySystemRow,
+  query: string,
+  limit: number,
+): Promise<SystemSearchOutcome> {
+  const base: SystemSearchOutcome = {
+    system: row.slug,
+    title: row.title,
+    audience: row.audience,
+    hits: [],
+  };
+  const projectRef = row.fold_project_id || row.fold_project;
+  if (!projectRef) {
+    return {
+      ...base,
+      note: `system '${row.slug}' is granted to you but has NO search index attached -- searching it is not possible right now. Ask the operator to attach its index (Memories UI), or fetch files directly with sandbox_search_get_file({ memory_system: "${row.slug}" }).`,
+    };
+  }
+  const client = clientForSystem(row);
+  if (!client) {
+    return {
+      ...base,
+      note: `system '${row.slug}' is granted to you but its search backend is not reachable from this host -- tell the operator.`,
+    };
+  }
+
+  const { results } = await client.search(
+    projectRef,
+    { query, limit },
+    { timeoutMs: FOLD_TIMEOUT_MS, admitWithinMs: FOLD_ADMIT_WITHIN_MS },
+  );
+
+  if (results.length === 0) {
+    // Never a bare empty list: distinguish "indexed but no match" from
+    // "granted but the index is EMPTY" (the k8s memory-system indexing gap).
+    let total: number | null = null;
+    try {
+      total = (await client.getProjectStats(projectRef)).total_memories;
+    } catch {
+      /* stats are best-effort colour on an empty result */
+    }
+    if (total === 0) {
+      return {
+        ...base,
+        indexed_memories: 0,
+        note: `system '${row.slug}' is granted to you but has 0 indexed memories -- the search index is EMPTY, so no query will match until it is (re)indexed. Its files may still exist: try sandbox_search_get_file({ memory_system: "${row.slug}" }) to list and read them directly, and report the empty index to the operator.`,
+      };
+    }
+    return {
+      ...base,
+      ...(total != null ? { indexed_memories: total } : {}),
+      note: `no matches in '${row.slug}' for this query${total != null ? ` (${total} memories indexed)` : ""} -- try different wording.`,
+    };
+  }
+
+  return {
+    ...base,
+    hits: results.map((r: FoldSearchResult) => {
+      const filePath = typeof r.metadata?.file_path === "string" ? (r.metadata.file_path as string) : "";
+      const lines = lineRange(r);
+      const sections = (r.related_sections ?? [])
+        .map((s) => ({ lines: lineRange(s) ?? "", score: s.combined_score ?? s.score }))
+        .filter((s) => s.lines);
+      return {
+        path: filePath || (r.title ?? ""),
+        ...(lines ? { lines } : {}),
+        score: r.combined_score ?? r.score,
+        snippet: truncateSnippet(r.snippet || r.content || r.title || ""),
+        ...(sections.length > 0 ? { sections } : {}),
+      };
+    }),
+  };
+}
+
+export function createSandboxMemorySearchTool(callerAgentId: string) {
+  return {
+    name: "sandbox_memory_search",
+    label: "Search granted memory systems",
+    description:
+      "Semantic search across the memory systems / knowledge bases you have been granted read access to. " +
+      "Runs on the host -- you get snippets with file paths and line ranges; fetch any hit's full content with " +
+      "sandbox_search_get_file. Call WITHOUT a query to list your granted sources (memory systems + shared workspaces).",
+    parameters: {
+      type: "object",
+      properties: {
+        query: {
+          type: "string",
+          description:
+            "Natural-language search query (semantic, not keyword). Omit to list the sources you can search/read instead.",
+        },
+        system: {
+          type: "string",
+          description: "Optional memory-system slug to search only that system (must be granted to you).",
+        },
+        limit: {
+          type: "number",
+          description: `Max hits per system (default ${DEFAULT_HITS_PER_SYSTEM}, max ${MAX_HITS_PER_SYSTEM}).`,
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const query = typeof params.query === "string" ? params.query.trim() : "";
+        const systemFilter = typeof params.system === "string" ? params.system.trim() : "";
+        const limitRaw = Number(params.limit);
+        const limit = Math.min(
+          MAX_HITS_PER_SYSTEM,
+          Math.max(1, Number.isFinite(limitRaw) ? Math.floor(limitRaw) : DEFAULT_HITS_PER_SYSTEM),
+        );
+
+        const granted = grantedMemorySystems(callerAgentId);
+
+        // No query -> discovery: list every source this agent can reach.
+        if (!query) {
+          const shares = listSharesForAgent(callerAgentId);
+          const workspaces: Array<Record<string, unknown>> = [];
+          for (const share of shares) {
+            const ws = await workspaceGet(share.workspaceId);
+            workspaces.push({
+              workspace: share.workspaceId,
+              ...(ws?.slug ? { slug: ws.slug } : {}),
+              ...(ws?.name ? { name: ws.name } : {}),
+              readable: !!ws?.localPath,
+            });
+          }
+          return ok({
+            memory_systems: granted.map(({ row, via }) => ({
+              system: row.slug,
+              title: row.title,
+              audience: row.audience,
+              searchable: !!(row.fold_project_id || row.fold_project),
+              granted_via: via,
+            })),
+            shared_workspaces: workspaces,
+            hint:
+              granted.length === 0 && workspaces.length === 0
+                ? "No memory systems or workspaces are granted to you. Ask the operator to grant access (Memories UI / sandbox_workspace_share). Your own workspace KNOWLEDGE/ files are still loaded into your prompt."
+                : "Search memory systems with sandbox_memory_search({ query }). Read/list files from any source with sandbox_search_get_file({ memory_system | workspace, path? }).",
+          });
+        }
+
+        let targets = granted;
+        if (systemFilter) {
+          targets = granted.filter(({ row }) => row.slug === systemFilter);
+          if (targets.length === 0) {
+            return err(
+              "not_granted",
+              `memory system '${systemFilter}' is not granted to you (or does not exist). Call sandbox_memory_search({}) to list your granted sources.`,
+            );
+          }
+        }
+        if (targets.length === 0) {
+          return err(
+            "no_sources",
+            "No memory systems are granted to you, so there is nothing to search. Ask the operator to grant read access via the Memories UI. Your own workspace KNOWLEDGE/ files are still loaded into your prompt.",
+          );
+        }
+
+        let skippedSystems: string[] = [];
+        if (targets.length > MAX_SYSTEMS_PER_SEARCH) {
+          skippedSystems = targets.slice(MAX_SYSTEMS_PER_SEARCH).map(({ row }) => row.slug);
+          targets = targets.slice(0, MAX_SYSTEMS_PER_SEARCH);
+        }
+
+        const settled = await Promise.allSettled(
+          targets.map(({ row }) => searchOneSystem(row, query, limit)),
+        );
+        const systems: SystemSearchOutcome[] = [];
+        for (let i = 0; i < settled.length; i++) {
+          const outcome = settled[i];
+          const row = targets[i].row;
+          if (outcome.status === "fulfilled") {
+            systems.push(outcome.value);
+            continue;
+          }
+          const name = (outcome.reason as { name?: unknown } | null)?.name;
+          const why =
+            name === "GateSkippedError"
+              ? "search backend at capacity -- retry shortly"
+              : name === "GateTimeoutError" || name === "TimeoutError"
+                ? "search timed out -- retry shortly"
+                : `search failed: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`;
+          systems.push({ system: row.slug, title: row.title, audience: row.audience, hits: [], note: why });
+        }
+
+        const totalHits = systems.reduce((n, s) => n + s.hits.length, 0);
+        return ok({
+          query,
+          systems,
+          total_hits: totalHits,
+          ...(skippedSystems.length > 0
+            ? { skipped_systems: skippedSystems, skipped_note: `more than ${MAX_SYSTEMS_PER_SEARCH} granted systems; pass system: "<slug>" to search a skipped one` }
+            : {}),
+          hint: "Fetch a hit's content with sandbox_search_get_file({ memory_system: \"<system>\", path: \"<path>\" }) -- add offset/length (bytes) for big files.",
+        });
+      } catch (e) {
+        return err("search_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}
+
+// ── sandbox_search_get_file ──────────────────────────────────────────
+
+export function createSandboxSearchGetFileTool(callerAgentId: string) {
+  return {
+    name: "sandbox_search_get_file",
+    label: "Read a granted knowledge file",
+    description:
+      "Read a file from a memory system or shared workspace you have been granted access to. " +
+      "Pass the path exactly as returned by sandbox_memory_search. Reads a byte window: default 10KB from `offset`; " +
+      "the response always tells you the total size and where the window ended (`next_offset`) so you can continue. " +
+      "Omit `path` to list the readable files of a source.",
+    parameters: {
+      type: "object",
+      properties: {
+        memory_system: {
+          type: "string",
+          description: "Memory-system slug to read from (as listed by sandbox_memory_search). Pass this OR `workspace`.",
+        },
+        workspace: {
+          type: "string",
+          description: "Shared-workspace id or slug to read from. Pass this OR `memory_system`.",
+        },
+        path: {
+          type: "string",
+          description: "Relative path within the source (as returned by sandbox_memory_search or the listing). Omit to list files.",
+        },
+        offset: {
+          type: "number",
+          description: "Byte offset to start reading from (default 0).",
+        },
+        length: {
+          type: "number",
+          description: `Bytes to read (default ${DEFAULT_WINDOW_BYTES}). Reads above ${DEFAULT_WINDOW_BYTES} bytes need allow_large: true.`,
+        },
+        allow_large: {
+          type: "boolean",
+          description: `Explicitly allow a single read larger than the ${DEFAULT_WINDOW_BYTES}-byte default window (hard ceiling ${MAX_OVERRIDE_WINDOW_BYTES}). Prefer paging with offset unless you truly need one big read.`,
+        },
+      },
+    },
+    async execute(_id: string, params: Record<string, unknown>) {
+      try {
+        const systemSlug = typeof params.memory_system === "string" ? params.memory_system.trim() : "";
+        const workspaceRef = typeof params.workspace === "string" ? params.workspace.trim() : "";
+        const relPath = typeof params.path === "string" ? params.path.trim() : "";
+
+        if (!!systemSlug === !!workspaceRef) {
+          return err(
+            "bad_source",
+            "Pass exactly one of `memory_system` (slug) or `workspace` (id/slug). Call sandbox_memory_search({}) to list your granted sources.",
+          );
+        }
+
+        // Resolve the granted root. Fail-closed: no grant, no root.
+        let root: string;
+        let sourceLabel: Record<string, unknown>;
+        if (systemSlug) {
+          const row = getMemorySystem(systemSlug);
+          if (!row || !jailReadAccess(row, callerAgentId)) {
+            return err(
+              "not_granted",
+              `memory system '${systemSlug}' is not granted to you (or does not exist). Call sandbox_memory_search({}) to list your granted sources.`,
+            );
+          }
+          root = indexedRootForSystem(row);
+          sourceLabel = { memory_system: row.slug };
+        } else {
+          const ws = await workspaceGet(workspaceRef);
+          const share = ws ? getShare(callerAgentId, ws.id) : null;
+          if (!ws || !share) {
+            return err(
+              "not_granted",
+              `workspace '${workspaceRef}' is not shared with you (or does not exist). Call sandbox_memory_search({}) to list your granted sources.`,
+            );
+          }
+          if (!ws.localPath) {
+            return err("root_missing", `workspace '${workspaceRef}' has no files on disk (tell the operator)`);
+          }
+          root = ws.localPath;
+          sourceLabel = { workspace: ws.id, ...(ws.slug ? { slug: ws.slug } : {}) };
+        }
+
+        // Listing mode.
+        if (!relPath) {
+          const listing = await listFilesUnderRoot(root);
+          if ("error" in listing) return err(listing.error, listing.message);
+          return ok({
+            ...sourceLabel,
+            files: listing.files,
+            count: listing.files.length,
+            ...(listing.truncated
+              ? { truncated: true, note: `more than ${MAX_LIST_ENTRIES} files; listing truncated` }
+              : {}),
+            ...(listing.files.length === 0
+              ? { note: "this source currently has no readable files -- it exists but is empty" }
+              : {}),
+            hint: "Read one with sandbox_search_get_file({ ..., path: \"<path>\" }).",
+          });
+        }
+
+        const resolved = await resolveFileUnderRoot(root, relPath);
+        if (!resolved.ok) return err(resolved.error, resolved.message);
+
+        const window = await readFileWindow(resolved.absPath, resolved.size, {
+          offset: typeof params.offset === "number" ? params.offset : undefined,
+          length: typeof params.length === "number" ? params.length : undefined,
+          allowLarge: params.allow_large === true,
+        });
+        if ("error" in window) return err(window.error, window.message);
+
+        return ok({ ...sourceLabel, path: relPath, ...window });
+      } catch (e) {
+        return err("get_file_failed", e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+}

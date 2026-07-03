@@ -43,14 +43,12 @@
 #   admin enable  <agent-id>      grant NOPASSWD sudoers to run sandbox-agent
 #   admin disable <agent-id>      revoke it
 #
-#   bind create                   read-only bind-mount a directory into a
-#     --user <sandbox-user>       sandboxed agent's home workspaces area.
-#     --source <path>             Used by the plugin to share named
-#     --mount <path>              workspaces with sandbox agents.
-#     [--read-only]               Mount path must be under
-#                                 /home/<user>/workspaces/.
-#   bind remove --mount <path>
-#   bind list   [--user <name>]
+#   bind ...                      RETIRED (2026-07-03). Workspace shares are
+#                                 pure DB access grants served host-side by
+#                                 the plugin's sandbox KB tools
+#                                 (sandbox_search_get_file); nothing is
+#                                 mounted. Bind mounts needed CAP_SYS_ADMIN,
+#                                 which k8s pods lack.
 #
 #   check  [<agent-id>] [--gateway-user <name>]
 #   repair [--prune]
@@ -711,100 +709,6 @@ _issue() {
     "$1" "$2" "$3" "$4" "$5"
 }
 
-cmd_bind_create() {
-  local user="" source="" mount="" read_only=0
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --user)       user="$2";   shift 2 ;;
-      --source)     source="$2"; shift 2 ;;
-      --mount)      mount="$2";  shift 2 ;;
-      --read-only)  read_only=1; shift ;;
-      *) die "unknown flag: $1" ;;
-    esac
-  done
-  [ -n "$user" ]   || die "bind create requires --user"
-  [ -n "$source" ] || die "bind create requires --source"
-  [ -n "$mount" ]  || die "bind create requires --mount"
-
-  getent passwd "$user" >/dev/null 2>&1 || die "user '$user' does not exist"
-  [ -d "$source" ] || die "source path '$source' is not a directory"
-
-  # Guard: mount path must be inside the agent's home workspaces dir.
-  # This is the anti-escape check: prevents a caller from asking us to
-  # mount onto / or /etc or the gateway user's home.
-  local user_home; user_home=$(getent passwd "$user" | cut -d: -f6)
-  case "$mount" in
-    "$user_home"/workspaces/*) ;;
-    *) die "mount path must be under $user_home/workspaces/ (got '$mount')" ;;
-  esac
-
-  require_sudo
-
-  # Ensure the parent directory exists and the mount point itself exists as
-  # an empty directory (bind-mount requires an existing target).
-  sudo -u "$user" mkdir -p "$mount"
-
-  # Idempotent: if something is already mounted at $mount, assume it's ours.
-  if mountpoint -q "$mount" 2>/dev/null; then
-    echo "already-mounted: $mount" >&2
-    return 0
-  fi
-
-  local opts="bind"
-  [ "$read_only" -eq 1 ] && opts="bind,ro"
-
-  sudo mount -o "$opts" "$source" "$mount"
-
-  # If read-only requested, some kernels need a remount pass to enforce it.
-  if [ "$read_only" -eq 1 ]; then
-    sudo mount -o remount,bind,ro "$mount" 2>/dev/null || true
-  fi
-
-  echo "mounted: $source -> $mount${read_only:+ (ro)}"
-}
-
-cmd_bind_remove() {
-  local mount=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --mount) mount="$2"; shift 2 ;;
-      *) die "unknown flag: $1" ;;
-    esac
-  done
-  [ -n "$mount" ] || die "bind remove requires --mount"
-
-  require_sudo
-
-  if ! mountpoint -q "$mount" 2>/dev/null; then
-    echo "not-mounted: $mount" >&2
-    return 0
-  fi
-
-  sudo umount "$mount"
-  echo "unmounted: $mount"
-}
-
-cmd_bind_list() {
-  local user=""
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --user) user="$2"; shift 2 ;;
-      *) die "unknown flag: $1" ;;
-    esac
-  done
-
-  # List bind mounts under /home/<uid>/workspaces/. Filter by user if given.
-  # Output format: <mount-path>\t<source>
-  local pattern="/home/.*/workspaces/"
-  [ -n "$user" ] && pattern="/home/$user/workspaces/"
-
-  findmnt -t none -T / --output TARGET,SOURCE,FSROOT --pairs 2>/dev/null | \
-    awk -v pat="$pattern" '
-      match($0, /TARGET="([^"]+)" SOURCE="([^"]+)" FSROOT="([^"]+)"/, m) {
-        if (m[1] ~ pat) print m[1] "\t" m[2] m[3]
-      }'
-}
-
 # Effective sandbox backend for an agent: per-agent file first
 # (<cfg-dir>/agents/<id>/agent.json -> agent.sandbox.backend), then any inline
 # agents.list entry, then the global sandbox.backend default. Echoes the backend
@@ -1050,11 +954,12 @@ main() {
       esac ;;
     share)
       # DEPRECATED (2026-04-16): the pkg-style named-share + ACL-group system
-      # has been superseded by the gateway's named-workspace model combined
-      # with `bind` for sandbox read-only mounts. New sharing flows should use
-      # the `sandbox_workspace_share` plugin tool. This subcommand is retained
-      # for backwards compatibility on existing installs and prints a warning.
-      echo "warn: 'sandbox-agent share *' is deprecated; use the sandbox_workspace_share plugin tool (or 'sandbox-agent bind' for direct mounts)" >&2
+      # has been superseded by the gateway's named-workspace model. New sharing
+      # flows should use the `sandbox_workspace_share` plugin tool (a pure
+      # access grant; the agent reads via sandbox_search_get_file). This
+      # subcommand is retained for backwards compatibility on existing
+      # installs and prints a warning.
+      echo "warn: 'sandbox-agent share *' is deprecated; use the sandbox_workspace_share plugin tool" >&2
       local sub="${1:-}"; shift || true
       case "$sub" in
         create) [ $# -eq 1 ] || { usage; exit 2; }; cmd_share_create "$1" ;;
@@ -1083,16 +988,11 @@ main() {
         *) usage; exit 2 ;;
       esac ;;
     bind)
-      # Workspace bind-mounts: read-only mount of a gateway-owned directory
-      # into a sandboxed agent's home. Used by the plugin to share named
-      # workspaces with sandbox agents without exposing writable access.
-      local sub="${1:-}"; shift || true
-      case "$sub" in
-        create) cmd_bind_create "$@" ;;
-        remove) cmd_bind_remove "$@" ;;
-        list)   cmd_bind_list   "$@" ;;
-        *) usage; exit 2 ;;
-      esac ;;
+      # RETIRED (2026-07-03): workspace shares are pure DB access grants now,
+      # served host-side by the sandbox_search_get_file plugin tool. Bind
+      # mounts needed CAP_SYS_ADMIN (absent in k8s pods -- they failed on
+      # every tenant) and the jail's fs-bridge never exposed them anyway.
+      die "'sandbox-agent bind' is retired -- shares are access grants served by the plugin's sandbox KB tools (sandbox_search_get_file); nothing is mounted" ;;
     check)  cmd_check "$@" ;;
     repair) cmd_repair "$@" ;;
     -h|--help|help|"") usage; [ -z "$group" ] && exit 2 || exit 0 ;;

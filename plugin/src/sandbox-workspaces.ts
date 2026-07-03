@@ -1,34 +1,32 @@
 /**
- * Sandbox workspace sharing -- DB ops + mount reconciliation.
+ * Sandbox workspace sharing -- pure ACCESS GRANTS (DB rows), no mounts.
  *
- * A sandboxed agent can read files from one or more named workspaces owned
- * by main. Each "share" is a row in `sandbox_workspace_shares` plus a
- * read-only bind-mount of the workspace's localPath into the sandboxed
- * agent's uid home at `/home/<sandbox-user>/workspaces/<workspace-slug>`.
+ * A "share" is one row in `sandbox_workspace_shares`: it grants a sandboxed
+ * agent read access to a named workspace, served entirely HOST-SIDE by the
+ * sandbox KB proxy tools (`sandbox_search_get_file` lists/reads granted
+ * files; see tools/sandbox-memory-search.ts). Nothing is materialised on
+ * disk: no bind mounts, no symlinks, no ACL copies. Revocation is dropping
+ * the row.
  *
- * The DB is the source of truth. On gateway startup we reconcile the
- * filesystem against the DB: create missing mounts, remove orphans.
- *
- * Actual mount operations are delegated to the sandbox-agent CLI (sudo'd
- * `mount --bind -o ro`), because the gateway user cannot mount directly.
- * This module is DB-only; call the CLI separately for mount/unmount.
+ * HISTORY (2026-07-03): shares used to also bind-mount the workspace into
+ * the agent's uid home (`mount --bind -o ro` via the sandbox-agent CLI).
+ * That transport was retired: bind mounts need CAP_SYS_ADMIN, which k8s
+ * tenant pods don't have -- the mount failed on EVERY tenant, forever, and
+ * boot reconcile re-failed it invisibly each roll. Even where it worked
+ * (bare-metal), the jail's fs-bridge never whitelisted the mount path, so
+ * `read`/`sandbox_search` couldn't see it anyway. Rows written by old builds
+ * simply START WORKING as grants under the proxy tools -- no migration; the
+ * legacy `mountPath` column is ignored (kept in the schema so old rows load).
  */
-import { execFile as execFileCb } from "child_process";
-import { promisify } from "util";
 import { getDb, sqlParams } from "./db.js";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import type { Workspace } from "./types.js";
-
-const execFile = promisify(execFileCb);
-
-const SANDBOX_AGENT_CLI = "/usr/local/bin/sandbox-agent";
 
 export interface SandboxWorkspaceShare {
   agentId: string;
   workspaceId: string;
   sharedAt: string;
   sharedBy: string;
-  mountPath: string;
 }
 
 // ── DB ops ───────────────────────────────────────────────────────────
@@ -36,7 +34,7 @@ export interface SandboxWorkspaceShare {
 export function listSharesForAgent(agentId: string): SandboxWorkspaceShare[] {
   const db = getDb();
   const rows = db.prepare(
-    "SELECT agentId, workspaceId, sharedAt, sharedBy, mountPath FROM sandbox_workspace_shares WHERE agentId = ? ORDER BY sharedAt",
+    "SELECT agentId, workspaceId, sharedAt, sharedBy FROM sandbox_workspace_shares WHERE agentId = ? ORDER BY sharedAt",
   ).all(...sqlParams(agentId)) as unknown as SandboxWorkspaceShare[];
   return rows;
 }
@@ -52,7 +50,7 @@ export function listAgentsWithShareForWorkspace(workspaceId: string): string[] {
 export function getShare(agentId: string, workspaceId: string): SandboxWorkspaceShare | null {
   const db = getDb();
   const row = db.prepare(
-    "SELECT agentId, workspaceId, sharedAt, sharedBy, mountPath FROM sandbox_workspace_shares WHERE agentId = ? AND workspaceId = ?",
+    "SELECT agentId, workspaceId, sharedAt, sharedBy FROM sandbox_workspace_shares WHERE agentId = ? AND workspaceId = ?",
   ).get(...sqlParams(agentId, workspaceId)) as unknown as SandboxWorkspaceShare | undefined;
   return row ?? null;
 }
@@ -61,19 +59,19 @@ export function insertShare(params: {
   agentId: string;
   workspaceId: string;
   sharedBy: string;
-  mountPath: string;
 }): SandboxWorkspaceShare {
   const db = getDb();
   const sharedAt = new Date().toISOString();
+  // mountPath is a legacy column (NOT NULL DEFAULT ''); new grants leave it
+  // empty -- nothing reads it any more.
   db.prepare(
-    "INSERT OR REPLACE INTO sandbox_workspace_shares (agentId, workspaceId, sharedAt, sharedBy, mountPath) VALUES (?, ?, ?, ?, ?)",
-  ).run(...sqlParams(params.agentId, params.workspaceId, sharedAt, params.sharedBy, params.mountPath));
+    "INSERT OR REPLACE INTO sandbox_workspace_shares (agentId, workspaceId, sharedAt, sharedBy, mountPath) VALUES (?, ?, ?, ?, '')",
+  ).run(...sqlParams(params.agentId, params.workspaceId, sharedAt, params.sharedBy));
   return {
     agentId: params.agentId,
     workspaceId: params.workspaceId,
     sharedAt,
     sharedBy: params.sharedBy,
-    mountPath: params.mountPath,
   };
 }
 
@@ -92,107 +90,4 @@ export async function resolveShareWorkspace(workspaceId: string): Promise<Worksp
   } catch {
     return null;
   }
-}
-
-// ── Mount ops (delegated to CLI) ─────────────────────────────────────
-
-/**
- * Compute the mount path inside a sandbox agent's home for a given workspace.
- * Kept in one place so the CLI, DB, and UI agree on the location.
- */
-export function mountPathForShare(sandboxUser: string, workspaceSlug: string): string {
-  return `/home/${sandboxUser}/workspaces/${workspaceSlug}`;
-}
-
-export interface MountShareParams {
-  sandboxUser: string;
-  sourcePath: string;
-  mountPath: string;
-}
-
-/** Ask the sandbox-agent CLI to create a read-only bind-mount for one share. */
-export async function mountShare(params: MountShareParams): Promise<void> {
-  await execFile("sudo", [
-    "-n",
-    SANDBOX_AGENT_CLI,
-    "bind", "create",
-    "--user", params.sandboxUser,
-    "--source", params.sourcePath,
-    "--mount", params.mountPath,
-    "--read-only",
-  ], { timeout: 30_000 });
-}
-
-/** Ask the CLI to tear down a bind-mount. Idempotent. */
-export async function unmountShare(mountPath: string): Promise<void> {
-  try {
-    await execFile("sudo", [
-      "-n",
-      SANDBOX_AGENT_CLI,
-      "bind", "remove",
-      "--mount", mountPath,
-    ], { timeout: 15_000 });
-  } catch {
-    // Best effort. Stale or already-unmounted entries are non-fatal.
-  }
-}
-
-/**
- * Reconcile mounts against the DB. Called on gateway startup.
- * Current v1 behaviour: re-issue `share mount` for every row. The CLI is
- * idempotent (no-ops if already mounted). A later pass can also detect
- * stale mounts on disk and unmount them.
- */
-export async function reconcileMountsOnStartup(
-  logger: { info: (m: string) => void; warn: (m: string) => void },
-): Promise<void> {
-  const db = getDb();
-  const rows = db.prepare(
-    "SELECT agentId, workspaceId, mountPath FROM sandbox_workspace_shares",
-  ).all() as Array<{ agentId: string; workspaceId: string; mountPath: string }>;
-
-  if (rows.length === 0) return;
-
-  // Group by agent so we only look up each agent's sandbox user once.
-  const byAgent = new Map<string, Array<{ workspaceId: string; mountPath: string }>>();
-  for (const row of rows) {
-    if (!byAgent.has(row.agentId)) byAgent.set(row.agentId, []);
-    byAgent.get(row.agentId)!.push({ workspaceId: row.workspaceId, mountPath: row.mountPath });
-  }
-
-  for (const [agentId, shares] of byAgent) {
-    // We don't know the sandbox user here without reading openclaw.json;
-    // the CLI `share mount` accepts a --mount path and bind-mounts to it.
-    // The mount path already encodes the user, so we pass through.
-    for (const share of shares) {
-      const ws = await resolveShareWorkspace(share.workspaceId);
-      if (!ws || !ws.localPath) {
-        logger.warn(
-          `sandbox-workspaces: skipping reconcile for agent=${agentId} workspace=${share.workspaceId} (workspace missing)`,
-        );
-        continue;
-      }
-      try {
-        // Derive sandbox user from mount path: /home/<user>/workspaces/<slug>
-        const match = /^\/home\/([^/]+)\/workspaces\//.exec(share.mountPath);
-        const sandboxUser = match?.[1];
-        if (!sandboxUser) {
-          logger.warn(
-            `sandbox-workspaces: invalid mountPath ${share.mountPath} for agent=${agentId}`,
-          );
-          continue;
-        }
-        await mountShare({
-          sandboxUser,
-          sourcePath: ws.localPath,
-          mountPath: share.mountPath,
-        });
-      } catch (err) {
-        logger.warn(
-          `sandbox-workspaces: reconcile failed for agent=${agentId} workspace=${share.workspaceId}: ${String(err)}`,
-        );
-      }
-    }
-  }
-  logger.info(`sandbox-workspaces: reconciled ${rows.length} share mount(s)`);
 }

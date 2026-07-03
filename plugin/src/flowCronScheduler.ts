@@ -25,7 +25,7 @@ import {
   fireCompiledTrigger,
   getAllFlowTriggerSubscriptions,
 } from "./flowTriggerRuntime.js";
-import type { FlowTriggerSubscription } from "./flowTriggerRegistry.js";
+import { setFlowTriggerState, type FlowTriggerSubscription } from "./flowTriggerRegistry.js";
 
 const TICK_INTERVAL_MS = 30_000;
 
@@ -111,6 +111,19 @@ async function tick(api: OpenClawPluginApi): Promise<void> {
           api.logger.warn(
             `[flow-cron] fire failed for ${subscription.flowName}/${subscription.id}: ${outcome.error ?? "unknown"}`,
           );
+          // A trigger whose flow has no accepted build (or whose artifact
+          // vanished) can never succeed until someone recompiles. Left
+          // active, it fires into the void on every slot forever (live
+          // incident: support-ticket-hourly-response, hourly, silently).
+          // Disable it with the failure recorded on its fire history;
+          // accepting a new build re-registers the flow's trigger rows
+          // active, so this self-heals on the next compile.
+          if (outcome.code === "no_build" || outcome.code === "artifact_missing") {
+            setFlowTriggerState({ subscription, state: "disabled" });
+            api.logger.warn(
+              `[flow-cron] DISABLED trigger ${subscription.flowName}/${subscription.id} (${outcome.code}) -- it cannot succeed until the flow is recompiled and accepted; flow_build reactivates it`,
+            );
+          }
         }
       } catch (err) {
         api.logger.warn(

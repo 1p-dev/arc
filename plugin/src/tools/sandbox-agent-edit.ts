@@ -12,10 +12,9 @@
  * This gives us one place to audit, one place to refuse, and one place
  * to extend when new editable aspects get added.
  */
-import { composeAgentsIntoConfig } from "../config-write.js";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { getConfigPath, workspaceDir } from "../openclaw-paths.js";
+import { workspaceDir } from "../openclaw-paths.js";
 
 import { assertOwnerOrThrow } from "../agent-ownership.js";
 import { setAgentToolConfig, deleteAgentToolConfig } from "../agent-tool-config.js";
@@ -25,9 +24,6 @@ import {
   deleteShare,
   getShare,
   listSharesForAgent,
-  mountPathForShare,
-  mountShare,
-  unmountShare,
 } from "../sandbox-workspaces.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
@@ -64,25 +60,6 @@ function sanitiseKnowledgePath(relPath: string): string | null {
   if (!normalised.startsWith("KNOWLEDGE/")) return null;
   if (!/^KNOWLEDGE\/[a-z0-9][a-z0-9._-]{0,120}\.md$/i.test(normalised)) return null;
   return normalised;
-}
-
-async function readSandboxUser(agentId: string): Promise<string | null> {
-  try {
-    const raw = await fs.readFile(getConfigPath(), "utf-8");
-    const config = composeAgentsIntoConfig(JSON.parse(raw));
-    const list = config?.agents?.list;
-    if (!Array.isArray(list)) return null;
-    const entry = list.find((a: { id: string; sandbox?: { ssh?: { target?: string } } }) => a.id === agentId);
-    const target = entry?.sandbox?.ssh?.target;
-    if (!target || typeof target !== "string") return null;
-    const at = target.indexOf("@");
-    if (at <= 0) return null;
-    const user = target.slice(0, at);
-    if (!/^[a-z][a-z0-9-]*$/.test(user)) return null;
-    return user;
-  } catch {
-    return null;
-  }
 }
 
 export function createSandboxAgentEditTool(callerAgentId: string) {
@@ -216,15 +193,15 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
         summary.knowledge = results;
       }
 
-      // 4. Workspace shares
+      // 4. Workspace shares -- pure access grants (DB rows) served host-side
+      // by the agent's sandbox_search_get_file tool. Nothing is mounted.
       if (Array.isArray(edits.shareWorkspaces) && edits.shareWorkspaces.length > 0) {
-        const sandboxUser = await readSandboxUser(agentId);
-        const shareResults: Array<{ workspaceId: string; action: string; error?: string; mountPath?: string }> = [];
+        const shareResults: Array<{ workspaceId: string; action: string; error?: string }> = [];
         for (const workspaceId of edits.shareWorkspaces) {
           try {
             const existing = getShare(agentId, workspaceId);
             if (existing) {
-              shareResults.push({ workspaceId, action: "already_shared", mountPath: existing.mountPath });
+              shareResults.push({ workspaceId, action: "already_shared" });
               continue;
             }
             const ws = await workspaceGet(workspaceId);
@@ -232,14 +209,8 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
               shareResults.push({ workspaceId, action: "failed", error: "workspace_not_found" });
               continue;
             }
-            if (!sandboxUser) {
-              shareResults.push({ workspaceId, action: "failed", error: "no_sandbox_user" });
-              continue;
-            }
-            const mountPath = mountPathForShare(sandboxUser, ws.slug);
-            insertShare({ agentId, workspaceId, sharedBy: callerAgentId, mountPath });
-            await mountShare({ sandboxUser, sourcePath: ws.localPath, mountPath });
-            shareResults.push({ workspaceId, action: "shared", mountPath });
+            insertShare({ agentId, workspaceId, sharedBy: callerAgentId });
+            shareResults.push({ workspaceId, action: "shared" });
           } catch (e) {
             shareResults.push({ workspaceId, action: "failed", error: e instanceof Error ? e.message : String(e) });
           }
@@ -254,7 +225,6 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
             unshareResults.push({ workspaceId, action: "not_shared" });
             continue;
           }
-          await unmountShare(existing.mountPath);
           deleteShare(agentId, workspaceId);
           unshareResults.push({ workspaceId, action: "unshared" });
         }
@@ -263,7 +233,6 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
 
       summary.sharesCurrent = listSharesForAgent(agentId).map((s) => ({
         workspaceId: s.workspaceId,
-        mountPath: s.mountPath,
       }));
 
       return ok(summary);

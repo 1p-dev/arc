@@ -283,7 +283,16 @@ export async function fireCompiledTrigger(
     trigger?: Record<string, unknown>;
     agentId?: string;
   },
-): Promise<{ ok: boolean; runId?: string; error?: string; buildId?: string }> {
+): Promise<{
+  ok: boolean;
+  runId?: string;
+  error?: string;
+  buildId?: string;
+  /** Set on failures that can NEVER succeed until a new build is accepted --
+   *  callers with a schedule (the cron ticker) use it to stop re-firing into
+   *  the void. Absent on transient/run-time failures. */
+  code?: "no_build" | "artifact_missing";
+}> {
   const build = getLatestSuccessfulFlowBuild({
     workspaceId: subscription.workspaceId,
     flowName: subscription.flowName,
@@ -291,12 +300,12 @@ export async function fireCompiledTrigger(
   if (!build) {
     const error = "No accepted compiled build exists for this flow. Compile and accept the flow before enabling trigger execution.";
     recordFlowTriggerFire({ subscription, error });
-    return { ok: false, error };
+    return { ok: false, error, code: "no_build" };
   }
   if (!build.artifactAvailable) {
     const error = `Accepted build ${build.id} no longer has available artifact files. Recompile the flow.`;
     recordFlowTriggerFire({ subscription, error });
-    return { ok: false, error, buildId: build.id };
+    return { ok: false, error, code: "artifact_missing", buildId: build.id };
   }
 
   const currentHash = computeFlowSourceHash(subscription.flowPath);

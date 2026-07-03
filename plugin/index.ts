@@ -423,19 +423,23 @@ const teamOrchestration = {
       api.logger.warn(`[dynamic-tools] registrar boot failed: ${String(err)}`);
     }
 
-    // Reconcile sandbox workspace bind-mounts against the DB. Best-effort --
-    // failures here don't block startup; agents just won't see their shared
-    // workspaces until the operator re-shares or restarts.
+    // Re-provision sandbox (jail) Linux users from agents.list. On k8s the
+    // container overlay wipes oc-users/homes/sshd drop-ins on every pod roll
+    // while the config (PVC) keeps the agents -- without this every sandboxed
+    // agent's SSH jail is dead after a roll. Idempotent + cheap no-op on bare
+    // metal. (Workspace shares need NO boot reconcile any more: they are pure
+    // DB grants served by sandbox_search_get_file -- the bind-mount transport
+    // is retired, see src/sandbox-workspaces.ts.)
     // IIFE because register() is sync; we fire and forget.
     (async () => {
       try {
-        const { reconcileMountsOnStartup } = await import("./src/sandbox-workspaces.js");
-        await bootTime("sandbox:reconcile-mounts", () => reconcileMountsOnStartup({
+        const { reconcileSandboxUsersOnStartup } = await import("./src/sandbox-users.js");
+        await bootTime("sandbox:reconcile-users", () => reconcileSandboxUsersOnStartup({
           info: (m) => api.logger.info(m),
           warn: (m) => api.logger.warn(m),
         }));
       } catch (err) {
-        api.logger.warn(`[sandbox-workspaces] reconcile failed: ${String(err)}`);
+        api.logger.warn(`[sandbox-users] reconcile failed: ${String(err)}`);
       }
     })();
 

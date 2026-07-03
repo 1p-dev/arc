@@ -117,10 +117,14 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     async execute(_id: string, params: Record<string, unknown>) {
       try {
         // save_memory is available to every agent except passthrough.
-        // Sandboxed agents can write into the memory systems they have
-        // `w` access to in the system's access.json -- the per-system
-        // access check below handles the security boundary, not a
-        // blanket sandbox refusal.
+        // Per-system access.json checks are the security boundary here,
+        // not a blanket sandbox refusal. Reality check for JAILED agents
+        // though: the memory-system route only returns a WRITE guide, and
+        // the jail floor has no `write`/`workspace_write_file` to act on
+        // it -- so a sandboxed agent cannot complete a memory-system save.
+        // Its real channels are suggestion_record (to its owner) and READS
+        // via sandbox_memory_search / sandbox_search_get_file. The skill-
+        // notes route is explicitly refused below.
         const targetSlug = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
         const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";

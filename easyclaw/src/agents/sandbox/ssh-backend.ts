@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type {
   CreateSandboxBackendParams,
@@ -193,9 +195,38 @@ class SshSandboxBackendImpl {
     }
   }
 
+  /** The local directories mirrored into the jail, with their remote homes. */
+  private syncedDirs(): Array<{ label: string; localDir: string; remoteDir: string }> {
+    const dirs = [
+      {
+        label: "workspace",
+        localDir: this.params.createParams.workspaceDir,
+        remoteDir: this.params.runtimePaths.remoteWorkspaceDir,
+      },
+    ];
+    if (
+      this.params.createParams.cfg.workspaceAccess !== "none" &&
+      path.resolve(this.params.createParams.agentWorkspaceDir) !==
+        path.resolve(this.params.createParams.workspaceDir)
+    ) {
+      dirs.push({
+        label: "agent",
+        localDir: this.params.createParams.agentWorkspaceDir,
+        remoteDir: this.params.runtimePaths.remoteAgentWorkspaceDir,
+      });
+    }
+    return dirs;
+  }
+
   private async ensureRuntimeInner(): Promise<void> {
     const session = await this.createSession();
+    const syncedDirs = this.syncedDirs();
+    const markerPath = path.posix.join(
+      this.params.runtimePaths.runtimeRootDir,
+      CONTENT_SIGNATURE_FILE,
+    );
     try {
+      const signature = await computeLocalContentSignature(syncedDirs);
       const exists = await runSshSandboxCommand({
         session,
         remoteCommand: buildRemoteCommand([
@@ -207,24 +238,45 @@ class SshSandboxBackendImpl {
         ]),
       });
       if (exists.stdout.toString("utf8").trim() === "1") {
-        return;
-      }
-      await this.replaceRemoteDirectoryFromLocal(
-        session,
-        this.params.createParams.workspaceDir,
-        this.params.runtimePaths.remoteWorkspaceDir,
-      );
-      if (
-        this.params.createParams.cfg.workspaceAccess !== "none" &&
-        path.resolve(this.params.createParams.agentWorkspaceDir) !==
-          path.resolve(this.params.createParams.workspaceDir)
-      ) {
-        await this.replaceRemoteDirectoryFromLocal(
+        // The runtime dir exists -- but the jail copy used to be upload-once,
+        // so host-side edits (KNOWLEDGE/, ROLE.md) made after the first
+        // upload never reached the jailed agent's read/search (stale-jail
+        // incident, 2026-07-03). Compare the content signature recorded at
+        // the last upload and re-sync when the host content changed. A
+        // missing/unreadable marker (pre-marker runtimes) counts as stale, so
+        // existing jails self-heal on their next session.
+        const marker = await runSshSandboxCommand({
           session,
-          this.params.createParams.agentWorkspaceDir,
-          this.params.runtimePaths.remoteAgentWorkspaceDir,
-        );
+          remoteCommand: buildRemoteCommand([
+            "/bin/sh",
+            "-c",
+            'cat -- "$1" 2>/dev/null || true',
+            "openclaw-sandbox-sig-read",
+            markerPath,
+          ]),
+          allowFailure: true,
+        });
+        if (marker.stdout.toString("utf8").trim() === signature) {
+          return;
+        }
       }
+      for (const dir of syncedDirs) {
+        await this.replaceRemoteDirectoryFromLocal(session, dir.localDir, dir.remoteDir);
+      }
+      // Record what was uploaded. Best-effort: a failed write only means one
+      // spurious re-sync next session, never a broken runtime.
+      await runSshSandboxCommand({
+        session,
+        remoteCommand: buildRemoteCommand([
+          "/bin/sh",
+          "-c",
+          'printf %s "$2" > "$1"',
+          "openclaw-sandbox-sig-write",
+          markerPath,
+          signature,
+        ]),
+        allowFailure: true,
+      });
     } finally {
       await disposeSshSandboxSession(session);
     }
@@ -275,6 +327,56 @@ class SshSandboxBackendImpl {
       await disposeSshSandboxSession(session);
     }
   }
+}
+
+/** Marker file inside the runtime root recording the content signature of the
+ *  last upload. The jailed user can write to it, but that only ever forces an
+ *  extra re-sync or keeps content stale at the level the agent already saw --
+ *  data still only flows host -> jail. */
+const CONTENT_SIGNATURE_FILE = ".openclaw-content-signature";
+
+/**
+ * Cheap change detector for the mirrored local directories: sha256 over the
+ * sorted (path, size, mtime) list of every regular file. Metadata only -- no
+ * file contents are read, so it stays fast on every session start. Symlinks
+ * are skipped (the uploader does not follow them); a missing local dir simply
+ * contributes nothing. mtime churn can only cause an extra re-sync, never a
+ * stale jail.
+ */
+export async function computeLocalContentSignature(
+  dirs: Array<{ label: string; localDir: string }>,
+): Promise<string> {
+  const entries: string[] = [];
+  const walk = async (root: string, dir: string, label: string): Promise<void> => {
+    let listing;
+    try {
+      listing = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of listing) {
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        await walk(root, abs, label);
+      } else if (entry.isFile()) {
+        try {
+          const st = await stat(abs);
+          const rel = path.relative(root, abs).split(path.sep).join("/");
+          entries.push(`${label}/${rel}|${st.size}|${Math.floor(st.mtimeMs)}`);
+        } catch {
+          // File vanished mid-walk -- treat as absent.
+        }
+      }
+    }
+  };
+  for (const dir of dirs) {
+    await walk(dir.localDir, dir.localDir, dir.label);
+  }
+  entries.sort();
+  return createHash("sha256").update(entries.join("\n")).digest("hex");
 }
 
 function resolveSshRuntimePaths(workspaceRoot: string, scopeKey: string): ResolvedSshRuntimePaths {

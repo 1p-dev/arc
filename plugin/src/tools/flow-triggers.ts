@@ -30,6 +30,7 @@ import {
   fireCompiledTrigger,
   buildChannelMessageTriggerInput,
 } from "../flowTriggerRuntime.js";
+import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 
 function parseState(value: unknown): FlowTriggerRuntimeState {
   if (value === "active" || value === "disabled") return value;
@@ -144,6 +145,27 @@ export function createFlowTriggersSetStateTool(_workspaceDir: string) {
         if (!id) return err("id is required");
         const state = parseState(params.state);
         const subscription = await requireSubscription(id);
+        // Activating a trigger whose flow has no accepted build arms a
+        // schedule that fires into the void on every slot (the dispatcher
+        // fails each fire until someone recompiles). Refuse up front --
+        // flow_build re-registers the flow's triggers active once a build
+        // is accepted, so the fix is a compile, not this tool.
+        if (state === "active") {
+          const build = getLatestSuccessfulFlowBuild({
+            workspaceId: subscription.workspaceId,
+            flowName: subscription.flowName,
+          });
+          if (!build) {
+            return err(
+              `cannot activate: flow '${subscription.flowName}' has no accepted compiled build, so every fire would fail. Compile and accept it (flow_build) -- that re-registers its triggers as active automatically.`,
+            );
+          }
+          if (!build.artifactAvailable) {
+            return err(
+              `cannot activate: accepted build ${build.id} for flow '${subscription.flowName}' no longer has artifact files on disk. Recompile the flow (flow_build).`,
+            );
+          }
+        }
         const next = setFlowTriggerState({ subscription, state });
         return ok({ ok: true, subscription: next });
       } catch (e) {
