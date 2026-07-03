@@ -679,7 +679,11 @@ export function createSandboxSearchGetFileTool(callerAgentId: string) {
           sourceLabel = { memory_system: row.slug };
         } else {
           const ws = await workspaceGet(workspaceRef);
-          const share = ws ? getShare(callerAgentId, ws.id) : null;
+          // Grants are keyed by the workspace UUID (normalised on write), but
+          // tolerate a legacy row keyed by the raw ref (slug or id) too.
+          const share = ws
+            ? (getShare(callerAgentId, ws.id) ?? getShare(callerAgentId, workspaceRef))
+            : null;
           if (!ws || !share) {
             return err(
               "not_granted",

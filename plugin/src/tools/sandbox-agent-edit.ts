@@ -199,17 +199,20 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
         const shareResults: Array<{ workspaceId: string; action: string; error?: string }> = [];
         for (const workspaceId of edits.shareWorkspaces) {
           try {
-            const existing = getShare(agentId, workspaceId);
-            if (existing) {
-              shareResults.push({ workspaceId, action: "already_shared" });
-              continue;
-            }
+            // Resolve first so the grant is keyed by the workspace UUID (the
+            // key sandbox_search_get_file looks it up by); a slug-keyed row
+            // would never match. Tolerate a legacy row under either key.
             const ws = await workspaceGet(workspaceId);
             if (!ws || !ws.localPath) {
               shareResults.push({ workspaceId, action: "failed", error: "workspace_not_found" });
               continue;
             }
-            insertShare({ agentId, workspaceId, sharedBy: callerAgentId });
+            const existing = getShare(agentId, ws.id) ?? getShare(agentId, workspaceId);
+            if (existing) {
+              shareResults.push({ workspaceId, action: "already_shared" });
+              continue;
+            }
+            insertShare({ agentId, workspaceId: ws.id, sharedBy: callerAgentId });
             shareResults.push({ workspaceId, action: "shared" });
           } catch (e) {
             shareResults.push({ workspaceId, action: "failed", error: e instanceof Error ? e.message : String(e) });
@@ -220,12 +223,15 @@ export function createSandboxAgentEditTool(callerAgentId: string) {
       if (Array.isArray(edits.unshareWorkspaces) && edits.unshareWorkspaces.length > 0) {
         const unshareResults: Array<{ workspaceId: string; action: string }> = [];
         for (const workspaceId of edits.unshareWorkspaces) {
-          const existing = getShare(agentId, workspaceId);
+          const ws = await workspaceGet(workspaceId);
+          const wsKey = ws?.id ?? workspaceId;
+          const existing = getShare(agentId, wsKey) ?? getShare(agentId, workspaceId);
           if (!existing) {
             unshareResults.push({ workspaceId, action: "not_shared" });
             continue;
           }
-          deleteShare(agentId, workspaceId);
+          deleteShare(agentId, wsKey);
+          if (wsKey !== workspaceId) deleteShare(agentId, workspaceId);
           unshareResults.push({ workspaceId, action: "unshared" });
         }
         summary.unshares = unshareResults;

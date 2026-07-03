@@ -107,11 +107,17 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
       if (!workspace) return err("workspace_not_found", `workspace '${workspaceId}' not found`);
       if (!workspace.localPath) return err("workspace_no_path", `workspace '${workspaceId}' has no localPath`);
 
+      // Canonical share key = the workspace UUID. `workspaceId` may arrive as a
+      // slug OR an id; the consumer (sandbox_search_get_file) resolves the
+      // workspace and looks the grant up by its resolved id, so a slug-keyed
+      // row would never match. Normalise here so every row is id-keyed.
+      const wsKey = workspace.id;
       const rootExists = await dirExists(workspace.localPath);
 
       // If already shared, re-validate the grant target instead of parroting
-      // the row: a share whose workspace dir is gone grants nothing.
-      const existing = getShare(agentId, workspaceId);
+      // the row: a share whose workspace dir is gone grants nothing. Check the
+      // canonical id AND the raw arg (tolerates any legacy slug-keyed row).
+      const existing = getShare(agentId, wsKey) ?? getShare(agentId, workspaceId);
       if (existing) {
         return ok({
           share: existing,
@@ -125,7 +131,7 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
 
       const share = insertShare({
         agentId,
-        workspaceId,
+        workspaceId: wsKey,
         sharedBy: callerAgentId,
       });
 
@@ -167,12 +173,17 @@ export function createSandboxWorkspaceUnshareTool(callerAgentId: string) {
         return err("not_owner", e instanceof Error ? e.message : String(e));
       }
 
-      const existing = getShare(agentId, workspaceId);
+      // Resolve to the canonical id so a slug arg still finds an id-keyed row,
+      // and drop BOTH keys to also clear any legacy slug-keyed row.
+      const ws = await workspaceGet(workspaceId);
+      const wsKey = ws?.id ?? workspaceId;
+      const existing = getShare(agentId, wsKey) ?? getShare(agentId, workspaceId);
       if (!existing) {
         return ok({ removed: false, message: "no share exists" });
       }
 
-      deleteShare(agentId, workspaceId);
+      deleteShare(agentId, wsKey);
+      if (wsKey !== workspaceId) deleteShare(agentId, workspaceId);
 
       return ok({
         removed: true,
