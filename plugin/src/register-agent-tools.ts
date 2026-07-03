@@ -35,6 +35,7 @@ import { createOperatorOpenChatTool } from "./tools/operator-open-chat.js";
 import { createOperatorChannelConfigTool } from "./tools/operator-channel-config.js";
 import { createAgentCreateTool } from "./tools/agent-create.js";
 import { createAgentDeleteTool } from "./tools/agent-delete.js";
+import { createAgentProfileUpdateTool } from "./tools/agent-profile-update.js";
 import { createAgentForgeTool } from "./tools/agent-forge.js";
 import { createForgePackOpenTool } from "./tools/forge-pack-open.js";
 import { createAgentInspectTool } from "./tools/agent-inspect.js";
@@ -227,6 +228,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- Agent provisioning ---
   api.registerTool((_ctx: any) => createAgentCreateTool());
   api.registerTool((_ctx: any) => createAgentDeleteTool());
+  api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
   api.registerTool((_ctx: any) => createAgentForgeTool());
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   api.registerTool(() => createAgentInspectTool());

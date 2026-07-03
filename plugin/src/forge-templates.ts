@@ -445,6 +445,10 @@ export function renderTemplateSection(t: ForgeTemplateLite): string {
     lines.push(`**Will not:** ${t.antiPatterns.map((a) => a.trim()).join("; ")}`);
     lines.push("");
   }
+  if (t.searchKeywords && t.searchKeywords.length > 0) {
+    lines.push(`**Search aliases:** ${t.searchKeywords.map((k) => k.trim()).join(", ")}`);
+    lines.push("");
+  }
   const force = t.skills?.forceLoaded ?? [];
   const hinted = t.skills?.hinted ?? [];
   if (force.length > 0 || hinted.length > 0) {
