@@ -135,10 +135,23 @@ export function createSandboxWorkspaceShareTool(callerAgentId: string) {
           mountPath,
         });
       } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        // Classify before promising recovery: a capability/permission refusal
+        // is NOT retryable — boot reconcile re-runs this exact mount and fails
+        // the same way forever (k8s pods lack CAP_SYS_ADMIN; live incident:
+        // easy-support-2, 2026-07-03). The old unconditional "reconcile will
+        // retry" hint sent the agent and operator chasing a recovery path
+        // that does not exist.
+        const capabilityFailure = /cannot mount|not permitted|permission denied|password is required/i.test(msg);
         return err(
           "mount_failed",
-          e instanceof Error ? e.message : String(e),
-          { share, hint: "DB row created; reconcile will retry on next startup, or unshare to remove." },
+          msg,
+          {
+            share,
+            hint: capabilityFailure
+              ? "This host cannot create bind mounts (container without CAP_SYS_ADMIN) — restarts/reconcile will NOT fix it; the share stays configured for when a working share transport lands. Unshare to remove. Meanwhile give the agent its knowledge via KNOWLEDGE/ files in its own workspace (always loaded, mount-independent)."
+              : "DB row created; reconcile will retry on next startup, or unshare to remove.",
+          },
         );
       }
 

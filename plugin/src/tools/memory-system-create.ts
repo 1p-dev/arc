@@ -400,18 +400,23 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           }
         }
 
+        // `created` must be honest: a re-call on an existing system writes no
+        // files and DROPS the supplied readme/read/write/categories (seed-once
+        // by design) — reporting created:true there let callers believe their
+        // config took effect (live incident: easy-support-kb re-create).
+        const createdNow = wrote.length > 0;
         return ok({
-          created: true,
+          created: createdNow,
+          ...(createdNow ? {} : { refreshed_existing: true }),
           slug,
           system_root: systemRoot,
           wrote,
           skipped,
           audience,
           purpose: row.purpose,
-          message:
-            wrote.length > 0
-              ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
-              : `Memory system "${slug}" already exists at ${systemRoot}. Registry row refreshed; no files changed.`,
+          message: createdNow
+            ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
+            : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the readme/read/write/categories you passed were NOT applied (existing files win). Edit the files on disk (or the Memories page) to change them.`,
         });
       } catch (e: any) {
         return err("create_failed", e?.message ?? String(e));
