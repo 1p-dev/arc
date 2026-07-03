@@ -505,3 +505,13 @@ export function isFoldConfigured(): boolean {
   const { url, token } = resolveFoldConfig();
   return !!(url && token);
 }
+
+/** The resolved Fold endpoint URL (env-first, openclaw.json fallback),
+ *  trailing-slash-normalised. Null when unconfigured. Lets callers compare a
+ *  stored `fold_endpoint_url` against the endpoint the client actually talks
+ *  to — healing a binding against the WRONG endpoint on multi-endpoint
+ *  installs would corrupt it. */
+export function getFoldBaseUrl(): string | null {
+  const { url } = resolveFoldConfig();
+  return url ? url.replace(/\/+$/, "") : null;
+}

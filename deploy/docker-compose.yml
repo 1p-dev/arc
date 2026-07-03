@@ -252,7 +252,12 @@ services:
       LLM_PROVIDER_OPENCLAW_MODEL: agent:passthrough
       LLM_PROVIDER_OPENCLAW_API_KEY: ${OPENCLAW_GATEWAY_TOKEN}
       LLM_PROVIDER_OPENCLAW_PRIORITY: "1"
-      FOLD_FILE_WATCHER_ENABLED: "false"
+      # Fold reads the UNPREFIXED var (config.rs env_or("FILE_WATCHER_ENABLED",
+      # "true")); the old FOLD_-prefixed spelling was inert, so the watcher ran
+      # everywhere it was "disabled". Keep it OFF for tenant parity: indexing is
+      # driven by the Easy-side change notifier + reindex triggers, so pipeline
+      # bugs surface on dev hosts instead of k8s only.
+      FILE_WATCHER_ENABLED: "false"
     volumes:
       - ../.docker-volumes/fold:/data
       # Fold needs access to workspace files for local-provider indexing

@@ -759,6 +759,17 @@ export function inboxWritePath(systemRoot: string): string {
   return join(systemRoot, "memory", "inbox");
 }
 
+/** The Fold-indexed content root for a memory system — the parent of its
+ *  inbox (`<root>/memory/` for modern systems; the legacy shapes resolve via
+ *  inboxPath). This is the fold project's `root_path` (modulo
+ *  FOLD_WORKSPACE_PREFIX translation) and the base that notify-changes
+ *  relative paths are computed from. Single source of truth — fold-manager
+ *  and the workspace watcher must derive it identically or notifications
+ *  land on paths fold can't resolve. */
+export function foldIndexedRoot(systemRoot: string): string {
+  return dirname(inboxPath(systemRoot));
+}
+
 export function countInboxFiles(systemRoot: string): number {
   const p = inboxPath(systemRoot);
   if (!isDir(p)) return 0;

@@ -44,9 +44,11 @@ import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import {
   deleteMemorySystem,
   getMemorySystem,
+  getMemorySystemFoldStatus,
   listTrashedMemorySystems,
   memorySystemsContextSearch,
   purgeTrashedMemorySystem,
+  repairMemorySystemFoldBinding,
   scanMemorySystems,
   setMemorySystemFoldProject,
   setMemorySystemSettings,
@@ -56,6 +58,7 @@ import {
   type AccessAgentEntry,
   type AccessJson,
   type MemorySystemDetail,
+  type MemorySystemFoldStatus,
   type MemorySystemRow,
   type MemorySystemSettings,
   type TrashedMemorySystem,
@@ -679,7 +682,10 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const foldAttached = !!detail.fold_project;
+  // Either identity half counts: a half-binding (UUID only, slug missing)
+  // is still an attached, searchable project — rendering it "unattached"
+  // while a DEAD binding rendered attached was exactly backwards (RC-E).
+  const foldAttached = !!(detail.fold_project || detail.fold_project_id);
 
   async function runSearch(q: string) {
     const trimmed = q.trim();
@@ -759,6 +765,112 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
         </p>
       )}
     </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Fold binding health pill (detail header)
+//
+// The registry row alone can't distinguish a live binding from a corpse, so
+// this fetches memory_systems.fold_status (live fold check) and renders a
+// health chip + a Repair/Attach button backed by memory_systems.attach_fold
+// (verify-and-heal + index verify).
+// ---------------------------------------------------------------------------
+
+const FOLD_HEALTH_UI: Record<string, { dot: string; bg: string; text: string; label: string }> = {
+  live: { dot: "bg-emerald-500", bg: "bg-emerald-500/10", text: "text-emerald-600 dark:text-emerald-400", label: "live" },
+  half_binding: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600 dark:text-amber-400", label: "needs repair" },
+  stale_root: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600 dark:text-amber-400", label: "stale root" },
+  endpoint_mismatch: { dot: "bg-amber-500", bg: "bg-amber-500/10", text: "text-amber-600 dark:text-amber-400", label: "other endpoint" },
+  dead_binding: { dot: "bg-destructive", bg: "bg-destructive/10", text: "text-destructive", label: "project missing" },
+  unbound: { dot: "bg-muted-foreground/50", bg: "bg-muted", text: "text-muted-foreground", label: "not attached" },
+  unknown: { dot: "bg-muted-foreground/50", bg: "bg-muted", text: "text-muted-foreground", label: "unverified" },
+};
+
+function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
+  const gw = useContext(GatewayContext);
+  const [status, setStatus] = useState<MemorySystemFoldStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [repairing, setRepairing] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    getMemorySystemFoldStatus(gw, detail.slug)
+      .then((s) => { if (!cancelled) setStatus(s); })
+      .catch(() => { if (!cancelled) setStatus(null); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [gw, detail.slug, detail.updated_at]);
+
+  async function repair() {
+    setRepairing(true);
+    try {
+      const res = await repairMemorySystemFoldBinding(gw, detail.slug);
+      const idx = res.indexing;
+      if (idx.status === "verify_failed" || idx.status === "error") {
+        toast.error("Binding repaired, but indexing could not be verified", { description: idx.error });
+      } else if (idx.status === "verified") {
+        toast.success("Fold binding repaired", { description: `${idx.memory_count?.toLocaleString() ?? "?"} memories indexed.` });
+      } else {
+        toast.success("Fold binding repaired", {
+          description: idx.status === "reindex_queued" ? "Indexing was queued; give it a little while." : undefined,
+        });
+      }
+      if (res.status) setStatus(res.status);
+    } catch (e) {
+      toast.error((e as Error)?.message ?? "Repair failed");
+    } finally {
+      setRepairing(false);
+    }
+  }
+
+  if (loading && !status) {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-muted-foreground">
+        <Loader2 className="w-3 h-3 animate-spin" /> Fold…
+      </span>
+    );
+  }
+  if (!status) return null;
+
+  const boundLabel = status.fold_project ?? status.project_slug ?? status.fold_project_id;
+  const health = !status.configured && status.health === "unknown" && !boundLabel ? "unbound" : status.health;
+  const ui = FOLD_HEALTH_UI[health] ?? FOLD_HEALTH_UI.unknown;
+  const repairable = status.configured &&
+    (health === "unbound" || health === "half_binding" || health === "stale_root" || health === "dead_binding");
+
+  return (
+    <span className="inline-flex items-center gap-1.5 max-w-full">
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full ${ui.bg} ${ui.text} max-w-full`}
+        title={status.error ?? (status.root_path ? `Indexes ${status.root_path}` : `Expected root ${status.expected_root}`)}
+      >
+        <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${ui.dot}`} />
+        <span className="font-semibold shrink-0">Fold:</span>
+        {boundLabel && <code className="break-all min-w-0">{boundLabel}</code>}
+        <span className="shrink-0">
+          {ui.label}
+          {status.shared_with_workspace ? " · shared" : ""}
+          {status.memory_count != null && (health === "live" || health === "half_binding")
+            ? ` · ${status.memory_count.toLocaleString()} memories`
+            : ""}
+        </span>
+      </span>
+      {repairable && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 px-2 text-xs shrink-0"
+          onClick={() => void repair()}
+          disabled={repairing}
+          title="Verify-and-heal the Fold binding, then trigger and verify indexing"
+        >
+          {repairing ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <RefreshCw className="w-3 h-3 mr-1" />}
+          {health === "unbound" ? "Attach" : "Repair"}
+        </Button>
+      )}
+    </span>
   );
 }
 
@@ -957,12 +1069,7 @@ function MemoryDetailContent({
                   <span className="font-semibold text-foreground/80 shrink-0">Path:</span>
                   <code className="text-foreground/80 break-all min-w-0">{detail.system_root}</code>
                 </span>
-                {detail.fold_project && (
-                  <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
-                    <span className="font-semibold text-foreground/80 shrink-0">Fold project:</span>
-                    <code className="text-foreground/80 break-all min-w-0">{detail.fold_project}</code>
-                  </span>
-                )}
+                <FoldBindingPill detail={detail} />
                 {detail.categories.length > 0 && (
                   <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
                     <span className="font-semibold text-foreground/80 shrink-0">Categories:</span>

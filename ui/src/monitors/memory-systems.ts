@@ -296,6 +296,65 @@ export async function setMemorySystemFoldProject(
   return (res.payload as { system: MemorySystemRow | null }).system;
 }
 
+export type MemorySystemFoldHealth =
+  | "live"
+  | "half_binding"
+  | "stale_root"
+  | "dead_binding"
+  | "unbound"
+  | "endpoint_mismatch"
+  | "unknown";
+
+/** Mirror of plugin/src/tools/fold-manager.ts MemorySystemFoldStatus. */
+export interface MemorySystemFoldStatus {
+  slug: string;
+  configured: boolean;
+  health: MemorySystemFoldHealth;
+  fold_project: string | null;
+  fold_project_id: string | null;
+  shared_with_workspace: boolean;
+  project_slug: string | null;
+  root_path: string | null;
+  memory_count: number | null;
+  expected_root: string;
+  source_files: number;
+  last_indexed: string | null;
+  error?: string;
+}
+
+export interface MemorySystemIndexOutcome {
+  status: "unbound" | "empty_source" | "indexed" | "reindex_queued" | "verified" | "verify_failed" | "error";
+  memory_count: number | null;
+  source_files: number;
+  job_id?: string | null;
+  error?: string;
+}
+
+export async function getMemorySystemFoldStatus(
+  gw: GatewayClient,
+  slug: string,
+): Promise<MemorySystemFoldStatus> {
+  const res = await gw.request("memory_systems.fold_status", { slug });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.fold_status failed");
+  }
+  return (res.payload as { status: MemorySystemFoldStatus }).status;
+}
+
+/** Verify-and-heal the binding, then trigger + verify indexing. Backs the
+ *  detail page's "Repair binding" button. */
+export async function repairMemorySystemFoldBinding(
+  gw: GatewayClient,
+  slug: string,
+): Promise<{ status: MemorySystemFoldStatus | null; indexing: MemorySystemIndexOutcome }> {
+  const res = await gw.request("memory_systems.attach_fold", { slug });
+  if (!res.ok || !res.payload) {
+    throw new Error(res.error?.message ?? "memory_systems.attach_fold failed");
+  }
+  const payload = res.payload as { status: MemorySystemFoldStatus | null; indexing: MemorySystemIndexOutcome };
+  return { status: payload.status ?? null, indexing: payload.indexing };
+}
+
 export async function memorySystemsContextSearch(
   gw: GatewayClient,
   args: { query: string; slug?: string; agentId?: string; limit?: number },

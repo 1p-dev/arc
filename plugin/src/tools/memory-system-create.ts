@@ -386,10 +386,21 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         // Best-effort: an agent's PRIMARY memory gets its own Fold project so
         // it's searchable out of the box (no-op when Fold isn't configured or
         // the operator already named a fold_project). Never fails the create.
+        // After the attach, trigger + VERIFY initial indexing: local fold
+        // projects get no initial scan at creation and k8s tenants run fold's
+        // file watcher off, so without an explicit reindex a re-created
+        // system with existing files sits at 0 memories forever.
+        let foldIndexing: import("./fold-manager.js").MemorySystemIndexOutcome | null = null;
         if (isAgentPrimary && !foldProject) {
           try {
-            const { attachFoldToMemorySystem } = await import("./fold-manager.js");
-            await attachFoldToMemorySystem(slug);
+            const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
+            const project = await attachFoldToMemorySystem(slug);
+            if (project) {
+              foldIndexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });
+              if (foldIndexing.status === "verify_failed" || foldIndexing.status === "error") {
+                log("fold-index-verify-failed", { slug, ...foldIndexing });
+              }
+            }
           } catch (err) {
             // Non-fatal — the memory is fully usable, just not yet searchable
             // (attach later via the UI / fold-api). But LOG the real cause: a
@@ -397,6 +408,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
             // exhausted) must be diagnosable, not invisible. This catch used to
             // swallow everything, which hid a fold_project=null on forged agents.
             log("fold-auto-attach-failed", { slug, error: err instanceof Error ? err.message : String(err) });
+            foldIndexing = { status: "error", memory_count: null, source_files: 0, error: err instanceof Error ? err.message : String(err) };
           }
         }
 
@@ -405,6 +417,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         // by design) — reporting created:true there let callers believe their
         // config took effect (live incident: easy-support-kb re-create).
         const createdNow = wrote.length > 0;
+        // A create that leaves the fold project at 0 while source files exist
+        // must be loud — the KB pipeline's whole failure mode was "created
+        // fine, indexed nothing, nobody told anyone".
+        const indexingFailed = foldIndexing?.status === "verify_failed" || foldIndexing?.status === "error";
         return ok({
           created: createdNow,
           ...(createdNow ? {} : { refreshed_existing: true }),
@@ -414,9 +430,12 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           skipped,
           audience,
           purpose: row.purpose,
-          message: createdNow
+          ...(foldIndexing ? { fold_indexing: foldIndexing } : {}),
+          ...(indexingFailed ? { fold_indexing_error: foldIndexing?.error ?? "fold index verification failed" } : {}),
+          message: (createdNow
             ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
-            : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the readme/read/write/categories you passed were NOT applied (existing files win). Edit the files on disk (or the Memories page) to change them.`,
+            : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the readme/read/write/categories you passed were NOT applied (existing files win). Edit the files on disk (or the Memories page) to change them.`)
+            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : ""),
         });
       } catch (e: any) {
         return err("create_failed", e?.message ?? String(e));

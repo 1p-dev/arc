@@ -368,6 +368,49 @@ export function registerMemorySystemsRpcs(api: OpenClawPluginApi): void {
     }
   });
 
+  // --- Fold binding health for one system (fix RC-E: the raw row can't say
+  //     live/stale/dead/half-bound, so the UI rendered a slug pill for a
+  //     corpse). Read-only; live fold call per request — the UI fetches it
+  //     for the open detail page only, never for the list. ---
+  api.registerGatewayMethod("memory_systems.fold_status", async ({ params, respond }: any) => {
+    const { slug } = (params ?? {}) as { slug?: string };
+    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    try {
+      const { getMemorySystemFoldStatus } = await import("../tools/fold-manager.js");
+      const status = await getMemorySystemFoldStatus(slug);
+      if (!status) { respond(false, { error: `memory system not found: ${slug}` }); return; }
+      respond(true, { status });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to get fold status" });
+    }
+  });
+
+  // --- Repair/attach the Fold binding (the UI "Repair binding" button).
+  //     Wraps the verify-and-heal attach (stale root → relocate; dead
+  //     project → replace; half-binding → row repair; shared/adoptable
+  //     roots → adopt) and then triggers + verifies initial indexing. ---
+  api.registerGatewayMethod("memory_systems.attach_fold", async ({ params, respond }: any) => {
+    const { slug } = (params ?? {}) as { slug?: string };
+    if (!slug) { respond(false, { error: "missing slug" }); return; }
+    try {
+      const row = getMemorySystem(slug);
+      if (!row) { respond(false, { error: `memory system not found: ${slug}` }); return; }
+      const { attachFoldToMemorySystem, ensureMemorySystemIndexed, getMemorySystemFoldStatus } = await import("../tools/fold-manager.js");
+      const project = await attachFoldToMemorySystem(slug);
+      if (!project) {
+        respond(false, { error: "attach_failed", message: `Fold attach for "${slug}" did not complete — Fold may not be configured on this install.` });
+        return;
+      }
+      const indexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });
+      const status = await getMemorySystemFoldStatus(slug);
+      api.logger.info(`[memory-systems] attach_fold slug=${slug} project=${project.slug} (${project.id}) indexing=${indexing.status}`);
+      emitMemorySystemsUpdated(slug, { action: "attach_fold" });
+      respond(true, { ok: true, system: getMemorySystem(slug), status, indexing });
+    } catch (err: any) {
+      respond(false, { message: err?.message ?? "Failed to attach fold" });
+    }
+  });
+
   // --- UI-facing context search (wraps the agent-side tool's handleSearch
   //     and returns the same markdown the LLM would see). Used by the
   //     Memories page per-memory Search tab.

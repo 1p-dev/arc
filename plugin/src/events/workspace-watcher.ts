@@ -27,6 +27,16 @@ const WATCH_IGNORED: RegExp[] = [
 
 type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string; foldSubdir?: string };
 
+/** Cached view of the memory_systems registry, refreshed on
+ *  `memory_systems.updated` events + a TTL. `indexedRoot` is the system's
+ *  Fold project root (`<system_root>/memory/`); changes under it notify the
+ *  system's own fold project — the binding lives on the `memory_systems` row,
+ *  NOT `workspaces.foldProjectId`, so the workspace path above never covers
+ *  these (RC-D: memory systems never index on installs where fold's own
+ *  watcher is off). */
+type MemorySystemEntry = { slug: string; indexedRoot: string; foldProjectId: string | null };
+const MS_CACHE_TTL_MS = 60_000;
+
 function isSkipped(resolved: string): boolean {
   return SKIP_PREFIXES.some((p) => resolved === p || resolved.startsWith(p + nodePath.sep));
 }
@@ -59,6 +69,42 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
   const workspaceBase = nodePath.resolve(resolveWorkspaceBase());
   const foldNotifier: FoldChangeNotifier = createFoldChangeNotifier(logger);
 
+  // -- Memory-system root cache ---------------------------------------------
+  let msEntries: MemorySystemEntry[] = [];
+  let msLoadedAt = 0;
+  let msRefreshing = false;
+
+  function refreshMemorySystems(force = false): void {
+    if (msRefreshing) return;
+    if (!force && Date.now() - msLoadedAt < MS_CACHE_TTL_MS) return;
+    msRefreshing = true;
+    import("../memory-systems.js")
+      .then((mod) => {
+        msEntries = mod.listMemorySystems().map((r) => ({
+          slug: r.slug,
+          indexedRoot: nodePath.resolve(mod.foldIndexedRoot(r.system_root)),
+          foldProjectId: r.fold_project_id ?? null,
+        }));
+        msLoadedAt = Date.now();
+      })
+      .catch((err) => {
+        logger?.warn?.(`[workspace-watcher] memory-system cache refresh failed: ${err instanceof Error ? err.message : String(err)}`);
+      })
+      .finally(() => {
+        msRefreshing = false;
+      });
+  }
+
+  function matchMemorySystem(changedPath: string): MemorySystemEntry | null {
+    let best: MemorySystemEntry | null = null;
+    for (const entry of msEntries) {
+      if (changedPath.startsWith(entry.indexedRoot + nodePath.sep)) {
+        if (!best || entry.indexedRoot.length > best.indexedRoot.length) best = entry;
+      }
+    }
+    return best;
+  }
+
   function scheduleDebounce(workspaceId: string): void {
     const existing = debounceTimers.get(workspaceId);
     if (existing) clearTimeout(existing);
@@ -89,9 +135,35 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         const changed = nodePath.resolve(changedPath);
         const allEntries = watcherEntries.get(root);
         if (!allEntries) return;
+
+        // Deleted directories aren't stored file paths in fold's index and
+        // chokidar emits a per-file `unlink` for the contents, so the dir
+        // event itself carries no fold-notify value.
+        const isFileRemoval = eventType === "unlink";
+        const isDirEvent = eventType === "addDir" || eventType === "unlinkDir";
+
+        // Memory-system fold bindings: matched on the system's indexed root,
+        // independent of any workspace match — a system registered at an
+        // explicit path may not correspond to a workspaces row at all.
+        refreshMemorySystems();
+        const ms = matchMemorySystem(changed);
+
         const ws = matchWorkspace(changed, allEntries);
+        if (ws) scheduleDebounce(ws.id);
+
+        if (ms && !isDirEvent) {
+          // Shared legacy bindings (0.2.2 bound engrams to the agent's own
+          // corpus project): the workspace path below notifies the same
+          // project with the same relative paths — skip the duplicate.
+          const sharedWithWorkspace =
+            !!ws?.foldProjectId && ms.foldProjectId === ws.foldProjectId;
+          if (!sharedWithWorkspace) {
+            if (isFileRemoval) foldNotifier.recordMemorySystemRemoval(ms.slug, ms.indexedRoot, changed);
+            else foldNotifier.recordMemorySystemChange(ms.slug, ms.indexedRoot, changed);
+          }
+        }
+
         if (!ws) return;
-        scheduleDebounce(ws.id);
 
         // plan.md detection: any plan.md write under a job's basePath fires
         // the per-job planUpdatedAt update so the UI Plan tab gates open.
@@ -114,19 +186,22 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         // Only notify Fold for workspaces that have a Fold project attached,
         // and skip changes inside jobs/ directories (job data should not be indexed).
         // When foldSubdir is set, the Fold index root is <localPath>/<foldSubdir>;
-        // changes outside that subtree must not trigger reindex notifications.
-        if (ws.foldProjectId) {
+        // changes outside that subtree must not trigger reindex notifications —
+        // and the notifier must be given THAT root, not the workspace root:
+        // fold resolves notify paths against the project's root_path, so a
+        // workspace-root-relative "fold/…" path double-prefixes and fold
+        // warn-skips the file.
+        if (ws.foldProjectId && !isDirEvent) {
           const rel = nodePath.relative(ws.localPath, changed).replace(/\\/g, "/");
           if (rel.startsWith("jobs/") || rel === "jobs") return;
+          let indexedRoot = ws.localPath;
           if (ws.foldSubdir) {
             const subdir = ws.foldSubdir.replace(/^\/+|\/+$/g, "");
             if (rel !== subdir && !rel.startsWith(subdir + "/")) return;
+            indexedRoot = nodePath.join(ws.localPath, subdir);
           }
-          // Map chokidar events to the rename/change axis the fold notifier expects:
-          // deletions look like inotify renames; everything else is a content/metadata change.
-          const foldEvent: "rename" | "change" =
-            eventType === "unlink" || eventType === "unlinkDir" ? "rename" : "change";
-          foldNotifier.recordChange(ws.id, ws.localPath, changed, foldEvent);
+          if (isFileRemoval) foldNotifier.recordRemoval(ws.id, indexedRoot, changed);
+          else foldNotifier.recordChange(ws.id, indexedRoot, changed, "change");
         }
       });
       watcher.on("error", (err: unknown) => {
@@ -227,9 +302,15 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         })
         .catch(() => undefined);
     }
+    // Registry changed (create / attach / heal / delete) — re-read the
+    // memory-system roots so new bindings notify without waiting out the TTL.
+    if (event.type === "memory_systems.updated") {
+      refreshMemorySystems(true);
+    }
   });
 
   // -- Initial setup --------------------------------------------------------
+  refreshMemorySystems(true);
   workspaceList()
     .then((workspaces) => {
       const valid: WorkspaceEntry[] = [];

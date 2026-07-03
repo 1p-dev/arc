@@ -2,29 +2,60 @@
  * Fold Change Notifier
  *
  * Collects file change events from the filesystem watcher, batches them
- * per workspace, and sends targeted notifications to Fold.
+ * per Fold binding, and sends targeted notifications to Fold. Two binding
+ * kinds share the batching machinery:
+ *   - WORKSPACE bindings (`workspaces.foldProjectId`, key `ws:<id>`) — the
+ *     agent `fold/` corpora.
+ *   - MEMORY-SYSTEM bindings (`memory_systems.fold_project_id`, key
+ *     `ms:<slug>`) — fold projects rooted at `<system_root>/memory/`. These
+ *     never touch `workspaces.foldProjectId`, so without this path memory
+ *     writes NEVER reach Fold on installs where Fold's own file watcher is
+ *     off (every k8s tenant) — the RC-D indexing gap.
+ *
+ * Paths sent to Fold are relative to the PROJECT'S indexed root (Fold joins
+ * them onto `root_path` verbatim — `local_path.join(file_path)` server-side).
+ * For a workspace attached with `foldSubdir`, that root is
+ * `<localPath>/<foldSubdir>`, NOT the workspace root: callers must pass the
+ * indexed root. (Passing the workspace root double-prefixes the subdir —
+ * `<ws>/fold/fold/…` — and Fold warn-skips every file, which is how subdir
+ * corpora silently stopped receiving change notifications.)
  *
  * Flush triggers (whichever comes first):
- *   - 30s idle (no new changes for a workspace)
+ *   - 30s idle (no new changes for a binding)
  *   - 2 min max wait (since first change in the batch)
  *   - 50 changed files accumulated
+ *
+ * Fold dedups index jobs per project: a notify that lands while another
+ * index job is queued/running gets its file list DROPPED (the response says
+ * "already in progress"). Those batches are re-queued with a delay and
+ * bounded retries so changes aren't lost behind a long-running job.
  */
 
 import * as nodePath from "node:path";
 import type { PluginLogger } from "openclaw/plugin-sdk";
-import { foldNotifyChanges } from "../tools/fold-manager.js";
+import { foldNotifyChanges, foldNotifyChangesForMemorySystem } from "../tools/fold-manager.js";
 import { workspaceGet } from "../tools/workspace-manager.js";
 
 const DEBOUNCE_MS = 30_000;
 const MAX_WAIT_MS = 2 * 60_000;
 const MAX_FILES = 50;
+/** Re-queue delay + cap when Fold reports an index job already in progress. */
+const RETRY_DELAY_MS = 60_000;
+const MAX_RETRIES = 5;
+
+type BindingTarget =
+  | { kind: "workspace"; workspaceId: string }
+  | { kind: "memory-system"; slug: string };
 
 type PendingBatch = {
-  workspaceId: string;
-  localPath: string;
+  key: string;
+  target: BindingTarget;
+  /** The fold project's indexed root — relative paths are computed from here. */
+  indexedRoot: string;
   changed: Set<string>;
   removed: Set<string>;
   firstChangeAt: number;
+  retryCount: number;
   debounceTimer: ReturnType<typeof setTimeout>;
   maxWaitTimer: ReturnType<typeof setTimeout>;
 };
@@ -37,143 +68,209 @@ export type FoldChangeNotifierStats = {
 
 export function createFoldChangeNotifier(logger?: PluginLogger) {
   const batches = new Map<string, PendingBatch>();
+  const retryTimers = new Set<ReturnType<typeof setTimeout>>();
+  let stopped = false;
   let flushCount = 0;
 
-  function flush(workspaceId: string): void {
-    const batch = batches.get(workspaceId);
+  function targetKey(target: BindingTarget): string {
+    return target.kind === "workspace" ? `ws:${target.workspaceId}` : `ms:${target.slug}`;
+  }
+
+  function describe(target: BindingTarget): string {
+    return target.kind === "workspace"
+      ? `workspace=${target.workspaceId}`
+      : `memory-system=${target.slug}`;
+  }
+
+  /** Re-verify the binding at flush time (rows can detach/heal between record
+   *  and flush) and send. Returns null when the binding is gone. */
+  async function send(
+    target: BindingTarget,
+    files: { changed: string[]; removed: string[] },
+  ): Promise<{ job_id: string; message: string } | null> {
+    if (target.kind === "workspace") {
+      const ws = await workspaceGet(target.workspaceId);
+      if (!ws?.foldProjectId) {
+        logger?.info?.(`[fold-notify] skipping ${describe(target)} (no Fold project attached)`);
+        return null;
+      }
+      return foldNotifyChanges(target.workspaceId, files);
+    }
+    return foldNotifyChangesForMemorySystem(target.slug, files);
+  }
+
+  function flush(key: string): void {
+    const batch = batches.get(key);
     if (!batch) return;
 
     clearTimeout(batch.debounceTimer);
     clearTimeout(batch.maxWaitTimer);
-    batches.delete(workspaceId);
+    batches.delete(key);
 
     const changed = [...batch.changed];
     const removed = [...batch.removed];
-    const total = changed.length + removed.length;
+    if (changed.length + removed.length === 0) return;
 
-    if (total === 0) return;
-
-    // Verify the workspace still has Fold attached before sending
-    workspaceGet(workspaceId)
-      .then((ws) => {
-        if (!ws?.foldProjectId) {
-          logger?.info?.(`[fold-notify] skipping workspace=${workspaceId} (no Fold project attached)`);
+    send(batch.target, { changed, removed })
+      .then((result) => {
+        if (!result) return;
+        // Fold dedups index jobs: if one is already queued/running for this
+        // project, our file list was DROPPED (the pre-existing job may not
+        // cover it). Re-queue the batch so the changes land once the running
+        // job finishes; give up after MAX_RETRIES and let the boot-time
+        // empty-index probe catch anything that slipped through.
+        if (/already in progress/i.test(result.message ?? "")) {
+          if (batch.retryCount >= MAX_RETRIES) {
+            logger?.warn?.(
+              `[fold-notify] dropped ${describe(batch.target)} after ${MAX_RETRIES} retries (Fold busy); ${changed.length + removed.length} file(s) await the next reindex`,
+            );
+            return;
+          }
+          logger?.info?.(
+            `[fold-notify] Fold busy for ${describe(batch.target)}; re-queueing ${changed.length + removed.length} file(s) (retry ${batch.retryCount + 1}/${MAX_RETRIES})`,
+          );
+          const timer = setTimeout(() => {
+            retryTimers.delete(timer);
+            if (stopped) return;
+            for (const rel of changed) enqueue(batch.target, batch.indexedRoot, rel, "changed", batch.retryCount + 1);
+            for (const rel of removed) enqueue(batch.target, batch.indexedRoot, rel, "removed", batch.retryCount + 1);
+          }, RETRY_DELAY_MS);
+          timer.unref?.();
+          retryTimers.add(timer);
           return;
         }
-
         flushCount++;
         logger?.info?.(
-          `[fold-notify] flushing workspace=${workspaceId} changed=${changed.length} removed=${removed.length}`,
+          `[fold-notify] sent ${describe(batch.target)} changed=${changed.length} removed=${removed.length} job=${result.job_id}`,
         );
-
-        return foldNotifyChanges(workspaceId, { changed, removed });
-      })
-      .then((result) => {
-        if (result) {
-          logger?.info?.(`[fold-notify] sent workspace=${workspaceId} job=${result.job_id}`);
-        }
       })
       .catch((err) => {
         logger?.warn?.(
-          `[fold-notify] failed workspace=${workspaceId}: ${err instanceof Error ? err.message : String(err)}`,
+          `[fold-notify] failed ${describe(batch.target)}: ${err instanceof Error ? err.message : String(err)}`,
         );
       });
   }
 
   function resetDebounce(batch: PendingBatch): void {
     clearTimeout(batch.debounceTimer);
-    batch.debounceTimer = setTimeout(() => flush(batch.workspaceId), DEBOUNCE_MS);
+    batch.debounceTimer = setTimeout(() => flush(batch.key), DEBOUNCE_MS);
   }
 
-  async function resolveLocalPath(workspaceId: string): Promise<string | null> {
-    try {
-      const ws = await workspaceGet(workspaceId);
-      return ws?.localPath ?? null;
-    } catch {
-      return null;
+  function toRelativePath(absolutePath: string, indexedRoot: string): string {
+    return nodePath.relative(indexedRoot, absolutePath).replace(/\\/g, "/");
+  }
+
+  /** Shared record path. `rel` is already project-root-relative. */
+  function enqueue(
+    target: BindingTarget,
+    indexedRoot: string,
+    rel: string,
+    kind: "changed" | "removed",
+    retryCount = 0,
+  ): void {
+    const key = targetKey(target);
+    let batch = batches.get(key);
+    if (!batch) {
+      batch = {
+        key,
+        target,
+        indexedRoot,
+        changed: new Set(),
+        removed: new Set(),
+        firstChangeAt: Date.now(),
+        retryCount,
+        debounceTimer: setTimeout(() => flush(key), DEBOUNCE_MS),
+        maxWaitTimer: setTimeout(() => flush(key), MAX_WAIT_MS),
+      };
+      batches.set(key, batch);
+    } else {
+      batch.retryCount = Math.max(batch.retryCount, retryCount);
+      resetDebounce(batch);
+    }
+
+    if (kind === "removed") {
+      batch.changed.delete(rel);
+      batch.removed.add(rel);
+    } else {
+      // fs.watch 'rename' can mean create or delete; we can't distinguish
+      // without a stat call. Record as changed -- Fold warn-skips missing files.
+      batch.changed.add(rel);
+    }
+
+    if (batch.changed.size + batch.removed.size >= MAX_FILES) {
+      flush(key);
     }
   }
 
-  function toRelativePath(absolutePath: string, workspaceRoot: string): string {
-    return nodePath.relative(workspaceRoot, absolutePath).replace(/\\/g, "/");
+  function record(
+    target: BindingTarget,
+    indexedRoot: string,
+    absolutePath: string,
+    kind: "changed" | "removed",
+  ): void {
+    const rel = toRelativePath(absolutePath, indexedRoot);
+    if (!rel || rel.startsWith("..")) return;
+    // Never send job data to Fold -- it should not be indexed
+    if (rel.startsWith("jobs/") || rel === "jobs") return;
+    enqueue(target, indexedRoot, rel, kind);
   }
 
   return {
     /**
-     * Record a file change event. The absolutePath is the full filesystem path.
-     * The workspaceId and workspaceLocalPath identify which workspace owns the file.
+     * Record a file change for a WORKSPACE fold binding. `indexedRoot` is the
+     * fold project's root — `<localPath>/<foldSubdir>` when a subdir is
+     * attached, the workspace root otherwise. Paths sent to Fold are relative
+     * to it.
      */
     recordChange(
       workspaceId: string,
-      workspaceLocalPath: string,
+      indexedRoot: string,
       absolutePath: string,
       eventType: "rename" | "change",
     ): void {
-      const relativePath = toRelativePath(absolutePath, workspaceLocalPath);
-      if (!relativePath || relativePath.startsWith("..")) return;
-      // Never send job data to Fold -- it should not be indexed
-      if (relativePath.startsWith("jobs/") || relativePath === "jobs") return;
-
-      let batch = batches.get(workspaceId);
-      if (!batch) {
-        batch = {
-          workspaceId,
-          localPath: workspaceLocalPath,
-          changed: new Set(),
-          removed: new Set(),
-          firstChangeAt: Date.now(),
-          debounceTimer: setTimeout(() => flush(workspaceId), DEBOUNCE_MS),
-          maxWaitTimer: setTimeout(() => flush(workspaceId), MAX_WAIT_MS),
-        };
-        batches.set(workspaceId, batch);
-      } else {
-        resetDebounce(batch);
-      }
-
-      // fs.watch 'rename' can mean create or delete; we can't distinguish
-      // without a stat call. Record as changed -- Fold handles missing files.
-      batch.changed.add(relativePath);
-
-      // Check flush threshold
-      if (batch.changed.size + batch.removed.size >= MAX_FILES) {
-        flush(workspaceId);
-      }
+      void eventType; // both map to "changed"; deletions go via recordRemoval
+      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "changed");
     },
 
     /**
-     * Record a file removal. Use when the event source knows the file was deleted.
+     * Record a file removal for a WORKSPACE fold binding. Use when the event
+     * source knows the file was deleted — Fold drops the file's memories
+     * instead of warn-skipping an unreadable path.
      */
     recordRemoval(
       workspaceId: string,
-      workspaceLocalPath: string,
+      indexedRoot: string,
       absolutePath: string,
     ): void {
-      const relativePath = toRelativePath(absolutePath, workspaceLocalPath);
-      if (!relativePath || relativePath.startsWith("..")) return;
-      if (relativePath.startsWith("jobs/") || relativePath === "jobs") return;
+      record({ kind: "workspace", workspaceId }, indexedRoot, absolutePath, "removed");
+    },
 
-      let batch = batches.get(workspaceId);
-      if (!batch) {
-        batch = {
-          workspaceId,
-          localPath: workspaceLocalPath,
-          changed: new Set(),
-          removed: new Set(),
-          firstChangeAt: Date.now(),
-          debounceTimer: setTimeout(() => flush(workspaceId), DEBOUNCE_MS),
-          maxWaitTimer: setTimeout(() => flush(workspaceId), MAX_WAIT_MS),
-        };
-        batches.set(workspaceId, batch);
-      } else {
-        resetDebounce(batch);
-      }
+    /**
+     * Record a file change under a MEMORY SYSTEM's indexed root
+     * (`<system_root>/memory/`). The binding is re-resolved from the registry
+     * row at flush time, so a heal/re-attach between record and flush is
+     * picked up automatically.
+     */
+    recordMemorySystemChange(
+      slug: string,
+      indexedRoot: string,
+      absolutePath: string,
+    ): void {
+      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "changed");
+    },
 
-      batch.changed.delete(relativePath);
-      batch.removed.add(relativePath);
+    /** Removal twin of recordMemorySystemChange. */
+    recordMemorySystemRemoval(
+      slug: string,
+      indexedRoot: string,
+      absolutePath: string,
+    ): void {
+      record({ kind: "memory-system", slug }, indexedRoot, absolutePath, "removed");
+    },
 
-      if (batch.changed.size + batch.removed.size >= MAX_FILES) {
-        flush(workspaceId);
-      }
+    /** Flush every pending batch immediately (test hook). */
+    flushAll(): void {
+      for (const key of [...batches.keys()]) flush(key);
     },
 
     stats(): FoldChangeNotifierStats {
@@ -189,11 +286,14 @@ export function createFoldChangeNotifier(logger?: PluginLogger) {
     },
 
     stop(): void {
+      stopped = true;
       for (const batch of batches.values()) {
         clearTimeout(batch.debounceTimer);
         clearTimeout(batch.maxWaitTimer);
       }
       batches.clear();
+      for (const timer of retryTimers) clearTimeout(timer);
+      retryTimers.clear();
     },
   };
 }

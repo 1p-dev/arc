@@ -834,13 +834,19 @@ export function createMemorySystemAttachFoldTool() {
         // exactly the broken states it exists for (easy-support-kb).
         const hadBinding = !!(row.fold_project || row.fold_project_id);
 
-        const { attachFoldToMemorySystem } = await import("./fold-manager.js");
+        const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
         const project = await attachFoldToMemorySystem(slug);
         if (!project) {
           return err("attach_failed", `Fold attach for "${slug}" did not complete — check the gateway log ([memory-systems]/[fold]) and retry.`);
         }
 
-        log("attach_fold", { slug, fold_project: project.slug, fold_project_id: project.id, root_path: project.root_path, verified_existing: hadBinding });
+        // Trigger + verify initial indexing: local fold projects get no scan
+        // at creation, so an attach over existing files would otherwise sit
+        // at 0 memories with no one the wiser (the k8s KB failure mode).
+        const indexing = await ensureMemorySystemIndexed(slug, { poll: true, timeoutMs: 15_000 });
+        const indexingFailed = indexing.status === "verify_failed" || indexing.status === "error";
+
+        log("attach_fold", { slug, fold_project: project.slug, fold_project_id: project.id, root_path: project.root_path, verified_existing: hadBinding, indexing: indexing.status });
         emitMemorySystemsUpdated(slug, { action: "attach_fold" });
         return ok({
           slug,
@@ -848,9 +854,15 @@ export function createMemorySystemAttachFoldTool() {
           fold_project_id: project.id,
           root_path: project.root_path,
           verified_existing: hadBinding,
-          message: hadBinding
+          indexing,
+          message: (hadBinding
             ? `Verified "${slug}"'s Fold binding (project "${project.slug}", root ${project.root_path}) — checked against the system's current home and repaired if it was stale.`
-            : `Attached Fold project "${project.slug}" to memory system "${slug}". Indexing builds over the next little while — an empty first search does not mean it failed; check progress via project stats before judging.`,
+            : `Attached Fold project "${project.slug}" to memory system "${slug}".`)
+            + (indexingFailed
+              ? ` WARNING: index verification FAILED — ${indexing.error ?? "unknown"}. Search will find nothing until this is resolved.`
+              : indexing.status === "verified" || indexing.status === "reindex_queued"
+                ? ` Indexing was triggered (${indexing.source_files} source file(s)${indexing.memory_count != null ? `, ${indexing.memory_count} memories so far` : ""}); give it a little while before judging search results.`
+                : ""),
         });
       } catch (e: any) {
         const msg = e?.message ?? String(e);
