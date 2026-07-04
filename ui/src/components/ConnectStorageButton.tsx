@@ -2,16 +2,21 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Cloud, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
-import type { OAuthProvider, WorkspaceSyncDirection } from "@/gateway/jobsApi";
+import type { OAuthProvider, WorkspaceRemote } from "@/gateway/jobsApi";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useOAuthConnect } from "@/hooks/useOAuthConnect";
+import { providerLabel } from "@/components/workspace/cloudMountPaths";
 
 interface ConnectStorageButtonProps {
   /** Legacy: tie the remote to a specific job. */
   jobId?: string;
-  /** If provided, prompt for a cloud folder path and create a mount point on this workspace. */
-  workspaceId?: string;
   onConnected?: () => void;
+  /**
+   * Called with the freshly connected remote so the host page can continue the
+   * flow (e.g. open the cloud-folder chooser). Connecting only authorises the
+   * account -- it never attaches folders by itself.
+   */
+  onRemoteConnected?: (remote: WorkspaceRemote) => void;
   className?: string;
 }
 
@@ -41,6 +46,23 @@ function DropboxGlyph({ className }: { className?: string }) {
   );
 }
 
+function OneDriveGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-label="OneDrive" fill="#0078d4">
+      <path d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z" />
+    </svg>
+  );
+}
+
+function BoxGlyph({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} aria-label="Box">
+      <rect x="1" y="1" width="22" height="22" rx="5" fill="#0061d5" />
+      <text x="12" y="16" textAnchor="middle" fontSize="9" fontWeight="700" fill="#ffffff" fontFamily="ui-sans-serif, system-ui, sans-serif">box</text>
+    </svg>
+  );
+}
+
 function GitHubGlyph({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-label="GitHub" fill="#1f2328">
@@ -49,121 +71,29 @@ function GitHubGlyph({ className }: { className?: string }) {
   );
 }
 
+const PROVIDER_GLYPHS: Record<OAuthProvider, ({ className }: { className?: string }) => JSX.Element> = {
+  gdrive: GoogleDriveGlyph,
+  dropbox: DropboxGlyph,
+  onedrive: OneDriveGlyph,
+  box: BoxGlyph,
+};
+
+const OAUTH_PROVIDER_IDS: OAuthProvider[] = ["gdrive", "dropbox", "onedrive", "box"];
+
 const SERVICES: Array<{
   id: OAuthProvider | "github";
   label: string;
   glyph: ({ className }: { className?: string }) => JSX.Element;
   available: boolean;
 }> = [
-  { id: "gdrive", label: "Connect to Drive", glyph: GoogleDriveGlyph, available: true },
-  { id: "dropbox", label: "Connect to Dropbox", glyph: DropboxGlyph, available: true },
-  { id: "github", label: "Connect to GitHub", glyph: GitHubGlyph, available: false },
+  ...OAUTH_PROVIDER_IDS.map((id) => ({
+    id,
+    label: `Connect to ${providerLabel(id)}`,
+    glyph: PROVIDER_GLYPHS[id],
+    available: true,
+  })),
+  { id: "github" as const, label: "Connect to GitHub", glyph: GitHubGlyph, available: false },
 ];
-
-// ---------------------------------------------------------------------------
-// Inline path-capture form shown after OAuth completes
-// ---------------------------------------------------------------------------
-
-interface MountSetupProps {
-  provider: OAuthProvider;
-  remoteId: string;
-  workspaceId: string;
-  onDone: () => void;
-  onSkip: () => void;
-}
-
-function MountSetupForm({ provider, remoteId, workspaceId, onDone, onSkip }: MountSetupProps) {
-  const api = useJobsApi();
-  const [remotePath, setRemotePath] = useState("");
-  const [direction, setDirection] = useState<WorkspaceSyncDirection>("bisync");
-  const [label, setLabel] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  const save = async () => {
-    const path = remotePath.trim();
-    if (!path) { toast.error("Enter a cloud folder path (or skip to add it later)."); return; }
-    setSaving(true);
-    try {
-      await api.addMountPoint({ workspaceId, remoteId, remotePath: path, direction, label: label.trim() || undefined });
-      toast.success("Cloud folder added to workspace.");
-      onDone();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to add folder.");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const providerName = provider === "gdrive" ? "Google Drive" : "Dropbox";
-
-  return (
-    <div className="rounded-lg border border-border bg-card p-4 space-y-3 mt-2">
-      <div className="text-sm font-semibold text-foreground">
-        {providerName} connected. Add a folder to this workspace.
-      </div>
-
-      <div className="space-y-2">
-        <div>
-          <label className="text-xs text-muted-foreground">Cloud folder path</label>
-          <input
-            className="mt-1 w-full h-9 rounded-full border border-border bg-background px-4 text-sm text-foreground"
-            placeholder="e.g. clients/acme or work/documents"
-            value={remotePath}
-            onChange={(e) => setRemotePath(e.target.value)}
-            autoFocus
-            onKeyDown={(e) => { if (e.key === "Enter") void save(); }}
-          />
-          <div className="mt-1 text-[12px] text-muted-foreground">
-            Path inside {providerName}. Leave blank to use the root folder (skip instead).
-          </div>
-        </div>
-
-        <div>
-          <label className="text-xs text-muted-foreground">Sync direction</label>
-          <select
-            value={direction}
-            onChange={(e) => setDirection(e.target.value as WorkspaceSyncDirection)}
-            className="mt-1 w-full h-9 rounded-full border border-border bg-background px-4 text-sm text-foreground"
-          >
-            <option value="bisync">Two-way (bisync)</option>
-            <option value="pull">Download only (cloud → workspace)</option>
-            <option value="push">Upload only (workspace → cloud)</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="text-xs text-muted-foreground">Label (optional)</label>
-          <input
-            className="mt-1 w-full h-9 rounded-full border border-border bg-background px-4 text-sm text-foreground"
-            placeholder="e.g. Documents"
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => void save()}
-          disabled={saving}
-          className="inline-flex items-center gap-2 px-5 py-2 rounded-full bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors disabled:opacity-50"
-        >
-          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          Add folder
-        </button>
-        <button
-          type="button"
-          onClick={onSkip}
-          disabled={saving}
-          className="inline-flex items-center gap-2 px-5 py-2 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground transition-colors text-sm font-semibold disabled:opacity-50"
-        >
-          Skip for now
-        </button>
-      </div>
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Service-picker modal — the Figma "SELECT SERVICE TO CONNECT" frame.
@@ -171,10 +101,13 @@ function MountSetupForm({ provider, remoteId, workspaceId, onDone, onSkip }: Mou
 
 function ServicePickerModal({
   connecting,
+  configured,
   onClose,
   onSelect,
 }: {
   connecting: OAuthProvider | null;
+  /** provider id → credentials configured on this instance; null = unknown (fail open). */
+  configured: Record<string, boolean> | null;
   onClose: () => void;
   onSelect: (provider: OAuthProvider | "github") => void;
 }) {
@@ -208,15 +141,17 @@ function ServicePickerModal({
         <div className="grid grid-cols-3 gap-4">
           {SERVICES.map((service) => {
             const isConnecting = connecting === service.id;
+            const isConfigured = service.id === "github" || (configured?.[service.id] ?? true);
+            const selectable = service.available && isConfigured;
             const Icon = service.glyph;
             return (
               <button
                 key={service.id}
                 type="button"
-                onClick={() => service.available && !connecting && onSelect(service.id)}
-                disabled={!service.available || Boolean(connecting)}
+                onClick={() => selectable && !connecting && onSelect(service.id)}
+                disabled={!selectable || Boolean(connecting)}
                 className={`group flex flex-col items-center justify-center gap-3 p-6 rounded-lg border-2 border-border bg-card transition-all
-                  ${service.available
+                  ${selectable
                     ? "hover:border-brand-icon hover:bg-brand-icon/5 hover:-translate-y-0.5 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] cursor-pointer"
                     : "opacity-60 cursor-not-allowed"}
                   ${isConnecting ? "border-brand-icon bg-brand-icon/5" : ""}
@@ -236,6 +171,9 @@ function ServicePickerModal({
                   {!service.available && (
                     <div className="text-[11px] text-muted-foreground mt-1">Coming soon</div>
                   )}
+                  {service.available && !isConfigured && (
+                    <div className="text-[11px] text-muted-foreground mt-1">Not set up on this server</div>
+                  )}
                 </div>
               </button>
             );
@@ -251,12 +189,26 @@ function ServicePickerModal({
 // Main button — the trigger that opens the service-picker modal.
 // ---------------------------------------------------------------------------
 
-export default function ConnectStorageButton({ jobId, workspaceId, onConnected, className }: ConnectStorageButtonProps) {
+export default function ConnectStorageButton({ jobId, onConnected, onRemoteConnected, className }: ConnectStorageButtonProps) {
   const api = useJobsApi();
   const { connect } = useOAuthConnect();
   const [open, setOpen] = useState(false);
   const [connecting, setConnecting] = useState<OAuthProvider | null>(null);
-  const [pendingMount, setPendingMount] = useState<{ provider: OAuthProvider; remoteId: string } | null>(null);
+  const [configured, setConfigured] = useState<Record<string, boolean> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.listWorkspaceProviders()
+      .then((list) => {
+        if (!cancelled) setConfigured(Object.fromEntries(list.map((p) => [p.provider, p.configured])));
+      })
+      .catch(() => {
+        /* fail open: leave null so every provider stays clickable */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [api]);
 
   const onSelectProvider = async (id: OAuthProvider | "github") => {
     if (id === "github") {
@@ -268,23 +220,18 @@ export default function ConnectStorageButton({ jobId, workspaceId, onConnected, 
     try {
       const result = await connect(id, jobId);
       if (result.status === "complete") {
-        const providerName = id === "gdrive" ? "Google Drive" : "Dropbox";
-        if (workspaceId && result.remoteName) {
+        toast.success(`Connected ${providerLabel(id)}.`);
+        setOpen(false);
+        onConnected?.();
+        if (onRemoteConnected && result.remoteName) {
           try {
             const remotes = await api.listRemotes();
             const remote = remotes.find((r) => r.remoteName === result.remoteName);
-            if (remote) {
-              setPendingMount({ provider: id, remoteId: remote.id });
-              setOpen(false);
-              return;
-            }
+            if (remote) onRemoteConnected(remote);
           } catch {
-            /* fall through */
+            /* remote lookup is best-effort; the host page reloads remotes anyway */
           }
         }
-        toast.success(`Connected ${providerName}.`);
-        setOpen(false);
-        onConnected?.();
         return;
       }
       if (result.status === "timeout") {
@@ -298,18 +245,6 @@ export default function ConnectStorageButton({ jobId, workspaceId, onConnected, 
       setConnecting(null);
     }
   };
-
-  if (pendingMount) {
-    return (
-      <MountSetupForm
-        provider={pendingMount.provider}
-        remoteId={pendingMount.remoteId}
-        workspaceId={workspaceId!}
-        onDone={() => { setPendingMount(null); onConnected?.(); }}
-        onSkip={() => { setPendingMount(null); onConnected?.(); }}
-      />
-    );
-  }
 
   return (
     <>
@@ -325,6 +260,7 @@ export default function ConnectStorageButton({ jobId, workspaceId, onConnected, 
       {open && (
         <ServicePickerModal
           connecting={connecting}
+          configured={configured}
           onClose={() => !connecting && setOpen(false)}
           onSelect={onSelectProvider}
         />

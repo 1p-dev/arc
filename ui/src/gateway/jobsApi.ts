@@ -106,6 +106,16 @@ export type WorkspaceSearchResult = {
   hits: WorkspaceSearchHit[];
 };
 
+export type WorkspaceDirSummary = {
+  fileCount: number;
+  dirCount: number;
+  totalBytes: number;
+  /** Largest files first. */
+  sample: Array<{ path: string; size: number }>;
+  /** True when the walk hit its cap; counts are lower bounds. */
+  truncated: boolean;
+};
+
 export type WorkspaceDownloadResult = {
   root: string;
   path: string;
@@ -123,7 +133,7 @@ export type WorkspaceUploadResult = {
   modifiedAt: string;
 };
 
-export type OAuthProvider = "gdrive" | "dropbox";
+export type OAuthProvider = "gdrive" | "dropbox" | "onedrive" | "box";
 
 export type WorkspaceOAuthStartResult = {
   authUrl: string;
@@ -171,7 +181,15 @@ export type WorkspaceSyncStatus = {
 
 export type WorkspaceProviderStatus = {
   provider: OAuthProvider;
+  /** Human name from the gateway; older gateways omit it. */
+  displayName?: string;
   configured: boolean;
+};
+
+export type SharePointSite = {
+  id: string;
+  name: string;
+  webUrl: string;
 };
 
 export type WorkspaceRcloneStatus = {
@@ -298,6 +316,14 @@ export type WorkspaceMountPoint = {
   direction: WorkspaceSyncDirection;
   label?: string;
   createdAt: string;
+  /** Most recent sync operation for this mount, if any. */
+  lastSync?: {
+    status: "running" | "done" | "failed";
+    startedAt: string;
+    completedAt?: string;
+    error?: string;
+    bytesTransferred?: number;
+  };
 };
 
 export type NamedWorkspaceDetail = {
@@ -314,7 +340,8 @@ export type NamedWorkspaceDetail = {
 export type WorkspaceSyncAllResult = Array<{
   mountId: string;
   operationId: string;
-  status: "done" | "failed" | "running";
+  /** "skipped" = the scheduler backed off a repeatedly failing mount. */
+  status: "done" | "failed" | "running" | "skipped";
   error?: string;
   bytesTransferred?: number;
 }>;
@@ -1140,6 +1167,15 @@ export function useJobsApi() {
       return res.payload as WorkspaceDownloadResult;
     },
 
+    summarizeNamedWorkspaceDir: async (workspaceId: string, path?: string) => {
+      const res = await gw.request("workspace.files.dirSummary", { workspaceId, path });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to summarise directory.");
+      }
+      return res.payload as WorkspaceDirSummary;
+    },
+
     oauthStart: async (provider: OAuthProvider, jobId?: string) => {
       const res = await gw.request("workspace.oauth.start", { provider, jobId });
       if (!res.ok) {
@@ -1304,7 +1340,7 @@ export function useJobsApi() {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to add mount point.");
       }
-      return res.payload as WorkspaceMountPoint;
+      return res.payload as WorkspaceMountPoint & { warnings?: string[] };
     },
 
     removeMountPoint: async (workspaceId: string, mountId: string) => {
@@ -1331,6 +1367,24 @@ export function useJobsApi() {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to create remote folder.");
       }
+    },
+
+    listSharePointSites: async (remoteId: string, query?: string) => {
+      const res = await gw.request("workspace.sharepoint.sites.list", { remoteId, query });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to list SharePoint sites.");
+      }
+      return res.payload as SharePointSite[];
+    },
+
+    attachSharePointSite: async (remoteId: string, siteId: string) => {
+      const res = await gw.request("workspace.sharepoint.attach", { remoteId, siteId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to add SharePoint site.");
+      }
+      return res.payload as WorkspaceRemote;
     },
 
     syncWorkspaceAll: async (workspaceId: string, jobId?: string, mountId?: string) => {

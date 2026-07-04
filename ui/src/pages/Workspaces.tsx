@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import PageShell from "@/components/PageShell";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
+import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
 import { useWorkspaceRecent } from "@/hooks/useWorkspaceRecent";
 import { defineAssist } from "@/site-assist/schema";
@@ -58,10 +59,6 @@ const MAX_VISIBLE_TABS = 10;
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function providerLabel(provider: WorkspaceRemote["provider"]): string {
-  return provider === "gdrive" ? "Google Drive" : "Dropbox";
-}
 
 // ---------------------------------------------------------------------------
 // Overflow picker (searchable dropdown for workspaces beyond the visible tabs)

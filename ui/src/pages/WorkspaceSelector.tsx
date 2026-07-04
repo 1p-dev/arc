@@ -40,6 +40,7 @@ import {
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import PageShell from "@/components/PageShell";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
@@ -551,9 +552,19 @@ export default function WorkspaceSelector() {
       navigate(`/workspaces/${ws.id}`);
     };
 
+    const rowActions: RowAction[] = [
+      { key: "open", label: "Open workspace", icon: FolderOpen, onSelect: openWorkspace },
+      {
+        key: "pin",
+        label: ws.isPinned ? "Unpin" : "Pin",
+        icon: Pin,
+        onSelect: () => void handleTogglePin(ws.id, !ws.isPinned),
+      },
+    ];
+
     return (
+      <RowActionsContextMenu key={ws.id} items={rowActions}>
       <div
-        key={ws.id}
         className="flex items-center gap-2 sm:gap-3 rounded-lg border border-border bg-card pl-3 pr-2 sm:pr-3 py-2.5 sm:py-3 transition-all hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]"
       >
         <button
@@ -607,6 +618,7 @@ export default function WorkspaceSelector() {
           <Pin className={cn("h-4 w-4 transition-colors", ws.isPinned ? "text-foreground fill-foreground" : "text-muted-foreground")} />
         </button>
       </div>
+      </RowActionsContextMenu>
     );
   };
 

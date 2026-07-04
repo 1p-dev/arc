@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Download, FolderPlus, GitBranch, LayoutGrid, Loader2, Search as SearchIcon, Upload } from "lucide-react";
+import { Download, FolderPlus, GitBranch, Loader2, Search as SearchIcon, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   useJobsApi,
@@ -16,7 +16,21 @@ import PageShell from "@/components/PageShell";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import WorkspaceActionsMenu from "@/components/workspace/WorkspaceActionsMenu";
 import FoldPanel from "@/components/workspace/FoldPanel";
+import CloudFoldersDialog from "@/components/workspace/CloudFoldersDialog";
+import CloudMountsPanel from "@/components/workspace/CloudMountsPanel";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
+
+type WorkspaceTab = "files" | "cloud" | "knowledge";
+
+const WORKSPACE_TABS: Array<{ key: WorkspaceTab; label: string }> = [
+  { key: "files", label: "Files" },
+  { key: "cloud", label: "Cloud sync" },
+  { key: "knowledge", label: "Knowledge" },
+];
+
+function isWorkspaceTab(v: string | null): v is WorkspaceTab {
+  return v === "files" || v === "cloud" || v === "knowledge";
+}
 
 export default function WorkspaceFiles() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
@@ -24,10 +38,20 @@ export default function WorkspaceFiles() {
   // Deep-link: `/workspaces/<id>?path=<dir>` opens the explorer at that
   // sub-directory. `?file=<path>` (full workspace-relative path including
   // filename) additionally auto-opens that file in the preview pane via
-  // the explorer's `navigateTo` imperative method.
-  const [searchParams] = useSearchParams();
+  // the explorer's `navigateTo` imperative method. `?tab=` picks the tab;
+  // file/path deep-links imply the Files tab.
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialPath = searchParams.get("path") ?? undefined;
   const initialFile = searchParams.get("file") ?? undefined;
+  const tabParam = searchParams.get("tab");
+  const tab: WorkspaceTab = initialFile ? "files" : isWorkspaceTab(tabParam) ? tabParam : "files";
+  const setTab = (key: WorkspaceTab) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set("tab", key);
+      return next;
+    }, { replace: true });
+  };
   const initialFileOpenedRef = useRef(false);
   const api = useJobsApi();
   const { status } = useGatewayStatus();
@@ -42,6 +66,10 @@ export default function WorkspaceFiles() {
   const [syncRevision, setSyncRevision] = useState(0);
   const [syncingFromMenu, setSyncingFromMenu] = useState(false);
   const [deletingFromMenu, setDeletingFromMenu] = useState(false);
+  // Cloud-folder chooser; connecting an account only authorises it, folders
+  // are attached through this dialog (optionally pre-scoped to a new remote).
+  const [cloudDialogRemoteId, setCloudDialogRemoteId] = useState<string | null>(null);
+  const [cloudDialogOpen, setCloudDialogOpen] = useState(false);
 
   // Redirect if no workspace ID
   useEffect(() => {
@@ -181,53 +209,13 @@ export default function WorkspaceFiles() {
 
   const git = detail.git;
   const workspaceName = detail.workspace.name;
+  const mountCount = (detail.mounts ?? []).length;
+  const failingMounts = (detail.mounts ?? []).filter((m) => m.lastSync?.status === "failed").length;
 
   return (
     <PageShell maxWidth="full">
-      <div className="space-y-5">
-        {/* Row 1 — Search + storage + new folder + grid toggle */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="relative flex-1 min-w-[280px]">
-            <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search file..."
-              className="w-full h-11 rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-            />
-          </div>
-          <ConnectStorageButton workspaceId={workspaceId} onConnected={() => void loadDetail()} />
-          <button
-            type="button"
-            onClick={handleNewFolderClick}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-          >
-            <FolderPlus className="h-4 w-4" strokeWidth={2.5} />
-            New folder
-          </button>
-          <button
-            type="button"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
-            title="Grid view"
-          >
-            <LayoutGrid className="h-4 w-4" />
-          </button>
-          {/* Existing workspace-level actions (sync, delete, etc.) — kept as a 3-dot menu so power-user functions don't get lost. */}
-          <WorkspaceActionsMenu
-            workspace={detail.workspace}
-            mounts={detail.mounts}
-            syncing={syncingFromMenu}
-            deleting={deletingFromMenu}
-            onSyncAll={() => void handleMenuSyncAll()}
-            onDelete={() => void handleMenuDelete()}
-            onDownloadZip={handleDownloadClick}
-            onUpload={handleUploadClick}
-            onCreateFolder={handleNewFolderClick}
-          />
-        </div>
-
-        {/* Row 2 — Workspace title (left) + Upload / Download (right) */}
+      <div className="space-y-4">
+        {/* Header — title + git status + workspace-level actions */}
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-[15px] font-bold text-foreground truncate min-w-0">
             Workspace <span className="text-brand-icon">{workspaceName}</span>
@@ -243,52 +231,178 @@ export default function WorkspaceFiles() {
               {git.behind > 0 && <span>{git.behind} behind</span>}
             </div>
           )}
-          <div className="ml-auto flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleUploadClick}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-            >
-              <Upload className="h-4 w-4" strokeWidth={2.25} />
-              Upload
-            </button>
-            <button
-              type="button"
-              onClick={handleDownloadClick}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-            >
-              <Download className="h-4 w-4" strokeWidth={2.25} />
-              Download
-            </button>
+          <div className="ml-auto">
+            <WorkspaceActionsMenu
+              workspace={detail.workspace}
+              mounts={detail.mounts}
+              syncing={syncingFromMenu}
+              deleting={deletingFromMenu}
+              onSyncAll={() => void handleMenuSyncAll()}
+              onDelete={() => void handleMenuDelete()}
+              onDownloadZip={handleDownloadClick}
+              onUpload={handleUploadClick}
+              onCreateFolder={handleNewFolderClick}
+            />
           </div>
         </div>
 
-        {workspaceId && (
-          <FoldPanel
-            workspaceId={workspaceId}
+        {/* Tabs — same underline style as the Automations hub */}
+        <div className="flex items-center border-b border-border overflow-x-auto scrollbar-none">
+          {WORKSPACE_TABS.map((t) => {
+            const isActive = tab === t.key;
+            const badge =
+              t.key === "cloud" && failingMounts > 0
+                ? <span className="text-destructive">{failingMounts}</span>
+                : t.key === "cloud" && mountCount > 0
+                  ? <span className="text-muted-foreground">{mountCount}</span>
+                  : null;
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setTab(t.key)}
+                className={`shrink-0 flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
+                  isActive ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t.label}
+                {badge}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Files — kept mounted (hidden) across tab switches so browse state,
+            selection, and the preview pane survive a trip to another tab. */}
+        <div className={tab === "files" ? "space-y-4" : "hidden"}>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative flex-1 min-w-[240px]">
+              <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search files by name or content..."
+                className="w-full h-10 rounded-full border border-border bg-card pl-11 pr-10 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleNewFolderClick}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+              >
+                <FolderPlus className="h-4 w-4" strokeWidth={2.5} />
+                <span className="hidden sm:inline">New folder</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleUploadClick}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+              >
+                <Upload className="h-4 w-4" strokeWidth={2.25} />
+                <span className="hidden sm:inline">Upload</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadClick}
+                className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
+              >
+                <Download className="h-4 w-4" strokeWidth={2.25} />
+                <span className="hidden sm:inline">Download</span>
+              </button>
+            </div>
+          </div>
+
+          <WorkspaceExplorer
+            ref={explorerRef}
+            namedWorkspaceId={workspaceId}
+            mounts={detail.mounts}
+            remotes={remotes}
+            onMountsChanged={() => void loadDetail()}
+            syncRevision={syncRevision}
+            searchQuery={searchQuery}
+            onSearchClear={() => setSearchQuery("")}
+            mode="full"
+            hideToolbar
             workspaceName={detail.workspace.name}
-            workspaceSlug={detail.workspace.slug}
-            foldProjectId={detail.workspace.foldProjectId}
-            onAttached={() => void loadDetail()}
+            initialPath={initialPath}
+            protectedPaths={detail.protectedPaths}
+            protectedExact={detail.protectedExact}
           />
+        </div>
+
+        {/* Cloud sync — connected accounts + synced folders with status */}
+        {tab === "cloud" && workspaceId && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground flex-1 min-w-[240px]">
+                Connect a cloud account, then choose which of its folders sync into this workspace.
+              </p>
+              <ConnectStorageButton
+                onConnected={() => void loadDetail()}
+                onRemoteConnected={(remote) => {
+                  setCloudDialogRemoteId(remote.id);
+                  setCloudDialogOpen(true);
+                }}
+              />
+            </div>
+            <div className="rounded-lg border border-border bg-card overflow-hidden">
+              <CloudMountsPanel
+                workspaceId={workspaceId}
+                mounts={detail.mounts ?? []}
+                remotes={remotes}
+                defaultExpanded
+                onAddFolders={() => {
+                  setCloudDialogRemoteId(null);
+                  setCloudDialogOpen(true);
+                }}
+                onChanged={() => void loadDetail()}
+              />
+              {remotes.length === 0 && mountCount === 0 && (
+                <p className="px-4 py-6 text-sm text-muted-foreground text-center">
+                  No cloud storage connected yet.
+                </p>
+              )}
+            </div>
+          </div>
         )}
 
-        <WorkspaceExplorer
-          ref={explorerRef}
-          namedWorkspaceId={workspaceId}
-          mounts={detail.mounts}
-          remotes={remotes}
-          onMountsChanged={() => void loadDetail()}
-          syncRevision={syncRevision}
-          searchQuery={searchQuery}
-          onSearchClear={() => setSearchQuery("")}
-          mode="full"
-          hideToolbar
-          workspaceName={detail.workspace.name}
-          initialPath={initialPath}
-          protectedPaths={detail.protectedPaths}
-          protectedExact={detail.protectedExact}
-        />
+        {/* Knowledge — Fold semantic indexing for this workspace */}
+        {tab === "knowledge" && workspaceId && (
+          <div className="rounded-lg border border-border bg-card overflow-hidden">
+            <FoldPanel
+              workspaceId={workspaceId}
+              workspaceName={detail.workspace.name}
+              workspaceSlug={detail.workspace.slug}
+              foldProjectId={detail.workspace.foldProjectId}
+              onAttached={() => void loadDetail()}
+              defaultExpanded
+            />
+          </div>
+        )}
+
+        {workspaceId && (
+          <CloudFoldersDialog
+            open={cloudDialogOpen}
+            workspaceId={workspaceId}
+            remotes={remotes}
+            mounts={detail.mounts ?? []}
+            initialRemoteId={cloudDialogRemoteId ?? undefined}
+            onClose={() => setCloudDialogOpen(false)}
+            onChanged={() => void loadDetail()}
+          />
+        )}
       </div>
     </PageShell>
   );

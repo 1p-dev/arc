@@ -4,9 +4,7 @@ import { Cloud, FileArchive, FolderPlus, Loader2, MoreVertical, RefreshCw, Trash
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import type { NamedWorkspace, NamedWorkspaceDetail } from "@/gateway/jobsApi";
 
-export function providerLabel(provider: "gdrive" | "dropbox"): string {
-  return provider === "gdrive" ? "Google Drive" : "Dropbox";
-}
+export { providerLabel } from "@/components/workspace/cloudMountPaths";
 
 interface WorkspaceActionsMenuProps {
   workspace: NamedWorkspace | null;

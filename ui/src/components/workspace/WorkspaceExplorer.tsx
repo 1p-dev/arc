@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import {
   useJobsApi,
   type WorkspaceDirEntry,
+  type WorkspaceDirSummary,
   type WorkspaceMountPoint,
   type WorkspaceRef,
   type WorkspaceRemote,
@@ -18,6 +19,10 @@ import CloudFolderModal from "@/components/workspace/CloudFolderModal";
 import { useBrowserBackStack } from "@/hooks/useBrowserBackStack";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { fileKindIcon } from "@/components/workspace/fileTypes";
+import DownloadConfirmModal from "@/components/workspace/DownloadConfirmModal";
 
 export interface WorkspaceExplorerHandle {
   triggerUpload: () => void;
@@ -153,6 +158,14 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const hasExternalSearch = externalSearchQuery !== undefined;
   const [internalQuery, setInternalQuery] = useState("");
   const effectiveQuery = hasExternalSearch ? externalSearchQuery : internalQuery;
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // The search overlay is absolutely positioned over the list CONTENT, so if
+  // the list was scrolled down the overlay's top sits above the viewport and
+  // the results appear clipped under the header. Snap back when a search opens.
+  useEffect(() => {
+    if (effectiveQuery.trim()) listContainerRef.current?.scrollTo({ top: 0 });
+  }, [effectiveQuery]);
   const [searching, setSearching] = useState(false);
   const [searchHits, setSearchHits] = useState<WorkspaceSearchHit[]>([]);
   const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
@@ -453,6 +466,30 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     }
   };
 
+  // ── Big-download guard: summarise the folder server-side first and confirm
+  // past these thresholds so one click can't silently pull gigabytes.
+  const DOWNLOAD_CONFIRM_BYTES = 1_000_000; // 1 MB
+  const DOWNLOAD_CONFIRM_FILES = 100;
+  const [downloadConfirm, setDownloadConfirm] = useState<{
+    label: string;
+    summary: WorkspaceDirSummary;
+    run: () => void;
+  } | null>(null);
+
+  const guardDirDownload = async (path: string, label: string, run: () => void) => {
+    if (!isNamed || !namedWorkspaceId) { run(); return; }
+    try {
+      const summary = await api.summarizeNamedWorkspaceDir(namedWorkspaceId, path || undefined);
+      if (summary.truncated || summary.fileCount > DOWNLOAD_CONFIRM_FILES || summary.totalBytes > DOWNLOAD_CONFIRM_BYTES) {
+        setDownloadConfirm({ label, summary, run });
+        return;
+      }
+    } catch {
+      // Summary is best-effort -- never block a download on it.
+    }
+    run();
+  };
+
   const onDownloadDir = async (entry: WorkspaceDirEntry) => {
     if (entry.kind !== "directory") return;
     if (!isNamed) return; // only supported in named workspace mode for now
@@ -648,6 +685,66 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     }
   };
 
+  // ── Drag & drop between rows: drag entries onto a folder row, then confirm
+  // move vs copy in a modal. Reuses the same RPCs as clipboard cut/copy/paste.
+  const dragSourcesRef = useRef<WorkspaceDirEntry[] | null>(null);
+  const [pendingDrop, setPendingDrop] = useState<{ sources: WorkspaceDirEntry[]; target: WorkspaceDirEntry } | null>(null);
+  const [dropAction, setDropAction] = useState<"move" | "copy" | null>(null);
+
+  const handleDragStartEntry = (entry: WorkspaceDirEntry, e: React.DragEvent) => {
+    // Dragging a selected row drags the whole selection, like cut/copy.
+    const sources = selectedPaths.has(entry.path) && selectedPaths.size > 1
+      ? entries.filter((en) => selectedPaths.has(en.path))
+      : [entry];
+    dragSourcesRef.current = sources;
+    e.dataTransfer.effectAllowed = "copyMove";
+    e.dataTransfer.setData("application/x-easy-workspace-entry", "1");
+    e.dataTransfer.setData("text/plain", sources.map((s) => s.name).join(", "));
+  };
+
+  const handleDropOnEntry = (target: WorkspaceDirEntry) => {
+    const sources = dragSourcesRef.current;
+    dragSourcesRef.current = null;
+    if (!sources || sources.length === 0 || target.kind !== "directory") return;
+    const parentOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+    const valid = sources.filter(
+      (s) =>
+        s.path !== target.path &&
+        !target.path.startsWith(`${s.path}/`) && // not into its own subtree
+        parentOf(s.path) !== target.path, // not already there
+    );
+    if (valid.length === 0) return;
+    setPendingDrop({ sources: valid, target });
+  };
+
+  const performDrop = async (mode: "move" | "copy") => {
+    if (!pendingDrop || !isNamed || !namedWorkspaceId) return;
+    setDropAction(mode);
+    const failed: string[] = [];
+    for (const source of pendingDrop.sources) {
+      try {
+        if (mode === "move") {
+          if (isPathProtected(protectedPaths, protectedExact, source.path)) {
+            failed.push(`${source.name} (protected)`);
+            continue;
+          }
+          await api.moveNamedWorkspacePath(namedWorkspaceId, source.path, pendingDrop.target.path);
+        } else {
+          await api.copyWorkspacePath(namedWorkspaceId, source.path, namedWorkspaceId, `${pendingDrop.target.path}/${source.name}`);
+        }
+      } catch {
+        failed.push(source.name);
+      }
+    }
+    if (failed.length > 0) {
+      toast.error(`Failed to ${mode}: ${failed.join(", ")}`);
+    }
+    setDropAction(null);
+    setPendingDrop(null);
+    if (mode === "move") setSelectedPaths(new Set());
+    // Server emits workspace.files.updated → syncRevision reload handles it
+  };
+
   const onDeleteSelected = async () => {
     if (!isNamed || !namedWorkspaceId) return;
     const paths = [...selectedPaths];
@@ -734,37 +831,44 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   };
 
   // Imperative handle for parent to trigger toolbar actions
+  // If path looks like a file (has extension), navigate to parent dir and
+  // queue the file open; otherwise just navigate. Used by the imperative
+  // handle (deep links) and by search-result clicks.
+  const navigateToPath = (path: string) => {
+    const lastSlash = path.lastIndexOf("/");
+    const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
+    if (name.includes(".")) {
+      const dir = lastSlash >= 0 ? path.slice(0, lastSlash) : "";
+      pendingFileOpenRef.current = name;
+      if (dir === currentPath) {
+        // Already in the target directory -- try to open immediately from loaded entries
+        const match = entries.find((e) => e.kind === "file" && e.name === name);
+        if (match) {
+          pendingFileOpenRef.current = null;
+          openPreviewEntry(match);
+          return;
+        }
+        // If the explorer is already open, currentPath may be unchanged while
+        // the workspace context has changed or the directory listing is stale.
+        // Reload so the pending file-open can resolve against fresh entries.
+        void loadDirectory();
+        return;
+      }
+      setCurrentPath(dir);
+    } else {
+      pendingFileOpenRef.current = null;
+      setCurrentPath(path);
+    }
+  };
+
   useImperativeHandle(ref, () => ({
     triggerUpload: () => fileInputRef.current?.click(),
     triggerCreateFolder: () => startCreateFolder(),
-    downloadCurrentDirAsZip: () => { void downloadCurrentDirAsZip(); },
-    navigateTo: (path: string) => {
-      // If path looks like a file (has extension), navigate to parent dir and queue file open
-      const lastSlash = path.lastIndexOf("/");
-      const name = lastSlash >= 0 ? path.slice(lastSlash + 1) : path;
-      if (name.includes(".")) {
-        const dir = lastSlash >= 0 ? path.slice(0, lastSlash) : "";
-        pendingFileOpenRef.current = name;
-        if (dir === currentPath) {
-          // Already in the target directory -- try to open immediately from loaded entries
-          const match = entries.find((e) => e.kind === "file" && e.name === name);
-          if (match) {
-            pendingFileOpenRef.current = null;
-            openPreviewEntry(match);
-            return;
-          }
-          // If the explorer is already open, currentPath may be unchanged while
-          // the workspace context has changed or the directory listing is stale.
-          // Reload so the pending file-open can resolve against fresh entries.
-          void loadDirectory();
-          return;
-        }
-        setCurrentPath(dir);
-      } else {
-        pendingFileOpenRef.current = null;
-        setCurrentPath(path);
-      }
+    downloadCurrentDirAsZip: () => {
+      const label = currentPath ? (currentPath.split("/").pop() ?? currentPath) : (workspaceName ?? "workspace");
+      void guardDirDownload(currentPath, label, () => { void downloadCurrentDirAsZip(); });
     },
+    navigateTo: navigateToPath,
   }));
 
   return (
@@ -789,14 +893,20 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
         }}
       />
 
-      <div className={cn("relative border border-border bg-card overflow-y-auto flex-1 min-h-0", compact ? "rounded-none border-x-0 border-t-0" : "rounded-lg")}>
+      {/* While search results overlay the list, lock the outer scroll -- the
+          overlay is anchored to the content box, so container scroll would
+          drag it out of view (results have their own inner scroll area). */}
+      <div ref={listContainerRef} className={cn("relative border border-border bg-card flex-1 min-h-0", effectiveQuery.trim() ? "overflow-hidden" : "overflow-y-auto", compact ? "rounded-none border-x-0 border-t-0" : "rounded-lg")}>
         {/* Search results overlay */}
         {effectiveQuery.trim() && (
           <div className="absolute inset-0 z-10 flex flex-col bg-card overflow-hidden">
             <div className="flex items-center gap-2 px-3 py-2 border-b border-border text-xs text-muted-foreground flex-shrink-0">
               {searching
                 ? <><Loader2 className="h-3.5 w-3.5 animate-spin" />Searching...</>
-                : <>{searchHits.length} result{searchHits.length !== 1 ? "s" : ""}</>
+                : (() => {
+                    const fileCount = new Set(searchHits.map((h) => h.path)).size;
+                    return <>{fileCount} file{fileCount !== 1 ? "s" : ""} match “{effectiveQuery.trim()}”</>;
+                  })()
               }
               <button
                 type="button"
@@ -808,24 +918,93 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             </div>
             <div className="overflow-auto flex-1">
               {!searching && searchHits.length === 0 && (
-                <div className="px-3 py-4 text-sm text-muted-foreground text-center">No results.</div>
+                <div className="px-3 py-4 text-sm text-muted-foreground text-center">
+                  No files match “{effectiveQuery.trim()}” under /{currentPath || ""}.
+                </div>
               )}
-              {searchHits.map((hit, index) => (
-                <button
-                  key={`${hit.path}:${hit.match}:${index}`}
-                  type="button"
-                  onClick={() => { setSearchHits([]); if (hasExternalSearch) onSearchClear?.(); else setInternalQuery(""); setCurrentPath(fileDir(hit.path)); }}
-                  className="group w-full flex items-center gap-2 px-3 py-2 border-b border-border last:border-b-0 hover:bg-accent transition-colors text-left"
-                >
-                  <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div className="flex-1 min-w-0">
-                    <div className="truncate text-sm text-foreground">{hit.path}</div>
-                    {hit.match !== "name" && hit.snippet && (
-                      <div className="truncate text-xs text-muted-foreground mt-0.5">{hit.snippet}</div>
-                    )}
+              {(() => {
+                // The server walks the tree and interleaves name and content
+                // hits in traversal order, with the same file able to appear
+                // in both. Group + dedupe so the reader can tell WHY each
+                // file matched: by its name, or by text inside it.
+                const byPath = (a: WorkspaceSearchHit, b: WorkspaceSearchHit) => a.path.localeCompare(b.path);
+                const snippetByPath = new Map(
+                  searchHits.filter((h) => h.match === "content" && h.snippet).map((h) => [h.path, h.snippet!]),
+                );
+                const nameHits = searchHits.filter((h) => h.match === "name").sort(byPath);
+                const namePaths = new Set(nameHits.map((h) => h.path));
+                const contentHits = searchHits
+                  .filter((h) => h.match === "content" && !namePaths.has(h.path))
+                  .sort(byPath);
+
+                const query = effectiveQuery.trim();
+                const highlight = (text: string) => {
+                  const idx = text.toLowerCase().indexOf(query.toLowerCase());
+                  if (idx < 0 || !query) return <>{text}</>;
+                  return (
+                    <>
+                      {text.slice(0, idx)}
+                      <span className="rounded-sm bg-brand-icon/20 text-foreground font-medium">
+                        {text.slice(idx, idx + query.length)}
+                      </span>
+                      {text.slice(idx + query.length)}
+                    </>
+                  );
+                };
+
+                const renderHit = (hit: WorkspaceSearchHit, snippet?: string) => {
+                  const lastSlash = hit.path.lastIndexOf("/");
+                  const name = lastSlash >= 0 ? hit.path.slice(lastSlash + 1) : hit.path;
+                  const dir = lastSlash >= 0 ? hit.path.slice(0, lastSlash) : "";
+                  const Glyph = fileKindIcon(name);
+                  return (
+                    <button
+                      key={hit.path}
+                      type="button"
+                      onClick={() => {
+                        setSearchHits([]);
+                        if (hasExternalSearch) onSearchClear?.(); else setInternalQuery("");
+                        navigateToPath(hit.path);
+                      }}
+                      className="group w-full flex items-start gap-2 px-3 py-2 border-b border-border last:border-b-0 hover:bg-accent transition-colors text-left"
+                    >
+                      <Glyph className="h-4 w-4 shrink-0 text-brand-icon mt-0.5" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline gap-2 min-w-0">
+                          <span className="truncate text-sm font-semibold text-foreground">{highlight(name)}</span>
+                          {dir && <span className="truncate text-xs text-muted-foreground">/{dir}</span>}
+                        </div>
+                        {snippet && (
+                          <div className="truncate text-xs text-muted-foreground mt-0.5">{highlight(snippet)}</div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                };
+
+                const sectionHeader = (label: string, count: number) => (
+                  <div className="px-3 py-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground bg-muted/40 border-b border-border">
+                    {label} ({count})
                   </div>
-                </button>
-              ))}
+                );
+
+                return (
+                  <>
+                    {nameHits.length > 0 && (
+                      <>
+                        {sectionHeader("Matching file names", nameHits.length)}
+                        {nameHits.map((hit) => renderHit(hit, snippetByPath.get(hit.path)))}
+                      </>
+                    )}
+                    {contentHits.length > 0 && (
+                      <>
+                        {sectionHeader("Found inside files", contentHits.length)}
+                        {contentHits.map((hit) => renderHit(hit, hit.snippet))}
+                      </>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
@@ -1115,7 +1294,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 hasCloudMount={entry.kind === "directory" && mountByPath.has(entry.path)}
                 onOpen={onOpenEntry}
                 onDownload={(item) => { void onDownload(item); }}
-                onDownloadDir={isNamed ? (item) => { void onDownloadDir(item); } : undefined}
+                onDownloadDir={isNamed ? (item) => { void guardDirDownload(item.path, item.name, () => { void onDownloadDir(item); }); } : undefined}
                 onCloudClick={isNamed && remotes ? (item) => setCloudEntry(item) : undefined}
                 onDelete={isNamed && !entryProtected ? (item) => { void onDeleteEntry(item); } : undefined}
                 onRename={isNamed && !entryProtected ? (item, name) => { void onRenameEntry(item, name); } : undefined}
@@ -1126,6 +1305,9 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 onToggleSelect={isNamed ? onToggleSelect : undefined}
                 anySelected={selectedPaths.size > 0}
                 isProtected={entryProtected}
+                draggable={isNamed}
+                onDragStartEntry={isNamed ? handleDragStartEntry : undefined}
+                onDropOnEntry={isNamed ? (item) => handleDropOnEntry(item) : undefined}
               />
               );
             })}
@@ -1142,6 +1324,51 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
         siblingFiles={sortedEntries.filter((e) => e.kind === "file")}
         onNavigate={openPreviewEntry}
       />
+
+      {/* Big-download confirm: totals + largest files before building the zip */}
+      <DownloadConfirmModal
+        open={downloadConfirm !== null}
+        label={downloadConfirm?.label ?? ""}
+        summary={downloadConfirm?.summary ?? null}
+        onConfirm={() => {
+          const run = downloadConfirm?.run;
+          setDownloadConfirm(null);
+          run?.();
+        }}
+        onCancel={() => setDownloadConfirm(null)}
+      />
+
+      {/* Drop confirm: move or copy the dragged entries into the target folder */}
+      <Dialog open={pendingDrop !== null} onOpenChange={(next) => { if (!next && !dropAction) setPendingDrop(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="truncate">
+              {pendingDrop?.sources.length === 1
+                ? `“${pendingDrop.sources[0].name}”`
+                : `${pendingDrop?.sources.length ?? 0} items`}
+              {" → "}
+              {pendingDrop?.target.name}
+            </DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            Move or copy into{" "}
+            <span className="font-mono text-foreground">/{pendingDrop?.target.path}</span>?
+          </p>
+          <div className="flex items-center gap-2 pt-1">
+            <Button type="button" size="sm" onClick={() => void performDrop("move")} disabled={dropAction !== null}>
+              {dropAction === "move" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Scissors className="h-3.5 w-3.5" />}
+              Move
+            </Button>
+            <Button type="button" size="sm" variant="secondary" onClick={() => void performDrop("copy")} disabled={dropAction !== null}>
+              {dropAction === "copy" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Copy className="h-3.5 w-3.5" />}
+              Copy
+            </Button>
+            <Button type="button" size="sm" variant="ghost" onClick={() => setPendingDrop(null)} disabled={dropAction !== null}>
+              Cancel
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {isNamed && namedWorkspaceId && remotes && (
         <CloudFolderModal

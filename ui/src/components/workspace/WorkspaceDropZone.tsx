@@ -86,8 +86,13 @@ export default function WorkspaceDropZone({
 }: WorkspaceDropZoneProps) {
   const [isDragging, setIsDragging] = useState(false);
 
+  // Only react to OS file drags. Internal row drags (move/copy between
+  // folders) carry custom types, never "Files", and are handled by the rows.
+  const isFileDrag = (event: DragEvent<HTMLDivElement>) =>
+    Array.from(event.dataTransfer.types).includes("Files");
+
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!enabled) return;
+    if (!enabled || !isFileDrag(event)) return;
     event.preventDefault();
     setIsDragging(true);
   };
@@ -99,7 +104,7 @@ export default function WorkspaceDropZone({
   };
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!enabled) return;
+    if (!enabled || !isFileDrag(event)) return;
     event.preventDefault();
     setIsDragging(false);
     void resolveDropItems(event.dataTransfer).then((files) => {

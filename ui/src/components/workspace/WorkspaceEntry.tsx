@@ -1,14 +1,9 @@
 import { useRef, useState } from "react";
-import { Brain, Check, Cloud, Copy, Download, FileArchive, FileAudio, FileImage, FileSpreadsheet, FileText, FileVideo, Folder, Loader2, MoreVertical, Pencil, Scissors, ShieldCheck, Trash2 } from "lucide-react";
+import { Brain, Check, Cloud, Copy, Download, FileArchive, Folder, Loader2, Pencil, Scissors, ShieldCheck, Trash2 } from "lucide-react";
 import type { WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { cn } from "@/lib/utils";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { fileKindIcon } from "@/components/workspace/fileTypes";
 
 interface WorkspaceEntryProps {
   entry: WorkspaceDirEntry;
@@ -29,6 +24,11 @@ interface WorkspaceEntryProps {
   onToggleSelect?: (entry: WorkspaceDirEntry, shiftKey: boolean) => void;
   anySelected?: boolean; // true when any item in the list is selected
   isProtected?: boolean;
+  /** Row can be dragged (move/copy). The explorer owns the drop logic. */
+  draggable?: boolean;
+  onDragStartEntry?: (entry: WorkspaceDirEntry, e: React.DragEvent) => void;
+  /** Present on directory rows that accept dropped entries. */
+  onDropOnEntry?: (entry: WorkspaceDirEntry, e: React.DragEvent) => void;
 }
 
 function formatSize(entry: WorkspaceDirEntry): string {
@@ -43,37 +43,6 @@ function formatSize(entry: WorkspaceDirEntry): string {
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
   if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
   return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-
-const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "ogg", "flac", "aac", "m4a", "opus", "weba"]);
-const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "mov", "avi", "mkv", "ogv", "webm"]);
-const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "bmp", "avif", "tiff", "tif"]);
-const SPREADSHEET_EXTENSIONS = new Set(["xlsx", "xls", "csv", "ods"]);
-const DOCUMENT_EXTENSIONS = new Set(["pdf", "doc", "docx", "odt", "pptx", "ppt", "odp"]);
-
-function isAudioFile(name: string): boolean {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  return AUDIO_EXTENSIONS.has(ext);
-}
-
-function isVideoFile(name: string): boolean {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  return VIDEO_EXTENSIONS.has(ext);
-}
-
-function isImageFile(name: string): boolean {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  return IMAGE_EXTENSIONS.has(ext);
-}
-
-function isSpreadsheetFile(name: string): boolean {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  return SPREADSHEET_EXTENSIONS.has(ext);
-}
-
-function isDocumentFile(name: string): boolean {
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  return DOCUMENT_EXTENSIONS.has(ext);
 }
 
 function formatDate(iso: string): string {
@@ -110,8 +79,12 @@ export default function WorkspaceEntry({
   onToggleSelect,
   anySelected = false,
   isProtected = false,
+  draggable = false,
+  onDragStartEntry,
+  onDropOnEntry,
 }: WorkspaceEntryProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [dropTarget, setDropTarget] = useState(false);
   const menuClosedAtRef = useRef(0);
   const [renaming, setRenaming] = useState(false);
   const [renameValue, setRenameValue] = useState("");
@@ -135,31 +108,66 @@ export default function WorkspaceEntry({
     }
   };
 
-  const hasMenu = true; // always show menu (rename/delete always available)
+  // One list of actions drives both the ⋮ dropdown and the right-click menu.
+  const CloudActionIcon = ({ className }: { className?: string }) => (
+    <Cloud className={cn(className, hasCloudMount && "text-primary")} />
+  );
+  const rowActions: RowAction[] = [];
+  if (entry.kind === "file") {
+    rowActions.push({
+      key: "download",
+      label: downloading ? "Downloading..." : "Download",
+      icon: Download,
+      disabled: downloading,
+      onSelect: () => onDownload(entry),
+    });
+  }
+  if (entry.kind === "directory" && onDownloadDir && (entry.childCount === undefined || entry.childCount > 0)) {
+    rowActions.push({
+      key: "download-zip",
+      label: downloadingDir ? "Zipping..." : "Download as zip",
+      icon: FileArchive,
+      disabled: downloadingDir,
+      onSelect: () => onDownloadDir(entry),
+    });
+  }
+  if (entry.kind === "directory" && onCloudClick) {
+    rowActions.push({
+      key: "cloud",
+      label: hasCloudMount ? "Edit cloud sync" : "Attach cloud folder",
+      icon: CloudActionIcon,
+      onSelect: () => onCloudClick(entry),
+    });
+  }
+  const editGroupStart = rowActions.length;
+  if (onRename) rowActions.push({ key: "rename", label: "Rename", icon: Pencil, onSelect: startRename });
+  if (onCut) rowActions.push({ key: "cut", label: isCut ? "Cut (selected)" : "Cut", icon: Scissors, onSelect: () => onCut(entry) });
+  if (onCopy) rowActions.push({ key: "copy", label: "Copy", icon: Copy, onSelect: () => onCopy(entry) });
+  if (rowActions.length > editGroupStart && editGroupStart > 0) {
+    rowActions[editGroupStart].separatorBefore = true;
+  }
+  if (onDelete) {
+    rowActions.push({ key: "delete", label: "Delete", icon: Trash2, destructive: true, onSelect: () => onDelete(entry) });
+  }
+
+  // Uniform brand-indigo glyph per the Figma row spec; the shared kind
+  // detection lives in fileTypes.ts so search results etc. match.
+  const FileGlyph = fileKindIcon(entry.name);
+  const entryGlyph = entry.kind === "directory" ? (
+    hasCloudMount
+      ? <Cloud className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
+      : entry.name === "fold"
+        ? <Brain className="h-4 w-4 shrink-0 text-brand-icon" aria-label="Indexed by Fold -- searchable across sessions" />
+        : <Folder className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
+  ) : (
+    <FileGlyph className="h-4 w-4 shrink-0 text-brand-icon" />
+  );
 
   if (renaming) {
     return (
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-accent/30">
         {onToggleSelect && <span className="w-4 shrink-0" />}
-        {entry.kind === "directory" ? (
-          hasCloudMount
-            ? <Cloud className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
-            : entry.name === "fold"
-              ? <Brain className="h-4 w-4 shrink-0 text-brand-icon" aria-label="Indexed by Fold -- searchable across sessions" />
-              : <Folder className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
-        ) : isVideoFile(entry.name) ? (
-          <FileVideo className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isAudioFile(entry.name) ? (
-          <FileAudio className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isImageFile(entry.name) ? (
-          <FileImage className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isSpreadsheetFile(entry.name) ? (
-          <FileSpreadsheet className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isDocumentFile(entry.name) ? (
-          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : (
-          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
-        )}
+        {entryGlyph}
         <input
           ref={renameInputRef}
           type="text"
@@ -180,12 +188,37 @@ export default function WorkspaceEntry({
   }
 
   return (
+    <RowActionsContextMenu
+      items={rowActions}
+      onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+    >
     <div
-      className={`group flex items-center gap-2 px-3 py-2 border-b border-border last:border-b-0 hover:bg-accent transition-colors cursor-pointer ${menuOpen ? "bg-accent" : ""} ${isCut ? "opacity-60" : ""} ${isSelected ? "bg-accent/60" : ""}`}
+      className={`group flex items-center gap-2 px-3 py-2 border-b border-border last:border-b-0 hover:bg-accent transition-colors cursor-pointer ${menuOpen ? "bg-accent" : ""} ${isCut ? "opacity-60" : ""} ${isSelected ? "bg-accent/60" : ""} ${dropTarget ? "bg-primary/10 ring-1 ring-inset ring-primary" : ""}`}
       onClick={() => { if (menuOpen || Date.now() - menuClosedAtRef.current < 200) return; onOpen(entry); }}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(entry); } }}
+      draggable={draggable}
+      onDragStart={onDragStartEntry ? (e) => onDragStartEntry(entry, e) : undefined}
+      {...(entry.kind === "directory" && onDropOnEntry
+        ? {
+            onDragOver: (e: React.DragEvent) => {
+              // Internal entry drags only -- OS file drags belong to the upload drop zone.
+              if (Array.from(e.dataTransfer.types).includes("Files")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setDropTarget(true);
+            },
+            onDragLeave: () => setDropTarget(false),
+            onDrop: (e: React.DragEvent) => {
+              if (Array.from(e.dataTransfer.types).includes("Files")) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setDropTarget(false);
+              onDropOnEntry(entry, e);
+            },
+          }
+        : {})}
     >
       {/* Checkbox (visible on hover or when any item is selected) */}
       {onToggleSelect && (
@@ -217,27 +250,7 @@ export default function WorkspaceEntry({
        * in the design.
        */}
       <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        {isCut ? (
-          <Scissors className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : entry.kind === "directory" ? (
-          hasCloudMount
-            ? <Cloud className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
-            : entry.name === "fold"
-              ? <Brain className="h-4 w-4 shrink-0 text-brand-icon" aria-label="Indexed by Fold -- searchable across sessions" />
-              : <Folder className="h-4 w-4 shrink-0 text-brand-icon" fill="currentColor" />
-        ) : isVideoFile(entry.name) ? (
-          <FileVideo className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isAudioFile(entry.name) ? (
-          <FileAudio className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isImageFile(entry.name) ? (
-          <FileImage className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isSpreadsheetFile(entry.name) ? (
-          <FileSpreadsheet className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : isDocumentFile(entry.name) ? (
-          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
-        ) : (
-          <FileText className="h-4 w-4 shrink-0 text-brand-icon" />
-        )}
+        {isCut ? <Scissors className="h-4 w-4 shrink-0 text-brand-icon" /> : entryGlyph}
         <span className="truncate text-sm font-semibold text-foreground">{entry.name}</span>
         {isProtected && <ShieldCheck className="h-3 w-3 shrink-0 text-muted-foreground/50" />}
       </div>
@@ -287,70 +300,15 @@ export default function WorkspaceEntry({
       )}
 
       <div className="w-8 flex items-center justify-center flex-shrink-0">
-        {hasMenu && (
-          <DropdownMenu open={menuOpen} onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); setMenuOpen(open); }}>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className={`p-1 rounded-full cursor-pointer transition-colors text-muted-foreground hover:text-foreground hover:bg-accent-foreground/10 ${
-                  menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"
-                }`}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <MoreVertical className="h-4 w-4" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              {entry.kind === "file" && (
-                <DropdownMenuItem disabled={downloading} onClick={() => onDownload(entry)}>
-                  <Download className="h-3.5 w-3.5 mr-2" />
-                  {downloading ? "Downloading..." : "Download"}
-                </DropdownMenuItem>
-              )}
-              {entry.kind === "directory" && onDownloadDir && (entry.childCount === undefined || entry.childCount > 0) && (
-                <DropdownMenuItem disabled={downloadingDir} onClick={() => onDownloadDir(entry)}>
-                  <FileArchive className="h-3.5 w-3.5 mr-2" />
-                  {downloadingDir ? "Zipping..." : "Download as zip"}
-                </DropdownMenuItem>
-              )}
-              {entry.kind === "directory" && onCloudClick && (
-                <DropdownMenuItem onClick={() => onCloudClick(entry)}>
-                  <Cloud className={`h-3.5 w-3.5 mr-2 ${hasCloudMount ? "text-primary" : ""}`} />
-                  {hasCloudMount ? "Edit cloud sync" : "Attach cloud folder"}
-                </DropdownMenuItem>
-              )}
-              {(onRename || onCut || onCopy) && <DropdownMenuSeparator />}
-              {onRename && (
-                <DropdownMenuItem onClick={startRename}>
-                  <Pencil className="h-3.5 w-3.5 mr-2" />
-                  Rename
-                </DropdownMenuItem>
-              )}
-              {onCut && (
-                <DropdownMenuItem onClick={() => onCut(entry)}>
-                  <Scissors className="h-3.5 w-3.5 mr-2" />
-                  {isCut ? "Cut (selected)" : "Cut"}
-                </DropdownMenuItem>
-              )}
-              {onCopy && (
-                <DropdownMenuItem onClick={() => onCopy(entry)}>
-                  <Copy className="h-3.5 w-3.5 mr-2" />
-                  Copy
-                </DropdownMenuItem>
-              )}
-              {onDelete && (
-                <DropdownMenuItem
-                  className="text-destructive focus:text-destructive"
-                  onClick={() => onDelete(entry)}
-                >
-                  <Trash2 className="h-3.5 w-3.5 mr-2" />
-                  Delete
-                </DropdownMenuItem>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+        <RowActionsDropdown
+          items={rowActions}
+          open={menuOpen}
+          onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); setMenuOpen(open); }}
+          triggerClassName={menuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100"}
+          ariaLabel={`Actions for ${entry.name}`}
+        />
       </div>
     </div>
+    </RowActionsContextMenu>
   );
 }

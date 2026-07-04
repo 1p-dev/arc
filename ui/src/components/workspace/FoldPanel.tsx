@@ -27,6 +27,7 @@ interface FoldPanelProps {
   workspaceSlug: string;
   foldProjectId?: string;
   onAttached: () => void;
+  defaultExpanded?: boolean;
 }
 
 export default function FoldPanel({
@@ -35,10 +36,11 @@ export default function FoldPanel({
   workspaceSlug,
   foldProjectId,
   onAttached,
+  defaultExpanded = false,
 }: FoldPanelProps) {
   const api = useJobsApi();
 
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [project, setProject] = useState<FoldProject | null>(null);
   const [stats, setStats] = useState<FoldProjectStats | null>(null);
   const [loading, setLoading] = useState(false);

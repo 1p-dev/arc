@@ -5,13 +5,10 @@ import { useJobsApi, type WorkspaceRemote, type WorkspaceSyncStatus } from "@/ga
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
+import { providerLabel } from "@/components/workspace/cloudMountPaths";
 
 interface WorkspaceRemotePanelProps {
   jobId: string;
-}
-
-function providerLabel(provider: WorkspaceRemote["provider"]): string {
-  return provider === "gdrive" ? "Google Drive" : "Dropbox";
 }
 
 function formatTime(value?: string): string {

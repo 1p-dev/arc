@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Cloud, Folder, FolderPlus, Loader2, Plus } from "lucide-react";
+import { ArrowLeft, Cloud, Folder, FolderPlus, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useJobsApi,
@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { providerLabel } from "@/components/workspace/cloudMountPaths";
 
 interface CloudFolderModalProps {
   open: boolean;
@@ -23,10 +24,6 @@ interface CloudFolderModalProps {
   existingMount: WorkspaceMountPoint | null;
   onClose: () => void;
   onChanged: () => void; // refresh parent after add/remove
-}
-
-function providerLabel(provider: WorkspaceRemote["provider"]): string {
-  return provider === "gdrive" ? "Google Drive" : "Dropbox";
 }
 
 // ---------------------------------------------------------------------------
@@ -48,20 +45,29 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
   const [creatingFolder, setCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState("");
   const newFolderInputRef = useRef<HTMLInputElement | null>(null);
+  // Remote listings can be slow; only the latest request may write state, or a
+  // stale parent listing can overwrite the folder the user just navigated to.
+  const loadSeq = useRef(0);
 
-  // Sync browsePath when selected changes from outside (e.g. modal reset on open)
+  // Jump back to the drive root when the remote changes. Selection changes
+  // must NOT move the browse position -- selecting a just-created folder used
+  // to navigate into it, which made it look like the folder had vanished.
+  const lastRemoteRef = useRef(remoteId);
   useEffect(() => {
-    setBrowsePath(selected);
-  }, [selected]);
+    if (lastRemoteRef.current === remoteId) return;
+    lastRemoteRef.current = remoteId;
+    setBrowsePath("");
+  }, [remoteId]);
 
   const loadEntries = (path: string) => {
     if (!remoteId) { setEntries(null); return; }
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError(null);
     api.listRemoteDir(remoteId, path || undefined)
-      .then((res) => setEntries(res))
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to list folders."))
-      .finally(() => setLoading(false));
+      .then((res) => { if (seq === loadSeq.current) setEntries(res); })
+      .catch((err) => { if (seq === loadSeq.current) setError(err instanceof Error ? err.message : "Failed to list folders."); })
+      .finally(() => { if (seq === loadSeq.current) setLoading(false); });
   };
 
   useEffect(() => {
@@ -84,9 +90,9 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
       await api.mkdirRemote(remoteId, fullPath);
       setCreatingFolder(false);
       setNewFolderName("");
+      // Select the new folder but stay in the current listing so it remains
+      // visible -- jumping inside it made it look like it had disappeared.
       loadEntries(browsePath);
-      // Navigate into the new folder and select it
-      setBrowsePath(fullPath);
       onNavigate(fullPath);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to create folder.");
@@ -134,10 +140,10 @@ function CloudPicker({ remoteId, selected, onNavigate }: CloudPickerProps) {
           <button
             type="button"
             onClick={startCreateFolder}
-            title="New folder"
-            className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <FolderPlus className="h-3.5 w-3.5" />
+            New folder
           </button>
         )}
       </div>
@@ -252,16 +258,37 @@ export default function CloudFolderModal({
       if (existingMount) {
         await api.removeMountPoint(workspaceId, existingMount.id);
       }
-      await api.addMountPoint({
-        workspaceId,
-        remoteId,
-        remotePath,
-        localSubPath: localPath || undefined,
-        direction,
-      });
-      toast.success("Cloud folder attached.");
-      onChanged();
-      onClose();
+      try {
+        const added = await api.addMountPoint({
+          workspaceId,
+          remoteId,
+          remotePath,
+          localSubPath: localPath || undefined,
+          direction,
+        });
+        added.warnings?.forEach((warning) => toast.warning(warning));
+        toast.success("Cloud folder attached.");
+        onChanged();
+        onClose();
+      } catch (err) {
+        // The old mount is already removed at this point; restore it so a
+        // rejected change (e.g. the nested-share ban) doesn't silently drop
+        // the existing share.
+        if (existingMount) {
+          await api
+            .addMountPoint({
+              workspaceId,
+              remoteId: existingMount.remoteId,
+              remotePath: existingMount.remotePath,
+              localSubPath: existingMount.localSubPath || undefined,
+              direction: existingMount.direction,
+              label: existingMount.label,
+            })
+            .catch(() => {});
+          onChanged();
+        }
+        throw err;
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to attach folder.");
     } finally {
