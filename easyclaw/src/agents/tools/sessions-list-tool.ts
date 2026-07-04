@@ -182,7 +182,13 @@ export function createSessionsListTool(opts?: {
         }
 
         const gatewayKind = typeof entry.kind === "string" ? entry.kind : undefined;
-        const kind = classifySessionKind({ key, gatewayKind, alias, mainKey });
+        const kind = classifySessionKind({
+          key,
+          gatewayKind,
+          alias,
+          mainKey,
+          mainTargetKey: mainSessionKey,
+        });
         if (allowedKinds && !allowedKinds.has(kind)) {
           continue;
         }

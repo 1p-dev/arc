@@ -89,6 +89,13 @@ export function resolveInternalSessionKey(params: {
   if (params.key === "main") {
     return params.mainTargetKey ?? params.alias;
   }
+  // The configured mainKey/alias spellings (e.g. session.mainKey="work") are
+  // the same alias family as "main"; only canonicalize them when the caller
+  // opted into requester-relative resolution, so legacy callers keep the old
+  // pass-through mapping.
+  if (params.mainTargetKey && (params.key === params.mainKey || params.key === params.alias)) {
+    return params.mainTargetKey;
+  }
   return params.key;
 }
 
@@ -126,19 +133,32 @@ export async function listSpawnedSessionKeys(params: {
   }
 }
 
-export async function isRequesterSpawnedSessionVisible(params: {
+export type SpawnedSessionVisibility = "visible" | "hidden" | "unverifiable";
+
+export async function classifyRequesterSpawnedSessionVisibility(params: {
   requesterSessionKey: string;
   targetSessionKey: string;
   limit?: number;
-}): Promise<boolean> {
+}): Promise<SpawnedSessionVisibility> {
   if (params.requesterSessionKey === params.targetSessionKey) {
-    return true;
+    return "visible";
   }
   const keys = await listSpawnedSessionKeys({
     requesterSessionKey: params.requesterSessionKey,
     limit: params.limit,
   });
-  return keys ? keys.has(params.targetSessionKey) : false;
+  if (keys === null) {
+    return "unverifiable";
+  }
+  return keys.has(params.targetSessionKey) ? "visible" : "hidden";
+}
+
+export async function isRequesterSpawnedSessionVisible(params: {
+  requesterSessionKey: string;
+  targetSessionKey: string;
+  limit?: number;
+}): Promise<boolean> {
+  return (await classifyRequesterSpawnedSessionVisibility(params)) === "visible";
 }
 
 export function shouldVerifyRequesterSpawnedSessionVisibility(params: {
@@ -154,13 +174,13 @@ export function shouldVerifyRequesterSpawnedSessionVisibility(params: {
   );
 }
 
-export async function isResolvedSessionVisibleToRequester(params: {
+export async function classifyResolvedSessionVisibility(params: {
   requesterSessionKey: string;
   targetSessionKey: string;
   restrictToSpawned: boolean;
   resolvedViaSessionId: boolean;
   limit?: number;
-}): Promise<boolean> {
+}): Promise<SpawnedSessionVisibility> {
   if (
     !shouldVerifyRequesterSpawnedSessionVisibility({
       requesterSessionKey: params.requesterSessionKey,
@@ -169,13 +189,23 @@ export async function isResolvedSessionVisibleToRequester(params: {
       resolvedViaSessionId: params.resolvedViaSessionId,
     })
   ) {
-    return true;
+    return "visible";
   }
-  return await isRequesterSpawnedSessionVisible({
+  return await classifyRequesterSpawnedSessionVisibility({
     requesterSessionKey: params.requesterSessionKey,
     targetSessionKey: params.targetSessionKey,
     limit: params.limit,
   });
+}
+
+export async function isResolvedSessionVisibleToRequester(params: {
+  requesterSessionKey: string;
+  targetSessionKey: string;
+  restrictToSpawned: boolean;
+  resolvedViaSessionId: boolean;
+  limit?: number;
+}): Promise<boolean> {
+  return (await classifyResolvedSessionVisibility(params)) === "visible";
 }
 
 export { looksLikeSessionId };
@@ -401,7 +431,14 @@ export async function resolveSessionReference(params: {
   }
   const raw =
     rawInput === "current" && params.requesterInternalKey ? params.requesterInternalKey : rawInput;
-  if (shouldResolveSessionIdInput(raw)) {
+  // The configured mainKey/alias spellings are the same alias family as
+  // "main". When requester-relative resolution is on, resolve them locally --
+  // the gateway's sessions.resolve would canonicalize the bare mainKey to the
+  // DEFAULT agent's main, reproducing the wrong-agent bug for other agents.
+  const isMainAliasFamily =
+    raw === "main" ||
+    (params.mainTargetKey !== undefined && (raw === params.mainKey || raw === params.alias));
+  if (!isMainAliasFamily && shouldResolveSessionIdInput(raw)) {
     // Prefer key resolution to avoid misclassifying custom keys as sessionIds.
     const resolvedByKey = await resolveSessionKeyFromKey({
       key: raw,
@@ -448,13 +485,25 @@ export async function resolveVisibleSessionReference(params: {
 }): Promise<VisibleSessionReferenceResolution> {
   const resolvedKey = params.resolvedSession.key;
   const displayKey = params.resolvedSession.displayKey;
-  const visible = await isResolvedSessionVisibleToRequester({
+  const visibility = await classifyResolvedSessionVisibility({
     requesterSessionKey: params.requesterSessionKey,
     targetSessionKey: resolvedKey,
     restrictToSpawned: params.restrictToSpawned,
     resolvedViaSessionId: params.resolvedSession.resolvedViaSessionId,
   });
-  if (!visible) {
+  // Fail closed either way, but a transient listing failure must not be
+  // presented as a policy denial (same principle as the tree guard).
+  if (visibility === "unverifiable") {
+    return {
+      ok: false,
+      status: "forbidden",
+      error:
+        `Session visibility could not be verified from this sandboxed agent session: ` +
+        `${params.visibilitySessionKey} (transient gateway error, not a policy change). Retry.`,
+      displayKey,
+    };
+  }
+  if (visibility === "hidden") {
     return {
       ok: false,
       status: "forbidden",

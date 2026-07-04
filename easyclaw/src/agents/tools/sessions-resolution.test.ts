@@ -16,6 +16,7 @@ import {
   resolveMainAliasTargetKey,
   resolveMainSessionAlias,
   resolveSessionReference,
+  resolveVisibleSessionReference,
   shouldVerifyRequesterSpawnedSessionVisibility,
   shouldResolveSessionIdInput,
 } from "./sessions-resolution.js";
@@ -257,6 +258,46 @@ describe("main alias canonical target mapping", () => {
     ).toBe("agent:other:main");
   });
 
+  it("maps the configured mainKey/alias spellings to the target only when opted in", () => {
+    expect(
+      resolveInternalSessionKey({
+        key: "work",
+        alias: "work",
+        mainKey: "work",
+        mainTargetKey: "agent:ops:work",
+      }),
+    ).toBe("agent:ops:work");
+    // Legacy callers without mainTargetKey keep the pass-through mapping.
+    expect(resolveInternalSessionKey({ key: "work", alias: "work", mainKey: "work" })).toBe("work");
+  });
+
+  it("resolves a custom mainKey spelling locally, skipping the gateway detour", async () => {
+    __testing.setDepsForTest({
+      callGateway: (async () => {
+        throw new Error("gateway must not be called for the main-alias family");
+      }) as never,
+    });
+    try {
+      await expect(
+        resolveSessionReference({
+          sessionKey: "work",
+          alias: "work",
+          mainKey: "work",
+          requesterInternalKey: "agent:ops:subagent:abc",
+          restrictToSpawned: false,
+          mainTargetKey: "agent:ops:work",
+        }),
+      ).resolves.toEqual({
+        ok: true,
+        key: "agent:ops:work",
+        displayKey: "main",
+        resolvedViaSessionId: false,
+      });
+    } finally {
+      __testing.setDepsForTest();
+    }
+  });
+
   it("resolves a 'main' reference to the canonical key without a gateway call", async () => {
     __testing.setDepsForTest({
       callGateway: (async () => {
@@ -324,6 +365,54 @@ describe("listSpawnedSessionKeys failure signaling", () => {
         targetSessionKey: "agent:main:subagent:a",
       }),
     ).resolves.toBe(false);
+  });
+
+  it("reports could-not-verify (not a policy denial) on the sandboxed spawned-only path", async () => {
+    __testing.setDepsForTest({
+      callGateway: (async () => {
+        throw new Error("gateway down");
+      }) as never,
+    });
+    const result = await resolveVisibleSessionReference({
+      resolvedSession: {
+        ok: true,
+        key: "agent:sandy:subagent:abc",
+        displayKey: "agent:sandy:subagent:abc",
+        resolvedViaSessionId: false,
+      },
+      requesterSessionKey: "agent:sandy:main",
+      restrictToSpawned: true,
+      visibilitySessionKey: "agent:sandy:subagent:abc",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.status).toBe("forbidden");
+      expect(result.error).toContain("could not be verified");
+      expect(result.error).toContain("transient gateway error, not a policy change");
+    }
+  });
+
+  it("still reports the policy denial when the listing succeeds without the target", async () => {
+    __testing.setDepsForTest({
+      callGateway: (async () => ({ sessions: [] })) as never,
+    });
+    const result = await resolveVisibleSessionReference({
+      resolvedSession: {
+        ok: true,
+        key: "agent:sandy:subagent:abc",
+        displayKey: "agent:sandy:subagent:abc",
+        resolvedViaSessionId: false,
+      },
+      requesterSessionKey: "agent:sandy:main",
+      restrictToSpawned: true,
+      visibilitySessionKey: "agent:sandy:subagent:abc",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toBe(
+        "Session not visible from this sandboxed agent session: agent:sandy:subagent:abc",
+      );
+    }
   });
 });
 

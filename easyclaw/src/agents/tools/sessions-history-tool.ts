@@ -250,7 +250,10 @@ export function createSessionsHistoryTool(opts?: {
       });
       // Only exact false counts: the flag distinguishes a missing session from
       // an existing one with an empty transcript (both return messages: []).
-      if (result?.found === false) {
+      // The requester's own main (and global) are always addressable even
+      // before their first message materializes a store entry -- report those
+      // as an empty transcript, not an error.
+      if (result?.found === false && resolvedKey !== mainSessionKey && resolvedKey !== "global") {
         return jsonResult({
           status: "error",
           error: `Session not found: ${displayKey} (use the full sessionKey from sessions_list)`,

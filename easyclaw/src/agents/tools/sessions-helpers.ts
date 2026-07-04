@@ -104,9 +104,14 @@ export function classifySessionKind(params: {
   gatewayKind?: string | null;
   alias: string;
   mainKey: string;
+  mainTargetKey?: string;
 }): SessionKind {
   const key = params.key;
-  if (key === params.alias || key === params.mainKey) {
+  if (
+    key === params.alias ||
+    key === params.mainKey ||
+    (params.mainTargetKey !== undefined && key === params.mainTargetKey)
+  ) {
     return "main";
   }
   if (key.startsWith("cron:")) {

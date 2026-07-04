@@ -58,6 +58,7 @@ function resolveSessionEntry(params: {
   mainKey: string;
   requesterInternalKey?: string;
   includeAliasFallback?: boolean;
+  mainTargetKey?: string;
 }): { key: string; entry: SessionEntry } | null {
   const keyRaw = params.keyRaw.trim();
   if (!keyRaw) {
@@ -69,19 +70,23 @@ function resolveSessionEntry(params: {
     alias: params.alias,
     mainKey: params.mainKey,
     requesterInternalKey: params.requesterInternalKey,
+    mainTargetKey: params.mainTargetKey,
   });
 
   const candidates: string[] = [keyRaw];
-  if (!keyRaw.startsWith("agent:")) {
-    candidates.push(`agent:${DEFAULT_AGENT_ID}:${keyRaw}`);
-  }
+  // Requester-relative canonical target first: in a shared store the
+  // hardcoded agent:<DEFAULT_AGENT_ID>:* candidates below would otherwise
+  // match the DEFAULT agent's main before the requester's own.
   if (includeAliasFallback && internal !== keyRaw) {
     candidates.push(internal);
+  }
+  if (!keyRaw.startsWith("agent:")) {
+    candidates.push(`agent:${DEFAULT_AGENT_ID}:${keyRaw}`);
   }
   if (includeAliasFallback && !keyRaw.startsWith("agent:")) {
     const agentInternal = `agent:${DEFAULT_AGENT_ID}:${internal}`;
     const agentRaw = `agent:${DEFAULT_AGENT_ID}:${keyRaw}`;
-    if (agentInternal !== agentRaw) {
+    if (agentInternal !== agentRaw && !candidates.includes(agentInternal)) {
       candidates.push(agentInternal);
     }
   }
@@ -213,11 +218,12 @@ export function createSessionStatusTool(opts?: {
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const cfg = opts?.config ?? loadConfig();
-      const { mainKey, alias, effectiveRequesterKey } = resolveSandboxedSessionToolContext({
-        cfg,
-        agentSessionKey: opts?.agentSessionKey,
-        sandboxed: opts?.sandboxed,
-      });
+      const { mainKey, alias, mainSessionKey, effectiveRequesterKey } =
+        resolveSandboxedSessionToolContext({
+          cfg,
+          agentSessionKey: opts?.agentSessionKey,
+          sandboxed: opts?.sandboxed,
+        });
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
         requesterSandboxed: opts?.sandboxed === true,
       });
@@ -325,6 +331,7 @@ export function createSessionStatusTool(opts?: {
         mainKey,
         requesterInternalKey: storeScopedRequesterKey,
         includeAliasFallback: requestedKeyRaw !== "current",
+        mainTargetKey: mainSessionKey,
       });
 
       if (
@@ -354,6 +361,7 @@ export function createSessionStatusTool(opts?: {
             alias,
             mainKey,
             requesterInternalKey: storeScopedRequesterKey,
+            mainTargetKey: mainSessionKey,
           });
         }
       }
@@ -366,6 +374,7 @@ export function createSessionStatusTool(opts?: {
           mainKey,
           requesterInternalKey: storeScopedRequesterKey,
           includeAliasFallback: true,
+          mainTargetKey: mainSessionKey,
         });
       }
 
