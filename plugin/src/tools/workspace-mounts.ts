@@ -1,7 +1,100 @@
 // Pure helpers for cloud mount-point validation: path normalisation,
-// overlap/nesting detection between shares, and scheduled-sync backoff.
+// overlap/nesting detection between shares, scheduled-sync backoff, and
+// client-facing sync-error classification.
 // No I/O and no clock reads -- callers pass everything in, so the logic can be
 // exercised directly (the plugin has no test runner; keep this file dependency-free).
+
+// ---------------------------------------------------------------------------
+// Sync-error classification -- raw rclone output is operator/debug material;
+// clients get a tidy sentence and a severity kind.
+// ---------------------------------------------------------------------------
+
+export type SyncErrorKind =
+  /** Another sync of the same pair was already running -- benign, not a failure. */
+  | "collision"
+  | "permissions"
+  /** Bisync lost/never had its baseline and needs --resync. */
+  | "baseline"
+  | "auth"
+  | "throttled"
+  | "network"
+  | "too_large"
+  | "unknown";
+
+export type ClassifiedSyncError = {
+  kind: SyncErrorKind;
+  /** Client-facing sentence. */
+  message: string;
+  /** ANSI-stripped raw text for the details/debug affordance. */
+  detail: string;
+};
+
+/** Strip ANSI colour codes (rclone bakes terminal colours into its errors). */
+export function stripAnsiCodes(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/\u001b?\[[0-9;]{1,9}m/g, "");
+}
+
+export function classifySyncError(raw: string | undefined | null): ClassifiedSyncError | null {
+  if (!raw || !raw.trim()) return null;
+  const detail = stripAnsiCodes(raw).trim();
+  const lower = detail.toLowerCase();
+
+  if (lower.includes("prior lock file found")) {
+    return {
+      kind: "collision",
+      message: "Skipped — another sync of this folder was already running.",
+      detail,
+    };
+  }
+  if (/\beacces\b|\beperm\b|permission denied/.test(lower)) {
+    return {
+      kind: "permissions",
+      message: "Failed — a file was not writable. If this workspace synced before, the sync service may be running as the wrong user.",
+      detail,
+    };
+  }
+  if (/unauthorized|invalid_grant|token (has )?expired|401|oauth/.test(lower)) {
+    return {
+      kind: "auth",
+      message: "Failed — the cloud account needs to be re-connected.",
+      detail,
+    };
+  }
+  if (/rate ?limit|too many requests|429|quota exceeded|userratelimitexceeded/.test(lower)) {
+    return {
+      kind: "throttled",
+      message: "Delayed — the cloud provider is rate-limiting; the sync will retry.",
+      detail,
+    };
+  }
+  if (/no such host|connection refused|connection reset|network is unreachable|timeout|couldn'?t connect|context deadline exceeded/.test(lower)) {
+    return {
+      kind: "network",
+      message: "Failed — could not reach the cloud provider (network problem).",
+      detail,
+    };
+  }
+  if (/--resync|cannot find prior|bisync aborted|empty prior listing/.test(lower)) {
+    return {
+      kind: "baseline",
+      message: "Needs a fresh baseline — the sync will re-baseline automatically, or use Full resync.",
+      detail,
+    };
+  }
+  if (/too large|workspace_zip_too_large|file size limit/.test(lower)) {
+    return {
+      kind: "too_large",
+      message: "Failed — an item exceeds the size limit.",
+      detail,
+    };
+  }
+  return {
+    kind: "unknown",
+    message: `Failed — ${detail.slice(0, 140)}${detail.length > 140 ? "…" : ""}`,
+    detail,
+  };
+}
 
 export type MountPathInfo = {
   id: string;

@@ -9,9 +9,10 @@ import {
 } from "../events/publishers.js";
 import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
-import { workspaceSyncMount, workspaceRemoteMkdir, workspaceMountHasSuccessfulSync, pollOperationToCompletion } from "./workspace-sync.js";
+import { rcloneRc, workspaceSyncMount, workspaceRemoteMkdir, workspaceMountHasSuccessfulSync, pollOperationToCompletion } from "./workspace-sync.js";
 import { enqueueSync } from "./workspace-sync-queue.js";
 import {
+  classifySyncError,
   cleanMountPath,
   describeMountConflict,
   findMountOverlaps,
@@ -691,11 +692,14 @@ export async function workspaceMountList(workspaceId: string): Promise<Workspace
     const mount = rowToMountPoint(row);
     const op = lastSyncStmt.get(mount.id) as Record<string, unknown> | undefined;
     if (op) {
+      const classified = classifySyncError((op.error as string) || undefined);
       mount.lastSync = {
         status: op.status as NonNullable<WorkspaceMountPoint["lastSync"]>["status"],
         startedAt: op.startedAt as string,
         completedAt: (op.completedAt as string) || undefined,
-        error: (op.error as string) || undefined,
+        error: classified?.detail,
+        friendlyError: classified?.message,
+        errorKind: classified?.kind,
         bytesTransferred: typeof op.bytesTransferred === "number" ? op.bytesTransferred : undefined,
       };
     }
@@ -764,6 +768,20 @@ export async function workspaceSyncAll(params: {
 
   const runMount = async (mount: WorkspaceMountPoint): Promise<WorkspaceSyncSummary> => {
     try {
+      // A long bisync outlives the 5-minute completion poll below, so its
+      // queue slot frees while rclone is still transferring. Submitting a
+      // second bisync of the same pair then dies on bisync's lock file
+      // ("prior lock file found") -- seen live on mai during a whole-drive
+      // initial sync. If this mount already has a live operation, report it
+      // instead of fighting the lock. The orchestrator's op-poller keeps
+      // 'running' rows honest (evicted/finished jobs get closed out).
+      const liveOp = db
+        .prepare("SELECT id FROM sync_operations WHERE mountId = ? AND status = 'running' LIMIT 1")
+        .get(mount.id) as { id?: string } | undefined;
+      if (liveOp?.id) {
+        return { mountId: mount.id, operationId: liveOp.id, status: "running" };
+      }
+
       const syncParams = {
         workspaceId: params.workspaceId,
         localBasePath,
@@ -793,6 +811,26 @@ export async function workspaceSyncAll(params: {
       if (!initialResync && status?.status === "failed" && needsResync(status.error)) {
         ({ operationId } = await workspaceSyncMount({ ...syncParams, resync: true }));
         status = await pollOperationToCompletion(operationId);
+      }
+
+      // Stale bisync lock: a container/daemon killed mid-bisync leaves the
+      // .lck behind (it lives in the persistent cache volume) and every later
+      // run refuses. Only recover when NO operation for this mount is live --
+      // a live lock (see guard above) must never be deleted.
+      if (status?.status === "failed" && /prior lock file found/i.test(status.error ?? "")) {
+        const lockPath = (status.error ?? "").match(/(\/[^\s"']+\.lck)/)?.[1];
+        const otherLive = db
+          .prepare("SELECT 1 AS hit FROM sync_operations WHERE mountId = ? AND status = 'running' AND id != ? LIMIT 1")
+          .get(mount.id, operationId) as { hit?: number } | undefined;
+        if (lockPath && !otherLive?.hit) {
+          try {
+            await rcloneRc("operations/deletefile", { fs: "/", remote: lockPath.replace(/^\/+/, "") });
+            ({ operationId } = await workspaceSyncMount({ ...syncParams, resync: initialResync }));
+            status = await pollOperationToCompletion(operationId);
+          } catch {
+            // Recovery is best-effort; the original failure stands.
+          }
+        }
       }
 
       return { mountId: mount.id, operationId, status: status?.status ?? "failed", error: status?.error, bytesTransferred: status?.bytesTransferred };

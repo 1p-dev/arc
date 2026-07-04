@@ -360,9 +360,26 @@ export type WorkspaceMountPoint = {
     status: "running" | "done" | "failed";
     startedAt: string;
     completedAt?: string;
+    /** Raw (ANSI-stripped) detail -- debug material, show behind a tooltip/expander. */
     error?: string;
+    /** Client-facing sentence for headline display. */
+    friendlyError?: string;
+    /** "collision" = benign duplicate-run skip; render muted, not as a failure. */
+    errorKind?: string;
     bytesTransferred?: number;
   };
+};
+
+export type MountSyncRun = {
+  id: string;
+  status: "running" | "done" | "failed";
+  startedAt: string;
+  completedAt?: string;
+  durationMs?: number;
+  bytesTransferred?: number;
+  friendlyError?: string;
+  errorKind?: string;
+  detail?: string;
 };
 
 export type NamedWorkspaceDetail = {
@@ -1399,6 +1416,15 @@ export function useJobsApi() {
         throw new Error(payload?.message || res.error?.message || "Failed to remove mount point.");
       }
       return res.payload as { removed: true; mountId: string };
+    },
+
+    getMountHistory: async (workspaceId: string, mountId: string, limit = 10) => {
+      const res = await gw.request("workspace.mount.history", { workspaceId, mountId, limit });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to read sync history.");
+      }
+      return (res.payload as { runs: MountSyncRun[] }).runs;
     },
 
     getMountProgress: async (workspaceId: string, mountId: string) => {

@@ -94,7 +94,12 @@ export type WorkspaceMountPoint = {
     status: SyncOperationStatus;
     startedAt: string;
     completedAt?: string;
+    /** Raw (ANSI-stripped) error detail -- debug material, not headline display. */
     error?: string;
+    /** Client-facing sentence derived from the raw error. */
+    friendlyError?: string;
+    /** Failure classification ("collision" = benign duplicate-run skip, not a real failure). */
+    errorKind?: string;
     bytesTransferred?: number;
   };
 };

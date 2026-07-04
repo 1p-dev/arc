@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fileKindIcon } from "@/components/workspace/fileTypes";
+import { mountPathRelation } from "@/components/workspace/cloudMountPaths";
 import DownloadConfirmModal from "@/components/workspace/DownloadConfirmModal";
 
 export interface WorkspaceExplorerHandle {
@@ -444,6 +445,28 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const onDownload = async (entry: WorkspaceDirEntry) => {
     if (entry.kind !== "file") return;
 
+    // Big single files get the same confirm as folder zips, but at a higher
+    // threshold -- the size is already visible in the row, so only interrupt
+    // when the pull is genuinely heavy. Size comes from the listing; no RPC.
+    const SINGLE_FILE_CONFIRM_BYTES = 50 * 1024 * 1024; // 50 MB
+    if ((entry.size ?? 0) > SINGLE_FILE_CONFIRM_BYTES) {
+      setDownloadConfirm({
+        label: entry.name,
+        summary: {
+          fileCount: 1,
+          dirCount: 0,
+          totalBytes: entry.size ?? 0,
+          sample: [{ path: entry.path, size: entry.size ?? 0 }],
+          truncated: false,
+        },
+        run: () => { void downloadFileNow(entry); },
+      });
+      return;
+    }
+    await downloadFileNow(entry);
+  };
+
+  const downloadFileNow = async (entry: WorkspaceDirEntry) => {
     setDownloadingPath(entry.path);
     try {
       const payload = isNamed
@@ -1284,6 +1307,17 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
             )}
             {sortedEntries.map((entry) => {
               const entryProtected = isPathProtected(protectedPaths, protectedExact, entry.path);
+              // Attaching is impossible (server rejects nested shares) when the
+              // folder sits INSIDE an existing share or CONTAINS one -- hide the
+              // menu item entirely. A folder that IS a mount keeps its item
+              // ("Edit cloud sync").
+              const attachBlocked =
+                entry.kind === "directory" &&
+                !mountByPath.has(entry.path) &&
+                (mounts ?? []).some((m) => {
+                  const rel = mountPathRelation(entry.path, m.localSubPath);
+                  return rel === "inside" || rel === "contains";
+                });
               return (
               <WorkspaceEntry
                 key={entry.path}
@@ -1295,7 +1329,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
                 onOpen={onOpenEntry}
                 onDownload={(item) => { void onDownload(item); }}
                 onDownloadDir={isNamed ? (item) => { void guardDirDownload(item.path, item.name, () => { void onDownloadDir(item); }); } : undefined}
-                onCloudClick={isNamed && remotes ? (item) => setCloudEntry(item) : undefined}
+                onCloudClick={isNamed && remotes && !attachBlocked ? (item) => setCloudEntry(item) : undefined}
                 onDelete={isNamed && !entryProtected ? (item) => { void onDeleteEntry(item); } : undefined}
                 onRename={isNamed && !entryProtected ? (item, name) => { void onRenameEntry(item, name); } : undefined}
                 onCut={isNamed && !entryProtected ? onCutSingle : undefined}

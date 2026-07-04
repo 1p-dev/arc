@@ -1,25 +1,30 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   Cloud,
   FolderSync,
+  History,
   Loader2,
   Plus,
   RefreshCw,
   RotateCcw,
   Unlink,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useJobsApi,
   type MountSyncProgress,
+  type MountSyncRun,
   type WorkspaceMountPoint,
   type WorkspaceRemote,
 } from "@/gateway/jobsApi";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import { formatRelative } from "@/lib/automations";
 import { formatBytes } from "@/lib/bytes";
+import { stripAnsi } from "@/lib/text";
 
 // ---------------------------------------------------------------------------
 // CloudMountsPanel -- the workspace's cloud shares at a glance (Synology-style
@@ -65,13 +70,36 @@ function syncStatusBadge(mount: WorkspaceMountPoint): JSX.Element {
   const at = Date.parse(sync.completedAt ?? sync.startedAt);
   const ago = Number.isFinite(at) ? formatRelative(at, Date.now()) : "";
   if (sync.status === "failed") {
+    // A collision is a benign duplicate-run skip, not a failure the user
+    // should worry about -- show it muted, with the tidy sentence on hover.
+    if (sync.errorKind === "collision") {
+      return (
+        <span className="text-muted-foreground" title={sync.friendlyError}>
+          skipped {ago}
+        </span>
+      );
+    }
     return (
-      <span className="text-destructive" title={sync.error}>
+      <span className="text-destructive" title={sync.friendlyError ?? (sync.error ? stripAnsi(sync.error) : undefined)}>
         failed {ago}
       </span>
     );
   }
   return <span className="text-[hsl(var(--status-done))]">synced {ago}</span>;
+}
+
+function runStatusIcon(run: MountSyncRun): JSX.Element {
+  if (run.status === "running") return <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />;
+  if (run.status === "done") return <Check className="h-3 w-3 text-[hsl(var(--status-done))]" />;
+  if (run.errorKind === "collision") return <RefreshCw className="h-3 w-3 text-muted-foreground" />;
+  return <X className="h-3 w-3 text-destructive" />;
+}
+
+function formatDuration(ms?: number): string {
+  if (typeof ms !== "number" || !Number.isFinite(ms)) return "";
+  const secs = Math.round(ms / 1000);
+  if (secs < 90) return `${secs}s`;
+  return `${Math.round(secs / 60)}m`;
 }
 
 export default function CloudMountsPanel({
@@ -89,6 +117,9 @@ export default function CloudMountsPanel({
   const [confirmDetachId, setConfirmDetachId] = useState<string | null>(null);
   const [resyncingId, setResyncingId] = useState<string | null>(null);
   const [confirmResyncId, setConfirmResyncId] = useState<string | null>(null);
+  const [historyForId, setHistoryForId] = useState<string | null>(null);
+  const [historyRuns, setHistoryRuns] = useState<MountSyncRun[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [progressByMount, setProgressByMount] = useState<Record<string, MountSyncProgress>>({});
   // Mounts to poll live progress for: server-reported running syncs plus
   // anything we just kicked off locally (fire-and-forget resyncs haven't
@@ -139,6 +170,25 @@ export default function CloudMountsPanel({
     return () => { cancelled = true; clearInterval(interval); };
   }, [expanded, mounts, api, workspaceId, onChanged]);
 
+  const toggleHistory = async (mount: WorkspaceMountPoint) => {
+    if (historyForId === mount.id) {
+      setHistoryForId(null);
+      setHistoryRuns(null);
+      return;
+    }
+    setHistoryForId(mount.id);
+    setHistoryRuns(null);
+    setHistoryLoading(true);
+    try {
+      setHistoryRuns(await api.getMountHistory(workspaceId, mount.id, 10));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to load sync history.");
+      setHistoryForId(null);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
   const fullResync = async (mount: WorkspaceMountPoint) => {
     setResyncingId(mount.id);
     try {
@@ -159,8 +209,11 @@ export default function CloudMountsPanel({
     try {
       const results = await api.syncWorkspaceAll(workspaceId, undefined, mount.id);
       const failed = results.find((r) => r.status === "failed");
+      const alreadyRunning = results.find((r) => r.status === "running");
       if (failed) {
-        toast.error(`Sync failed${failed.error ? `: ${failed.error.slice(0, 160)}` : "."}`);
+        toast.error(`Sync failed${failed.error ? `: ${stripAnsi(failed.error).slice(0, 160)}` : "."}`);
+      } else if (alreadyRunning) {
+        toast.info("A sync for this folder is already running — live progress shows below.");
       } else {
         toast.success("Folder synced.");
       }
@@ -301,6 +354,16 @@ export default function CloudMountsPanel({
                         <>
                           <button
                             type="button"
+                            onClick={() => void toggleHistory(mount)}
+                            title="Sync history"
+                            className={`p-1 rounded transition-colors cursor-pointer hover:bg-accent ${
+                              historyForId === mount.id ? "text-foreground bg-accent" : "text-muted-foreground hover:text-foreground"
+                            }`}
+                          >
+                            <History className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
                             disabled={busy || mount.lastSync?.status === "running"}
                             onClick={() => void syncNow(mount)}
                             title="Sync now (incremental)"
@@ -335,9 +398,60 @@ export default function CloudMountsPanel({
                         </>
                       )}
                     </div>
-                    {mount.lastSync?.status === "failed" && mount.lastSync.error && (
-                      <div className="basis-full pl-5 text-destructive truncate" title={mount.lastSync.error}>
-                        {mount.lastSync.error}
+    {/* Headline problem line: the tidy classified sentence, never raw
+        rclone output. Collisions are informational, not alarming. Raw
+        detail lives in the tooltip and the history view. */}
+                    {mount.lastSync?.status === "failed" && (mount.lastSync.friendlyError || mount.lastSync.error) && (
+                      <div
+                        className={`basis-full pl-5 truncate ${
+                          mount.lastSync.errorKind === "collision" ? "text-muted-foreground" : "text-destructive"
+                        }`}
+                        title={mount.lastSync.error ? stripAnsi(mount.lastSync.error) : undefined}
+                      >
+                        {mount.lastSync.friendlyError ?? stripAnsi(mount.lastSync.error ?? "")}
+                      </div>
+                    )}
+                    {historyForId === mount.id && (
+                      <div className="basis-full mt-1 rounded-lg border border-border bg-muted/20 overflow-hidden">
+                        <div className="px-2.5 py-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground border-b border-border">
+                          Recent syncs
+                        </div>
+                        {historyLoading && (
+                          <div className="flex items-center gap-2 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            Loading…
+                          </div>
+                        )}
+                        {!historyLoading && (historyRuns ?? []).length === 0 && (
+                          <div className="px-2.5 py-1.5 text-[11px] text-muted-foreground">No syncs recorded yet.</div>
+                        )}
+                        {(historyRuns ?? []).map((run) => {
+                          const at = Date.parse(run.startedAt);
+                          const ago = Number.isFinite(at) ? formatRelative(at, Date.now()) : run.startedAt;
+                          const isCollision = run.errorKind === "collision";
+                          return (
+                            <div
+                              key={run.id}
+                              className="flex items-center gap-2 px-2.5 py-1 text-[11px] border-b border-border/60 last:border-b-0"
+                              title={run.detail}
+                            >
+                              {runStatusIcon(run)}
+                              <span className="text-muted-foreground shrink-0 tabular-nums">{ago}</span>
+                              {run.status === "done" && (
+                                <span className="text-foreground truncate">
+                                  synced{typeof run.bytesTransferred === "number" && run.bytesTransferred > 0 ? ` · ${formatBytes(run.bytesTransferred)}` : ""}
+                                  {run.durationMs ? ` · ${formatDuration(run.durationMs)}` : ""}
+                                </span>
+                              )}
+                              {run.status === "running" && <span className="text-muted-foreground">in progress…</span>}
+                              {run.status === "failed" && (
+                                <span className={`truncate ${isCollision ? "text-muted-foreground" : "text-destructive"}`}>
+                                  {run.friendlyError ?? "Failed."}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                     {(() => {

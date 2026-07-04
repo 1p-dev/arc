@@ -1,10 +1,12 @@
 import { getDb } from "../db.js";
 import { workspaceSyncAll } from "../tools/workspace-manager.js";
+import { classifySyncError } from "../tools/workspace-mounts.js";
 import { rcloneRc } from "../tools/workspace-sync.js";
 
 // Mount-level UI actions owned by the workspaces agent:
 //   workspace.mount.progress -- live transfer stats for a mount's running sync
 //   workspace.mount.resync   -- operator-requested full re-baseline (bisync --resync)
+//   workspace.mount.history  -- recent sync runs with client-facing status text
 // Kept out of rpc/workspace.ts to avoid churn on the providers agent's module.
 
 type RcloneTransferring = {
@@ -81,6 +83,46 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
       respond(true, { running: true, operationId: op.id, startedAt: op.startedAt, stats });
     } catch (error) {
       respond(false, { error: "mount_progress_failed", message: error instanceof Error ? error.message : "Failed to read sync progress." });
+    }
+  });
+
+  api.registerGatewayMethod("workspace.mount.history", async ({ params, respond }: any) => {
+    const { workspaceId, mountId, limit } = params as { workspaceId: string; mountId: string; limit?: number };
+    try {
+      const db = getDb();
+      const mount = db
+        .prepare("SELECT id FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
+        .get(mountId, workspaceId);
+      if (!mount) {
+        respond(false, { error: "mount_point_not_found", message: "Cloud folder not found." });
+        return;
+      }
+      const cappedLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
+      const rows = db
+        .prepare(
+          "SELECT id, status, startedAt, completedAt, error, bytesTransferred FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT ?",
+        )
+        .all(mountId, cappedLimit) as Array<Record<string, unknown>>;
+      const runs = rows.map((row) => {
+        const classified = classifySyncError((row.error as string) || undefined);
+        const startedMs = Date.parse(row.startedAt as string);
+        const completedMs = row.completedAt ? Date.parse(row.completedAt as string) : NaN;
+        return {
+          id: row.id as string,
+          status: row.status as string,
+          startedAt: row.startedAt as string,
+          completedAt: (row.completedAt as string) || undefined,
+          durationMs:
+            Number.isFinite(startedMs) && Number.isFinite(completedMs) ? Math.max(0, completedMs - startedMs) : undefined,
+          bytesTransferred: typeof row.bytesTransferred === "number" ? row.bytesTransferred : undefined,
+          friendlyError: classified?.message,
+          errorKind: classified?.kind,
+          detail: classified?.detail,
+        };
+      });
+      respond(true, { runs });
+    } catch (error) {
+      respond(false, { error: "mount_history_failed", message: error instanceof Error ? error.message : "Failed to read sync history." });
     }
   });
 
