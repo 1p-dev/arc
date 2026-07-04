@@ -113,12 +113,36 @@ function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
 
 const SIDEBAR_PAGE = 40;
 
+// Last-fetched lists per agent scope (module scope). A scope switch seeds the
+// hook's state from here DURING render, so the new scope paints its own rows
+// (cached, else empty) in the same commit as the switch: the old scope's rows
+// never show under the new heading, and a revisited scope paints instantly
+// instead of blanking for a network round trip -- the "sidebar blink" on
+// agent pick. The fetch then refreshes the cache in the background.
+type SidebarScopeCache = { sessions: SidebarSession[]; pinned: SidebarSession[]; hasMore: boolean };
+const SIDEBAR_SCOPE_CACHE = new Map<string, SidebarScopeCache>();
+
 function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | null) {
   const gw = useContext(GatewayContext);
-  const [sessions, setSessions] = useState<SidebarSession[]>([]);
-  const [pinned, setPinned] = useState<SidebarSession[]>([]);
+  const scopeKey = filterAgentId ?? "";
+  const [sessions, setSessions] = useState<SidebarSession[]>(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.sessions ?? []);
+  const [pinned, setPinned] = useState<SidebarSession[]>(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.pinned ?? []);
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(false);
+  const [hasMore, setHasMore] = useState(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.hasMore ?? false);
+  const everLoadedRef = useRef(false);
+
+  // Scope switch: adjust state during render (React's derived-state pattern)
+  // rather than in an effect -- an effect lands one paint late, which is what
+  // made the old opacity crossfade necessary in the first place.
+  const [seededScope, setSeededScope] = useState(scopeKey);
+  if (seededScope !== scopeKey) {
+    setSeededScope(scopeKey);
+    const cached = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+    setSessions(cached?.sessions ?? []);
+    setPinned(cached?.pinned ?? []);
+    setHasMore(cached?.hasMore ?? false);
+    setLoading(true);
+  }
   // The recent list is paged: it starts at one page and grows on scroll
   // (loadMore). The fetch always re-runs at the CURRENT limit, so polls /
   // session_index.updated refreshes preserve the loaded window rather than
@@ -209,14 +233,20 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
             if (hasHiddenKeyFragment(r.sessionKey)) return false;
             return true;
           });
-        setSessions(visible(recentRows).map(rowToSidebarSession));
-        setPinned(visible(pinnedRows).map(rowToSidebarSession));
+        const nextSessions = visible(recentRows).map(rowToSidebarSession);
+        const nextPinned = visible(pinnedRows).map(rowToSidebarSession);
         // A full page of raw rows (pre-filter) means more are likely available.
-        setHasMore(recentRows.length >= recentLimit);
+        const nextHasMore = recentRows.length >= recentLimit;
+        SIDEBAR_SCOPE_CACHE.set(scopeKey, { sessions: nextSessions, pinned: nextPinned, hasMore: nextHasMore });
+        everLoadedRef.current = true;
+        setSessions(nextSessions);
+        setPinned(nextPinned);
+        setHasMore(nextHasMore);
         setLoading(false);
       },
       () => {
         if (fetchRef.current !== id) return;
+        everLoadedRef.current = true;
         setSessions([]);
         setPinned([]);
         setLoading(false);
@@ -226,7 +256,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
       // Run the single queued trailing refresh, if one was coalesced.
       if (pendingRef.current) { pendingRef.current = false; doFetch(); }
     });
-  }, [gw, hasAgents, filterAgentId, recentLimit]);
+  }, [gw, hasAgents, filterAgentId, scopeKey, recentLimit]);
 
   // Grow the recent window by one page (the recentLimit change re-runs doFetch).
   const loadMore = useCallback(() => {
@@ -259,7 +289,11 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
     if (event.type === "session_index.updated") doFetch();
   }, [doFetch]));
 
-  return { sessions, pinned, loading, hasMore, loadMore, refetch: doFetch };
+  // initialLoading: nothing has EVER loaded this mount and no cache seeded any
+  // rows -- the only case where the whole list area (incl. the agent switcher)
+  // may render blank. A scope switch mid-session must NOT trip this.
+  const initialLoading = loading && !everLoadedRef.current && sessions.length === 0 && pinned.length === 0;
+  return { sessions, pinned, loading, initialLoading, hasMore, loadMore, refetch: doFetch };
 }
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
 
@@ -296,7 +330,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
   const onChatSurface = location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/");
   const activeKey = onChatSurface ? activeSession?.key.toLowerCase() : undefined;
 
-  const { sessions, pinned, loading, hasMore, loadMore, refetch } = useSidebarSessions(agents, selectedAgentId);
+  const { sessions, pinned, loading, initialLoading, hasMore, loadMore, refetch } = useSidebarSessions(agents, selectedAgentId);
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
   // chat surface (selectedAgentId null) we drop the suffix entirely.
@@ -333,21 +367,11 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
     }
   }, [onPickerActivity, setSelectedAgentId, navigate, location.pathname]);
 
-  // Crossfade on scope change: fade the list OUT the moment the agent scope
-  // changes, then back IN only once the new scope's data has loaded -- so we
-  // never fade the OLD rows in under a new agent's heading. Background polls
-  // (which also toggle `loading`) don't trigger this; they leave the scope
-  // unchanged, so `scopeFading` stays false and the list never flickers.
-  const [scopeFading, setScopeFading] = useState(false);
-  const scopeRef = useRef(selectedAgentId);
-  useEffect(() => {
-    if (scopeRef.current === selectedAgentId) return;
-    scopeRef.current = selectedAgentId;
-    setScopeFading(true);
-  }, [selectedAgentId]);
-  useEffect(() => {
-    if (scopeFading && !loading) setScopeFading(false);
-  }, [scopeFading, loading]);
+  // No crossfade on scope change any more: useSidebarSessions seeds the new
+  // scope's rows (cached, else empty) DURING the switch render, so the old
+  // scope's rows can never paint under the new heading -- the case the old
+  // fade-out-wait-fade-in existed to hide. A cached scope swaps instantly; a
+  // cold one shows an empty list until its first fetch lands.
 
   // Pinned items come from a dedicated `isPinned: true` query so they're not
   // limited to the recent-chats window.
@@ -511,7 +535,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
     updateHeaderPushFade();
   }, [updateHeaderPushFade, groups, visiblePins, pickingAgent]);
 
-  if (loading && sessions.length === 0) {
+  if (initialLoading) {
     return <div className="flex-1 min-h-0" />;
   }
 
@@ -539,10 +563,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
   );
 
   return (
-    <div
-      className="flex-1 min-h-0 flex flex-col transition-opacity duration-150 ease-out"
-      style={{ opacity: scopeFading ? 0 : 1 }}
-    >
+    <div className="flex-1 min-h-0 flex flex-col">
       {/* Fixed row outside the scroll area so it aligns with the nav (pl-3,
           no scrollbar) instead of shifting with the chat list. */}
       <div className="pl-3 shrink-0 mb-1">{agentSwitcher}</div>
@@ -676,9 +697,11 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
           </div>
         </>
       )}
-      {/* Recent chats grouped by day */}
+      {/* Recent chats grouped by day. While a cold scope's first fetch is in
+          flight the list is legitimately empty -- keep the area blank rather
+          than flashing "No chats yet" before the rows land. */}
       {groups.length === 0 ? (
-        <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
+        loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
       ) : (
         groups.map((group, gi) => (
           <div key={group.label}>
