@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import {
   Clock, Play, Pencil, Copy, Trash2, MoreHorizontal,
   CheckCircle2, XCircle, AlertTriangle, Loader2,
@@ -5,13 +6,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import type { CronJob } from "./cron-utils";
 import { formatSchedule, formatSessionTarget, formatRelative, formatAbsolute } from "./cron-utils";
 import TimeText from "./TimeText";
@@ -65,8 +60,23 @@ function StatusBadge({ job }: { job: CronJob }) {
 
 export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRequestDelete, onShowRuns }: Props) {
   const isRunning = !!job.state.runningAtMs;
+  // Stops a context-menu-dismissing click from also opening the run history.
+  const menuClosedAtRef = useRef(0);
+
+  // One action list drives both the ⋮ dropdown and the row's right-click menu.
+  // The Switch and the inline Run-now button stay where they are.
+  const rowActions: RowAction[] = [
+    { key: "edit", label: "Edit", icon: Pencil, onSelect: onEdit },
+    { key: "clone", label: "Clone", icon: Copy, onSelect: onClone },
+    { key: "runs", label: "Run history", icon: Clock, onSelect: onShowRuns },
+    { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: onRequestDelete },
+  ];
 
   return (
+    <RowActionsContextMenu
+      items={rowActions}
+      onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+    >
     <div
       className={`group flex items-center gap-4 px-4 py-3 rounded-lg border transition-colors hover:bg-muted/50 ${
         !job.enabled ? "opacity-60" : ""
@@ -81,7 +91,7 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
 
       {/* Main info */}
       <button
-        onClick={onShowRuns}
+        onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; onShowRuns(); }}
         className="flex-1 min-w-0 text-left"
       >
         <div className="flex items-center gap-2">
@@ -153,36 +163,19 @@ export default function CronJobRow({ job, onToggle, onRun, onEdit, onClone, onRe
         >
           <Play className="w-4 h-4" />
         </Button>
-        <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
+        <RowActionsDropdown
+          items={rowActions}
+          modal={false}
+          align="end"
+          ariaLabel={`Actions for ${job.name}`}
+          trigger={
             <Button variant="ghost" size="icon" className="h-8 w-8">
               <MoreHorizontal className="w-4 h-4" />
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onEdit}>
-              <Pencil className="w-4 h-4 mr-2" />
-              Edit
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onClone}>
-              <Copy className="w-4 h-4 mr-2" />
-              Clone
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={onShowRuns}>
-              <Clock className="w-4 h-4 mr-2" />
-              Run history
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              className="text-destructive"
-              onClick={onRequestDelete}
-            >
-              <Trash2 className="w-4 h-4 mr-2" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          }
+        />
       </div>
     </div>
+    </RowActionsContextMenu>
   );
 }
