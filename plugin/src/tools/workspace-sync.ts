@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "crypto";
+import * as fs from "fs/promises";
 import * as path from "path";
 import { getDb } from "../db.js";
 import { getJob } from "../registry.js";
@@ -279,6 +280,13 @@ function normalizeRemotePath(subPath?: string): string {
   return subPath.replaceAll("\\", "/").replace(/^\/+/, "");
 }
 
+/** Container folder for whole-drive job syncs: "<label or provider name>". */
+function remoteContainerFolder(remote: WorkspaceRemote): string {
+  const providerName = PROVIDERS[remote.provider as OAuthProvider]?.displayName;
+  const base = (remote.label || providerName || remote.provider).trim() || "Cloud Drive";
+  return base.replace(/[\\/]+/g, "-");
+}
+
 function resolveLocalWorkspacePath(job: { workspaces?: Array<{ provider: string; uri: string }> }, subPath?: string): string {
   const localWorkspace = job.workspaces?.find((workspace) => workspace.provider === "local" && workspace.uri.trim().length > 0);
   if (!localWorkspace) throw new Error("local_workspace_required");
@@ -536,8 +544,6 @@ export function parseSyncError(error: unknown): string {
       return "A local workspace is required for cloud sync.";
     case "invalid_state_payload":
       return "OAuth callback state was invalid.";
-    case "remote_subpath_required":
-      return "Please provide a remote folder path before syncing.";
     default:
       return error.message;
   }
@@ -955,12 +961,30 @@ export async function workspaceSync(params: {
     throw new Error("remote_job_mismatch");
   }
 
-  if (!params.subPath || params.subPath.trim().length === 0) {
-    throw new Error("remote_subpath_required");
-  }
+  // Blank sub-path means "sync the whole drive". Never pair the job workspace
+  // root itself with the drive root (bisync propagates deletions) — mirror the
+  // named-workspace container convention and sync into a folder named after
+  // the remote instead.
+  const cleanSub = normalizeRemotePath(params.subPath ?? "");
+  const localSub = cleanSub || remoteContainerFolder(remote);
+  const localPath = resolveLocalWorkspacePath(job, localSub);
+  const remotePath = `${remote.remoteName}:${cleanSub}`;
+  await fs.mkdir(localPath, { recursive: true }).catch(() => {
+    // best-effort; a real failure surfaces from the sync job itself
+  });
 
-  const localPath = resolveLocalWorkspacePath(job, params.subPath);
-  const remotePath = `${remote.remoteName}:${normalizeRemotePath(params.subPath)}`;
+  // Bisync's first run for a pair needs --resync to seed prior-listing state.
+  // The job path has no mount row to track per-pair success, so use the
+  // closest signal: no completed bisync for this job+remote yet. (A prior
+  // success on a different sub-path can suppress a needed resync; the panels
+  // surface rclone's real error text for that case.)
+  const firstBisync =
+    params.direction === "bisync" &&
+    !db
+      .prepare(
+        "SELECT 1 FROM sync_operations WHERE jobId = ? AND remoteId = ? AND direction = 'bisync' AND status = 'done' LIMIT 1",
+      )
+      .get(params.jobId, params.remoteId);
 
   const submit = async (): Promise<{ operationId: string }> => {
     const operationId = randomUUID();
@@ -980,6 +1004,7 @@ export async function workspaceSync(params: {
       payload.path2 = remotePath;
       payload.createEmptySrcDirs = true;
       payload.force = true;
+      if (firstBisync) payload.resync = true;
     } else if (params.direction === "push") {
       payload.srcFs = localPath;
       payload.dstFs = remotePath;
@@ -1005,7 +1030,7 @@ export async function workspaceSync(params: {
   // the caller can start polling the operation. The queue slot stays held
   // until the job finishes — that is what bounds concurrent transfers.
   return await new Promise<{ operationId: string }>((resolveOuter, rejectOuter) => {
-    void enqueueSync(`job:${params.remoteId}:${normalizeRemotePath(params.subPath)}`, "manual", async () => {
+    void enqueueSync(`job:${params.remoteId}:${cleanSub}`, "manual", async () => {
       let submitted: { operationId: string };
       try {
         submitted = await submit();
