@@ -1,9 +1,10 @@
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Copy, FileJson, Play, RefreshCw, Save, Search } from "lucide-react";
+import { Copy, FileJson, Pencil, Play, RefreshCw, Save, Search } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import {
   Dialog,
   DialogContent,
@@ -271,8 +272,26 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
               </tr>
             </thead>
             <tbody>
-              {filtered.map((row) => (
-                <tr key={row.id} className="border-b last:border-0 hover:bg-muted/25">
+              {filtered.map((row) => {
+                // Right-click menu mirroring the inline Run/Edit buttons (which
+                // stay) and adding the copy-path action; rows aren't clickable.
+                const rowActions: RowAction[] = [];
+                if (row.kind === "flow-binding") {
+                  rowActions.push({
+                    key: "run",
+                    label: "Run",
+                    icon: Play,
+                    disabled: busyIds.has(`run:${row.id}`),
+                    onSelect: () => void runLatestBuild(row),
+                  });
+                }
+                rowActions.push(
+                  { key: "edit", label: "Edit", icon: Pencil, onSelect: () => void openEditor(row) },
+                  { key: "copy-path", label: "Copy path", icon: Copy, onSelect: () => copyPath(row.path) },
+                );
+                return (
+                <RowActionsContextMenu key={row.id} items={rowActions}>
+                <tr className="border-b last:border-0 hover:bg-muted/25">
                   <td className="px-3 py-3 align-top">
                     <div className="flex items-center gap-2 min-w-0">
                       <FileJson className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -336,7 +355,9 @@ export default function FlowConfigsTable({ onCountChange }: FlowConfigsTableProp
                     </div>
                   </td>
                 </tr>
-              ))}
+                </RowActionsContextMenu>
+                );
+              })}
             </tbody>
           </table>
         </div>
