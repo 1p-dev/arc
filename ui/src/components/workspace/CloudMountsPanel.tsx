@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -7,16 +7,19 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Unlink,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
   useJobsApi,
+  type MountSyncProgress,
   type WorkspaceMountPoint,
   type WorkspaceRemote,
 } from "@/gateway/jobsApi";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import { formatRelative } from "@/lib/automations";
+import { formatBytes } from "@/lib/bytes";
 
 // ---------------------------------------------------------------------------
 // CloudMountsPanel -- the workspace's cloud shares at a glance (Synology-style
@@ -38,6 +41,13 @@ const DIRECTION_LABEL: Record<WorkspaceMountPoint["direction"], string> = {
   pull: "download",
   push: "upload",
 };
+
+function formatEta(seconds: number): string {
+  if (seconds < 90) return `${Math.round(seconds)}s`;
+  const mins = Math.round(seconds / 60);
+  if (mins < 90) return `${mins}m`;
+  return `${(seconds / 3600).toFixed(1)}h`;
+}
 
 function syncStatusBadge(mount: WorkspaceMountPoint): JSX.Element {
   const sync = mount.lastSync;
@@ -77,12 +87,75 @@ export default function CloudMountsPanel({
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [detachingId, setDetachingId] = useState<string | null>(null);
   const [confirmDetachId, setConfirmDetachId] = useState<string | null>(null);
+  const [resyncingId, setResyncingId] = useState<string | null>(null);
+  const [confirmResyncId, setConfirmResyncId] = useState<string | null>(null);
+  const [progressByMount, setProgressByMount] = useState<Record<string, MountSyncProgress>>({});
+  // Mounts to poll live progress for: server-reported running syncs plus
+  // anything we just kicked off locally (fire-and-forget resyncs haven't
+  // written their operation row yet when the RPC returns).
+  const watchedRef = useRef<Map<string, number>>(new Map());
 
   const remoteById = new Map(remotes.map((r) => [r.id, r]));
   const failedCount = mounts.filter((m) => m.lastSync?.status === "failed").length;
 
+  useEffect(() => {
+    if (!expanded) return;
+    let cancelled = false;
+    const tick = async () => {
+      const now = Date.now();
+      const candidates = new Set<string>();
+      for (const m of mounts) {
+        if (m.lastSync?.status === "running") candidates.add(m.id);
+      }
+      for (const [id, since] of watchedRef.current) {
+        if (now - since > 15 * 60 * 1000) watchedRef.current.delete(id);
+        else candidates.add(id);
+      }
+      if (candidates.size === 0) return;
+      const updates: Record<string, MountSyncProgress> = {};
+      await Promise.all(
+        [...candidates].map(async (id) => {
+          try {
+            updates[id] = await api.getMountProgress(workspaceId, id);
+          } catch {
+            /* transient -- keep last known progress */
+          }
+        }),
+      );
+      if (cancelled) return;
+      setProgressByMount((prev) => ({ ...prev, ...updates }));
+      for (const [id, prog] of Object.entries(updates)) {
+        const watchedSince = watchedRef.current.get(id);
+        // Give a just-started action 10s to enqueue before treating
+        // "not running" as completion.
+        if (!prog.running && watchedSince && now - watchedSince > 10_000) {
+          watchedRef.current.delete(id);
+          onChanged();
+        }
+      }
+    };
+    void tick();
+    const interval = setInterval(() => { void tick(); }, 4000);
+    return () => { cancelled = true; clearInterval(interval); };
+  }, [expanded, mounts, api, workspaceId, onChanged]);
+
+  const fullResync = async (mount: WorkspaceMountPoint) => {
+    setResyncingId(mount.id);
+    try {
+      await api.resyncMount(workspaceId, mount.id);
+      watchedRef.current.set(mount.id, Date.now());
+      toast.success("Full resync started — live progress appears under the folder.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to start full resync.");
+    } finally {
+      setResyncingId(null);
+      setConfirmResyncId(null);
+    }
+  };
+
   const syncNow = async (mount: WorkspaceMountPoint) => {
     setSyncingId(mount.id);
+    watchedRef.current.set(mount.id, Date.now());
     try {
       const results = await api.syncWorkspaceAll(workspaceId, undefined, mount.id);
       const failed = results.find((r) => r.status === "failed");
@@ -200,13 +273,37 @@ export default function CloudMountsPanel({
                             No
                           </button>
                         </>
+                      ) : confirmResyncId === mount.id ? (
+                        <>
+                          <span className="text-muted-foreground">Re-scan everything? Can take long.</span>
+                          <button
+                            type="button"
+                            disabled={busy || resyncingId === mount.id}
+                            onClick={() => void fullResync(mount)}
+                            className="px-1.5 py-0.5 rounded text-foreground hover:bg-accent transition-colors cursor-pointer"
+                          >
+                            {resyncingId === mount.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              "Yes"
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={resyncingId === mount.id}
+                            onClick={() => setConfirmResyncId(null)}
+                            className="px-1.5 py-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+                          >
+                            No
+                          </button>
+                        </>
                       ) : (
                         <>
                           <button
                             type="button"
                             disabled={busy || mount.lastSync?.status === "running"}
                             onClick={() => void syncNow(mount)}
-                            title="Sync now"
+                            title="Sync now (incremental)"
                             className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
                           >
                             {syncingId === mount.id ? (
@@ -215,6 +312,17 @@ export default function CloudMountsPanel({
                               <RefreshCw className="h-3.5 w-3.5" />
                             )}
                           </button>
+                          {mount.direction === "bisync" && (
+                            <button
+                              type="button"
+                              disabled={busy || mount.lastSync?.status === "running"}
+                              onClick={() => setConfirmResyncId(mount.id)}
+                              title="Full resync — re-baseline both sides (slow, use if sync looks wrong)"
+                              className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={busy}
@@ -232,6 +340,38 @@ export default function CloudMountsPanel({
                         {mount.lastSync.error}
                       </div>
                     )}
+                    {(() => {
+                      const progress = progressByMount[mount.id];
+                      if (!progress?.running) return null;
+                      const s = progress.stats;
+                      return (
+                        <div className="basis-full pl-5 space-y-0.5">
+                          <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                            <Loader2 className="h-3 w-3 animate-spin shrink-0" />
+                            {s ? (
+                              <span className="truncate">
+                                {s.transfers ?? 0}{s.totalTransfers ? `/${s.totalTransfers}` : ""} files
+                                {" · "}
+                                {formatBytes(s.bytes ?? 0)}{typeof s.totalBytes === "number" && s.totalBytes > 0 ? ` of ${formatBytes(s.totalBytes)}` : ""}
+                                {typeof s.speed === "number" && s.speed > 0 ? ` · ${formatBytes(s.speed)}/s` : ""}
+                                {typeof s.eta === "number" && s.eta > 0 ? ` · ~${formatEta(s.eta)} left` : ""}
+                                {typeof s.checks === "number" && s.checks > 0 ? ` · ${s.checks.toLocaleString()} checked` : ""}
+                              </span>
+                            ) : (
+                              <span>starting…</span>
+                            )}
+                          </div>
+                          {(s?.transferring ?? []).filter((t) => t.name).map((t) => (
+                            <div key={t.name} className="flex items-center gap-2 pl-5 text-[11px] font-mono text-muted-foreground/80">
+                              <span className="truncate" title={t.name}>{t.name}</span>
+                              {typeof t.percentage === "number" && (
+                                <span className="shrink-0 tabular-nums">{t.percentage}%</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
                 );
               })}

@@ -106,6 +106,24 @@ export type WorkspaceSearchResult = {
   hits: WorkspaceSearchHit[];
 };
 
+export type MountSyncProgress = {
+  running: boolean;
+  operationId?: string;
+  startedAt?: string;
+  /** Live rclone group stats; null when the job hasn't registered yet. */
+  stats?: {
+    bytes?: number;
+    totalBytes?: number;
+    speed?: number;
+    eta?: number | null;
+    transfers?: number;
+    totalTransfers?: number;
+    checks?: number;
+    totalChecks?: number;
+    transferring?: Array<{ name?: string; size?: number; bytes?: number; percentage?: number; speed?: number }>;
+  } | null;
+};
+
 export type WorkspaceDirSummary = {
   fileCount: number;
   dirCount: number;
@@ -1350,6 +1368,24 @@ export function useJobsApi() {
         throw new Error(payload?.message || res.error?.message || "Failed to remove mount point.");
       }
       return res.payload as { removed: true; mountId: string };
+    },
+
+    getMountProgress: async (workspaceId: string, mountId: string) => {
+      const res = await gw.request("workspace.mount.progress", { workspaceId, mountId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to read sync progress.");
+      }
+      return res.payload as MountSyncProgress;
+    },
+
+    resyncMount: async (workspaceId: string, mountId: string) => {
+      const res = await gw.request("workspace.mount.resync", { workspaceId, mountId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to start full resync.");
+      }
+      return res.payload as { started: true; mountId: string };
     },
 
     listRemoteDir: async (remoteId: string, path?: string) => {

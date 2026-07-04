@@ -1,0 +1,97 @@
+import { getDb } from "../db.js";
+import { workspaceSyncAll } from "../tools/workspace-manager.js";
+import { rcloneRc } from "../tools/workspace-sync.js";
+
+// Mount-level UI actions owned by the workspaces agent:
+//   workspace.mount.progress -- live transfer stats for a mount's running sync
+//   workspace.mount.resync   -- operator-requested full re-baseline (bisync --resync)
+// Kept out of rpc/workspace.ts to avoid churn on the providers agent's module.
+
+type RcloneTransferring = {
+  name?: string;
+  size?: number;
+  bytes?: number;
+  percentage?: number;
+  speed?: number;
+};
+
+type RcloneGroupStats = {
+  bytes?: number;
+  totalBytes?: number;
+  speed?: number;
+  eta?: number | null;
+  transfers?: number;
+  totalTransfers?: number;
+  checks?: number;
+  totalChecks?: number;
+  transferring?: RcloneTransferring[];
+};
+
+export function registerWorkspaceMountActionRpcs(api: any): void {
+  api.registerGatewayMethod("workspace.mount.progress", async ({ params, respond }: any) => {
+    const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
+    try {
+      const db = getDb();
+      const op = db
+        .prepare(
+          "SELECT id, rcloneJobId, startedAt FROM sync_operations WHERE mountId = ? AND status = 'running' ORDER BY startedAt DESC LIMIT 1",
+        )
+        .get(mountId) as { id?: string; rcloneJobId?: number; startedAt?: string } | undefined;
+      if (!op) {
+        respond(true, { running: false });
+        return;
+      }
+      let stats: RcloneGroupStats | null = null;
+      if (op.rcloneJobId || op.rcloneJobId === 0) {
+        try {
+          const raw = await rcloneRc<RcloneGroupStats>("core/stats", { group: `job/${op.rcloneJobId}` });
+          stats = {
+            bytes: raw.bytes,
+            totalBytes: raw.totalBytes,
+            speed: raw.speed,
+            eta: raw.eta ?? null,
+            transfers: raw.transfers,
+            totalTransfers: raw.totalTransfers,
+            checks: raw.checks,
+            totalChecks: raw.totalChecks,
+            // The live "log": names of files currently on the wire (cap 3).
+            transferring: (raw.transferring ?? []).slice(0, 3).map((t) => ({
+              name: t.name,
+              size: t.size,
+              bytes: t.bytes,
+              percentage: t.percentage,
+              speed: t.speed,
+            })),
+          };
+        } catch {
+          // Stats group may not exist yet (job just submitted) or already
+          // expired -- the operation row alone still means "running".
+        }
+      }
+      respond(true, { running: true, operationId: op.id, startedAt: op.startedAt, stats });
+    } catch (error) {
+      respond(false, { error: "mount_progress_failed", message: error instanceof Error ? error.message : "Failed to read sync progress." });
+    }
+  });
+
+  api.registerGatewayMethod("workspace.mount.resync", async ({ params, respond }: any) => {
+    const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
+    try {
+      const db = getDb();
+      const mount = db
+        .prepare("SELECT id FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
+        .get(mountId, workspaceId);
+      if (!mount) {
+        respond(false, { error: "mount_point_not_found", message: "Cloud folder not found." });
+        return;
+      }
+      // Fire-and-forget: a full re-baseline of a big drive runs for a long
+      // time; progress is observable via workspace.mount.progress and the
+      // mount's lastSync. The outcome lands in sync_operations either way.
+      workspaceSyncAll({ workspaceId, jobId: workspaceId, mountId, forceResync: true }).catch(() => {});
+      respond(true, { started: true, mountId });
+    } catch (error) {
+      respond(false, { error: "mount_resync_failed", message: error instanceof Error ? error.message : "Failed to start resync." });
+    }
+  });
+}

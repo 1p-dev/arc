@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { fileKindIcon } from "@/components/workspace/fileTypes";
+import { formatBytes } from "@/lib/bytes";
 
 // Pre-download confirmation for large folder zips: totals + the biggest files
 // (a handful, not thousands), so the user knows what they're about to pull.
@@ -15,13 +16,6 @@ import { fileKindIcon } from "@/components/workspace/fileTypes";
 
 /** Matches MAX_ZIP_SIZE in plugin/src/zip-builder.ts -- bigger downloads fail server-side. */
 const ZIP_LIMIT_BYTES = 500 * 1024 * 1024;
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
 
 interface DownloadConfirmModalProps {
   open: boolean;

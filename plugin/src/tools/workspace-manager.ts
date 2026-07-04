@@ -739,6 +739,11 @@ export async function workspaceSyncAll(params: {
    * bisync --resync every poll. Manual syncs always run.
    */
   scheduled?: boolean;
+  /**
+   * Operator-requested full re-baseline: force bisync --resync even when the
+   * mount has synced successfully before. No-op for push/pull directions.
+   */
+  forceResync?: boolean;
 }): Promise<WorkspaceSyncSummary[]> {
   const db = getDb();
 
@@ -775,7 +780,9 @@ export async function workspaceSyncAll(params: {
       // `needsResync` retry was fragile because the rclone job often gets
       // evicted before the bisync error text lands in `sync_operations.error`.
       // Evaluated inside the queued task so an earlier queued pass counts.
-      const initialResync = mount.direction === "bisync" && !workspaceMountHasSuccessfulSync(mount.id);
+      const initialResync =
+        mount.direction === "bisync" &&
+        (params.forceResync === true || !workspaceMountHasSuccessfulSync(mount.id));
 
       let { operationId } = await workspaceSyncMount({ ...syncParams, resync: initialResync });
       let status = await pollOperationToCompletion(operationId);
