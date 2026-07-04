@@ -43,11 +43,23 @@ fi
 # was wiped on every roll. Created here at boot because the PVC mounts over
 # /data/state at runtime (a build-time mkdir under it would be hidden).
 # /data/state/gws holds gws's persisted credentials (GOOGLE_WORKSPACE_CLI_CONFIG_DIR).
-mkdir -p /data/state/tools/bin /data/state/tools/npm /data/state/tools/pip \
-         /data/state/tools/cargo /data/state/tools/rustup /data/state/tools/go \
-         /data/state/tools/uv/tools /data/state/tools/uv/python /data/state/tools/uv/cache \
-         /data/state/gws
-chown -R node:node /data/state/tools /data/state/gws
+# Own the DIRECTORIES only, non-recursively. start.sh runs as root, so mkdir makes
+# these dirs root-owned and they need fixing -- but the CONTENTS are installed by the
+# user/agent as `node` and are already node-owned. A recursive `chown -R` here re-walks
+# the ENTIRE tool tree every boot (npm/pip/cargo/uv caches grow without bound: ~4.3s and
+# climbing on a tenant with large caches) only to confirm ownership -- the same #89
+# volume-chown trap (68cbabf7) on a new path. Non-recursive chown of the fixed dir set is
+# O(dirs), self-heals any dir a future image adds to the list, and never touches the
+# caches. A marker gate is wrong here (unlike the static volume): the tool-set changes
+# over image versions, so a gated skip would strand newly-added root-owned dirs. The
+# first-boot safety net for any stray root-owned CONTENT is the gated recursive
+# `chown -R /data/state` after pre-flight below.
+TOOL_DIRS="/data/state/tools/bin /data/state/tools/npm /data/state/tools/pip \
+  /data/state/tools/cargo /data/state/tools/rustup /data/state/tools/go \
+  /data/state/tools/uv/tools /data/state/tools/uv/python /data/state/tools/uv/cache \
+  /data/state/gws"
+mkdir -p $TOOL_DIRS
+chown node:node /data/state/tools /data/state/tools/uv $TOOL_DIRS
 
 # Make the Flowdown runtime CLI available to generated flow artifacts and
 # provider processes in both documented forms:
