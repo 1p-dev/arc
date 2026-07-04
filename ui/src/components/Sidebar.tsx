@@ -295,7 +295,7 @@ function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: bool
 const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
-export function SidebarRecentChats({ onNavigate, menuPulse }: { onNavigate?: () => void; menuPulse?: number } = {}) {
+export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: { onNavigate?: () => void; menuPulse?: number; onPickerActivity?: () => void } = {}) {
   const agents = useAgentList();
   const navigate = useNavigate();
   const location = useLocation();
@@ -332,6 +332,8 @@ export function SidebarRecentChats({ onNavigate, menuPulse }: { onNavigate?: () 
     [agents, usage],
   );
   const pickAgent = useCallback((id: string | null) => {
+    // A pick is a nav interaction too: collapse any open menu section above.
+    onPickerActivity?.();
     setSelectedAgentId(id);
     setPickingAgent(false);
     // On a blank chat the pick also swaps WHO the composer writes to:
@@ -342,7 +344,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse }: { onNavigate?: () 
     if (id && isNewChatPath(location.pathname)) {
       navigate(`/chat/${id}`, { replace: true });
     }
-  }, [setSelectedAgentId, navigate, location.pathname]);
+  }, [onPickerActivity, setSelectedAgentId, navigate, location.pathname]);
 
   // Crossfade on scope change: fade the list OUT the moment the agent scope
   // changes, then back IN only once the new scope's data has loaded -- so we
@@ -524,7 +526,12 @@ export function SidebarRecentChats({ onNavigate, menuPulse }: { onNavigate?: () 
   const agentSwitcher = (
     <button
       type="button"
-      onClick={() => setPickingAgent((v) => !v)}
+      onClick={() => {
+        // Opening the picker collapses any open nav menu section (the pulse
+        // handles the reverse: a nav toggle collapses this picker).
+        if (!pickingAgent) onPickerActivity?.();
+        setPickingAgent(!pickingAgent);
+      }}
       className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={`Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
@@ -1025,12 +1032,19 @@ export default function Sidebar() {
   // Collapse any open nav menu section. Standalone nav items do this on
   // click; the recent-chats list does it too (via onNavigate) so opening a
   // chat doesn't leave a stale expanded section above the thread list.
-  const collapseMenus = useCallback(() => {
-    setMenuPulse((p) => p + 1);
+  // Collapse the nav's menu sections only -- no pulse, so the agent picker
+  // can call it without closing itself. The picker invokes this when it
+  // opens and when an agent is picked, so only one menu is open at a time.
+  const collapseNavSections = useCallback(() => {
     setOpenMenu(null);
     localStorage.removeItem(OPEN_MENU_KEY);
     setAdvancedSubOpen(false);
   }, []);
+  // Nav-side collapse: the sections AND (via the pulse) the agent picker.
+  const collapseMenus = useCallback(() => {
+    setMenuPulse((p) => p + 1);
+    collapseNavSections();
+  }, [collapseNavSections]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -1187,7 +1201,7 @@ export default function Sidebar() {
           transparent via `contents` when shown) so expanding doesn't re-mount
           and re-fetch the list -- that re-draw was the jerk on open. */}
       <div className={collapsed && !mobileOpen ? "hidden" : "contents"}>
-        <SidebarRecentChats onNavigate={collapseMenus} menuPulse={menuPulse} />
+        <SidebarRecentChats onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} />
       </div>
 
       {/*
