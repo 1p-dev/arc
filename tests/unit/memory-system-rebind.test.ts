@@ -81,6 +81,7 @@ function seedContractFiles(systemRoot: string): void {
 
 const CREATE_BODY = {
   audience: "internal",
+  title: "Test system",
   readme: "# Test system\n\nPurpose line.",
   read: "read rules",
   write: "write rules",
@@ -92,6 +93,32 @@ const CREATE_BODY = {
 // ---------------------------------------------------------------------------
 
 describe("memory_system_create re-create semantics", () => {
+  it("fails without a title, and writes the title as the README's leading # heading", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { getMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+    const wsT = path.join(stateDir, "ws-title");
+
+    // Missing title -> hard error (no memory created).
+    const { title: _omit, ...noTitle } = CREATE_BODY;
+    const missing = await tool.execute("t", { slug: "kb-notitle", workspace_path: wsT, ...noTitle }) as any;
+    expect(missing.status).toBe("error");
+    expect(missing.error).toBe("missing_title");
+
+    // A README that leads with a section heading still ends up titled from the
+    // title param (never "Summary").
+    const created = await tool.execute("t", {
+      slug: "kb-titled",
+      workspace_path: wsT,
+      ...CREATE_BODY,
+      title: "Acme Support KB",
+      readme: "## Summary\n\nremembers support answers.\n",
+    }) as any;
+    expect(created.status).toBe("ok");
+    const row = getMemorySystem("kb-titled") as any;
+    expect(row?.title).toBe("Acme Support KB");
+  });
+
   it("re-create preserves an existing Fold binding and never re-derives the home", async () => {
     const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
     const { getMemorySystem, registerMemorySystem } = await import("../../plugin/src/memory-systems.js");

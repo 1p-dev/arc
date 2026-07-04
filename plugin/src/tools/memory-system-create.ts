@@ -50,6 +50,27 @@ function log(event: string, fields: Record<string, unknown> = {}): void {
 
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
+/**
+ * Guarantee the README leads with `# <title>` (the display-title source of
+ * truth for titleFromReadme). Preserves any YAML frontmatter, then replaces the
+ * body's first heading (at any level) with the title `# ` heading, or prepends
+ * one if the body has no leading heading. This is why the create tool can never
+ * mint a memory whose name derives from a stray `## Summary` section.
+ */
+function withTitleHeading(readme: string, title: string): string {
+  const fmMatch = /^(---\n[\s\S]*?\n---\n?)/.exec(readme);
+  const fm = fmMatch ? fmMatch[1] : "";
+  let body = readme.slice(fm.length).replace(/^\n+/, "");
+  const lines = body.split("\n");
+  if (lines.length > 0 && /^#{1,6}\s+/.test(lines[0])) {
+    lines[0] = `# ${title}`;
+    body = lines.join("\n");
+  } else {
+    body = `# ${title}\n\n${body}`;
+  }
+  return fm + body;
+}
+
 export function createMemorySystemCreateTool(workspaceDir?: string) {
   return {
     name: "memory_system_create",
@@ -58,12 +79,17 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
       "Commit a new memory system the operator has just agreed to. Writes README.md / READ.md / WRITE.md at the system root and system/access.json under the operator-config zone, then scaffolds memory/inbox/, memory/concepts/<cats>/, memory/library/ under the Fold-indexed zone. Registers the system so the Memories page and save_memory router pick it up. Call this AFTER you've agreed the shape with the operator in plain English; do not call it speculatively. Pass the FULL bodies of README/READ/WRITE as you've drafted them — this tool does not template-substitute. Audience is binary: 'internal' (operator-only) or 'public' (customers/bots can read; the public-write warning will fire on every save). Idempotent on slug: re-calling refreshes the registered system IN PLACE (files are never overwritten, the home is never re-derived, a live Fold binding is never touched); it will not move an existing system.",
     parameters: {
       type: "object",
-      required: ["slug", "audience", "readme", "read", "write", "categories"],
+      required: ["slug", "title", "audience", "readme", "read", "write", "categories"],
       properties: {
         slug: {
           type: "string",
           description:
             "Kebab-case identifier, lowercase, 1-63 chars. Example: 'easy-support-kb', 'mai-personal'. Becomes the folder name and the registry primary key.",
+        },
+        title: {
+          type: "string",
+          description:
+            "Human display name for this memory (e.g. 'Acme Support Knowledge Base', \"Sam's notebook\"). REQUIRED — this becomes the README's `# ` heading (the single source of truth for the title) and the name shown on the Memories page. A short descriptive noun phrase, not a section word like 'Summary' or 'Notes'.",
         },
         audience: {
           type: "string",
@@ -145,12 +171,23 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         }
 
         const audience = params.audience === "public" ? "public" : "internal";
-        const readme = typeof params.readme === "string" ? params.readme : "";
+        const title = typeof params.title === "string" ? params.title.trim() : "";
+        if (!title) {
+          return err(
+            "missing_title",
+            "title is required -- a human display name for this memory (it becomes the README's `# ` heading and the name shown on the Memories page). Without it the memory would show up as a section word like 'Summary'.",
+          );
+        }
+        const readmeBody = typeof params.readme === "string" ? params.readme : "";
         const readMd = typeof params.read === "string" ? params.read : "";
         const writeMd = typeof params.write === "string" ? params.write : "";
-        if (!readme || !readMd || !writeMd) {
+        if (!readmeBody || !readMd || !writeMd) {
           return err("missing_files", "readme, read, and write are all required and must be non-empty");
         }
+        // Title is the single source of truth for the display name: write it as the
+        // README's LEADING `# ` heading (replacing whatever heading the agent led
+        // with) so titleFromReadme can never fall through to a `## Summary` section.
+        const readme = withTitleHeading(readmeBody, title);
         const categories = Array.isArray(params.categories) ? (params.categories as unknown[]).filter((c) => typeof c === "string") as string[] : [];
         const extraFolders = Array.isArray(params.extra_folders) ? (params.extra_folders as unknown[]).filter((c) => typeof c === "string") as string[] : [];
 
