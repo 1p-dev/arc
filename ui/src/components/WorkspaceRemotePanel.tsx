@@ -57,11 +57,9 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
 
   const syncRemote = async (remote: WorkspaceRemote) => {
     if (syncingRemoteId || disconnectingRemoteId) return;
+    // Blank = whole drive; the server syncs it into a "<remote label>/"
+    // container folder rather than onto the workspace root.
     const subPath = (syncPathByRemote[remote.id] ?? "").trim();
-    if (!subPath) {
-      toast.error("Enter a Google Drive folder path first.");
-      return;
-    }
     setSyncingRemoteId(remote.id);
     try {
       const { operationId } = await api.syncWorkspace(jobId, remote.id, "bisync", subPath);
@@ -139,7 +137,7 @@ export default function WorkspaceRemotePanel({ jobId }: WorkspaceRemotePanelProp
                   <Badge variant="secondary" className="text-[11px]">{providerLabel(remote.provider)}</Badge>
                   <input
                     className="ml-auto h-7 min-w-[220px] rounded border border-border bg-background px-2 text-xs text-foreground"
-                    placeholder="Drive folder path (e.g. clients/acme)"
+                    placeholder={`Folder path — blank syncs the whole drive into "${remote.label || providerLabel(remote.provider)}/"`}
                     value={syncPathByRemote[remote.id] ?? ""}
                     onChange={(event) =>
                       setSyncPathByRemote((prev) => ({ ...prev, [remote.id]: event.target.value }))
