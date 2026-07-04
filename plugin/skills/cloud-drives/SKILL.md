@@ -46,9 +46,10 @@ folder, then `workspace_cloud_attach`. Conventions that matter:
   `Google Drive/Projects`). Only override when the user names a specific
   sub-folder.
 - **The workspace root is never a sync target**, and **shares never nest** —
-  a folder inside or containing an already-synced folder is rejected. The
-  rejection message explains which share is in the way; relay it and offer the
-  alternative (detach the other share, or pick a sibling folder).
+  attaching the same cloud folder twice, or a folder inside or containing an
+  already-synced folder, is rejected. The rejection message explains which
+  share is in the way; relay it and offer the alternative (detach the other
+  share, or pick a sibling folder).
 - Attaching the same cloud folder into a *second* workspace is allowed but
   comes back with a warning (changes propagate between both workspaces) —
   pass that warning on to the user.
