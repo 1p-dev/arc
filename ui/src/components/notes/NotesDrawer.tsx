@@ -31,21 +31,12 @@ import {
 import { MarkdownEditor } from "@/components/MarkdownEditor";
 import { useNotes, NOTES_STICKER_LIMIT, type NoteEntry } from "@/contexts/useNotes";
 import { cn } from "@/lib/utils";
+import { NoteListRow } from "./NoteListRow";
 import { useStickerCapable } from "./useStickerCapable";
 
 interface NotesDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}
-
-function relTime(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime();
-  if (ms < 60_000) return "just now";
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m`;
-  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h`;
-  if (ms < 604_800_000) return `${Math.floor(ms / 86_400_000)}d`;
-  const date = new Date(iso);
-  return date.toLocaleDateString();
 }
 
 function relSavedTime(ts: number): string {
@@ -237,7 +228,7 @@ function NotesListView({
           </div>
         ) : (
           notes.map((n) => (
-            <NotesListRow
+            <NoteListRow
               key={n.id}
               note={n}
               onOpen={() => onOpen(n.id)}
@@ -249,93 +240,6 @@ function NotesListView({
         )}
       </div>
     </>
-  );
-}
-
-interface NotesListRowProps {
-  note: NoteEntry;
-  onOpen: () => void;
-  onDelete: () => void;
-  onTogglePin?: () => void;
-  pinned: boolean;
-}
-
-function NotesListRow({ note, onOpen, onDelete, onTogglePin, pinned }: NotesListRowProps) {
-  const first = note.preview.first || "Empty note";
-  const second = note.preview.second;
-  const isEmpty = !note.preview.first;
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onOpen();
-        }
-      }}
-      className="group flex items-start gap-2 px-4 py-3 border-b border-border/60 cursor-pointer hover:bg-muted/40 transition-colors"
-    >
-      <div className="flex-1 min-w-0">
-        <p
-          className={cn(
-            "text-sm truncate",
-            isEmpty ? "italic text-muted-foreground" : "text-foreground",
-          )}
-        >
-          {first}
-        </p>
-        {second && (
-          <p className="text-xs text-muted-foreground truncate mt-0.5">{second}</p>
-        )}
-      </div>
-      <div className="flex items-center gap-1 shrink-0">
-        <span className="text-[11px] text-muted-foreground tabular-nums">
-          {relTime(note.modifiedAt)}
-        </span>
-        {onTogglePin && (
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onTogglePin();
-            }}
-            className={cn(
-              "p-1 rounded hover:bg-accent transition-opacity",
-              pinned
-                ? "text-primary opacity-100"
-                : "text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-            )}
-            title={pinned ? "Unpin from desktop" : "Pin to desktop"}
-          >
-            <Pin className={cn("w-3.5 h-3.5", pinned && "fill-current")} />
-          </button>
-        )}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              onClick={(e) => e.stopPropagation()}
-              className="p-1 rounded hover:bg-accent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-              title="More"
-            >
-              <MoreHorizontal className="w-3.5 h-3.5 text-muted-foreground" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-              className="text-destructive focus:text-destructive"
-            >
-              <Trash2 className="w-3.5 h-3.5 mr-2" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
   );
 }
 

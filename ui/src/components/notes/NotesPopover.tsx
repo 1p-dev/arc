@@ -42,21 +42,13 @@ import {
   type NoteEntry,
 } from "@/contexts/useNotes";
 import { cn } from "@/lib/utils";
+import { NoteListRow } from "./NoteListRow";
 
 interface NotesPopoverProps {
   trigger: ReactNode;
 }
 
 const UNDO_VISIBLE_MS = 5000;
-
-function relTime(iso: string): string {
-  const ms = Date.now() - new Date(iso).getTime();
-  if (ms < 60_000) return "just now";
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)}m ago`;
-  if (ms < 86_400_000) return `${Math.floor(ms / 3_600_000)}h ago`;
-  if (ms < 604_800_000) return `${Math.floor(ms / 86_400_000)}d ago`;
-  return new Date(iso).toLocaleDateString();
-}
 
 export const NotesPopover = forwardRef<HTMLDivElement, NotesPopoverProps>(
   function NotesPopover({ trigger }, _ref) {
@@ -280,11 +272,12 @@ function ListView({
           </p>
         ) : (
           notes.map((n) => (
-            <Row
+            <NoteListRow
               key={n.id}
               note={n}
+              compact
               pinned={isPinned(n.id)}
-              onClick={() => onOpen(n.id)}
+              onOpen={() => onOpen(n.id)}
               onTogglePin={() => onTogglePin(n.id)}
               onDelete={() => onDelete(n.id)}
             />
@@ -320,94 +313,6 @@ function ListView({
         </button>
       </div>
     </>
-  );
-}
-
-interface RowProps {
-  note: NoteEntry;
-  pinned: boolean;
-  onClick: () => void;
-  onTogglePin: () => void;
-  onDelete: () => void;
-}
-
-function Row({ note, pinned, onClick, onTogglePin, onDelete }: RowProps) {
-  const first = note.preview.first || "Empty note";
-  const second = note.preview.second;
-  const isEmpty = !note.preview.first;
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      }}
-      className={cn(
-        "group flex items-start gap-2 px-4 py-2.5 border-b border-border cursor-pointer transition-colors",
-        "hover:bg-muted/40",
-      )}
-    >
-      <div className="flex-1 min-w-0">
-        <p
-          className={cn(
-            "text-xs truncate leading-tight",
-            isEmpty ? "italic text-muted-foreground" : "text-foreground font-medium",
-          )}
-        >
-          {first}
-        </p>
-        <p className="text-[11px] truncate leading-tight mt-0.5 text-muted-foreground">
-          {second || (isEmpty ? "" : "")}
-        </p>
-      </div>
-      <div className="flex items-center gap-1 shrink-0 mt-0.5">
-        <span className="text-[11px] text-muted-foreground tabular-nums">
-          {relTime(note.modifiedAt)}
-        </span>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onTogglePin();
-          }}
-          className={cn(
-            "p-0.5 rounded hover:bg-accent transition-opacity",
-            pinned
-              ? "text-primary opacity-100"
-              : "text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-          )}
-          title={pinned ? "Unpin from desktop" : "Pin to desktop"}
-        >
-          <Pin className={cn("w-3 h-3", pinned && "fill-current")} />
-        </button>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              onClick={(e) => e.stopPropagation()}
-              className="p-0.5 rounded hover:bg-accent opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
-              title="More"
-            >
-              <MoreHorizontal className="w-3 h-3 text-muted-foreground" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete();
-              }}
-              className="text-destructive focus:text-destructive"
-            >
-              <Trash2 className="w-3.5 h-3.5 mr-2" />
-              Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
   );
 }
 
