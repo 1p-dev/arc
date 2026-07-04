@@ -1,6 +1,6 @@
 ---
 name: ui-workspaces
-description: "The Workspaces area (/workspaces and a workspace's files): the file spaces agents read and write, plus cloud folders synced in from a connected drive. The list page creates workspaces and connects cloud storage; a workspace opens on Files, Cloud sync, and Knowledge tabs. The workspace tools do the file work; connecting and syncing a cloud drive are operator actions on the page. The git-workspace skill covers tracked (git) workspaces."
+description: "The Workspaces area (/workspaces and a workspace's files): the file spaces agents read and write, plus cloud folders synced in from a connected drive. The list page creates workspaces and connects cloud storage; a workspace opens on Files, Cloud sync, and Knowledge tabs. The workspace tools do the file work; the workspace_cloud_* tools connect and sync the OAuth cloud drives (WebDAV/S3/SFTP connect on the page). The git-workspace skill covers tracked (git) workspaces."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -29,7 +29,7 @@ A workspace can have folders from a cloud drive **synced into it** -- OneDrive, 
 2. **Choose which folders** sync in, and a direction -- **two-way**, **download** (cloud into the workspace), or **upload** (workspace out to the cloud).
 3. Each synced folder then shows its state on the **Cloud sync** tab -- when it last synced, live progress with an ETA while a sync runs, and buttons for **sync now** (incremental), **full resync** (re-baseline both sides, slow), and **detach** (unlinks the folder but keeps the local copy).
 
-There is **no tool for connecting or syncing a cloud drive** -- that is done on the page. But once a folder is synced in, its contents are just workspace files: read, write, and search them with the file tools above. If a folder is failing to sync, its row shows the error text -- relay that; the operator fixes it on the page.
+You can drive all of this for the OAuth drives (Google Drive, Dropbox, OneDrive, Box) with the `workspace_cloud_*` tools -- load the `cloud-drives` skill for the flow (connect sends the operator a browser link to approve; never collect credentials in chat). WebDAV, S3, and SFTP connect on the page only -- their setup takes a credential form. Once a folder is synced in, its contents are just workspace files: read, write, and search them with the file tools above. If a folder is failing to sync, the `cloud-drives` skill explains what each error kind means and what to do.
 
 ## Related places
 
@@ -45,4 +45,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 - The `git-workspace` skill -- workspaces that are git repositories (branch, status, clone), for when the operator's space is a tracked repo rather than a plain folder.
 
-Coverage is partial: creating, reading, writing, and searching files are fully supported through the tools; uploading from the operator's machine, connecting a cloud drive, choosing which folders sync, running a sync, and attaching a Fold index are done on the page.
+Coverage is partial: creating, reading, writing, and searching files are fully supported through the tools, and connecting / attaching / syncing the OAuth cloud drives works through the `workspace_cloud_*` tools; uploading from the operator's machine, connecting a WebDAV/S3/SFTP drive, and attaching a Fold index are done on the page.

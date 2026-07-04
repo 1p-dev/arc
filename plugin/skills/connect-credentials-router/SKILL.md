@@ -26,7 +26,8 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 | Store a bare secret / API key / password for Easy to keep and reuse (no dedicated connect skill exists) | `user-prompt` (`user_prompt type:secret` + persist) -- follow `nano-agent-security` for which store |
 | Connect an email inbox | `email-connect` (comms-router owns "connect my email"; defer to it) |
 | Connect WhatsApp | `whatsapp-connect` |
-| Connect Google APIs (Drive / Sheets / Docs / Calendar / Gmail read) | `google-workspace` |
+| Connect a cloud DRIVE so its folders sync into a workspace -- Google Drive / Dropbox / OneDrive / Box file sync ("sync my Drive folder", "attach Dropbox to my workspace") | `cloud-drives` |
+| Connect Google APIs (Sheets / Docs / Calendar / Gmail read -- programmatic API access; for Drive folder SYNC into a workspace use `cloud-drives`) | `google-workspace` |
 | Connect X / Twitter | `xurl` |
 | Connect any other named service (Notion, Slack, GitHub, …) | that service's own skill (it carries its key setup) |
 | Connect or authenticate an MCP server | `mcporter` |
