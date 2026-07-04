@@ -14,6 +14,12 @@
  * The agent decides shape (folders, categories, write protocol) from the
  * operator's words. This tool is the commit step — file IO + registration
  * in one call, with idempotency.
+ *
+ * Every create auto-attaches a Fold project and then EXPLICITLY verifies the
+ * intended searchers (owners + named s:true agents) actually land in
+ * context_search fan-out, reporting `search_context` in the result. A memory
+ * system without Fold is invisible to context_search — the result WARNS
+ * loudly rather than letting a dead memory pass silently.
  */
 
 import * as fs from "fs/promises";
@@ -133,7 +139,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         fold_project: {
           type: "string",
           description:
-            "Optional. Fold project slug used by this memory system. Defaults to null (Fold attachment is a separate later step).",
+            "Optional. EXISTING Fold project slug to bind instead of the automatic attach. Omit in the normal case: every new system gets its own Fold project attached and index-verified at create — a memory system without Fold is invisible to context_search and near-useless for recall.",
         },
         extra_folders: {
           type: "array",
@@ -211,14 +217,12 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         const agentWs = ownerAgent ? getAgentWorkspacePathSync(ownerAgent) : null;
         let wsPath: string;
         let systemRoot: string;
-        let isAgentPrimary = false;
         if (explicitWs) {
           wsPath = explicitWs;
           systemRoot = path.join(wsPath, "memories", slug);
         } else if (agentWs && !existsSync(path.join(agentWs, "memory"))) {
           wsPath = agentWs;
           systemRoot = path.join(agentWs, "memory");
-          isAgentPrimary = true;
         } else {
           wsPath = (await ensureMemorySystemsWorkspace()).localPath;
           systemRoot = path.join(wsPath, "memories", slug);
@@ -247,7 +251,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           }
           wsPath = existingRow.workspace_path;
           systemRoot = existingRow.system_root;
-          isAgentPrimary = !!agentWs && systemRoot === path.join(agentWs, "memory");
         }
 
         // Default access. Three shapes (no `p`/promote flag — retired):
@@ -297,6 +300,15 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           access = validated.value;
           if (access.audience !== audience) {
             return err("audience_mismatch", `access.audience (${access.audience}) does not match audience parameter (${audience})`);
+          }
+          // EXPLICIT guard: a custom access blob that strips the owner's
+          // search-default would mint a memory its own agent can never recall
+          // from (fan-out honours owners and named s:true only — never `*`).
+          if (ownerAgent && !access.owners.includes(ownerAgent) && access.agents[ownerAgent]?.s !== true) {
+            return err(
+              "owner_not_searchable",
+              `access would leave owner_agent "${ownerAgent}" outside its own context_search fan-out: put it in owners[] or give it a named { s: true } row (the "*" row is ignored by fan-out).`,
+            );
           }
         }
 
@@ -420,15 +432,21 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         });
         emitMemorySystemsUpdated(slug, { action: "create" });
 
-        // Best-effort: an agent's PRIMARY memory gets its own Fold project so
-        // it's searchable out of the box (no-op when Fold isn't configured or
-        // the operator already named a fold_project). Never fails the create.
-        // After the attach, trigger + VERIFY initial indexing: local fold
-        // projects get no initial scan at creation and k8s tenants run fold's
-        // file watcher off, so without an explicit reindex a re-created
-        // system with existing files sits at 0 memories forever.
+        // Best-effort: EVERY new system gets its own Fold project so it's
+        // searchable out of the box — without one the system is INVISIBLE to
+        // context_search fan-out, whatever access.json says (live incident
+        // 2026-07-04: `random-memories` landed in the shared workspace, the
+        // old agent-primary-only guard skipped the attach, and the owner's
+        // recall came back empty until a manual memory_system_attach_fold).
+        // No-op when Fold isn't configured or the operator named an explicit
+        // fold_project; on the refresh path this also heals dead/half
+        // bindings. Never fails the create. After the attach, trigger +
+        // VERIFY initial indexing: local fold projects get no initial scan at
+        // creation and k8s tenants run fold's file watcher off, so without an
+        // explicit reindex a re-created system with existing files sits at 0
+        // memories forever.
         let foldIndexing: import("./fold-manager.js").MemorySystemIndexOutcome | null = null;
-        if (isAgentPrimary && !foldProject) {
+        if (!foldProject) {
           try {
             const { attachFoldToMemorySystem, ensureMemorySystemIndexed } = await import("./fold-manager.js");
             const project = await attachFoldToMemorySystem(slug);
@@ -447,6 +465,42 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
             log("fold-auto-attach-failed", { slug, error: err instanceof Error ? err.message : String(err) });
             foldIndexing = { status: "error", memory_count: null, source_files: 0, error: err instanceof Error ? err.message : String(err) };
           }
+        }
+
+        // EXPLICIT search-context check (operator directive 2026-07-04):
+        // verify the intended searchers will ACTUALLY get this system in
+        // their context_search fan-out — the access half (owner / named
+        // s:true) AND the Fold half (project bound + resolvable context
+        // source) — via the SAME resolver context_search uses. Creation
+        // still succeeds on a failed leg (files + registration are valid);
+        // the warning says exactly what to repair.
+        const finalRow = getMemorySystem(slug);
+        const expectedSearchers = Array.from(
+          new Set([
+            ...(finalRow?.access_json.owners ?? []),
+            ...Object.entries(finalRow?.access_json.agents ?? {})
+              .filter(([name, a]) => name !== "*" && a?.s === true)
+              .map(([name]) => name),
+          ]),
+        );
+        let searchContext: import("../context-sources.js").MemorySystemSearchSubscription[] = [];
+        if (expectedSearchers.length > 0) {
+          try {
+            const cs = await import("../context-sources.js");
+            // The attach above only SCHEDULES a source sync — sync now so the
+            // fresh Fold project is resolvable before we verify.
+            try { await cs.syncSources(); } catch { /* offline — the verify below reports it */ }
+            searchContext = cs.verifyMemorySystemSearchSubscriptions(slug, expectedSearchers);
+          } catch (e) {
+            log("search-context-verify-failed", { slug, error: e instanceof Error ? e.message : String(e) });
+          }
+        }
+        const notSubscribed = searchContext.filter((s) => !s.subscribed);
+        if (notSubscribed.length > 0) {
+          log("search-context-not-subscribed", {
+            slug,
+            agents: notSubscribed.map((s) => s.agent).join(","),
+          });
         }
 
         // `created` must be honest: a re-call on an existing system writes no
@@ -469,10 +523,16 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           purpose: row.purpose,
           ...(foldIndexing ? { fold_indexing: foldIndexing } : {}),
           ...(indexingFailed ? { fold_indexing_error: foldIndexing?.error ?? "fold index verification failed" } : {}),
+          ...(searchContext.length > 0 ? { search_context: searchContext } : {}),
           message: (createdNow
             ? `Created memory system "${slug}" at ${systemRoot}. ${wrote.length} files written, ${skipped.length} already existed. Registered in the Memories page.`
             : `Memory system "${slug}" ALREADY EXISTS at ${systemRoot} — registry row refreshed, NO files changed, and the readme/read/write/categories you passed were NOT applied (existing files win). Edit the files on disk (or the Memories page) to change them.`)
-            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : ""),
+            + (indexingFailed ? ` WARNING: Fold indexing could not be verified — ${foldIndexing?.error ?? "unknown"}.` : "")
+            + (notSubscribed.length > 0
+              ? ` WARNING: NOT auto-searchable yet for ${notSubscribed.map((s) => `${s.agent} (${s.reason})`).join("; ")}. A memory system outside context_search fan-out is effectively invisible — repair before relying on it.`
+              : searchContext.length > 0
+                ? ` Verified: auto-searchable via context_search for ${searchContext.map((s) => s.agent).join(", ")}.`
+                : ""),
         });
       } catch (e: any) {
         return err("create_failed", e?.message ?? String(e));

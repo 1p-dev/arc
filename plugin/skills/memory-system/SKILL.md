@@ -69,7 +69,7 @@ Based on what you've heard, identify the closest 1-2 styles from the catalogue b
 
 ### Turn 4: They approve
 
-When they say yes / "looks good" / "go ahead", call `memory_system_create` with the fully-drafted README/READ/WRITE bodies, the chosen categories, the audience, and optional extras. The tool handles file IO + registration.
+When they say yes / "looks good" / "go ahead", call `memory_system_create` with the fully-drafted README/READ/WRITE bodies, the required `title`, the chosen categories, the audience, and optional extras. The tool handles file IO + registration, attaches the Fold search index, and verifies who can actually search it.
 
 A few things the bodies and call should carry:
 
@@ -77,7 +77,12 @@ A few things the bodies and call should carry:
 - **Owner / searchers.** For a memory that belongs to one agent, pass `owner_agent` (they get read + write + auto-search). For a *shared* memory, after it's created grant each agent the operator named search access so they auto-search it — `memory_system_update_access`, or point the operator at the Memories page.
 - **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` (the curated memory), `library/` (reference drops), and `user/` (the operator's own files — tidied once, then left alone). If they said they'll be dropping lots of files, point those at `user/` in WRITE.md and say so plainly; if they're connecting a folder they never want touched, note an `untouched` zone for it (the `zones` setting can carry a `mount`). WRITE.md says where each kind of thing goes; the per-zone behaviour itself is the `engram` skill's.
 
-After it returns, tell the operator in plain English what you did, then **explicitly offer to build it with them**:
+**Check the result before declaring victory.** A memory system without a working Fold index is 99% useless — `context_search` cannot see it, so nothing saved there ever comes back (see "Fold — the search index" below). The create result tells you both halves:
+
+- `fold_indexing` — must reach `verified` / `indexed`. A `WARNING: Fold indexing could not be verified` means recall is dead: run `memory_system_attach_fold` with the slug, and if that fails too, tell the operator plainly that the memory won't be searchable until it's fixed (don't bury it).
+- `search_context` — the explicit subscription check: every intended searcher should show `subscribed: true`. A `NOT auto-searchable` warning names the agent and the exact reason (missing access flag vs missing Fold source) — repair it (`memory_system_update_access` / `memory_system_attach_fold`) before moving on.
+
+Only after both are clean, tell the operator in plain English what you did, then **explicitly offer to build it with them**:
 
 > Done. Your <friendly name> is set up.
 >

@@ -196,8 +196,17 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   if (row.fold_project || row.fold_project_id) {
     let project: FoldProject | null = null;
     try {
-      project = await client.getProject(row.fold_project_id || row.fold_project!);
-    } catch { /* deleted externally — cleared + re-attached below */ }
+      project = (await client.getProject(row.fold_project_id || row.fold_project!)) ?? null;
+    } catch (err) {
+      // Only a CONFIRMED not-found means the project was deleted externally
+      // (cleared + re-attached below). Any other failure — Fold down,
+      // timeout, auth — must NOT wipe a live binding: with attach running on
+      // every create/refresh, treating a transient error as "gone" would
+      // strand the system unbound the moment Fold blips. Rethrow instead;
+      // callers log it and the row stays intact.
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/\(404\)|not[_ ]?found/i.test(msg)) throw err;
+    }
 
     const expectedRoot = toFoldPath(indexedRoot);
 

@@ -257,24 +257,99 @@ export function getAgentMemorySystemSourceIds(agentId: string): string[] {
     const named = sys.access_json.agents[agentId];
     const searchDefault = isOwner || named?.s === true;
     if (!searchDefault) continue;
-    // Resolve the system's Fold project to a context_source id: prefer the
-    // immutable UUID, fall back to the `fold:<slug>` source.
-    let sourceId: string | null = null;
-    if (sys.fold_project_id) {
-      for (const src of sources) {
-        if (src.type !== "fold") continue;
-        const cfg = src.config as Partial<FoldSourceConfig>;
-        if (cfg.projectId === sys.fold_project_id) {
-          sourceId = src.id;
-          break;
-        }
-      }
-    }
-    if (!sourceId && sys.fold_project) {
-      const direct = getSource(`fold:${sys.fold_project}`);
-      if (direct) sourceId = direct.id;
-    }
+    const sourceId = resolveMemorySystemFoldSourceId(sys, sources);
     if (sourceId) out.push(sourceId);
+  }
+  return out;
+}
+
+/** Resolve a memory system's Fold project to a context_source id: prefer the
+ *  immutable UUID, fall back to the `fold:<slug>` source. Null means the
+ *  system is INVISIBLE to context_search fan-out, whatever access.json says. */
+export function resolveMemorySystemFoldSourceId(
+  sys: { fold_project: string | null; fold_project_id: string | null },
+  sources: ContextSource[] = listSources(),
+): string | null {
+  if (sys.fold_project_id) {
+    for (const src of sources) {
+      if (src.type !== "fold") continue;
+      const cfg = src.config as Partial<FoldSourceConfig>;
+      if (cfg.projectId === sys.fold_project_id) return src.id;
+    }
+  }
+  if (sys.fold_project) {
+    const direct = getSource(`fold:${sys.fold_project}`);
+    if (direct) return direct.id;
+  }
+  return null;
+}
+
+export interface MemorySystemSearchSubscription {
+  agent: string;
+  subscribed: boolean;
+  /** Why the agent will NOT auto-search the system (absent when subscribed). */
+  reason?: string;
+}
+
+/**
+ * Explicitly verify that each of `agentIds` will ACTUALLY auto-search memory
+ * system `slug`. Same rules as getAgentMemorySystemSourceIds — owner OR named
+ * `s:true` (the `*` row is ignored), plus a Fold project that resolves to a
+ * registered context source — so `subscribed: true` here means exactly "the
+ * next context_search fans out over it". memory_system_create runs this after
+ * registering so a create can never silently leave its intended searcher
+ * without working recall. Best-effort: never throws.
+ */
+export function verifyMemorySystemSearchSubscriptions(
+  slug: string,
+  agentIds: string[],
+): MemorySystemSearchSubscription[] {
+  let sys: ReturnType<typeof listMemorySystems>[number] | undefined;
+  try {
+    sys = listMemorySystems().find((s) => s.slug === slug);
+  } catch {
+    sys = undefined;
+  }
+  if (!sys) {
+    return agentIds.map((agent) => ({
+      agent,
+      subscribed: false,
+      reason: `memory system '${slug}' is not registered`,
+    }));
+  }
+  const sourceId = resolveMemorySystemFoldSourceId(sys);
+  const out: MemorySystemSearchSubscription[] = [];
+  for (const agent of agentIds) {
+    const isOwner = sys.access_json.owners.includes(agent);
+    const named = sys.access_json.agents[agent];
+    if (!isOwner && named?.s !== true) {
+      out.push({
+        agent,
+        subscribed: false,
+        reason:
+          "no search-default in access.json: not an owner and no named s:true row (the '*' row is ignored by fan-out) — grant via memory_system_search_access / memory_system_update_access or the agent page Memory toggle",
+      });
+      continue;
+    }
+    if (!sys.fold_project && !sys.fold_project_id) {
+      out.push({
+        agent,
+        subscribed: false,
+        reason:
+          "no Fold project attached — the system is invisible to context_search; run memory_system_attach_fold",
+      });
+      continue;
+    }
+    if (!sourceId) {
+      out.push({
+        agent,
+        subscribed: false,
+        reason:
+          "Fold project bound but not registered as a context source (source sync pending or Fold unreachable) — context_search cannot resolve it yet",
+      });
+      continue;
+    }
+    out.push({ agent, subscribed: true });
   }
   return out;
 }

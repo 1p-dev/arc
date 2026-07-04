@@ -139,6 +139,15 @@ describe("memory_system_create re-create semantics", () => {
       fold_project_id: "11111111-aaaa-bbbb-cccc-222222222222",
     });
 
+    // Attach now runs on EVERY create (attach-for-all): the re-create
+    // verifies the binding against Fold, so a healthy project at the
+    // expected indexed root must be preserved as-is.
+    foldMock.getProject.mockResolvedValue({
+      id: "11111111-aaaa-bbbb-cccc-222222222222",
+      slug: "kb-one",
+      root_path: path.join(rootA, "memory"),
+    });
+
     // Re-create with the SAME explicit home: binding must survive (fix 1).
     const again = await tool.execute("t", { slug: "kb-one", workspace_path: wsA, ...CREATE_BODY }) as any;
     expect(again.status).toBe("ok");
@@ -155,6 +164,35 @@ describe("memory_system_create re-create semantics", () => {
     expect(third.status).toBe("ok");
     expect(getMemorySystem("kb-one")?.system_root).toBe(rootA);
     expect(getMemorySystem("kb-one")?.fold_project_id).toBe("11111111-aaaa-bbbb-cccc-222222222222");
+  });
+
+  it("re-create with Fold unreachable leaves an existing binding untouched", async () => {
+    const { createMemorySystemCreateTool } = await import("../../plugin/src/tools/memory-system-create.js");
+    const { getMemorySystem, registerMemorySystem } = await import("../../plugin/src/memory-systems.js");
+    const tool = createMemorySystemCreateTool();
+
+    const wsN = path.join(stateDir, "ws-net");
+    const first = await tool.execute("t", { slug: "kb-net", workspace_path: wsN, ...CREATE_BODY }) as any;
+    expect(first.status).toBe("ok");
+    const rootN = path.join(wsN, "memories", "kb-net");
+    registerMemorySystem({
+      slug: "kb-net",
+      workspace_path: wsN,
+      system_root: rootN,
+      fold_project: "kb-net",
+      fold_project_id: "22222222-aaaa-bbbb-cccc-333333333333",
+    });
+
+    // Transient failure (Fold down) is NOT "project gone": the binding must
+    // survive the attach-for-all verify instead of being wiped and stranded.
+    foldMock.getProject.mockRejectedValue(new Error("fetch failed (ECONNREFUSED)"));
+    const again = await tool.execute("t", { slug: "kb-net", workspace_path: wsN, ...CREATE_BODY }) as any;
+    expect(again.status).toBe("ok");
+    expect(getMemorySystem("kb-net")?.fold_project).toBe("kb-net");
+    expect(getMemorySystem("kb-net")?.fold_project_id).toBe("22222222-aaaa-bbbb-cccc-333333333333");
+    // The explicit search-context check must be LOUD about the unresolved
+    // source rather than silently passing.
+    expect(String(again.message)).toContain("NOT auto-searchable");
   });
 
   it("refuses a re-create that points at a different explicit home (a move)", async () => {
