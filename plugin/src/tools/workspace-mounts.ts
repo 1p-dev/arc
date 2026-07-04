@@ -232,6 +232,45 @@ export function describeMountConflict(conflict: MountOverlapConflict): string {
 }
 
 // ---------------------------------------------------------------------------
+// Default local container path for attached cloud folders
+// ---------------------------------------------------------------------------
+
+/**
+ * Display labels for storage providers. Twin of PROVIDER_LABELS in
+ * ui/src/components/workspace/cloudMountPaths.ts -- keep the two in sync.
+ * Kept as a local map (not derived from workspace-sync's PROVIDERS) so this
+ * file stays dependency-free.
+ */
+const PROVIDER_LABELS: Record<string, string> = {
+  gdrive: "Google Drive",
+  dropbox: "Dropbox",
+  onedrive: "OneDrive",
+  box: "Box",
+  webdav: "WebDAV",
+  s3: "S3 storage",
+  sftp: "SFTP",
+};
+
+/**
+ * Local container folder name for a remote's synced folders, e.g. "Google Drive".
+ * Cloud paths mirror underneath it, so a share never lands on the workspace root.
+ * Twin of remoteContainerName in ui/src/components/workspace/cloudMountPaths.ts.
+ */
+export function remoteContainerName(remote: { label?: string | null; provider: string }): string {
+  const base = ((remote.label ?? "") || PROVIDER_LABELS[remote.provider] || remote.provider).trim() || "Cloud Drive";
+  return base.replace(/[\\/]+/g, "-");
+}
+
+/**
+ * Workspace-relative default local sub-path for a cloud folder synced under
+ * the remote's container. Twin of localSubPathFor in cloudMountPaths.ts.
+ */
+export function defaultLocalSubPathFor(remote: { label?: string | null; provider: string }, remotePath: string): string {
+  const container = remoteContainerName(remote);
+  return remotePath ? `${container}/${remotePath}` : container;
+}
+
+// ---------------------------------------------------------------------------
 // Scheduled-sync backoff
 // ---------------------------------------------------------------------------
 

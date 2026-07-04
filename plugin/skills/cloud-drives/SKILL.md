@@ -1,0 +1,90 @@
+---
+name: cloud-drives
+description: "Connect and manage cloud drive sync (Google Drive, Dropbox, OneDrive, Box) for workspaces using the workspace_cloud_* tools. Read this when the user asks to connect a cloud drive or cloud account, sync a folder with Google Drive / Dropbox / OneDrive / Box, attach or detach a cloud folder, or asks why their files aren't syncing. Covers the connect flow (browser OAuth), folder attach conventions, sync monitoring, and how to read sync errors."
+metadata:
+  openclaw:
+    emoji: "☁️"
+    always: false
+---
+
+# Cloud drives — connect, attach, sync
+
+Workspaces can sync folders with the user's cloud drives. You orchestrate it
+with the `workspace_cloud_*` tools (toolset `workspace-cloud` via `tools_load`
+if they aren't attached). If the toolset loads as unavailable for you, you are
+a restricted agent: don't improvise — tell the user to open their workspace's
+**Cloud sync** tab in the Workspaces UI, where they can do all of this
+themselves.
+
+**Always start with `workspace_cloud_status`.** It answers, in one call: which
+providers this server supports (and which are actually `configured`), which
+accounts are already connected, whether the sync service is running, and what
+is already attached with its last sync result. Most requests end up needing
+none of the other tools.
+
+## Connecting an account
+
+1. If the provider shows `configured: false`, stop: the server has no OAuth
+   app registered for it. Tell the user plainly that this provider isn't set
+   up on their server yet and the operator needs to configure it — there is
+   nothing you or they can click to fix it.
+2. `workspace_cloud_connect` returns a consent URL. Send it to the user as a
+   markdown link; they complete it in their browser. **Credentials never pass
+   through you** — never ask for passwords, tokens, or app keys, and refuse
+   them if offered.
+3. Poll `workspace_cloud_connect_status` with the stateToken every 10–20
+   seconds while you wait. It stays `pending` until they finish; on `complete`
+   it gives you the `remoteId` for the next steps.
+
+## Attaching folders
+
+Browse with `workspace_cloud_browse` (folders only) to find the right cloud
+folder, then `workspace_cloud_attach`. Conventions that matter:
+
+- **Let the local path default.** Omit `localSubPath` and the folder syncs
+  into `<Account>/<cloud path>` inside the workspace (e.g.
+  `Google Drive/Projects`). Only override when the user names a specific
+  sub-folder.
+- **The workspace root is never a sync target**, and **shares never nest** —
+  a folder inside or containing an already-synced folder is rejected. The
+  rejection message explains which share is in the way; relay it and offer the
+  alternative (detach the other share, or pick a sibling folder).
+- Attaching the same cloud folder into a *second* workspace is allowed but
+  comes back with a warning (changes propagate between both workspaces) —
+  pass that warning on to the user.
+- Direction: `bisync` (two-way) is the default and right for working folders.
+  Use `pull` for reference material the user only reads, `push` for
+  publishing workspace output to the cloud.
+- The first sync starts by itself after attach — no need to call sync.
+
+## Syncing and monitoring
+
+Syncs also run on a schedule; `workspace_cloud_sync` is for "sync it now".
+Normal syncs are incremental and typically finish in seconds. `fullResync`
+is different: a slow full re-baseline that runs in the background — only use
+it when a two-way sync looks wrong (missing/stale files that a normal sync
+doesn't fix), and warn the user it can take a long time on big folders.
+
+`workspace_cloud_history` shows recent runs per folder. Reading results
+(same meanings apply to the `errorKind` in status and history):
+
+- `collision` — benign: another sync of that folder was already running.
+  Nothing is wrong; don't retry, don't alarm the user.
+- `auth` — the account needs reconnecting: run the connect flow again.
+- `permissions` — a file wasn't writable; this is a server-side setup problem
+  (sync service running as the wrong user). Operator territory — report it,
+  don't retry in a loop.
+- `throttled` — the provider is rate-limiting; it retries by itself. Wait.
+- `baseline` — the two-way sync lost its baseline; it re-baselines
+  automatically, or use `fullResync` if it keeps failing.
+- `network` — provider unreachable; usually transient.
+
+When you explain any of this to the user, use plain language ("your Google
+Drive connection expired — I'll send you a link to reconnect"), not the
+kind names or raw error text.
+
+## Detaching
+
+`workspace_cloud_detach` stops future syncs only: files already in the
+workspace are kept and nothing is deleted in the cloud. Say so — users often
+hesitate because they fear deletion.

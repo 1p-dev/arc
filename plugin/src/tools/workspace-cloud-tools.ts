@@ -1,0 +1,461 @@
+// Agent-facing tools for workspace cloud sync (workspace_cloud_* family).
+// Thin wrappers over the existing engine: OAuth/remotes/rclone plumbing lives
+// in workspace-sync.ts (providers agent's module -- import only, never edit),
+// mount lifecycle + safety rules live in workspace-manager.ts, and the pure
+// classification/path helpers in workspace-mounts.ts. No new sync logic here:
+// every invariant (no workspace-root mounts, no nested shares, collision
+// guard, stale-lock recovery) is enforced by the wrapped functions.
+//
+// Credentials NEVER pass through agents: connect returns a browser consent
+// URL for the USER to open; the OAuth secret exchange stays in the
+// relay/gateway. See planning/agent-cloud-tools.md for the full design.
+
+import { isOAuthProvider, type OAuthProvider, type SyncDirection, type Workspace, type WorkspaceRemote } from "../types.js";
+import { getDb } from "../db.js";
+import {
+  ensureDefaultWorkspace,
+  workspaceGet,
+  workspaceMountAdd,
+  workspaceMountList,
+  workspaceMountRemove,
+  workspaceSyncAll,
+} from "./workspace-manager.js";
+import { classifySyncError, defaultLocalSubPathFor } from "./workspace-mounts.js";
+import {
+  parseSyncError,
+  workspaceOAuthStart,
+  workspaceOAuthStatus,
+  workspaceProvidersList,
+  workspaceRcloneStatus,
+  workspaceRemoteListDir,
+  workspaceRemotesList,
+} from "./workspace-sync.js";
+import {
+  WorkspaceCloudAttachInput,
+  WorkspaceCloudBrowseInput,
+  WorkspaceCloudConnectInput,
+  WorkspaceCloudConnectStatusInput,
+  WorkspaceCloudDetachInput,
+  WorkspaceCloudHistoryInput,
+  WorkspaceCloudStatusInput,
+  WorkspaceCloudSyncInput,
+} from "../tool-schemas.js";
+
+// ---------------------------------------------------------------------------
+// Shared helpers (same ok/err result convention as workspace-files.ts)
+// ---------------------------------------------------------------------------
+
+function ok(data: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
+}
+
+function err(code: string, message: string) {
+  return { content: [{ type: "text" as const, text: JSON.stringify({ error: code, message }) }] };
+}
+
+/** Resolve a workspace by id or slug; omitted means the default workspace. */
+async function resolveWorkspace(idOrSlug?: string): Promise<Workspace> {
+  if (idOrSlug && idOrSlug.trim()) {
+    const ws = await workspaceGet(idOrSlug.trim());
+    if (!ws) throw new Error(`Workspace '${idOrSlug}' not found. Use workspace_list for valid ids/slugs.`);
+    return ws;
+  }
+  return ensureDefaultWorkspace();
+}
+
+async function findRemote(remoteId: string): Promise<WorkspaceRemote> {
+  const remotes = await workspaceRemotesList({});
+  const remote = remotes.find((r) => r.id === remoteId);
+  if (!remote) {
+    throw new Error(`Cloud account '${remoteId}' not found. Use workspace_cloud_status to list connected accounts.`);
+  }
+  return remote;
+}
+
+/** Friendly per-mount sync line for lastSync / sync summaries. */
+function friendlySyncStatus(status: string, rawError?: string): string | undefined {
+  if (status === "running") return "Sync in progress.";
+  if (status === "done") return "Synced OK.";
+  const classified = classifySyncError(rawError);
+  return classified?.message ?? (status === "failed" ? "Failed." : undefined);
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_status — THE entry point: providers, accounts, mounts, health
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudStatusTool() {
+  return {
+    name: "workspace_cloud_status",
+    label: "Cloud Sync Status",
+    description:
+      "Cloud sync overview for a workspace: available storage providers (and whether each is configured on this server), " +
+      "connected cloud accounts, sync daemon health, and every attached cloud folder with its last sync result. " +
+      "Call this FIRST for any cloud-drive request — it tells you what is possible and what already exists. " +
+      "errorKind 'collision' on a mount means a benign skip (another sync of that folder was already running), not a real failure.",
+    parameters: WorkspaceCloudStatusInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspace } = params as { workspace?: string };
+      try {
+        const ws = await resolveWorkspace(workspace);
+        const [providers, remotes, rclone, mounts] = await Promise.all([
+          workspaceProvidersList(),
+          workspaceRemotesList({}),
+          workspaceRcloneStatus().catch(() => ({ running: false as const })),
+          workspaceMountList(ws.id),
+        ]);
+        const response: Record<string, unknown> = {
+          workspace: { id: ws.id, slug: ws.slug, name: ws.name },
+          syncDaemon: rclone.running ? { running: true } : { running: false, note: "The sync service (rclone) is not reachable — connects and syncs will fail until an operator starts it." },
+          providers,
+          accounts: remotes.map((r) => ({ remoteId: r.id, provider: r.provider, label: r.label || undefined, connectedAt: r.createdAt })),
+          mounts: mounts.map((m) => ({
+            mountId: m.id,
+            remoteId: m.remoteId,
+            cloudPath: m.remotePath || "(entire drive)",
+            workspaceFolder: m.localSubPath,
+            direction: m.direction,
+            label: m.label || undefined,
+            lastSync: m.lastSync
+              ? {
+                  status: m.lastSync.status,
+                  startedAt: m.lastSync.startedAt,
+                  completedAt: m.lastSync.completedAt,
+                  bytesTransferred: m.lastSync.bytesTransferred,
+                  summary: friendlySyncStatus(m.lastSync.status, m.lastSync.error),
+                  errorKind: m.lastSync.errorKind,
+                }
+              : undefined,
+          })),
+        };
+        if (remotes.length === 0) {
+          response.hint = "No cloud accounts connected yet. Use workspace_cloud_connect to start the browser consent flow (only for providers with configured: true).";
+        }
+        return ok(response);
+      } catch (error) {
+        return err("workspace_cloud_status_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_connect — start OAuth; the USER completes it in the browser
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudConnectTool() {
+  return {
+    name: "workspace_cloud_connect",
+    label: "Connect Cloud Account",
+    description:
+      "Start connecting a cloud storage account (OAuth). Returns an authUrl the USER must open in their browser to grant access — " +
+      "send it to them as a markdown link, then poll workspace_cloud_connect_status with the returned stateToken. " +
+      "NEVER ask the user for passwords or tokens; the browser consent flow is the only way credentials enter the system. " +
+      "Fails when the provider has no OAuth app configured on this server (workspace_cloud_status shows configured flags).",
+    parameters: WorkspaceCloudConnectInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { provider } = params as { provider: string };
+      try {
+        if (!isOAuthProvider(provider)) {
+          return err("unsupported_provider", `'${provider}' is not a supported cloud provider. Use workspace_cloud_status to list providers.`);
+        }
+        const providers = await workspaceProvidersList();
+        const entry = providers.find((p) => p.provider === provider);
+        if (!entry?.configured) {
+          return err(
+            "provider_not_configured",
+            `${entry?.displayName ?? provider} has no OAuth app configured on this server, so accounts cannot be connected. An operator must register the app (client id/secret) first.`,
+          );
+        }
+        const { authUrl, stateToken } = await workspaceOAuthStart({ provider: provider as OAuthProvider });
+        return ok({
+          provider,
+          authUrl,
+          stateToken,
+          message:
+            `Send the user this link to connect their ${entry.displayName} account: [Connect ${entry.displayName}](${authUrl}). ` +
+            "After they finish the browser consent, poll workspace_cloud_connect_status with the stateToken (every 10-20 seconds; it stays 'pending' until they complete it).",
+        });
+      } catch (error) {
+        return err("workspace_cloud_connect_failed", parseSyncError(error));
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_connect_status — poll the OAuth session
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudConnectStatusTool() {
+  return {
+    name: "workspace_cloud_connect_status",
+    label: "Cloud Connect Status",
+    description:
+      "Check whether a cloud-account connection started with workspace_cloud_connect has completed. " +
+      "Returns 'pending' until the user finishes the browser consent — wait and poll again (every 10-20 seconds, don't spam). " +
+      "On success returns the new remoteId for workspace_cloud_browse / workspace_cloud_attach.",
+    parameters: WorkspaceCloudConnectStatusInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { stateToken } = params as { stateToken: string };
+      try {
+        const result = await workspaceOAuthStatus({ stateToken });
+        if (result.status === "not_found") {
+          return err("connect_session_not_found", "No connection attempt matches that stateToken. Start again with workspace_cloud_connect.");
+        }
+        if (result.status === "pending") {
+          return ok({ status: "pending", message: "The user has not finished the browser consent yet. Wait and poll again." });
+        }
+        if (result.status === "failed") {
+          return ok({ status: "failed", error: result.error, message: `The connection failed: ${result.error ?? "unknown error"}. Start again with workspace_cloud_connect.` });
+        }
+        // complete — resolve the freshly-created remote to its id
+        const remotes = await workspaceRemotesList({});
+        const remote = result.remoteName ? remotes.find((r) => r.remoteName === result.remoteName) : undefined;
+        return ok({
+          status: "complete",
+          remoteId: remote?.id,
+          provider: remote?.provider,
+          label: remote?.label || undefined,
+          message: remote
+            ? `Account connected. Use workspace_cloud_browse with remoteId '${remote.id}' to pick a folder, then workspace_cloud_attach.`
+            : "Account connected, but the new account row was not found yet — call workspace_cloud_status to list accounts.",
+        });
+      } catch (error) {
+        return err("workspace_cloud_connect_status_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_browse — list folders in a connected account
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudBrowseTool() {
+  return {
+    name: "workspace_cloud_browse",
+    label: "Browse Cloud Folders",
+    description:
+      "List folders in a connected cloud account (folders only, same as the UI picker). " +
+      "Use path '' (or omit) for the drive root, then descend using the returned paths. Use it to find the folder to attach.",
+    parameters: WorkspaceCloudBrowseInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { remoteId, path } = params as { remoteId: string; path?: string };
+      try {
+        const remote = await findRemote(remoteId);
+        const folders = await workspaceRemoteListDir({ remoteName: remote.remoteName, path });
+        return ok({
+          remoteId: remote.id,
+          provider: remote.provider,
+          path: path || "",
+          folders,
+          ...(folders.length === 0 ? { note: "No sub-folders here (files are not listed)." } : {}),
+        });
+      } catch (error) {
+        return err("workspace_cloud_browse_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_attach — attach a cloud folder to a workspace sub-folder
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudAttachTool() {
+  return {
+    name: "workspace_cloud_attach",
+    label: "Attach Cloud Folder",
+    description:
+      "Attach a cloud folder to a workspace so it syncs (two-way by default). The local side defaults to " +
+      "'<Account>/<cloud path>' inside the workspace — the container convention that keeps shares tidy; pass localSubPath " +
+      "only when the user explicitly wants a different sub-folder. Syncing onto the workspace ROOT is not allowed, and " +
+      "shares can never nest (a share inside or containing another share is rejected with the reason). " +
+      "remotePath '' (or omitted) means the entire drive. The initial sync starts automatically in the background.",
+    parameters: WorkspaceCloudAttachInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspace, remoteId, remotePath, localSubPath, direction } = params as {
+        workspace?: string;
+        remoteId: string;
+        remotePath?: string;
+        localSubPath?: string;
+        direction?: SyncDirection;
+      };
+      try {
+        const ws = await resolveWorkspace(workspace);
+        const remote = await findRemote(remoteId);
+        const cloudPath = remotePath ?? "";
+        const effectiveLocal = localSubPath && localSubPath.trim()
+          ? localSubPath
+          : defaultLocalSubPathFor(remote, cloudPath);
+        const mount = await workspaceMountAdd({
+          workspaceId: ws.id,
+          remoteId: remote.id,
+          remotePath: cloudPath,
+          localSubPath: effectiveLocal,
+          direction,
+        });
+        return ok({
+          mountId: mount.id,
+          cloudPath: mount.remotePath || "(entire drive)",
+          workspaceFolder: mount.localSubPath,
+          direction: mount.direction,
+          warnings: mount.warnings,
+          message:
+            `Attached: '${mount.remotePath || "entire drive"}' now syncs into '${mount.localSubPath}' (${mount.direction}). ` +
+            "The initial sync started in the background — check progress with workspace_cloud_status.",
+        });
+      } catch (error) {
+        return err("workspace_cloud_attach_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_detach — remove a mount; local + cloud files are kept
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudDetachTool() {
+  return {
+    name: "workspace_cloud_detach",
+    label: "Detach Cloud Folder",
+    description:
+      "Detach a synced cloud folder from a workspace. Stops future syncs only: files already in the workspace are KEPT, " +
+      "and nothing is deleted in the cloud. Get mountId from workspace_cloud_status.",
+    parameters: WorkspaceCloudDetachInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspace, mountId } = params as { workspace?: string; mountId: string };
+      try {
+        const ws = await resolveWorkspace(workspace);
+        const mount = (await workspaceMountList(ws.id)).find((m) => m.id === mountId);
+        if (!mount) {
+          return err("mount_not_found", `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`);
+        }
+        await workspaceMountRemove({ workspaceId: ws.id, mountId });
+        return ok({
+          removed: true,
+          mountId,
+          message: `Detached '${mount.remotePath || "entire drive"}' from '${mount.localSubPath}'. Local files were kept; cloud files are untouched.`,
+        });
+      } catch (error) {
+        return err("workspace_cloud_detach_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_sync — trigger a sync now (or a background full re-baseline)
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudSyncTool() {
+  return {
+    name: "workspace_cloud_sync",
+    label: "Sync Cloud Folders",
+    description:
+      "Trigger a sync now for one attached cloud folder (mountId) or every one in the workspace. Normal syncs are " +
+      "incremental — the call waits and returns per-mount results. With fullResync=true it instead STARTS a slow full " +
+      "re-baseline in the background (two-way mounts only) and returns immediately — use only when a sync looks wrong, " +
+      "and follow progress via workspace_cloud_status. Status 'running' back means a sync of that folder was already " +
+      "in progress — that's fine, don't retry.",
+    parameters: WorkspaceCloudSyncInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspace, mountId, fullResync } = params as { workspace?: string; mountId?: string; fullResync?: boolean };
+      try {
+        const ws = await resolveWorkspace(workspace);
+        if (mountId) {
+          const mount = (await workspaceMountList(ws.id)).find((m) => m.id === mountId);
+          if (!mount) {
+            return err("mount_not_found", `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`);
+          }
+        }
+        if (fullResync) {
+          // Same fire-and-forget contract as the UI's Full resync button: a
+          // re-baseline of a big folder runs far longer than a tool call
+          // should block. Outcome lands in sync_operations either way.
+          workspaceSyncAll({ workspaceId: ws.id, jobId: ws.id, mountId, forceResync: true }).catch(() => {});
+          return ok({
+            started: true,
+            fullResync: true,
+            message: "Full re-baseline started in the background. It can take a long time on big folders — check workspace_cloud_status / workspace_cloud_history for the outcome.",
+          });
+        }
+        const summaries = await workspaceSyncAll({ workspaceId: ws.id, jobId: ws.id, mountId });
+        if (summaries.length === 0) {
+          return ok({ results: [], message: "No cloud folders are attached to this workspace." });
+        }
+        return ok({
+          results: summaries.map((s) => ({
+            mountId: s.mountId,
+            status: s.status,
+            bytesTransferred: s.bytesTransferred,
+            summary:
+              s.status === "running"
+                ? "Already syncing — a sync of this folder was in progress."
+                : friendlySyncStatus(s.status, s.error),
+          })),
+        });
+      } catch (error) {
+        return err("workspace_cloud_sync_failed", (error as Error).message);
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// workspace_cloud_history — recent sync runs for one mount
+// ---------------------------------------------------------------------------
+
+export function createWorkspaceCloudHistoryTool() {
+  return {
+    name: "workspace_cloud_history",
+    label: "Cloud Sync History",
+    description:
+      "Recent sync runs for one attached cloud folder: status, when, duration, bytes moved, and a client-friendly error " +
+      "line for failures. Use it to answer 'why isn't my folder syncing'. errorKind 'collision' means a benign skip " +
+      "(another sync was already running), not a real failure.",
+    parameters: WorkspaceCloudHistoryInput,
+    async execute(_id: string, params: Record<string, unknown>) {
+      const { workspace, mountId, limit } = params as { workspace?: string; mountId: string; limit?: number };
+      try {
+        const ws = await resolveWorkspace(workspace);
+        const db = getDb();
+        // Ownership check + query shape mirror the workspace.mount.history RPC
+        // (plugin/src/rpc/workspace-mount-actions.ts) -- duplicated rather than
+        // imported to keep the tools <-> rpc layering flat.
+        const mount = db
+          .prepare("SELECT id FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
+          .get(mountId, ws.id);
+        if (!mount) {
+          return err("mount_not_found", `No attached cloud folder '${mountId}' in workspace '${ws.slug}'. Use workspace_cloud_status to list mounts.`);
+        }
+        const cappedLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
+        const rows = db
+          .prepare(
+            "SELECT id, status, startedAt, completedAt, error, bytesTransferred FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT ?",
+          )
+          .all(mountId, cappedLimit) as Array<Record<string, unknown>>;
+        const runs = rows.map((row) => {
+          const classified = classifySyncError((row.error as string) || undefined);
+          const startedMs = Date.parse(row.startedAt as string);
+          const completedMs = row.completedAt ? Date.parse(row.completedAt as string) : NaN;
+          return {
+            status: row.status as string,
+            startedAt: row.startedAt as string,
+            completedAt: (row.completedAt as string) || undefined,
+            durationMs:
+              Number.isFinite(startedMs) && Number.isFinite(completedMs) ? Math.max(0, completedMs - startedMs) : undefined,
+            bytesTransferred: typeof row.bytesTransferred === "number" ? row.bytesTransferred : undefined,
+            summary: friendlySyncStatus(row.status as string, (row.error as string) || undefined),
+            errorKind: classified?.kind,
+          };
+        });
+        return ok({ mountId, runs });
+      } catch (error) {
+        return err("workspace_cloud_history_failed", (error as Error).message);
+      }
+    },
+  };
+}

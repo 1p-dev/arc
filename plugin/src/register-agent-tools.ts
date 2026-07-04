@@ -141,6 +141,16 @@ import {
   createWorkspaceUpdateTool,
 } from "./tools/workspace-files.js";
 import {
+  createWorkspaceCloudStatusTool,
+  createWorkspaceCloudConnectTool,
+  createWorkspaceCloudConnectStatusTool,
+  createWorkspaceCloudBrowseTool,
+  createWorkspaceCloudAttachTool,
+  createWorkspaceCloudDetachTool,
+  createWorkspaceCloudSyncTool,
+  createWorkspaceCloudHistoryTool,
+} from "./tools/workspace-cloud-tools.js";
+import {
   createSearchQueryTool,
   createSearchIndexStatusTool,
   createSearchReindexTool,
@@ -307,6 +317,20 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createPreviewUrlTool());
   api.registerTool((_ctx: any) => createPanelCommandTool());
   api.registerTool((_ctx: any) => createWorkspaceUpdateTool());
+
+  // --- Workspace cloud sync (agent tools) ---
+  // Thin wrappers over workspace-sync.ts / workspace-manager.ts; see
+  // plugin/src/tools/workspace-cloud-tools.ts. Mutating tools are
+  // operator-grade: they must NOT enter SANDBOX_BUILTINS or any
+  // sandbox-reachable group (status is the only candidate for jailed agents).
+  api.registerTool((_ctx: any) => createWorkspaceCloudStatusTool());
+  api.registerTool((_ctx: any) => createWorkspaceCloudConnectTool());
+  api.registerTool((_ctx: any) => createWorkspaceCloudConnectStatusTool());
+  api.registerTool((_ctx: any) => createWorkspaceCloudBrowseTool());
+  api.registerTool((_ctx: any) => createWorkspaceCloudAttachTool());
+  api.registerTool((_ctx: any) => createWorkspaceCloudDetachTool());
+  api.registerTool((_ctx: any) => createWorkspaceCloudSyncTool());
+  api.registerTool((_ctx: any) => createWorkspaceCloudHistoryTool());
 
   // --- Unified context search (non-sandboxed agents only) ---
   api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir));

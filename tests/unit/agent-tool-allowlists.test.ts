@@ -25,6 +25,7 @@ import {
   TOOLS_COORDINATOR_ONLY,
   TOOLS_SESSIONS,
   TOOLS_WORKER_TASK,
+  TOOLS_WORKSPACE_CLOUD,
 } from "../../plugin/src/agent-tool-groups";
 
 import {
@@ -32,6 +33,7 @@ import {
   COORDINATOR_TOOLS,
   WORKER_TOOLS,
   SUPPORT_TOOLS,
+  SANDBOX_BUILTINS,
 } from "../../plugin/src/agent-groups-access";
 
 // The four verbs that must live only in TOOLS_COORDINATOR_ONLY and
@@ -194,6 +196,29 @@ describe("agent tool allowlists", () => {
       ];
       for (const t of denied) {
         expect(SUPPORT_TOOLS).not.toContain(t);
+      }
+    });
+  });
+
+  describe("workspace cloud sync (TOOLS_WORKSPACE_CLOUD)", () => {
+    // Operator-grade surface: connect hands out OAuth consent URLs for the
+    // operator's cloud accounts; attach/detach/sync mutate what syncs into
+    // workspaces. None of the tools are caller-scoped (any workspace id,
+    // global account list), so even the read-only status tool must stay out
+    // of every sandbox-reachable list. See the group comment in
+    // agent-tool-groups.ts.
+    it("is on main and ONLY main", () => {
+      for (const t of TOOLS_WORKSPACE_CLOUD) {
+        expect(MAIN_EXTRA_TOOLS).toContain(t);
+        expect(COORDINATOR_TOOLS).not.toContain(t);
+        expect(WORKER_TOOLS).not.toContain(t);
+      }
+    });
+
+    it("never enters the support allowlist or the sandbox jail floor", () => {
+      for (const t of TOOLS_WORKSPACE_CLOUD) {
+        expect(SUPPORT_TOOLS).not.toContain(t);
+        expect(SANDBOX_BUILTINS).not.toContain(t);
       }
     });
   });
