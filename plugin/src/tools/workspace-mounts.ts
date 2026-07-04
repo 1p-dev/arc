@@ -1,0 +1,168 @@
+// Pure helpers for cloud mount-point validation: path normalisation,
+// overlap/nesting detection between shares, and scheduled-sync backoff.
+// No I/O and no clock reads -- callers pass everything in, so the logic can be
+// exercised directly (the plugin has no test runner; keep this file dependency-free).
+
+export type MountPathInfo = {
+  id: string;
+  workspaceId: string;
+  remoteId: string;
+  remotePath: string;
+  localSubPath: string;
+  label?: string;
+};
+
+export type MountOverlapRelation = "same" | "inside" | "contains";
+
+export type MountOverlapConflict = {
+  mount: MountPathInfo;
+  side: "local" | "remote";
+  relation: MountOverlapRelation;
+};
+
+export type MountOverlapResult = {
+  /** Same-workspace overlaps (either side). Any entry means the add must be rejected. */
+  conflicts: MountOverlapConflict[];
+  /** Same-remote overlaps in OTHER workspaces. Legitimate but risky -- surface as warnings. */
+  crossWorkspaceOverlaps: MountOverlapConflict[];
+};
+
+/**
+ * Normalise a mount path (remote cloud path or workspace-relative sub-path):
+ * unify separators, collapse duplicate slashes, strip leading/trailing slashes.
+ * "" is a valid result and means "root". Throws on `.`/`..` segments -- mount
+ * paths are stored and compared verbatim, traversal has no meaning here.
+ */
+export function cleanMountPath(raw: string | undefined | null): string {
+  const cleaned = (raw ?? "")
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+  if (!cleaned) return "";
+  const segments = cleaned.split("/").map((segment) => segment.trim());
+  if (segments.some((segment) => segment.length === 0 || segment === "." || segment === "..")) {
+    throw new Error("Folder paths cannot contain '.' or '..' segments.");
+  }
+  return segments.join("/");
+}
+
+function segmentsOf(path: string): string[] {
+  return path ? path.split("/") : [];
+}
+
+/**
+ * Relation of path `a` to path `b` ("" = root):
+ * "same" (equal), "inside" (a is a descendant of b), "contains" (b is a
+ * descendant of a), or null when the subtrees are disjoint.
+ */
+export function pathRelation(a: string, b: string): MountOverlapRelation | null {
+  const segsA = segmentsOf(a);
+  const segsB = segmentsOf(b);
+  const shared = Math.min(segsA.length, segsB.length);
+  for (let i = 0; i < shared; i++) {
+    if (segsA[i] !== segsB[i]) return null;
+  }
+  if (segsA.length === segsB.length) return "same";
+  return segsA.length > segsB.length ? "inside" : "contains";
+}
+
+/**
+ * Detect overlaps between a candidate mount and the existing mounts.
+ * A share must never sit inside (or swallow, or duplicate) another share:
+ * - local side, same workspace: two mounts whose local folders nest would sync
+ *   the same files through two pairs.
+ * - remote side, same remote account: two mounts whose cloud folders nest
+ *   replicate the same content into two places and ping-pong changes.
+ * Cross-workspace remote overlaps are reported separately as warnings.
+ */
+export function findMountOverlaps(
+  candidate: { workspaceId: string; remoteId: string; remotePath: string; localSubPath: string },
+  existing: MountPathInfo[],
+): MountOverlapResult {
+  const conflicts: MountOverlapConflict[] = [];
+  const crossWorkspaceOverlaps: MountOverlapConflict[] = [];
+
+  for (const mount of existing) {
+    if (mount.workspaceId === candidate.workspaceId) {
+      const localRelation = pathRelation(candidate.localSubPath, mount.localSubPath);
+      if (localRelation) {
+        conflicts.push({ mount, side: "local", relation: localRelation });
+        continue;
+      }
+    }
+    if (mount.remoteId === candidate.remoteId) {
+      const remoteRelation = pathRelation(candidate.remotePath, mount.remotePath);
+      if (remoteRelation) {
+        if (mount.workspaceId === candidate.workspaceId) {
+          conflicts.push({ mount, side: "remote", relation: remoteRelation });
+        } else {
+          crossWorkspaceOverlaps.push({ mount, side: "remote", relation: remoteRelation });
+        }
+      }
+    }
+  }
+
+  return { conflicts, crossWorkspaceOverlaps };
+}
+
+function describePath(path: string): string {
+  return path ? `"${path}"` : "the root folder";
+}
+
+function mountDisplayName(mount: MountPathInfo): string {
+  return mount.label ? `"${mount.label}"` : describePath(mount.remotePath);
+}
+
+/** Human-readable rejection message for the first (most relevant) conflict. */
+export function describeMountConflict(conflict: MountOverlapConflict): string {
+  const { mount, side, relation } = conflict;
+  const existingName = mountDisplayName(mount);
+  if (side === "local") {
+    const existingLocal = describePath(mount.localSubPath);
+    if (relation === "same") {
+      return `This workspace folder is already synced to the cloud folder ${existingName}. Detach it first or pick a different folder.`;
+    }
+    if (relation === "inside") {
+      return `This workspace folder is inside ${existingLocal}, which is already synced to ${existingName}. Shares cannot be nested inside other shares.`;
+    }
+    return `This workspace folder contains ${existingLocal}, which is already synced to ${existingName}. Shares cannot contain other shares.`;
+  }
+  const existingRemote = describePath(mount.remotePath);
+  if (relation === "same") {
+    return `The cloud folder ${existingRemote} is already synced into this workspace. Detach it first or pick a different folder.`;
+  }
+  if (relation === "inside") {
+    return `This cloud folder is inside ${existingRemote}, which is already synced into this workspace. Shares cannot be nested inside other shares.`;
+  }
+  return `This cloud folder contains ${existingRemote}, which is already synced into this workspace. Shares cannot contain other shares.`;
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled-sync backoff
+// ---------------------------------------------------------------------------
+
+/**
+ * Backoff window for scheduler-driven syncs of a mount that keeps failing.
+ * Manual "sync now" is never subject to this -- only the periodic poller.
+ * Returns the minimum quiet period since the last attempt, in ms.
+ */
+export function scheduledSyncBackoffMs(consecutiveFailures: number): number {
+  if (consecutiveFailures < 3) return 0;
+  if (consecutiveFailures < 6) return 10 * 60 * 1000;
+  return 60 * 60 * 1000;
+}
+
+/**
+ * Should the scheduler skip this mount for now? `lastAttemptAtMs` is the start
+ * time of the most recent sync operation for the mount.
+ */
+export function shouldSkipScheduledSync(input: {
+  consecutiveFailures: number;
+  lastAttemptAtMs: number | null;
+  nowMs: number;
+}): boolean {
+  const backoff = scheduledSyncBackoffMs(input.consecutiveFailures);
+  if (backoff <= 0 || input.lastAttemptAtMs === null) return false;
+  return input.nowMs - input.lastAttemptAtMs < backoff;
+}

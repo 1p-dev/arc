@@ -178,10 +178,11 @@ export function createWorkspaceSyncSink(logger?: PluginLogger): DomainEventSink 
       logger?.info?.(
         `[workspace-sync] starting workspace=${workspaceId} actions=${summarizePayloads(payloadSnapshot)} count=${payloadSnapshot.length}`,
       );
-      const results = await workspaceSyncAll({ workspaceId, jobId: workspaceId });
+      const results = await workspaceSyncAll({ workspaceId, jobId: workspaceId, scheduled: true });
       const failed = results.filter((result) => result.status === "failed").length;
+      const skipped = results.filter((result) => result.status === "skipped").length;
       logger?.info?.(
-        `[workspace-sync] completed workspace=${workspaceId} mounts=${results.length} failed=${failed} durationMs=${Date.now() - startedAt}`,
+        `[workspace-sync] completed workspace=${workspaceId} mounts=${results.length} failed=${failed} skipped=${skipped} durationMs=${Date.now() - startedAt}`,
       );
     } catch (error) {
       logger?.warn?.(

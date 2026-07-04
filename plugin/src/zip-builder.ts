@@ -68,6 +68,67 @@ async function collectFiles(dir: string, base: string, entries: Array<{ absPath:
   }
 }
 
+export type DirZipSummary = {
+  fileCount: number;
+  dirCount: number;
+  totalBytes: number;
+  /** Largest files first -- what actually makes a download huge. */
+  sample: Array<{ path: string; size: number }>;
+  /** True when the walk stopped at the cap; counts are then lower bounds. */
+  truncated: boolean;
+};
+
+const SUMMARY_MAX_FILES = 20_000;
+const SUMMARY_SAMPLE_SIZE = 10;
+
+/**
+ * Summarise what buildZipFromDir would package (same walk: every regular file,
+ * dotfiles included) without reading file contents. Used for the pre-download
+ * confirmation. Walks at most SUMMARY_MAX_FILES files.
+ */
+export async function summarizeDirForZip(dirPath: string): Promise<DirZipSummary> {
+  const files: Array<{ path: string; size: number }> = [];
+  let dirCount = 0;
+  let totalBytes = 0;
+  let truncated = false;
+
+  const walk = async (dir: string, base: string): Promise<void> => {
+    if (truncated) return;
+    const items = await fs.readdir(dir, { withFileTypes: true });
+    for (const item of items) {
+      if (truncated) return;
+      const absPath = nodePath.join(dir, item.name);
+      const relPath = base ? `${base}/${item.name}` : item.name;
+      if (item.isDirectory()) {
+        dirCount += 1;
+        await walk(absPath, relPath);
+      } else if (item.isFile()) {
+        if (files.length >= SUMMARY_MAX_FILES) {
+          truncated = true;
+          return;
+        }
+        try {
+          const stat = await fs.stat(absPath);
+          files.push({ path: relPath, size: stat.size });
+          totalBytes += stat.size;
+        } catch {
+          // unreadable entry -- the zip would fail on it later; skip in summary
+        }
+      }
+    }
+  };
+
+  await walk(dirPath, "");
+  files.sort((a, b) => b.size - a.size);
+  return {
+    fileCount: files.length,
+    dirCount,
+    totalBytes,
+    sample: files.slice(0, SUMMARY_SAMPLE_SIZE),
+    truncated,
+  };
+}
+
 export async function buildZipFromDir(dirPath: string, _root: string): Promise<Buffer> {
   const fileList: Array<{ absPath: string; relPath: string; mtime: Date }> = [];
   await collectFiles(dirPath, "", fileList);

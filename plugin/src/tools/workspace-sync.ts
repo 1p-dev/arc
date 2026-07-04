@@ -2,6 +2,8 @@ import { createHmac, randomUUID } from "crypto";
 import * as path from "path";
 import { getDb } from "../db.js";
 import { getJob } from "../registry.js";
+import { OAUTH_PROVIDERS } from "../types.js";
+import { enqueueSync } from "./workspace-sync-queue.js";
 import type {
   OAuthProvider,
   OAuthSession,
@@ -34,11 +36,13 @@ type Logger = {
   error?: (message: string) => void;
 };
 
-const PROVIDERS: Record<OAuthProvider, {
+type ProviderDescriptor = {
+  displayName: string;
+  /** Env var prefix: `${envPrefix}_CLIENT_ID` / `${envPrefix}_CLIENT_SECRET`. */
+  envPrefix: string;
   authUrl: string;
   tokenUrl: string;
   remoteType: string;
-  scope?: string;
   authParams: (clientId: string, relayCallbackUrl: string, state: string) => URLSearchParams;
   tokenParams: (input: {
     code: string;
@@ -46,12 +50,52 @@ const PROVIDERS: Record<OAuthProvider, {
     clientSecret: string;
     redirectUri: string;
   }) => URLSearchParams;
-}> = {
+  /**
+   * Extra rclone remote parameters resolved at connect time, after the token
+   * exchange (e.g. OneDrive must resolve drive_id/drive_type via Graph before
+   * the remote is usable).
+   */
+  remoteParams?: (input: { accessToken: string }) => Promise<Record<string, unknown>>;
+};
+
+function standardTokenParams({ code, clientId, clientSecret, redirectUri }: {
+  code: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+}): URLSearchParams {
+  const params = new URLSearchParams();
+  params.set("code", code);
+  params.set("client_id", clientId);
+  params.set("client_secret", clientSecret);
+  params.set("redirect_uri", redirectUri);
+  params.set("grant_type", "authorization_code");
+  return params;
+}
+
+// Scopes rclone's onedrive backend expects; Sites.Read.All keeps SharePoint
+// document libraries reachable once site selection lands in the picker.
+const ONEDRIVE_SCOPE = "Files.ReadWrite.All offline_access Sites.Read.All User.Read";
+
+async function resolveOneDriveRemoteParams(input: { accessToken: string }): Promise<Record<string, unknown>> {
+  const response = await fetch("https://graph.microsoft.com/v1.0/me/drive", {
+    headers: { authorization: `Bearer ${input.accessToken}` },
+  });
+  const body = (await response.json().catch(() => ({}))) as { id?: unknown; driveType?: unknown };
+  if (!response.ok || typeof body.id !== "string" || body.id.length === 0) {
+    throw new Error("onedrive_drive_resolution_failed");
+  }
+  const driveType = typeof body.driveType === "string" && body.driveType.length > 0 ? body.driveType : "personal";
+  return { drive_id: body.id, drive_type: driveType };
+}
+
+const PROVIDERS: Record<OAuthProvider, ProviderDescriptor> = {
   gdrive: {
+    displayName: "Google Drive",
+    envPrefix: "GDRIVE",
     authUrl: "https://accounts.google.com/o/oauth2/v2/auth",
     tokenUrl: "https://oauth2.googleapis.com/token",
     remoteType: "drive",
-    scope: "https://www.googleapis.com/auth/drive",
     authParams: (clientId, relayCallbackUrl, state) => {
       const params = new URLSearchParams();
       params.set("client_id", clientId);
@@ -63,17 +107,12 @@ const PROVIDERS: Record<OAuthProvider, {
       params.set("state", state);
       return params;
     },
-    tokenParams: ({ code, clientId, clientSecret, redirectUri }) => {
-      const params = new URLSearchParams();
-      params.set("code", code);
-      params.set("client_id", clientId);
-      params.set("client_secret", clientSecret);
-      params.set("redirect_uri", redirectUri);
-      params.set("grant_type", "authorization_code");
-      return params;
-    },
+    tokenParams: standardTokenParams,
+    remoteParams: async () => ({ scope: "drive" }),
   },
   dropbox: {
+    displayName: "Dropbox",
+    envPrefix: "DROPBOX",
     authUrl: "https://www.dropbox.com/oauth2/authorize",
     tokenUrl: "https://api.dropboxapi.com/oauth2/token",
     remoteType: "dropbox",
@@ -86,15 +125,42 @@ const PROVIDERS: Record<OAuthProvider, {
       params.set("state", state);
       return params;
     },
-    tokenParams: ({ code, clientId, clientSecret, redirectUri }) => {
+    tokenParams: standardTokenParams,
+  },
+  onedrive: {
+    displayName: "OneDrive",
+    envPrefix: "ONEDRIVE",
+    authUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    remoteType: "onedrive",
+    authParams: (clientId, relayCallbackUrl, state) => {
       const params = new URLSearchParams();
-      params.set("code", code);
       params.set("client_id", clientId);
-      params.set("client_secret", clientSecret);
-      params.set("redirect_uri", redirectUri);
-      params.set("grant_type", "authorization_code");
+      params.set("redirect_uri", relayCallbackUrl);
+      params.set("response_type", "code");
+      params.set("response_mode", "query");
+      params.set("scope", ONEDRIVE_SCOPE);
+      params.set("state", state);
       return params;
     },
+    tokenParams: standardTokenParams,
+    remoteParams: resolveOneDriveRemoteParams,
+  },
+  box: {
+    displayName: "Box",
+    envPrefix: "BOX",
+    authUrl: "https://account.box.com/api/oauth2/authorize",
+    tokenUrl: "https://api.box.com/oauth2/token",
+    remoteType: "box",
+    authParams: (clientId, relayCallbackUrl, state) => {
+      const params = new URLSearchParams();
+      params.set("client_id", clientId);
+      params.set("redirect_uri", relayCallbackUrl);
+      params.set("response_type", "code");
+      params.set("state", state);
+      return params;
+    },
+    tokenParams: standardTokenParams,
   },
 };
 
@@ -143,15 +209,10 @@ function resolveRcloneRcUrl(): string {
 }
 
 function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret: string } {
-  if (provider === "gdrive") {
-    return {
-      clientId: requiredEnv("GDRIVE_CLIENT_ID"),
-      clientSecret: requiredEnv("GDRIVE_CLIENT_SECRET"),
-    };
-  }
+  const { envPrefix } = PROVIDERS[provider];
   return {
-    clientId: requiredEnv("DROPBOX_CLIENT_ID"),
-    clientSecret: requiredEnv("DROPBOX_CLIENT_SECRET"),
+    clientId: requiredEnv(`${envPrefix}_CLIENT_ID`),
+    clientSecret: requiredEnv(`${envPrefix}_CLIENT_SECRET`),
   };
 }
 
@@ -363,6 +424,7 @@ async function createRcloneRemote(params: {
   tokenJson: string;
   clientId: string;
   clientSecret: string;
+  extraParams?: Record<string, unknown>;
 }): Promise<void> {
   const provider = PROVIDERS[params.provider];
   const payload: Record<string, unknown> = {
@@ -374,12 +436,9 @@ async function createRcloneRemote(params: {
       token: params.tokenJson,
       // Force non-interactive backend config path (no local auth webserver bind).
       config_is_local: false,
+      ...(params.extraParams ?? {}),
     },
   };
-
-  if (params.provider === "gdrive") {
-    (payload.parameters as Record<string, unknown>).scope = "drive";
-  }
 
   await rcloneRc("config/create", payload);
 }
@@ -572,17 +631,163 @@ export async function workspaceRemotesDisconnect(params: {
   };
 }
 
-export async function workspaceProvidersList(): Promise<Array<{ provider: OAuthProvider; configured: boolean }>> {
-  return [
-    {
-      provider: "gdrive",
-      configured: Boolean(optionalEnv("GDRIVE_CLIENT_ID") && optionalEnv("GDRIVE_CLIENT_SECRET")),
-    },
-    {
-      provider: "dropbox",
-      configured: Boolean(optionalEnv("DROPBOX_CLIENT_ID") && optionalEnv("DROPBOX_CLIENT_SECRET")),
-    },
-  ];
+export async function workspaceProvidersList(): Promise<Array<{ provider: OAuthProvider; displayName: string; configured: boolean }>> {
+  return OAUTH_PROVIDERS.map((provider) => {
+    const { envPrefix, displayName } = PROVIDERS[provider];
+    return {
+      provider,
+      displayName,
+      configured: Boolean(optionalEnv(`${envPrefix}_CLIENT_ID`) && optionalEnv(`${envPrefix}_CLIENT_SECRET`)),
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// SharePoint (rides the OneDrive provider: same app, same token, different drive)
+// ---------------------------------------------------------------------------
+
+export type SharePointSite = { id: string; name: string; webUrl: string };
+
+function getRemoteOrThrow(remoteId: string): WorkspaceRemote {
+  const db = getDb();
+  const row = db.prepare("SELECT * FROM workspace_remotes WHERE id = ?").get(remoteId) as Record<string, unknown> | undefined;
+  if (!row) throw new Error("remote_not_found");
+  return rowToWorkspaceRemote(row);
+}
+
+/** Token JSON as stored on the rclone remote (access + refresh + expiry). */
+async function rcloneRemoteTokenJson(remoteName: string): Promise<string> {
+  const dump = await rcloneRc<Record<string, Record<string, unknown>>>("config/dump", {});
+  const conf = dump?.[remoteName];
+  const token = conf && typeof conf.token === "string" ? conf.token : undefined;
+  if (!token) throw new Error("remote_token_unavailable");
+  return token;
+}
+
+/**
+ * A usable access token for direct API calls. rclone refreshes tokens for its
+ * own transfers but the stored access token may be stale by the time we need
+ * it here, so refresh ourselves when it is expired or nearly so.
+ */
+async function freshAccessToken(provider: OAuthProvider, tokenJson: string): Promise<string> {
+  let parsed: { access_token?: string; refresh_token?: string; expiry?: string };
+  try {
+    parsed = JSON.parse(tokenJson) as typeof parsed;
+  } catch {
+    throw new Error("remote_token_unavailable");
+  }
+  const expiryMs = parsed.expiry ? Date.parse(parsed.expiry) : NaN;
+  if (parsed.access_token && Number.isFinite(expiryMs) && expiryMs - Date.now() > 60_000) {
+    return parsed.access_token;
+  }
+  if (!parsed.refresh_token) {
+    if (parsed.access_token) return parsed.access_token;
+    throw new Error("remote_token_unavailable");
+  }
+  const { clientId, clientSecret } = providerEnv(provider);
+  const form = new URLSearchParams();
+  form.set("grant_type", "refresh_token");
+  form.set("refresh_token", parsed.refresh_token);
+  form.set("client_id", clientId);
+  form.set("client_secret", clientSecret);
+  const response = await fetch(PROVIDERS[provider].tokenUrl, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: form,
+  });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok || typeof body.access_token !== "string" || body.access_token.length === 0) {
+    throw new Error(String(body.error_description ?? body.error ?? `token_refresh_failed_${response.status}`));
+  }
+  return body.access_token;
+}
+
+async function graphGet<T>(accessToken: string, url: string): Promise<T> {
+  const response = await fetch(url, { headers: { authorization: `Bearer ${accessToken}` } });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) {
+    const err = body?.error as { message?: string } | undefined;
+    throw new Error(err?.message ?? `graph_request_failed_${response.status}`);
+  }
+  return body as T;
+}
+
+export async function workspaceSharePointSitesList(params: {
+  remoteId: string;
+  query?: string;
+}): Promise<SharePointSite[]> {
+  const remote = getRemoteOrThrow(params.remoteId);
+  if (remote.provider !== "onedrive") {
+    throw new Error("SharePoint sites can only be listed on a OneDrive connection.");
+  }
+  const tokenJson = await rcloneRemoteTokenJson(remote.remoteName);
+  const accessToken = await freshAccessToken("onedrive", tokenJson);
+  const query = (params.query ?? "").trim() || "*";
+  const data = await graphGet<{ value?: Array<Record<string, unknown>> }>(
+    accessToken,
+    `https://graph.microsoft.com/v1.0/sites?search=${encodeURIComponent(query)}`,
+  );
+  return (data.value ?? [])
+    .map((site) => ({
+      id: typeof site.id === "string" ? site.id : "",
+      name:
+        typeof site.displayName === "string" && site.displayName.length > 0
+          ? site.displayName
+          : typeof site.name === "string"
+            ? site.name
+            : "",
+      webUrl: typeof site.webUrl === "string" ? site.webUrl : "",
+    }))
+    .filter((site) => site.id.length > 0 && site.name.length > 0);
+}
+
+/**
+ * Attach a SharePoint site's default document library as its OWN remote,
+ * reusing the source OneDrive remote's token. The new remote then behaves like
+ * any other cloud account in the folder picker and mount flows.
+ */
+export async function workspaceSharePointSiteAttach(params: {
+  remoteId: string;
+  siteId: string;
+}): Promise<WorkspaceRemote> {
+  const source = getRemoteOrThrow(params.remoteId);
+  if (source.provider !== "onedrive") {
+    throw new Error("SharePoint sites can only be attached via a OneDrive connection.");
+  }
+  const tokenJson = await rcloneRemoteTokenJson(source.remoteName);
+  const accessToken = await freshAccessToken("onedrive", tokenJson);
+
+  const siteUrl = `https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(params.siteId)}`;
+  const site = await graphGet<{ displayName?: string; name?: string }>(accessToken, siteUrl);
+  const drive = await graphGet<{ id?: string }>(accessToken, `${siteUrl}/drive`);
+  if (typeof drive.id !== "string" || drive.id.length === 0) {
+    throw new Error("sharepoint_drive_resolution_failed");
+  }
+  const siteName =
+    (typeof site.displayName === "string" && site.displayName.length > 0 && site.displayName) ||
+    (typeof site.name === "string" && site.name.length > 0 && site.name) ||
+    "SharePoint site";
+
+  const { clientId, clientSecret } = providerEnv("onedrive");
+  const remoteName = makeRemoteName("onedrive", source.jobId);
+  await createRcloneRemote({
+    remoteName,
+    provider: "onedrive",
+    tokenJson,
+    clientId,
+    clientSecret,
+    extraParams: { drive_id: drive.id, drive_type: "documentLibrary" },
+  });
+
+  const db = getDb();
+  const id = randomUUID();
+  const now = toIsoNow();
+  db.prepare(
+    `INSERT INTO workspace_remotes (id, jobId, remoteName, provider, label, createdAt)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, source.jobId ?? null, remoteName, "onedrive", siteName, now);
+
+  return { id, jobId: source.jobId, remoteName, provider: "onedrive", label: siteName, createdAt: now };
 }
 
 export async function workspaceRcloneStatus(): Promise<{ running: boolean; version?: string }> {
@@ -659,6 +864,11 @@ export async function handleWorkspaceOAuthCallback(params: {
       redirectUri: relayCallbackUrl(),
     });
 
+    const descriptor = PROVIDERS[session.provider];
+    const extraParams = descriptor.remoteParams
+      ? await descriptor.remoteParams({ accessToken: token.access_token })
+      : undefined;
+
     const remoteName = makeRemoteName(session.provider, session.jobId);
     const tokenJson = buildRcloneToken(token);
     await createRcloneRemote({
@@ -667,6 +877,7 @@ export async function handleWorkspaceOAuthCallback(params: {
       tokenJson,
       clientId,
       clientSecret,
+      extraParams,
     });
 
     db.prepare(
@@ -694,6 +905,34 @@ export async function handleWorkspaceOAuthCallback(params: {
   }
 }
 
+/**
+ * Per-job rclone resource caps, applied to every transfer we start. rclone's
+ * defaults (4 transfers / 8 checkers) are tuned for a dedicated CLI run, not
+ * for a shared instance where several mounts sync in the background.
+ */
+function rcloneJobConfig(): Record<string, unknown> {
+  const transfersRaw = Number.parseInt(process.env.WORKSPACE_SYNC_TRANSFERS ?? "", 10);
+  const checkersRaw = Number.parseInt(process.env.WORKSPACE_SYNC_CHECKERS ?? "", 10);
+  const config: Record<string, unknown> = {
+    Transfers: Number.isFinite(transfersRaw) && transfersRaw > 0 ? transfersRaw : 2,
+    Checkers: Number.isFinite(checkersRaw) && checkersRaw > 0 ? checkersRaw : 4,
+  };
+  const bwLimit = optionalEnv("WORKSPACE_SYNC_BWLIMIT");
+  if (bwLimit) config.BwLimit = bwLimit;
+  return config;
+}
+
+/** Wait until a sync operation leaves "running" (or the deadline passes). */
+export async function pollOperationToCompletion(operationId: string, timeoutMs = 5 * 60 * 1000): Promise<SyncOperation | null> {
+  const deadline = Date.now() + timeoutMs;
+  let status = await workspaceSyncStatus({ operationId });
+  while (status?.status === "running" && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    status = await workspaceSyncStatus({ operationId });
+  }
+  return status;
+}
+
 export async function workspaceSync(params: {
   jobId: string;
   remoteId: string;
@@ -719,42 +958,61 @@ export async function workspaceSync(params: {
   const localPath = resolveLocalWorkspacePath(job, params.subPath);
   const remotePath = `${remote.remoteName}:${normalizeRemotePath(params.subPath)}`;
 
-  const operationId = randomUUID();
-  const startedAt = toIsoNow();
+  const submit = async (): Promise<{ operationId: string }> => {
+    const operationId = randomUUID();
+    const startedAt = toIsoNow();
 
-  db.prepare(
-    `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(operationId, params.jobId, params.remoteId, params.direction, "running", startedAt);
-
-  let endpoint = "sync/sync";
-  const payload: Record<string, unknown> = { _async: true };
-  if (params.direction === "bisync") {
-    // rclone RC sync/bisync uses path1/path2 (not srcFs/dstFs)
-    endpoint = "sync/bisync";
-    payload.path1 = localPath;
-    payload.path2 = remotePath;
-    payload.createEmptySrcDirs = true;
-    payload.force = true;
-  } else if (params.direction === "push") {
-    payload.srcFs = localPath;
-    payload.dstFs = remotePath;
-  } else {
-    payload.srcFs = remotePath;
-    payload.dstFs = localPath;
-  }
-
-  try {
-    const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload);
-    const rcloneJobId = extractRcloneJobId(rc);
-    db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
-    return { operationId };
-  } catch (error) {
     db.prepare(
-      "UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ?",
-    ).run("failed", parseSyncError(error), toIsoNow(), operationId);
-    throw error;
-  }
+      `INSERT INTO sync_operations (id, jobId, remoteId, direction, status, startedAt)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run(operationId, params.jobId, params.remoteId, params.direction, "running", startedAt);
+
+    let endpoint = "sync/sync";
+    const payload: Record<string, unknown> = { _async: true, _config: rcloneJobConfig() };
+    if (params.direction === "bisync") {
+      // rclone RC sync/bisync uses path1/path2 (not srcFs/dstFs)
+      endpoint = "sync/bisync";
+      payload.path1 = localPath;
+      payload.path2 = remotePath;
+      payload.createEmptySrcDirs = true;
+      payload.force = true;
+    } else if (params.direction === "push") {
+      payload.srcFs = localPath;
+      payload.dstFs = remotePath;
+    } else {
+      payload.srcFs = remotePath;
+      payload.dstFs = localPath;
+    }
+
+    try {
+      const rc = await rcloneRc<Record<string, unknown>>(endpoint, payload);
+      const rcloneJobId = extractRcloneJobId(rc);
+      db.prepare("UPDATE sync_operations SET rcloneJobId = ? WHERE id = ?").run(rcloneJobId ?? null, operationId);
+      return { operationId };
+    } catch (error) {
+      db.prepare(
+        "UPDATE sync_operations SET status = ?, error = ?, completedAt = ? WHERE id = ?",
+      ).run("failed", parseSyncError(error), toIsoNow(), operationId);
+      throw error;
+    }
+  };
+
+  // Queue the transfer, but resolve as soon as the rclone job is SUBMITTED so
+  // the caller can start polling the operation. The queue slot stays held
+  // until the job finishes — that is what bounds concurrent transfers.
+  return await new Promise<{ operationId: string }>((resolveOuter, rejectOuter) => {
+    void enqueueSync(`job:${params.remoteId}:${normalizeRemotePath(params.subPath)}`, "manual", async () => {
+      let submitted: { operationId: string };
+      try {
+        submitted = await submit();
+      } catch (error) {
+        rejectOuter(error);
+        return;
+      }
+      resolveOuter(submitted);
+      await pollOperationToCompletion(submitted.operationId);
+    });
+  });
 }
 
 // Sync a named-workspace mount point directly (no job context needed).
@@ -789,7 +1047,7 @@ export async function workspaceSyncMount(params: {
   ).run(operationId, params.workspaceId, params.remoteId, params.mountId ?? null, params.direction, "running", startedAt);
 
   let endpoint = "sync/sync";
-  const payload: Record<string, unknown> = { _async: true };
+  const payload: Record<string, unknown> = { _async: true, _config: rcloneJobConfig() };
   if (params.direction === "bisync") {
     // rclone RC sync/bisync uses path1/path2 (not srcFs/dstFs)
     endpoint = "sync/bisync";
@@ -850,12 +1108,28 @@ export async function pollRunningSyncOperations(logger?: Logger): Promise<void> 
 
       const success = status.success !== false && !status.error;
       const bytes = findBytesTransferred(status.output);
+      let errorText: string | null = null;
+      if (!success) {
+        errorText = String(status.error ?? "sync_failed");
+        // The job error alone is often just "bisync aborted". The transfer
+        // group's stats carry rclone's last real error (e.g. permission
+        // denied on a path) -- append it while the group still exists.
+        try {
+          const stats = await rcloneRc<{ lastError?: string }>("core/stats", { group: `job/${operation.rcloneJobId}` });
+          const lastError = typeof stats?.lastError === "string" ? stats.lastError.trim() : "";
+          if (lastError && !errorText.includes(lastError)) {
+            errorText = `${errorText}: ${lastError}`.slice(0, 600);
+          }
+        } catch {
+          // stats group may already be expired; keep the terse error
+        }
+      }
       db.prepare(
         "UPDATE sync_operations SET status = ?, completedAt = ?, error = ?, bytesTransferred = ? WHERE id = ?",
       ).run(
         success ? "done" : "failed",
         toIsoNow(),
-        success ? null : String(status.error ?? "sync_failed"),
+        errorText,
         bytes ?? null,
         operation.id,
       );

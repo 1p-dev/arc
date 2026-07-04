@@ -57,6 +57,12 @@ export function workspaceErrorMessage(error: unknown): string {
       if (error.message.startsWith("unsupported_workspace_provider:")) {
         return `Unsupported workspace provider: ${error.message.split(":")[1] ?? "unknown"}`;
       }
+      // Files created by a mis-configured cloud sync (rclone daemon running as
+      // a different user, typically root) are unwritable for the gateway. Say
+      // so instead of leaking a bare EACCES/EPERM.
+      if (/\bE(ACCES|PERM)\b/.test(error.message)) {
+        return "Permission denied — this file is owned by another system user. If it arrived via cloud sync, the rclone daemon is running as the wrong user (it must run as the gateway user).";
+      }
       return error.message || "workspace_operation_failed";
   }
 }

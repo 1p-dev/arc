@@ -9,7 +9,15 @@ import {
 } from "../events/publishers.js";
 import type { SyncDirection, Workspace, WorkspaceMountPoint } from "../types.js";
 import { resolveWorkspaceBase } from "../workspace.js";
-import { workspaceSyncMount, workspaceSyncStatus, workspaceRemoteMkdir, workspaceMountHasSuccessfulSync } from "./workspace-sync.js";
+import { workspaceSyncMount, workspaceRemoteMkdir, workspaceMountHasSuccessfulSync, pollOperationToCompletion } from "./workspace-sync.js";
+import { enqueueSync } from "./workspace-sync-queue.js";
+import {
+  cleanMountPath,
+  describeMountConflict,
+  findMountOverlaps,
+  shouldSkipScheduledSync,
+  type MountPathInfo,
+} from "./workspace-mounts.js";
 import { foldDetach } from "./fold-manager.js";
 import { isFoldConfigured } from "./fold-client.js";
 
@@ -570,7 +578,7 @@ export async function workspaceMountAdd(params: {
   localSubPath?: string;
   direction?: SyncDirection;
   label?: string;
-}): Promise<WorkspaceMountPoint> {
+}): Promise<WorkspaceMountPoint & { warnings?: string[] }> {
   const db = getDb();
 
   const workspaceRow = db.prepare("SELECT id FROM workspaces WHERE id = ?").get(params.workspaceId);
@@ -579,13 +587,37 @@ export async function workspaceMountAdd(params: {
   const remoteRow = db.prepare("SELECT id FROM workspace_remotes WHERE id = ?").get(params.remoteId);
   if (!remoteRow) throw new Error("remote_not_found");
 
-  const remotePath = params.remotePath.trim();
-  if (!remotePath) throw new Error("remote_path_required");
+  // Remote path "" is valid and means the drive root. The local side must be a
+  // sub-folder: bisync propagates deletions, so pairing the workspace root
+  // itself with a cloud folder is a data-loss foot-gun (and the degenerate case
+  // of the nested-share ban below).
+  const remotePath = cleanMountPath(params.remotePath);
+  const localSubPath = cleanMountPath(params.localSubPath);
+  if (!localSubPath) {
+    throw new Error("Pick a workspace sub-folder for this share — cloud folders cannot sync onto the workspace root.");
+  }
+
+  const existingMounts = db
+    .prepare(
+      "SELECT id, workspaceId, remoteId, remotePath, localSubPath, label FROM workspace_mount_points WHERE workspaceId = ? OR remoteId = ?",
+    )
+    .all(params.workspaceId, params.remoteId) as MountPathInfo[];
+  const overlaps = findMountOverlaps(
+    { workspaceId: params.workspaceId, remoteId: params.remoteId, remotePath, localSubPath },
+    existingMounts,
+  );
+  if (overlaps.conflicts.length > 0) {
+    throw new Error(describeMountConflict(overlaps.conflicts[0]));
+  }
+  const warnings = overlaps.crossWorkspaceOverlaps.map((overlap) => {
+    const wsRow = db.prepare("SELECT name FROM workspaces WHERE id = ?").get(overlap.mount.workspaceId) as { name?: string } | undefined;
+    const wsName = wsRow?.name ? `"${wsRow.name}"` : "another workspace";
+    return `This cloud folder overlaps one already synced into ${wsName} — changes will propagate between both workspaces.`;
+  });
 
   const id = randomUUID();
   const now = toIsoNow();
   const direction = params.direction ?? "bisync";
-  const localSubPath = params.localSubPath?.trim() || "";
 
   db.prepare(
     `INSERT INTO workspace_mount_points (id, workspaceId, remoteId, remotePath, localSubPath, direction, label, createdAt)
@@ -603,7 +635,7 @@ export async function workspaceMountAdd(params: {
   const wsRow = db.prepare("SELECT localPath FROM workspaces WHERE id = ?").get(params.workspaceId) as { localPath?: string } | undefined;
   const localBasePath = wsRow?.localPath || "";
   if (localBasePath) {
-    const localFull = localSubPath ? nodePath.join(localBasePath, localSubPath) : localBasePath;
+    const localFull = nodePath.join(localBasePath, localSubPath);
     await fs.mkdir(localFull, { recursive: true }).catch(() => {
       // mkdir is best-effort; if it fails the sync layer will surface a real error
     });
@@ -616,10 +648,22 @@ export async function workspaceMountAdd(params: {
     });
   }
 
-  // Fire-and-forget initial sync so the user doesn't have to trigger it manually.
+  // Fire-and-forget initial sync so the user doesn't have to trigger it
+  // manually. Its outcome lands in sync_operations and is surfaced through the
+  // mount list's lastSync, so a failure here is visible, not swallowed.
   workspaceSyncAll({ workspaceId: params.workspaceId, jobId: params.workspaceId, mountId: id }).catch(() => {});
 
-  return { id, workspaceId: params.workspaceId, remoteId: params.remoteId, remotePath, localSubPath, direction, label: params.label?.trim() || undefined, createdAt: now };
+  return {
+    id,
+    workspaceId: params.workspaceId,
+    remoteId: params.remoteId,
+    remotePath,
+    localSubPath,
+    direction,
+    label: params.label?.trim() || undefined,
+    createdAt: now,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
 }
 
 export async function workspaceMountRemove(params: {
@@ -640,7 +684,23 @@ export async function workspaceMountRemove(params: {
 export async function workspaceMountList(workspaceId: string): Promise<WorkspaceMountPoint[]> {
   const db = getDb();
   const rows = db.prepare("SELECT * FROM workspace_mount_points WHERE workspaceId = ? ORDER BY createdAt ASC").all(workspaceId) as Record<string, unknown>[];
-  return rows.map(rowToMountPoint);
+  const lastSyncStmt = db.prepare(
+    "SELECT status, startedAt, completedAt, error, bytesTransferred FROM sync_operations WHERE mountId = ? ORDER BY startedAt DESC LIMIT 1",
+  );
+  return rows.map((row) => {
+    const mount = rowToMountPoint(row);
+    const op = lastSyncStmt.get(mount.id) as Record<string, unknown> | undefined;
+    if (op) {
+      mount.lastSync = {
+        status: op.status as NonNullable<WorkspaceMountPoint["lastSync"]>["status"],
+        startedAt: op.startedAt as string,
+        completedAt: (op.completedAt as string) || undefined,
+        error: (op.error as string) || undefined,
+        bytesTransferred: typeof op.bytesTransferred === "number" ? op.bytesTransferred : undefined,
+      };
+    }
+    return mount;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -650,15 +710,35 @@ export async function workspaceMountList(workspaceId: string): Promise<Workspace
 export type WorkspaceSyncSummary = {
   mountId: string;
   operationId: string;
-  status: "done" | "failed" | "running";
+  status: "done" | "failed" | "running" | "skipped";
   error?: string;
   bytesTransferred?: number;
 };
+
+/** Consecutive trailing failures for a mount (a success or empty history resets to 0). */
+function mountConsecutiveFailures(db: ReturnType<typeof getDb>, mountId: string): { failures: number; lastAttemptAtMs: number | null } {
+  const rows = db
+    .prepare("SELECT status, startedAt FROM sync_operations WHERE mountId = ? AND status != 'running' ORDER BY startedAt DESC LIMIT 12")
+    .all(mountId) as Array<{ status: string; startedAt: string }>;
+  let failures = 0;
+  for (const row of rows) {
+    if (row.status !== "failed") break;
+    failures += 1;
+  }
+  const lastAttemptAt = rows[0]?.startedAt ? Date.parse(rows[0].startedAt) : NaN;
+  return { failures, lastAttemptAtMs: Number.isFinite(lastAttemptAt) ? lastAttemptAt : null };
+}
 
 export async function workspaceSyncAll(params: {
   workspaceId: string;
   jobId: string;
   mountId?: string;
+  /**
+   * True when invoked by the periodic scheduler. A mount that keeps failing is
+   * then backed off (see scheduledSyncBackoffMs) instead of re-running a full
+   * bisync --resync every poll. Manual syncs always run.
+   */
+  scheduled?: boolean;
 }): Promise<WorkspaceSyncSummary[]> {
   const db = getDb();
 
@@ -672,25 +752,12 @@ export async function workspaceSyncAll(params: {
 
   if (mountRows.length === 0) return [];
 
-  const results: WorkspaceSyncSummary[] = [];
-
   const needsResync = (errMsg?: string): boolean => {
     if (!errMsg) return false;
     return errMsg.includes("--resync") || errMsg.includes("bisync aborted") || errMsg.includes("cannot find prior");
   };
 
-  const pollToCompletion = async (operationId: string) => {
-    const deadline = Date.now() + 5 * 60 * 1000;
-    let status = await workspaceSyncStatus({ operationId });
-    while (status?.status === "running" && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      status = await workspaceSyncStatus({ operationId });
-    }
-    return status;
-  };
-
-  for (const mountRow of mountRows) {
-    const mount = rowToMountPoint(mountRow);
+  const runMount = async (mount: WorkspaceMountPoint): Promise<WorkspaceSyncSummary> => {
     try {
       const syncParams = {
         workspaceId: params.workspaceId,
@@ -707,24 +774,43 @@ export async function workspaceSyncAll(params: {
       // mount and force resync up front -- relying on the post-failure
       // `needsResync` retry was fragile because the rclone job often gets
       // evicted before the bisync error text lands in `sync_operations.error`.
+      // Evaluated inside the queued task so an earlier queued pass counts.
       const initialResync = mount.direction === "bisync" && !workspaceMountHasSuccessfulSync(mount.id);
 
       let { operationId } = await workspaceSyncMount({ ...syncParams, resync: initialResync });
-      let status = await pollToCompletion(operationId);
+      let status = await pollOperationToCompletion(operationId);
 
       // Belt-and-braces: a steady-state bisync can still demand --resync after
       // a desync. If we didn't force it the first time and the failure looks
       // like a resync request, retry once.
       if (!initialResync && status?.status === "failed" && needsResync(status.error)) {
         ({ operationId } = await workspaceSyncMount({ ...syncParams, resync: true }));
-        status = await pollToCompletion(operationId);
+        status = await pollOperationToCompletion(operationId);
       }
 
-      results.push({ mountId: mount.id, operationId, status: status?.status ?? "failed", error: status?.error, bytesTransferred: status?.bytesTransferred });
+      return { mountId: mount.id, operationId, status: status?.status ?? "failed", error: status?.error, bytesTransferred: status?.bytesTransferred };
     } catch (error) {
-      results.push({ mountId: mount.id, operationId: "", status: "failed", error: error instanceof Error ? error.message : "sync_failed" });
+      return { mountId: mount.id, operationId: "", status: "failed", error: error instanceof Error ? error.message : "sync_failed" };
     }
+  };
+
+  // Enqueue every mount up front (skips resolve immediately), then await. The
+  // global sync queue — not this loop — decides how many transfers run at
+  // once, coalesces duplicate requests per mount, and lets manual syncs jump
+  // ahead of scheduled ones.
+  const tasks: Array<Promise<WorkspaceSyncSummary>> = [];
+  for (const mountRow of mountRows) {
+    const mount = rowToMountPoint(mountRow);
+    if (params.scheduled) {
+      const { failures, lastAttemptAtMs } = mountConsecutiveFailures(db, mount.id);
+      if (shouldSkipScheduledSync({ consecutiveFailures: failures, lastAttemptAtMs, nowMs: Date.now() })) {
+        tasks.push(Promise.resolve({ mountId: mount.id, operationId: "", status: "skipped" as const, error: `backing off after ${failures} consecutive failures` }));
+        continue;
+      }
+    }
+    tasks.push(enqueueSync(`mount:${mount.id}`, params.scheduled ? "scheduled" : "manual", () => runMount(mount)));
   }
+  const results = await Promise.all(tasks);
 
   emitWorkspaceUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });
   emitWorkspaceFilesUpdated(params.workspaceId, { action: "sync_all", origin: "sync" });

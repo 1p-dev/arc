@@ -24,6 +24,7 @@ import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
 
 // RPC groups (one module per `<namespace>.*`)
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
+import { registerWorkspaceDirSummaryRpcs } from "./src/rpc/workspace-dir-summary.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
@@ -516,6 +517,7 @@ const teamOrchestration = {
     bootTimeSync("rpc-registration", () => {
     registerJobRpcs(api);
     registerWorkspaceRpcs(api);
+    registerWorkspaceDirSummaryRpcs(api);
 
     // skills.content / skills.search / skills.refresh moved to src/rpc/skills.ts.
     registerSkillsRpcs(api);

@@ -8,7 +8,13 @@ export type WorkspaceRef = {
   path?: string;
 };
 
-export type OAuthProvider = "gdrive" | "dropbox";
+export const OAUTH_PROVIDERS = ["gdrive", "dropbox", "onedrive", "box"] as const;
+
+export type OAuthProvider = (typeof OAUTH_PROVIDERS)[number];
+
+export function isOAuthProvider(value: unknown): value is OAuthProvider {
+  return typeof value === "string" && (OAUTH_PROVIDERS as readonly string[]).includes(value);
+}
 
 export type OAuthSessionStatus = "pending" | "complete" | "failed";
 
@@ -72,6 +78,14 @@ export type WorkspaceMountPoint = {
   direction: SyncDirection;
   label?: string;
   createdAt: string;
+  /** Most recent sync operation for this mount, if any (populated on list reads). */
+  lastSync?: {
+    status: SyncOperationStatus;
+    startedAt: string;
+    completedAt?: string;
+    error?: string;
+    bytesTransferred?: number;
+  };
 };
 
 export type SyncDirection = "push" | "pull" | "bisync";
