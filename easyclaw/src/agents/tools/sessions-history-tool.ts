@@ -185,7 +185,7 @@ export function createSessionsHistoryTool(opts?: {
         required: true,
       });
       const cfg = opts?.config ?? loadConfig();
-      const { mainKey, alias, effectiveRequesterKey, restrictToSpawned } =
+      const { mainKey, alias, mainSessionKey, effectiveRequesterKey, restrictToSpawned } =
         resolveSandboxedSessionToolContext({
           cfg,
           agentSessionKey: opts?.agentSessionKey,
@@ -197,6 +197,7 @@ export function createSessionsHistoryTool(opts?: {
         mainKey,
         requesterInternalKey: effectiveRequesterKey,
         restrictToSpawned,
+        mainTargetKey: mainSessionKey,
       });
       if (!resolvedSession.ok) {
         return jsonResult({ status: resolvedSession.status, error: resolvedSession.error });
@@ -243,10 +244,18 @@ export function createSessionsHistoryTool(opts?: {
           ? Math.max(1, Math.floor(params.limit))
           : undefined;
       const includeTools = Boolean(params.includeTools);
-      const result = await gatewayCall<{ messages: Array<unknown> }>({
+      const result = await gatewayCall<{ messages: Array<unknown>; found?: boolean }>({
         method: "chat.history",
         params: { sessionKey: resolvedKey, limit },
       });
+      // Only exact false counts: the flag distinguishes a missing session from
+      // an existing one with an empty transcript (both return messages: []).
+      if (result?.found === false) {
+        return jsonResult({
+          status: "error",
+          error: `Session not found: ${displayKey} (use the full sessionKey from sessions_list)`,
+        });
+      }
       const rawMessages = Array.isArray(result?.messages) ? result.messages : [];
       const selectedMessages = includeTools ? rawMessages : stripToolMessages(rawMessages);
       const sanitizedMessages = selectedMessages.map((message) => sanitizeHistoryMessage(message));

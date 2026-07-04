@@ -82,7 +82,7 @@ export function createSessionsSendTool(opts?: {
       const params = args as Record<string, unknown>;
       const gatewayCall = opts?.callGateway ?? callGateway;
       const message = readStringParam(params, "message", { required: true });
-      const { cfg, mainKey, alias, effectiveRequesterKey, restrictToSpawned } =
+      const { cfg, mainKey, alias, mainSessionKey, effectiveRequesterKey, restrictToSpawned } =
         resolveSessionToolContext(opts);
 
       const a2aPolicy = createAgentToAgentPolicy(cfg, {
@@ -196,6 +196,7 @@ export function createSessionsSendTool(opts?: {
         mainKey,
         requesterInternalKey: effectiveRequesterKey,
         restrictToSpawned,
+        mainTargetKey: mainSessionKey,
       });
       if (!resolvedSession.ok) {
         return jsonResult({

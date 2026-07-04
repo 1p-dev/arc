@@ -43867,6 +43867,21 @@
       "hasChildren": false
     },
     {
+      "path": "models.providers.*.imageBaseUrl",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "media",
+        "models"
+      ],
+      "label": "Model Provider Image Base URL",
+      "help": "Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat) -- image_generate and live model discovery prefer this when set, else fall back to baseUrl. Point it at the API base (typically ending in /v1), not the site root.",
+      "hasChildren": false
+    },
+    {
       "path": "models.providers.*.injectNumCtxForOpenAICompat",
       "kind": "core",
       "type": "boolean",

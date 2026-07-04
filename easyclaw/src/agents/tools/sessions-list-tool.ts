@@ -75,13 +75,12 @@ export function createSessionsListTool(opts?: {
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
       const cfg = opts?.config ?? loadConfig();
-      const { mainKey, alias, requesterInternalKey, restrictToSpawned } =
+      const { mainKey, alias, mainSessionKey, effectiveRequesterKey, restrictToSpawned } =
         resolveSandboxedSessionToolContext({
           cfg,
           agentSessionKey: opts?.agentSessionKey,
           sandboxed: opts?.sandboxed,
         });
-      const effectiveRequesterKey = requesterInternalKey ?? alias;
       const visibility = resolveEffectiveSessionToolsVisibility({
         cfg,
         sandboxed: opts?.sandboxed === true,
@@ -117,14 +116,20 @@ export function createSessionsListTool(opts?: {
           ? params.agentId.trim()
           : undefined;
       const search =
-        typeof params.search === "string" && params.search.trim() ? params.search.trim() : undefined;
+        typeof params.search === "string" && params.search.trim()
+          ? params.search.trim()
+          : undefined;
       const regex = params.regex === true ? true : undefined;
       const updatedAfter = toEpochMs(params.updatedAfter);
       const updatedBefore = toEpochMs(params.updatedBefore);
       const includeDerivedTitles = params.includeDerivedTitles === true ? true : undefined;
       const gatewayCall = opts?.callGateway ?? callGateway;
 
-      const list = await gatewayCall<{ sessions: Array<SessionListRow>; path: string; total?: number }>({
+      const list = await gatewayCall<{
+        sessions: Array<SessionListRow>;
+        path: string;
+        total?: number;
+      }>({
         method: "sessions.list",
         params: {
           limit,
@@ -186,6 +191,7 @@ export function createSessionsListTool(opts?: {
           key,
           alias,
           mainKey,
+          mainTargetKey: mainSessionKey,
         });
 
         const entryChannel = typeof entry.channel === "string" ? entry.channel : undefined;
@@ -274,6 +280,7 @@ export function createSessionsListTool(opts?: {
                     key: value,
                     alias,
                     mainKey,
+                    mainTargetKey: mainSessionKey,
                   }),
                 )
             : undefined,

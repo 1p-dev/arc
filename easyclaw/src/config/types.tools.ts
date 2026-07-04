@@ -556,7 +556,10 @@ export type ToolsConfig = {
     };
   };
   agentToAgent?: {
-    /** Enable agent-to-agent messaging tools. Default: false. */
+    /**
+     * Enable agent-to-agent messaging tools. Default: true (cross-agent access
+     * is ON unless explicitly disabled; see createAgentToAgentPolicy).
+     */
     enabled?: boolean;
     /** Allowlist of agent ids or patterns (implementation-defined). */
     allow?: string[];
@@ -565,14 +568,15 @@ export type ToolsConfig = {
    * Session tool visibility controls which sessions can be targeted by session tools
    * (sessions_list, sessions_history, sessions_send).
    *
-   * Default: "tree" (current session + spawned subagent sessions).
+   * Default: "all". Sandboxed sessions are clamped to "tree" unless
+   * agents.defaults.sandbox.sessionToolsVisibility is "all".
    */
   sessions?: {
     /**
      * - "self": only the current session
-     * - "tree": current session + sessions spawned by this session (default)
+     * - "tree": current session + sessions spawned by this session
      * - "agent": any session belonging to the current agent id (can include other users)
-     * - "all": any session (cross-agent still requires tools.agentToAgent)
+     * - "all": any session (default; cross-agent still requires tools.agentToAgent)
      */
     visibility?: SessionsToolsVisibility;
   };

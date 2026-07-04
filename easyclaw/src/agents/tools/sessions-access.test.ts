@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   createAgentToAgentPolicy,
@@ -8,6 +8,11 @@ import {
   resolveSandboxedSessionToolContext,
   resolveSessionToolsVisibility,
 } from "./sessions-access.js";
+import { __testing as resolutionTesting } from "./sessions-resolution.js";
+
+afterEach(() => {
+  resolutionTesting.setDepsForTest();
+});
 
 describe("resolveSessionToolsVisibility", () => {
   it("defaults to all when unset or invalid", () => {
@@ -80,6 +85,32 @@ describe("sandbox session-tools context", () => {
 
     expect(context.restrictToSpawned).toBe(false);
     expect(context.requesterInternalKey).toBe("agent:main:subagent:abc");
+  });
+
+  it("exposes the requester agent's canonical main session key", () => {
+    const context = resolveSandboxedSessionToolContext({
+      cfg: {} as OpenClawConfig,
+      agentSessionKey: "agent:ops:subagent:abc",
+    });
+    expect(context.mainSessionKey).toBe("agent:ops:main");
+  });
+
+  it("falls back to the default agent's canonical main when no requester key is known", () => {
+    const cfg = {
+      agents: { list: [{ id: "primary", default: true }] },
+    } as unknown as OpenClawConfig;
+    const context = resolveSandboxedSessionToolContext({ cfg });
+    expect(context.mainSessionKey).toBe("agent:primary:main");
+    expect(context.effectiveRequesterKey).toBe("agent:primary:main");
+  });
+
+  it("maps a bare main requester key to the canonical main so guard comparisons line up", () => {
+    const context = resolveSandboxedSessionToolContext({
+      cfg: {} as OpenClawConfig,
+      agentSessionKey: "main",
+    });
+    expect(context.requesterInternalKey).toBe("agent:main:main");
+    expect(context.effectiveRequesterKey).toBe("agent:main:main");
   });
 });
 
@@ -174,6 +205,50 @@ describe("createSessionVisibilityGuard", () => {
       status: "forbidden",
       error:
         "Session history visibility is restricted to the current session (tools.sessions.visibility=self).",
+    });
+  });
+
+  it("allows tree access to spawned sessions and denies others with the tree message", async () => {
+    resolutionTesting.setDepsForTest({
+      callGateway: (async () => ({
+        sessions: [{ key: "agent:main:subagent:child" }],
+      })) as never,
+    });
+    const guard = await createSessionVisibilityGuard({
+      action: "history",
+      requesterSessionKey: "agent:main:main",
+      visibility: "tree",
+      a2aPolicy: createAgentToAgentPolicy({} as unknown as OpenClawConfig),
+    });
+
+    expect(guard.check("agent:main:subagent:child")).toEqual({ allowed: true });
+    expect(guard.check("agent:main:subagent:stranger")).toEqual({
+      allowed: false,
+      status: "forbidden",
+      error:
+        "Session history visibility is restricted to the current session tree (tools.sessions.visibility=tree).",
+    });
+  });
+
+  it("reports a verification failure -- not a policy denial -- when the spawned listing fails", async () => {
+    resolutionTesting.setDepsForTest({
+      callGateway: (async () => {
+        throw new Error("gateway down");
+      }) as never,
+    });
+    const guard = await createSessionVisibilityGuard({
+      action: "history",
+      requesterSessionKey: "agent:main:main",
+      visibility: "tree",
+      a2aPolicy: createAgentToAgentPolicy({} as unknown as OpenClawConfig),
+    });
+
+    expect(guard.check("agent:main:main")).toEqual({ allowed: true });
+    expect(guard.check("agent:main:subagent:child")).toEqual({
+      allowed: false,
+      status: "forbidden",
+      error:
+        "Session history denied: could not list this session's spawned sessions to verify tree visibility (transient gateway error, not a policy change). Retry.",
     });
   });
 });

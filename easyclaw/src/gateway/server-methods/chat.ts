@@ -43,9 +43,9 @@ import {
   isWebchatClient,
   normalizeMessageChannel,
 } from "../../utils/message-channel.js";
+import { peekAcceptPending } from "../accept-pending.js";
 import { markRunEnded, surfaceInterruptedRun } from "../active-runs.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "../auto-continuation.js";
-import { peekAcceptPending } from "../accept-pending.js";
 import {
   abortChatRunById,
   type ChatAbortControllerEntry,
@@ -1534,6 +1534,10 @@ export const chatHandlers: GatewayRequestHandlers = {
     respond(true, {
       sessionKey,
       sessionId,
+      // Distinguishes "no such session" from "session exists with an empty
+      // transcript" -- messages is [] either way, which previously made a
+      // typo'd or stale key indistinguishable from a genuinely empty chat.
+      found: Boolean(entry),
       messages: bounded.messages,
       thinkingLevel,
       fastMode: entry?.fastMode,

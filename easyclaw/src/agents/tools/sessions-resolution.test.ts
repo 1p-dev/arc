@@ -1,15 +1,19 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 const callGatewayMock = vi.fn();
 vi.mock("../../gateway/call.js", () => ({
   callGateway: (opts: unknown) => callGatewayMock(opts),
 }));
 import {
+  __testing,
+  isRequesterSpawnedSessionVisible,
   isResolvedSessionVisibleToRequester,
+  listSpawnedSessionKeys,
   looksLikeSessionId,
   looksLikeSessionKey,
   resolveDisplaySessionKey,
   resolveInternalSessionKey,
+  resolveMainAliasTargetKey,
   resolveMainSessionAlias,
   resolveSessionReference,
   shouldVerifyRequesterSpawnedSessionVisibility,
@@ -18,6 +22,14 @@ import {
 
 beforeEach(() => {
   callGatewayMock.mockReset();
+  // Inject the mock through the deps seam as well: the vi.mock above does not
+  // reliably intercept this module's transitive gateway import in every
+  // environment, and injection keeps these tests deterministic.
+  __testing.setDepsForTest({ callGateway: callGatewayMock as never });
+});
+
+afterEach(() => {
+  __testing.setDepsForTest();
 });
 
 describe("resolveMainSessionAlias", () => {
@@ -172,6 +184,146 @@ describe("resolved session visibility checks", () => {
         resolvedViaSessionId: false,
       }),
     ).resolves.toBe(true);
+  });
+});
+
+describe("resolveMainAliasTargetKey", () => {
+  it("resolves requester-relative: the requester agent's own main session", () => {
+    const cfg = {} as OpenClawConfig;
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
+      "agent:ops:main",
+    );
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:main" })).toBe(
+      "agent:ops:main",
+    );
+  });
+
+  it("honors a custom session.mainKey", () => {
+    const cfg = { session: { mainKey: "work" } } as OpenClawConfig;
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
+      "agent:ops:work",
+    );
+  });
+
+  it("falls back to the configured default agent's main (not the literal id 'main')", () => {
+    const cfg = {
+      agents: { list: [{ id: "first" }, { id: "primary", default: true }] },
+    } as unknown as OpenClawConfig;
+    expect(resolveMainAliasTargetKey({ cfg })).toBe("agent:primary:main");
+    // Bare aliases carry no agent id, so they also use the config default.
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "main" })).toBe(
+      "agent:primary:main",
+    );
+  });
+
+  it("returns global under global session scope", () => {
+    const cfg = { session: { scope: "global" } } as OpenClawConfig;
+    expect(resolveMainAliasTargetKey({ cfg, requesterInternalKey: "agent:ops:subagent:abc" })).toBe(
+      "global",
+    );
+  });
+});
+
+describe("main alias canonical target mapping", () => {
+  it("maps input main to the canonical target when provided", () => {
+    expect(
+      resolveInternalSessionKey({
+        key: "main",
+        alias: "main",
+        mainKey: "main",
+        mainTargetKey: "agent:ops:main",
+      }),
+    ).toBe("agent:ops:main");
+    // Legacy behavior without a target is unchanged.
+    expect(resolveInternalSessionKey({ key: "main", alias: "main", mainKey: "main" })).toBe("main");
+  });
+
+  it("displays the canonical main target as main, other agents' mains untouched", () => {
+    expect(
+      resolveDisplaySessionKey({
+        key: "agent:ops:main",
+        alias: "main",
+        mainKey: "main",
+        mainTargetKey: "agent:ops:main",
+      }),
+    ).toBe("main");
+    expect(
+      resolveDisplaySessionKey({
+        key: "agent:other:main",
+        alias: "main",
+        mainKey: "main",
+        mainTargetKey: "agent:ops:main",
+      }),
+    ).toBe("agent:other:main");
+  });
+
+  it("resolves a 'main' reference to the canonical key without a gateway call", async () => {
+    __testing.setDepsForTest({
+      callGateway: (async () => {
+        throw new Error("gateway should not be called for the main alias");
+      }) as never,
+    });
+    try {
+      await expect(
+        resolveSessionReference({
+          sessionKey: "main",
+          alias: "main",
+          mainKey: "main",
+          requesterInternalKey: "agent:ops:subagent:abc",
+          restrictToSpawned: false,
+          mainTargetKey: "agent:ops:main",
+        }),
+      ).resolves.toEqual({
+        ok: true,
+        key: "agent:ops:main",
+        displayKey: "main",
+        resolvedViaSessionId: false,
+      });
+    } finally {
+      __testing.setDepsForTest();
+    }
+  });
+});
+
+describe("listSpawnedSessionKeys failure signaling", () => {
+  afterEach(() => {
+    __testing.setDepsForTest();
+  });
+
+  it("returns the spawned key set on success", async () => {
+    __testing.setDepsForTest({
+      callGateway: (async () => ({
+        sessions: [{ key: "agent:main:subagent:a" }, { key: " agent:main:subagent:b " }],
+      })) as never,
+    });
+    await expect(
+      listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" }),
+    ).resolves.toEqual(new Set(["agent:main:subagent:a", "agent:main:subagent:b"]));
+  });
+
+  it("returns null (not an empty set) when the gateway listing fails", async () => {
+    __testing.setDepsForTest({
+      callGateway: (async () => {
+        throw new Error("gateway down");
+      }) as never,
+    });
+    await expect(
+      listSpawnedSessionKeys({ requesterSessionKey: "agent:main:main" }),
+    ).resolves.toBeNull();
+  });
+
+  it("fails closed in isRequesterSpawnedSessionVisible when the listing fails", async () => {
+    __testing.setDepsForTest({
+      callGateway: (async () => {
+        throw new Error("gateway down");
+      }) as never,
+    });
+    await expect(
+      isRequesterSpawnedSessionVisible({
+        requesterSessionKey: "agent:main:main",
+        targetSessionKey: "agent:main:subagent:a",
+      }),
+    ).resolves.toBe(false);
   });
 });
 

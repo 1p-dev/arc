@@ -1,6 +1,14 @@
 import type { OpenClawConfig } from "../../config/config.js";
+import {
+  resolveAgentMainSessionKey,
+  resolveMainSessionKey,
+} from "../../config/sessions/main-session.js";
 import { callGateway } from "../../gateway/call.js";
-import { isAcpSessionKey, normalizeMainKey } from "../../routing/session-key.js";
+import {
+  isAcpSessionKey,
+  normalizeMainKey,
+  parseAgentSessionKey,
+} from "../../routing/session-key.js";
 import { looksLikeSessionId } from "../../sessions/session-id.js";
 
 type GatewayCaller = typeof callGateway;
@@ -25,11 +33,44 @@ export function resolveMainSessionAlias(cfg: OpenClawConfig) {
   return { mainKey, alias, scope };
 }
 
-export function resolveDisplaySessionKey(params: { key: string; alias: string; mainKey: string }) {
+/**
+ * Canonical session key the "main" alias should target for a given requester.
+ *
+ * The bare alias (`cfg.session.mainKey`, usually "main") is ambiguous: the
+ * store canonicalizes it to the DEFAULT agent's main session, and the
+ * visibility guard derives the hardcoded agent id "main" from it. For a
+ * requester on any other agent that meant "main" was treated as cross-agent
+ * against a phantom id and, when permitted, fetched the wrong agent's main.
+ * Resolving requester-relative fixes both: "main" means the requester's own
+ * agent's main conversation (or "global" when session scope is global).
+ */
+export function resolveMainAliasTargetKey(params: {
+  cfg: OpenClawConfig;
+  requesterInternalKey?: string;
+}): string {
+  if ((params.cfg.session?.scope ?? "per-sender") === "global") {
+    return "global";
+  }
+  const parsed = parseAgentSessionKey(params.requesterInternalKey ?? "");
+  if (parsed?.agentId) {
+    return resolveAgentMainSessionKey({ cfg: params.cfg, agentId: parsed.agentId });
+  }
+  return resolveMainSessionKey(params.cfg);
+}
+
+export function resolveDisplaySessionKey(params: {
+  key: string;
+  alias: string;
+  mainKey: string;
+  mainTargetKey?: string;
+}) {
   if (params.key === params.alias) {
     return "main";
   }
   if (params.key === params.mainKey) {
+    return "main";
+  }
+  if (params.mainTargetKey && params.key === params.mainTargetKey) {
     return "main";
   }
   return params.key;
@@ -40,20 +81,26 @@ export function resolveInternalSessionKey(params: {
   alias: string;
   mainKey: string;
   requesterInternalKey?: string;
+  mainTargetKey?: string;
 }) {
   if (params.key === "current") {
     return params.requesterInternalKey ?? params.key;
   }
   if (params.key === "main") {
-    return params.alias;
+    return params.mainTargetKey ?? params.alias;
   }
   return params.key;
 }
 
+/**
+ * Sessions spawned by the requester, or null when the gateway listing failed.
+ * Callers must fail closed on null, but should say "could not verify" rather
+ * than presenting a transient gateway error as a visibility-policy denial.
+ */
 export async function listSpawnedSessionKeys(params: {
   requesterSessionKey: string;
   limit?: number;
-}): Promise<Set<string>> {
+}): Promise<Set<string> | null> {
   const limit =
     typeof params.limit === "number" && Number.isFinite(params.limit)
       ? Math.max(1, Math.floor(params.limit))
@@ -75,7 +122,7 @@ export async function listSpawnedSessionKeys(params: {
       .filter(Boolean);
     return new Set(keys);
   } catch {
-    return new Set();
+    return null;
   }
 }
 
@@ -91,7 +138,7 @@ export async function isRequesterSpawnedSessionVisible(params: {
     requesterSessionKey: params.requesterSessionKey,
     limit: params.limit,
   });
-  return keys.has(params.targetSessionKey);
+  return keys ? keys.has(params.targetSessionKey) : false;
 }
 
 export function shouldVerifyRequesterSpawnedSessionVisibility(params: {
@@ -193,6 +240,7 @@ async function resolveSessionKeyFromSessionId(params: {
   mainKey: string;
   requesterInternalKey?: string;
   restrictToSpawned: boolean;
+  mainTargetKey?: string;
 }): Promise<SessionReferenceResolution> {
   try {
     // Resolve via gateway so we respect store routing and visibility rules.
@@ -218,6 +266,7 @@ async function resolveSessionKeyFromSessionId(params: {
         key,
         alias: params.alias,
         mainKey: params.mainKey,
+        mainTargetKey: params.mainTargetKey,
       }),
       resolvedViaSessionId: true,
     };
@@ -246,6 +295,7 @@ async function resolveSessionKeyFromKey(params: {
   mainKey: string;
   requesterInternalKey?: string;
   restrictToSpawned: boolean;
+  mainTargetKey?: string;
 }): Promise<SessionReferenceResolution | null> {
   try {
     // Try key-based resolution first so non-standard keys keep working.
@@ -267,6 +317,7 @@ async function resolveSessionKeyFromKey(params: {
         key,
         alias: params.alias,
         mainKey: params.mainKey,
+        mainTargetKey: params.mainTargetKey,
       }),
       resolvedViaSessionId: false,
     };
@@ -281,6 +332,7 @@ async function tryResolveSessionKeyFromSessionId(params: {
   mainKey: string;
   requesterInternalKey?: string;
   restrictToSpawned: boolean;
+  mainTargetKey?: string;
 }): Promise<Extract<SessionReferenceResolution, { ok: true }> | null> {
   try {
     const result = await sessionsResolutionDeps.callGateway<{ key?: string }>({
@@ -303,6 +355,7 @@ async function tryResolveSessionKeyFromSessionId(params: {
         key,
         alias: params.alias,
         mainKey: params.mainKey,
+        mainTargetKey: params.mainTargetKey,
       }),
       resolvedViaSessionId: true,
     };
@@ -317,6 +370,7 @@ export async function resolveSessionReference(params: {
   mainKey: string;
   requesterInternalKey?: string;
   restrictToSpawned: boolean;
+  mainTargetKey?: string;
 }): Promise<SessionReferenceResolution> {
   const rawInput = params.sessionKey.trim();
   if (rawInput === "current") {
@@ -327,6 +381,7 @@ export async function resolveSessionReference(params: {
         mainKey: params.mainKey,
         requesterInternalKey: params.requesterInternalKey,
         restrictToSpawned: false,
+        mainTargetKey: params.mainTargetKey,
       });
       if (resolvedByKey) {
         return resolvedByKey;
@@ -338,6 +393,7 @@ export async function resolveSessionReference(params: {
       mainKey: params.mainKey,
       requesterInternalKey: params.requesterInternalKey,
       restrictToSpawned: params.restrictToSpawned,
+      mainTargetKey: params.mainTargetKey,
     });
     if (resolvedBySessionId) {
       return resolvedBySessionId;
@@ -353,6 +409,7 @@ export async function resolveSessionReference(params: {
       mainKey: params.mainKey,
       requesterInternalKey: params.requesterInternalKey,
       restrictToSpawned: params.restrictToSpawned,
+      mainTargetKey: params.mainTargetKey,
     });
     if (resolvedByKey) {
       return resolvedByKey;
@@ -363,6 +420,7 @@ export async function resolveSessionReference(params: {
       mainKey: params.mainKey,
       requesterInternalKey: params.requesterInternalKey,
       restrictToSpawned: params.restrictToSpawned,
+      mainTargetKey: params.mainTargetKey,
     });
   }
 
@@ -371,11 +429,13 @@ export async function resolveSessionReference(params: {
     alias: params.alias,
     mainKey: params.mainKey,
     requesterInternalKey: params.requesterInternalKey,
+    mainTargetKey: params.mainTargetKey,
   });
   const displayKey = resolveDisplaySessionKey({
     key: resolvedKey,
     alias: params.alias,
     mainKey: params.mainKey,
+    mainTargetKey: params.mainTargetKey,
   });
   return { ok: true, key: resolvedKey, displayKey, resolvedViaSessionId: false };
 }

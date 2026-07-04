@@ -4,6 +4,7 @@ import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routin
 import {
   listSpawnedSessionKeys,
   resolveInternalSessionKey,
+  resolveMainAliasTargetKey,
   resolveMainSessionAlias,
 } from "./sessions-resolution.js";
 
@@ -57,6 +58,7 @@ export function resolveSandboxedSessionToolContext(params: {
 }): {
   mainKey: string;
   alias: string;
+  mainSessionKey: string;
   visibility: "spawned" | "all";
   requesterInternalKey: string | undefined;
   effectiveRequesterKey: string;
@@ -64,15 +66,24 @@ export function resolveSandboxedSessionToolContext(params: {
 } {
   const { mainKey, alias } = resolveMainSessionAlias(params.cfg);
   const visibility = resolveSandboxSessionToolsVisibility(params.cfg);
+  // Canonical "main" target for THIS requester's agent. Both the requester's
+  // own alias mapping and target resolution must use it, or the guard's exact
+  // key comparisons deny a session access to its own main (bare "main" vs
+  // "agent:<id>:main") and derive a phantom "main" agent id for cross checks.
+  const mainSessionKey = resolveMainAliasTargetKey({
+    cfg: params.cfg,
+    requesterInternalKey: params.agentSessionKey,
+  });
   const requesterInternalKey =
     typeof params.agentSessionKey === "string" && params.agentSessionKey.trim()
       ? resolveInternalSessionKey({
           key: params.agentSessionKey,
           alias,
           mainKey,
+          mainTargetKey: mainSessionKey,
         })
       : undefined;
-  const effectiveRequesterKey = requesterInternalKey ?? alias;
+  const effectiveRequesterKey = requesterInternalKey ?? mainSessionKey;
   const restrictToSpawned =
     params.sandboxed === true &&
     visibility === "spawned" &&
@@ -81,6 +92,7 @@ export function resolveSandboxedSessionToolContext(params: {
   return {
     mainKey,
     alias,
+    mainSessionKey,
     visibility,
     requesterInternalKey,
     effectiveRequesterKey,
@@ -215,6 +227,10 @@ function treeVisibilityMessage(action: SessionAccessAction): string {
   return `${actionPrefix(action)} visibility is restricted to the current session tree (tools.sessions.visibility=tree).`;
 }
 
+function treeUnverifiableMessage(action: SessionAccessAction): string {
+  return `${actionPrefix(action)} denied: could not list this session's spawned sessions to verify tree visibility (transient gateway error, not a policy change). Retry.`;
+}
+
 export async function createSessionVisibilityGuard(params: {
   action: SessionAccessAction;
   requesterSessionKey: string;
@@ -265,16 +281,23 @@ export async function createSessionVisibilityGuard(params: {
       };
     }
 
-    if (
-      params.visibility === "tree" &&
-      targetSessionKey !== params.requesterSessionKey &&
-      !spawnedKeys?.has(targetSessionKey)
-    ) {
-      return {
-        allowed: false,
-        status: "forbidden",
-        error: treeVisibilityMessage(params.action),
-      };
+    if (params.visibility === "tree" && targetSessionKey !== params.requesterSessionKey) {
+      // Fail closed when the spawned-session listing failed, but say so --
+      // a transient gateway error must not masquerade as a policy denial.
+      if (spawnedKeys === null) {
+        return {
+          allowed: false,
+          status: "forbidden",
+          error: treeUnverifiableMessage(params.action),
+        };
+      }
+      if (!spawnedKeys.has(targetSessionKey)) {
+        return {
+          allowed: false,
+          status: "forbidden",
+          error: treeVisibilityMessage(params.action),
+        };
+      }
     }
 
     return { allowed: true };
