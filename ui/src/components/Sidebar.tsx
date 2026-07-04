@@ -950,7 +950,14 @@ export default function Sidebar() {
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
-  const { resetChat } = useSession();
+  const { resetChat, selectedAgentId } = useSession();
+  // "New chat" composes for the scoped agent (set via the agent picker in the
+  // chat list below); main is the default and stays undecorated. The name is
+  // shown as a truncated suffix on the nav label.
+  const navAgents = useAgentList();
+  const scopedAgentId = selectedAgentId && selectedAgentId !== "main" ? selectedAgentId : null;
+  const scopedAgent = scopedAgentId ? navAgents.find((a) => a.id === scopedAgentId) : undefined;
+  const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgent?.identity?.name || scopedAgentId) : null;
   const { settings: siteSettings, initials, derivedAvatarUrl, userAvatarUrl } = useSiteSettings();
   // The uploaded operator avatar: the optimistic just-cropped dataURL if present,
   // otherwise the hosted `/__branding__/user-avatar.png` URL. Two component-local
@@ -1076,20 +1083,26 @@ export default function Sidebar() {
                   onClick={(e) => {
                     if (item.to === "/") {
                       e.preventDefault();
-                      resetChat();
-                      navigate("/");
+                      // Fresh chat for the scoped agent; bare "/" for main.
+                      resetChat(scopedAgentId ?? undefined);
+                      navigate(scopedAgentId ? `/chat/${scopedAgentId}` : "/");
                     }
                     // Standalone top-level item (no children): collapse any open
                     // menu section so a sibling section doesn't linger open.
                     if (!item.children) collapseMenus();
                   }}
                   className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 rounded-l-full"} flex items-center text-sm font-normal transition-colors ${newChatClasses}`}
-                  title={collapsed && !mobileOpen ? item.label : undefined}
+                  title={collapsed && !mobileOpen ? item.label : item.to === "/" && scopedAgentName ? `${item.label} – ${scopedAgentName}` : undefined}
                 >
                   <item.icon className={`w-5 h-5 shrink-0 ${iconColorClass}`} strokeWidth={2} />
                   {(!collapsed || mobileOpen) && (
                     <>
-                      <span className="flex-1">{item.label}</span>
+                      <span className="flex-1 min-w-0 truncate">
+                        {item.label}
+                        {item.to === "/" && scopedAgentName && (
+                          <span className={isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
+                        )}
+                      </span>
                       {item.to === "/automations" && activeFlowRunCount > 0 && (
                         <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))] text-[10px] font-semibold tabular-nums">
                           {activeFlowRunCount}

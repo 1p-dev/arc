@@ -78,8 +78,10 @@ interface SessionContextValue {
   newSession: (agentId: string) => void;
   /** Clear the active session entirely. */
   clearSession: () => void;
-  /** Clear the session AND bump chatNonce so the chat runtime remounts with a fresh key. */
-  resetChat: () => void;
+  /** Clear the session AND bump chatNonce so the chat runtime remounts with a
+   * fresh key. Pass an agentId to start the fresh chat scoped to that agent;
+   * defaults to main. */
+  resetChat: (agentId?: string) => void;
   /** Fork a session: copy transcript up to the given transcript seq and return the new session key. */
   forkSession: (sourceSessionKey: string, transcriptSeq?: number) => Promise<ForkResult>;
   /** Display title for the active chat session (set by the chat page). */
@@ -172,12 +174,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setChatTitle(null);
   }, []);
 
-  const resetChat = useCallback(() => {
+  const resetChat = useCallback((agentId?: string) => {
     clearSession();
     setChatActive(false);
-    // A fresh chat always starts with main -- without this the surface keeps
-    // whatever agent was last scoped (e.g. a coordinator from a job chat).
-    setSelectedAgentId("main");
+    // A fresh chat starts scoped to the given agent, defaulting to main --
+    // without this the surface keeps whatever agent was last scoped (e.g. a
+    // coordinator from a job chat). The typeof guard keeps a future
+    // `onClick={resetChat}` from smuggling an event object in as the id.
+    setSelectedAgentId(typeof agentId === "string" ? agentId : "main");
     setChatNonce((n) => n + 1);
   }, [clearSession]);
 
