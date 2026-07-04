@@ -5,11 +5,12 @@
 // filter / refresh) live here because they're runs-specific; the
 // parent page owns the tab strip and the PageShell.
 
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Pencil, RefreshCw, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -115,6 +116,8 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
   const [cancelTarget, setCancelTarget] = useState<FlowRun | null>(null);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState(0);
+  // Stops a context-menu-dismissing click from also navigating to the run.
+  const menuClosedAtRef = useRef(0);
 
   useEffect(() => { setPage(0); }, [filter]);
 
@@ -243,11 +246,23 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
             <tbody>
               {filtered.map((r) => {
                 const active = ACTIVE_STATUSES.includes(r.status);
+                // One action list drives the ⋮ dropdown and the row's right-click
+                // menu; the row click stays the primary "open run" action.
+                const rowActions: RowAction[] = [
+                  { key: "edit", label: "Edit flow", icon: Pencil, onSelect: () => openFlowEditor(r) },
+                ];
+                if (active) {
+                  rowActions.push({ key: "cancel", label: "Cancel run", icon: X, onSelect: () => setCancelTarget(r) });
+                }
                 return (
-                  <tr
+                  <RowActionsContextMenu
                     key={r.id}
+                    items={rowActions}
+                    onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+                  >
+                  <tr
                     className="border-t cursor-pointer hover:bg-muted/30 transition-colors"
-                    onClick={() => navigate(`/manage/flows/${r.id}`)}
+                    onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; navigate(`/manage/flows/${r.id}`); }}
                   >
                     <td className="px-2 py-1 font-medium">
                       <div className="flex items-center gap-2 max-w-[260px]">
@@ -281,34 +296,10 @@ export default function FlowRunsTable({ onTotalChange }: FlowRunsTableProps) {
                       {r.eventCount}
                     </td>
                     <td className="px-2 py-1 text-right whitespace-nowrap">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openFlowEditor(r);
-                        }}
-                        title="Edit flow"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </Button>
-                      {active && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-6 w-6"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCancelTarget(r);
-                          }}
-                          title="Cancel run"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </Button>
-                      )}
+                      <RowActionsDropdown items={rowActions} ariaLabel={`Actions for ${r.flowName}`} />
                     </td>
                   </tr>
+                  </RowActionsContextMenu>
                 );
               })}
             </tbody>
