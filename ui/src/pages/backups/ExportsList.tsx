@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Copy, Download, FileArchive, RefreshCw, Tras
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/card";
+import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import {
   useBackupApi,
   type Candidate,
@@ -330,7 +331,26 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
       ? "text-muted-foreground"
       : "text-[hsl(var(--status-warn))]";
 
+  // One action list for the ⋮ dropdown and the card's right-click menu.
+  // The inline Download-all button stays; per-part actions stay in the
+  // expanded sub-list.
+  const rowActions: RowAction[] = [];
+  if (rec.status === "ready") {
+    rowActions.push({
+      key: "download-all",
+      label: downloading ? "Downloading…" : "Download all",
+      icon: Download,
+      disabled: !parts || downloading,
+      onSelect: () => void downloadAll(),
+    });
+  }
+  rowActions.push(
+    { key: "rerun", label: "Re-run", icon: RefreshCw, onSelect: () => void rerun() },
+    { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => void del() },
+  );
+
   return (
+    <RowActionsContextMenu items={rowActions}>
     <Card className="rounded-lg border-border shadow-sm p-4">
       <div className="flex items-center gap-3">
         <button onClick={() => setExpanded((e) => !e)} className="p-1 text-muted-foreground hover:text-foreground">
@@ -354,12 +374,7 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
               {downloading ? "Downloading…" : "Download all"}
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={rerun} title="Re-run">
-            <RefreshCw className="w-4 h-4" />
-          </Button>
-          <Button variant="ghost" size="sm" onClick={del} title="Delete">
-            <Trash2 className="w-4 h-4" />
-          </Button>
+          <RowActionsDropdown items={rowActions} ariaLabel="Export actions" />
         </div>
       </div>
       {expanded && parts && (
@@ -389,6 +404,7 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
         </div>
       )}
     </Card>
+    </RowActionsContextMenu>
   );
 }
 
