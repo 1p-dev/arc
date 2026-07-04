@@ -68,13 +68,22 @@ if (existsSync(packsDir)) {
 // some of those exact faces (e.g. pool "general" == core general.webp
 // re-encoded), so hash matching alone can't bridge them: exclude by content
 // hash AND by same-name slug.
+// HISTORICAL core faces: assets that were removed from assets/avatars/ in
+// later releases but are still worn by agents on older installs (host.example.com's
+// `designer` agent wears the long-gone designer.webp, as a different-byte
+// copy the runtime guard can't hash-match). Reserved by name forever.
+const HISTORICAL_CORE_SLUGS = ["designer", "creative", "main"];
+
 const legacyDir = path.join(pluginRoot, "assets", "avatars");
-const reservedSlugs = new Set();
+const reservedSlugs = new Set(HISTORICAL_CORE_SLUGS);
 if (existsSync(legacyDir)) {
-  for (const f of readdirSync(legacyDir)) {
-    if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
-    reservedHashes.add(createHash("md5").update(readFileSync(path.join(legacyDir, f))).digest("hex"));
-    reservedSlugs.add(f.replace(/\.(webp|png|jpe?g)$/i, ""));
+  for (const dir of [legacyDir, path.join(legacyDir, "legacy")]) {
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) {
+      if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
+      reservedHashes.add(createHash("md5").update(readFileSync(path.join(dir, f))).digest("hex"));
+      reservedSlugs.add(f.replace(/\.(webp|png|jpe?g)$/i, ""));
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 {
-  "count": 164,
+  "count": 163,
   "avatars": [
     {
       "slug": "ai-lead-scoring-architect",
@@ -189,13 +189,6 @@
       "gender": "male",
       "description": "A rugged man in his thirties with wind-swept dark hair and a black leather jacket on a busy film set beside cameras and glowing timeline and storyboard panels, dynamic and driven; suits video producer, director, or post-production roles.",
       "category": "design"
-    },
-    {
-      "slug": "designer",
-      "name": "Zoe",
-      "gender": "female",
-      "description": "A stylish woman with a vivid blue-and-purple streaked undercut and a warm smile, framed by neon-lit monitors of colour wheels and palettes in a creative studio; suits graphic designer, brand creative, or art director roles.",
-      "category": "Orphan / pre-assembled"
     },
     {
       "slug": "dev-database",
