@@ -17,13 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useMessage } from "@assistant-ui/react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
+import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { cn } from "@/lib/utils";
 import { MessageCallbacksContext, NowContext } from "./contexts";
 import { ClipboardPreviewDialog } from "./clipboard";
@@ -154,9 +148,34 @@ export const MessageOverflowMenu = () => {
   // button then just fades into the slot, no reflow / page jump when it appears.
   if (!seqs.length) return <span className="w-7 h-7 shrink-0" aria-hidden />;
 
+  // Dropdown only — chat message bodies keep native right-click (text
+  // selection), so no RowActionsContextMenu here.
+  const rowActions: RowAction[] = [];
+  if (onForkAtMessage) {
+    rowActions.push({ key: "fork", label: "Fork from here", icon: GitFork, onSelect: () => onForkAtMessage(seqs) });
+  }
+  if (onRewindToMessage && message.role !== "user") {
+    rowActions.push({ key: "rewind", label: "Rewind to here", icon: RotateCcw, onSelect: () => onRewindToMessage(seqs) });
+  }
+  if (onDeleteMessage) {
+    rowActions.push({
+      key: "delete",
+      label: "Delete message",
+      icon: Trash2,
+      destructive: true,
+      separatorBefore: rowActions.length > 0,
+      onSelect: () => onDeleteMessage(seqs),
+    });
+  }
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+    <RowActionsDropdown
+      items={rowActions}
+      align="end"
+      arrow
+      contentClassName="min-w-[180px]"
+      ariaLabel="Message actions"
+      trigger={
         <button
           type="button"
           title="Message actions"
@@ -164,32 +183,8 @@ export const MessageOverflowMenu = () => {
         >
           <MoreHorizontal className="w-4 h-4" />
         </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-[180px]" arrow>
-        {onForkAtMessage && (
-          <DropdownMenuItem onClick={() => onForkAtMessage(seqs)}>
-            <GitFork className="w-4 h-4 mr-2" />
-            Fork from here
-          </DropdownMenuItem>
-        )}
-        {onRewindToMessage && message.role !== "user" && (
-          <DropdownMenuItem onClick={() => onRewindToMessage(seqs)}>
-            <RotateCcw className="w-4 h-4 mr-2" />
-            Rewind to here
-          </DropdownMenuItem>
-        )}
-        {onDeleteMessage && (onForkAtMessage || onRewindToMessage) && <DropdownMenuSeparator />}
-        {onDeleteMessage && (
-          <DropdownMenuItem
-            onClick={() => onDeleteMessage(seqs)}
-            className="text-destructive focus:text-destructive focus:bg-destructive/10"
-          >
-            <Trash2 className="w-4 h-4 mr-2" />
-            Delete message
-          </DropdownMenuItem>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+      }
+    />
   );
 };
 
