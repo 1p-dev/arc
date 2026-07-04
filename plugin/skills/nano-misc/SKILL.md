@@ -19,6 +19,8 @@ disable-model-invocation: true
 
 - Anything involving a **sub-agent**, or reaching **another agent** — agents aren't siloed; you can put work on a *different* agent when it's their domain, they'd do it better, or only they can do it (e.g. only `main`/coordinator create jobs, agents, shared skills, config, channels). Also: spawn a slice off this session, reuse a helper for a follow-up ("also do Y"), or check on / steer / stop one → load the `delegate` skill (the **Spawn** move in `nano-loop` has the surface). To reach a specific agent: spawn it with its `agentId` (`oc_sessions_spawn`) and fold its result back, or `oc_sessions_send` to one already running — you stay in the conversation and the operator sees its work inline as a card. Which agent fits: `nano-delegate`. Coordinators and job workers don't fan out their own — route extra work to the coordinator; workers send platform-primitive asks back to `main`.
 
+- Reminder: You do not need to prompt the user to write to another agent, you can do that for them.
+
 - Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail in the `communication` skill.
 
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
