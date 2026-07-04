@@ -96,6 +96,29 @@ src/
 - **Naming**: `use*` for hooks, `*Provider` for context wrappers, `*Page` or just the noun for pages.
 - **State**: server state in React Query, UI state in React Context, form state in React Hook Form.
 - **Utilities**: use the `cn()` helper from `@/lib/utils` for conditional class merging.
+- **React to a changed input at RENDER time, not in an effect.** A
+  `useEffect` that derives state (or a ref) from a changed prop/URL/scope
+  lands one committed paint LATE — the user sees a frame of stale UI (stale
+  rows under a new heading, the old agent's welcome, a fade that engages
+  after the flash it was meant to hide). Use the derived-state idiom instead:
+
+  ```tsx
+  const [seededKey, setSeededKey] = useState(key);
+  if (seededKey !== key) {           // during render, before children
+    setSeededKey(key);
+    setRows(CACHE.get(key) ?? []);   // new input's data in the SAME commit
+  }
+  ```
+
+  Pair it with a module-level cache when the data is fetched, so a revisited
+  key paints instantly and the fetch only refreshes the cache. This bit us
+  three times in one day (2026-07-04: `intendedAgentIdRef` vs the chat URL,
+  the sidebar scope crossfade, `playHeroIntro` replay) — full history in
+  [engram/inbox/2026-07-04-sidebar-nav-system-and-scope-cache-session.md](../engram/inbox/2026-07-04-sidebar-nav-system-and-scope-cache-session.md).
+  Corollary: one-shot entrance animations (`animate-*` with `fill: both`)
+  replay from their hidden first frame whenever a keyed subtree remounts —
+  a "played once" gate must actually clear (state), not just guard the first
+  mount of a component that never remounts.
 
 ## Scripts
 
