@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { toast } from "sonner";
 import { GatewayContext } from "@/gateway/store";
 import {
@@ -453,8 +454,15 @@ function TrashView({ onBack }: { onBack: () => void }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {entries.map((e) => (
-                  <TableRow key={e.path}>
+                {entries.map((e) => {
+                  // Right-click mirrors the inline Delete button; both open
+                  // the same rich purge-confirm Dialog.
+                  const rowActions: RowAction[] = [
+                    { key: "delete", label: "Delete", icon: Trash2, destructive: true, onSelect: () => setPurgeTarget(e) },
+                  ];
+                  return (
+                  <RowActionsContextMenu key={e.path} items={rowActions}>
+                  <TableRow>
                     <TableCell className="font-medium align-middle">{e.slug}</TableCell>
                     <TableCell className="text-xs text-muted-foreground align-middle">
                       {e.trashed_at ? formatTrashedAt(e.trashed_at) : "unknown"}
@@ -478,7 +486,9 @@ function TrashView({ onBack }: { onBack: () => void }) {
                       </Button>
                     </TableCell>
                   </TableRow>
-                ))}
+                  </RowActionsContextMenu>
+                  );
+                })}
               </TableBody>
             </Table>
           </Card>
