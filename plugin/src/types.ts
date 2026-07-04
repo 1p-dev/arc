@@ -16,6 +16,17 @@ export function isOAuthProvider(value: unknown): value is OAuthProvider {
   return typeof value === "string" && (OAUTH_PROVIDERS as readonly string[]).includes(value);
 }
 
+/** Credential-form storage providers: connected via a credentials form, no OAuth. */
+export const FORM_PROVIDERS = ["webdav", "s3", "sftp"] as const;
+
+export type FormProvider = (typeof FORM_PROVIDERS)[number];
+
+export function isFormProvider(value: unknown): value is FormProvider {
+  return typeof value === "string" && (FORM_PROVIDERS as readonly string[]).includes(value);
+}
+
+export type StorageProvider = OAuthProvider | FormProvider;
+
 export type OAuthSessionStatus = "pending" | "complete" | "failed";
 
 export type OAuthSession = {
@@ -34,7 +45,7 @@ export type WorkspaceRemote = {
   id: string;
   jobId?: string;
   remoteName: string;
-  provider: OAuthProvider;
+  provider: StorageProvider;
   label?: string;
   createdAt: string;
 };

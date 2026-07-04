@@ -32,6 +32,16 @@ export function registerWorkspaceMountActionRpcs(api: any): void {
     const { workspaceId, mountId } = params as { workspaceId: string; mountId: string };
     try {
       const db = getDb();
+      // Scope to the caller's workspace -- sync_operations has no workspaceId
+      // column, so without this check any client could read live progress
+      // (including transferring file names) for another workspace's mount.
+      const mount = db
+        .prepare("SELECT id FROM workspace_mount_points WHERE id = ? AND workspaceId = ?")
+        .get(mountId, workspaceId);
+      if (!mount) {
+        respond(false, { error: "mount_point_not_found", message: "Cloud folder not found." });
+        return;
+      }
       const op = db
         .prepare(
           "SELECT id, rcloneJobId, startedAt FROM sync_operations WHERE mountId = ? AND status = 'running' ORDER BY startedAt DESC LIMIT 1",

@@ -8,6 +8,7 @@ import type {
   OAuthProvider,
   OAuthSession,
   OAuthSessionStatus,
+  StorageProvider,
   SyncDirection,
   SyncOperation,
   SyncOperationStatus,
@@ -262,7 +263,7 @@ function parseRelayPayloadState(state: string): string {
   return payload;
 }
 
-function makeRemoteName(provider: OAuthProvider, jobId?: string): string {
+export function makeRemoteName(provider: string, jobId?: string): string {
   const base = jobId ? `${provider}-job-${jobId}` : `${provider}-global`;
   const normalized = base
     .toLowerCase()
@@ -305,7 +306,7 @@ function rowToWorkspaceRemote(row: Record<string, unknown>): WorkspaceRemote {
     id: row.id as string,
     jobId: (row.jobId as string) || undefined,
     remoteName: row.remoteName as string,
-    provider: row.provider as OAuthProvider,
+    provider: row.provider as StorageProvider,
     label: (row.label as string) || undefined,
     createdAt: row.createdAt as string,
   };
@@ -339,7 +340,7 @@ function rowToSyncOperation(row: Record<string, unknown>): SyncOperation {
   };
 }
 
-async function rcloneRc<T>(endpoint: string, payload: Record<string, unknown> = {}): Promise<T> {
+export async function rcloneRc<T>(endpoint: string, payload: Record<string, unknown> = {}): Promise<T> {
   const response = await fetch(`${resolveRcloneRcUrl()}/${endpoint}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -631,13 +632,16 @@ export async function workspaceRemotesDisconnect(params: {
   };
 }
 
-export async function workspaceProvidersList(): Promise<Array<{ provider: OAuthProvider; displayName: string; configured: boolean }>> {
+export async function workspaceProvidersList(): Promise<
+  Array<{ provider: OAuthProvider; displayName: string; configured: boolean; kind: "oauth" }>
+> {
   return OAUTH_PROVIDERS.map((provider) => {
     const { envPrefix, displayName } = PROVIDERS[provider];
     return {
       provider,
       displayName,
       configured: Boolean(optionalEnv(`${envPrefix}_CLIENT_ID`) && optionalEnv(`${envPrefix}_CLIENT_SECRET`)),
+      kind: "oauth" as const,
     };
   });
 }
