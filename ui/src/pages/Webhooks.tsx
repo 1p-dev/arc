@@ -6,6 +6,7 @@ import { useGateway } from "@/gateway/hooks";
 import { Copy, Trash2, RefreshCw, ExternalLink, ShieldCheck, ShieldOff, Webhook } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -383,8 +384,43 @@ export default function Webhooks() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={`${r.kind}:${r.name}:${r.subscriptionId ?? r.correlationId ?? r.runId ?? r.url}`} className="border-t border-slate-100">
+              {rows.map((r) => {
+                // Right-click menu mirroring the inline actions cell: the
+                // enable pill becomes a checkbox item, revoke keeps its
+                // window.confirm, and non-revocable rows explain themselves
+                // via a disabled item's hint.
+                const rowActions: RowAction[] = [];
+                if (REGISTRY_KINDS.has(r.kind) && r.id) {
+                  rowActions.push({
+                    key: "enabled",
+                    label: "Enabled",
+                    checked: r.enabled !== false,
+                    onSelect: () => void setEnabled(r, r.enabled === false),
+                  });
+                }
+                if (r.revocable) {
+                  rowActions.push({
+                    key: "revoke",
+                    label: "Revoke",
+                    icon: Trash2,
+                    destructive: true,
+                    separatorBefore: rowActions.length > 0,
+                    onSelect: () => void revoke(r),
+                  });
+                } else if (r.kind === "flow_trigger" || r.source === "config") {
+                  rowActions.push({
+                    key: "revoke",
+                    label: "Revoke",
+                    icon: Trash2,
+                    disabled: true,
+                    hint: r.kind === "flow_trigger" ? "flow-owned" : "config",
+                    separatorBefore: rowActions.length > 0,
+                    onSelect: () => {},
+                  });
+                }
+                return (
+                <RowActionsContextMenu key={`${r.kind}:${r.name}:${r.subscriptionId ?? r.correlationId ?? r.runId ?? r.url}`} items={rowActions}>
+                <tr className="border-t border-slate-100">
                   <td className="px-3 py-2">
                     <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium border ${KIND_BADGE[r.kind]}`}>
                       {labelForKind(r.kind)}
@@ -484,7 +520,9 @@ export default function Webhooks() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                </RowActionsContextMenu>
+                );
+              })}
             </tbody>
           </table>
         </div>
