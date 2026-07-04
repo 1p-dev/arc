@@ -19,6 +19,8 @@ import FoldPanel from "@/components/workspace/FoldPanel";
 import CloudFoldersDialog from "@/components/workspace/CloudFoldersDialog";
 import CloudMountsPanel from "@/components/workspace/CloudMountsPanel";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 type WorkspaceTab = "files" | "cloud" | "knowledge";
 
@@ -32,7 +34,45 @@ function isWorkspaceTab(v: string | null): v is WorkspaceTab {
   return v === "files" || v === "cloud" || v === "knowledge";
 }
 
+const WORKSPACE_FILES_ASSIST_DEF = defineAssist({
+  id: "workspace-files",
+  title: "Workspace files",
+  coverage: {
+    level: "partial",
+    notes:
+      "Reading, writing, editing, and searching files is fully supported through the workspace tools; " +
+      "uploading and downloading from the operator's machine, and connecting or syncing a cloud folder, " +
+      "are done on the page.",
+  },
+  summary:
+    "One workspace's file manager. The Files tab browses, uploads, downloads, previews, and searches the " +
+    "space; the Cloud sync tab lists the cloud folders synced into it and their status (sync now, full " +
+    "resync, detach); the Knowledge tab attaches a Fold semantic index. The assistant reads, writes, " +
+    "edits, and searches files here with the workspace tools; connecting and syncing a cloud drive are " +
+    "done on the page.",
+  skills: ["ui-workspaces"],
+  panel: {
+    title: "Workspace",
+    placeholder: "Ask about the files in this workspace…",
+    greeting: "I can read, edit, or search the files in this workspace.",
+  },
+  prompts: [
+    {
+      id: "search-this-workspace",
+      label: "Search these files",
+      mode: "draft",
+      prompt: "Search this workspace for: ",
+    },
+    {
+      id: "summarise-workspace",
+      label: "What's in here?",
+      prompt: "List what's in this workspace and give me a short summary of it.",
+    },
+  ],
+});
+
 export default function WorkspaceFiles() {
+  useAssistDefinition(WORKSPACE_FILES_ASSIST_DEF, "page");
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const navigate = useNavigate();
   // Deep-link: `/workspaces/<id>?path=<dir>` opens the explorer at that

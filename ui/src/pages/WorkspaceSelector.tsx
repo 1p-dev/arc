@@ -46,6 +46,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 // Constants
 
 const PAGE_SIZE = 30;
@@ -233,7 +235,45 @@ function FoldOverviewCard({
 }
 // Main page
 
+const WORKSPACES_ASSIST_DEF = defineAssist({
+  id: "workspaces",
+  title: "Workspaces",
+  coverage: {
+    level: "partial",
+    notes:
+      "Creating, reading, writing, and searching files is fully supported through the workspace tools; " +
+      "uploading from the operator's machine, connecting a cloud drive, choosing which folders sync, and " +
+      "running a sync are done on the page.",
+  },
+  summary:
+    "The Workspaces list: the file spaces agents read and write -- documents, data, and the outputs of a " +
+    "job. Each row opens to a file manager with Files, Cloud sync, and Knowledge tabs. From here the " +
+    "operator creates, pins, and deletes workspaces and connects cloud storage (OneDrive, Box, SharePoint, " +
+    "Google Drive, Dropbox, WebDAV, S3, SFTP). The assistant can create a workspace and read, write, and " +
+    "search files; connecting and syncing a cloud drive are done on the page.",
+  skills: ["ui-workspaces"],
+  panel: {
+    title: "Workspaces",
+    placeholder: "Ask about your files and workspaces…",
+    greeting: "I can make a workspace, find a file, or read and edit what's in one.",
+  },
+  prompts: [
+    {
+      id: "find-in-files",
+      label: "Find something in my files",
+      mode: "draft",
+      prompt: "Search my workspaces for: ",
+    },
+    {
+      id: "new-workspace",
+      label: "Make a new workspace",
+      prompt: "Help me set up a new workspace. Ask what it's for, then create it.",
+    },
+  ],
+});
+
 export default function WorkspaceSelector() {
+  useAssistDefinition(WORKSPACES_ASSIST_DEF, "page");
   const navigate = useNavigate();
   const api = useJobsApi();
   const { status } = useGatewayStatus();

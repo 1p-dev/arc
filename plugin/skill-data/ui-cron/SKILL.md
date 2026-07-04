@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 Recurring jobs that run themselves on a schedule -- a daily summary, a weekly cleanup, an hourly check. The page lists each job with its schedule and lets the operator create, edit, run-now, and delete. Talk to the operator about "things that run on a schedule", not cron expressions, unless they go technical.
 
+Opening a job (its row, or the `/cron/<jobId>` route) shows its **run history** -- past fires with their outcome; the `/cron/<jobId>/<runTs>` route links straight to one specific run. Use these when the operator asks "did last night's job run" or "what happened on that run" -- point them at the exact run rather than the whole list.
+
 ## Acting on this page
 
 The `oc_cron` tool is the schedule surface, and the `cron-scheduling` skill has the syntax and the common patterns. The agent owns this surface end to end: you can create a job, change its schedule, run it now, and remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule yourself rather than making them write it.

@@ -1,6 +1,6 @@
 ---
 name: ui-workspaces
-description: "The Workspaces area (/workspaces and a workspace's files): the file spaces agents read and write -- create, browse, upload, preview, and attach cloud storage or a Fold index. The workspace tools do the file work; the git-workspace skill covers tracked (git) workspaces."
+description: "The Workspaces area (/workspaces and a workspace's files): the file spaces agents read and write, plus cloud folders synced in from a connected drive. The list page creates workspaces and connects cloud storage; a workspace opens on Files, Cloud sync, and Knowledge tabs. The workspace tools do the file work; connecting and syncing a cloud drive are operator actions on the page. The git-workspace skill covers tracked (git) workspaces."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -10,15 +10,30 @@ disable-model-invocation: true
 
 # Workspaces (/workspaces)
 
-The file spaces agents work in -- a place to keep documents, data, and the outputs of a job. The list page shows every workspace (create, delete, pin, attach cloud storage, attach a Fold index); opening one is a file manager (browse, upload, preview) with a Fold panel. Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.
+The file spaces agents work in -- somewhere to keep documents, data, and the outputs of a job. Two surfaces:
+
+- **The list** (`/workspaces`) -- every workspace, with create, pin, delete, and a **Connect storage** button for cloud drives. Connected drives show as chips along the top; a workspace is typed Default, Manual, Agent, or Job.
+- **A workspace** (`/workspaces/<id>`) -- opens on three tabs: **Files** (browse, upload, download, preview, search), **Cloud sync** (the cloud folders synced into this space, with their status), and **Knowledge** (a Fold semantic index over the space).
+
+Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.
 
 ## Acting on this area
 
-The file work runs through tools: the `workspace_list` tool finds a workspace (use it first -- the others need the workspace's id), then the `workspace_list_files`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, and `workspace_search` tools read and change files, and the `workspace_create` tool makes a new space. The page reflects what you change, so prefer doing the edit over describing it. The operator can see the file tree, so lead with what they want done, not a recital of it.
+The file work runs through tools. Use the `workspace_list` tool first -- every other file tool needs the workspace's id. Then the `workspace_list_files`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, and `workspace_search` tools read and change files; the `workspace_show` and `workspace_preview` tools put a file in front of the operator; and the `workspace_create`, `workspace_update`, and `workspace_delete` tools manage the spaces themselves. The page reflects what you change, so prefer doing the edit over describing it. The operator can see the file tree, so lead with what they want done, not a recital of it.
+
+## Cloud folders (the Cloud sync tab)
+
+A workspace can have folders from a cloud drive **synced into it** -- OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, or SFTP. Connecting and syncing is the operator's job, on the page:
+
+1. **Connect a drive** with the **Connect storage** button -- OAuth sign-in for the big providers, or a credential form for WebDAV, S3, and SFTP. Only the providers this instance has set up are offered.
+2. **Choose which folders** sync in, and a direction -- **two-way**, **download** (cloud into the workspace), or **upload** (workspace out to the cloud).
+3. Each synced folder then shows its state on the **Cloud sync** tab -- when it last synced, live progress with an ETA while a sync runs, and buttons for **sync now** (incremental), **full resync** (re-baseline both sides, slow), and **detach** (unlinks the folder but keeps the local copy).
+
+There is **no tool for connecting or syncing a cloud drive** -- that is done on the page. But once a folder is synced in, its contents are just workspace files: read, write, and search them with the file tools above. If a folder is failing to sync, its row shows the error text -- relay that; the operator fixes it on the page.
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/settings/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Fold index](/settings/fold)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
 - Fold index -- `/settings/fold`
 - Agents -- `/agents`
@@ -30,4 +45,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 - The `git-workspace` skill -- workspaces that are git repositories (branch, status, clone), for when the operator's space is a tracked repo rather than a plain folder.
 
-Coverage is partial: creating, reading, writing, and searching files are fully supported; uploading from the operator's machine and attaching cloud storage are done on the page.
+Coverage is partial: creating, reading, writing, and searching files are fully supported through the tools; uploading from the operator's machine, connecting a cloud drive, choosing which folders sync, running a sync, and attaching a Fold index are done on the page.

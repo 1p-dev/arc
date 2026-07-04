@@ -7,6 +7,8 @@ import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
 import { useGateway } from "@/gateway/hooks";
 import { cn } from "@/lib/utils";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
  * /manage/observe — LLM trace viewer.
@@ -124,7 +126,35 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+const OBSERVE_ASSIST_DEF = defineAssist({
+  id: "manage-observe",
+  title: "Observe",
+  coverage: {
+    level: "info",
+    notes:
+      "A read-only diagnostic. It shows exactly what each agent turn was sent; no agent action is wired, " +
+      "and the operator drives it.",
+  },
+  summary:
+    "The Observe page: a trace viewer over captured agent turns. Each entry is one turn -- provider and " +
+    "model, the exact system prompt, the last user turn, the full set of tools the agent had (name, " +
+    "description, and schema), and input/output token counts. It is a diagnostic for seeing what an agent " +
+    "actually received, filterable by agent and newest-first.",
+  context:
+    "This is a developer-facing diagnostic (shown only when development mode is on). Captures appear " +
+    "automatically after any agent answers a prompt -- there is nothing to configure and no tool to run " +
+    "here. Use it to answer 'what did this agent actually get sent' questions: which model served the " +
+    "turn, what the system prompt and tools were, and how many tokens went in and out. If it says the " +
+    "gateway plugin is not loaded, the capture backend is unavailable until the plugin is rebuilt and the " +
+    "gateway restarted. For token spend across the platform, the Usage page is the place, not this one.",
+  panel: {
+    title: "Observe",
+    placeholder: "Ask about a captured turn…",
+  },
+});
+
 export default function Observe() {
+  useAssistDefinition(OBSERVE_ASSIST_DEF, "page");
   const gw = useGateway();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [total, setTotal] = useState(0);

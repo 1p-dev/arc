@@ -38,6 +38,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `chat`, `advanced`. |
+| `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together. Each card links into the specific run/flow/job. When it's empty, the operator sets automations up by asking an agent. |
 | `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
 | `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`. Lowercase path segments, not querystring. |
@@ -54,8 +55,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
-| `/workspaces` | Workspaces list | All workspaces. Create, delete, pin, attach cloud, attach Fold. |
-| `/workspaces/<workspaceId>` | Workspace files | Drag-and-drop file manager + viewer + Fold panel for one workspace. |
+| `/workspaces` | Workspaces list | All workspaces. Create, delete, pin, and **Connect storage** for a cloud drive (OneDrive, Box, SharePoint, Google Drive, Dropbox, WebDAV, S3, SFTP). |
+| `/workspaces/<workspaceId>` | Workspace files | One workspace on three tabs — **Files** (drag-and-drop manager + viewer), **Cloud sync** (cloud folders synced into it, with status), and **Knowledge** (Fold index). |
 
 > For linking to a file **inside** a workspace, do not build a `/workspaces/<id>/<path>` URL — use a `workspace://` link instead (see `channel-webchat`). The `/workspaces/<id>` route opens the browser at the workspace root.
 
@@ -74,14 +75,18 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/alerts` | Alerts | Alert rules. |
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
-| `/manage/messaging` | Messaging | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
+| `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
 | `/cron` | Scheduled Jobs | Cron jobs. Create, edit, run-now, delete. |
+| `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
+| `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
 
 ## Advanced / debug
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
+| `/devices` | Devices | Paired devices — pair a new one or revoke access. |
 | `/backups` | Backups | Snapshot / restore platform state. |
+| `/manage/observe` | Observe | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts (development-mode). |
 | `/debug/sessions` | Sessions | Raw session browser — transcripts, metadata, token counts (dev-mode). |
 | `/debug/logs` | System Logs | Live-tailing log viewer (dev-mode). |
 | `/test-voice` | Test Voice | Voice diagnostics. |
@@ -94,12 +99,14 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 |-------|-----|
 | `/settings` | Site (default — name, branding, profile) |
 | `/settings/providers` | Providers — connect LLM providers (OAuth / API keys); drag cards to set the provider ORDER (drives the implicit default); each card shows its default model + masked account. |
-| `/settings/models` | Models → Default — the catch-all model chain (primary + fallbacks). Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
-| `/settings/models/routing` | Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
-| `/settings/models/simulate` | Models → Simulate — try a context, see which rule matches and which models run. |
+| `/settings/models` | Agent Models → Default — the catch-all model chain (primary + fallbacks) agents run on. Tab is labelled **Agent Models**. Edits AUTO-SAVE (no Apply button). With no chain set, a read-only panel shows the implicit default ("first provider, first model") that will run. |
+| `/settings/models/routing` | Agent Models → Advanced Routing — first-match rules picked from human scenarios (Coordinator, Job workers, Voice calls, Telegram, ...) or advanced conditions (agent/surface/task/...); rules auto-save; non-agentic chains get a red warning banner. |
+| `/settings/models/simulate` | Agent Models → Simulate — try a context, see which rule matches and which models run. |
+| `/settings/images` | Image Models — the model used for image generation (the `image_generate` tool). Separate from the Agent Models chain. |
 | `/settings/voice` | Voice — ElevenLabs health, per-agent voice config. |
 | `/settings/appearance` | Appearance — theme, dev-mode toggle. |
 | `/settings/search` | Search — Session Index config, reindex. |
+| `/settings/fold` | Fold — semantic index status: connection state, indexed projects, per-project stats. |
 | `/settings/gateway` | Gateway — restart gateway. |
 
 ## Deep-link patterns — quick reference
@@ -110,6 +117,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
 - **Flow run** — `/manage/flows/<runId>`
+- **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from `memory_system_list`, not the title)
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)

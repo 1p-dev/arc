@@ -24,4 +24,6 @@ The Manage menu groups the platform's operational surfaces, each its own route a
 
 Flows, Webhooks and Alerts have no dedicated page skill: the platform skill named above holds the real material, and those pages are mostly monitoring or configuration the operator drives.
 
+**Observe** (`/manage/observe`, shown only in development mode) is a read-only LLM trace viewer -- for each agent turn, the exact system prompt, the last user turn, the tools that were loaded, and token counts. It has no skill and no agent action: its own page assistant carries the material, and the operator reads it. For platform-wide token spend, that is the Usage page, not Observe.
+
 Standing rule from the `ui-assistant` skill: the operator can see the page. Don't open by reciting the rows on screen -- answer the question, act with your tools, and name only what the page is not currently showing.

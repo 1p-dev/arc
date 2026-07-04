@@ -16,7 +16,16 @@ The durable things agents remember -- decisions, preferences, facts -- grouped b
 
 - **Save a memory.** When the operator wants the assistant to remember something, the `save_memory` tool writes it -- the entry appears on the page without a refresh. This is the common action.
 - **Inspect / manage systems.** The `memory_system_list` and `memory_system_get` tools list and read systems; the `memory_system_settings_get` and `memory_system_settings_set` tools read and adjust how a system behaves. Use them to answer "what does agent X remember" or to change a system's behaviour. To send the operator to one specific system, link its `/manage/memories/<slug>` route (per `web-ui-pages`) rather than the bare list.
+- **Reconcile from disk.** If a system's entries on the page look out of step with its files, the `memory_system_rescan` tool re-reads the folder and rebuilds the registry -- the same thing the page's **Rescan** button does.
 - The operator edits or deletes individual entries on the page itself; that is their action, not a tool call you make for them.
+
+## A single memory system (`/manage/memories/<slug>`)
+
+Opening one system shows its entries, a **Search** tab that runs the same recall the agents use (the `context_search` tool, scoped to that system), and its **Fold binding** -- the semantic index that makes recall work.
+
+- A system recalls well only when it is **attached to a Fold project**. The detail view shows whether one is attached and flags a broken or missing binding; when none is attached, the `memory_system_attach_fold` tool binds one (the page's **Attach** panel does the same), after which agents can semantically recall from it.
+- To move a system to a different Fold project without re-indexing it, the `fold_relocate` tool re-homes the binding.
+- When recall is missing entries the operator can plainly see on disk, the fix is usually an attach then a rescan -- the binding first, then the reconcile.
 
 ## Related places
 

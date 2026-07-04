@@ -15,12 +15,26 @@ The shell that stays on screen around whatever page is open. It has no route of 
 | Region | Skill | What it holds |
 |---|---|---|
 | Top bar | the `ui-header` skill | logo/home, search, chat pin/rename, the usage chips and signed-in account, notes/inbox/jobs shortcuts |
-| Left sidebar | -- (here) | the main navigation and recent chats (below) |
+| Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
 | Mobile bar | -- (here) | on a narrow screen the sidebar and profile collapse into the top bar; the same items, folded |
 
 ## The sidebar
 
-The left navigation, grouped: the everyday destinations (new chat, agents, jobs), the Manage group (flows, contacts, memories, messaging, scheduled jobs, webhooks, alerts), and -- behind the Advanced/Development flags -- the diagnostic pages. Below the nav sits the recent-chats list (pin, rename, fork, delete a chat) and the account footer. The operator can see it; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.
+The left navigation, grouped:
+
+- **Everyday** -- Dashboard, New chat, Agents, and **Automations** (which expands to Active, Flows, Jobs, and Scheduled).
+- **Manage** -- Memories, Workspaces, Alerts, Contacts, Webhooks, Communications (the messaging connections), Skills, Usage, and Messages.
+- **Advanced / Development** (behind the operator's dev toggles) -- Devices, Backups, and the diagnostic pages (system logs, sessions, Voice, Observe).
+
+Only one section opens at a time -- opening one collapses the rest.
+
+Below the nav sits the **recent-chats list** (pin, rename, fork, delete a chat), and just above it an **agent scope switcher**:
+
+- The switcher shows who the chat list is scoped to -- **All agents** (every agent's chats) or a single agent, with its avatar and name. Tap it to pick.
+- Picking an agent filters the recent and pinned lists to that agent and -- on a new or blank chat -- also aims the composer at them, so **New chat** starts a chat with that agent (the New-chat label then carries the agent's name). **All agents** is a list filter only; it never changes who a chat is with.
+- The picker follows the one-open-menu rule: opening it closes any open nav section, and a nav click closes it.
+
+The account footer sits at the bottom. The operator can see all of this; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.
 
 ## Coverage
 

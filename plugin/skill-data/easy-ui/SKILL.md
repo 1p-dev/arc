@@ -13,17 +13,16 @@ The Easy UI is a single-page web app. The left sidebar holds navigation and the 
 
 ## Sidebar layout
 
-The sidebar is grouped into top-level entries, a **Manage** expander, and an **Advanced** expander. Recent chat sessions are listed underneath, grouped by day.
+The sidebar is grouped into top-level entries, a **Manage** expander, and an **Advanced** expander. Below the nav sits an **agent scope switcher** (choose "All agents" or one agent — it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and the recent chat sessions, grouped by day.
 
 ### Top level
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Chat** | `/` or `/chat/*` | The main conversation surface. Chats with an agent (default is the main agent, **Agency**). Recent sessions appear in the sidebar below; clicking one reopens the conversation. |
-| **Jobs** | `/jobs` | Browse and manage all jobs on the platform. Filters: All / Active / Completed / Archived. Search bar. Each row shows the job's title, description, run + task counts, active-count chip, and agents on the team. Click a job to open its detail page. |
-| **Jobs → Messages** | `/activity` | Cross-job message / activity feed. The operator's inbox for "operator" sentinel messages and agent-to-agent traffic. |
+| **Dashboard** | `/dashboard` | Landing dashboard — active jobs, recent agents, quick actions. |
+| **New chat** | `/` or `/chat/*` | The main conversation surface. Chats with an agent (default is the main agent, **Agency**). Recent sessions appear in the sidebar below; clicking one reopens the conversation. |
 | **Agents** | `/agents` | Grid of every agent (default team + forged). Shows avatar, name, role, model, and recent-activity indicator. Click an agent to open their detail page (`/agents/:name`). |
-| **Agents → Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
+| **Automations** | `/automations` | Overview of active + recent automations. Expands to **Active** (`/automations`), **Flows** (`/manage/flows`), **Jobs** (`/jobs`), and **Scheduled** (`/cron`). Cards link into the specific run/flow/job. |
 
 ### Manage (expander)
 
@@ -31,22 +30,28 @@ The Manage group is where operators tend to live when they are shaping the platf
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, attach cloud storage, attach Fold. Click a workspace to open its files (`/workspaces/:id`). |
-| **Flows** | `/manage/flows` | Live + historical Flowdown artifact runs. Filters (All / Active / Completed / Failed), search, server-side pagination (20/page). Click a run to open its detail with live visualiser, runtime logs, saved result, and event log (`/manage/flows/:runId`). |
-| **Scheduled Jobs** | `/cron` | Cron jobs. Create, edit, run-now, delete. Shows next fire time, last run, target agent, delivery mode. Has presets for morning briefing, nightly report, weekly digest. |
-| **Communication** | `/manage/communication` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
+| **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system (one per agent). Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
+| **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
+| **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
+| **Contacts** | `/manage/contacts` | Contacts directory. |
+| **Webhooks** | `/manage/webhooks` | Inbound webhook endpoints that trigger flows / agents. |
+| **Communications** | `/manage/messaging` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
+| **Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
+| **Messages** | `/activity` | Cross-job message / activity feed. The operator's inbox for "operator" sentinel messages and agent-to-agent traffic. |
 
 ### Advanced (expander)
 
-Always shows **Backups**. The dev-mode toggle (in Settings → Appearance) reveals additional surfaces.
+Always shows **Devices** and **Backups**. The dev-mode and development toggles (in Settings → Appearance) reveal additional surfaces.
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
+| **Devices** | `/devices` | Paired devices — pair a new one or revoke access. |
 | **Backups** | `/backups` | Snapshot / restore platform state. Create a backup, browse previous ones, download, restore. |
 | **Sessions** *(dev mode)* | `/debug/sessions` | Raw session browser — every agent session with transcripts, metadata, token counts. For debugging agent behaviour. |
 | **System Logs** *(dev mode)* | `/debug/logs` | Live-tailing platform log viewer with filters. |
 | **Voice** *(dev mode)* | `/voice` | Standalone voice-chat page. Regular voice usage sits inline in chat; this is the dedicated page for voice-only interaction and diagnostics. |
+| **Observe** *(development mode)* | `/manage/observe` | Read-only LLM trace viewer — per agent turn, the system prompt, last user turn, tools loaded, and token counts. |
 
 ## Other pages
 
@@ -57,10 +62,10 @@ Routes not in the sidebar but reachable from the UI:
 | `/agents/new` | **Agent Forge** — create a new agent. Pick name, avatar, role, strengths, tool profile, initial skills. |
 | `/agents/:name/*` | **Agent detail** — conversation history with that agent, their profile, tool list, voice config, prompt config, danger zone (delete). |
 | `/jobs/:jobId` | **Job detail** — plan, team, runs, tasks, messages, activity, and per-task session transcripts. Approve or reject planned tasks here. |
-| `/workspaces/:workspaceId` | **Workspace files** — drag-and-drop file manager, file viewer, Fold panel (attach / detach / reindex / search / stats). |
+| `/workspaces/:workspaceId` | **Workspace files** — one workspace on three tabs: **Files** (drag-and-drop manager + viewer), **Cloud sync** (cloud folders synced in, with status: sync now / full resync / detach), and **Knowledge** (Fold attach / detach / reindex / search / stats). |
 | `/manage/flows/:runId` | **Flow run detail** — live visualiser + right rail with run metadata, source/build traceability, inputs, progress, saved result, and event log. Events and step rows pan the canvas to the matching card when step information is available. |
 | `/search` | Dashboard / global search — active-job count, unread messages, recent agents, cross-index search box. |
-| `/settings/*` | **Settings** — tabs for Providers (credentials + auth-profile order), Models (the Model Router: `/settings/models` default chain, `/settings/models/routing` rules + simulator), Voice (health + per-voice), Appearance (theme, dev mode, site name), Search (Session Index config), plus a gateway restart action. |
+| `/settings/*` | **Settings** — tabs for Providers (credentials + auth-profile order), **Agent Models** (the Model Router: `/settings/models` default chain, `/settings/models/routing` rules + simulator), **Image Models** (`/settings/images` — the image-generation model), Voice (health + per-voice), Appearance (theme, dev mode, site name), Search (Session Index config), Fold (`/settings/fold` — semantic index status), plus a gateway restart action. |
 
 ## The chat page in detail
 
@@ -79,10 +84,12 @@ The chat page is the default and the one the user spends most time on.
 Settings (`/settings`) is tabbed:
 
 - **Providers** — connect LLM providers (token paste / OAuth / CLI / custom API key). Test credentials via the passthrough agent. See which providers have OAuth refresh available. Reorder provider auth profiles when a provider has multiple.
-- **Models** — the Model Router. "Default" sub-tab (`/settings/models`): the catch-all chain (primary + fallbacks, drag to reorder). "Advanced Routing" (`/settings/models/routing`): ordered first-match rules (conditions on agent / surface / voice / task / job / flow / channel AND together; rows drag to reorder, switch to enable, pencil opens the rule editor modal), per-rule roles with red warnings for weak models, and named lists. "Simulate" (`/settings/models/simulate`): try a context and see which rule matches. Changes apply on the next message — no restart.
+- **Agent Models** — the Model Router (tab labelled "Agent Models"). "Default" sub-tab (`/settings/models`): the catch-all chain (primary + fallbacks, drag to reorder). "Advanced Routing" (`/settings/models/routing`): ordered first-match rules (conditions on agent / surface / voice / task / job / flow / channel AND together; rows drag to reorder, switch to enable, pencil opens the rule editor modal), per-rule roles with red warnings for weak models, and named lists. "Simulate" (`/settings/models/simulate`): try a context and see which rule matches. Changes apply on the next message — no restart.
+- **Image Models** (`/settings/images`) — the model used for image generation, separate from the Agent Models chain.
 - **Voice** — ElevenLabs health, default voice assignments per agent, voice config.
 - **Appearance** — theme (light / dark), site name + description, developer mode toggle.
 - **Search** — Session Index configuration (reindex, limits).
+- **Fold** (`/settings/fold`) — semantic index status: connection state, indexed projects, per-project stats.
 - **Gateway** — restart the gateway (with confirmation).
 
 ## The update banner
@@ -105,7 +112,7 @@ Knowing the UI lets you give the user useful next-step pointers:
 
 - "I'll kick off that long-running piece as a **job** — you can watch it at `/jobs/:id` and approve the plan before anything destructive runs."
 - "I've started a flow — you can see it running live at `/manage/flows` and click through to watch the logs, result, and visualiser."
-- "Connect Slack at `/manage/communication` and I can ping you there when this finishes."
+- "Connect Slack at `/manage/messaging` and I can ping you there when this finishes."
 - "Your **scheduled tasks** live at `/cron` — jump there to see what's set to run and when; you can run any of them now from the row actions."
 - "Enable dev mode in `Settings → Appearance` to get the Sessions / System Logs surfaces; I can then point you at the exact session where that happened."
 - "Attach Fold to your workspace from `/workspaces/:id` and I'll start finding matches by meaning instead of keyword."

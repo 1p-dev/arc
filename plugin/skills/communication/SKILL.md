@@ -1,6 +1,6 @@
 ---
 name: communication
-description: "The unified way to reach the human operator -- ask questions, send notifications, configure channels. When anything in the system (an agent, a flow, a cron job, a webhook) needs the operator, it comes through here. Covers operator_ask / operator_notify / operator_open_chat / operator_channel_config tools, the /manage/communication UI, routing across Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE / in-app, and how replies flow back."
+description: "The unified way to reach the human operator -- ask questions, send notifications, configure channels. When anything in the system (an agent, a flow, a cron job, a webhook) needs the operator, it comes through here. Covers operator_ask / operator_notify / operator_open_chat / operator_channel_config tools, the /manage/messaging UI, routing across Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE / in-app, and how replies flow back."
 metadata:
   openclaw:
     emoji: "📨"
@@ -48,7 +48,7 @@ This skill is that way. It owns three things:
 
 1. **Reaching the operator.** Agents call `operator_ask` to put a question and wait for a reply, or `operator_notify` to send a one-way alert. Flows use the `ASK OPERATOR` primitive (same plumbing underneath).
 2. **Configuring how the operator wants to be reached.** The LLM configures channels (Telegram chat id, Slack user id, etc.) and per-urgency routing via `operator_channel_config`. The operator can also do this themselves in the UI.
-3. **The UI at `/manage/communication`.** A three-tab page under the Manage sidebar section: "What to send where" (routing), "Where to reach you" (channels + targets + test sends), "Recent messages" (history). Everything the tool does, the operator can do from there.
+3. **The UI at `/manage/messaging`.** A three-tab page under the Manage sidebar section: "What to send where" (routing), "Where to reach you" (channels + targets + test sends), "Recent messages" (history). Everything the tool does, the operator can do from there.
 
 Outcome: whoever is using the system (agent, flow, cron, webhook) has one function call and gets a human answer back regardless of which device the operator is on. Replies on any channel -- Telegram, Slack, email, or the in-app bell -- route back to the original asker and unblock them.
 
@@ -185,7 +185,7 @@ config keys or IDs; see the operator-language preference.)
 
 ---
 
-## The UI -- `/manage/communication`
+## The UI -- `/manage/messaging`
 
 There is a dedicated page under the Manage sidebar section. Everything `operator_channel_config` does, the operator can do from there:
 
@@ -195,7 +195,7 @@ There is a dedicated page under the Manage sidebar section. Everything `operator
 
 **When to send them to the UI** vs running the tool yourself:
 
-- The operator says "I'll set it up" -> point them at `/manage/communication` and stop. They don't want an agent asking for their chat id one field at a time.
+- The operator says "I'll set it up" -> point them at `/manage/messaging` and stop. They don't want an agent asking for their chat id one field at a time.
 - The operator says "configure it for me" / "set my Telegram chat to X" / "route critical alerts to Slack" -> use `operator_channel_config` directly.
 - Either way, a pending request shows up in the bell-icon popover too, not just the page.
 
@@ -213,7 +213,7 @@ A flow needs the `channel:operator` capability declared in its `## Requires` blo
 - channel:operator
 ```
 
-The capability is satisfied iff the operator has at least one channel configured. If they have not, the linter will fail the flow -- tell them to configure Telegram / Slack / in-app via `/manage/communication` or via `operator_channel_config`.
+The capability is satisfied iff the operator has at least one channel configured. If they have not, the linter will fail the flow -- tell them to configure Telegram / Slack / in-app via `/manage/messaging` or via `operator_channel_config`.
 
 ---
 
@@ -279,10 +279,10 @@ If the operator replies via the in-app UI, no token or quote-reply is needed -- 
 
 | Symptom | Check |
 |--------|-------|
-| Flow stuck waiting for operator, operator says they saw nothing | `/manage/communication` -> Pending requests. If the row is there but channels list is empty, no channel is configured. If channels are listed, test each one. |
+| Flow stuck waiting for operator, operator says they saw nothing | `/manage/messaging` -> Pending requests. If the row is there but channels list is empty, no channel is configured. If channels are listed, test each one. |
 | Operator replied on Telegram but the flow did not resume | Look at the inbound message -- did it contain the `#OP-<token>`? Forwarding or quote-stripping can remove it. Ask them to reply directly. |
 | `operator_ask` returned `pending` but the operator claims they answered | Check `operator.getRequest({ requestId })`. If status is still `pending`, the inbound never reached the plugin. Check the per-channel inbound log. |
-| `channel:operator` capability check failing on a flow | The operator has no configured channels. Tell them to add at least one (`/manage/communication`). |
+| `channel:operator` capability check failing on a flow | The operator has no configured channels. Tell them to add at least one (`/manage/messaging`). |
 | Pending-request count growing with no replies | Agent is over-asking. Consider whether `operator_notify` is more appropriate, or batch questions. |
 
 ---
