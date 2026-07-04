@@ -1,11 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Cloud, Loader2, X } from "lucide-react";
+import { Cloud, Database, Loader2, Server, TerminalSquare, X } from "lucide-react";
 import { toast } from "sonner";
-import type { OAuthProvider, WorkspaceRemote } from "@/gateway/jobsApi";
+import type {
+  FormProvider,
+  OAuthProvider,
+  ProviderFormField,
+  StorageProvider,
+  WorkspaceProviderStatus,
+  WorkspaceRemote,
+} from "@/gateway/jobsApi";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useOAuthConnect } from "@/hooks/useOAuthConnect";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
+import FormConnectModal from "@/components/workspace/FormConnectModal";
 
 interface ConnectStorageButtonProps {
   /** Legacy: tie the remote to a specific job. */
@@ -71,6 +79,19 @@ function GitHubGlyph({ className }: { className?: string }) {
   );
 }
 
+// Form providers have no brand mark — neutral lucide glyphs instead.
+function WebdavGlyph({ className }: { className?: string }) {
+  return <Server className={`text-muted-foreground ${className ?? ""}`} aria-label="WebDAV" />;
+}
+
+function S3Glyph({ className }: { className?: string }) {
+  return <Database className={`text-muted-foreground ${className ?? ""}`} aria-label="S3 storage" />;
+}
+
+function SftpGlyph({ className }: { className?: string }) {
+  return <TerminalSquare className={`text-muted-foreground ${className ?? ""}`} aria-label="SFTP" />;
+}
+
 const PROVIDER_GLYPHS: Record<OAuthProvider, ({ className }: { className?: string }) => JSX.Element> = {
   gdrive: GoogleDriveGlyph,
   dropbox: DropboxGlyph,
@@ -78,21 +99,42 @@ const PROVIDER_GLYPHS: Record<OAuthProvider, ({ className }: { className?: strin
   box: BoxGlyph,
 };
 
+const FORM_PROVIDER_GLYPHS: Record<FormProvider, ({ className }: { className?: string }) => JSX.Element> = {
+  webdav: WebdavGlyph,
+  s3: S3Glyph,
+  sftp: SftpGlyph,
+};
+
 const OAUTH_PROVIDER_IDS: OAuthProvider[] = ["gdrive", "dropbox", "onedrive", "box"];
 
+const FORM_PROVIDER_IDS: FormProvider[] = ["webdav", "s3", "sftp"];
+
+function isFormProvider(id: StorageProvider | "github"): id is FormProvider {
+  return (FORM_PROVIDER_IDS as string[]).includes(id);
+}
+
 const SERVICES: Array<{
-  id: OAuthProvider | "github";
+  id: StorageProvider | "github";
+  kind: "oauth" | "form" | "github";
   label: string;
   glyph: ({ className }: { className?: string }) => JSX.Element;
   available: boolean;
 }> = [
   ...OAUTH_PROVIDER_IDS.map((id) => ({
     id,
+    kind: "oauth" as const,
     label: `Connect to ${providerLabel(id)}`,
     glyph: PROVIDER_GLYPHS[id],
     available: true,
   })),
-  { id: "github" as const, label: "Connect to GitHub", glyph: GitHubGlyph, available: false },
+  ...FORM_PROVIDER_IDS.map((id) => ({
+    id,
+    kind: "form" as const,
+    label: `Connect to ${providerLabel(id)}`,
+    glyph: FORM_PROVIDER_GLYPHS[id],
+    available: true,
+  })),
+  { id: "github" as const, kind: "github" as const, label: "Connect to GitHub", glyph: GitHubGlyph, available: false },
 ];
 
 // ---------------------------------------------------------------------------
@@ -102,14 +144,17 @@ const SERVICES: Array<{
 function ServicePickerModal({
   connecting,
   configured,
+  formSupported,
   onClose,
   onSelect,
 }: {
   connecting: OAuthProvider | null;
-  /** provider id → credentials configured on this instance; null = unknown (fail open). */
+  /** OAuth: provider id → credentials configured on this instance; null = unknown (fail open). */
   configured: Record<string, boolean> | null;
+  /** Form providers: id → the gateway listed it; null = the fetch failed (fail open). */
+  formSupported: Record<string, boolean> | null;
   onClose: () => void;
-  onSelect: (provider: OAuthProvider | "github") => void;
+  onSelect: (provider: StorageProvider | "github") => void;
 }) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -141,8 +186,12 @@ function ServicePickerModal({
         <div className="grid grid-cols-3 gap-4">
           {SERVICES.map((service) => {
             const isConnecting = connecting === service.id;
-            const isConfigured = service.id === "github" || (configured?.[service.id] ?? true);
-            const selectable = service.available && isConfigured;
+            const isForm = service.kind === "form";
+            const isConfigured = isForm || service.id === "github" || (configured?.[service.id] ?? true);
+            // A form provider needs a gateway that lists it (older gateways
+            // lack workspace.remote.connectForm). Fail open when unknown.
+            const isSupported = !isForm || (formSupported?.[service.id] ?? true);
+            const selectable = service.available && isConfigured && isSupported;
             const Icon = service.glyph;
             return (
               <button
@@ -174,6 +223,9 @@ function ServicePickerModal({
                   {service.available && !isConfigured && (
                     <div className="text-[11px] text-muted-foreground mt-1">Not set up on this server</div>
                   )}
+                  {service.available && !isSupported && (
+                    <div className="text-[11px] text-muted-foreground mt-1">Needs a gateway update</div>
+                  )}
                 </div>
               </button>
             );
@@ -194,13 +246,14 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
   const { connect } = useOAuthConnect();
   const [open, setOpen] = useState(false);
   const [connecting, setConnecting] = useState<OAuthProvider | null>(null);
-  const [configured, setConfigured] = useState<Record<string, boolean> | null>(null);
+  const [providers, setProviders] = useState<WorkspaceProviderStatus[] | null>(null);
+  const [formModal, setFormModal] = useState<{ provider: FormProvider; fields: ProviderFormField[] } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     api.listWorkspaceProviders()
       .then((list) => {
-        if (!cancelled) setConfigured(Object.fromEntries(list.map((p) => [p.provider, p.configured])));
+        if (!cancelled) setProviders(list);
       })
       .catch(() => {
         /* fail open: leave null so every provider stays clickable */
@@ -210,12 +263,50 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
     };
   }, [api]);
 
-  const onSelectProvider = async (id: OAuthProvider | "github") => {
+  // OAuth gating (entries without kind are from older, oauth-only gateways).
+  const configured = useMemo(
+    () =>
+      providers
+        ? Object.fromEntries(providers.filter((p) => p.kind !== "form").map((p) => [p.provider, p.configured]))
+        : null,
+    [providers],
+  );
+
+  // Form-provider gating: listed by the gateway at all (kind "form")?
+  const formSupported = useMemo(
+    () =>
+      providers
+        ? Object.fromEntries(FORM_PROVIDER_IDS.map((id) => [id, providers.some((p) => p.provider === id && p.kind === "form")]))
+        : null,
+    [providers],
+  );
+
+  const onSelectProvider = async (id: StorageProvider | "github") => {
     if (id === "github") {
       toast.info("GitHub storage coming soon.");
       return;
     }
     if (connecting) return;
+    if (isFormProvider(id)) {
+      let entry = providers?.find((p) => p.provider === id && p.kind === "form");
+      if (!entry && providers === null) {
+        // Fail-open path: the initial providers fetch failed. Retry once —
+        // the credential form is rendered from the gateway's field payload.
+        try {
+          const list = await api.listWorkspaceProviders();
+          setProviders(list);
+          entry = list.find((p) => p.provider === id && p.kind === "form");
+        } catch {
+          /* handled below */
+        }
+      }
+      if (!entry?.fields?.length) {
+        toast.error(`${providerLabel(id)} needs a gateway update.`);
+        return;
+      }
+      setFormModal({ provider: id, fields: entry.fields });
+      return;
+    }
     setConnecting(id);
     try {
       const result = await connect(id, jobId);
@@ -261,8 +352,26 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
         <ServicePickerModal
           connecting={connecting}
           configured={configured}
-          onClose={() => !connecting && setOpen(false)}
+          formSupported={formSupported}
+          // While the credential form is open on top, Escape/overlay events
+          // must not also close the picker underneath it.
+          onClose={() => !connecting && !formModal && setOpen(false)}
           onSelect={onSelectProvider}
+        />
+      )}
+      {formModal && (
+        <FormConnectModal
+          provider={formModal.provider}
+          fields={formModal.fields}
+          jobId={jobId}
+          onClose={() => setFormModal(null)}
+          onConnected={(remote) => {
+            toast.success(`Connected ${providerLabel(remote.provider)}.`);
+            onRemoteConnected?.(remote);
+            onConnected?.();
+            setFormModal(null);
+            setOpen(false);
+          }}
         />
       )}
     </>

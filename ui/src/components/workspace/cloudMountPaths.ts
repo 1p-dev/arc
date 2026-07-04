@@ -2,18 +2,21 @@
 // plugin/src/tools/workspace-mounts.ts: mount paths are slash-separated with no
 // leading/trailing slashes, "" means root, and shares must never nest.
 
-import type { OAuthProvider, WorkspaceMountPoint, WorkspaceRemote } from "@/gateway/jobsApi";
+import type { StorageProvider, WorkspaceMountPoint, WorkspaceRemote } from "@/gateway/jobsApi";
 
 export type MountPathRelation = "same" | "inside" | "contains";
 
-const PROVIDER_LABELS: Record<OAuthProvider, string> = {
+const PROVIDER_LABELS: Record<StorageProvider, string> = {
   gdrive: "Google Drive",
   dropbox: "Dropbox",
   onedrive: "OneDrive",
   box: "Box",
+  webdav: "WebDAV",
+  s3: "S3 storage",
+  sftp: "SFTP",
 };
 
-export function providerLabel(provider: OAuthProvider): string {
+export function providerLabel(provider: StorageProvider): string {
   return PROVIDER_LABELS[provider] ?? provider;
 }
 

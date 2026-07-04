@@ -153,6 +153,23 @@ export type WorkspaceUploadResult = {
 
 export type OAuthProvider = "gdrive" | "dropbox" | "onedrive" | "box";
 
+/** Providers connected via a credentials form (no OAuth, always available). */
+export type FormProvider = "webdav" | "s3" | "sftp";
+
+export type StorageProvider = OAuthProvider | FormProvider;
+
+/** One input in a form provider's credential form. Server-defined; the UI renders from this. */
+export type ProviderFormField = {
+  name: string;
+  label: string;
+  type: "text" | "password" | "url" | "select" | "number";
+  required: boolean;
+  placeholder?: string;
+  /** For type "select". */
+  options?: Array<{ value: string; label: string }>;
+  defaultValue?: string;
+};
+
 export type WorkspaceOAuthStartResult = {
   authUrl: string;
   stateToken: string;
@@ -168,7 +185,7 @@ export type WorkspaceRemote = {
   id: string;
   jobId?: string;
   remoteName: string;
-  provider: OAuthProvider;
+  provider: StorageProvider;
   label?: string;
   createdAt: string;
 };
@@ -198,10 +215,14 @@ export type WorkspaceSyncStatus = {
 };
 
 export type WorkspaceProviderStatus = {
-  provider: OAuthProvider;
+  provider: StorageProvider;
   /** Human name from the gateway; older gateways omit it. */
   displayName?: string;
   configured: boolean;
+  /** "oauth" (browser flow) vs "form" (credentials form); older gateways omit it. */
+  kind?: "oauth" | "form";
+  /** Credential form definition, present on kind "form" entries. */
+  fields?: ProviderFormField[];
 };
 
 export type SharePointSite = {
@@ -1264,6 +1285,16 @@ export function useJobsApi() {
         throw new Error(payload?.message || res.error?.message || "Failed to list workspace providers.");
       }
       return res.payload as WorkspaceProviderStatus[];
+    },
+
+    /** Connect a credential-form storage provider (webdav/s3/sftp). Values stay in-memory only. */
+    connectFormRemote: async (provider: FormProvider, values: Record<string, string>, label?: string, jobId?: string) => {
+      const res = await gw.request("workspace.remote.connectForm", { provider, values, label, jobId });
+      if (!res.ok) {
+        const payload = res.payload as { message?: string } | undefined;
+        throw new Error(payload?.message || res.error?.message || "Failed to connect storage.");
+      }
+      return res.payload as WorkspaceRemote;
     },
 
     createNamedWorkspace: async (name: string, description?: string) => {
