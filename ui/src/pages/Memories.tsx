@@ -1,6 +1,6 @@
-import { useContext, useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, X, Archive, Search as SearchIcon } from "lucide-react";
+import { Brain, Check, ChevronLeft, Copy, Eye, FileText, FolderOpen, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, Upload, X, Archive, Search as SearchIcon } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import PageShell from "@/components/PageShell";
 import { useSession } from "@/contexts/SessionContext";
@@ -37,7 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import WorkspaceExplorer from "@/components/workspace/WorkspaceExplorer";
+import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
@@ -729,19 +729,32 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
         on purpose — this is a test of <em>recall from this bank only</em>, the way an agent would experience it.
       </p>
 
-      <div className="flex items-center gap-2 border rounded-md p-2">
-        <SearchIcon className="w-4 h-4 text-muted-foreground ml-1 shrink-0" />
-        <Input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") void runSearch(query);
-          }}
-          placeholder={`Test query against ${detail.slug}…`}
-          className="border-0 focus-visible:ring-0 focus-visible:ring-offset-0 shadow-none"
-          disabled={loading}
-        />
-        <Button onClick={() => void runSearch(query)} disabled={loading || query.trim().length === 0}>
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-[240px]">
+          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void runSearch(query);
+            }}
+            placeholder={`Test query against ${detail.slug}…`}
+            className="w-full h-10 rounded-full border border-border bg-card pl-11 pr-10 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+            disabled={loading}
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center justify-center w-6 h-6 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        <Button onClick={() => void runSearch(query)} disabled={loading || query.trim().length === 0} className="shrink-0">
           {loading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <SearchIcon className="w-4 h-4 mr-2" />}
           Search
         </Button>
@@ -786,6 +799,53 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
 // health chip + a Repair/Attach button backed by memory_systems.attach_fold
 // (verify-and-heal + index verify).
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// System location — "workspace name / relative dir" instead of the raw host
+// path. Full paths are operator TMI on the page; error branches that need the
+// exact path for manual recovery keep it.
+// ---------------------------------------------------------------------------
+
+/** The memory system's directory relative to its workspace root (e.g. "fold"). */
+function systemRelativeDir(detail: MemorySystemDetail): string {
+  const norm = (p: string) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+  const wsPath = norm(detail.workspace_path);
+  const sysRoot = norm(detail.system_root);
+  if (wsPath && sysRoot.toLowerCase().startsWith(wsPath.toLowerCase())) {
+    return sysRoot.slice(wsPath.length).replace(/^\/+/, "") || "/";
+  }
+  return sysRoot.split("/").pop() ?? sysRoot;
+}
+
+function SystemLocationPill({ detail }: { detail: MemorySystemDetail }) {
+  const api = useJobsApi();
+  const [wsName, setWsName] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const workspaces = await api.listNamedWorkspaces();
+        const norm = (p: string) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+        const ws = workspaces.find((w) => norm(w.localPath) === norm(detail.workspace_path));
+        if (!cancelled) setWsName(ws?.name ?? null);
+      } catch {
+        if (!cancelled) setWsName(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [api, detail.workspace_path]);
+
+  const relDir = systemRelativeDir(detail);
+  return (
+    <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
+      <span className="font-semibold text-foreground/80 shrink-0">Location:</span>
+      <span className="text-foreground/80 break-all min-w-0">
+        {wsName ? <>{wsName} / <code>{relDir}</code></> : <code>{relDir}</code>}
+      </span>
+    </span>
+  );
+}
 
 const FOLD_HEALTH_UI: Record<string, { dot: string; bg: string; text: string; label: string }> = {
   live: { dot: "bg-emerald-500", bg: "bg-emerald-500/10", text: "text-emerald-600 dark:text-emerald-400", label: "live" },
@@ -1008,7 +1068,7 @@ function MemoryDetailContent({
         });
       } else {
         toast.success(`"${detail.slug}" unregistered.`, {
-          description: `Files left in place at ${detail.system_root}. You can re-register later.`,
+          description: `Files left in place (${systemRelativeDir(detail)} under the workspace). You can re-register later.`,
         });
       }
       setRemoveOpen(false);
@@ -1075,10 +1135,7 @@ function MemoryDetailContent({
                 <p className="text-sm text-muted-foreground mt-1.5 leading-relaxed">{detail.summary ?? detail.purpose}</p>
               )}
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-3 text-xs">
-                <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
-                  <span className="font-semibold text-foreground/80 shrink-0">Path:</span>
-                  <code className="text-foreground/80 break-all min-w-0">{detail.system_root}</code>
-                </span>
+                <SystemLocationPill detail={detail} />
                 <FoldBindingPill detail={detail} />
                 {detail.categories.length > 0 && (
                   <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
@@ -1117,7 +1174,7 @@ function MemoryDetailContent({
               <div className="text-sm">
                 <div className="font-medium">Also delete the files</div>
                 <div className="text-muted-foreground text-xs mt-0.5">
-                  Move <code className="text-foreground/70">{detail.system_root}</code> into
+                  Move <code className="text-foreground/70">{systemRelativeDir(detail)}</code> into
                   <code className="mx-1 text-foreground/70">.trash/memory-systems/</code>under the workspace.
                   Recoverable until the trash is purged manually — not a permanent delete.
                 </div>
@@ -1443,6 +1500,7 @@ function MarkdownCard({
 
 function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   const api = useJobsApi();
+  const explorerRef = useRef<WorkspaceExplorerHandle>(null);
   const [resolved, setResolved] = useState<{
     workspaceId: string;
     workspaceName: string;
@@ -1521,15 +1579,29 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   if (!resolved) return null;
   return (
     <Card className="rounded-2xl border-border shadow-sm p-4 mt-3">
-      <p className="text-xs text-muted-foreground px-1 pb-2">
-        Browsing the <span className="font-medium text-foreground">{resolved.workspaceName}</span> workspace —
-        changes here affect the memory system directly.
-      </p>
+      <div className="flex items-center justify-between gap-3 px-1 pb-2">
+        <p className="text-xs text-muted-foreground min-w-0 truncate">
+          Browsing the <span className="font-medium text-foreground">{resolved.workspaceName}</span> workspace —
+          changes here affect the memory system directly.
+        </p>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button type="button" size="sm" variant="outline" onClick={() => explorerRef.current?.triggerUpload()}>
+            <Upload className="h-4 w-4" />
+            Upload
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => explorerRef.current?.triggerCreateFolder()}>
+            <Plus className="h-4 w-4" />
+            New Folder
+          </Button>
+        </div>
+      </div>
       <WorkspaceExplorer
+        ref={explorerRef}
         namedWorkspaceId={resolved.workspaceId}
         mounts={resolved.mounts}
         remotes={resolved.remotes}
         mode="full"
+        hideToolbar
         initialPath={resolved.initialPath}
       />
     </Card>
