@@ -1445,6 +1445,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   const api = useJobsApi();
   const [resolved, setResolved] = useState<{
     workspaceId: string;
+    workspaceName: string;
     initialPath: string;
     mounts: NamedWorkspaceDetail["mounts"];
     remotes: WorkspaceRemote[];
@@ -1484,6 +1485,7 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
         if (cancelled) return;
         setResolved({
           workspaceId: ws.id,
+          workspaceName: ws.name,
           initialPath,
           mounts: detailFull.mounts,
           remotes,
@@ -1520,9 +1522,8 @@ function FilesTab({ detail }: { detail: MemorySystemDetail }) {
   return (
     <Card className="rounded-2xl border-border shadow-sm p-4 mt-3">
       <p className="text-xs text-muted-foreground px-1 pb-2">
-        Browsing <code>{detail.system_root}</code>. Changes here affect the memory system directly — useful for
-        spot-checking inbox entries, reviewing what the engram sleep pass produced, or fixing a misfiled entry by
-        hand.
+        Browsing the <span className="font-medium text-foreground">{resolved.workspaceName}</span> workspace —
+        changes here affect the memory system directly.
       </p>
       <WorkspaceExplorer
         namedWorkspaceId={resolved.workspaceId}
