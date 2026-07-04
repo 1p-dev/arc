@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
 import type { FlowShape } from "@flowdown/types.js";
 import {
@@ -598,12 +599,24 @@ function FlowRow({
   );
   const flowBusyKey = `${flow.workspaceId}::${flow.name}`;
   const running = busyIds.has(`run:${flowBusyKey}`);
+  // Stops a context-menu-dismissing click from also toggling the accordion.
+  const menuClosedAtRef = useRef(0);
+  // Right-click menu duplicating the prominent inline Run/Edit buttons,
+  // which stay where they are.
+  const rowActions: RowAction[] = [
+    { key: "run", label: running ? "Running..." : "Run latest build", icon: Play, disabled: running, onSelect: onRunLatestBuild },
+    { key: "edit", label: "Edit flow", icon: Pencil, onSelect: onEdit },
+  ];
   return (
     <>
+      <RowActionsContextMenu
+        items={rowActions}
+        onOpenChange={(o) => { if (!o) menuClosedAtRef.current = Date.now(); }}
+      >
       <tr
         data-flow-row={rowKey}
         className={`border-t border-border ${open ? "bg-muted/30" : ""} hover:bg-muted/40 transition-colors cursor-pointer`}
-        onClick={onToggle}
+        onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; onToggle(); }}
       >
         <td className="px-4 py-4 text-brand-icon">
           {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
@@ -705,6 +718,7 @@ function FlowRow({
           </div>
         </td>
       </tr>
+      </RowActionsContextMenu>
       {open && (
         <tr className="border-t border-border bg-muted/20">
           <td></td>
