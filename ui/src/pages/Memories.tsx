@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
@@ -806,6 +807,17 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
 // exact path for manual recovery keep it.
 // ---------------------------------------------------------------------------
 
+/** UTF-8 string -> base64, chunked so large contract files can't blow the btoa arg limit. */
+function textToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
 /** The memory system's directory relative to its workspace root (e.g. "fold"). */
 function systemRelativeDir(detail: MemorySystemDetail): string {
   const norm = (p: string) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -1029,9 +1041,39 @@ function MemoryDetailContent({
   onDeleted: () => void;
 }) {
   const gw = useContext(GatewayContext);
+  const api = useJobsApi();
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeFiles, setRemoveFiles] = useState(false);
   const [removing, setRemoving] = useState(false);
+
+  // Contract files (README/READ/WRITE.md) save through the workspace file API,
+  // so the Edit buttons need the registered workspace backing this system.
+  const [contractWsId, setContractWsId] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const workspaces = await api.listNamedWorkspaces();
+        const norm = (p: string) => (p ?? "").replace(/\\/g, "/").replace(/\/+$/, "");
+        const ws = workspaces.find((w) => norm(w.localPath) === norm(detail.workspace_path));
+        if (!cancelled) setContractWsId(ws?.id ?? null);
+      } catch {
+        if (!cancelled) setContractWsId(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [api, detail.workspace_path]);
+
+  // undefined (no matching workspace) hides the Edit button instead of
+  // offering a save that cannot land.
+  const contractSaver = (fileName: string) => {
+    if (!contractWsId) return undefined;
+    const relDir = systemRelativeDir(detail);
+    const path = relDir && relDir !== "/" ? `${relDir}/${fileName}` : fileName;
+    return async (text: string) => {
+      await api.uploadNamedWorkspaceFile(contractWsId, path, textToBase64(text), true);
+    };
+  };
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
   const [savingTitle, setSavingTitle] = useState(false);
@@ -1225,13 +1267,13 @@ function MemoryDetailContent({
           <TabsTrigger value="sleep"><RefreshCw className="w-3.5 h-3.5 mr-1.5" />Sleep</TabsTrigger>
         </TabsList>
         <TabsContent value="readme">
-          <MarkdownCard label="Readme" lastEdit={detail.updated_at} text={detail.readme_md} placeholder="README.md missing" />
+          <MarkdownCard label="Readme" lastEdit={detail.updated_at} text={detail.readme_md} placeholder="README.md missing" onSave={contractSaver("README.md")} />
         </TabsContent>
         <TabsContent value="read">
-          <MarkdownCard label="Read" lastEdit={detail.updated_at} text={detail.read_md} placeholder="READ.md missing" />
+          <MarkdownCard label="Read" lastEdit={detail.updated_at} text={detail.read_md} placeholder="READ.md missing" onSave={contractSaver("READ.md")} />
         </TabsContent>
         <TabsContent value="write">
-          <MarkdownCard label="Write" lastEdit={detail.updated_at} text={detail.write_md} placeholder="WRITE.md missing" />
+          <MarkdownCard label="Write" lastEdit={detail.updated_at} text={detail.write_md} placeholder="WRITE.md missing" onSave={contractSaver("WRITE.md")} />
         </TabsContent>
         <TabsContent value="files">
           <FilesTab detail={detail} />
@@ -1441,14 +1483,30 @@ function MarkdownCard({
   lastEdit,
   text,
   placeholder,
+  onSave,
 }: {
   label: string;
   lastEdit?: string | null;
   text: string | null;
   placeholder: string;
+  /** Persist an edited copy. Omitted = read-only (no Edit button). */
+  onSave?: (text: string) => Promise<void>;
 }) {
   const formattedEdit = lastEdit ? formatDate(lastEdit) : null;
-  if (!text) {
+  // Local copy so a save renders immediately: contract writes go through the
+  // workspace file API, which doesn't emit the memory-systems update event
+  // that would refresh `detail`. Prop changes reset it at render time.
+  const [current, setCurrent] = useState(text);
+  const [lastProp, setLastProp] = useState(text);
+  if (text !== lastProp) {
+    setLastProp(text);
+    setCurrent(text);
+  }
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  if (!current) {
     return (
       <Card className="rounded-2xl border-dashed border-border p-6 mt-3 bg-card/40">
         <p className="text-sm text-muted-foreground italic">{placeholder}</p>
@@ -1456,10 +1514,24 @@ function MarkdownCard({
     );
   }
   const copyText = () => {
-    void navigator.clipboard.writeText(text).then(
+    void navigator.clipboard.writeText(current).then(
       () => toast.success(`${label} copied`),
       () => toast.error("Copy failed"),
     );
+  };
+  const save = async () => {
+    if (!onSave) return;
+    setSaving(true);
+    try {
+      await onSave(draft);
+      setCurrent(draft);
+      setEditing(false);
+      toast.success(`${label} saved`);
+    } catch (e) {
+      toast.error(e?.message ?? "Save failed");
+    } finally {
+      setSaving(false);
+    }
   };
   return (
     <Card className="rounded-2xl border-border shadow-sm p-6 mt-3">
@@ -1474,17 +1546,42 @@ function MarkdownCard({
           )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <Button size="sm">
-            <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit
-          </Button>
-          <Button size="sm" variant="default" onClick={copyText}>
-            <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy
-          </Button>
+          {editing ? (
+            <>
+              <Button size="sm" onClick={() => void save()} disabled={saving}>
+                {saving ? <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> : <Check className="w-3.5 h-3.5 mr-1.5" />} Save
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setEditing(false)} disabled={saving}>
+                <X className="w-3.5 h-3.5 mr-1.5" /> Cancel
+              </Button>
+            </>
+          ) : (
+            <>
+              {onSave && (
+                <Button size="sm" variant="outline" onClick={() => { setDraft(current); setEditing(true); }}>
+                  <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit
+                </Button>
+              )}
+              <Button size="sm" variant="outline" onClick={copyText}>
+                <Copy className="w-3.5 h-3.5 mr-1.5" /> Copy
+              </Button>
+            </>
+          )}
         </div>
       </div>
-      <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-code:before:content-none prose-code:after:content-none">
-        <ReactMarkdown>{text}</ReactMarkdown>
-      </div>
+      {editing ? (
+        <Textarea
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          disabled={saving}
+          spellCheck={false}
+          className="min-h-[360px] font-mono text-sm leading-relaxed"
+        />
+      ) : (
+        <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-code:before:content-none prose-code:after:content-none">
+          <ReactMarkdown>{current}</ReactMarkdown>
+        </div>
+      )}
     </Card>
   );
 }
