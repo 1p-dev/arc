@@ -15,26 +15,35 @@ rm -f /tmp/gateway-ready /tmp/gateway-ready.json
 # consequence matters), but failures must be VISIBLE: a swallowed chown
 # error on a fresh PVC is how tenant b4c5d6e8 booted with a root-owned
 # workspace, lost its BOOTSTRAP.md seed, and silently skipped onboarding.
-# The recursive chown stat-walks the ENTIRE persistent volume (both targets are
-# on the same PVC -- ~119k files / ~18s of pod-start wall time on a large tenant)
+# The sweep stat-walks the ENTIRE persistent volume (both targets are on the
+# same PVC -- ~119k files / ~18s of pod-start wall time on a large tenant)
 # only to confirm ownership that is already correct after the first boot: the
 # gateway only ever writes as `node`. Gate it behind a marker ON the volume so
 # restarts skip the walk. A fresh or replaced PVC has no marker (it lives on the
 # same disk), so it still gets the one-time fix. The marker is written ONLY after
-# a clean chown, so the b4c5d6e8 root-owned-workspace trap still retries on a
+# a clean sweep, so the b4c5d6e8 root-owned-workspace trap still retries on a
 # partial failure instead of being masked. Bump the version suffix to force a
 # one-time re-run across the fleet; delete the file to force it on one tenant.
-OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v1
+#
+# v2 (2026-07-04): the v1 blanket `chown -R node:node` predates sandbox agents.
+# Sandbox agents (uid >= 20000, SANDBOX_UID_MIN in sandbox-agent.sh) legitimately
+# own files they create in rw workspace shares -- a recursive chown would steal
+# them. Reclaim ONLY wrong-owned files: root and stray sub-20000 uids, the debris
+# of root `kubectl exec` sessions and mis-configured rclone daemons that leaves
+# tenant files the gateway cannot edit (EACCES). On a fresh PVC everything
+# arrives root-owned, so this still normalises the whole volume on first boot.
+OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v2
 if [ -f "$OWNERSHIP_MARKER" ]; then
-    log "Volume ownership already normalised (marker present); skipping recursive chown."
+    log "Volume ownership already normalised (marker present); skipping ownership sweep."
 else
-    log "Fixing volume ownership (/home/node/.openclaw, /data)..."
-    if chown -R node:node /home/node/.openclaw /data; then
+    log "Reclaiming wrong-owned files (/home/node/.openclaw, /data; preserving sandbox uids >= 20000)..."
+    if find /home/node/.openclaw /data ! -uid 1000 ! -uid +19999 -exec chown node:node {} +; then
         printf 'ownership normalised %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNERSHIP_MARKER" \
             && chown node:node "$OWNERSHIP_MARKER"
-        log "Volume ownership normalised; wrote marker $OWNERSHIP_MARKER (skipped next boot)."
+        rm -f /home/node/.openclaw/.easy-volume-ownership-v1
+        log "Ownership sweep done; wrote marker $OWNERSHIP_MARKER (skipped next boot)."
     else
-        log "WARNING: chown of /home/node/.openclaw or /data reported errors (see above); marker NOT written, will retry next boot."
+        log "WARNING: ownership sweep reported errors (see above); marker NOT written, will retry next boot."
     fi
 fi
 # Persistent, user-controlled tool installs live on the PVC (/data/state/tools), so
@@ -100,12 +109,13 @@ log "Pre-flight setup finished."
 # Ensure files created by pre-flight setup are node-owned. docker-setup.mjs runs
 # AS node (su above), so it cannot create root-owned files -- this is
 # belt-and-braces. Gate it behind the same one-time marker as the boot-time
-# chown so it does not re-walk the whole volume (~11s) on every restart. On a
-# fresh PVC the boot-time chown writes the marker before this point, and
-# pre-flight's node-owned files need no fix; if that chown FAILED (no marker),
-# this still runs as the backup.
+# sweep so it does not re-walk the whole volume (~11s) on every restart. On a
+# fresh PVC the boot-time sweep writes the marker before this point, and
+# pre-flight's node-owned files need no fix; if that sweep FAILED (no marker),
+# this still runs as the backup. Same uid rules as above: never steal
+# sandbox-agent-owned files (uid >= 20000).
 if [ ! -f "$OWNERSHIP_MARKER" ]; then
-    chown -R node:node /home/node/.openclaw /data/state
+    find /home/node/.openclaw /data/state ! -uid 1000 ! -uid +19999 -exec chown node:node {} + || true
 fi
 
 # ── Jiti cache: symlink /tmp/jiti to the image-layer cache ─────────
