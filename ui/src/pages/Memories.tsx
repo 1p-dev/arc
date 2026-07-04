@@ -766,7 +766,7 @@ function SearchTab({ detail }: { detail: MemorySystemDetail }) {
           <div className="text-xs text-muted-foreground mb-3">
             Query: <code className="text-foreground/70">{submitted}</code>
           </div>
-          <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-code:before:content-none prose-code:after:content-none">
+          <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-pre:text-foreground prose-code:before:content-none prose-code:after:content-none">
             <ReactMarkdown>{result}</ReactMarkdown>
           </div>
         </div>
@@ -1578,7 +1578,7 @@ function MarkdownCard({
           className="min-h-[360px] font-mono text-sm leading-relaxed"
         />
       ) : (
-        <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-code:before:content-none prose-code:after:content-none">
+        <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-pre:bg-muted prose-pre:text-foreground prose-code:before:content-none prose-code:after:content-none">
           <ReactMarkdown>{current}</ReactMarkdown>
         </div>
       )}
