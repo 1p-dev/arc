@@ -19,6 +19,7 @@ import { createSidecarApi } from "@/gateway/sidecarApi";
 import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
+import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -268,28 +269,14 @@ function displayTitle(raw: string): string {
 
 type SessionMenuAction = "pin" | "unpin" | "rename" | "fork" | "delete";
 
-function SessionActions({ isPinned, onAction, side = "right" }: { isPinned: boolean; onAction: (a: SessionMenuAction) => void; side?: "top" | "bottom" | "left" | "right" }) {
-  return (
-    <DropdownMenuContent align="end" side={side} className="min-w-[140px]" arrow>
-      <DropdownMenuItem onClick={() => onAction(isPinned ? "unpin" : "pin")}>
-        <Pin className="w-3.5 h-3.5 mr-2" />
-        {isPinned ? "Unpin" : "Pin"}
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => onAction("rename")}>
-        <Pencil className="w-3.5 h-3.5 mr-2" />
-        Rename
-      </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => onAction("fork")}>
-        <GitFork className="w-3.5 h-3.5 mr-2" />
-        Fork
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => onAction("delete")} className="text-destructive focus:text-destructive">
-        <Trash2 className="w-3.5 h-3.5 mr-2" />
-        Delete
-      </DropdownMenuItem>
-    </DropdownMenuContent>
-  );
+// One action list drives both the hover ⋮ dropdown and the row's right-click menu.
+function sessionRowActions(isPinned: boolean, onAction: (a: SessionMenuAction) => void): RowAction[] {
+  return [
+    { key: "pin", label: isPinned ? "Unpin" : "Pin", icon: Pin, onSelect: () => onAction(isPinned ? "unpin" : "pin") },
+    { key: "rename", label: "Rename", icon: Pencil, onSelect: () => onAction("rename") },
+    { key: "fork", label: "Fork", icon: GitFork, onSelect: () => onAction("fork") },
+    { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => onAction("delete") },
+  ];
 }
 
 const PINS_COLLAPSED = 6;
@@ -410,7 +397,12 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
   const visiblePins = pinnedSessions.slice(0, pinsExpanded ? PINS_EXPANDED : PINS_COLLAPSED);
   const hasMorePins = pinnedSessions.length > PINS_COLLAPSED;
 
+  // Stops a context-menu-dismissing click from also opening the session
+  // under the cursor (same guard as WorkspaceEntry's menuClosedAtRef).
+  const menuClosedAtRef = useRef(0);
+
   const openSession = (key: string) => {
+    if (Date.now() - menuClosedAtRef.current < 200) return;
     void continueSession(key);
     navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
     // Tell the parent shell we've navigated so it can dismiss any
@@ -638,8 +630,14 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
                   </div>
                 );
               }
+              const actions = sessionRowActions(true, (a) => onMenuAction(a, s.key, true, title));
               return (
-                <div key={s.key} className={`group relative rounded-l-full transition-colors ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent"}`}>
+                <RowActionsContextMenu
+                  key={s.key}
+                  items={busyKeys.has(s.key) ? [] : actions}
+                  onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+                >
+                <div className={`group relative rounded-l-full transition-colors ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"}`}>
                   <button
                     onClick={() => openSession(s.key)}
                     className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"}`}
@@ -654,19 +652,25 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
                       <Loader2 className="w-3 h-3 animate-spin" />
                     </span>
                   ) : (
-                    <DropdownMenu modal={false}>
-                      <DropdownMenuTrigger asChild>
+                    <RowActionsDropdown
+                      items={actions}
+                      modal={false}
+                      side="right"
+                      align="end"
+                      arrow
+                      contentClassName="min-w-[140px]"
+                      trigger={
                         <button
                           onClick={(e) => e.stopPropagation()}
                           className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
                         >
                           <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                         </button>
-                      </DropdownMenuTrigger>
-                      <SessionActions isPinned onAction={(a) => onMenuAction(a, s.key, true, title)} />
-                    </DropdownMenu>
+                      }
+                    />
                   )}
                 </div>
+                </RowActionsContextMenu>
               );
             })}
           </div>
@@ -707,8 +711,14 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
                     </div>
                   );
                 }
+                const actions = sessionRowActions(isPinned, (a) => onMenuAction(a, s.key, isPinned, title));
                 return (
-                  <div key={s.key} className={`group relative rounded-l-full transition-colors ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent"}`}>
+                  <RowActionsContextMenu
+                    key={s.key}
+                    items={busyKeys.has(s.key) ? [] : actions}
+                    onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+                  >
+                  <div className={`group relative rounded-l-full transition-colors ${isActive ? "bg-sidebar-primary hover:bg-sidebar-primary/90" : "hover:bg-sidebar-accent has-[[data-state=open]]:bg-sidebar-accent data-[state=open]:bg-sidebar-accent"}`}>
                     <button
                       onClick={() => openSession(s.key)}
                       className={`w-full text-left px-2.5 py-1.5 text-sm font-normal flex items-center gap-2.5 min-w-0 ${isActive ? "text-sidebar-primary-foreground" : "text-sidebar-foreground"}`}
@@ -735,19 +745,25 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
                         <Loader2 className="w-3 h-3 animate-spin" />
                       </span>
                     ) : (
-                      <DropdownMenu modal={false}>
-                        <DropdownMenuTrigger asChild>
+                      <RowActionsDropdown
+                        items={actions}
+                        modal={false}
+                        side="right"
+                        align="end"
+                        arrow
+                        contentClassName="min-w-[140px]"
+                        trigger={
                           <button
                             onClick={(e) => e.stopPropagation()}
                             className={`absolute right-0 top-0 bottom-0 flex items-center pl-5 pr-1.5 opacity-0 group-hover:opacity-100 data-[state=open]:opacity-100 transition-opacity focus:outline-none bg-gradient-to-r from-transparent to-40% ${isActive ? "to-sidebar-primary text-sidebar-primary-foreground/80 hover:text-sidebar-primary-foreground data-[state=open]:text-sidebar-primary-foreground [&>span]:hover:bg-white/20 [&[data-state=open]>span]:bg-white/20" : "to-sidebar-accent text-muted-foreground hover:text-foreground data-[state=open]:text-foreground [&>span]:hover:bg-white [&[data-state=open]>span]:bg-white"}`}
                           >
                             <span className="rounded-full p-0.5"><MoreHorizontal className="w-3.5 h-3.5" /></span>
                           </button>
-                        </DropdownMenuTrigger>
-                        <SessionActions isPinned={isPinned} onAction={(a) => onMenuAction(a, s.key, isPinned, title)} />
-                      </DropdownMenu>
+                        }
+                      />
                     )}
                   </div>
+                  </RowActionsContextMenu>
                 );
               })}
             </div>

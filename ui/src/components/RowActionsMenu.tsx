@@ -1,7 +1,8 @@
-import { Fragment, type ComponentType, type ReactNode } from "react";
+import { Fragment, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { MoreVertical } from "lucide-react";
 import {
   ContextMenu,
+  ContextMenuCheckboxItem,
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
@@ -9,6 +10,7 @@ import {
 } from "@/components/ui/context-menu";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -33,10 +35,25 @@ export type RowAction = {
   destructive?: boolean;
   /** Draw a separator above this item. */
   separatorBefore?: boolean;
+  /** When set, render as a checkbox item showing this on/off state (toggle-style actions). */
+  checked?: boolean;
+  /** Muted text after the label — e.g. why a disabled item can't be used. */
+  hint?: string;
 };
 
 function itemClassName(action: RowAction): string | undefined {
   return action.destructive ? "text-destructive focus:text-destructive" : undefined;
+}
+
+function itemBody(action: RowAction): ReactNode {
+  const Icon = action.icon;
+  return (
+    <>
+      {Icon && <Icon className="h-3.5 w-3.5 mr-2" />}
+      {action.label}
+      {action.hint && <span className="ml-auto pl-3 text-xs text-muted-foreground">{action.hint}</span>}
+    </>
+  );
 }
 
 /** Right-click menu for a list row. Wrap the row element; `asChild` keeps the DOM shape. */
@@ -54,22 +71,29 @@ export function RowActionsContextMenu({
     <ContextMenu onOpenChange={onOpenChange}>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-44">
-        {items.map((action) => {
-          const Icon = action.icon;
-          return (
-            <Fragment key={action.key}>
-              {action.separatorBefore && <ContextMenuSeparator />}
+        {items.map((action) => (
+          <Fragment key={action.key}>
+            {action.separatorBefore && <ContextMenuSeparator />}
+            {action.checked !== undefined ? (
+              <ContextMenuCheckboxItem
+                checked={action.checked}
+                disabled={action.disabled}
+                className={itemClassName(action)}
+                onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
+              >
+                {itemBody(action)}
+              </ContextMenuCheckboxItem>
+            ) : (
               <ContextMenuItem
                 disabled={action.disabled}
                 className={itemClassName(action)}
                 onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
               >
-                {Icon && <Icon className="h-3.5 w-3.5 mr-2" />}
-                {action.label}
+                {itemBody(action)}
               </ContextMenuItem>
-            </Fragment>
-          );
-        })}
+            )}
+          </Fragment>
+        ))}
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -81,49 +105,72 @@ export function RowActionsDropdown({
   open,
   onOpenChange,
   align = "end",
+  side,
   triggerClassName,
   ariaLabel = "Row actions",
+  trigger,
+  modal,
+  arrow,
+  contentClassName,
 }: {
   items: RowAction[];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   align?: "start" | "center" | "end";
+  side?: "top" | "right" | "bottom" | "left";
   triggerClassName?: string;
   ariaLabel?: string;
+  /** Custom trigger element (rendered asChild) in place of the default ⋮ button. */
+  trigger?: ReactElement;
+  /** Radix DropdownMenu modal flag (default true). */
+  modal?: boolean;
+  /** Draw the pointer nub on the menu (see DropdownMenuContent). */
+  arrow?: boolean;
+  /** Replaces the default `w-44` content width class. */
+  contentClassName?: string;
 }) {
   if (items.length === 0) return null;
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange}>
+    <DropdownMenu open={open} onOpenChange={onOpenChange} modal={modal}>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={ariaLabel}
-          className={cn(
-            "p-1 rounded-full cursor-pointer transition-colors text-muted-foreground hover:text-foreground hover:bg-accent-foreground/10",
-            triggerClassName,
-          )}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <MoreVertical className="h-4 w-4" />
-        </button>
+        {trigger ?? (
+          <button
+            type="button"
+            aria-label={ariaLabel}
+            className={cn(
+              "p-1 rounded-full cursor-pointer transition-colors text-muted-foreground hover:text-foreground hover:bg-accent-foreground/10",
+              triggerClassName,
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MoreVertical className="h-4 w-4" />
+          </button>
+        )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="w-44">
-        {items.map((action) => {
-          const Icon = action.icon;
-          return (
-            <Fragment key={action.key}>
-              {action.separatorBefore && <DropdownMenuSeparator />}
+      <DropdownMenuContent align={align} side={side} arrow={arrow} className={contentClassName ?? "w-44"}>
+        {items.map((action) => (
+          <Fragment key={action.key}>
+            {action.separatorBefore && <DropdownMenuSeparator />}
+            {action.checked !== undefined ? (
+              <DropdownMenuCheckboxItem
+                checked={action.checked}
+                disabled={action.disabled}
+                className={itemClassName(action)}
+                onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
+              >
+                {itemBody(action)}
+              </DropdownMenuCheckboxItem>
+            ) : (
               <DropdownMenuItem
                 disabled={action.disabled}
                 className={itemClassName(action)}
                 onClick={(e) => { e.stopPropagation(); action.onSelect(); }}
               >
-                {Icon && <Icon className="h-3.5 w-3.5 mr-2" />}
-                {action.label}
+                {itemBody(action)}
               </DropdownMenuItem>
-            </Fragment>
-          );
-        })}
+            )}
+          </Fragment>
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
