@@ -10,6 +10,7 @@ import {
   ShieldOff,
 } from "lucide-react";
 import { toast } from "sonner";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
 import { createSidecarApi } from "@/gateway/sidecarApi";
@@ -368,8 +369,21 @@ export default function Devices() {
               {pageItems.map((d) => {
                 const used = lastUsedMs(d);
                 const active = used > 0 && Date.now() - used < ACTIVE_WINDOW_MS;
+                // Right-click mirrors the inline Revoke button (which stays,
+                // carrying the spinner) with the same busy guards + confirm.
+                const rowActions: RowAction[] = [
+                  {
+                    key: "revoke",
+                    label: "Revoke",
+                    icon: ShieldOff,
+                    destructive: true,
+                    disabled: revoking === d.deviceId || busy,
+                    onSelect: () => void revoke(d),
+                  },
+                ];
                 return (
-                  <li key={d.deviceId} className="flex items-center gap-3 px-3 py-2 bg-card">
+                  <RowActionsContextMenu key={d.deviceId} items={rowActions}>
+                  <li className="flex items-center gap-3 px-3 py-2 bg-card">
                     <MonitorSmartphone className="w-4 h-4 text-muted-foreground shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -404,6 +418,7 @@ export default function Devices() {
                       <span className="hidden sm:inline">Revoke</span>
                     </button>
                   </li>
+                  </RowActionsContextMenu>
                 );
               })}
             </ul>
