@@ -15,7 +15,7 @@ disable-model-invocation: true
 
 In one call:
 
-- **Engram memory** — concept notes, event digests, the tiered `memory.md`.
+- **Memory systems** — registered memory systems you own or hold a named `s` flag on, searched via their attached Fold projects.
 - **Full-text search index** — sessions, jobs, tasks, workspaces, agents, skills, per-message content. Keyword-match via FTS5.
 - **Skill catalogue** — live skill metadata with stemmed matching.
 - **Tool catalogue** — so an agent can ask "what tool do I have for X" and get hits.
@@ -42,11 +42,15 @@ Behaviour:
 Other knobs the agent rarely needs, but useful for tuning:
 
 - `limit` — overall result cap.
-- `timeout` — milliseconds before a slow source gets dropped (default 2000).
+- `timeout` — milliseconds before a slow source gets dropped. Overrides every per-source default (2000; Fold 3500; full-text 5000 — Fold and full-text measure it after backend admission).
 - `types` — narrow the full-text layer to specific document types (e.g. `sessions`, `workspace_file`).
 - `after` / `before` — ISO dates for time-range filtering. Disables skill search (skills have no timestamps).
 - `providers` — per-provider limits, or 0 to skip a source.
 - `sources` — specific Fold project IDs to include.
+
+## One call per turn — the backends are gated
+
+Fold and full-text sub-searches queue through shared per-backend gates (a few in flight at once, process-wide). Parallel `context_search` calls in one turn don't run faster — they queue behind each other and burn the shared admission budget. For a second angle, pass `query2` in the SAME call (that's the fast path); save a second call for a genuinely different follow-up. If a sub-search reports `skipped (search backend at capacity)`, narrow — fewer sources, drop `query2`, or just use the partial results — do NOT retry wider or in parallel.
 
 ## Result shape
 
@@ -75,8 +79,8 @@ Errors and timeouts from any source are shown inline — the agent still gets re
 After `context_search` has pointed at the target:
 
 - Need the file content? Call the file read tool.
-- Want to paginate a specific source? Use its narrower tool (`fold_search`, `memory_search`, `skills_search`).
-- Want to run a semantic query over a specific Fold project you already know? Call `fold_search` with that project ID.
+- Want to paginate the skill catalogue specifically? Use `skills_search`.
+- Want to run a semantic query over a specific Fold project you already know? Pin it with `sources: [...]` in the same call — or load the `fold-api` skill for direct Fold calls. (There is no platform `fold_search` or `memory_search` agent tool; those are Fold-MCP names.)
 
 The rule: **`context_search` first for discovery, then narrow as needed.**
 

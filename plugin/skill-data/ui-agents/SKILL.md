@@ -22,6 +22,10 @@ The grid of every agent on the instance -- the default team and any the operator
 - **Editing one agent** -- its profile, skills, tools, workspace, voice -- is on that agent's **detail page**. That page has its own inline chat and no assist panel, so you cannot ride alongside it: either make the change through Forge, or point the operator to the tab they need.
 - **Organising by tag** is done in the grid (the operator drags the tag tabs). Treat tags as their filing system; reference a tag by name when you point them at a group.
 
+## Memory
+
+Which memory systems an agent recalls from is set on its detail page: **Advanced -> Memory** lists every system with a toggle that controls whether it feeds that agent's `context_search` fan-out. Each toggle writes a named search grant for that agent (an `s: true` row via the `memory_systems.update_access` RPC -- the `*` fallback row never counts for fan-out), and switching one on also grants read.
+
 ## Deep material
 
 - The `create-agent` skill -- the build router and safety checklist; start here when the operator wants a new agent.

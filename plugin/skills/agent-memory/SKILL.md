@@ -69,7 +69,7 @@ When you have content that belongs in a memory system (an operator-provided docu
 
 You can save any list of memory space results to AGENTS.md, to save time later. Though make a note that new memory storage areas may appear, and others be removed - so check back if things don't add up.
 
-Do **not** assume the slug. Different workspaces have different slugs — main's primary memory is `engram`, but the general agent's is `general-mem` or `general-engram`, lena's is `lena-engram`, etc. Guessing `engram` from a different workspace wastes turns; the tool returns `system_not_found` and you have to retry. The empty-args call is one round-trip and tells you exactly what's available.
+Do **not** assume the slug. Different workspaces have different slugs — main's primary memory is `engram`, but other agents' engrams register as `<agent>-engram` (e.g. `lena-engram`, `coordinator-engram`), and you may still meet legacy names like `general-mem`. Guessing `engram` from a different workspace wastes turns; the tool returns `system_not_found` and you have to retry. The empty-args call is one round-trip and tells you exactly what's available.
 
 Only pass `target_slug` when:
 
@@ -121,7 +121,7 @@ A memory system's contract files (`README.md`, `READ.md`, `WRITE.md`, `access.js
 
 - Filing rules, naming conventions, sharding strategy, dedup behaviour → edit `WRITE.md`.
 - Structure map, categories, voice expectations for consumers → edit `READ.md`.
-- ACLs (who reads / writes / promotes) → edit `system/access.json`.
+- ACLs (who reads / writes / searches — the r/w/s flags) → call `memory_system_update_access`. Don't hand-edit `system/access.json`; the tool validates the shape, bumps the changelog, and emits the update events.
 - Purpose, audience, ownership, lifecycle → edit `README.md`.
 
 Append a one-line entry to `system/changelog.md` with the date and reason so future agents can see how the system evolved. Do not move existing content during the edit -- that's a separate restructure operation. Just update the rules.
@@ -146,19 +146,19 @@ A memory-system save (you wrote a file under `<root>/memory/inbox/` after the sa
 
 1. `save_memory({ target_slug })` returns the READ.md + WRITE.md guide.
 2. You write the file to `<root>/memory/inbox/<date>-<slug>.md` (or wherever WRITE.md directs).
-3. The engram sleep agent runs periodically (or when inbox hits the threshold) and consolidates inbox → `<root>/memory/concepts/<cat>/...`.
-4. `context_search` finds the concepts version, not the inbox version.
+3. Fold's next sync indexes the new file — from then on `context_search` finds it, inbox or not.
+4. Later, the engram sleep pass consolidates inbox → `<root>/memory/concepts/<cat>/...`. That changes the *structure* (raw note → curated concept file), not the searchability — the entry was already recallable from the inbox.
 
-So between step 2 and step 3 the entry is captured but not yet retrievable. In the SAME conversation you still have the content in your active context, so you can "remember" it inline. In a new session, recall depends on consolidation having happened.
+So recall latency is Fold-sync latency, usually short. Do **not** offer a sleep pass to make a save "available sooner" — `memory_system_sleep_trigger` files inbox notes into concepts; it does not make anything recallable that wasn't already. In the SAME conversation you still have the content in your active context, so you can "remember" it inline.
 
 When the operator asks you to remember something and you save it, tell the truth about timing:
 
-> "Noted. I've saved it to <slug>'s inbox. It'll be in my searchable memory shortly, after the engram pass. If you want it available immediately for a fresh session, say the word and I'll trigger a sleep pass now."
+> "Noted. I've saved it to <slug>'s inbox — it'll be searchable as soon as the index picks it up, usually within minutes."
 
 NOT:
 
-> "Remembered." *(implies instant searchable recall — which isn't true until consolidation)*
+> "Remembered." *(fine in spirit, but don't promise instant recall in a brand-new session — the index may not have synced yet)*
 
-If the operator wants immediate availability, call `memory_system_sleep_trigger({ slug })` to force engram to process the inbox right then. That's the one-line bridge.
+All of this presumes the system has a Fold project attached — no Fold project, no fan-out, no recall. If `context_search` never returns hits from a system you know has content, check the binding with `memory_system_attach_fold({ slug })`; it verifies and heals broken or stale bindings and is safe to run any time.
 
-For skill-notes saves, recall IS instant — the lesson lands in `<skill>/NOTES.md` which `skills_load` surfaces every time. The timing caveat is specifically about memory-system writes that land in inbox.
+For skill-notes saves, recall IS instant — the lesson lands in `<skill>/NOTES.md` which `skills_load` surfaces every time. The timing caveat is specifically about memory-system writes waiting on the next index sync.

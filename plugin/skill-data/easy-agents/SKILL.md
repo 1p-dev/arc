@@ -77,7 +77,7 @@ When the coordinator delegates a task, it matches the task to an agent based on 
 
 ## Agent memory
 
-**New agents get a memory system as part of the create flow.** Right after `agent_create` succeeds, the Forge directive prompts main to propose a memory system for the new agent (style picked by role), confirm it in plain English, and call `memory_system_create` with `owner_agent: "<agentId>"`. If the operator wants the agent stateless, they can say "skip memory" — but the default is to set one up immediately. Stale advice that says "agents ship without memory" is from an earlier opt-in-only iteration that was reverted; ignore it.
+**New agents get a memory system as part of the create flow.** Right after `agent_create` succeeds, the Forge directive prompts main to propose a memory system for the new agent (style picked by role), confirm it in plain English, and call `memory_system_create` with `owner_agent: "<agentId>"`. If the operator wants the agent stateless, they can say "skip memory" — but the default is to set one up immediately. Stale advice that says "agents ship without memory" is from an earlier opt-in-only iteration that was reverted; ignore it. After the create, check `fold_indexing` and `search_context` in the result — a "NOT auto-searchable" warning means recall is dead until repaired (`memory_system_attach_fold`).
 
 Default styles by agent kind (used by the Forge directive's auto-pick):
 
@@ -86,14 +86,14 @@ Default styles by agent kind (used by the Forge directive's auto-pick):
 - **Sandboxed / customer-facing** — `memory-style-support-kb`. Public knowledge base the bot READS to answer customers; bot observations go to a separate `suggestions/` folder for operator review, never into the indexed memory itself.
 - **Personal / single-human** — `memory-style-personal-notebook`.
 
-Each memory system lives in its own Easy workspace under `~/.openclaw/workspaces/<slug>/` (slug matches folder name; e.g. `coordinator-mem`, `lena-kb`, `mai-personal`). The three core agents (main, coordinator, general) get their default systems auto-provisioned on first boot at `<agent>-mem`. Engram (legacy v0.2.2 in-place upgrade) is the special case — it lives inside the main workspace at `<main-ws>/engram/` and stays where it is.
+An agent's primary memory system lives **inside the agent's own workspace** at `<agent-ws>/memory/` (Fold-indexed content at `<agent-ws>/memory/memory/`) — that's where the three core agents (main, coordinator, general) get their defaults provisioned on first boot, and where a forged agent's first memory lands. Non-agent and extra systems go to the shared, pinned **"Memory systems"** workspace, under `memories/<slug>`. Legacy standalone workspaces from the old layout (e.g. `~/.openclaw/workspaces/coordinator-mem/`) persist only until migrated — the registry is path-based, so old and new homes coexist. Engram (legacy v0.2.2 in-place upgrade) is the special case — it lives inside the main workspace at `<main-ws>/engram/` and stays where it is.
 
 ### Where to find an agent's memory
 
 - **Memories page in the UI** (`/manage/memories`) — list every registered memory system with its audience, purpose, sleep state, and inbox depth. Click into one to read its README / READ / WRITE files, edit access (r/w/s per agent — read / write / search-default), trigger sleep, or tune sleep thresholds.
 - **`memory_system_list` tool** — same data, from a chat. Returns every registered system in one call.
 - **`memory_system_get` tool** — full detail for one slug: README, READ, WRITE, access.json, settings, inbox count, sleep state.
-- **On disk** — `<root>/README.md` (pitch), `<root>/READ.md` (consumer rules), `<root>/WRITE.md` (writer rules), `<root>/access.json` (per-agent r/w/s ACL), `<root>/inbox/` (pending entries, outside Fold), `<root>/memory/` (Fold-indexed content), `<root>/system/` (operator internals + settings.json).
+- **On disk** — `<root>/README.md` (pitch), `<root>/READ.md` (consumer rules), `<root>/WRITE.md` (writer rules), plus two zones: `<root>/system/` (operator config — `access.json` per-agent r/w/s ACL, settings.json, changelog; never indexed) and `<root>/memory/` (all Fold-indexed, including `memory/inbox/` — pending entries are recallable as soon as Fold syncs).
 
 ### How sleep works
 

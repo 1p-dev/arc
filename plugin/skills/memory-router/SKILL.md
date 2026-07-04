@@ -22,7 +22,7 @@ Multiple **memory systems** exist on this instance: each agent has its own, plus
 
 ## Which memories YOU search — and adding one
 You auto-search your **own** memory plus any system explicitly granted to you. Every other agent has its own memory systems too.
-- `memory_system_list` — see **every registered** system (title, purpose, audience, owners), **including ones you can't read**. This is the real "what exists" — judge it from here, NOT from your `context_search` sources (those list only what you can already search). If a memory isn't in `memory_system_list`, it genuinely doesn't exist yet; if it IS there but you can't read it, it exists and belongs to someone else.
+- `memory_system_list` — see **every registered** system (slug, purpose, audience, categories, inbox count, sleep state, Fold binding — `memory_system_get` for title/owners), **including ones you can't read**. This is the real "what exists" — judge it from here, NOT from your `context_search` sources (those list only what you can already search). If a memory isn't in `memory_system_list`, it genuinely doesn't exist yet; if it IS there but you can't read it, it exists and belongs to someone else.
 - `memory_system_search_access({ slug, include: true })` — subscribe yourself. Read-gated: only **internal** systems you can already read; `include: false` removes one.
 - **A system that shows in the list but you can't read is owned by another agent.** You can't see its contents or add it to your search until the operator grants you read access (their `memory_system_update_access`, or the Memories UI). Same for a **public** system or granting **another** agent. Don't tell the operator a memory "doesn't exist" when it's really "I don't have read access yet" — say that instead.
 
@@ -37,7 +37,7 @@ You auto-search your **own** memory plus any system explicitly granted to you. E
 
 ## Keep the registry honest (operator/main)
 - `memory_system_rescan` — reconcile the registry from disk: re-derives every system's title/summary/categories from its README (same sweep as the UI Rescan button) and registers on-disk systems that have no row yet. Bindings and files untouched; cheap, idempotent.
-- `memory_system_attach_fold` — switch on search for a registered system that has **no Fold project yet** (`memory_system_list` shows `fold_project` null). Creates the project at its content dir and stores the binding; indexing takes a little while. Moving an already-indexed system is `fold_relocate` (see `fold-tools`), never detach+recreate.
+- `memory_system_attach_fold` — switch on search for a registered system that has **no Fold project yet** (`memory_system_list` shows `fold_project` null) — or whose search finds nothing: it verifies and heals an existing broken/stale/half binding too. Creates the project at its content dir and stores the binding; indexing takes a little while. Moving an already-indexed system is `fold_relocate` (see `fold-tools`), never detach+recreate.
 
 ## Fold directly
 - **`fold-api`** / **`fold-tools`** — drive a Fold instance over HTTP / the `fold.*` gateway RPCs, beyond what `context_search` already covers.

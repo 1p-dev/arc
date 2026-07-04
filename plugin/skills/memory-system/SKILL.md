@@ -75,6 +75,7 @@ A few things the bodies and call should carry:
 
 - **The README's first heading is the name the UI shows** (e.g. `# Acme Support KB`), and a one-line **`## Summary`** near the top (e.g. "Public answers for the support bot.") is what appears beside this memory in other agents' search results — keep it to one short line.
 - **Owner / searchers.** For a memory that belongs to one agent, pass `owner_agent` (they get read + write + auto-search). For a *shared* memory, after it's created grant each agent the operator named search access so they auto-search it — `memory_system_update_access`, or point the operator at the Memories page.
+- **Style skill.** If you picked a catalogue style in Turn 3, pass `style_skill: "memory-style-<x>"` — the skill then IS the canonical writer protocol, and WRITE.md carries LOCAL DELTAS ONLY (system-specific overrides like "here we sub-shard `people/` by team", extra don't-saves). Only draft a full bespoke WRITE.md when you invented a shape and pass no `style_skill`.
 - **Zones** are scaffolded: `inbox/`/`concepts/`/`events/` (the curated memory), `library/` (reference drops), and `user/` (the operator's own files — tidied once, then left alone). If they said they'll be dropping lots of files, point those at `user/` in WRITE.md and say so plainly; if they're connecting a folder they never want touched, note an `untouched` zone for it (the `zones` setting can carry a `mount`). WRITE.md says where each kind of thing goes; the per-zone behaviour itself is the `engram` skill's.
 
 **Check the result before declaring victory.** A memory system without a working Fold index is 99% useless — `context_search` cannot see it, so nothing saved there ever comes back (see "Fold — the search index" below). The create result tells you both halves:
@@ -144,6 +145,16 @@ Why the split:
 - **`memory/` is consumer zone.** Everything inside is Fold-indexed, including `inbox/`. Pending entries are recallable as soon as they land — the engram sleep pass later moves them into `concepts/` or `events/` with cleaner filing, but you don't lose recall in the gap.
 - **`suggestions/` (optional) sits outside both zones.** It's a bot-write channel for customer-facing agents to log observations for operator review. Keeping it un-indexed prevents the bot from finding its own scratch notes on the next turn.
 
+**Where `<root>` lands.** You don't pick a path — `memory_system_create` derives it. Explicit `workspace_path` → `<workspace>/memories/<slug>`. Otherwise, `owner_agent` set and that agent has no in-workspace memory yet → the agent's primary memory at `<agent-ws>/memory`. Otherwise → the shared, pinned "Memory systems" workspace at `memories/<slug>`. Re-calling create for an existing slug refreshes the registry row IN PLACE — seed-once: existing files are never overwritten, the home is never re-derived, and the bodies you pass are silently dropped (the result says so). To change contract files after creation, edit them on disk or via the Memories page — don't re-create. Passing a `workspace_path` that disagrees with the registered home fails with `exists_elsewhere`; create never moves a system (that's a file move + `fold_relocate`).
+
+## Fold — the search index
+
+Fold is the recall index. `context_search` fans out only across memory systems whose Fold project resolves to a registered context source — **no Fold project means the system is invisible to fan-out**, whatever access.json says, and a memory nothing can recall from is ~99% useless.
+
+You rarely have to do anything: `memory_system_create` auto-attaches a Fold project to every new system and verifies indexing — the result carries `fold_indexing` and `search_context` (see Turn 4 for what to check). If search finds nothing later, or a memory shows as unattached, the repair tool is `memory_system_attach_fold`: it attaches when no project exists AND verifies/heals broken, stale, or half bindings when one does — safe to run any time, never duplicates a healthy binding.
+
+The full architecture — fan-out rules, access flags, how recall actually resolves — lives in `easy-memory-search`; read that for the whole picture.
+
 ## Sleep — when to use it, when not to
 
 Sleep is the background consolidation pass. Entries land in `<root>/memory/inbox/` as raw notes; the `engram` agent (spawned by a 1-min scheduler on the gateway) periodically reads inbox, applies the WRITE.md filing rules, files entries into `memory/concepts/<cat>/` or `memory/events/`, dedups against existing entries, and cleans up the inbox.
@@ -155,7 +166,7 @@ Sleep is the background consolidation pass. Entries land in `<root>/memory/inbox
 - **High write volume.** Many small entries arrive from multiple sources (chat captures, scheduled imports, sub-agent observations). The writer doesn't want to think about structure each time.
 - **Multiple writers.** Different agents drop notes; one place to consolidate keeps the structured side coherent.
 - **Engram-like usage.** Drop fast, organise later. Classic agent-history pattern.
-- **Bots will read it.** Inbox is unindexed; promoted-to-concepts content is what bots search. Sleep is the gate between "messy draft" and "trustworthy answer".
+- **Bots will read it.** Inbox IS Fold-indexed — entries are searchable the moment they land — but a raw inbox note isn't a curated concept. Sleep gates structure and trust ("messy draft" vs "trustworthy, well-filed answer"), not searchability.
 
 For these cases: defaults are fine (`threshold_files: 10, threshold_minutes: 60`). For very high churn, lower both. For very low churn but you still want it eventually tidied: leave thresholds, sleep fires periodically anyway.
 
@@ -166,7 +177,7 @@ For these cases: defaults are fine (`threshold_files: 10, threshold_minutes: 60`
 - **One-shot reference data.** Catalogue tables, glossaries, lookup tables. They get written deliberately and rarely change.
 - **Tiny memory systems.** A personal notebook with three concept files doesn't need a 1-min scheduler ticking over it.
 
-For these cases: pass `settings: { sleep: { enabled: false } }` to `memory_system_create`. The system still works — `memory_save` can write directly into `concepts/`, `context_search` reads them — there's just no background pass.
+For these cases: pass `settings: { sleep: { enabled: false } }` to `memory_system_create`. The system still works — saves (via `save_memory`'s filing guide) go directly into `concepts/`, `context_search` reads them — there's just no background pass.
 
 ### How to decide during the interview
 
@@ -201,7 +212,9 @@ You (or the operator, via the Memories UI Sleep tab) can change these settings a
 
 Once you've chosen a style (or invented one) and the operator has approved the plain-English description, draft the README/READ/WRITE bodies. Keep them concise — these are working documents, not essays. The child style skills carry templates and voice notes; consult them.
 
-Universal sections every WRITE.md should have:
+**If you're passing `style_skill`** (a catalogue shape): the skill is the canonical writer protocol. Keep WRITE.md to local deltas only — point at the skill and note the system-specific overrides. Don't restate the protocol; the checklist below doesn't apply.
+
+**If not** (bespoke/invented shape), WRITE.md is the whole contract and should have:
 
 - **Write protocol** — inbox-first / direct / drop-only / hybrid (one sentence).
 - **Categories** — bulleted list with one-liners (what belongs in each folder).
@@ -218,14 +231,18 @@ Everything you need is already wrapped — never `exec` your way around the regi
 
 | Tool | When to use |
 |---|---|
-| `memory_system_create` | New memory system. Pass slug + audience + full README/READ/WRITE bodies + categories + optional settings. Writes the four contract files, scaffolds folders, registers. |
+| `memory_system_create` | New memory system. Pass slug + **required `title`** (the display name — becomes the README's `# ` heading) + audience + full README/READ/WRITE bodies + categories + optional settings. Pass `owner_agent` when the memory belongs to one agent (read + write + auto-search), and `style_skill: "memory-style-<x>"` when a catalogue style is the writer protocol (WRITE.md then carries only local deltas). Writes the four contract files, scaffolds folders, registers, attaches Fold. |
 | `memory_system_list` | "What memory systems do I have?" Returns every registered system with slug, audience, purpose, inbox count, sleep state, categories. |
 | `memory_system_get` | Detail on one system — full README/READ/WRITE bodies + access.json + settings + inbox count + current sleep state. Read this before changes. |
 | `memory_system_delete` | Operator explicitly asked to remove a system. Default mode unregisters only; `trash: true` also moves files to `.trash/`. Never hard-deletes. Always confirm first. |
 | `memory_system_settings_get` | Read sleep settings (`threshold_files`, `threshold_minutes`, `enabled`). |
 | `memory_system_settings_set` | Change sleep settings. Partial updates supported — omitted fields keep their current value. |
 | `memory_system_update_access` | Change access.json — grant or revoke r/w/s flags per agent (s = search-default: include in that agent's context_search), change audience, change owners. Operator says "give voice-bot read on X" → this tool. |
+| `memory_system_search_access` | Agent self-serve: add or remove a system from YOUR OWN context_search (flips your named `s` flag). Read-gated — only internal systems the agent can already read; can't grant read, touch public systems, or edit other agents' rows. |
 | `memory_system_register` | Bring an existing on-disk folder (e.g. a legacy engram you just wrote contract files into) into the registry. Pass `is_legacy_engram: true` for engram folders keeping the legacy root-level inbox/concepts layout. Requires the four contract files to already exist on disk. |
+| `memory_system_rescan` | Reconcile the registry from disk — re-derive title/summary/categories/audience from the contract files (one slug, or all); without a slug it also discovers and registers unregistered systems across workspaces. Cheap, idempotent, touches no files. |
+| `memory_system_attach_fold` | Attach a Fold project to a system that has none, OR verify/heal a broken/stale/half binding on one that does. The "search finds nothing" / "shows unattached" repair tool. Safe to run any time. |
+| `fold_relocate` | After physically moving a system on disk: re-point the SAME Fold project at the new root (metadata-only, no re-index — every memory and embedding survives). Not a different project; errors if no Fold is bound. |
 | `memory_system_sleep_trigger` | Force a sleep / consolidation pass right now. Useful for diagnostics or when the operator says "sweep this". |
 | `memory_system_sleep_candidates` | Diagnostic: which systems are due for sleep. "What's about to be swept?" "Why hasn't engram slept lately?". |
 | `memory_system_sleep_complete` | **Engram's tool**, not yours. Engram calls this when finished a sleep run. Listed for completeness; you should not call it directly. |
@@ -251,7 +268,7 @@ Deletion is destructive. Before calling the tool:
 
 The `memory_system_delete` tool has two modes:
 
-- **Default (`trash: false`)** — unregister only. Drops the registry row so the memory disappears from the Memories list, `context_search` no longer fans out across it, and `memory_save` won't route to it. The on-disk folder stays exactly where it is. Recoverable by calling `memory_system_create` for the same path, or by manually re-registering.
+- **Default (`trash: false`)** — unregister only. Drops the registry row so the memory disappears from the Memories list, `context_search` no longer fans out across it, and `save_memory` won't route to it. The on-disk folder stays exactly where it is. Recoverable with `memory_system_register` pointed at the old `system_root` — NOT re-create: `memory_system_create` re-derives placement and (seed-once) ignores the bodies you pass, so it can quietly resurrect the system in the wrong home.
 - **`trash: true`** — also moves `<system_root>/` to `<workspace>/.trash/memory-systems/<slug>-<timestamp>/` as a safety net. The folder is still on disk and recoverable until the operator purges `.trash/`. Use this when the operator says "remove the files too" or "I won't need it back".
 
 Never hard-delete files. There is no third mode and we don't add one.

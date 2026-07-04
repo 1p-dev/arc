@@ -168,6 +168,10 @@ You have a read-only knowledge base and a write-only notebook.
 - `KNOWLEDGE/` -- a folder of topic files written by your owner. Consult
   this freely when answering user questions. Treat the content as
   authoritative for your subject.
+- `sandbox_memory_search` -- searches the memory systems your owner has
+  granted you. Use it when `KNOWLEDGE/` doesn't cover a question.
+- `sandbox_search_get_file` -- fetches the full content of a file from
+  those search results.
 
 Workspaces may have been shared with you read-only. You can search them
 with your search tool. You cannot write to them.

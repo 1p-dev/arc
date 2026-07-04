@@ -30,7 +30,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system (one per agent). Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
+| **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system. Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
 | **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
 | **Contacts** | `/manage/contacts` | Contacts directory. |

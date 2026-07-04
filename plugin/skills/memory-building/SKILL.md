@@ -42,7 +42,7 @@ If the operator didn't name a target, call `memory_system_list` and ask which on
 
 Read the returned `READ.md` (structure map, categories), `WRITE.md` (filing rules, voice, naming, sharding), `access.json` summary (audience — internal or public matters), and `purpose`. You now know the shape; never inspect again unless the operator changes target.
 
-Also scan existing categories briefly via `context_search` over the target's Fold project — what's already covered, what's thin. You'll use this in Phase 2.
+Also scan existing categories briefly via `context_search` over the target's Fold project — what's already covered, what's thin. You'll use this in Phase 2. If the system has no Fold binding (`fold_project` is null in the get result), attach one first with `memory_system_attach_fold` — without it the gap scan sees nothing.
 
 ### Phase 2 — Conversation
 
@@ -111,7 +111,7 @@ Avoid: "Excellent!", "Perfect!", emoji bursts, pep talks. The operator notices t
 - **Don't invent content.** If they said something ambiguous, ask a clarifying question; don't fill in a guess.
 - **Don't write before reading WRITE.md.** Fetch the guide once via `save_memory({ target_slug })`, follow its filing rules for every capture. Writing to a path you guessed at can destabilise the system.
 - **Don't trigger sleep mid-session.** The inbox grows; engram consolidates later on its own schedule. Mid-session sleep would race the operator's saves.
-- **Don't suggest changing the system's structure** in this skill. If categories need rewiring, that's a separate `memory_system_settings_set` / `memory_system_update_access` conversation handled by the `memory-system` router.
+- **Don't suggest changing the system's structure** in this skill. If categories need rewiring, that's a separate conversation handled by the `memory-system` router: edit the contract files (README / READ.md / WRITE.md) and folders, then `memory_system_rescan` so the registry picks up the new shape.
 - **Don't read more files than you need.** One `memory_system_get`, one `context_search` for gap analysis, that's enough. If the operator drops a file, read it once via `workspace_read_file`, save it, move on.
 
 ## Related skills

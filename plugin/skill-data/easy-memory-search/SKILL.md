@@ -85,7 +85,7 @@ You don't auto-search every memory system. Your `context_search` fan-out include
 
 Read access alone — including the world-readable `*` row many internal systems carry — does **not** add a system to your search. That keeps other agents' memories out of your results by default.
 
-**Discover** what exists: `memory_system_list` shows **every registered** system (slug, title, purpose, audience, owners) — including ones owned by other agents that you can't read. Judge "does this memory exist" from here, not from your `context_search` sources (which list only what you can already search). A system that's in the list but you can't read is **another agent's** — it exists; you just need access.
+**Discover** what exists: `memory_system_list` shows **every registered** system (slug, purpose, audience, categories, sleep state, Fold binding — no title or owners; `memory_system_get` has those) — including ones owned by other agents that you can't read. Judge "does this memory exist" from here, not from your `context_search` sources (which list only what you can already search). A system that's in the list but you can't read is **another agent's** — it exists; you just need access.
 
 **Subscribe yourself** to a system you should be searching:
 
@@ -116,7 +116,7 @@ save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill'
 
 A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool checks `access.json` (read access to see the guide) and surfaces the audience so the agent knows whether a system is public before saving sensitive content there.
 
-Sandboxed agents have their own custom tooling (deferred).
+Sandboxed agents get jailed equivalents: `sandbox_memory_search` + `sandbox_search_get_file` read the systems they're granted, and floor `save_memory` serves the memory-system route only (the skill-notes route is refused in the jail). With no file-write path, their observations land via `suggestion_record` — see `sandbox-remember`.
 
 ## AGENTS.md — the priming slot
 
@@ -132,7 +132,7 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 
 `context_search` is the **only** read tool an agent should call first. It fans out in parallel to:
 
-- Every memory system the caller has read access to (gated by `access.json` per system)
+- Every memory system the caller auto-searches — owner or named `s: true` row (the `*` row is ignored), resolved through the system's Fold project
 - The full-text index (jobs, tasks, sessions, messages, files, agents, skills)
 - The live skill catalogue
 - The live tool catalogue
@@ -141,11 +141,13 @@ Keep it lean — every byte costs every turn. Rough budget: under 30 lines. When
 
 Natural-language queries, per-source results, deduplicated and interleaved.
 
-Access is controlled per memory system. An agent reads from all systems where it has `r: true` — which means one agent can have many memory systems in scope, and `context_search` fans out across the lot. Toggling access in the UI takes effect on the next call; no daemon to bounce.
+Fan-out is gated per memory system by the search-default: the caller is an **owner** or has a named `s: true` row (the `*` row never counts), and the system's Fold project resolves to a registered source. Plain `r` read access never adds a system to the fan-out — it only lets the agent read that system when targeted explicitly. Toggling access in the UI takes effect on the next call; no daemon to bounce.
 
 ## Fold — semantic search
 
 Fold is the semantic layer. It indexes content into vector embeddings so an agent can search by meaning rather than keywords. A memory system binds to a Fold project via its registry row (`fold_project` slug + `fold_project_id` UUID + endpoint URL + token var — the full identity, so the binding survives Fold-side renames and multi-endpoint setups). Workspaces and project repos also have their own Fold projects. Agents usually reach Fold through `context_search` rather than directly.
+
+**A memory system with no Fold project is invisible to `context_search` fan-out — effectively useless for recall until `memory_system_attach_fold` binds one.** `memory_system_create` now auto-attaches and verifies Fold for every new system (the result carries `fold_indexing` and per-agent `search_context`), so only older or hand-registered systems should ever be unbound.
 
 ## Full-text search index
 
@@ -157,7 +159,7 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 
 ## Creative compositions
 
-- **Public support KB + voice bot.** Build a `public` memory system holding FAQs and policies. Grant a voice bot read access. The bot answers customer questions from indexed content via `context_search`.
+- **Public support KB + voice bot.** Build a `public` memory system holding FAQs and policies. Grant the bot search access (a named `s: true` row — read alone never joins the fan-out). A sandboxed bot reads its granted KB through `sandbox_memory_search` / `sandbox_search_get_file`; a non-jailed bot gets it in its `context_search` fan-out.
 - **Teach once, know forever.** Correct an agent's behaviour with a skill edit. Future loads of that skill surface the correction. You never correct the same thing twice.
 - **Persona priming.** Put a tight set of operator preferences in a custom agent's AGENTS.md. The agent shows up talking in the right voice from turn one.
 - **Bulk-drop company docs.** A memory system's `library/` zone takes raw files (PDFs, exports, spreadsheets) — drop them in directly, or run a `memory-building` session where Easy files each one per the system's WRITE.md.

@@ -1,6 +1,6 @@
 ---
 name: ui-memories
-description: "The Memories page (/manage/memories): the saved long-term memories that agents recall, grouped by memory system (per agent). The save_memory tool writes a memory; the memory_system tools inspect and manage systems; the easy-memory-search skill is the memory model; the memory-system skill creates a new system."
+description: "The Memories page (/manage/memories): the saved long-term memories that agents recall, grouped by memory system (agent-owned and shared). The save_memory tool returns a system's filing guide and the agent writes the entry; the memory_system tools inspect and manage systems; the easy-memory-search skill is the memory model; the memory-system skill creates a new system."
 parent: ui-manage
 metadata:
   openclaw:
@@ -10,11 +10,11 @@ disable-model-invocation: true
 
 # Memories (/manage/memories)
 
-The durable things agents remember -- decisions, preferences, facts -- grouped by memory system (each agent has its own). The page lists systems and their entries; it updates live as memories are written. Talk to the operator about "what your assistant remembers", not memory systems and entries, unless they go technical.
+The durable things agents remember -- decisions, preferences, facts -- grouped by memory system (agents own their primary memory; shared and operator systems sit alongside). The page lists systems and their entries; it updates live as memories are written. Talk to the operator about "what your assistant remembers", not memory systems and entries, unless they go technical.
 
 ## Acting on this page
 
-- **Save a memory.** When the operator wants the assistant to remember something, the `save_memory` tool writes it -- the entry appears on the page without a refresh. This is the common action.
+- **Save a memory.** When the operator wants the assistant to remember something, the `save_memory` tool returns the system's filing guide (its WRITE.md plus any style skill) and you write the entry file yourself, following that guide -- once written, the entry appears on the page without a refresh. This is the common action.
 - **Inspect / manage systems.** The `memory_system_list` and `memory_system_get` tools list and read systems; the `memory_system_settings_get` and `memory_system_settings_set` tools read and adjust how a system behaves. Use them to answer "what does agent X remember" or to change a system's behaviour. To send the operator to one specific system, link its `/manage/memories/<slug>` route (per `web-ui-pages`) rather than the bare list.
 - **Reconcile from disk.** If a system's entries on the page look out of step with its files, the `memory_system_rescan` tool re-reads the folder and rebuilds the registry -- the same thing the page's **Rescan** button does.
 - The operator edits or deletes individual entries on the page itself; that is their action, not a tool call you make for them.
@@ -24,7 +24,7 @@ The durable things agents remember -- decisions, preferences, facts -- grouped b
 Opening one system shows its entries, a **Search** tab that runs the same recall the agents use (the `context_search` tool, scoped to that system), and its **Fold binding** -- the semantic index that makes recall work.
 
 - A system recalls well only when it is **attached to a Fold project**. The detail view shows whether one is attached and flags a broken or missing binding; when none is attached, the `memory_system_attach_fold` tool binds one (the page's **Attach** panel does the same), after which agents can semantically recall from it.
-- To move a system to a different Fold project without re-indexing it, the `fold_relocate` tool re-homes the binding.
+- When a system's files have moved on disk, the `fold_relocate` tool re-points its existing Fold project at the new root without re-indexing -- same project, new home.
 - When recall is missing entries the operator can plainly see on disk, the fix is usually an attach then a rescan -- the binding first, then the reconcile.
 
 ## Related places

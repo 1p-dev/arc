@@ -97,7 +97,7 @@ Before the step-by-step flow, internalise these six rules. Getting any of them w
 
 ### Rule A -- Apply updates to every agent, not just yourself
 
-Release notes are written in second-person ("read your `AGENTS.md`", "clean stale references in your memory system"). You are *main* -- you are reading them on behalf of the whole system. That means when an action targets agent-owned state (any file under `~/.openclaw/workspaces/<agentId>/`: `AGENTS.md`, a registered memory system's contract files under `fold/` (`README.md` / `READ.md` / `WRITE.md` / `system/access.json`) or its legacy `fold/engram/memory.md`, `SKILL.md` under the workspace, `prompt-config.json`, and so on), you do the sweep across **every agent**, not just main.
+Release notes are written in second-person ("read your `AGENTS.md`", "clean stale references in your memory system"). You are *main* -- you are reading them on behalf of the whole system. That means when an action targets agent-owned state (any file under `~/.openclaw/workspaces/<agentId>/`: `AGENTS.md`, a registered memory system's contract files at its system root (`README.md` / `READ.md` / `WRITE.md` / `system/access.json` -- only legacy engrams keep theirs under `fold/`, e.g. `fold/engram/memory.md`), `SKILL.md` under the workspace, `prompt-config.json`, and so on), you do the sweep across **every agent**, not just main.
 
 - Enumerate the agents via `site_admin(action: "list_agents")`. Process main first (including yourself), then every worker / coordinator / sandbox / custom agent. Do not skip sandboxed agents -- their workspaces are part of the system.
 - For each agent, resolve its workspace path from the `site_admin` result (the `workspace` field), then apply the update's instructions to that agent's files.
@@ -218,7 +218,7 @@ With every pending update in hand, before you touch anything on disk:
    - **Conflict** (a later update touches the same thing differently, not as replacement but as collision) -- note the exact collision (which file / config / skill / paragraph) and plan a merged approach. Flag to the user before executing.
    - **Dependency** (this action sets up state a later update relies on) -- do in order, never skip.
    - **Independent** -- execute normally at the right scope.
-3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (openclaw.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, memory-system contract files under `fold/`, `prompt-config.json`, workspace skills) = sweep all agents.
+3. For each action that remains, decide scope with **Rule A (all-agents)**. Platform-level (openclaw.json, plugin config, shipped files) = do once. Agent-workspace (`AGENTS.md`, memory-system contract files at the system root (under `fold/` for legacy engrams only), `prompt-config.json`, workspace skills) = sweep all agents.
 4. List the verification each remaining action will need (Rule F): which file to read back, which config section to re-read, which tool to re-check. Keep this in mind so you don't skip the check in the heat of the walkthrough.
 5. Keep this plan in mind for Step 4. Do not persist it to disk.
 
