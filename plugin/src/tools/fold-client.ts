@@ -238,8 +238,26 @@ export class FoldClient {
 
   // -- Projects -------------------------------------------------------------
 
+  /**
+   * List ALL projects. Fold paginates GET /projects (default page = 20), so
+   * a bare call silently returns page 1 only — live-verified on a 39-project
+   * tenant, where the orphan sweep, the UI's project picker and the
+   * context-source sync all saw just the first 20. Pages through until
+   * `total` is reached (bounded).
+   */
   async listProjects(): Promise<{ projects: FoldProject[]; total: number }> {
-    return this.request("GET", "/projects");
+    const pageSize = 100;
+    const projects: FoldProject[] = [];
+    let total = 0;
+    for (let page = 0; page < 50; page++) {
+      const res = await this.request<{ projects: FoldProject[]; total: number }>(
+        "GET", "/projects", undefined, { limit: pageSize, offset: page * pageSize },
+      );
+      projects.push(...res.projects);
+      total = res.total ?? projects.length;
+      if (projects.length >= total || res.projects.length === 0) break;
+    }
+    return { projects, total };
   }
 
   async getProject(idOrSlug: string): Promise<FoldProject> {

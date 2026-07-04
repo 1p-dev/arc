@@ -30,8 +30,11 @@ import { isFoldConfigured, getFoldClient } from "./tools/fold-client.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
 
-/** Bump to ship a new one-time heal pass to every instance on the next roll. */
-export const FOLD_HEAL_VERSION = 1;
+/** Bump to ship a new one-time heal pass to every instance on the next roll.
+ *  v2: re-run after the listProjects pagination fix — v1's orphan sweep only
+ *  saw fold's first page (20 of 39 on ai.host.example.com) and missed duplicate
+ *  projects beyond it (old `main-mem`/`general-mem` twins). */
+export const FOLD_HEAL_VERSION = 2;
 
 const HEAL_DB_FILENAME = "heal-db.json";
 

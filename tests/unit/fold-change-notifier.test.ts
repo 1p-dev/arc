@@ -121,6 +121,24 @@ describe("fold change notifier", () => {
     expect(mocks.notifyMs.mock.calls[1]).toEqual(["kb", { changed: ["inbox/a.md"], removed: [] }]);
   });
 
+  it("watch-ignore filter is scoped BELOW the root — a dot-dir in the root's own path must not kill the watcher", async () => {
+    // Live incident (ai.host.example.com, 2026-07-04): the standard workspace base is
+    // ~/.openclaw/workspaces; testing the dot-regex against ABSOLUTE paths
+    // matched "/.openclaw/" and chokidar ignored the root itself — zero dirs
+    // watched on every standard install since the chokidar switch.
+    const { makeWatchIgnoreFilter } = await import("../../plugin/src/events/workspace-watcher.js");
+    const root = "/home/node/.openclaw/workspaces";
+    const ignore = makeWatchIgnoreFilter(root);
+    expect(ignore(root)).toBe(false); // the root itself
+    expect(ignore(`${root}/main-mem`)).toBe(false);
+    expect(ignore(`${root}/main-mem/memory/inbox/x.md`)).toBe(false);
+    expect(ignore(`${root}/main/.git/objects/aa`)).toBe(true);
+    expect(ignore(`${root}/main/.openclaw/workspace-state.json`)).toBe(true);
+    expect(ignore(`${root}/main/node_modules/pkg/index.js`)).toBe(true);
+    expect(ignore(`${root}/main/repo/node_modules`)).toBe(true);
+    expect(ignore(`${root}/.trash/memory-systems/x`)).toBe(true); // top-level dot entry
+  });
+
   it("flushes at the file-count threshold without waiting for timers", async () => {
     notifier = await makeNotifier();
     const root = "/w/memory-systems/memories/big/memory";

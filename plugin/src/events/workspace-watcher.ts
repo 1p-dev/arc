@@ -20,10 +20,32 @@ const SKIP_PREFIXES = ["/tmp", "/var/tmp"];
 // quota and the workspace-watcher emits ENOSPC. `.git/objects/`, `node_modules/`
 // etc. are bulk dirs we never react to anyway, so excluding dot-prefixed paths
 // and `node_modules` typically reduces the watch count by ~95%.
+//
+// The exclusion MUST be evaluated against the path RELATIVE to the watch
+// root, never the absolute path: the standard workspace base lives inside a
+// dot directory (`~/.openclaw/workspaces`), so an absolute-path dot test
+// matches `/.openclaw/` and chokidar ignores THE ROOT ITSELF — zero dirs
+// watched, zero events, silently. That was live from the chokidar switch
+// (9431326) until 2026-07-04 on every standard install; only custom-path
+// workspaces outside dot dirs (e.g. a GoogleDrive default on bare metal)
+// ever produced events, which is why nothing obvious broke.
 const WATCH_IGNORED: RegExp[] = [
   /(^|[/\\])\../,
   /(^|[/\\])node_modules([/\\]|$)/,
 ];
+
+/** Chokidar `ignored` filter scoped below `root` (see comment above). The
+ *  root itself and anything outside it are never ignored here. Exported for
+ *  tests. */
+export function makeWatchIgnoreFilter(root: string): (p: string) => boolean {
+  const resolvedRoot = nodePath.resolve(root);
+  return (p: string): boolean => {
+    const rel = nodePath.relative(resolvedRoot, nodePath.resolve(p));
+    if (!rel) return false;
+    if (rel.startsWith("..")) return false; // outside the root — chokidar won't emit these anyway
+    return WATCH_IGNORED.some((re) => re.test(rel));
+  };
+}
 
 type WorkspaceEntry = { id: string; localPath: string; foldProjectId?: string; foldSubdir?: string };
 
@@ -124,7 +146,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
 
     try {
       const watcher = chokidar.watch(root, {
-        ignored: WATCH_IGNORED,
+        ignored: makeWatchIgnoreFilter(root),
         ignoreInitial: true,
         persistent: true,
         awaitWriteFinish: false,
