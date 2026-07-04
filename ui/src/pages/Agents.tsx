@@ -1,6 +1,7 @@
-import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown, Users } from "lucide-react";
+import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown, FolderOpen, Users } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
+import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
@@ -191,6 +192,8 @@ export default function Agents() {
   const [page, setPage] = useState(0);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
+  // Stops a context-menu-dismissing click from also opening the card's agent.
+  const menuClosedAtRef = useRef(0);
 
   // Sort by usage: main pinned first, then most-used (recency + frequency),
   // then unused agents alphabetically. Mirrors the chat agent selector so the
@@ -455,11 +458,29 @@ export default function Agents() {
           const usageEntry = usage[agent.id];
           const gradient = BANNER_GRADIENTS[i % BANNER_GRADIENTS.length];
 
+          const quickChat = () => {
+            // Order matters: resetChat() rescopes to "main", so the
+            // agent selection must come after it.
+            resetChat();
+            setSelectedAgentId(agent.id);
+            navigate("/");
+          };
+          // Right-click menu for the card: open (the card's click action)
+          // and the hover-only Quick chat shortcut, which stays.
+          const rowActions: RowAction[] = [
+            { key: "open", label: "Open", icon: FolderOpen, onSelect: () => navigate(`/agents/${agent.id}`) },
+            { key: "quick-chat", label: "Quick chat", icon: MessageCircle, onSelect: quickChat },
+          ];
+
           return (
-            <div
+            <RowActionsContextMenu
               key={agent.id}
+              items={rowActions}
+              onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+            >
+            <div
               className="bg-card rounded-lg border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer group relative flex flex-col"
-              onClick={() => navigate(`/agents/${agent.id}`)}
+              onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; navigate(`/agents/${agent.id}`); }}
             >
               {/* Navy banner with a gradient wash — clips its own rounded top. */}
               <div className="h-24 rounded-t-2xl relative overflow-hidden" style={{ backgroundColor: "hsl(var(--brand-950))" }}>
@@ -482,11 +503,7 @@ export default function Agents() {
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  // Order matters: resetChat() rescopes to "main", so the
-                  // agent selection must come after it.
-                  resetChat();
-                  setSelectedAgentId(agent.id);
-                  navigate("/");
+                  quickChat();
                 }}
                 className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/10 backdrop-blur border border-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/20 text-white z-10"
                 title={`Chat with ${name}`}
@@ -532,6 +549,7 @@ export default function Agents() {
                 )}
               </div>
             </div>
+            </RowActionsContextMenu>
           );
         })}
       </div>
