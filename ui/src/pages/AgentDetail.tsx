@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
+import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { AvatarUpload } from "@/components/AvatarUpload";
 import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
@@ -1057,6 +1058,8 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   // Flat paginated list + preview modal (mirrors the global Skills page).
   const [page, setPage] = useState(0);
   const [preview, setPreview] = useState<SkillEntry | null>(null);
+  // Stops a context-menu-dismissing click from also opening the preview.
+  const menuClosedAtRef = useRef(0);
   useEffect(() => { setPage(0); }, [search, filter]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / SKILLS_PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -1262,10 +1265,42 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
           ) : (
             <div className="space-y-4">
               <div className="bg-card rounded-xl border border-border divide-y divide-border/50">
-                {pageItems.map((s) => (
-                  <div
+                {pageItems.map((s) => {
+                  // Tier-conditional actions shared by the ⋮ dropdown and the
+                  // right-click menu. The hover cluster stays for mouse users;
+                  // the menu finally gives these actions touch access.
+                  const rowActions: RowAction[] = [];
+                  if (s.tier === "force-loaded") {
+                    rowActions.push({ key: "hint", label: "Demote to hinted", disabled: saving, onSelect: () => addHinted(s.name) });
+                  } else {
+                    rowActions.push({
+                      key: "force",
+                      label: s.tier === "hinted" ? "Promote to force-loaded" : "Force-load",
+                      disabled: saving,
+                      onSelect: () => addForceLoaded(s.name),
+                    });
+                  }
+                  if (s.tier === "discoverable") {
+                    rowActions.push({ key: "hint", label: "Add as hint", disabled: saving, onSelect: () => addHinted(s.name) });
+                  } else {
+                    rowActions.push({
+                      key: "remove",
+                      label: "Remove",
+                      icon: X,
+                      destructive: true,
+                      disabled: saving,
+                      separatorBefore: true,
+                      onSelect: () => removeSkill(s.name),
+                    });
+                  }
+                  return (
+                  <RowActionsContextMenu
                     key={s.name}
-                    onClick={() => setPreview(s)}
+                    items={rowActions}
+                    onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
+                  >
+                  <div
+                    onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; setPreview(s); }}
                     className="flex items-center gap-3 px-4 py-2.5 group cursor-pointer hover:bg-muted/30 transition-colors"
                   >
                     {s.emoji ? (
@@ -1352,9 +1387,12 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                           </button>
                         </>
                       )}
+                      <RowActionsDropdown items={rowActions} ariaLabel={`Actions for ${s.name}`} />
                     </div>
                   </div>
-                ))}
+                  </RowActionsContextMenu>
+                  );
+                })}
               </div>
 
               {filtered.length > SKILLS_PAGE_SIZE && (
