@@ -824,10 +824,21 @@ export default function Dashboard() {
   // Play the hero's zoom/bounce entrance once per page load. The chat subtree
   // can remount as the agent selection settles, so gate on a module flag to
   // stop the bounce replaying on the rebuilt hero.
-  const [playHeroIntro] = useState(() => !HERO_INTRO_DONE);
+  const [playHeroIntro, setPlayHeroIntro] = useState(() => !HERO_INTRO_DONE);
   useEffect(() => {
-    if (serifReady) HERO_INTRO_DONE = true;
-  }, [serifReady]);
+    if (!serifReady) return;
+    HERO_INTRO_DONE = true;
+    // The entrance is 500ms (animate-hero-pop, fill both). Once it has played,
+    // drop the class: the chat subtree remounts on every agent switch, and a
+    // rebuilt h1 carrying animate-hero-pop starts back at opacity 0 -- the
+    // "welcome vanishes then fades in again" beat of the agent-switch flash.
+    // After the flip the hero mounts with plain opacity-100. 600ms > the
+    // animation, so the live node just keeps its settled state.
+    if (playHeroIntro) {
+      const t = window.setTimeout(() => setPlayHeroIntro(false), 600);
+      return () => window.clearTimeout(t);
+    }
+  }, [serifReady, playHeroIntro]);
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
 
@@ -1028,13 +1039,20 @@ export default function Dashboard() {
     // subtree. Prefer the recorded intended agent; before any pick, derive the
     // default (URL / active session / main). Positional index is only a last
     // resort when the id can't be found in the current list.
+    // A new-chat URL is the FRESHEST intent and must beat the ref: the
+    // sidebar's agent picker (and "New chat" with a scoped agent) navigates
+    // /chat/<agent-id> while the ref only catches up in the post-paint
+    // effect. Preferring the stale ref painted one full frame of the OLD
+    // agent's welcome before the remount -- the agent-switch flash. Every
+    // writer of the ref also drives the URL, so URL-first can't fight a
+    // fresher pick; the ref stays authoritative on bare / and /chat.
+    // (newChatAgentId is null on session paths, so the order is safe.)
     const targetId =
+      newChatAgentId ??
       intendedAgentIdRef.current ??
       (sessionKeyFromPath
         ? parseAgentIdFromKey(sessionKeyFromPath)
-        : newChatAgentId && newChatAgentId !== "main"
-          ? newChatAgentId
-          : activeSession?.agentId ?? "main");
+        : activeSession?.agentId ?? "main");
     const idx = targetId ? agents.findIndex((a) => a.id === targetId) : -1;
     if (idx >= 0) return idx;
     return Math.min(selectedIndex, agents.length - 1);
