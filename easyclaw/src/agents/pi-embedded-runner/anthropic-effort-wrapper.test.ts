@@ -45,7 +45,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "high",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive" });
+    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(payload.output_config).toEqual({ effort: "high" });
     expect(payload.temperature).toBeUndefined();
   });
@@ -65,7 +65,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "adaptive",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive" });
+    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(payload.output_config).toBeUndefined();
   });
 
@@ -105,7 +105,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "off",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive" });
+    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
@@ -115,7 +115,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "xhigh",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive" });
+    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(payload.output_config).toEqual({ effort: "max" });
   });
 
