@@ -54,6 +54,17 @@ interface CatalogModel {
   releasedAt?: string;
   tagline?: string;
   description?: string;
+  /** Catalogue effort surface: which thinking levels this model accepts, its
+   *  default, and extra toggles (fast). Stamped by loadModelCatalog. */
+  effort?: {
+    levels?: string[];
+    native?: string;
+    default?: string;
+    adaptive?: boolean;
+    binary?: boolean;
+    toggles?: { fast?: boolean; verbosity?: boolean };
+    note?: string;
+  };
 }
 
 interface SessionsPatchPayload {
@@ -148,7 +159,7 @@ export function createModelsTool(registrationCtx?: { sessionKey?: string }) {
     name: "models",
     label: "Models (list / search / switch)",
     description:
-      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), `tokenUsage` (relative cost WITHIN that provider: low|average|high), and `subscription` (true = plan-billed: ChatGPT/Claude/X Premium subscription or Ollama Cloud flat plan, so using it costs NO per-token money -- STRONGLY prefer subscription models when routing or suggesting; non-subscription models bill real dollars per token and need explicit operator confirmation). Subscription does NOT mean free or self-hosted: cloud-ollama is Ollama's HOSTED cloud on a PAID plan (its per-token cost fields are zero only because billing is the plan), and every subscription has finite quota/rate limits. action=switch: switch THIS session to model ('provider/model-id', a bare id from the list, or 'default' to return to the agent default) -- same validated path as the operator's model picker; takes effect from the next run. Use providers_info for account/plan detail, whoami for current-identity detail.",
+      "The live model catalogue of this instance, and the switch. action=list (default): every model the instance can run, grouped by provider, with context window, reasoning flag, effort surface (`effort`: the thinking levels the model accepts + its default; `current` carries this session's thinkingLevel/fastMode), the credential state, and the model THIS session is on; narrow with provider (exact id, e.g. 'anthropic') and/or search (substring across provider and model ids/names, e.g. 'opus'). Curated models also carry routing metadata: `capabilities` (role grades native|limited|unsupported -- KEY one is `agentic`: if `agentic` is `limited` the model canNOT reliably drive tool-using agent loops, so do not route autonomous work at it; other keys grade tool-use/coding/reasoning/vision/chat/passthrough), `recommended` (the provider's default pick), `tokenUsage` (relative cost WITHIN that provider: low|average|high), and `subscription` (true = plan-billed: ChatGPT/Claude/X Premium subscription or Ollama Cloud flat plan, so using it costs NO per-token money -- STRONGLY prefer subscription models when routing or suggesting; non-subscription models bill real dollars per token and need explicit operator confirmation). Subscription does NOT mean free or self-hosted: cloud-ollama is Ollama's HOSTED cloud on a PAID plan (its per-token cost fields are zero only because billing is the plan), and every subscription has finite quota/rate limits. action=switch: switch THIS session to model ('provider/model-id', a bare id from the list, or 'default' to return to the agent default) -- same validated path as the operator's model picker; takes effect from the next run. Use providers_info for account/plan detail, whoami for current-identity detail.",
     parameters: {
       type: "object",
       properties: {
@@ -268,6 +279,9 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
       ...(m.recommended ? { recommended: true } : {}),
       ...(m.tokenUsage ? { tokenUsage: m.tokenUsage } : {}),
       ...(m.tagline ? { tagline: m.tagline } : {}),
+      // Effort surface: the thinking levels this model accepts + its default,
+      // so an agent can see what /think-style control is available per model.
+      ...(m.effort ? { effort: m.effort } : {}),
     });
     totalModels += 1;
   }
@@ -289,7 +303,15 @@ async function executeList(sessionKey: string, params: Record<string, unknown>) 
 
   return ok({
     current: currentModel
-      ? { provider: currentProvider, model: currentModel, contextPct: usage?.pct ?? null }
+      ? {
+          provider: currentProvider,
+          model: currentModel,
+          contextPct: usage?.pct ?? null,
+          // The session's effort surface: its thinking level (null = agent
+          // default) and fast-mode toggle, matching whoami.
+          thinkingLevel: usage?.thinkingLevel ?? null,
+          fastMode: usage?.fastMode ?? null,
+        }
       : null,
     providers: [...groups.values()],
     totalModels,

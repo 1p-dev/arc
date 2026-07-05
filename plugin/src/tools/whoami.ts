@@ -71,7 +71,7 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
     name: "whoami",
     label: "Who am I (model + account)",
     description:
-      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
+      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {
@@ -153,6 +153,10 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
           providerName: display?.name ?? null, // brand, e.g. "ChatGPT" -- matches the UI pickers
           vendor: display?.vendor ?? null, // company, e.g. "OpenAI"
           providerTitle: display?.productTitle ?? null, // product, e.g. "ChatGPT Subscription"
+          // Session effort surface: the per-session thinking level (null =
+          // running on the agent default) and the fast-mode toggle.
+          thinkingLevel: usage?.thinkingLevel ?? null,
+          fastMode: usage?.fastMode ?? null,
           contextWindow: usage?.contextWindow ?? null,
           contextPct: usage?.pct ?? null,
           contextBucket: usage?.bucket ?? null,

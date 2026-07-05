@@ -55,6 +55,14 @@ export interface SessionContextUsage {
    */
   authProfileId: string | null;
   /**
+   * The session's effort (thinking) level — `sessionEntry.thinkingLevel`, set
+   * by the composer chip / sessions.patch / directives. `null` when the
+   * session runs on the agent default (no per-session override recorded).
+   */
+  thinkingLevel: string | null;
+  /** The session's fast-mode toggle; `null` when never set. */
+  fastMode: boolean | null;
+  /**
    * Context window for the active model in tokens, as resolved by EasyClaw
    * when the session last ran. `null` when the session entry has no model
    * pinned yet (very new sessions) or the catalogue omitted the field.
@@ -99,6 +107,8 @@ export async function getSessionContextUsage(
   let modelOverride: string | null = null;
   let providerOverride: string | null = null;
   let authProfileId: string | null = null;
+  let thinkingLevel: string | null = null;
+  let fastMode: boolean | null = null;
   let contextWindow: number | null = null;
   let hasSessionEntry = false;
   try {
@@ -117,6 +127,9 @@ export async function getSessionContextUsage(
         typeof meta.authProfileOverride === "string" && meta.authProfileOverride
           ? meta.authProfileOverride
           : null;
+      thinkingLevel =
+        typeof meta.thinkingLevel === "string" && meta.thinkingLevel ? meta.thinkingLevel : null;
+      fastMode = typeof meta.fastMode === "boolean" ? meta.fastMode : null;
       if (typeof meta.contextTokens === "number" && meta.contextTokens > 0) {
         contextWindow = meta.contextTokens;
       }
@@ -183,6 +196,8 @@ export async function getSessionContextUsage(
     modelOverride,
     providerOverride,
     authProfileId,
+    thinkingLevel,
+    fastMode,
     contextWindow,
     lastTurnPromptTokens: lastTurn,
     inputTokens: cumulative,
