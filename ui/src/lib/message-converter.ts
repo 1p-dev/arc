@@ -136,6 +136,8 @@ export interface SeedMessageMeta {
   compaction?: { id?: string };
   /** Model-switch marker, same first-paint rationale as `compaction`. */
   modelChange?: { provider?: string; modelId?: string };
+  /** Effort-switch marker, same first-paint rationale as `modelChange`. */
+  thinkingChange?: { level?: string };
 }
 
 /**
@@ -150,7 +152,14 @@ export interface SeedMessageMeta {
 export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   const meta: SeedMessageMeta = {};
   const oc = msg.__openclaw as
-    | { seq?: number; id?: string; kind?: string; provider?: string; modelId?: string }
+    | {
+        seq?: number;
+        id?: string;
+        kind?: string;
+        provider?: string;
+        modelId?: string;
+        thinkingLevel?: string;
+      }
     | undefined;
   if (typeof oc?.seq === "number") {
     meta.transcriptSeqs = [oc.seq];
@@ -212,7 +221,15 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
   let carrySeqs: number[] = [];
   for (const msg of raw) {
     const ocMeta = (msg as Record<string, unknown>).__openclaw as
-      | { seq?: number; id?: string; kind?: string; system?: unknown; provider?: string; modelId?: string }
+      | {
+          seq?: number;
+          id?: string;
+          kind?: string;
+          system?: unknown;
+          provider?: string;
+          modelId?: string;
+          thinkingLevel?: string;
+        }
       | undefined;
     const ocSeq = typeof ocMeta?.seq === "number" ? ocMeta.seq : undefined;
     const role = msg.role as string;
