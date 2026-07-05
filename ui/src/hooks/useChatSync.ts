@@ -2371,6 +2371,9 @@ export function useChatSync(
         phase?: string;
         runId?: string;
         status?: string;
+        reason?: string;
+        thinkingLevel?: string;
+        fastMode?: boolean;
         error?: unknown;
         session?: { status?: string; error?: unknown };
         sessionActivity?: unknown;
@@ -2378,6 +2381,15 @@ export function useChatSync(
       };
       if (evt.sessionKey !== sessionKey) return;
       const activity = normalizeSessionActivity(evt.sessionActivity ?? evt.activity);
+
+      // Keep the composer's effort/fast chip in sync with server-side setting
+      // changes (a patch from another tab, a typed /think, an agent switch).
+      // The broadcast carries the raw entry values; the local patch response
+      // remains the authoritative correction for changes made here.
+      if (evt.reason === "patch") {
+        setSessionThinkingLevel(typeof evt.thinkingLevel === "string" ? evt.thinkingLevel : null);
+        setSessionFastMode(typeof evt.fastMode === "boolean" ? evt.fastMode : null);
+      }
 
       chatDebug.log("ws", `sessions.changed:${evt.phase ?? "?"}`, { sessionKey, runId: evt.runId },
         `status=${evt.status ?? "?"} activity=${activity?.state ?? "?"}`);
