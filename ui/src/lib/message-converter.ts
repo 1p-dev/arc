@@ -84,6 +84,12 @@ export type RawChatMessage = {
    * divider.
    */
   modelChange?: { provider?: string; modelId?: string };
+  /**
+   * Set when this is a mid-conversation effort (thinking level) switch
+   * (`__openclaw.kind:"thinking_level_change"`). Rendered as an
+   * "Effort <level>" wavy divider, the effort twin of modelChange.
+   */
+  thinkingChange?: { level?: string };
 };
 
 /** UI-side mirror of the gateway's SystemEntryMeta (kept loose -- the UI only
@@ -157,6 +163,11 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.modelChange = {
       provider: typeof oc.provider === "string" ? oc.provider : undefined,
       modelId: typeof oc.modelId === "string" ? oc.modelId : undefined,
+    };
+  }
+  if (oc?.kind === "thinking_level_change") {
+    meta.thinkingChange = {
+      level: typeof oc.thinkingLevel === "string" ? oc.thinkingLevel : undefined,
     };
   }
   if (msg.role === "assistant") {
@@ -306,6 +317,13 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       entry.modelChange = {
         provider: typeof ocMeta.provider === "string" ? ocMeta.provider : undefined,
         modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
+      };
+    }
+
+    // Mid-conversation effort switch -- rendered as an "Effort <level>" divider.
+    if (ocMeta?.kind === "thinking_level_change") {
+      entry.thinkingChange = {
+        level: typeof ocMeta.thinkingLevel === "string" ? ocMeta.thinkingLevel : undefined,
       };
     }
 

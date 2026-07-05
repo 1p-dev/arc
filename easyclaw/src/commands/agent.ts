@@ -72,10 +72,9 @@ import { extractModelDirective } from "../auto-reply/model.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
 import {
   formatThinkingLevels,
-  formatXHighModelHint,
   normalizeThinkLevel,
   normalizeVerboseLevel,
-  supportsXHighThinking,
+  reconcileThinkLevel,
   type ThinkLevel,
   type VerboseLevel,
 } from "../auto-reply/thinking.js";
@@ -1234,15 +1233,28 @@ async function agentCommandInternal(
         catalog: catalogForThinking,
       });
     }
-    if (resolvedThinkLevel === "xhigh" && !supportsXHighThinking(provider, model)) {
+    const reconciledThink = reconcileThinkLevel({
+      level: resolvedThinkLevel,
+      provider,
+      model,
+    });
+    if (reconciledThink.changed) {
       const explicitThink = Boolean(thinkOnce || thinkOverride);
       if (explicitThink) {
-        throw new Error(`Thinking level "xhigh" is only supported for ${formatXHighModelHint()}.`);
+        throw new Error(
+          `Thinking level "${resolvedThinkLevel}" is not supported for this model. Available: ${reconciledThink.allowed.join(", ")}.`,
+        );
       }
-      resolvedThinkLevel = "high";
-      if (sessionEntry && sessionStore && sessionKey && sessionEntry.thinkingLevel === "xhigh") {
+      const previousLevel = resolvedThinkLevel;
+      resolvedThinkLevel = reconciledThink.level;
+      if (
+        sessionEntry &&
+        sessionStore &&
+        sessionKey &&
+        sessionEntry.thinkingLevel === previousLevel
+      ) {
         const entry = sessionEntry;
-        entry.thinkingLevel = "high";
+        entry.thinkingLevel = reconciledThink.level;
         entry.updatedAt = Date.now();
         await persistSessionEntry({
           sessionStore,

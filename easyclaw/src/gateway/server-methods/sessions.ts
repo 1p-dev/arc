@@ -11,6 +11,7 @@ import {
 } from "../../agents/pi-embedded-runner/runs.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { loadConfig } from "../../config/config.js";
+import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import {
   loadSessionStore,
   resolveMainSessionKey,
@@ -159,6 +160,7 @@ function emitSessionsChanged(
             parentSessionKey: sessionRow.parentSessionKey,
             childSessions: sessionRow.childSessions,
             thinkingLevel: sessionRow.thinkingLevel,
+            fastMode: sessionRow.fastMode,
             systemSent: sessionRow.systemSent,
             abortedLastRun: sessionRow.abortedLastRun,
             lastChannel: sessionRow.lastChannel,
@@ -915,6 +917,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       },
     };
     respond(true, result, undefined);
+    // Parity with the slash-directive path: announce the change to the agent
+    // (same system events /model + /think produce), so a picker/RPC change is
+    // learned on the next turn exactly like a typed command.
+    if (applied.changes) {
+      announceSessionSettingsChange({
+        sessionKey: target.canonicalKey,
+        delta: applied.changes,
+      });
+    }
     emitSessionsChanged(context, {
       sessionKey: target.canonicalKey,
       reason: "patch",

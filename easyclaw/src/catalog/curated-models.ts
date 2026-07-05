@@ -126,6 +126,62 @@ export type CuratedModelApi =
  */
 export type TokenUsageTier = "low" | "average" | "high";
 
+/**
+ * Effort/thinking levels in the platform's unified vocabulary. Structurally
+ * identical to auto-reply's ThinkLevel (kept separate so the catalog — which is
+ * re-exported through the plugin SDK — stays dependency-free).
+ */
+export type EffortLevel =
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "adaptive";
+
+/** Ascending significance of the ordinal levels ("adaptive" is categorical, not ordinal). */
+export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
+
+/**
+ * THE per-model effort surface — the catalogue-owned single source of truth for
+ * which effort levels a model distinguishes, what the provider does when we send
+ * nothing, and which extra toggles exist. Everything reads THIS (UI level lists,
+ * gateway validation/clamping, default resolution, dispatch translation); do NOT
+ * reintroduce hardcoded per-model level tables elsewhere (the pre-2026-07
+ * xhigh id lists in auto-reply/thinking.shared.ts were exactly that trap).
+ * Facts per model are verified in planning/effort-control-research.md.
+ */
+export interface EffortSpec {
+  /**
+   * Levels this model meaningfully distinguishes, in EFFORT_LEVEL_ORDER order
+   * ("adaptive" last when present). "off" appears only when reasoning can
+   * genuinely be disabled; a single-entry array means fixed/not adjustable.
+   */
+  levels: EffortLevel[];
+  /** What the provider does when we send no effort/thinking parameter at all. */
+  native: EffortLevel;
+  /** Platform default for fresh sessions (feeds resolveThinkingDefaultForModel). */
+  default: EffortLevel;
+  /** True when the model self-calibrates its reasoning depth (adaptive modes). */
+  adaptive?: boolean;
+  /** True when the control is a plain on/off pair — pickers render Off/On. */
+  binary?: boolean;
+  /** Extra per-model toggles (only where a real, dispatchable knob exists). */
+  toggles?: { fast?: boolean; verbosity?: boolean };
+  /** One-line operator-facing caveat for the picker. */
+  note?: string;
+}
+
 /** Display metadata shared by every curated row. */
 export interface CuratedModelMeta {
   /** Public release date, ISO YYYY-MM-DD. Drives picker sort + the date chip. */
@@ -163,6 +219,8 @@ export interface CuratedModel extends CuratedModelMeta {
   contextWindow?: number;
   maxTokens?: number;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
+  /** Per-model effort surface; absent = derived from `reasoning` (see effortSpecForModel). */
+  effort?: EffortSpec;
 }
 
 /** Display projection (provider catalog hooks / picker metadata). */
@@ -176,6 +234,7 @@ export interface CuratedModelEntry extends CuratedModelMeta {
   reasoning?: boolean;
   input?: Array<"text" | "image" | "document">;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
+  effort?: EffortSpec;
 }
 
 /** Dispatch projection (openclaw.json models.providers[].models[]). */
@@ -190,6 +249,7 @@ export interface CuratedModelDefinition extends CuratedModelMeta {
   contextWindow?: number;
   maxTokens?: number;
   capabilities?: Partial<Record<ModelRole, CapabilityGrade>>;
+  effort?: EffortSpec;
 }
 
 /**
@@ -211,6 +271,26 @@ function effectiveCapabilities(m: CuratedModel): Partial<Record<ModelRole, Capab
   };
 }
 
+/**
+ * Generic effort surface for rows (and uncurated/discovered models) without an
+ * explicit spec — mirrors the pre-catalogue behavior exactly: reasoning models
+ * get the base level list with a "low" platform default, non-reasoning models
+ * have no reasoning control at all.
+ */
+function derivedEffortSpec(reasoning: boolean | undefined): EffortSpec {
+  return reasoning
+    ? {
+        levels: ["off", "minimal", "low", "medium", "high", "adaptive"],
+        native: "off",
+        default: "low",
+      }
+    : { levels: ["off"], native: "off", default: "off" };
+}
+
+function effectiveEffortSpec(m: CuratedModel): EffortSpec {
+  return m.effort ?? derivedEffortSpec(m.reasoning);
+}
+
 export function toModelEntry(m: CuratedModel): CuratedModelEntry {
   return {
     id: m.id,
@@ -222,6 +302,7 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     reasoning: m.reasoning,
     input: m.input,
     capabilities: effectiveCapabilities(m),
+    effort: effectiveEffortSpec(m),
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
@@ -241,6 +322,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     contextWindow: m.contextWindow,
     maxTokens: m.maxTokens,
     capabilities: effectiveCapabilities(m),
+    effort: effectiveEffortSpec(m),
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
@@ -281,6 +363,17 @@ const ANTHROPIC: CuratedModel[] = [
     // routes (the coder + researcher worker domains). Agentic flagship, so it's
     // safe to drive a worker loop.
     capabilities: { coding: "native", reasoning: "native" },
+    // Adaptive thinking + output_config.effort low..max (default high); thinking
+    // is OFF unless requested. Real fast mode (speed:"fast", gated preview,
+    // premium-billed) exists on 4.8 only.
+    effort: {
+      levels: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "off",
+      default: "adaptive",
+      adaptive: true,
+      toggles: { fast: true },
+      note: "Fast mode is a gated research preview at ~2x pricing.",
+    },
   },
   // Older Opus tiers, kept as SELECTABLE + ROUTABLE (not cheaper -- all three
   // Opus versions are $5/$25 in/out; the cheaper tiers are Sonnet/Haiku below).
@@ -302,6 +395,14 @@ const ANTHROPIC: CuratedModel[] = [
     tagline: "Strong coding, vision and self-verifying outputs",
     description:
       "Opus 4.7 (16 Apr 2026): 87.6% on SWE-bench Verified, 3x higher image resolution, and verifies its own outputs with cleaner code. 1M-token context. Strong on difficult professional knowledge work.",
+    // Same adaptive+effort surface as 4.8. NO fast toggle: 4.7's fast mode is
+    // deprecated and removed on 2026-07-24 (requests then hard-error).
+    effort: {
+      levels: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "off",
+      default: "adaptive",
+      adaptive: true,
+    },
   },
   {
     id: "claude-opus-4-6",
@@ -320,6 +421,13 @@ const ANTHROPIC: CuratedModel[] = [
     tagline: "Earlier Opus; adaptive thinking, 1M context",
     description:
       "Claude Opus 4.6: an earlier Opus-tier model with adaptive thinking, a 1M-token context and up to 128K output tokens. Same $5/$25 in/out pricing as Opus 4.7 and 4.8 (not a cheaper tier); superseded by them. Useful as a routing fallback or a pinned older Opus.",
+    // 4.6 generation: effort tops out at "max" with NO xhigh tier.
+    effort: {
+      levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
+      native: "off",
+      default: "adaptive",
+      adaptive: true,
+    },
   },
   // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). Placed
   // AFTER the Opus rows on purpose: Opus 4.8 stays array-first, so it remains
@@ -345,6 +453,15 @@ const ANTHROPIC: CuratedModel[] = [
     // worker domains). Without this the row is invisible to curatedModelsForRole
     // -- capability roles do NOT default (only `agentic` does).
     capabilities: { coding: "native", reasoning: "native" },
+    // Always-on adaptive thinking: {type:"disabled"} AND budget mode both 400.
+    // Depth via output_config.effort only; "low" minimizes, never disables.
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+      note: "Always thinks — reasoning cannot be switched off.",
+    },
   },
   {
     id: "claude-sonnet-5",
@@ -371,6 +488,15 @@ const ANTHROPIC: CuratedModel[] = [
     // Near-Opus coder and reasoner -- graded for both capability routes (coder +
     // researcher worker domains). Agentic, mid-tier cost.
     capabilities: { coding: "native", reasoning: "native" },
+    // The one Claude that thinks BY DEFAULT when the param is omitted — "off"
+    // must send an explicit {type:"disabled"}. First Sonnet with xhigh.
+    effort: {
+      levels: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+      note: "Thinking is on by default; off is an explicit opt-out.",
+    },
   },
   {
     id: "claude-sonnet-4-6",
@@ -390,6 +516,13 @@ const ANTHROPIC: CuratedModel[] = [
     // Strong long-horizon coder and reasoner — graded for both capability
     // routes (coder + researcher worker domains). Agentic, mid-tier cost.
     capabilities: { coding: "native", reasoning: "native" },
+    // 4.6 generation: adaptive off-unless-set; effort tops at "max", no xhigh.
+    effort: {
+      levels: ["off", "minimal", "low", "medium", "high", "max", "adaptive"],
+      native: "off",
+      default: "adaptive",
+      adaptive: true,
+    },
   },
   {
     id: "claude-haiku-4-5-20251001",
@@ -416,6 +549,14 @@ const ANTHROPIC: CuratedModel[] = [
       reasoning: "limited",
       chat: "native",
       passthrough: "native",
+    },
+    // Legacy budget_tokens thinking only (1024+): no adaptive mode, no
+    // output_config.effort (both unsupported on Haiku 4.5).
+    effort: {
+      levels: ["off", "minimal", "low", "medium", "high"],
+      native: "off",
+      default: "low",
+      note: "Budget-based thinking only.",
     },
   },
 ];
@@ -463,30 +604,78 @@ const openaiRow = (
   ...meta,
 });
 
+// Effort facts per model: planning/effort-control-research.md. "off" rides the
+// Responses API's reasoning effort "none" (the 5.4/5.5 era has no "minimal").
+// gpt-5.4-family models default to NO reasoning natively; gpt-5.5 defaults to
+// medium and self-calibrates. Pro tiers floor at medium. "fast" = the priority
+// service tier (where offered); "verbosity" = text.verbosity.
 const OPENAI: CuratedModel[] = [
-  { ...openaiRow("gpt-5.5", "GPT-5.5", true, GPT_55_META), recommended: true },
-  openaiRow("gpt-5.5-pro", "GPT-5.5 Pro", true, {
-    releasedAt: "2026-04-23",
-    tokenUsage: "high",
-    tagline: "Highest-effort GPT-5.5 for the hardest problems",
-    description:
-      "GPT-5.5 Pro (23 Apr 2026): the maximum-capability GPT-5.5 tier for ChatGPT Pro and Enterprise, tuned for the most demanding reasoning, mathematics and research.",
-  }),
-  openaiRow("gpt-5.4", "GPT-5.4", true, GPT_54_META),
-  openaiRow("gpt-5.4-pro", "GPT-5.4 Pro", true, {
-    releasedAt: "2026-03-05",
-    tokenUsage: "high",
-    tagline: "Maximum-effort GPT-5.4 for the toughest benchmarks",
-    description:
-      "GPT-5.4 Pro (5 Mar 2026): the higher-effort GPT-5.4 tier -- 89.3% BrowseComp, 83.3% ARC-AGI-2, 38% FrontierMath Tier 4. For the most demanding reasoning and research.",
-  }),
-  openaiRow("gpt-5.4-mini", "GPT-5.4 Mini", false, {
-    releasedAt: "2026-03-17",
-    tokenUsage: "low",
-    tagline: "Smaller, faster, cheaper GPT-5.4 for everyday work",
-    description:
-      "GPT-5.4 mini (17 Mar 2026): a smaller, lower-cost GPT-5.4 variant for free-tier and high-volume use; trades some peak capability for speed and price.",
-  }),
+  {
+    ...openaiRow("gpt-5.5", "GPT-5.5", true, GPT_55_META),
+    recommended: true,
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh", "adaptive"],
+      native: "medium",
+      default: "low",
+      adaptive: true,
+      toggles: { fast: true, verbosity: true },
+    },
+  },
+  {
+    ...openaiRow("gpt-5.5-pro", "GPT-5.5 Pro", true, {
+      releasedAt: "2026-04-23",
+      tokenUsage: "high",
+      tagline: "Highest-effort GPT-5.5 for the hardest problems",
+      description:
+        "GPT-5.5 Pro (23 Apr 2026): the maximum-capability GPT-5.5 tier for ChatGPT Pro and Enterprise, tuned for the most demanding reasoning, mathematics and research.",
+    }),
+    effort: {
+      levels: ["medium", "high", "xhigh"],
+      native: "high",
+      default: "medium",
+      note: "Reasoning floor is medium; responses can take minutes.",
+    },
+  },
+  {
+    ...openaiRow("gpt-5.4", "GPT-5.4", true, GPT_54_META),
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh"],
+      native: "off",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+      note: "Does not reason unless effort is raised.",
+    },
+  },
+  {
+    ...openaiRow("gpt-5.4-pro", "GPT-5.4 Pro", true, {
+      releasedAt: "2026-03-05",
+      tokenUsage: "high",
+      tagline: "Maximum-effort GPT-5.4 for the toughest benchmarks",
+      description:
+        "GPT-5.4 Pro (5 Mar 2026): the higher-effort GPT-5.4 tier -- 89.3% BrowseComp, 83.3% ARC-AGI-2, 38% FrontierMath Tier 4. For the most demanding reasoning and research.",
+    }),
+    effort: {
+      levels: ["medium", "high", "xhigh"],
+      native: "medium",
+      default: "medium",
+      note: "Reasoning floor is medium.",
+    },
+  },
+  {
+    ...openaiRow("gpt-5.4-mini", "GPT-5.4 Mini", false, {
+      releasedAt: "2026-03-17",
+      tokenUsage: "low",
+      tagline: "Smaller, faster, cheaper GPT-5.4 for everyday work",
+      description:
+        "GPT-5.4 mini (17 Mar 2026): a smaller, lower-cost GPT-5.4 variant for free-tier and high-volume use; trades some peak capability for speed and price.",
+    }),
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh"],
+      native: "off",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+    },
+  },
   {
     ...openaiRow("gpt-5.4-nano", "GPT-5.4 Nano", false, {
       releasedAt: "2026-03-17",
@@ -498,14 +687,13 @@ const OPENAI: CuratedModel[] = [
     // Smallest tier: built for high-throughput single-shot work, not for
     // driving agent loops (operator-confirmed 2026-06-12).
     capabilities: { agentic: "limited", reasoning: "limited" },
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh"],
+      native: "off",
+      default: "low",
+      toggles: { verbosity: true },
+    },
   },
-  openaiRow("gpt-5.3", "GPT-5.3", false, {
-    // No firm public release date for the base GPT-5.3 model.
-    tokenUsage: "average",
-    tagline: "Earlier GPT-5 series model; tone-focused update",
-    description:
-      "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
-  }),
   // Image-generation specialist (gpt-image-1). Display-only like the Google
   // image rows: NO `api`/`cost`, so toRegistryModels drops it from chat
   // dispatch and `chat: "unsupported"` gates it out of chat selection. This is
@@ -552,6 +740,16 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   // Codex models are coding specialists — graded for the `coding` role so they
   // feed the coding capability route.
   capabilities: { coding: "native" },
+  // The Codex/ChatGPT surface advertises low..xhigh for BOTH gpt-5.5 and
+  // gpt-5.4 (per-account truth: GET /backend-api/codex/models
+  // supported_reasoning_levels) — no "none" on this surface. "fast" =
+  // service_tier "priority" (1.5x speed at 2-2.5x credit burn, Plus/Pro).
+  effort: {
+    levels: ["low", "medium", "high", "xhigh"],
+    native: "medium",
+    default: "low",
+    toggles: { fast: true, verbosity: true },
+  },
 });
 
 // NOTE: no `gpt-*-codex` coding variants here -- they do not resolve for
@@ -594,6 +792,14 @@ const XAI: CuratedModel[] = [
       "Grok 4.3 (6 May 2026): 1M-token context with adjustable reasoning (none/low/medium/high), topping leaderboards for agentic tool-calling and instruction following, with a December 2025 knowledge cutoff. Priced $1.25/$2.50.",
     // A tool-calling leader (tops the agentic tool-use leaderboards) -> Tools tag.
     capabilities: { "tool-use": "native" },
+    // Top-level reasoning_effort none|low|medium|high (xAI default: low).
+    // "fast" = xAI's per-request priority service tier.
+    effort: {
+      levels: ["off", "low", "medium", "high"],
+      native: "low",
+      default: "low",
+      toggles: { fast: true },
+    },
   },
   {
     id: "grok-build-0.1",
@@ -613,6 +819,15 @@ const XAI: CuratedModel[] = [
     // Build-focused model: a strong coder, but sluggish with tools and so
     // NOT an agentic driver here (operator-confirmed 2026-06-12).
     capabilities: { agentic: "limited", "tool-use": "limited", coding: "native" },
+    // Always-on baked-in reasoning; reasoning_effort is grok-4.3-only — never
+    // send the param here.
+    effort: {
+      levels: ["adaptive"],
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+      note: "Always-on reasoning — not adjustable.",
+    },
   },
 ];
 
@@ -657,81 +872,130 @@ const googleRow = (
 // gemini-3.1-flash-lite-PREVIEW and gemini-3-pro-preview are SHUT DOWN (the
 // lite tier's stable id replaced its preview); gemini-3.5-flash is the new
 // stable frontier flash. Re-verify against that page when refreshing.
+// Gemini 3.x effort = thinking_level (no true off anywhere in the generation;
+// "high" is dynamic thinking). Per-model level sets + provider defaults are
+// verified in planning/effort-control-research.md.
 const GOOGLE: CuratedModel[] = [
-  googleRow(
-    "gemini-3.1-pro-preview",
-    "Gemini 3.1 Pro",
-    {
-      releasedAt: "2026-02-19",
-      tokenUsage: "average",
-      tagline: "Google's most advanced reasoning model, natively multimodal",
-      description:
-        "Gemini 3.1 Pro (preview, 19 Feb 2026): Google's most capable model for complex tasks, with a 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
+  {
+    ...googleRow(
+      "gemini-3.1-pro-preview",
+      "Gemini 3.1 Pro",
+      {
+        releasedAt: "2026-02-19",
+        tokenUsage: "average",
+        tagline: "Google's most advanced reasoning model, natively multimodal",
+        description:
+          "Gemini 3.1 Pro (preview, 19 Feb 2026): Google's most capable model for complex tasks, with a 1M-token context and native multimodal reasoning over text, audio, images, video, PDFs and whole code repositories. 77.1% on ARC-AGI-2 (more than double Gemini 3 Pro), stronger agentic and coding behaviour, and a new MEDIUM thinking level.",
+      },
+      undefined,
+      true,
+      { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
+    ),
+    effort: {
+      levels: ["low", "medium", "high", "adaptive"],
+      native: "adaptive",
+      default: "low",
+      adaptive: true,
+      note: "Thinking cannot be disabled; high is dynamic.",
     },
-    undefined,
-    true,
-    { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
-  ),
-  googleRow(
-    "gemini-3.5-flash",
-    "Gemini 3.5 Flash",
-    {
-      releasedAt: "2026-05-20",
-      tokenUsage: "low",
-      tagline: "Frontier agentic performance at flash speed and cost",
-      description:
-        "Gemini 3.5 Flash (stable): Google's most intelligent flash-tier model, built for sustained frontier performance on agentic and coding tasks at low latency and cost.",
+  },
+  {
+    ...googleRow(
+      "gemini-3.5-flash",
+      "Gemini 3.5 Flash",
+      {
+        releasedAt: "2026-05-20",
+        tokenUsage: "low",
+        tagline: "Frontier agentic performance at flash speed and cost",
+        description:
+          "Gemini 3.5 Flash (stable): Google's most intelligent flash-tier model, built for sustained frontier performance on agentic and coding tasks at low latency and cost.",
+      },
+      // The one flash tier that clears the strict agentic bar (Google bills it
+      // for sustained agentic work explicitly).
+      undefined,
+      undefined,
+      { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
+    ),
+    effort: {
+      levels: ["minimal", "low", "medium", "high", "adaptive"],
+      native: "medium",
+      default: "low",
+      adaptive: true,
+      note: "Minimal is near-off, not guaranteed silent.",
     },
-    // The one flash tier that clears the strict agentic bar (Google bills it
-    // for sustained agentic work explicitly).
-    undefined,
-    undefined,
-    { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
-  ),
-  googleRow(
-    "gemini-3.1-pro-preview-customtools",
-    "Gemini 3.1 Pro (Custom Tools)",
-    {
-      releasedAt: "2026-02-19",
-      tokenUsage: "average",
-      tagline: "Gemini 3.1 Pro tuned for custom tool use",
-      description:
-        "Gemini 3.1 Pro Preview (custom tools): the 19 Feb 2026 Gemini 3.1 Pro configured for custom tool / function calling, over the same 1M-token multimodal reasoning core.",
+  },
+  {
+    ...googleRow(
+      "gemini-3.1-pro-preview-customtools",
+      "Gemini 3.1 Pro (Custom Tools)",
+      {
+        releasedAt: "2026-02-19",
+        tokenUsage: "average",
+        tagline: "Gemini 3.1 Pro tuned for custom tool use",
+        description:
+          "Gemini 3.1 Pro Preview (custom tools): the 19 Feb 2026 Gemini 3.1 Pro configured for custom tool / function calling, over the same 1M-token multimodal reasoning core.",
+      },
+      { "tool-use": "native" },
+      undefined,
+      { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
+    ),
+    // Docs publish no separate thinking table for the variant — assumed same
+    // as base Gemini 3.1 Pro (flagged "likely" in the research matrix).
+    effort: {
+      levels: ["low", "medium", "high", "adaptive"],
+      native: "adaptive",
+      default: "low",
+      adaptive: true,
+      note: "Thinking cannot be disabled; high is dynamic.",
     },
-    { "tool-use": "native" },
-    undefined,
-    { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
-  ),
-  googleRow(
-    "gemini-3-flash-preview",
-    "Gemini 3 Flash",
-    {
-      releasedAt: "2025-12-17",
-      tokenUsage: "low",
-      tagline: "Fast Gemini 3 with near-Pro performance",
-      description:
-        "Gemini 3 Flash (17 Dec 2025): the fast tier of the Gemini 3 generation, delivering close to Pro-level quality at much lower latency and cost. Became the default model in the Gemini app, replacing 2.5 Flash.",
+  },
+  {
+    ...googleRow(
+      "gemini-3-flash-preview",
+      "Gemini 3 Flash",
+      {
+        releasedAt: "2025-12-17",
+        tokenUsage: "low",
+        tagline: "Fast Gemini 3 with near-Pro performance",
+        description:
+          "Gemini 3 Flash (17 Dec 2025): the fast tier of the Gemini 3 generation, delivering close to Pro-level quality at much lower latency and cost. Became the default model in the Gemini app, replacing 2.5 Flash.",
+      },
+      // Fast tier: great chat value, but held to the strict agentic bar.
+      { agentic: "limited", chat: "native" },
+      undefined,
+      { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
+    ),
+    // Same level set as 3.5-flash but a different provider default (high).
+    effort: {
+      levels: ["minimal", "low", "medium", "high", "adaptive"],
+      native: "adaptive",
+      default: "low",
+      adaptive: true,
     },
-    // Fast tier: great chat value, but held to the strict agentic bar.
-    { agentic: "limited", chat: "native" },
-    undefined,
-    { input: 0.3, output: 2.5, cacheRead: 0.03, cacheWrite: 0 },
-  ),
-  googleRow(
-    "gemini-3.1-flash-lite",
-    "Gemini 3.1 Flash-Lite",
-    {
-      releasedAt: "2026-05-07",
-      tokenUsage: "low",
-      tagline: "Gemini's most cost-effective, low-latency tier",
-      description:
-        "Gemini 3.1 Flash-Lite (GA 7 May 2026; replaces the shut-down preview id): the most cost-effective model in the Gemini 3.1 line, tuned for high-volume, latency-sensitive work while keeping Gemini 3 multimodal capabilities.",
+  },
+  {
+    ...googleRow(
+      "gemini-3.1-flash-lite",
+      "Gemini 3.1 Flash-Lite",
+      {
+        releasedAt: "2026-05-07",
+        tokenUsage: "low",
+        tagline: "Gemini's most cost-effective, low-latency tier",
+        description:
+          "Gemini 3.1 Flash-Lite (GA 7 May 2026; replaces the shut-down preview id): the most cost-effective model in the Gemini 3.1 line, tuned for high-volume, latency-sensitive work while keeping Gemini 3 multimodal capabilities.",
+      },
+      // Smallest tier: high-volume single-shot work, not an agentic driver.
+      { agentic: "limited", reasoning: "limited", chat: "native" },
+      undefined,
+      { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0 },
+    ),
+    // The only 3.x tier that defaults near-off (provider default: minimal).
+    effort: {
+      levels: ["minimal", "low", "medium", "high"],
+      native: "minimal",
+      default: "low",
     },
-    // Smallest tier: high-volume single-shot work, not an agentic driver.
-    { agentic: "limited", reasoning: "limited", chat: "native" },
-    undefined,
-    { input: 0.1, output: 0.4, cacheRead: 0.01, cacheWrite: 0 },
-  ),
+  },
   googleRow(
     "gemini-3.5-live-translate-preview",
     "Gemini 3.5 Live Translate",
@@ -791,6 +1055,22 @@ export const CURATED_GOOGLE_IDS: readonly string[] = GOOGLE.map((m) => m.id);
 // Taglines/descriptions sourced from the ollama.com/library model pages.
 const T: Array<"text" | "image" | "document"> = ["text"];
 const TI: Array<"text" | "image" | "document"> = ["text", "image"];
+// Ollama's chat API takes think: boolean | "low"|"medium"|"high"|"max", but
+// which form a model accepts is PER MODEL (library pages; verified in
+// planning/effort-control-research.md). Boolean-thinking models present as a
+// plain on/off pair; non-reasoning rows omit `effort` (derived: off only).
+const OLLAMA_BINARY_EFFORT: EffortSpec = {
+  levels: ["off", "high"],
+  binary: true,
+  native: "high",
+  default: "high",
+};
+// DeepSeek V4's three native modes: No thinking / Thinking / Max thinking.
+const DEEPSEEK_V4_EFFORT: EffortSpec = {
+  levels: ["off", "high", "max"],
+  native: "high",
+  default: "high",
+};
 const ollamaRow = (
   id: string,
   name: string,
@@ -800,6 +1080,7 @@ const ollamaRow = (
   input: Array<"text" | "image" | "document">,
   meta: CuratedModelMeta,
   capabilities?: CuratedModel["capabilities"],
+  effort?: EffortSpec,
 ): CuratedModel => ({
   id,
   name,
@@ -811,27 +1092,48 @@ const ollamaRow = (
   contextWindow,
   maxTokens,
   capabilities,
+  effort,
   ...meta,
 });
 
 const CLOUD_OLLAMA: CuratedModel[] = [
   {
-    ...ollamaRow("deepseek-v4-pro", "DeepSeek V4 Pro", 1_048_576, 32_768, true, T, {
-      releasedAt: "2026-04-24",
-      tokenUsage: "high",
-      tagline: "Frontier open MoE: top coding and reasoning",
-      description:
-        "DeepSeek-V4-Pro (24 Apr 2026): a 1.6T-parameter Mixture-of-Experts model (49B active) with a 1M-token context and three reasoning modes. Frontier open-weight coding and agentic performance -- 93.5% LiveCodeBench, 3206 Codeforces, 80.6% SWE-bench Verified.",
-    }),
+    ...ollamaRow(
+      "deepseek-v4-pro",
+      "DeepSeek V4 Pro",
+      1_048_576,
+      32_768,
+      true,
+      T,
+      {
+        releasedAt: "2026-04-24",
+        tokenUsage: "high",
+        tagline: "Frontier open MoE: top coding and reasoning",
+        description:
+          "DeepSeek-V4-Pro (24 Apr 2026): a 1.6T-parameter Mixture-of-Experts model (49B active) with a 1M-token context and three reasoning modes. Frontier open-weight coding and agentic performance -- 93.5% LiveCodeBench, 3206 Codeforces, 80.6% SWE-bench Verified.",
+      },
+      undefined,
+      { ...DEEPSEEK_V4_EFFORT },
+    ),
     recommended: true,
   },
-  ollamaRow("deepseek-v4-flash", "DeepSeek V4 Flash", 1_048_576, 32_768, true, T, {
-    releasedAt: "2026-04-24",
-    tokenUsage: "low",
-    tagline: "Fast, cheaper DeepSeek V4 with 1M context",
-    description:
-      "DeepSeek-V4-Flash (24 Apr 2026): a lighter 284B-parameter MoE (13B active) sibling of V4-Pro that keeps the 1M-token context but activates fewer parameters for faster, cheaper inference. Strong on knowledge, long-context and agentic tasks.",
-  }),
+  ollamaRow(
+    "deepseek-v4-flash",
+    "DeepSeek V4 Flash",
+    1_048_576,
+    32_768,
+    true,
+    T,
+    {
+      releasedAt: "2026-04-24",
+      tokenUsage: "low",
+      tagline: "Fast, cheaper DeepSeek V4 with 1M context",
+      description:
+        "DeepSeek-V4-Flash (24 Apr 2026): a lighter 284B-parameter MoE (13B active) sibling of V4-Pro that keeps the 1M-token context but activates fewer parameters for faster, cheaper inference. Strong on knowledge, long-context and agentic tasks.",
+    },
+    undefined,
+    { ...DEEPSEEK_V4_EFFORT },
+  ),
   ollamaRow(
     "gemini-3-flash-preview",
     "Gemini 3 Flash",
@@ -849,6 +1151,12 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     // Same model, same strict bar as the google-provider row: a fast tier,
     // not an agentic driver.
     { agentic: "limited", chat: "native" },
+    // think level strings proxy the Gemini thinking levels on this surface.
+    {
+      levels: ["off", "low", "medium", "high"],
+      native: "high",
+      default: "low",
+    },
   ),
   ollamaRow(
     "minimax-m3",
@@ -866,6 +1174,14 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     },
     // Coding-focused agentic model (full thinking mode -- info, not warning).
     { coding: "native" },
+    // Native control is adaptive|disabled — a binary pair whose "on" self-decides.
+    {
+      levels: ["off", "adaptive"],
+      binary: true,
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+    },
   ),
   ollamaRow(
     "kimi-k2.7-code",
@@ -883,21 +1199,49 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     },
     // Coding-focused agentic driver (full thinking mode -- info, not warning).
     { coding: "native" },
+    // Moonshot: thinking is always on; sending disabled errors upstream.
+    {
+      levels: ["adaptive"],
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+      note: "Always thinks — cannot be disabled.",
+    },
   ),
-  ollamaRow("kimi-k2.6", "Kimi K2.6", 262_144, 32_768, true, TI, {
-    releasedAt: "2026-03-31",
-    tokenUsage: "high",
-    tagline: "Moonshot's 1T agentic multimodal model",
-    description:
-      "Kimi K2.6 (31 Mar 2026): Moonshot AI's 1.04T-parameter open agentic model with a 256k-token context, vision and thinking. Built for long-horizon coding, generating UIs from images, and orchestrating large multi-agent workflows.",
-  }),
-  ollamaRow("qwen3.5:397b", "Qwen 3.5 397B", 262_144, 32_768, true, TI, {
-    releasedAt: "2026-02-16",
-    tokenUsage: "high",
-    tagline: "Alibaba's flagship reasoning + vision model",
-    description:
-      "Qwen3.5 397B (16 Feb 2026): Alibaba's flagship open multimodal model -- a 256k-token context with unified vision-language training and strong reasoning, coding and agentic use. Competitive with GPT-5.2 and Opus-class models; 88.6 on MathVision.",
-  }),
+  ollamaRow(
+    "kimi-k2.6",
+    "Kimi K2.6",
+    262_144,
+    32_768,
+    true,
+    TI,
+    {
+      releasedAt: "2026-03-31",
+      tokenUsage: "high",
+      tagline: "Moonshot's 1T agentic multimodal model",
+      description:
+        "Kimi K2.6 (31 Mar 2026): Moonshot AI's 1.04T-parameter open agentic model with a 256k-token context, vision and thinking. Built for long-horizon coding, generating UIs from images, and orchestrating large multi-agent workflows.",
+    },
+    undefined,
+    { ...OLLAMA_BINARY_EFFORT },
+  ),
+  ollamaRow(
+    "qwen3.5:397b",
+    "Qwen 3.5 397B",
+    262_144,
+    32_768,
+    true,
+    TI,
+    {
+      releasedAt: "2026-02-16",
+      tokenUsage: "high",
+      tagline: "Alibaba's flagship reasoning + vision model",
+      description:
+        "Qwen3.5 397B (16 Feb 2026): Alibaba's flagship open multimodal model -- a 256k-token context with unified vision-language training and strong reasoning, coding and agentic use. Competitive with GPT-5.2 and Opus-class models; 88.6 on MathVision.",
+    },
+    undefined,
+    { ...OLLAMA_BINARY_EFFORT, note: "Boolean thinking only — level strings are rejected." },
+  ),
   // Vision specialist: strong at images/OCR, but not an agentic driver here.
   ollamaRow(
     "qwen3-vl:235b",
@@ -914,6 +1258,7 @@ const CLOUD_OLLAMA: CuratedModel[] = [
         "Qwen3-VL 235B (22 Sep 2025): the most capable vision-language model in the Qwen family -- a 256k-token context (extendable to 1M) with strong visual reasoning, code-from-image, computer-use agency and OCR across 32 languages.",
     },
     { agentic: "limited", vision: "native" },
+    { ...OLLAMA_BINARY_EFFORT },
   ),
   // Coding-specialised, non-reasoning row: a strong coder but NOT agentic.
   ollamaRow(
@@ -953,6 +1298,7 @@ const CLOUD_OLLAMA: CuratedModel[] = [
         "Qwen3-Next 80B-A3B (10 Sep 2025): Alibaba's efficiency-focused sparse Mixture-of-Experts model with an extremely low activation ratio and hybrid attention (Gated DeltaNet + Gated Attention), giving a 256k-token context with fast, low-cost inference.",
     },
     { agentic: "limited", reasoning: "limited" },
+    { ...OLLAMA_BINARY_EFFORT },
   ),
   // No thinking mode: a capable generalist, but weak as an agentic driver.
   ollamaRow(
@@ -992,20 +1338,40 @@ const CLOUD_OLLAMA: CuratedModel[] = [
       coding: "native",
     },
   ),
-  ollamaRow("nemotron-3-ultra", "Nemotron 3 Ultra", 262_144, 32_768, true, T, {
-    releasedAt: "2026-06-04",
-    tokenUsage: "high",
-    tagline: "NVIDIA's 550B open flagship for long-horizon agents",
-    description:
-      "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
-  }),
-  ollamaRow("nemotron-3-super", "Nemotron 3 Super", 262_144, 32_768, true, T, {
-    releasedAt: "2026-03-11",
-    tokenUsage: "low",
-    tagline: "NVIDIA's efficient agentic MoE",
-    description:
-      "NVIDIA Nemotron 3 Super (11 Mar 2026): a 120B open Mixture-of-Experts model activating just 12B parameters, with a 256k-token context. Tuned for reasoning, tool use and multi-agent workflows at high computational efficiency.",
-  }),
+  ollamaRow(
+    "nemotron-3-ultra",
+    "Nemotron 3 Ultra",
+    262_144,
+    32_768,
+    true,
+    T,
+    {
+      releasedAt: "2026-06-04",
+      tokenUsage: "high",
+      tagline: "NVIDIA's 550B open flagship for long-horizon agents",
+      description:
+        "NVIDIA Nemotron 3 Ultra (4 Jun 2026): a fully open 550B-parameter Mixture-of-Experts reasoning model (55B active) built for long-running agentic workflows -- agent orchestration, coding agents and deep research across hundreds of tool calls. NVFP4 4-bit optimisation delivers leading throughput at up to 30% lower cost than other open models, while leading on agent-productivity, instruction-following and long-context accuracy. 1M-token capable; served on Ollama Cloud at a 256k context.",
+    },
+    undefined,
+    { ...OLLAMA_BINARY_EFFORT },
+  ),
+  ollamaRow(
+    "nemotron-3-super",
+    "Nemotron 3 Super",
+    262_144,
+    32_768,
+    true,
+    T,
+    {
+      releasedAt: "2026-03-11",
+      tokenUsage: "low",
+      tagline: "NVIDIA's efficient agentic MoE",
+      description:
+        "NVIDIA Nemotron 3 Super (11 Mar 2026): a 120B open Mixture-of-Experts model activating just 12B parameters, with a 256k-token context. Tuned for reasoning, tool use and multi-agent workflows at high computational efficiency.",
+    },
+    undefined,
+    { ...OLLAMA_BINARY_EFFORT },
+  ),
   ollamaRow(
     "gemma4:31b",
     "Gemma 4 31B",
@@ -1022,6 +1388,7 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     },
     // Small generalist + vision: capable, but not a frontier agentic driver.
     { agentic: "limited", vision: "native" },
+    { ...OLLAMA_BINARY_EFFORT },
   ),
   ollamaRow(
     "glm-5.2",
@@ -1039,6 +1406,13 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     },
     // Tuned for agentic software engineering (full thinking mode -- info).
     { coding: "native" },
+    // GLM-5.2 distinguishes High vs Max thinking; chat-template default is max.
+    {
+      levels: ["off", "high", "max"],
+      native: "max",
+      default: "max",
+      note: "Provider default is max effort.",
+    },
   ),
   ollamaRow(
     "glm-5.1",
@@ -1056,6 +1430,7 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     },
     // Tuned for agentic software engineering (full thinking mode -- info).
     { coding: "native" },
+    { ...OLLAMA_BINARY_EFFORT },
   ),
 ];
 
@@ -1085,6 +1460,16 @@ const ZAI_DEFAULT_COST = { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 
 // agentic:"limited" + chat:"native": the shared grade for the older / fast GLM
 // tiers (every 4.x model and glm-5-turbo). Chat-capable, not an agentic driver.
 const ZAI_OLDER: CuratedModel["capabilities"] = { agentic: "limited", chat: "native" };
+// Z.AI thinking is {type:"enabled"|"disabled"} (default enabled, auto-decides
+// whether to think) for every GLM except 5.2, which adds reasoning_effort.
+// The enabled state IS adaptive, so the binary pair is off/adaptive.
+const ZAI_BINARY_EFFORT: EffortSpec = {
+  levels: ["off", "adaptive"],
+  binary: true,
+  native: "adaptive",
+  default: "adaptive",
+  adaptive: true,
+};
 const zaiRow = (
   id: string,
   name: string,
@@ -1094,12 +1479,14 @@ const zaiRow = (
   capabilities?: CuratedModel["capabilities"],
   cost: CuratedModel["cost"] = { ...ZAI_DEFAULT_COST },
   recommended?: boolean,
+  effort: EffortSpec = { ...ZAI_BINARY_EFFORT },
 ): CuratedModel => ({
   id,
   name,
   provider: "zai",
   api: "openai-completions",
   reasoning: true,
+  effort,
   input: ["text"],
   cost,
   contextWindow,
@@ -1126,13 +1513,31 @@ const ZAI: CuratedModel[] = [
     { ...ZAI_DEFAULT_COST },
     true,
   ),
-  zaiRow("glm-5.2", "GLM-5.2", 1_000_000, 131_100, {
-    releasedAt: "2026-05-26",
-    tokenUsage: "average",
-    tagline: "Z.ai flagship with a usable 1M-token context",
-    description:
-      "GLM-5.2 (26 May 2026): Z.ai's 756B-parameter flagship and the first GLM with a usable ~1M-token context (5x GLM-5.1's ~200k), built for project-scale engineering. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. 131k-token output cap.",
-  }),
+  zaiRow(
+    "glm-5.2",
+    "GLM-5.2",
+    1_000_000,
+    131_100,
+    {
+      releasedAt: "2026-05-26",
+      tokenUsage: "average",
+      tagline: "Z.ai flagship with a usable 1M-token context",
+      description:
+        "GLM-5.2 (26 May 2026): Z.ai's 756B-parameter flagship and the first GLM with a usable ~1M-token context (5x GLM-5.1's ~200k), built for project-scale engineering. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. 131k-token output cap.",
+    },
+    undefined,
+    undefined,
+    undefined,
+    // The one GLM with reasoning_effort: 7 accepted values but 3 effective
+    // tiers (skip / high / max); provider default max, auto-decides when on.
+    {
+      levels: ["off", "high", "max", "adaptive"],
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+      note: "Effective tiers: skip, high, max; provider default is max.",
+    },
+  ),
   zaiRow("glm-5.1", "GLM-5.1", 202_800, 131_100, {
     releasedAt: "2026-04-07",
     tokenUsage: "average",
@@ -1169,6 +1574,16 @@ const ZAI: CuratedModel[] = [
     },
     ZAI_OLDER,
     { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
+    undefined,
+    // Unlike the 5.x line, 4.7 never auto-skips: it thinks on EVERY turn while
+    // enabled — a plain on/off pair, not adaptive.
+    {
+      levels: ["off", "high"],
+      binary: true,
+      native: "high",
+      default: "high",
+      note: "Thinks on every turn while enabled.",
+    },
   ),
 ];
 
@@ -1357,9 +1772,21 @@ export function harnessModelIdFor(harness: string, modelRef: string): string {
 //
 // To RE-ENABLE a model: move its row from here back into its provider array
 // above (anthropic/openai/...) -- that single move restores it everywhere.
-// (Empty since 2026-07-01: Claude Fable 5 was re-enabled -- moved back into
-// the ANTHROPIC array above by operator decision.)
-const DISABLED: CuratedModel[] = [];
+const DISABLED: CuratedModel[] = [
+  // PULLED 2026-07-05 (effort-control research): "gpt-5.3" is not a real API
+  // model id — the Responses API 404s it. GPT-5.3 shipped as gpt-5.3-chat-latest
+  // (non-reasoning, deprecated, SHUTDOWN 2026-08-10, replacement gpt-5.5) and
+  // gpt-5.3-codex. Verified: developers.openai.com/api/docs/models/all +
+  // /deprecations (see planning/effort-control-research.md). Listed here so the
+  // inject reconcile also deletes any already-deployed config row. Do not
+  // re-enable; delete outright once no deployed config still carries the id.
+  openaiRow("gpt-5.3", "GPT-5.3", false, {
+    tokenUsage: "average",
+    tagline: "Earlier GPT-5 series model; tone-focused update",
+    description:
+      "GPT-5.3: an earlier GPT-5.x release focused on tone, relevance and conversational flow, since superseded by GPT-5.4 and GPT-5.5. Exact release date unconfirmed.",
+  }),
+];
 
 export const DISABLED_MODEL_IDS: readonly string[] = DISABLED.map((m) => `${m.provider}/${m.id}`);
 
@@ -1393,6 +1820,92 @@ function findCuratedRow(provider: string, id: string): CuratedModel | undefined 
     }
   }
   return undefined;
+}
+
+/**
+ * Like findCuratedRow, but a dated snapshot id also resolves to its catalogue
+ * row (`claude-sonnet-4-6-20260217` -> `claude-sonnet-4-6`). Longest matching
+ * row id wins so `gpt-5.4` never shadows `gpt-5.4-mini`.
+ */
+function findCuratedRowFuzzy(provider: string, id: string): CuratedModel | undefined {
+  const exact = findCuratedRow(provider, id);
+  if (exact) {
+    return exact;
+  }
+  const p = provider.trim();
+  const m = id.trim().toLowerCase();
+  let best: CuratedModel | undefined;
+  for (const rows of Object.values(CURATED)) {
+    for (const row of rows) {
+      if (row.provider !== p) {
+        continue;
+      }
+      const rowId = row.id.toLowerCase();
+      if (m === rowId || m.startsWith(`${rowId}-`)) {
+        if (!best || rowId.length > best.id.length) {
+          best = row;
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/**
+ * The effort surface for a model: the curated row's spec (dated snapshot ids
+ * resolve to their row), else a generic surface derived from `reasoning`.
+ * THE lookup every consumer uses — UI level lists, validation, defaults,
+ * dispatch translation.
+ */
+export function effortSpecForModel(params: {
+  provider: string;
+  id: string;
+  reasoning?: boolean;
+}): EffortSpec {
+  const row = findCuratedRowFuzzy(params.provider, params.id);
+  return row ? effectiveEffortSpec(row) : derivedEffortSpec(params.reasoning);
+}
+
+/** Curated spec only — undefined for uncurated models (callers pick their own fallback). */
+export function curatedEffortSpec(provider: string, id: string): EffortSpec | undefined {
+  const row = findCuratedRowFuzzy(provider, id);
+  return row ? effectiveEffortSpec(row) : undefined;
+}
+
+/**
+ * Snap a level onto what the model supports: nearest ordinal by rank (cheaper
+ * side wins a tie); "adaptive" falls back to the spec default; fixed models
+ * (single-entry levels) always return that entry. A non-off request never
+ * silently clamps TO "off" (disabling reasoning is a mode change, not "less"),
+ * unless off is all the model has. Clamp-and-notice is the platform policy
+ * (operator decision 2026-07-05) — never hard-reject.
+ */
+export function clampEffortLevel(level: EffortLevel, spec: EffortSpec): EffortLevel {
+  if (spec.levels.includes(level)) {
+    return level;
+  }
+  if (level === "adaptive") {
+    return spec.default;
+  }
+  let ordinals = spec.levels.filter((l) => l !== "adaptive");
+  if (level !== "off" && ordinals.length > 1) {
+    ordinals = ordinals.filter((l) => l !== "off");
+  }
+  if (ordinals.length === 0) {
+    return spec.levels[0] ?? spec.native;
+  }
+  const rank = (l: EffortLevel) => EFFORT_LEVEL_ORDER.indexOf(l);
+  const target = rank(level);
+  let best = ordinals[0];
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const candidate of ordinals) {
+    const dist = Math.abs(rank(candidate) - target);
+    if (dist < bestDist || (dist === bestDist && rank(candidate) < rank(best))) {
+      best = candidate;
+      bestDist = dist;
+    }
+  }
+  return best;
 }
 
 /**

@@ -11,7 +11,7 @@ import type { ExecAsk, ExecHost, ExecSecurity } from "../../infra/exec-approvals
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
-import { formatThinkingLevels, formatXHighModelHint, supportsXHighThinking } from "../thinking.js";
+import { formatThinkingLevels, reconcileThinkLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
 import { maybeHandleModelDirectiveInfo } from "./directive-handling.model.js";
@@ -285,23 +285,36 @@ export async function handleDirectiveOnly(
     return queueAck;
   }
 
-  if (
-    directives.hasThinkDirective &&
-    directives.thinkLevel === "xhigh" &&
-    !supportsXHighThinking(resolvedProvider, resolvedModel)
-  ) {
-    return {
-      text: `Thinking level "xhigh" is only supported for ${formatXHighModelHint()}.`,
-    };
+  // Clamp-and-notice (operator decision 2026-07-05): a /think level the model
+  // does not support snaps to the nearest supported one (the ack says so); an
+  // inherited out-of-spec level (e.g. carried across a model switch) is
+  // silently reconciled and persisted. Level surface: the curated catalogue's
+  // per-model effort spec, generic base list for uncurated models.
+  let thinkClampedFrom: ThinkLevel | undefined;
+  if (directives.hasThinkDirective && directives.thinkLevel) {
+    const reconciled = reconcileThinkLevel({
+      level: directives.thinkLevel,
+      provider: resolvedProvider,
+      model: resolvedModel,
+    });
+    if (reconciled.changed) {
+      thinkClampedFrom = directives.thinkLevel;
+      directives.thinkLevel = reconciled.level;
+    }
   }
 
   const nextThinkLevel = directives.hasThinkDirective
     ? directives.thinkLevel
     : ((sessionEntry?.thinkingLevel as ThinkLevel | undefined) ?? currentThinkLevel);
-  const shouldDowngradeXHigh =
-    !directives.hasThinkDirective &&
-    nextThinkLevel === "xhigh" &&
-    !supportsXHighThinking(resolvedProvider, resolvedModel);
+  const inheritedThinkReconcile =
+    !directives.hasThinkDirective && nextThinkLevel
+      ? reconcileThinkLevel({
+          level: nextThinkLevel,
+          provider: resolvedProvider,
+          model: resolvedModel,
+        })
+      : undefined;
+  const shouldReconcileInheritedThink = Boolean(inheritedThinkReconcile?.changed);
 
   const prevElevatedLevel =
     currentElevatedLevel ??
@@ -323,7 +336,7 @@ export async function handleDirectiveOnly(
     (directives.hasExecDirective && directives.hasExecOptions && allowInternalExecPersistence) ||
     Boolean(modelSelection) ||
     directives.hasQueueDirective ||
-    shouldDowngradeXHigh;
+    shouldReconcileInheritedThink;
   const fastModeChanged =
     directives.hasFastDirective &&
     directives.fastMode !== undefined &&
@@ -337,8 +350,8 @@ export async function handleDirectiveOnly(
     if (directives.hasFastDirective && directives.fastMode !== undefined) {
       sessionEntry.fastMode = directives.fastMode;
     }
-    if (shouldDowngradeXHigh) {
-      sessionEntry.thinkingLevel = "high";
+    if (shouldReconcileInheritedThink && inheritedThinkReconcile) {
+      sessionEntry.thinkingLevel = inheritedThinkReconcile.level;
     }
     if (directives.hasVerboseDirective && directives.verboseLevel) {
       applyVerboseOverride(sessionEntry, directives.verboseLevel);
@@ -431,10 +444,14 @@ export async function handleDirectiveOnly(
 
   const parts: string[] = [];
   if (directives.hasThinkDirective && directives.thinkLevel) {
-    parts.push(
+    const base =
       directives.thinkLevel === "off"
-        ? "Thinking disabled."
-        : `Thinking level set to ${directives.thinkLevel}.`,
+        ? "Thinking disabled"
+        : `Thinking level set to ${directives.thinkLevel}`;
+    parts.push(
+      thinkClampedFrom
+        ? `${base} (${thinkClampedFrom} is not supported on this model).`
+        : `${base}.`,
     );
   }
   if (directives.hasFastDirective && directives.fastMode !== undefined) {
@@ -495,9 +512,9 @@ export async function handleDirectiveOnly(
   if (directives.hasExecDirective && directives.hasExecOptions && !allowInternalExecPersistence) {
     parts.push(formatDirectiveAck(formatInternalExecPersistenceDeniedText()));
   }
-  if (shouldDowngradeXHigh) {
+  if (shouldReconcileInheritedThink && inheritedThinkReconcile) {
     parts.push(
-      `Thinking level set to high (xhigh not supported for ${resolvedProvider}/${resolvedModel}).`,
+      `Thinking level set to ${inheritedThinkReconcile.level} (${nextThinkLevel} not supported for ${resolvedProvider}/${resolvedModel}).`,
     );
   }
   if (modelSelection) {

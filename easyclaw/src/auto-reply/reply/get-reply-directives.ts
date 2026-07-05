@@ -7,6 +7,7 @@ import type { SkillCommandSpec } from "../../agents/skills.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { formatModelSwitchEvent as formatModelSwitchEventText } from "../../sessions/settings-change.js";
 import { shouldHandleTextCommands } from "../commands-text-routing.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
@@ -456,8 +457,8 @@ export async function resolveReplyDirectives(params: {
   });
 
   const initialModelLabel = `${provider}/${model}`;
-  const formatModelSwitchEvent = (label: string, alias?: string) =>
-    alias ? `Model switched to ${alias} (${label}).` : `Model switched to ${label}.`;
+  // Canonical text shared with the sessions.patch path (settings-change.ts).
+  const formatModelSwitchEvent = formatModelSwitchEventText;
   const isModelListAlias =
     directives.hasModelDirective &&
     ["status", "list"].includes(directives.rawModelDirective?.trim().toLowerCase() ?? "");

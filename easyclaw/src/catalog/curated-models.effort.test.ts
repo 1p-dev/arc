@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vitest";
+import {
+  listThinkingLevelLabels,
+  listThinkingLevels,
+  normalizeThinkLevel,
+  reconcileThinkLevel,
+  resolveThinkingDefaultForModel,
+} from "../auto-reply/thinking.js";
+import {
+  clampEffortLevel,
+  CURATED,
+  curatedEffortSpec,
+  EFFORT_LEVEL_ORDER,
+  type EffortLevel,
+  effortSpecForModel,
+  toModelEntry,
+} from "./curated-models.js";
+
+const allRows = Object.values(CURATED).flat();
+
+describe("EffortSpec catalogue invariants", () => {
+  it("every chat-capable reasoning row with a dispatch api carries an explicit effort spec", () => {
+    for (const row of allRows) {
+      if (!row.reasoning || !row.api) {
+        continue;
+      }
+      if (row.capabilities?.chat === "unsupported") {
+        continue;
+      }
+      expect(row.effort, `${row.provider}/${row.id} is missing an effort spec`).toBeDefined();
+    }
+  });
+
+  it("spec levels are non-empty, ordered, and contain default + native", () => {
+    for (const row of allRows) {
+      const spec = row.effort;
+      if (!spec) {
+        continue;
+      }
+      const label = `${row.provider}/${row.id}`;
+      expect(spec.levels.length, label).toBeGreaterThan(0);
+      expect(spec.levels, `${label} default`).toContain(spec.default);
+      expect(spec.levels, `${label} native`).toContain(spec.native);
+      // Ordinals ascend per EFFORT_LEVEL_ORDER; "adaptive" (categorical) is last.
+      const ordinals = spec.levels.filter((l) => l !== "adaptive");
+      const ranks = ordinals.map((l) => EFFORT_LEVEL_ORDER.indexOf(l as EffortLevel));
+      expect(ranks, `${label} has an unknown ordinal level`).not.toContain(-1);
+      expect(ranks.toSorted((a, b) => a - b), `${label} levels out of order`).toEqual(ranks);
+      if (spec.levels.includes("adaptive")) {
+        expect(spec.levels.at(-1), `${label} adaptive must be last`).toBe("adaptive");
+        expect(spec.adaptive, `${label} adaptive flag`).toBe(true);
+      } else {
+        expect(spec.adaptive ?? false, `${label} adaptive flag without level`).toBe(false);
+      }
+      if (spec.binary) {
+        expect(spec.levels.length, `${label} binary must be a pair`).toBe(2);
+        expect(spec.levels[0], `${label} binary must start off`).toBe("off");
+      }
+    }
+  });
+
+  it("ships the spec on the wire via the display projection", () => {
+    const opus = CURATED.anthropic.find((m) => m.id === "claude-opus-4-8");
+    expect(opus).toBeDefined();
+    const entry = toModelEntry(opus!);
+    expect(entry.effort?.levels).toContain("max");
+    expect(entry.effort?.toggles?.fast).toBe(true);
+  });
+});
+
+describe("effortSpecForModel lookup", () => {
+  it("resolves dated snapshot ids to their catalogue row", () => {
+    const spec = effortSpecForModel({ provider: "anthropic", id: "claude-sonnet-4-6-20260217" });
+    expect(spec.levels).toContain("max");
+    expect(spec.levels).not.toContain("xhigh"); // 4.6 generation has max, not xhigh
+  });
+
+  it("prefers the longest matching row id (gpt-5.4-mini is not gpt-5.4)", () => {
+    const mini = effortSpecForModel({ provider: "openai", id: "gpt-5.4-mini" });
+    expect(mini.toggles?.verbosity).toBe(true);
+    const dated = effortSpecForModel({ provider: "openai", id: "gpt-5.4-mini-2026-03-17" });
+    expect(dated).toEqual(mini);
+  });
+
+  it("derives a generic surface for uncurated models from the reasoning flag", () => {
+    const reasoning = effortSpecForModel({ provider: "custom", id: "some-model", reasoning: true });
+    expect(reasoning.levels).toEqual(["off", "minimal", "low", "medium", "high", "adaptive"]);
+    expect(reasoning.default).toBe("low");
+    const plain = effortSpecForModel({ provider: "custom", id: "other-model", reasoning: false });
+    expect(plain.levels).toEqual(["off"]);
+  });
+});
+
+describe("clampEffortLevel", () => {
+  it("keeps supported levels", () => {
+    const spec = curatedEffortSpec("anthropic", "claude-opus-4-8")!;
+    expect(clampEffortLevel("max", spec)).toBe("max");
+  });
+
+  it("snaps to the nearest ordinal without silently crossing into off", () => {
+    const grok = curatedEffortSpec("xai", "grok-4.3")!; // off, low, medium, high
+    expect(clampEffortLevel("xhigh", grok)).toBe("high");
+    expect(clampEffortLevel("max", grok)).toBe("high");
+    expect(clampEffortLevel("minimal", grok)).toBe("low"); // never off for a non-off request
+    const deepseek = curatedEffortSpec("cloud-ollama", "deepseek-v4-pro")!; // off, high, max
+    expect(clampEffortLevel("medium", deepseek)).toBe("high");
+    expect(clampEffortLevel("minimal", deepseek)).toBe("high");
+  });
+
+  it("maps unsupported off/adaptive on constrained models", () => {
+    const fable = curatedEffortSpec("anthropic", "claude-fable-5")!;
+    expect(clampEffortLevel("off", fable)).toBe("low"); // always-on: off is impossible
+    const gpt54 = curatedEffortSpec("openai", "gpt-5.4")!;
+    expect(clampEffortLevel("adaptive", gpt54)).toBe(gpt54.default);
+    const fixed = curatedEffortSpec("xai", "grok-build-0.1")!;
+    expect(clampEffortLevel("off", fixed)).toBe("adaptive"); // single fixed level
+  });
+});
+
+describe("thinking surface reads the catalogue", () => {
+  it("normalizes max as a first-class level (ultrathink stays high)", () => {
+    expect(normalizeThinkLevel("max")).toBe("max");
+    expect(normalizeThinkLevel("MAXIMUM")).toBe("max");
+    expect(normalizeThinkLevel("ultrathink")).toBe("high");
+  });
+
+  it("lists per-model levels from the spec", () => {
+    expect(listThinkingLevels("anthropic", "claude-opus-4-8")).toEqual([
+      "off",
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "adaptive",
+    ]);
+    expect(listThinkingLevels("openai-codex", "gpt-5.5")).toContain("xhigh");
+    expect(listThinkingLevels("xai", "grok-build-0.1")).toEqual(["adaptive"]);
+  });
+
+  it("treats zai as binary per model, not per provider", () => {
+    expect(listThinkingLevelLabels("zai", "glm-5")).toEqual(["off", "on"]);
+    expect(listThinkingLevelLabels("zai", "glm-5.2")).toEqual(["off", "high", "max", "adaptive"]);
+    // Uncurated zai ids keep the provider-level binary fallback.
+    expect(listThinkingLevelLabels("zai", "glm-9-hypothetical")).toEqual(["off", "on"]);
+  });
+
+  it("resolves platform defaults from the spec", () => {
+    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-8" })).toBe(
+      "adaptive",
+    );
+    expect(
+      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-haiku-4-5-20251001" }),
+    ).toBe("low");
+    expect(resolveThinkingDefaultForModel({ provider: "openai", model: "gpt-5.5-pro" })).toBe(
+      "medium",
+    );
+    // Uncurated fallback behavior is unchanged.
+    expect(
+      resolveThinkingDefaultForModel({ provider: "amazon-bedrock", model: "claude-opus-4-6-v1" }),
+    ).toBe("adaptive");
+  });
+
+  it("reconciles session levels onto the model surface", () => {
+    expect(reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-4-8" }))
+      .toMatchObject({ level: "max", changed: false });
+    expect(reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" })).toMatchObject(
+      { level: "high", changed: true },
+    );
+    expect(
+      reconcileThinkLevel({ level: "off", provider: "anthropic", model: "claude-fable-5" }),
+    ).toMatchObject({ level: "low", changed: true });
+    // Uncurated models clamp against the base list (xhigh -> high).
+    expect(
+      reconcileThinkLevel({ level: "xhigh", provider: "custom", model: "mystery" }),
+    ).toMatchObject({ level: "high", changed: true });
+  });
+});

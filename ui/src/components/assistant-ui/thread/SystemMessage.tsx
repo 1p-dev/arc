@@ -1,15 +1,15 @@
-// System-role message rendering. Three gateway-tagged system messages surface
+// System-role message rendering. Four gateway-tagged system messages surface
 // here: the compaction boundary marker (`__openclaw.kind:"compaction"`), drawn
-// as a divider; mid-conversation model switches (`kind:"model_change"`), drawn
-// as a "Switched to <model>" wavy divider; and system entries
-// (`kind:"system"` -- errors, limits, restarts, notices), drawn as a
-// SystemNoticeCard. Any other system message renders nothing, preserving the
-// prior "system messages are hidden" behaviour.
+// as a divider; mid-conversation model switches (`kind:"model_change"`) and
+// effort switches (`kind:"thinking_level_change"`), drawn as wavy dividers;
+// and system entries (`kind:"system"` -- errors, limits, restarts, notices),
+// drawn as a SystemNoticeCard. Any other system message renders nothing,
+// preserving the prior "system messages are hidden" behaviour.
 
 import { memo, useContext } from "react";
 import { useMessage } from "@assistant-ui/react";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
-import { ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
+import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
 
@@ -26,6 +26,11 @@ export const SystemMessage = memo(function SystemMessage() {
   const modelChange = custom?.modelChange as { provider?: string; modelId?: string } | undefined;
   if (modelChange) {
     return <ModelSwitchDivider provider={modelChange.provider} modelId={modelChange.modelId} />;
+  }
+
+  const thinkingChange = custom?.thinkingChange as { level?: string } | undefined;
+  if (thinkingChange) {
+    return <EffortSwitchDivider level={thinkingChange.level} />;
   }
 
   const system = custom?.system as

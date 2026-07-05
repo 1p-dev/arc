@@ -527,6 +527,48 @@ function isSameModelSnapshot(a: ModelSnapshotEntry, b: ModelSnapshotEntry): bool
   );
 }
 
+// Thinking-level twin of the model snapshot above: one custom record per
+// effective-level change, written at run time — the point where a patched /
+// directive-set level actually takes effect. The gateway transcript reader
+// (session-utils.fs.ts) surfaces changes as effort-switch dividers exactly
+// like model_change, covering every writer (picker/sessions.patch, /think,
+// sessionOverrides) because the RUN, not the setter, records it. (pi's native
+// `thinking_level_change` records only appear via interactive setThinkingLevel,
+// which the embedded runner does not use — it passes the level per run.)
+const THINKING_SNAPSHOT_CUSTOM_TYPE = "thinking-snapshot";
+
+type ThinkingSnapshotEntry = { timestamp: number; thinkingLevel?: string };
+
+function readLastThinkingSnapshotLevel(sessionManager: SessionManager): string | null {
+  try {
+    const entries = sessionManager.getEntries();
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i] as CustomEntryLike;
+      if (entry?.type !== "custom" || entry?.customType !== THINKING_SNAPSHOT_CUSTOM_TYPE) {
+        continue;
+      }
+      const data = entry?.data as ThinkingSnapshotEntry | undefined;
+      if (data && typeof data === "object" && typeof data.thinkingLevel === "string") {
+        return data.thinkingLevel;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function appendThinkingSnapshot(sessionManager: SessionManager, thinkingLevel: string): void {
+  try {
+    sessionManager.appendCustomEntry(THINKING_SNAPSHOT_CUSTOM_TYPE, {
+      timestamp: Date.now(),
+      thinkingLevel,
+    } satisfies ThinkingSnapshotEntry);
+  } catch {
+    // ignore persistence failures
+  }
+}
+
 function hasGoogleTurnOrderingMarker(sessionManager: SessionManager): boolean {
   try {
     return sessionManager
@@ -580,6 +622,8 @@ export async function sanitizeSessionHistory(params: {
   modelApi?: string | null;
   modelId?: string;
   provider?: string;
+  /** Session-level ThinkLevel this run executes with (user vocabulary, e.g. "adaptive"). */
+  thinkingLevel?: string;
   config?: OpenClawConfig;
   sessionManager: SessionManager;
   sessionId: string;
@@ -664,6 +708,13 @@ export async function sanitizeSessionHistory(params: {
       modelApi: params.modelApi,
       modelId: params.modelId,
     });
+  }
+
+  if (params.thinkingLevel !== undefined) {
+    const priorThinking = readLastThinkingSnapshotLevel(params.sessionManager);
+    if (priorThinking !== params.thinkingLevel) {
+      appendThinkingSnapshot(params.sessionManager, params.thinkingLevel);
+    }
   }
 
   // NOTE: trailing-assistant prefill stripping deliberately does NOT happen

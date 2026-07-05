@@ -1,4 +1,14 @@
-export type ThinkLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "adaptive";
+import { curatedEffortSpec } from "../catalog/curated-models.js";
+
+export type ThinkLevel =
+  | "off"
+  | "minimal"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "adaptive";
 export type VerboseLevel = "off" | "on" | "full";
 export type NoticeLevel = "off" | "on" | "full";
 export type ElevatedLevel = "off" | "on" | "ask" | "full";
@@ -11,7 +21,12 @@ export type ThinkingCatalogEntry = {
   reasoning?: boolean;
 };
 
+// Base surface for UNCURATED models only. Curated models get their levels from
+// the catalogue's per-row EffortSpec (curated-models.ts) — the single source of
+// truth for per-model effort — so never add per-model knowledge here.
 const BASE_THINKING_LEVELS: ThinkLevel[] = ["off", "minimal", "low", "medium", "high", "adaptive"];
+// Uncurated-model fallbacks (bedrock / custom anthropic-compatible providers /
+// github-copilot are not in the curated catalogue).
 const ANTHROPIC_CLAUDE_46_MODEL_RE = /^claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;
 const AMAZON_BEDROCK_CLAUDE_46_MODEL_RE = /claude-(?:opus|sonnet)-4(?:\.|-)6(?:$|[-.])/i;
 const OPENAI_XHIGH_MODEL_IDS = [
@@ -60,6 +75,12 @@ export function supportsBuiltInXHighThinking(
   if (!providerId || !modelId) {
     return false;
   }
+  // Curated models: the catalogue effort spec is authoritative.
+  const spec = curatedEffortSpec(providerId, modelId);
+  if (spec) {
+    return spec.levels.includes("xhigh");
+  }
+  // Uncurated fallbacks (github-copilot, stale/custom ids).
   if (providerId === "openai") {
     return matchesExactOrPrefix(modelId, OPENAI_XHIGH_MODEL_IDS);
   }
@@ -85,6 +106,12 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
   if (collapsed === "xhigh" || collapsed === "extrahigh") {
     return "xhigh";
   }
+  // "max" is a first-class level (above xhigh) since the effort-control work:
+  // Anthropic output_config.effort, Ollama think:"max" and Z.AI reasoning_effort
+  // all distinguish it. Models without it clamp via the catalogue effort spec.
+  if (collapsed === "max" || collapsed === "maximum") {
+    return "max";
+  }
   if (["off"].includes(key)) {
     return "off";
   }
@@ -100,9 +127,7 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
   if (["mid", "med", "medium", "thinkharder", "think-harder", "harder"].includes(key)) {
     return "medium";
   }
-  if (
-    ["high", "ultra", "ultrathink", "think-hard", "thinkhardest", "highest", "max"].includes(key)
-  ) {
+  if (["high", "ultra", "ultrathink", "think-hard", "thinkhardest", "highest"].includes(key)) {
     return "high";
   }
   if (["think"].includes(key)) {
@@ -112,13 +137,21 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
 }
 
 export function listThinkingLevels(
-  _provider?: string | null,
-  _model?: string | null,
+  provider?: string | null,
+  model?: string | null,
 ): ThinkLevel[] {
+  const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
+  if (spec) {
+    return [...spec.levels];
+  }
   return [...BASE_THINKING_LEVELS];
 }
 
 export function listThinkingLevelLabels(provider?: string | null, model?: string | null): string[] {
+  const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
+  if (spec) {
+    return spec.binary ? ["off", "on"] : [...spec.levels];
+  }
   if (isBinaryThinkingProvider(provider)) {
     return ["off", "on"];
   }
@@ -144,6 +177,13 @@ export function resolveThinkingDefaultForModel(params: {
 }): ThinkLevel {
   const normalizedProvider = normalizeProviderId(params.provider);
   const modelId = params.model.trim();
+  // Curated models: the catalogue effort spec carries the platform default.
+  const spec = curatedEffortSpec(normalizedProvider, modelId);
+  if (spec) {
+    return spec.default;
+  }
+  // Uncurated fallbacks: 4.6-era Claudes on bedrock/custom providers default
+  // to adaptive; any other reasoning model to low.
   if (normalizedProvider === "anthropic" && ANTHROPIC_CLAUDE_46_MODEL_RE.test(modelId)) {
     return "adaptive";
   }

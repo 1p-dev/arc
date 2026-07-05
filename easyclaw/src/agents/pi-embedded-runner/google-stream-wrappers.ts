@@ -20,6 +20,7 @@ function mapThinkLevelToGoogleThinkingLevel(
       return "MEDIUM";
     case "high":
     case "xhigh":
+    case "max":
       return "HIGH";
     default:
       return undefined;

@@ -127,6 +127,29 @@ function readModelMarker(
   return null;
 }
 
+/**
+ * Read the thinking-level marker off a transcript record, if it is one. Two
+ * record types mark the session's effort level: pi's native
+ * `thinking_level_change` records (interactive sessions) and the embedded
+ * runner's `thinking-snapshot` custom records (written at run time, covering
+ * every writer — picker/sessions.patch, /think, sessionOverrides).
+ */
+function readThinkingMarker(parsed: Record<string, unknown>): string | null {
+  if (parsed?.type === "thinking_level_change" && typeof parsed.thinkingLevel === "string") {
+    return parsed.thinkingLevel;
+  }
+  if (parsed?.type === "custom" && parsed.customType === "thinking-snapshot") {
+    const data =
+      parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)
+        ? (parsed.data as Record<string, unknown>)
+        : undefined;
+    if (data && typeof data.thinkingLevel === "string") {
+      return data.thinkingLevel;
+    }
+  }
+  return null;
+}
+
 // Yield to the event loop every N parsed lines in the async reader, so a large
 // transcript never holds the single-threaded gateway loop for its whole parse.
 const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
@@ -136,10 +159,17 @@ interface TranscriptParseState {
   messageSeq: number;
   sawConversation: boolean;
   lastModelMarker: { provider?: string; modelId?: string } | null;
+  lastThinkingMarker: string | null;
 }
 
 function newTranscriptParseState(): TranscriptParseState {
-  return { messages: [], messageSeq: 0, sawConversation: false, lastModelMarker: null };
+  return {
+    messages: [],
+    messageSeq: 0,
+    sawConversation: false,
+    lastModelMarker: null,
+    lastThinkingMarker: null,
+  };
 }
 
 /** Resolve the first existing transcript candidate path, or undefined. */
@@ -228,6 +258,37 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
           seq: st.messageSeq,
           ...(marker.provider ? { provider: marker.provider } : {}),
           ...(marker.modelId ? { modelId: marker.modelId } : {}),
+        },
+      });
+    }
+  }
+
+  // Effort switches mid-conversation surface the same way as model switches:
+  // track the last thinking marker and emit a divider only on an actual
+  // change after conversation has begun (the initial level and duplicate
+  // snapshots stay invisible). The record is written at RUN time, so the
+  // divider lands at the point the new level took effect — the composer chip
+  // covers the pending interim.
+  const thinkingMarker = readThinkingMarker(parsed);
+  if (thinkingMarker !== null) {
+    const isSwitch =
+      st.sawConversation &&
+      st.lastThinkingMarker !== null &&
+      st.lastThinkingMarker !== thinkingMarker;
+    st.lastThinkingMarker = thinkingMarker;
+    if (isSwitch) {
+      const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
+      const timestamp = Number.isFinite(ts) ? ts : Date.now();
+      st.messageSeq += 1;
+      st.messages.push({
+        role: "system",
+        content: [{ type: "text", text: `Effort → ${thinkingMarker}` }],
+        timestamp,
+        __openclaw: {
+          kind: "thinking_level_change",
+          id: typeof parsed.id === "string" ? parsed.id : undefined,
+          seq: st.messageSeq,
+          thinkingLevel: thinkingMarker,
         },
       });
     }

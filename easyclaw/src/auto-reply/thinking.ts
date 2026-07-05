@@ -30,6 +30,7 @@ export type {
   UsageDisplayLevel,
   VerboseLevel,
 } from "./thinking.shared.js";
+import { clampEffortLevel, curatedEffortSpec } from "../catalog/curated-models.js";
 import {
   resolveProviderBinaryThinking,
   resolveProviderDefaultThinkingLevel,
@@ -37,6 +38,12 @@ import {
 } from "../plugins/provider-thinking.js";
 
 export function isBinaryThinkingProvider(provider?: string | null, model?: string | null): boolean {
+  // Curated models: the catalogue effort spec is authoritative — e.g. zai is a
+  // binary PROVIDER by fallback, but glm-5.2 has real effort tiers.
+  const spec = curatedEffortSpec(normalizeProviderId(provider), model?.trim() ?? "");
+  if (spec) {
+    return spec.binary === true;
+  }
   if (isBinaryThinkingProviderFallback(provider)) {
     return true;
   }
@@ -84,7 +91,9 @@ export function supportsXHighThinking(provider?: string | null, model?: string |
 
 export function listThinkingLevels(provider?: string | null, model?: string | null): ThinkLevel[] {
   const levels = listThinkingLevelsFallback(provider, model);
-  if (supportsXHighThinking(provider, model)) {
+  // Curated models carry xhigh in their catalogue spec already; the splice only
+  // augments the generic base list for plugin-declared uncurated support.
+  if (!levels.includes("xhigh") && supportsXHighThinking(provider, model)) {
     levels.splice(levels.length - 1, 0, "xhigh");
   }
   return levels;
@@ -105,6 +114,35 @@ export function formatThinkingLevels(
   return supportsXHighThinking(provider, model)
     ? listThinkingLevelLabels(provider, model).join(separator)
     : formatThinkingLevelsFallback(provider, model, separator);
+}
+
+/**
+ * Runtime guard: snap a resolved thinking level onto what the model actually
+ * supports (catalogue effort spec, or the generic base list + plugin xhigh for
+ * uncurated models). Clamp-and-notice is the platform policy (operator decision
+ * 2026-07-05) — callers surface `changed` to the user, they do not error on
+ * inherited levels. Generalizes the old xhigh-only downgrade to every level
+ * (incl. "max", and e.g. "off" on always-on models).
+ */
+export function reconcileThinkLevel(params: {
+  level: ThinkLevel;
+  provider?: string | null;
+  model?: string | null;
+}): { level: ThinkLevel; changed: boolean; allowed: ThinkLevel[] } {
+  const allowed = listThinkingLevels(params.provider, params.model);
+  if (allowed.includes(params.level)) {
+    return { level: params.level, changed: false, allowed };
+  }
+  const spec = curatedEffortSpec(normalizeProviderId(params.provider), params.model?.trim() ?? "");
+  const clamped = clampEffortLevel(
+    params.level,
+    spec ?? {
+      levels: allowed,
+      native: "off",
+      default: allowed.includes("low") ? "low" : (allowed[0] ?? "off"),
+    },
+  );
+  return { level: clamped as ThinkLevel, changed: clamped !== params.level, allowed };
 }
 
 export function resolveThinkingDefaultForModel(params: {

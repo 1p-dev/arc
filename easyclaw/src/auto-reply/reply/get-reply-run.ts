@@ -20,9 +20,9 @@ import { buildInboundMediaNote } from "../media-note.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import {
   type ElevatedLevel,
-  formatXHighModelHint,
   normalizeThinkLevel,
   type ReasoningLevel,
+  reconcileThinkLevel,
   supportsXHighThinking,
   type ThinkLevel,
   type VerboseLevel,
@@ -425,17 +425,26 @@ export async function runPreparedReply(
   if (!resolvedThinkLevel) {
     resolvedThinkLevel = await modelState.resolveDefaultThinkingLevel();
   }
-  if (resolvedThinkLevel === "xhigh" && !supportsXHighThinking(provider, model)) {
+  const reconciledThink = resolvedThinkLevel
+    ? reconcileThinkLevel({ level: resolvedThinkLevel, provider, model })
+    : undefined;
+  if (resolvedThinkLevel && reconciledThink?.changed) {
     const explicitThink = directives.hasThinkDirective && directives.thinkLevel !== undefined;
     if (explicitThink) {
       typing.cleanup();
       return {
-        text: `Thinking level "xhigh" is only supported for ${formatXHighModelHint()}. Use /think high or switch to one of those models.`,
+        text: `Thinking level "${resolvedThinkLevel}" is not supported for this model. Available: ${reconciledThink.allowed.join(", ")}.`,
       };
     }
-    resolvedThinkLevel = "high";
-    if (sessionEntry && sessionStore && sessionKey && sessionEntry.thinkingLevel === "xhigh") {
-      sessionEntry.thinkingLevel = "high";
+    const previousLevel = resolvedThinkLevel;
+    resolvedThinkLevel = reconciledThink.level;
+    if (
+      sessionEntry &&
+      sessionStore &&
+      sessionKey &&
+      sessionEntry.thinkingLevel === previousLevel
+    ) {
+      sessionEntry.thinkingLevel = reconciledThink.level;
       sessionEntry.updatedAt = Date.now();
       sessionStore[sessionKey] = sessionEntry;
       if (storePath) {

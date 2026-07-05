@@ -28,25 +28,12 @@ export function canPersistInternalExecDirective(params: {
   return scopes.includes("operator.admin");
 }
 
-export const formatElevatedEvent = (level: ElevatedLevel) => {
-  if (level === "full") {
-    return "Elevated FULL — exec runs on host with auto-approval.";
-  }
-  if (level === "ask" || level === "on") {
-    return "Elevated ASK — exec runs on host; approvals may still apply.";
-  }
-  return "Elevated OFF — exec stays in sandbox.";
-};
-
-export const formatReasoningEvent = (level: ReasoningLevel) => {
-  if (level === "stream") {
-    return "Reasoning STREAM — emit live <think>.";
-  }
-  if (level === "on") {
-    return "Reasoning ON — include <think>.";
-  }
-  return "Reasoning OFF — hide <think>.";
-};
+// Canonical event texts live in sessions/settings-change.ts, shared with the
+// sessions.patch / sessionOverrides paths so every writer announces changes to
+// the agent identically. Re-exported here for the existing directive-path
+// imports.
+import { formatElevatedEvent, formatReasoningEvent } from "../../sessions/settings-change.js";
+export { formatElevatedEvent, formatReasoningEvent };
 
 export function enqueueModeSwitchEvents(params: {
   enqueueSystemEvent: (text: string, meta: { sessionKey: string; contextKey: string }) => void;

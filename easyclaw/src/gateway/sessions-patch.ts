@@ -9,13 +9,13 @@ import {
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
-  formatXHighModelHint,
   normalizeElevatedLevel,
   normalizeFastMode,
   normalizeReasoningLevel,
   normalizeThinkLevel,
   normalizeUsageDisplay,
-  supportsXHighThinking,
+  reconcileThinkLevel,
+  type ThinkLevel,
 } from "../auto-reply/thinking.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
@@ -26,7 +26,9 @@ import {
   parseAgentSessionKey,
 } from "../routing/session-key.js";
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
+import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
+import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
 import {
@@ -90,7 +92,10 @@ export async function applySessionsPatchToStore(params: {
   storeKey: string;
   patch: SessionsPatchParams;
   loadGatewayModelCatalog?: () => Promise<ModelCatalogEntry[]>;
-}): Promise<{ ok: true; entry: SessionEntry } | { ok: false; error: ErrorShape }> {
+}): Promise<
+  | { ok: true; entry: SessionEntry; changes?: SessionSettingsDelta }
+  | { ok: false; error: ErrorShape }
+> {
   const { cfg, store, storeKey, patch } = params;
   const now = Date.now();
   const parsedAgent = parseAgentSessionKey(storeKey);
@@ -427,6 +432,25 @@ export async function applySessionsPatchToStore(params: {
       const isDefault =
         resolved.ref.provider === resolvedDefault.provider &&
         resolved.ref.model === resolvedDefault.model;
+      // Context-fit guard (same check as the inline /model directive path):
+      // refuse switching an existing conversation onto a model it no longer
+      // fits into, instead of letting the next turn overflow.
+      if (existing) {
+        const candidateEntry = catalog.find(
+          (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
+        );
+        const fit = assertSessionFitsCandidateModel({
+          entry: existing,
+          candidateProvider: resolved.ref.provider,
+          candidateModel: resolved.ref.model,
+          candidateContextWindow: candidateEntry?.contextWindow,
+        });
+        if (!fit.ok) {
+          return invalid(
+            `model ${fit.refusal.candidate} is too small for this conversation (needs ~${fit.refusal.required} tokens, window ${fit.refusal.candidateContextWindow})`,
+          );
+        }
+      }
       applyModelOverrideToSessionEntry({
         entry: next,
         selection: {
@@ -438,14 +462,21 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
-  if (next.thinkingLevel === "xhigh") {
+  // Reconcile the (possibly pre-existing) thinking level against the effective
+  // model's catalogue effort spec. Clamp-and-notice is the platform policy
+  // (operator decision 2026-07-05): out-of-spec levels snap to the nearest
+  // supported one — for explicit patches too — and the returned entry (plus
+  // the `changes` delta) tells the caller what was actually applied.
+  if (next.thinkingLevel) {
     const effectiveProvider = next.providerOverride ?? resolvedDefault.provider;
     const effectiveModel = next.modelOverride ?? resolvedDefault.model;
-    if (!supportsXHighThinking(effectiveProvider, effectiveModel)) {
-      if ("thinkingLevel" in patch) {
-        return invalid(`thinkingLevel "xhigh" is only supported for ${formatXHighModelHint()}`);
-      }
-      next.thinkingLevel = "high";
+    const reconciled = reconcileThinkLevel({
+      level: next.thinkingLevel as ThinkLevel,
+      provider: effectiveProvider,
+      model: effectiveModel,
+    });
+    if (reconciled.changed) {
+      next.thinkingLevel = reconciled.level;
     }
   }
 
@@ -475,6 +506,12 @@ export async function applySessionsPatchToStore(params: {
     }
   }
 
+  // Settings delta for observers (agent-facing system events, divider records,
+  // sessions.changed payloads). Only computed against a PRE-EXISTING entry:
+  // a brand-new session's initial settings are its starting state, not a
+  // change anyone needs announced.
+  const changes = existing ? diffSessionSettings(existing, next) : undefined;
+
   store[storeKey] = next;
-  return { ok: true, entry: next };
+  return { ok: true, entry: next, changes };
 }

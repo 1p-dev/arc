@@ -1356,7 +1356,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const { sessionKey } = params as { sessionKey: string };
-    const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+    const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
     const sessionId = entry?.sessionId;
     const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
     const activeRunId = findActiveChatRunId(context, sessionKey);
@@ -1393,6 +1393,17 @@ export const chatHandlers: GatewayRequestHandlers = {
       messages: rawMessages.slice(-100),
     });
 
+    // Effort/fast state for the composer chip: entry override, or the resolved
+    // per-model default when unset (same computation as legacy chat.history),
+    // so the client always sees the EFFECTIVE level, never a blank.
+    let activityThinkingLevel = entry?.thinkingLevel;
+    if (!activityThinkingLevel) {
+      const sessionAgentId = resolveSessionAgentId({ sessionKey, config: cfg });
+      const { provider, model } = resolveSessionModelRef(cfg, entry, sessionAgentId);
+      const catalog = await context.loadGatewayModelCatalog();
+      activityThinkingLevel = resolveThinkingDefault({ cfg, provider, model, catalog });
+    }
+
     respond(true, {
       sessionKey,
       activity: sessionActivity,
@@ -1408,6 +1419,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       // chat.history.page and run-state + overrides from here).
       providerOverride: entry?.providerOverride ?? null,
       modelOverride: entry?.modelOverride ?? null,
+      thinkingLevel: activityThinkingLevel ?? null,
+      fastMode: entry?.fastMode ?? null,
     });
   },
   "chat.history": async ({ params, respond, context }) => {

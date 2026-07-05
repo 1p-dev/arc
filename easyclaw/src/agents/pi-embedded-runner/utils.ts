@@ -13,6 +13,12 @@ export function mapThinkingLevel(level?: ThinkLevel): ThinkingLevel {
   if (level === "adaptive") {
     return "medium";
   }
+  // pi-agent-core has no "max" tier; xhigh is its ceiling. Provider stream
+  // wrappers translate to the native max where one exists (Anthropic
+  // output_config.effort, Ollama think:"max", Z.AI reasoning_effort).
+  if (level === "max") {
+    return "xhigh";
+  }
   return level;
 }
 

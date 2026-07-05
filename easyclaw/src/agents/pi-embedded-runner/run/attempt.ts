@@ -2663,6 +2663,9 @@ export async function runEmbeddedAttempt(
           modelApi: params.model.api,
           modelId: params.modelId,
           provider: params.provider,
+          // Session-level vocabulary (not the mapped pi level): the transcript
+          // reader surfaces snapshot CHANGES as effort-switch dividers.
+          thinkingLevel: params.thinkLevel ?? "off",
           config: params.config,
           sessionManager,
           sessionId: params.sessionId,
