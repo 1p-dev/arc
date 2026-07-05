@@ -2441,6 +2441,9 @@ export async function runEmbeddedAttempt(
         const ollamaStreamFn = createConfiguredOllamaStreamFn({
           model: params.model,
           providerBaseUrl,
+          // Session vocabulary; translated per the catalogue effort spec into
+          // the model's accepted `think` form (bool / "high" / "max" / omitted).
+          thinkingLevel: params.thinkLevel,
         });
         activeSession.agent.streamFn = ollamaStreamFn;
         ensureCustomApiRegistered(params.model.api, ollamaStreamFn);

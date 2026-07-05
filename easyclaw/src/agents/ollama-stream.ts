@@ -8,6 +8,11 @@ import type {
   Tool,
 } from "@mariozechner/pi-ai";
 import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
+import {
+  clampEffortLevel,
+  curatedEffortSpec,
+  type EffortLevel,
+} from "../catalog/curated-models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { isNonSecretApiKeyMarker } from "./model-auth-markers.js";
 import { OLLAMA_DEFAULT_BASE_URL } from "./ollama-defaults.js";
@@ -44,6 +49,8 @@ interface OllamaChatRequest {
   messages: OllamaChatMessage[];
   stream: boolean;
   tools?: OllamaTool[];
+  /** Ollama thinking control: boolean, or "low"|"medium"|"high"|"max" for level-capable models. */
+  think?: boolean | string;
   options?: Record<string, unknown>;
 }
 
@@ -456,9 +463,50 @@ function resolveOllamaModelHeaders(model: {
   return model.headers as Record<string, string>;
 }
 
+/**
+ * Resolve the Ollama `think` field from the catalogue effort spec. Which form
+ * a model accepts is PER MODEL (verified in planning/effort-control-research.md):
+ * boolean for the binary-thinking models, "high"/"max" strings for the
+ * level-capable ones (DeepSeek V4's three modes, GLM 5.2), nothing at all for
+ * non-reasoning and always-on models (kimi-k2.7-code errors on think:false).
+ * Uncurated models get no field — today's behavior. "adaptive" (and no level
+ * at all) also omits the field: thinking-capable Ollama models default to
+ * thinking on their own.
+ */
+export function resolveOllamaThink(
+  model: { provider?: unknown; id?: unknown },
+  thinkingLevel: string | undefined,
+): boolean | string | undefined {
+  const provider = typeof model.provider === "string" ? model.provider : "";
+  const id = typeof model.id === "string" ? model.id : "";
+  if (!provider || !id) {
+    return undefined;
+  }
+  const spec = curatedEffortSpec(provider, id);
+  if (!spec) {
+    return undefined;
+  }
+  if (spec.levels.length === 1) {
+    // Fixed surface: non-reasoning (["off"]) or always-on (["adaptive"]).
+    return undefined;
+  }
+  if (!thinkingLevel) {
+    return undefined;
+  }
+  const level = clampEffortLevel(thinkingLevel as EffortLevel, spec);
+  if (level === "adaptive") {
+    return undefined;
+  }
+  if (level === "off") {
+    return false;
+  }
+  return spec.binary ? true : level;
+}
+
 export function createOllamaStreamFn(
   baseUrl: string,
   defaultHeaders?: Record<string, string>,
+  thinkingLevel?: string,
 ): StreamFn {
   const chatUrl = resolveOllamaChatUrl(baseUrl);
 
@@ -484,11 +532,13 @@ export function createOllamaStreamFn(
           ollamaOptions.num_predict = options.maxTokens;
         }
 
+        const think = resolveOllamaThink(model, thinkingLevel);
         const body: OllamaChatRequest = {
           model: model.id,
           messages: ollamaMessages,
           stream: true,
           ...(ollamaTools.length > 0 ? { tools: ollamaTools } : {}),
+          ...(think !== undefined ? { think } : {}),
           options: ollamaOptions,
         };
 
@@ -608,6 +658,8 @@ export function createOllamaStreamFn(
 export function createConfiguredOllamaStreamFn(params: {
   model: { baseUrl?: string; headers?: unknown };
   providerBaseUrl?: string;
+  /** Session-level ThinkLevel; translated to the per-model `think` field. */
+  thinkingLevel?: string;
 }): StreamFn {
   const modelBaseUrl = typeof params.model.baseUrl === "string" ? params.model.baseUrl : undefined;
   return createOllamaStreamFn(
@@ -616,5 +668,6 @@ export function createConfiguredOllamaStreamFn(params: {
       providerBaseUrl: params.providerBaseUrl,
     }),
     resolveOllamaModelHeaders(params.model),
+    params.thinkingLevel,
   );
 }

@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { resolveOllamaThink } from "./ollama-stream.js";
+
+const m = (id: string) => ({ provider: "cloud-ollama", id });
+
+describe("resolveOllamaThink", () => {
+  it("maps levels onto DeepSeek V4's three native modes", () => {
+    expect(resolveOllamaThink(m("deepseek-v4-pro"), "off")).toBe(false);
+    expect(resolveOllamaThink(m("deepseek-v4-pro"), "high")).toBe("high");
+    expect(resolveOllamaThink(m("deepseek-v4-pro"), "max")).toBe("max");
+    // medium/xhigh clamp onto the nearest native mode.
+    expect(resolveOllamaThink(m("deepseek-v4-pro"), "medium")).toBe("high");
+    expect(resolveOllamaThink(m("deepseek-v4-pro"), "xhigh")).toBe("max");
+  });
+
+  it("sends booleans to binary-thinking models (level strings would 400)", () => {
+    expect(resolveOllamaThink(m("qwen3.5:397b"), "high")).toBe(true);
+    expect(resolveOllamaThink(m("qwen3.5:397b"), "max")).toBe(true);
+    expect(resolveOllamaThink(m("qwen3.5:397b"), "off")).toBe(false);
+    expect(resolveOllamaThink(m("kimi-k2.6"), "medium")).toBe(true);
+  });
+
+  it("supports GLM 5.2's high/max tiers", () => {
+    expect(resolveOllamaThink(m("glm-5.2"), "max")).toBe("max");
+    expect(resolveOllamaThink(m("glm-5.2"), "high")).toBe("high");
+    expect(resolveOllamaThink(m("glm-5.2"), "off")).toBe(false);
+  });
+
+  it("omits the field for always-on, non-reasoning, adaptive, and unset levels", () => {
+    // kimi-k2.7-code: always thinks; think:false errors upstream.
+    expect(resolveOllamaThink(m("kimi-k2.7-code"), "off")).toBeUndefined();
+    // qwen3-coder: non-reasoning; any truthy think 400s locally.
+    expect(resolveOllamaThink(m("qwen3-coder:480b"), "high")).toBeUndefined();
+    // adaptive / no level: let the provider default drive.
+    expect(resolveOllamaThink(m("minimax-m3"), "adaptive")).toBeUndefined();
+    expect(resolveOllamaThink(m("deepseek-v4-pro"), undefined)).toBeUndefined();
+    // Uncurated models keep today's behavior (no field).
+    expect(resolveOllamaThink(m("some-local-model"), "high")).toBeUndefined();
+  });
+});

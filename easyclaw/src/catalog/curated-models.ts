@@ -1873,8 +1873,10 @@ export function curatedEffortSpec(provider: string, id: string): EffortSpec | un
 }
 
 /**
- * Snap a level onto what the model supports: nearest ordinal by rank (cheaper
- * side wins a tie); "adaptive" falls back to the spec default; fixed models
+ * Snap a level onto what the model supports: nearest ordinal by rank, the
+ * HIGHER side winning a tie (a user asking xhigh on a 4.6-generation model —
+ * whose ladder tops out at max — means "above high": snap up to max, not down
+ * to high); "adaptive" falls back to the spec default; fixed models
  * (single-entry levels) always return that entry. A non-off request never
  * silently clamps TO "off" (disabling reasoning is a mode change, not "less"),
  * unless off is all the model has. Clamp-and-notice is the platform policy
@@ -1900,7 +1902,7 @@ export function clampEffortLevel(level: EffortLevel, spec: EffortSpec): EffortLe
   let bestDist = Number.POSITIVE_INFINITY;
   for (const candidate of ordinals) {
     const dist = Math.abs(rank(candidate) - target);
-    if (dist < bestDist || (dist === bestDist && rank(candidate) < rank(best))) {
+    if (dist < bestDist || (dist === bestDist && rank(candidate) > rank(best))) {
       best = candidate;
       bestDist = dist;
     }

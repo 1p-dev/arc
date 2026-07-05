@@ -10,6 +10,7 @@ import {
 import {
   createAnthropicBetaHeadersWrapper,
   createBedrockNoCacheWrapper,
+  createAnthropicEffortWrapper,
   createAnthropicFastModeWrapper,
   createAnthropicOAuthPreambleWrapper,
   createAnthropicToolPayloadCompatibilityWrapper,
@@ -37,7 +38,8 @@ import {
   resolveOpenAIFastMode,
   resolveOpenAIServiceTier,
 } from "./openai-stream-wrappers.js";
-import { createXaiFastModeWrapper } from "./xai-stream-wrappers.js";
+import { createXaiEffortWrapper, createXaiFastModeWrapper } from "./xai-stream-wrappers.js";
+import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
 
 const defaultProviderRuntimeDeps = {
   prepareProviderExtraParams: prepareProviderExtraParamsRuntime,
@@ -323,6 +325,21 @@ export function applyExtraParamsToAgent(
   // Guard Google payloads against invalid negative thinking budgets emitted by
   // upstream model-ID heuristics for Gemini 3.1 variants.
   agent.streamFn = createGoogleThinkingPayloadWrapper(agent.streamFn, thinkingLevel);
+
+  // Rewrite Anthropic thinking/output_config from the catalogue effort spec —
+  // pi-ai only speaks adaptive thinking to 4.6-generation ids; Opus 4.7/4.8,
+  // Fable 5 and Sonnet 5 reject its legacy budget shape and were silently
+  // failing over to thinking-off (planning/effort-control.md §6.1).
+  agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // Send xAI's top-level reasoning_effort per the catalogue spec (pi-ai drops
+  // the level for xai models entirely; grok-4.3 always ran at provider-default
+  // low). Fixed always-on models (grok-build) never receive the param.
+  agent.streamFn = createXaiEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // Z.AI GLM-5.2: reasoning_effort high/max on top of pi-ai's binary
+  // enable_thinking compat; binary GLMs pass through untouched.
+  agent.streamFn = createZaiEffortWrapper(agent.streamFn, thinkingLevel);
 
   const anthropicFastMode = resolveAnthropicFastMode(effectiveExtraParams);
   if (anthropicFastMode !== undefined) {
