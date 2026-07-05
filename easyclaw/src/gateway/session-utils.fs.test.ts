@@ -558,6 +558,132 @@ describe("readSessionMessages", () => {
   });
 });
 
+// Switch-marker dividers: a squiggle only on a VALUE change after conversation
+// has begun; a simultaneous model+effort change folds into ONE model divider
+// that carries the level. The plugin's paged reader
+// (plugin/src/message-offset-index.ts) implements the same semantics — keep
+// its tests (tests/unit/message-offset-index.test.ts) in lockstep with these.
+describe("readSessionMessages switch-marker dividers", () => {
+  let tmpDir: string;
+  let storePath: string;
+
+  registerTempSessionStore("openclaw-session-markers-test-", (nextTmpDir, nextStorePath) => {
+    tmpDir = nextTmpDir;
+    storePath = nextStorePath;
+  });
+
+  const userMsg = (text: string) => ({ message: { role: "user", content: text } });
+  const assistantMsg = (text: string) => ({ message: { role: "assistant", content: text } });
+  const piModel = (provider: string, modelId: string) => ({
+    type: "model_change",
+    provider,
+    modelId,
+  });
+  const piThinking = (thinkingLevel: string) => ({ type: "thinking_level_change", thinkingLevel });
+  const snapModel = (provider: string, modelId: string) => ({
+    type: "custom",
+    customType: "model-snapshot",
+    data: { timestamp: 1748772000000, provider, modelApi: "x", modelId },
+  });
+  const snapThinking = (thinkingLevel: string) => ({
+    type: "custom",
+    customType: "thinking-snapshot",
+    data: { timestamp: 1748772000000, thinkingLevel },
+  });
+  const kinds = (messages: unknown[]) =>
+    messages.map((m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind);
+
+  function readLines(sessionId: string, lines: unknown[]): unknown[] {
+    fs.writeFileSync(
+      path.join(tmpDir, `${sessionId}.jsonl`),
+      lines.map((line) => JSON.stringify(line)).join("\n"),
+      "utf-8",
+    );
+    return readSessionMessages(sessionId, storePath);
+  }
+
+  test("session-open overrides followed by same-value run snapshots render no divider", () => {
+    const out = readLines("markers-new-chat", [
+      { type: "session", version: 1, id: "markers-new-chat" },
+      piModel("xai", "grok-4.3"),
+      piThinking("low"),
+      snapModel("xai", "grok-4.3"),
+      snapThinking("low"),
+      userMsg("hello"),
+      assistantMsg("hi"),
+    ]);
+    expect(kinds(out)).toEqual([undefined, undefined]);
+  });
+
+  test("simultaneous model+effort change folds into one model divider carrying the level", () => {
+    const out = readLines("markers-simultaneous", [
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("low"),
+      userMsg("one"),
+      assistantMsg("two"),
+      snapModel("xai", "grok-4.3"),
+      snapThinking("high"),
+      userMsg("three"),
+    ]);
+    expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
+    const divider = out[2] as {
+      content?: Array<{ text?: string }>;
+      __openclaw?: { modelId?: string; thinkingLevel?: string };
+    };
+    expect(divider.__openclaw?.modelId).toBe("grok-4.3");
+    expect(divider.__openclaw?.thinkingLevel).toBe("high");
+    expect(divider.content?.[0]?.text).toBe("Switched to grok-4.3 · effort high");
+  });
+
+  test("model-only switch is stamped with the level already in effect", () => {
+    const out = readLines("markers-model-only", [
+      snapModel("anthropic", "claude-opus-4-8"),
+      snapThinking("medium"),
+      userMsg("one"),
+      assistantMsg("two"),
+      snapModel("openai", "gpt-5.5"),
+      userMsg("three"),
+    ]);
+    expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
+    const divider = out[2] as {
+      content?: Array<{ text?: string }>;
+      __openclaw?: { thinkingLevel?: string };
+    };
+    expect(divider.__openclaw?.thinkingLevel).toBe("medium");
+    expect(divider.content?.[0]?.text).toBe("Switched to gpt-5.5 · effort medium");
+  });
+
+  test("effort-only change still renders its own divider", () => {
+    const out = readLines("markers-effort-only", [
+      snapThinking("low"),
+      userMsg("one"),
+      assistantMsg("two"),
+      snapThinking("medium"),
+      userMsg("three"),
+    ]);
+    expect(kinds(out)).toEqual([undefined, undefined, "thinking_level_change", undefined]);
+    expect((out[2] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel).toBe(
+      "medium",
+    );
+  });
+
+  test("pi-native thinking-then-model order (no messages between) also folds into one divider", () => {
+    const out = readLines("markers-reverse-order", [
+      piModel("anthropic", "claude-opus-4-8"),
+      piThinking("low"),
+      userMsg("one"),
+      assistantMsg("two"),
+      piThinking("high"),
+      piModel("xai", "grok-4.3"),
+      userMsg("three"),
+    ]);
+    expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
+    const divider = out[2] as { __openclaw?: { modelId?: string; thinkingLevel?: string } };
+    expect(divider.__openclaw?.modelId).toBe("grok-4.3");
+    expect(divider.__openclaw?.thinkingLevel).toBe("high");
+  });
+});
+
 describe("readSessionPreviewItemsFromTranscript", () => {
   let tmpDir: string;
   let storePath: string;

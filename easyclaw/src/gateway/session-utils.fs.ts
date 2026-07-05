@@ -150,6 +150,17 @@ function readThinkingMarker(parsed: Record<string, unknown>): string | null {
   return null;
 }
 
+/**
+ * Divider text for a model switch. Carries the effective effort level when
+ * known so the one squiggle tells the whole story ("Switched to X · effort
+ * high") — the paged reader (plugin message-offset-index.ts) emits the exact
+ * same text; keep them in lockstep.
+ */
+function modelSwitchText(label: string | undefined, thinkingLevel?: string | null): string {
+  const base = `Switched to ${label}`;
+  return thinkingLevel ? `${base} · effort ${thinkingLevel}` : base;
+}
+
 // Yield to the event loop every N parsed lines in the async reader, so a large
 // transcript never holds the single-threaded gateway loop for its whole parse.
 const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
@@ -247,10 +258,26 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     if (isSwitch && (marker.modelId || marker.provider)) {
       const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
       const timestamp = Number.isFinite(ts) ? ts : Date.now();
+      // A model change and an effort change written back-to-back (no
+      // conversation between) are ONE event to the reader: fold the pending
+      // effort divider into this model divider — it carries the level, so a
+      // second squiggle would just duplicate it.
+      const prev = st.messages[st.messages.length - 1] as
+        | { __openclaw?: { kind?: string; thinkingLevel?: string } }
+        | undefined;
+      if (prev?.__openclaw?.kind === "thinking_level_change") {
+        st.messages.pop();
+        st.messageSeq -= 1;
+      }
       st.messageSeq += 1;
       st.messages.push({
         role: "system",
-        content: [{ type: "text", text: `Switched to ${marker.modelId ?? marker.provider}` }],
+        content: [
+          {
+            type: "text",
+            text: modelSwitchText(marker.modelId ?? marker.provider, st.lastThinkingMarker),
+          },
+        ],
         timestamp,
         __openclaw: {
           kind: "model_change",
@@ -258,6 +285,10 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
           seq: st.messageSeq,
           ...(marker.provider ? { provider: marker.provider } : {}),
           ...(marker.modelId ? { modelId: marker.modelId } : {}),
+          // The effective effort level at the switch point, so the divider
+          // can read "Switched to X · effort high". Null for transcripts
+          // predating thinking markers.
+          ...(st.lastThinkingMarker ? { thinkingLevel: st.lastThinkingMarker } : {}),
         },
       });
     }
@@ -277,6 +308,27 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       st.lastThinkingMarker !== thinkingMarker;
     st.lastThinkingMarker = thinkingMarker;
     if (isSwitch) {
+      // Simultaneous-change fold, other order: the runner writes the model
+      // snapshot first, then the thinking snapshot. If the previous emitted
+      // item is a model divider (nothing between), update its level in place
+      // instead of adding a second squiggle for the same event.
+      const prev = st.messages[st.messages.length - 1] as
+        | {
+            content?: Array<{ type?: string; text?: string }>;
+            __openclaw?: { kind?: string; provider?: string; modelId?: string } & Record<
+              string,
+              unknown
+            >;
+          }
+        | undefined;
+      if (prev?.__openclaw?.kind === "model_change") {
+        prev.__openclaw.thinkingLevel = thinkingMarker;
+        const label = prev.__openclaw.modelId ?? prev.__openclaw.provider;
+        if (prev.content?.[0]?.type === "text") {
+          prev.content[0].text = modelSwitchText(label, thinkingMarker);
+        }
+        return;
+      }
       const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
       const timestamp = Number.isFinite(ts) ? ts : Date.now();
       st.messageSeq += 1;

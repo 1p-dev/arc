@@ -23,9 +23,17 @@ export const SystemMessage = memo(function SystemMessage() {
     return <CompactionDivider entryId={compaction.id} />;
   }
 
-  const modelChange = custom?.modelChange as { provider?: string; modelId?: string } | undefined;
+  const modelChange = custom?.modelChange as
+    | { provider?: string; modelId?: string; thinkingLevel?: string }
+    | undefined;
   if (modelChange) {
-    return <ModelSwitchDivider provider={modelChange.provider} modelId={modelChange.modelId} />;
+    return (
+      <ModelSwitchDivider
+        provider={modelChange.provider}
+        modelId={modelChange.modelId}
+        thinkingLevel={modelChange.thinkingLevel}
+      />
+    );
   }
 
   const thinkingChange = custom?.thinkingChange as { level?: string } | undefined;

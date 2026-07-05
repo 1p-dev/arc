@@ -495,7 +495,18 @@ function readLastModelSnapshot(sessionManager: SessionManager): ModelSnapshotEnt
   try {
     const entries = sessionManager.getEntries();
     for (let i = entries.length - 1; i >= 0; i--) {
-      const entry = entries[i] as CustomEntryLike;
+      const entry = entries[i] as CustomEntryLike & { provider?: unknown; modelId?: unknown };
+      // pi-native `model_change` records (written when a session opens with
+      // model overrides) count as prior state too — otherwise the first run
+      // appends a same-value snapshot right after one, and the transcript
+      // readers surface that duplicate as a spurious top-of-chat divider.
+      if (entry?.type === "model_change") {
+        return {
+          timestamp: 0,
+          provider: typeof entry.provider === "string" ? entry.provider : undefined,
+          modelId: typeof entry.modelId === "string" ? entry.modelId : undefined,
+        };
+      }
       if (entry?.type !== "custom" || entry?.customType !== MODEL_SNAPSHOT_CUSTOM_TYPE) {
         continue;
       }
@@ -519,11 +530,12 @@ function appendModelSnapshot(sessionManager: SessionManager, data: ModelSnapshot
 }
 
 function isSameModelSnapshot(a: ModelSnapshotEntry, b: ModelSnapshotEntry): boolean {
+  // provider+modelId only: the transcript readers render dividers off that
+  // pair alone, and pi-native model_change records carry no modelApi — a
+  // modelApi-only difference would just write a snapshot no reader shows.
   const normalize = (value?: string | null) => value ?? "";
   return (
-    normalize(a.provider) === normalize(b.provider) &&
-    normalize(a.modelApi) === normalize(b.modelApi) &&
-    normalize(a.modelId) === normalize(b.modelId)
+    normalize(a.provider) === normalize(b.provider) && normalize(a.modelId) === normalize(b.modelId)
   );
 }
 
@@ -543,7 +555,11 @@ function readLastThinkingSnapshotLevel(sessionManager: SessionManager): string |
   try {
     const entries = sessionManager.getEntries();
     for (let i = entries.length - 1; i >= 0; i--) {
-      const entry = entries[i] as CustomEntryLike;
+      const entry = entries[i] as CustomEntryLike & { thinkingLevel?: unknown };
+      // pi-native records count as prior state — see readLastModelSnapshot.
+      if (entry?.type === "thinking_level_change" && typeof entry.thinkingLevel === "string") {
+        return entry.thinkingLevel;
+      }
       if (entry?.type !== "custom" || entry?.customType !== THINKING_SNAPSHOT_CUSTOM_TYPE) {
         continue;
       }

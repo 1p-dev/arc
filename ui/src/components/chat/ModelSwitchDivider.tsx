@@ -3,26 +3,38 @@ import { Squiggle } from "./CompactionDivider";
 interface ModelSwitchDividerProps {
   provider?: string;
   modelId?: string;
+  /** Effort level in effect at the switch point — shown as "· <level>" so the
+   *  one squiggle tells the whole story. A simultaneous model+effort change is
+   *  folded into this divider by the gateway readers (no second squiggle). */
+  thinkingLevel?: string;
 }
 
 /**
  * Wavy divider drawn where the session's model changed mid-conversation. The
  * gateway surfaces transcript `model_change` records (after conversation has
  * begun) as `__openclaw.kind:"model_change"` markers; this renders them as
- * `~~~ Switched to <model> ~~~` in line with the timeline, so model switches
- * (picker, /model, sticky fallback promotion) are visible in the replay.
+ * `~~~ Switched to <model> · <effort> ~~~` in line with the timeline, so model
+ * switches (picker, sessions.patch, sticky fallback promotion) are visible in
+ * the replay.
  */
-export function ModelSwitchDivider({ provider, modelId }: ModelSwitchDividerProps) {
+export function ModelSwitchDivider({ provider, modelId, thinkingLevel }: ModelSwitchDividerProps) {
   const label = modelId ?? provider;
   if (!label) return null;
+  const effort = thinkingLevel ? (EFFORT_LABELS[thinkingLevel] ?? thinkingLevel) : undefined;
   return (
     <div
       className="my-3 flex items-center gap-3 select-none"
-      title={provider && modelId ? `${provider}/${modelId}` : label}
+      title={`${provider && modelId ? `${provider}/${modelId}` : label}${effort ? ` · effort: ${effort}` : ""}`}
     >
       <Squiggle />
       <span className="shrink-0 text-[11px] text-muted-foreground">
         Switched to <span className="font-medium text-foreground/70">{label}</span>
+        {effort && (
+          <>
+            {" · "}
+            <span className="font-medium text-foreground/70">{effort}</span>
+          </>
+        )}
       </span>
       <Squiggle />
     </div>

@@ -81,9 +81,11 @@ export type RawChatMessage = {
    * Set when this is a mid-conversation model switch (gateway emits a system
    * message tagged `__openclaw.kind:"model_change"` for transcript model_change
    * records after conversation has begun). Rendered as a "Switched to <model>"
-   * divider.
+   * divider; `thinkingLevel` is the effort level in effect at the switch, so
+   * the divider reads "Switched to <model> · <level>" (a simultaneous effort
+   * change is folded into this marker by the gateway readers).
    */
-  modelChange?: { provider?: string; modelId?: string };
+  modelChange?: { provider?: string; modelId?: string; thinkingLevel?: string };
   /**
    * Set when this is a mid-conversation effort (thinking level) switch
    * (`__openclaw.kind:"thinking_level_change"`). Rendered as an
@@ -135,7 +137,7 @@ export interface SeedMessageMeta {
    *  from the first paint instead of popping in on the later fetch. */
   compaction?: { id?: string };
   /** Model-switch marker, same first-paint rationale as `compaction`. */
-  modelChange?: { provider?: string; modelId?: string };
+  modelChange?: { provider?: string; modelId?: string; thinkingLevel?: string };
   /** Effort-switch marker, same first-paint rationale as `modelChange`. */
   thinkingChange?: { level?: string };
 }
@@ -172,6 +174,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
     meta.modelChange = {
       provider: typeof oc.provider === "string" ? oc.provider : undefined,
       modelId: typeof oc.modelId === "string" ? oc.modelId : undefined,
+      thinkingLevel: typeof oc.thinkingLevel === "string" ? oc.thinkingLevel : undefined,
     };
   }
   if (oc?.kind === "thinking_level_change") {
@@ -334,6 +337,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       entry.modelChange = {
         provider: typeof ocMeta.provider === "string" ? ocMeta.provider : undefined,
         modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
+        thinkingLevel: typeof ocMeta.thinkingLevel === "string" ? ocMeta.thinkingLevel : undefined,
       };
     }
 
