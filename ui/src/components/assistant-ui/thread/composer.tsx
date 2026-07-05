@@ -18,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { EffortMenu } from "@/components/chat/EffortMenu";
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
@@ -825,10 +826,19 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   their intrinsic content width. */}
               <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
                 {extra}
-                <ModelMenuPopover
-                  currentSessionTokens={currentSessionTokens}
-                  onCompactRequest={() => setCompactConfirmOpen(true)}
-                />
+                {/* Split chip (operator design 2026-07-05): the model-name zone
+                    opens the full picker; the adjoining effort zone opens a
+                    mini level menu. Thin divider between the zones; the effort
+                    zone renders nothing for models without a controllable
+                    effort surface. */}
+                <div className="flex items-center shrink-0 min-w-0">
+                  <ModelMenuPopover
+                    currentSessionTokens={currentSessionTokens}
+                    onCompactRequest={() => setCompactConfirmOpen(true)}
+                  />
+                  <div className="w-px h-4 bg-border/60 shrink-0" aria-hidden />
+                  <EffortMenu />
+                </div>
                 {!hideAttachments && <ComposerAddAttachmentButton />}
               </div>
               <div className="flex items-center gap-1 shrink-0">
