@@ -28,3 +28,6 @@ playwright-report/
 *.njsproj
 *.sln
 *.sw?
+
+# pnpm is not used in ui/ (npm + package-lock.json); a stray pnpm run generates this
+pnpm-lock.yaml
