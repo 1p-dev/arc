@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
@@ -1025,6 +1026,10 @@ export function RoutingSection() {
             saving={saving}
             unavailableModels={unavailable}
           />
+          {/* Default effort lives with the default chain: the chain says WHICH
+              models answer by default, this says how hard they think by
+              default. Per-chat effort (the composer chip) always outranks it. */}
+          <DefaultEffortCard connectedModels={connectedModels} />
         </div>
       )}
 
