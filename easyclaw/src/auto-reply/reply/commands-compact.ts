@@ -4,6 +4,7 @@ import {
   isEmbeddedPiRunActive,
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded.js";
+import { formatCompactionFailureReason } from "../../agents/pi-embedded-helpers.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
   resolveFreshSessionTotalTokens,
@@ -161,7 +162,15 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     typeof totalTokens === "number" && totalTokens > 0 ? totalTokens : null,
     params.contextTokens ?? params.sessionEntry.contextTokens ?? null,
   );
-  const reason = result.reason?.trim();
+  const rawReason = result.reason?.trim();
+  // A genuine compaction failure nests the raw provider error (e.g. a 429
+  // rate_limit_error JSON blob). Humanise it so the user sees a clean line
+  // instead of leaked JSON. Benign skips ("below threshold", "nothing to
+  // compact") are already clean prose, so pass those through untouched.
+  const reason =
+    rawReason && !result.ok && !benignSkip
+      ? formatCompactionFailureReason(rawReason)
+      : rawReason;
   const line = reason
     ? `${compactLabel}: ${reason} • ${contextSummary}`
     : `${compactLabel} • ${contextSummary}`;

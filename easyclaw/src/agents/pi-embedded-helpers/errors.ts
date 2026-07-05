@@ -54,6 +54,49 @@ export function formatBillingErrorMessage(provider?: string, model?: string): st
 
 export const BILLING_ERROR_USER_MESSAGE = formatBillingErrorMessage();
 
+/**
+ * Humanise the raw reason a compaction failure carries. The reason nests the
+ * provider error verbatim (e.g. "Summarization failed: 429 {rate_limit_error
+ * ...}"), so surfacing it directly leaks a JSON blob to the user. Classify it
+ * the same way the run-error path does -- rate limit / overload / billing / auth
+ * / timeout become a clean line -- and never let a raw payload through.
+ *
+ * The output is designed to slot into "Compaction failed: <reason> • Context …".
+ */
+export function formatCompactionFailureReason(rawReason: string | undefined): string {
+  const full = (rawReason ?? "").trim();
+  if (!full) {
+    return "the summariser did not respond";
+  }
+  // Peel any "<stage> summarization failed:" wrappers to reach the provider error.
+  const tail = full.replace(/^(?:[^:]*summariz(?:ation|er)[^:]*failed:\s*)+/i, "").trim() || full;
+  if (isTransientProviderLimitMessage(tail)) {
+    return "the provider is temporarily limiting requests (not your usage limit), try again in a moment";
+  }
+  if (isOverloadedErrorMessage(tail)) {
+    return "the provider is temporarily overloaded, try again in a moment";
+  }
+  if (isBillingErrorMessage(tail)) {
+    return "the provider returned a billing error, check your provider credits or API key";
+  }
+  if (isRateLimitErrorMessage(tail)) {
+    return "the provider rate-limited the summariser, try again shortly";
+  }
+  if (isAuthPermanentErrorMessage(tail) || isAuthErrorMessage(tail)) {
+    return "the provider rejected authentication, check the provider credentials";
+  }
+  if (isTimeoutErrorMessage(tail)) {
+    return "the summariser timed out, try again";
+  }
+  // Unknown shape: if there is any raw payload (JSON blob or a leading HTTP
+  // status), format it so no braces/JSON leak; otherwise keep the short prose
+  // reason but never surface a long raw blob.
+  if (isRawApiErrorPayload(tail) || tail.includes("{") || /^\s*\d{3}\b/.test(tail)) {
+    return formatRawAssistantErrorForUi(tail);
+  }
+  return tail.length > 200 ? "the summariser failed (provider error); see logs" : tail;
+}
+
 const RATE_LIMIT_ERROR_USER_MESSAGE = "⚠️ API rate limit reached. Please try again later.";
 const OVERLOADED_ERROR_USER_MESSAGE =
   "The AI service is temporarily overloaded. Please try again in a moment.";

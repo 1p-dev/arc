@@ -4,6 +4,7 @@ import {
   BILLING_ERROR_USER_MESSAGE,
   formatBillingErrorMessage,
   formatAssistantErrorText,
+  formatCompactionFailureReason,
   getApiErrorPayloadFingerprint,
   formatRawAssistantErrorForUi,
   isRawApiErrorPayload,
@@ -210,6 +211,45 @@ describe("isTransientProviderLimitMessage", () => {
     expect(isTransientProviderLimitMessage("")).toBe(false);
     expect(isTransientProviderLimitMessage("overloaded_error")).toBe(false);
     expect(isTransientProviderLimitMessage("401 unauthorized")).toBe(false);
+  });
+});
+
+describe("formatCompactionFailureReason", () => {
+  // The exact shapes seen leaking into "⚙️ Compaction failed: ..." lines.
+  const RATE_LIMIT =
+    'Summarization failed: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."},"request_id":"req_x"}';
+  const OVERLOADED =
+    'Turn prefix summarization failed: {"type":"error","error":{"details":null,"type":"overloaded_error","message":"Overloaded"},"request_id":"req_y"}';
+
+  it("humanises a rate-limited summariser and never leaks the JSON payload", () => {
+    const out = formatCompactionFailureReason(RATE_LIMIT);
+    expect(out.toLowerCase()).toContain("rate-limited");
+    expect(out).not.toContain("{");
+    expect(out).not.toContain("rate_limit_error");
+    expect(out).not.toContain("429");
+  });
+
+  it("humanises an overloaded summariser", () => {
+    const out = formatCompactionFailureReason(OVERLOADED);
+    expect(out.toLowerCase()).toContain("overloaded");
+    expect(out).not.toContain("{");
+    expect(out).not.toContain("overloaded_error");
+  });
+
+  it("never surfaces a raw payload for an unknown provider error", () => {
+    const out = formatCompactionFailureReason(
+      'Summarization failed: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}',
+    );
+    expect(out).not.toContain("{");
+  });
+
+  it("has a clean fallback for empty reasons", () => {
+    expect(formatCompactionFailureReason("").toLowerCase()).toContain("summariser");
+    expect(formatCompactionFailureReason(undefined).toLowerCase()).toContain("summariser");
+  });
+
+  it("passes a plain prose reason through untouched", () => {
+    expect(formatCompactionFailureReason("nothing to compact")).toBe("nothing to compact");
   });
 });
 
