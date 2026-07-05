@@ -32,7 +32,12 @@ import {
   uploadChatAttachment,
 } from "@/lib/chat-attachment-store";
 import { ChatAttachmentAdapter } from "@/lib/chat-attachment-adapter";
-import { useChatModelSendRef, useChatModel, useChatModelChatStartedRef } from "@/contexts/ChatModelContext";
+import {
+  useChatModelSendRef,
+  useChatModel,
+  useChatModelChatStartedRef,
+  useChatModelSessionKeyRef,
+} from "@/contexts/ChatModelContext";
 import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -281,13 +286,29 @@ export function AgentRuntimeProvider({
   // with the model the run was actually using.
   const chatModelSendRef = useChatModelSendRef();
   const chatStartedRef = useChatModelChatStartedRef();
-  const { restoreModel, activeModel, effectiveModel, consumePendingSessionSettings } = useChatModel();
+  const chatSessionKeyRef = useChatModelSessionKeyRef();
+  const {
+    restoreModel,
+    restoreSettings,
+    notifyRunState,
+    activeModel,
+    effectiveModel,
+    consumePendingSessionSettings,
+  } = useChatModel();
 
   // An explicitly-passed sessionKey means an existing (committed) session, so
   // the model picker should switch live rather than defer to a first message.
   useEffect(() => {
     if (sessionKey) chatStartedRef.current = true;
   }, [sessionKey, chatStartedRef]);
+
+  // Wire the live session key so picker selections can sessions.patch directly.
+  useEffect(() => {
+    chatSessionKeyRef.current = effectiveKey ?? null;
+    return () => {
+      chatSessionKeyRef.current = null;
+    };
+  }, [effectiveKey, chatSessionKeyRef]);
 
   const {
     messages,
@@ -297,6 +318,8 @@ export function AgentRuntimeProvider({
     isLoadingHistory,
     isQueuePaused,
     modelOverride,
+    sessionThinkingLevel,
+    sessionFastMode,
     hasMoreOlder,
     loadOlder,
     sendMessage,
@@ -408,6 +431,24 @@ export function AgentRuntimeProvider({
       restoreModel(modelOverride);
     }
   }, [modelOverride, activeModel, effectiveKey, restoreModel]);
+
+  // Sync the session's effective effort/fast state from the server into the
+  // picker (chat.activity now returns them). Server value is authoritative;
+  // optimistic picks are corrected by their own patch responses anyway.
+  useEffect(() => {
+    if (sessionThinkingLevel !== null || sessionFastMode !== null) {
+      restoreSettings({
+        ...(sessionThinkingLevel !== null ? { thinkingLevel: sessionThinkingLevel } : {}),
+        ...(sessionFastMode !== null ? { fastMode: sessionFastMode } : {}),
+      });
+    }
+  }, [sessionThinkingLevel, sessionFastMode, restoreSettings]);
+
+  // Report run activity so a mid-run settings change shows its "applies next
+  // turn" state until the next run picks it up.
+  useEffect(() => {
+    notifyRunState(isRunning);
+  }, [isRunning, notifyRunState]);
 
   // Wire voice setup send function (sends with extraSystemPrompt + displayText).
   const voiceSendRef = useRef<VoiceSendFn | null>(null);

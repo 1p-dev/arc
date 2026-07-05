@@ -172,6 +172,10 @@ export interface UseChatSyncResult {
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
+  /** EFFECTIVE session thinking level from the server (override or resolved default). */
+  sessionThinkingLevel: string | null;
+  /** Session fast-mode override from the server, if set. */
+  sessionFastMode: boolean | null;
   /** True when older history exists before the oldest currently-loaded message. */
   hasMoreOlder: boolean;
   /** Fetch and prepend the next older page via chat.history.page. Resolves to
@@ -302,6 +306,10 @@ interface FetchHistoryResult {
   queuedRunPending: boolean;
   /** Session-level model override (provider/model) set via /model directive, if any. */
   modelOverride: string | null;
+  /** EFFECTIVE session thinking level (override or resolved default); null on old gateways. */
+  thinkingLevel: string | null;
+  /** Session fast-mode override, if set. */
+  fastMode: boolean | null;
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
   autoContinuationPending: AutoContinuationPendingInfo | null;
   /** Gateway-owned summary of the current user-visible session state. */
@@ -541,6 +549,8 @@ async function fetchHistory(
     queuedRunPending?: boolean;
     providerOverride?: string;
     modelOverride?: string;
+    thinkingLevel?: string;
+    fastMode?: boolean;
     autoContinuationPending?: unknown;
     sessionActivity?: unknown;
     activity?: unknown;
@@ -559,6 +569,8 @@ async function fetchHistory(
   const prov = typeof act?.providerOverride === "string" ? act.providerOverride : null;
   const model = typeof act?.modelOverride === "string" ? act.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
+  const thinkingLevel = typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null;
+  const fastMode = typeof act?.fastMode === "boolean" ? act.fastMode : null;
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
   const sessionActivity = normalizeSessionActivity(act?.sessionActivity ?? act?.activity);
 
@@ -568,6 +580,8 @@ async function fetchHistory(
     activeRunId,
     queuedRunPending,
     modelOverride,
+    thinkingLevel,
+    fastMode,
     autoContinuationPending,
     sessionActivity,
   };
@@ -595,6 +609,8 @@ async function fetchHistoryLegacy(
       activeRunId: null,
       queuedRunPending: false,
       modelOverride: null,
+      thinkingLevel: null,
+      fastMode: null,
       autoContinuationPending: null,
       sessionActivity: null,
     };
@@ -606,6 +622,8 @@ async function fetchHistoryLegacy(
     queuedRunPending?: boolean;
     providerOverride?: string;
     modelOverride?: string;
+    thinkingLevel?: string;
+    fastMode?: boolean;
     autoContinuationPending?: unknown;
     sessionActivity?: unknown;
     activity?: unknown;
@@ -626,6 +644,8 @@ async function fetchHistoryLegacy(
   const prov = typeof payload.providerOverride === "string" ? payload.providerOverride : null;
   const model = typeof payload.modelOverride === "string" ? payload.modelOverride : null;
   const modelOverride = prov && model ? `${prov}/${model}` : null;
+  const thinkingLevel = typeof payload.thinkingLevel === "string" ? payload.thinkingLevel : null;
+  const fastMode = typeof payload.fastMode === "boolean" ? payload.fastMode : null;
   const autoContinuationPending = normalizeAutoContinuationPending(payload.autoContinuationPending);
   const sessionActivity = normalizeSessionActivity(payload.sessionActivity ?? payload.activity);
 
@@ -636,6 +656,8 @@ async function fetchHistoryLegacy(
     activeRunId,
     queuedRunPending,
     modelOverride,
+    thinkingLevel,
+    fastMode,
     autoContinuationPending,
     sessionActivity,
   };
@@ -1113,6 +1135,8 @@ export function useChatSync(
   const loadingOlderRef = useRef(false);
   // Session-level model override from gateway (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
+  const [sessionThinkingLevel, setSessionThinkingLevel] = useState<string | null>(null);
+  const [sessionFastMode, setSessionFastMode] = useState<boolean | null>(null);
   // Streaming state
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
@@ -1558,6 +1582,8 @@ export function useChatSync(
 
       // Update session-level model override from server
       setModelOverride(result.modelOverride);
+      setSessionThinkingLevel(result.thinkingLevel);
+      setSessionFastMode(result.fastMode);
 
       // --- Server-authoritative activity detection ---
       // New gateways return `sessionActivity`, a single resolved state for the
@@ -3235,6 +3261,8 @@ export function useChatSync(
     isLoadingHistory,
     isQueuePaused,
     modelOverride,
+    sessionThinkingLevel,
+    sessionFastMode,
     hasMoreOlder,
     loadOlder,
     sendMessage,

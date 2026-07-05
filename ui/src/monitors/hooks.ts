@@ -311,6 +311,28 @@ export interface ModelChoice {
   recommended?: boolean;
   /** Relative token cost within the provider (low/average/high). */
   tokenUsage?: "low" | "average" | "high";
+  /** Per-model effort surface from the curated catalogue (UI mirror of the
+   *  gateway EffortSpec). Absent on uncurated models — treat as a generic
+   *  binary surface derived from `reasoning`. */
+  effort?: ModelEffortSpec;
+}
+
+/** UI mirror of the gateway's catalogue EffortSpec (curated-models.ts). */
+export interface ModelEffortSpec {
+  /** Levels this model distinguishes, ascending; "adaptive" last when present. */
+  levels: string[];
+  /** Provider behavior when no level is sent. */
+  native: string;
+  /** Platform default for fresh sessions. */
+  default: string;
+  /** True when the model self-calibrates (adaptive modes). */
+  adaptive?: boolean;
+  /** True when the control is a plain on/off pair — render Off/On. */
+  binary?: boolean;
+  /** Extra per-model toggles (fast tier, verbosity). */
+  toggles?: { fast?: boolean; verbosity?: boolean };
+  /** One-line operator-facing caveat for the picker. */
+  note?: string;
 }
 
 interface ModelsListPayload {

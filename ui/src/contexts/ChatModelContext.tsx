@@ -4,10 +4,19 @@ import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
 
 /**
- * Provides model selection for the chat composer.
+ * Provides model + effort selection for the chat composer.
  *
- * - `activeModel`: session-level override (set via /model command)
+ * - `activeModel`: session-level override (server-confirmed via sessions.patch)
  * - `effectiveModel`: resolved model (session override > per-agent > global default)
+ * - `activeEffort` / `activeFast`: the session's EFFECTIVE thinking level and
+ *   fast-mode flag (server value from chat.activity, corrected by every patch
+ *   response — the gateway clamps levels to the model's catalogue effort spec)
+ *
+ * Live sessions apply changes DIRECTLY via the sessions.patch RPC — no
+ * /model・/think・/fast command turns, no chat bubbles (the gateway announces
+ * the change to the agent and the transcript grows a wavy divider when the
+ * new level takes effect). Not-yet-started chats defer picks into a
+ * SessionOverridesDraft that the first `agent` call carries as sessionOverrides.
  */
 
 type SendFn = (text: string, displayText?: string) => void;
@@ -15,19 +24,25 @@ type SendFn = (text: string, displayText?: string) => void;
 /**
  * Session-mode overrides deferred until the first message of a brand-new chat.
  * The runtime layer drains these and sends them as the `agent` RPC's
- * `sessionOverrides` bag, so the session is born already in the chosen mode --
- * no premature `/model` / `/think` / `/fast` command turns before the user has
- * typed. Keys mirror the gateway's validated override set (model, thinkingLevel,
+ * `sessionOverrides` bag, so the session is born already in the chosen mode.
+ * Keys mirror the gateway's validated override set (model, thinkingLevel,
  * fastMode, ...) and the bag is open for future options.
  */
 export interface SessionOverridesDraft {
   /** `provider/model` ref to bake into the new session, if picked. */
   model?: string;
-  /** Thinking/effort level (e.g. "high", "xhigh"). */
+  /** Thinking/effort level (e.g. "high", "xhigh", "max", "adaptive"). */
   thinkingLevel?: string;
   /** Fast-mode toggle (model-specific; ignored by models that don't use it). */
   fastMode?: boolean;
   [key: string]: unknown;
+}
+
+interface SessionsPatchEntry {
+  providerOverride?: string;
+  modelOverride?: string;
+  thinkingLevel?: string;
+  fastMode?: boolean;
 }
 
 interface ChatModelContextValue {
@@ -43,15 +58,31 @@ interface ChatModelContextValue {
    *  never flashes the global default (e.g. "haiku") before the agent's routed
    *  model lands. */
   modelReady: boolean;
-  /** Select a model. Sends `/model` immediately on a live chat; on a not-yet-
+  /** EFFECTIVE session thinking level (server value; null until known). */
+  activeEffort: string | null;
+  /** Session fast-mode flag (null = not set / unknown). */
+  activeFast: boolean | null;
+  /** True while a settings change awaits the NEXT turn (it landed during an
+   *  active run — run params freeze at turn start, so the streaming run and
+   *  already-queued turns keep the old settings). Drives the chip hourglass;
+   *  clears when the next run starts. */
+  pendingApply: boolean;
+  /** Last sessions.patch failure (e.g. the model context-fit refusal), or null. */
+  applyError: string | null;
+  /** Select a model. Applies via sessions.patch on a live chat; on a not-yet-
    *  started chat it only records the choice (the first message carries it). */
   selectModel: (modelId: string | null) => void;
-  /** Set the effort level. Sends `/think` live; defers on a new chat. */
+  /** Set the effort level. Patches live; defers on a new chat. */
   selectEffort: (level: string) => void;
-  /** Toggle fast mode. Sends `/fast` live; defers on a new chat. */
+  /** Toggle fast mode. Patches live; defers on a new chat. */
   selectFast: (on: boolean) => void;
-  /** Restore a model override from the server (sets activeModel without sending /model). */
+  /** Restore a model override from the server (sets activeModel without applying). */
   restoreModel: (modelId: string | null) => void;
+  /** Restore effort/fast from the server (chat.activity) without applying. */
+  restoreSettings: (settings: { thinkingLevel?: string | null; fastMode?: boolean | null }) => void;
+  /** Runtime-only: report run activity so pendingApply clears when the next
+   *  turn starts with the new settings. */
+  notifyRunState: (running: boolean) => void;
   /** Runtime-only: read and clear the overrides deferred for a new chat's first
    *  turn. Returns an empty object when nothing was deferred. */
   consumePendingSessionSettings: () => SessionOverridesDraft;
@@ -69,9 +100,15 @@ const SendRefCtx = createContext<React.MutableRefObject<SendFn | null>>({ curren
  * Internal context flagging whether the chat has a live (committed) session.
  * The runtime layer sets this true for an existing session and once the first
  * message of a new chat is sent. Until then, picker selections defer instead of
- * firing command turns. A ref so flipping it never re-renders the tree.
+ * applying. A ref so flipping it never re-renders the tree.
  */
 const ChatStartedRefCtx = createContext<React.MutableRefObject<boolean>>({ current: false });
+
+/**
+ * Internal context carrying the live session key (for sessions.patch). Wired by
+ * the runtime layer; null until the chat has a committed session.
+ */
+const SessionKeyRefCtx = createContext<React.MutableRefObject<string | null>>({ current: null });
 
 interface RoutingTestPayload {
   route?: { primary?: { provider?: string; model?: string } };
@@ -84,9 +121,18 @@ function routePrimary(payload: unknown): string | null {
 
 export function ChatModelProvider({ agentId, children }: { agentId?: string; children: ReactNode }) {
   const [activeModel, setActiveModel] = useState<string | null>(null);
+  const [activeEffort, setActiveEffort] = useState<string | null>(null);
+  const [activeFast, setActiveFast] = useState<boolean | null>(null);
+  const [pendingApply, setPendingApply] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
   const sendRef = useRef<SendFn | null>(null);
   // Whether the chat has a live session yet. Wired by AgentRuntimeProvider.
   const chatStartedRef = useRef(false);
+  // The live session key for sessions.patch. Wired by AgentRuntimeProvider.
+  const sessionKeyRef = useRef<string | null>(null);
+  // Whether a run is currently streaming (settings changes made now apply next
+  // turn). Wired via notifyRunState.
+  const runActiveRef = useRef(false);
   // Picker settings chosen before the first message of a new chat. Drained by
   // the runtime when it sends that turn so the session is born in this mode.
   const pendingRef = useRef<SessionOverridesDraft>({});
@@ -158,34 +204,81 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // beat later -- that lag is exactly the haiku-then-real flash.
   const modelReady = activeModel != null || (defaultFetched && (!agentId || routedFetched));
 
-  const selectModel = useCallback((modelId: string | null) => {
-    setActiveModel(modelId);
-    if (modelId && chatStartedRef.current && sendRef.current) {
-      // Live chat: switch immediately (goes through the directive handler, with
-      // the context-window guard + directive-only short-circuit).
-      sendRef.current(`/model ${modelId}`, `/model ${modelId.split("/").pop()}`);
-    } else if (modelId) {
-      // New chat with no session yet: record it; the first message carries it in
-      // the agent call's sessionOverrides so no command turn fires up front.
-      pendingRef.current.model = modelId;
-    }
-  }, []);
+  // Apply a settings patch to the live session. The response entry carries the
+  // gateway's truth (levels clamped to the model's catalogue effort spec, fit
+  // guard applied to model switches), so state is corrected from it.
+  const applyPatch = useCallback(
+    (patch: Record<string, unknown>) => {
+      const key = sessionKeyRef.current;
+      if (!key) return;
+      void gw.request("sessions.patch", { key, ...patch }).then((res) => {
+        if (!res.ok) {
+          const message =
+            (res.error as { message?: string } | undefined)?.message ?? "settings change failed";
+          setApplyError(message);
+          return;
+        }
+        setApplyError(null);
+        const entry = (res.payload as { entry?: SessionsPatchEntry } | undefined)?.entry;
+        if (entry) {
+          setActiveModel(
+            entry.providerOverride && entry.modelOverride
+              ? `${entry.providerOverride}/${entry.modelOverride}`
+              : null,
+          );
+          if (entry.thinkingLevel !== undefined) setActiveEffort(entry.thinkingLevel ?? null);
+          if (entry.fastMode !== undefined) setActiveFast(entry.fastMode ?? null);
+        }
+        // Run params freeze at turn start: a change landing mid-run (or with
+        // turns queued) only takes effect on the NEXT turn.
+        if (runActiveRef.current) setPendingApply(true);
+      });
+    },
+    [gw],
+  );
 
-  const selectEffort = useCallback((level: string) => {
-    if (chatStartedRef.current && sendRef.current) {
-      sendRef.current(`/think ${level}`, `/think ${level}`);
-    } else {
-      pendingRef.current.thinkingLevel = level;
-    }
-  }, []);
+  const selectModel = useCallback(
+    (modelId: string | null) => {
+      setActiveModel(modelId);
+      if (chatStartedRef.current && sessionKeyRef.current) {
+        // Live chat: apply directly (the gateway runs the context-fit guard,
+        // reconciles the session effort onto the new model's spec, announces
+        // the switch to the agent, and the divider marks it in the timeline).
+        applyPatch({ model: modelId ?? null });
+      } else if (modelId) {
+        // New chat with no session yet: record it; the first message carries it
+        // in the agent call's sessionOverrides so no command turn fires up front.
+        pendingRef.current.model = modelId;
+      } else {
+        delete pendingRef.current.model;
+      }
+    },
+    [applyPatch],
+  );
 
-  const selectFast = useCallback((on: boolean) => {
-    if (chatStartedRef.current && sendRef.current) {
-      sendRef.current(on ? "/fast on" : "/fast off", on ? "/fast on" : "/fast off");
-    } else {
-      pendingRef.current.fastMode = on;
-    }
-  }, []);
+  const selectEffort = useCallback(
+    (level: string) => {
+      setActiveEffort(level);
+      if (chatStartedRef.current && sessionKeyRef.current) {
+        applyPatch({ thinkingLevel: level });
+      } else {
+        pendingRef.current.thinkingLevel = level;
+      }
+    },
+    [applyPatch],
+  );
+
+  const selectFast = useCallback(
+    (on: boolean) => {
+      setActiveFast(on);
+      if (chatStartedRef.current && sessionKeyRef.current) {
+        applyPatch({ fastMode: on });
+      } else {
+        pendingRef.current.fastMode = on;
+      }
+    },
+    [applyPatch],
+  );
 
   const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
     const drained = pendingRef.current;
@@ -197,25 +290,48 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     setActiveModel(modelId);
   }, []);
 
+  const restoreSettings = useCallback(
+    (settings: { thinkingLevel?: string | null; fastMode?: boolean | null }) => {
+      if (settings.thinkingLevel !== undefined) setActiveEffort(settings.thinkingLevel);
+      if (settings.fastMode !== undefined) setActiveFast(settings.fastMode);
+    },
+    [],
+  );
+
+  const notifyRunState = useCallback((running: boolean) => {
+    const wasRunning = runActiveRef.current;
+    runActiveRef.current = running;
+    // A new run picked up the patched session entry — the change is live.
+    if (running && !wasRunning) setPendingApply(false);
+  }, []);
+
   return (
     <ChatStartedRefCtx.Provider value={chatStartedRef}>
-      <SendRefCtx.Provider value={sendRef}>
-        <ChatModelCtx.Provider
-          value={{
-            activeModel,
-            effectiveModel,
-            defaultModel,
-            modelReady,
-            selectModel,
-            selectEffort,
-            selectFast,
-            restoreModel,
-            consumePendingSessionSettings,
-          }}
-        >
-          {children}
-        </ChatModelCtx.Provider>
-      </SendRefCtx.Provider>
+      <SessionKeyRefCtx.Provider value={sessionKeyRef}>
+        <SendRefCtx.Provider value={sendRef}>
+          <ChatModelCtx.Provider
+            value={{
+              activeModel,
+              effectiveModel,
+              defaultModel,
+              modelReady,
+              activeEffort,
+              activeFast,
+              pendingApply,
+              applyError,
+              selectModel,
+              selectEffort,
+              selectFast,
+              restoreModel,
+              restoreSettings,
+              notifyRunState,
+              consumePendingSessionSettings,
+            }}
+          >
+            {children}
+          </ChatModelCtx.Provider>
+        </SendRefCtx.Provider>
+      </SessionKeyRefCtx.Provider>
     </ChatStartedRefCtx.Provider>
   );
 }
@@ -243,7 +359,12 @@ export function useChatModelSendRef(): React.MutableRefObject<SendFn | null> {
 }
 
 /** Used by the runtime layer to flag when the chat has a live session, so the
- *  picker switches from "defer until first message" to "switch immediately". */
+ *  picker switches from "defer until first message" to "apply immediately". */
 export function useChatModelChatStartedRef(): React.MutableRefObject<boolean> {
   return useContext(ChatStartedRefCtx);
+}
+
+/** Used by the runtime layer to wire the live session key for sessions.patch. */
+export function useChatModelSessionKeyRef(): React.MutableRefObject<string | null> {
+  return useContext(SessionKeyRefCtx);
 }

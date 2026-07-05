@@ -1,4 +1,9 @@
-import { CURATED, toModelEntry } from "../catalog/curated-models.js";
+import {
+  CURATED,
+  type EffortSpec,
+  effortSpecForModel,
+  toModelEntry,
+} from "../catalog/curated-models.js";
 import { type OpenClawConfig, loadConfig } from "../config/config.js";
 import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -30,6 +35,10 @@ export type ModelCatalogEntry = {
   recommended?: boolean;
   /** Relative token cost WITHIN the provider (subscription burn or API dollars). */
   tokenUsage?: "low" | "average" | "high";
+  /** Per-model effort surface. Stamped once at catalog assembly from the
+   *  curated EffortSpec (uncurated models get the derived generic surface),
+   *  so pickers and validators share one truth over the wire. */
+  effort?: EffortSpec;
 };
 
 type DiscoveredModel = {
@@ -458,6 +467,18 @@ export async function loadModelCatalog(params?: {
       if (models.length === 0) {
         // If we found nothing, don't cache this result so we can try again.
         modelCatalogPromise = null;
+      }
+
+      // Stamp the per-model effort surface once, at the end, so every entry —
+      // curated, discovered or configured — carries it over the wire (curated
+      // rows get their spec, dated snapshots resolve fuzzily, everything else
+      // derives a generic surface from `reasoning`).
+      for (const entry of models) {
+        entry.effort ??= effortSpecForModel({
+          provider: entry.provider,
+          id: entry.id,
+          reasoning: entry.reasoning,
+        });
       }
 
       const sorted = sortModels(models);

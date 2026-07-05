@@ -78,7 +78,9 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       expect(first).toEqual([]);
 
       const second = await loadModelCatalog({ config: cfg });
-      expect(second).toEqual([{ id: "gpt-4.1", name: "GPT-4.1", provider: "openai" }]);
+      expect(second).toMatchObject([{ id: "gpt-4.1", name: "GPT-4.1", provider: "openai" }]);
+      // Every catalog entry carries an effort surface (derived for uncurated ids).
+      expect(second[0]?.effort).toEqual({ levels: ["off"], native: "off", default: "off" });
       expect(getCallCount()).toBe(2);
       expect(warnSpy).toHaveBeenCalledTimes(1);
     } finally {
