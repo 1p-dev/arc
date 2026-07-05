@@ -779,6 +779,13 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
     return { role, content: "", id, createdAt, metadata: { custom } };
   }
 
+  // Mid-conversation effort switch: rendered as an "Effort <level>" divider.
+  if (role === "system" && msg.thinkingChange) {
+    const custom: Record<string, unknown> = { thinkingChange: msg.thinkingChange };
+    if (seqs?.length) custom.transcriptSeqs = seqs;
+    return { role, content: "", id, createdAt, metadata: { custom } };
+  }
+
   // System messages: keep as plain text
   if (role === "system") {
     const text = typeof msg.content === "string" ? msg.content : extractPlainText(msg.content);
