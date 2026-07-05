@@ -249,10 +249,14 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
     try {
       const {
         sessionKey, sessionId: paramSessionId, transcriptFile: paramTranscriptFile,
-        offset, limit, roles, fullSystemPrompt, tokenAnalysis,
+        offset, limit, roles, messagesOnly, fullSystemPrompt, tokenAnalysis,
       } = (params ?? {}) as {
         sessionKey?: string; sessionId?: string; transcriptFile?: string;
         offset?: number; limit?: number; roles?: string[];
+        // When false, also return non-message typed records (session header,
+        // model_change, thinking/effort change, custom events). Defaults to
+        // true so existing callers are unaffected.
+        messagesOnly?: boolean;
         fullSystemPrompt?: boolean; tokenAnalysis?: boolean;
       };
 
@@ -290,6 +294,7 @@ export function registerDebugRpcs(api: OpenClawPluginApi): void {
 
       const { entries, total, fileBytes } = await readTranscript(filePath, {
         offset, limit: limit ?? 100, roles,
+        messagesOnly: messagesOnly ?? true,
       });
 
       const result: Record<string, unknown> = {
