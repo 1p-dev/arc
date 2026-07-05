@@ -59,6 +59,9 @@ interface AgentEventPayload {
     promoted?: boolean;
     activeProvider?: string;
     activeModel?: string;
+    selectedProvider?: string;
+    selectedModel?: string;
+    reasonSummary?: string;
   };
 }
 
@@ -176,6 +179,9 @@ export interface UseChatSyncResult {
   sessionThinkingLevel: string | null;
   /** Session fast-mode override from the server, if set. */
   sessionFastMode: boolean | null;
+  /** Transient fallback in effect: the selected model could not answer and
+   *  runs are landing on `active`. Null when selection and runtime agree. */
+  sessionModelFallback: SessionModelFallback | null;
   /** True when older history exists before the oldest currently-loaded message. */
   hasMoreOlder: boolean;
   /** Fetch and prepend the next older page via chat.history.page. Resolves to
@@ -296,6 +302,26 @@ function extractErrorDetail(raw: string): string {
   return trimmed;
 }
 
+/** "Selected X, running on Y" — the gateway's transient-fallback notice state
+ *  (chat.activity `modelFallback`). Both refs are "provider/model" strings. */
+export interface SessionModelFallback {
+  selected: string;
+  active: string;
+  reason: string | null;
+}
+
+function normalizeModelFallback(value: unknown): SessionModelFallback | null {
+  if (!value || typeof value !== "object") return null;
+  const r = value as Record<string, unknown>;
+  if (typeof r.selected !== "string" || typeof r.active !== "string") return null;
+  if (!r.selected || !r.active || r.selected === r.active) return null;
+  return {
+    selected: r.selected,
+    active: r.active,
+    reason: typeof r.reason === "string" && r.reason ? r.reason : null,
+  };
+}
+
 interface FetchHistoryResult {
   messages: RawChatMessage[];
   /** Server-reported session run status (e.g. "running", "done", null). */
@@ -310,6 +336,8 @@ interface FetchHistoryResult {
   thinkingLevel: string | null;
   /** Session fast-mode override, if set. */
   fastMode: boolean | null;
+  /** Transient fallback notice ("selected X, running on Y"); null when none. */
+  modelFallback: SessionModelFallback | null;
   /** Server-side marker that the current turn is between tools_load and its automatic follow-up. */
   autoContinuationPending: AutoContinuationPendingInfo | null;
   /** Gateway-owned summary of the current user-visible session state. */
@@ -551,6 +579,7 @@ async function fetchHistory(
     modelOverride?: string;
     thinkingLevel?: string;
     fastMode?: boolean;
+    modelFallback?: unknown;
     autoContinuationPending?: unknown;
     sessionActivity?: unknown;
     activity?: unknown;
@@ -571,6 +600,7 @@ async function fetchHistory(
   const modelOverride = prov && model ? `${prov}/${model}` : null;
   const thinkingLevel = typeof act?.thinkingLevel === "string" ? act.thinkingLevel : null;
   const fastMode = typeof act?.fastMode === "boolean" ? act.fastMode : null;
+  const modelFallback = normalizeModelFallback(act?.modelFallback);
   const autoContinuationPending = normalizeAutoContinuationPending(act?.autoContinuationPending);
   const sessionActivity = normalizeSessionActivity(act?.sessionActivity ?? act?.activity);
 
@@ -582,6 +612,7 @@ async function fetchHistory(
     modelOverride,
     thinkingLevel,
     fastMode,
+    modelFallback,
     autoContinuationPending,
     sessionActivity,
   };
@@ -611,6 +642,7 @@ async function fetchHistoryLegacy(
       modelOverride: null,
       thinkingLevel: null,
       fastMode: null,
+      modelFallback: null,
       autoContinuationPending: null,
       sessionActivity: null,
     };
@@ -658,6 +690,8 @@ async function fetchHistoryLegacy(
     modelOverride,
     thinkingLevel,
     fastMode,
+    // Legacy chat.history predates the fallback notice field.
+    modelFallback: null,
     autoContinuationPending,
     sessionActivity,
   };
@@ -1137,6 +1171,9 @@ export function useChatSync(
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   const [sessionThinkingLevel, setSessionThinkingLevel] = useState<string | null>(null);
   const [sessionFastMode, setSessionFastMode] = useState<boolean | null>(null);
+  const [sessionModelFallback, setSessionModelFallback] = useState<SessionModelFallback | null>(
+    null,
+  );
   // Streaming state
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
@@ -1447,6 +1484,7 @@ export function useChatSync(
   // previous session). The combined view falls back to serverMessages alone.
   useEffect(() => {
     setOlderMessages([]);
+    setSessionModelFallback(null);
     loadingOlderRef.current = false;
     clearAutoContinuationPending("session-change", sessionKey ?? undefined);
     if (activityReconcileTimerRef.current) {
@@ -1584,6 +1622,7 @@ export function useChatSync(
       setModelOverride(result.modelOverride);
       setSessionThinkingLevel(result.thinkingLevel);
       setSessionFastMode(result.fastMode);
+      setSessionModelFallback(result.modelFallback);
 
       // --- Server-authoritative activity detection ---
       // New gateways return `sessionActivity`, a single resolved state for the
@@ -2228,13 +2267,31 @@ export function useChatSync(
         // Sticky fallback promotion: the gateway moved the session's model
         // selection onto the fallback that answered. Update the override live so
         // the composer picker follows without waiting for the next history poll.
-        // Transient fallbacks (promoted=false) leave the selection alone.
-        if (phase === "fallback" && p.data?.promoted === true) {
+        // Transient fallbacks (promoted=false) leave the selection alone but
+        // surface a live "selected X, running on Y" notice for the chip.
+        if (phase === "fallback") {
           const prov = typeof p.data?.activeProvider === "string" ? p.data.activeProvider : "";
           const model = typeof p.data?.activeModel === "string" ? p.data.activeModel : "";
-          if (prov && model) {
-            chatDebug.log("state", "fallback-promoted", { sessionKey, runId: p.runId }, `${prov}/${model}`);
-            setModelOverride(`${prov}/${model}`);
+          if (p.data?.promoted === true) {
+            if (prov && model) {
+              chatDebug.log("state", "fallback-promoted", { sessionKey, runId: p.runId }, `${prov}/${model}`);
+              setModelOverride(`${prov}/${model}`);
+            }
+            setSessionModelFallback(null);
+          } else if (prov && model) {
+            const selProv =
+              typeof p.data?.selectedProvider === "string" ? p.data.selectedProvider : "";
+            const selModel = typeof p.data?.selectedModel === "string" ? p.data.selectedModel : "";
+            const selected = selProv && selModel ? `${selProv}/${selModel}` : null;
+            const active = `${prov}/${model}`;
+            if (selected && selected !== active) {
+              chatDebug.log("state", "fallback-transient", { sessionKey, runId: p.runId }, `${selected} -> ${active}`);
+              setSessionModelFallback({
+                selected,
+                active,
+                reason: typeof p.data?.reasonSummary === "string" ? p.data.reasonSummary : null,
+              });
+            }
           }
         }
         if (phase === "end" || phase === "error") {
@@ -2389,6 +2446,10 @@ export function useChatSync(
       if (evt.reason === "patch") {
         setSessionThinkingLevel(typeof evt.thinkingLevel === "string" ? evt.thinkingLevel : null);
         setSessionFastMode(typeof evt.fastMode === "boolean" ? evt.fastMode : null);
+        // A manual patch clears the gateway's fallback notice state (a model
+        // switch resolves the mismatch); drop the local notice too and let the
+        // next run/fetch re-assert it if the mismatch persists.
+        setSessionModelFallback(null);
       }
 
       chatDebug.log("ws", `sessions.changed:${evt.phase ?? "?"}`, { sessionKey, runId: evt.runId },
@@ -3275,6 +3336,7 @@ export function useChatSync(
     modelOverride,
     sessionThinkingLevel,
     sessionFastMode,
+    sessionModelFallback,
     hasMoreOlder,
     loadOlder,
     sendMessage,

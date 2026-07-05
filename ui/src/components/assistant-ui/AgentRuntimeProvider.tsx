@@ -290,6 +290,7 @@ export function AgentRuntimeProvider({
   const {
     restoreModel,
     restoreSettings,
+    restoreFallback,
     notifyRunState,
     activeModel,
     effectiveModel,
@@ -320,6 +321,7 @@ export function AgentRuntimeProvider({
     modelOverride,
     sessionThinkingLevel,
     sessionFastMode,
+    sessionModelFallback,
     hasMoreOlder,
     loadOlder,
     sendMessage,
@@ -443,6 +445,12 @@ export function AgentRuntimeProvider({
       });
     }
   }, [sessionThinkingLevel, sessionFastMode, restoreSettings]);
+
+  // Sync the "selected X, running on Y" fallback notice into the picker chip.
+  // Null clears it (fallback resolved / manual switch / session change).
+  useEffect(() => {
+    restoreFallback(sessionModelFallback);
+  }, [sessionModelFallback, restoreFallback]);
 
   // Report run activity so a mid-run settings change shows its "applies next
   // turn" state until the next run picks it up.

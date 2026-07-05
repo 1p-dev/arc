@@ -1421,6 +1421,21 @@ export const chatHandlers: GatewayRequestHandlers = {
       modelOverride: entry?.modelOverride ?? null,
       thinkingLevel: activityThinkingLevel ?? null,
       fastMode: entry?.fastMode ?? null,
+      // Transient fallback in effect: the SELECTED model could not answer and
+      // runs are landing on another one (fallback-state.ts notice fields —
+      // present only while selected ≠ active; cleared on recovery, manual
+      // switch, or sticky promotion). Lets the chip say "selected X, ran on Y"
+      // instead of silently showing a model that is not actually answering.
+      modelFallback:
+        entry?.fallbackNoticeSelectedModel &&
+        entry?.fallbackNoticeActiveModel &&
+        entry.fallbackNoticeSelectedModel !== entry.fallbackNoticeActiveModel
+          ? {
+              selected: entry.fallbackNoticeSelectedModel,
+              active: entry.fallbackNoticeActiveModel,
+              reason: entry.fallbackNoticeReason ?? null,
+            }
+          : null,
     });
   },
   "chat.history": async ({ params, respond, context }) => {

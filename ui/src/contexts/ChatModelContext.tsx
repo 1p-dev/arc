@@ -45,6 +45,15 @@ interface SessionsPatchEntry {
   fastMode?: boolean;
 }
 
+/** "Selected X, running on Y" — the gateway's transient-fallback notice
+ *  (chat.activity `modelFallback` / lifecycle fallback frames). Both refs are
+ *  "provider/model" strings. */
+export interface ModelFallbackNotice {
+  selected: string;
+  active: string;
+  reason: string | null;
+}
+
 interface ChatModelContextValue {
   /** The model currently active for this session, or null (use default). */
   activeModel: string | null;
@@ -69,6 +78,11 @@ interface ChatModelContextValue {
   pendingApply: boolean;
   /** Last sessions.patch failure (e.g. the model context-fit refusal), or null. */
   applyError: string | null;
+  /** Transient fallback in effect: the selected model could not answer and
+   *  runs are landing on `active` — the chip shows "ran on Y" instead of
+   *  silently displaying a model that is not answering. Null when selection
+   *  and runtime agree. */
+  modelFallback: ModelFallbackNotice | null;
   /** Select a model. Applies via sessions.patch on a live chat; on a not-yet-
    *  started chat it only records the choice (the first message carries it). */
   selectModel: (modelId: string | null) => void;
@@ -80,6 +94,8 @@ interface ChatModelContextValue {
   restoreModel: (modelId: string | null) => void;
   /** Restore effort/fast from the server (chat.activity) without applying. */
   restoreSettings: (settings: { thinkingLevel?: string | null; fastMode?: boolean | null }) => void;
+  /** Restore the fallback notice from the server (chat.activity / lifecycle). */
+  restoreFallback: (fallback: ModelFallbackNotice | null) => void;
   /** Runtime-only: report run activity so pendingApply clears when the next
    *  turn starts with the new settings. */
   notifyRunState: (running: boolean) => void;
@@ -125,6 +141,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
   const [pendingApply, setPendingApply] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const [modelFallback, setModelFallback] = useState<ModelFallbackNotice | null>(null);
   const sendRef = useRef<SendFn | null>(null);
   // Whether the chat has a live session yet. Wired by AgentRuntimeProvider.
   const chatStartedRef = useRef(false);
@@ -240,6 +257,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const selectModel = useCallback(
     (modelId: string | null) => {
       setActiveModel(modelId);
+      // A manual switch resolves any fallback mismatch server-side (the patch
+      // clears the notice fields); drop the local notice optimistically too.
+      setModelFallback(null);
       if (chatStartedRef.current && sessionKeyRef.current) {
         // Live chat: apply directly (the gateway runs the context-fit guard,
         // reconciles the session effort onto the new model's spec, announces
@@ -298,6 +318,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     [],
   );
 
+  const restoreFallback = useCallback((fallback: ModelFallbackNotice | null) => {
+    setModelFallback(fallback);
+  }, []);
+
   const notifyRunState = useCallback((running: boolean) => {
     const wasRunning = runActiveRef.current;
     runActiveRef.current = running;
@@ -319,11 +343,13 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
               activeFast,
               pendingApply,
               applyError,
+              modelFallback,
               selectModel,
               selectEffort,
               selectFast,
               restoreModel,
               restoreSettings,
+              restoreFallback,
               notifyRunState,
               consumePendingSessionSettings,
             }}
