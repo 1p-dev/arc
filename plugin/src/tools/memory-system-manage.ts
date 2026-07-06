@@ -354,7 +354,7 @@ export function createMemorySystemRegisterTool() {
         },
         workspace_path: {
           type: "string",
-          description: "Absolute path to the Easy workspace this memory belongs to (e.g. /home/operator/.openclaw/workspaces/main).",
+          description: "Absolute path to the Easy workspace this memory belongs to (e.g. <home>/.openclaw/workspaces/main).",
         },
         system_root: {
           type: "string",

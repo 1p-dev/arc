@@ -22,9 +22,9 @@
 #                                      sandbox-agent (for Mai / coordinator)
 #       [--no-register]                skip writing openclaw.json (OS only)
 #       [--config PATH]                explicit openclaw.json path
-#                                      (default: autodetect from $OPENCLAW_CONFIG
-#                                       or ~operator/.openclaw/openclaw.json
-#                                       or ~node/.openclaw/openclaw.json)
+#                                      (default: autodetect from $OPENCLAW_CONFIG,
+#                                       then the invoking sudo user's home,
+#                                       then any unique <home>/.openclaw/openclaw.json)
 #   agent delete <id>                  reverse; also removes openclaw.json entry
 #   agent list
 #   agent info <id>
@@ -59,7 +59,8 @@
 #   SANDBOX_GID_MIN     default 21000
 #   SANDBOX_GID_MAX     default 21999
 #   SANDBOX_SHARES_ROOT default /var/sandbox/shares
-#   SANDBOX_KEY_DIR     default $HOME/.openclaw/sandbox-keys
+#   SANDBOX_KEY_DIR     explicit override; default is derived from the
+#                       gateway user's home: <gw-home>/.openclaw/sandbox-keys
 #   GATEWAY_USER        gateway uid check target; default $USER
 #
 # IDEMPOTENCE
@@ -73,8 +74,12 @@ SANDBOX_UID_MAX="${SANDBOX_UID_MAX:-20999}"
 SANDBOX_GID_MIN="${SANDBOX_GID_MIN:-21000}"
 SANDBOX_GID_MAX="${SANDBOX_GID_MAX:-21999}"
 SANDBOX_SHARES_ROOT="${SANDBOX_SHARES_ROOT:-/var/sandbox/shares}"
-SANDBOX_KEY_DIR="${SANDBOX_KEY_DIR:-$HOME/.openclaw/sandbox-keys}"
-GATEWAY_USER_DEFAULT="${GATEWAY_USER:-$USER}"
+# Empty means "derive from the gateway user's home" (resolve_key_dir); only
+# an explicit env value overrides. $HOME is NOT a safe default here: under
+# sudo it is /root, which the gateway user can neither write nor read.
+SANDBOX_KEY_DIR="${SANDBOX_KEY_DIR:-}"
+# Under sudo, $USER is root; the invoking user (SUDO_USER) is the gateway.
+GATEWAY_USER_DEFAULT="${GATEWAY_USER:-${SUDO_USER:-$USER}}"
 SSHD_DROPIN_DIR="/etc/ssh/sshd_config.d"
 AUTH_KEYS_DIR="/etc/ssh/authorized_keys"
 
@@ -128,18 +133,58 @@ allocate_gid() {
 
 # ── agent ────────────────────────────────────────────────────────────
 
-# Detect openclaw.json path in priority order.
+# Detect openclaw.json path in priority order. NO hardcoded usernames:
+# this script runs on every deployment (bare-metal, docker, k8s tenants)
+# and the gateway user differs per host.
 detect_openclaw_config() {
   if [ -n "${OPENCLAW_CONFIG:-}" ] && [ -f "$OPENCLAW_CONFIG" ]; then
     echo "$OPENCLAW_CONFIG"; return 0
   fi
-  for home in /home/operator /home/node /root; do
-    local candidate="$home/.openclaw/openclaw.json"
-    [ -f "$candidate" ] && { echo "$candidate"; return 0; }
+  # Under sudo, the invoking user IS the gateway user -- probe their home.
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    local sudo_home; sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
+    if [ -n "$sudo_home" ] && [ -f "$sudo_home/.openclaw/openclaw.json" ]; then
+      echo "$sudo_home/.openclaw/openclaw.json"; return 0
+    fi
+  fi
+  # Direct-root runs (no SUDO_USER): accept a UNIQUE gateway home on this
+  # host. Ambiguity (two homes with configs) falls through to $HOME.
+  local matches=() home
+  for home in /home/*/ /root/; do
+    [ -f "${home}.openclaw/openclaw.json" ] && matches+=("${home}.openclaw/openclaw.json")
   done
+  [ "${#matches[@]}" -eq 1 ] && { echo "${matches[0]}"; return 0; }
   # Fall back to current user's home
   [ -f "$HOME/.openclaw/openclaw.json" ] && { echo "$HOME/.openclaw/openclaw.json"; return 0; }
   return 1
+}
+
+# Resolve the gateway user's HOME -- the anchor for sandbox-keys and the
+# identityFile/workspace paths written to openclaw.json. Under sudo $HOME
+# is /root, so it must never be used directly: keys written there are
+# unreadable by the gateway (live failure shape: ssh-keygen "Saving key
+# ... Permission denied" during provisioning). Priority: SUDO_USER's home,
+# then the config file's grandparent (openclaw.json lives at
+# <home>/.openclaw/openclaw.json), then $HOME. Optional $1: an
+# already-known config path, consulted before re-running detection.
+resolve_gateway_home() {
+  local cfg="${1:-}"
+  if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    local sudo_home; sudo_home=$(getent passwd "$SUDO_USER" 2>/dev/null | cut -d: -f6)
+    if [ -n "$sudo_home" ] && [ -d "$sudo_home" ]; then echo "$sudo_home"; return 0; fi
+  fi
+  [ -n "$cfg" ] && [ -f "$cfg" ] || cfg=$(detect_openclaw_config 2>/dev/null || true)
+  if [ -n "$cfg" ] && [ -f "$cfg" ]; then
+    dirname "$(dirname "$cfg")"; return 0
+  fi
+  echo "$HOME"
+}
+
+# Key dir: explicit SANDBOX_KEY_DIR env override wins; otherwise derive
+# from the gateway user's home. Optional $1: known config path.
+resolve_key_dir() {
+  if [ -n "$SANDBOX_KEY_DIR" ]; then echo "$SANDBOX_KEY_DIR"; return 0; fi
+  echo "$(resolve_gateway_home "${1:-}")/.openclaw/sandbox-keys"
 }
 
 # Write (or replace) the agent entry in openclaw.json. Python ensures JSON
@@ -147,9 +192,11 @@ detect_openclaw_config() {
 write_openclaw_entry() {
   local config_path="$1" agent_id="$2" display_name="$3" emoji="$4" tool_profile="$5"
   local user; user=$(user_name_for "$agent_id")
-  # openclaw.json lives under the gateway user's home; workspace + agentDir
-  # are conventions under the same home.
-  local gw_home; gw_home=$(dirname "$(dirname "$config_path")")
+  # Workspace, agentDir and identityFile are conventions under the GATEWAY
+  # USER's home (the gateway resolves them via its own $HOME). Resolve via
+  # the shared helper so they stay consistent with where `agent create`
+  # actually writes the key, even when --config points elsewhere.
+  local gw_home; gw_home=$(resolve_gateway_home "$config_path")
   local ws_path="$gw_home/.openclaw/workspaces/$agent_id"
   local ad_path="$gw_home/.openclaw/agents/$agent_id"
   local identity_file="$gw_home/.openclaw/sandbox-keys/$agent_id"
@@ -254,21 +301,11 @@ cmd_agent_create() {
   local workspace="$home_dir/workspace"
   local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
-  # Resolve the gateway's key directory. Under sudo the script runs as
-  # root, so `$HOME` expands to `/root` -- keys would land there and the
-  # gateway (running as operator / node) could never find them. Derive
-  # the path from the openclaw.json location the same way
-  # `write_openclaw_entry` does, so the configured `identityFile` matches
-  # where we actually write the key. Fall back to the env var / default
-  # only when we can't detect a config (fresh install).
-  local key_dir="$SANDBOX_KEY_DIR"
-  {
-    local _resolved_config; _resolved_config=$(detect_openclaw_config 2>/dev/null || true)
-    if [ -n "$_resolved_config" ] && [ -f "$_resolved_config" ]; then
-      local _gw_home; _gw_home=$(dirname "$(dirname "$_resolved_config")")
-      key_dir="$_gw_home/.openclaw/sandbox-keys"
-    fi
-  }
+  # Resolve the gateway's key directory via the shared helper (SUDO_USER's
+  # home first) so the configured `identityFile` (write_openclaw_entry,
+  # same helper) always matches where we actually write the key. An
+  # explicit --config participates in the fallback resolution.
+  local key_dir; key_dir=$(resolve_key_dir "$config_path")
 
   # All steps below are idempotent; no early-return. This guarantees
   # that `repair` can fix any single missing artifact regardless of
@@ -385,18 +422,11 @@ cmd_agent_delete() {
     sudo userdel "$user" 2>/dev/null || true
   fi
   sudo rm -rf "$home_dir"
-  # Remove from whichever sandbox-keys dir actually holds it (gateway
-  # user's home, resolved from openclaw.json). Fall back to the env
-  # default so fresh installs / orphans still get cleaned.
-  local del_key_dir="$SANDBOX_KEY_DIR"
-  {
-    local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
-    if [ -n "$_rc" ] && [ -f "$_rc" ]; then
-      del_key_dir="$(dirname "$(dirname "$_rc")")/.openclaw/sandbox-keys"
-    fi
-  }
+  # Remove from the resolved sandbox-keys dir, plus the under-sudo $HOME
+  # location (/root) where older script versions could mint stray keys.
+  local del_key_dir; del_key_dir=$(resolve_key_dir)
   sudo rm -f "$del_key_dir/$agent_id" "$del_key_dir/$agent_id.pub"
-  rm -f "$SANDBOX_KEY_DIR/$agent_id" "$SANDBOX_KEY_DIR/$agent_id.pub" 2>/dev/null || true
+  sudo rm -f "$HOME/.openclaw/sandbox-keys/$agent_id" "$HOME/.openclaw/sandbox-keys/$agent_id.pub" 2>/dev/null || true
 
   # Remove the config entry too (idempotent). Two shapes exist: a legacy
   # inline `agents.list` array in openclaw.json, and the file-backed form
@@ -466,13 +496,7 @@ _emit_agent_info() {
   local sshd_cfg; sshd_cfg=$(sshd_dropin_for "$agent_id")
 
   # Resolve the true key dir (gateway user's home, not root's under sudo).
-  local key_dir="$SANDBOX_KEY_DIR"
-  {
-    local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
-    if [ -n "$_rc" ] && [ -f "$_rc" ]; then
-      key_dir="$(dirname "$(dirname "$_rc")")/.openclaw/sandbox-keys"
-    fi
-  }
+  local key_dir; key_dir=$(resolve_key_dir)
 
   local rw_shares=() ro_shares=()
   for grp in $(id -Gn "$user" 2>/dev/null || true); do
@@ -760,14 +784,10 @@ cmd_check() {
     || issues+=("$(_issue error global sshd "sshd -t failed" false)")
 
   # Resolve key dir for agent-identity-file checks (must be gateway user's
-  # home, not root's under sudo).
-  local check_key_dir="$SANDBOX_KEY_DIR"
-  {
-    local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
-    if [ -n "$_rc" ] && [ -f "$_rc" ]; then
-      check_key_dir="$(dirname "$(dirname "$_rc")")/.openclaw/sandbox-keys"
-    fi
-  }
+  # home, not root's under sudo). Keep the resolved config: the per-agent
+  # loop below consults it for each agent's sandbox backend.
+  local _rc; _rc=$(detect_openclaw_config 2>/dev/null || true)
+  local check_key_dir; check_key_dir=$(resolve_key_dir "$_rc")
 
   # Gateway-user home must be mode 700 (protects IP from agents)
   local gw_home; gw_home=$(getent passwd "$gateway_user" 2>/dev/null | cut -d: -f6 || true)
