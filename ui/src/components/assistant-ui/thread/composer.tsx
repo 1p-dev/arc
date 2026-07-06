@@ -836,7 +836,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     currentSessionTokens={currentSessionTokens}
                     onCompactRequest={() => setCompactConfirmOpen(true)}
                   />
-                  <div className="w-px h-4 bg-border/60 shrink-0" aria-hidden />
+                  {/* Divider lives inside EffortMenu so it renders only when the
+                      effort zone does — a model with no controllable effort
+                      surface shows the model chip alone, not a dangling
+                      separator. */}
                   <EffortMenu />
                 </div>
                 {!hideAttachments && <ComposerAddAttachmentButton />}

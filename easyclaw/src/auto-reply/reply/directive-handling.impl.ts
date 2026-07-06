@@ -306,8 +306,16 @@ export async function handleDirectiveOnly(
   const nextThinkLevel = directives.hasThinkDirective
     ? directives.thinkLevel
     : ((sessionEntry?.thinkingLevel as ThinkLevel | undefined) ?? currentThinkLevel);
+  // Reconcile an INHERITED (not this-message) thinking level only when this
+  // message actually switches the model — that is the moment a carried level
+  // can newly become out-of-spec against the new model, so clamping + noticing
+  // is warranted. Without the modelSelection gate, an unrelated directive-only
+  // message (/fast, /verbose, /queue) would rewrite a stale persisted level and
+  // emit an unsolicited "Thinking level set to X" notice. A stale level with no
+  // model change is still clamped at dispatch time for the run itself
+  // (get-reply-run) without mutating/announcing on the unrelated command.
   const inheritedThinkReconcile =
-    !directives.hasThinkDirective && nextThinkLevel
+    !directives.hasThinkDirective && nextThinkLevel && Boolean(modelSelection)
       ? reconcileThinkLevel({
           level: nextThinkLevel,
           provider: resolvedProvider,

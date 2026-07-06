@@ -11,6 +11,8 @@ import {
 } from "../../agents/pi-embedded-runner/runs.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { loadConfig } from "../../config/config.js";
+import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import {
   loadSessionStore,
@@ -915,6 +917,16 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         modelProvider: resolved.provider,
         model: resolved.model,
       },
+      ...(applied.modelRefused
+        ? {
+            modelRefused: {
+              candidate: applied.modelRefused.candidate,
+              required: applied.modelRefused.required,
+              candidateContextWindow: applied.modelRefused.candidateContextWindow,
+              message: formatModelFitRefusal(applied.modelRefused),
+            },
+          }
+        : {}),
     };
     respond(true, result, undefined);
     // Parity with the slash-directive path: announce the change to the agent
@@ -924,6 +936,15 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       announceSessionSettingsChange({
         sessionKey: target.canonicalKey,
         delta: applied.changes,
+      });
+    }
+    // A refused model switch keeps the current model; tell the agent (same
+    // notice the /model directive path emits) so the transcript reflects why
+    // the requested switch did not take effect.
+    if (applied.modelRefused) {
+      enqueueSystemEvent(formatModelFitRefusal(applied.modelRefused), {
+        sessionKey: target.canonicalKey,
+        contextKey: `model-refused:${applied.modelRefused.candidate}`,
       });
     }
     emitSessionsChanged(context, {

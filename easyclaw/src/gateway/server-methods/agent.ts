@@ -49,6 +49,11 @@ import {
 } from "../protocol/index.js";
 import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
 import { applySessionsPatchToStore } from "../sessions-patch.js";
+import {
+  formatModelFitRefusal,
+  type ModelFitRefusal,
+} from "../../sessions/model-fit-check.js";
+import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { performGatewaySessionReset } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import {
@@ -438,6 +443,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let resolvedSessionId = request.sessionId?.trim() || undefined;
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
+    let sessionOverridesModelRefused: ModelFitRefusal | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
     let resolvedSessionKey = requestedSessionKey;
@@ -598,6 +604,13 @@ export const agentHandlers: GatewayRequestHandlers = {
               sessionOverridesError = applied.error;
               return merged;
             }
+            // A refused model switch is not a hard failure: the applier kept
+            // the current model, so let the turn run and surface a notice
+            // afterwards (parity with the /model directive path) instead of
+            // dropping the send.
+            if (applied.modelRefused) {
+              sessionOverridesModelRefused = applied.modelRefused;
+            }
             return applied.entry;
           }
           return merged;
@@ -608,6 +621,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
         respond(false, undefined, sessionOverridesError);
         return;
+      }
+      if (sessionOverridesModelRefused) {
+        enqueueSystemEvent(formatModelFitRefusal(sessionOverridesModelRefused), {
+          sessionKey: canonicalSessionKey,
+          contextKey: `model-refused:${sessionOverridesModelRefused.candidate}`,
+        });
       }
       if (canonicalSessionKey === mainSessionKey || canonicalSessionKey === "global") {
         context.addChatRun(idem, {

@@ -1239,8 +1239,19 @@ async function agentCommandInternal(
       model,
     });
     if (reconciledThink.changed) {
+      // A model that doesn't enumerate the requested level is a HARD error only
+      // for an interactive, override-capable caller (the CLI --think flag;
+      // operator decision 2026-07-05 to keep erroring there and converge the
+      // policy later). Non-interactive ingress (voice, webchat) passes a
+      // hardcoded default effort with allowModelOverride:false and must never
+      // abort the turn on it — those callers have no user to react to the error,
+      // so we clamp and proceed, exactly like the clamp+notice path everywhere
+      // else. (Regression fix: the throw had widened from xhigh-only to every
+      // out-of-spec level, so e.g. a voice agent pinned to gpt-5.5-pro — whose
+      // spec omits "low" — hard-failed every turn.)
       const explicitThink = Boolean(thinkOnce || thinkOverride);
-      if (explicitThink) {
+      const interactiveOverride = opts.allowModelOverride !== false;
+      if (explicitThink && interactiveOverride) {
         throw new Error(
           `Thinking level "${resolvedThinkLevel}" is not supported for this model. Available: ${reconciledThink.allowed.join(", ")}.`,
         );

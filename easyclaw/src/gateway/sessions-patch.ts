@@ -26,7 +26,10 @@ import {
   parseAgentSessionKey,
 } from "../routing/session-key.js";
 import { applyVerboseOverride, parseVerboseOverride } from "../sessions/level-overrides.js";
-import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
+import {
+  assertSessionFitsCandidateModel,
+  type ModelFitRefusal,
+} from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
@@ -93,7 +96,7 @@ export async function applySessionsPatchToStore(params: {
   patch: SessionsPatchParams;
   loadGatewayModelCatalog?: () => Promise<ModelCatalogEntry[]>;
 }): Promise<
-  | { ok: true; entry: SessionEntry; changes?: SessionSettingsDelta }
+  | { ok: true; entry: SessionEntry; changes?: SessionSettingsDelta; modelRefused?: ModelFitRefusal }
   | { ok: false; error: ErrorShape }
 > {
   const { cfg, store, storeKey, patch } = params;
@@ -112,6 +115,10 @@ export async function applySessionsPatchToStore(params: {
         updatedAt: Math.max(existing.updatedAt ?? 0, now),
       }
     : { sessionId: randomUUID(), updatedAt: now };
+  // Set when a requested model switch was refused by the context-fit guard;
+  // the switch is skipped (current model kept) and this is surfaced on the
+  // result so the caller can notify without dropping the turn.
+  let modelRefused: ModelFitRefusal | undefined;
 
   if ("spawnedBy" in patch) {
     const raw = patch.spawnedBy;
@@ -432,9 +439,13 @@ export async function applySessionsPatchToStore(params: {
       const isDefault =
         resolved.ref.provider === resolvedDefault.provider &&
         resolved.ref.model === resolvedDefault.model;
-      // Context-fit guard (same check as the inline /model directive path):
-      // refuse switching an existing conversation onto a model it no longer
-      // fits into, instead of letting the next turn overflow.
+      // Context-fit guard (same policy as the inline /model directive path):
+      // when an existing conversation no longer fits a candidate model, SKIP
+      // the switch and keep the current model rather than hard-failing. A hard
+      // error here dropped the whole agent turn on the sessionOverrides path
+      // and was inconsistent with /model (which refuses-but-answers). The
+      // refusal is returned on the result so the caller can surface a notice;
+      // the turn still runs on the current model.
       if (existing) {
         const candidateEntry = catalog.find(
           (entry) => entry.provider === resolved.ref.provider && entry.id === resolved.ref.model,
@@ -446,28 +457,33 @@ export async function applySessionsPatchToStore(params: {
           candidateContextWindow: candidateEntry?.contextWindow,
         });
         if (!fit.ok) {
-          return invalid(
-            `model ${fit.refusal.candidate} is too small for this conversation (needs ~${fit.refusal.required} tokens, window ${fit.refusal.candidateContextWindow})`,
-          );
+          modelRefused = fit.refusal;
         }
       }
-      applyModelOverrideToSessionEntry({
-        entry: next,
-        selection: {
-          provider: resolved.ref.provider,
-          model: resolved.ref.model,
-          isDefault,
-        },
-      });
+      if (!modelRefused) {
+        applyModelOverrideToSessionEntry({
+          entry: next,
+          selection: {
+            provider: resolved.ref.provider,
+            model: resolved.ref.model,
+            isDefault,
+          },
+        });
+      }
     }
   }
 
-  // Reconcile the (possibly pre-existing) thinking level against the effective
-  // model's catalogue effort spec. Clamp-and-notice is the platform policy
-  // (operator decision 2026-07-05): out-of-spec levels snap to the nearest
-  // supported one — for explicit patches too — and the returned entry (plus
-  // the `changes` delta) tells the caller what was actually applied.
-  if (next.thinkingLevel) {
+  // Reconcile the thinking level against the effective model's catalogue effort
+  // spec. Clamp-and-notice is the platform policy (operator decision
+  // 2026-07-05): out-of-spec levels snap to the nearest supported one, for
+  // explicit patches too. Only run this when the patch actually TOUCHED the
+  // thinking level or the model — otherwise an unrelated patch (label rename,
+  // fastMode, sendPolicy) would silently rewrite a pre-existing out-of-spec
+  // level and emit a spurious "Thinking level set to X" agent event the user
+  // never asked for. A model switch is included because it can make the
+  // inherited level out-of-spec.
+  const patchTouchesEffort = "thinkingLevel" in patch || "model" in patch;
+  if (next.thinkingLevel && patchTouchesEffort) {
     const effectiveProvider = next.providerOverride ?? resolvedDefault.provider;
     const effectiveModel = next.modelOverride ?? resolvedDefault.model;
     const reconciled = reconcileThinkLevel({
@@ -513,5 +529,5 @@ export async function applySessionsPatchToStore(params: {
   const changes = existing ? diffSessionSettings(existing, next) : undefined;
 
   store[storeKey] = next;
-  return { ok: true, entry: next, changes };
+  return { ok: true, entry: next, changes, ...(modelRefused ? { modelRefused } : {}) };
 }

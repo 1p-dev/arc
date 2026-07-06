@@ -3276,18 +3276,21 @@ export function useChatSync(
       const rawPage = (res.payload as { messages?: Record<string, unknown>[] }).messages ?? [];
       const mapped = mapRawChatMessages(rawPage);
       if (mapped.length === 0) {
-        // The older page held only hidden/synthetic messages (e.g. the kickoff at
-        // seq 1 alone in this page). Fold their seqs onto the current oldest loaded
-        // entry so the pagination floor advances and the spinner clears instead of
-        // re-requesting the same empty page forever.
-        const hiddenSeqs = rawPage
-          .map((r) => (r.__openclaw as { seq?: number } | undefined)?.seq)
-          .filter((n): n is number => typeof n === "number");
-        if (hiddenSeqs.length > 0) {
+        // An empty older page means the server found nothing renderable below
+        // `oldest` (it walks past suppressed switch markers, so it never returns
+        // a spuriously-empty page while real older content still exists). So we
+        // are at the true start of history: cover every seq below the current
+        // floor (1..oldest-1) — which subsumes any hidden/synthetic rows the
+        // page did carry, e.g. the kickoff at seq 1 or suppressed session-open
+        // model/effort markers — so minTranscriptSeq drops to 1, hasMoreOlder
+        // goes false, and the spinner clears instead of re-requesting the same
+        // all-suppressed prefix forever.
+        const coveredSeqs = Array.from({ length: oldest - 1 }, (_, i) => i + 1);
+        if (coveredSeqs.length > 0) {
           const foldOntoFirst = (list: RawChatMessage[]): RawChatMessage[] => {
             if (list.length === 0) return list;
             const [first, ...rest] = list;
-            return [{ ...first, coveredSeqs: [...(first.coveredSeqs ?? []), ...hiddenSeqs] }, ...rest];
+            return [{ ...first, coveredSeqs: [...(first.coveredSeqs ?? []), ...coveredSeqs] }, ...rest];
           };
           if (olderMessagesRef.current.length > 0) {
             setOlderMessages((prev) => foldOntoFirst(prev));

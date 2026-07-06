@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo, type ReactNode } from "react";
+import { toast } from "sonner";
 import { useAgentList } from "@/monitors/hooks";
 import { useGateway } from "@/gateway/hooks";
 
@@ -153,6 +154,16 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Picker settings chosen before the first message of a new chat. Drained by
   // the runtime when it sends that turn so the session is born in this mode.
   const pendingRef = useRef<SessionOverridesDraft>({});
+  // Latest applied settings, mirrored into a ref so applyPatch can snapshot the
+  // pre-patch value and revert the optimistic UI if the patch is rejected.
+  const activeSettingsRef = useRef<{
+    model: string | null;
+    effort: string | null;
+    fast: boolean | null;
+  }>({ model: null, effort: null, fast: null });
+  // Mirror the latest applied settings into the ref each render so applyPatch
+  // can snapshot the pre-patch value and revert a rejected optimistic change.
+  activeSettingsRef.current = { model: activeModel, effort: activeEffort, fast: activeFast };
   const agents = useAgentList();
   const gw = useGateway();
   const [defaultModel, setDefaultModel] = useState<string | null>(null);
@@ -228,15 +239,36 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     (patch: Record<string, unknown>) => {
       const key = sessionKeyRef.current;
       if (!key) return;
+      // Snapshot the pre-patch values so a rejected patch can revert the
+      // optimistic UI instead of leaving the chip/effort showing a change the
+      // server never accepted.
+      const snapshot = { ...activeSettingsRef.current };
       void gw.request("sessions.patch", { key, ...patch }).then((res) => {
         if (!res.ok) {
           const message =
             (res.error as { message?: string } | undefined)?.message ?? "settings change failed";
           setApplyError(message);
+          // Revert only the fields this patch touched, and only if they still
+          // hold the optimistic value (a newer user change must win).
+          if ("model" in patch) {
+            setActiveModel((cur) => (cur === activeSettingsRef.current.model ? snapshot.model : cur));
+          }
+          if ("thinkingLevel" in patch) {
+            setActiveEffort((cur) =>
+              cur === activeSettingsRef.current.effort ? snapshot.effort : cur,
+            );
+          }
+          if ("fastMode" in patch) {
+            setActiveFast((cur) => (cur === activeSettingsRef.current.fast ? snapshot.fast : cur));
+          }
+          toast.error(message);
           return;
         }
         setApplyError(null);
-        const entry = (res.payload as { entry?: SessionsPatchEntry } | undefined)?.entry;
+        const payload = res.payload as
+          | { entry?: SessionsPatchEntry; modelRefused?: { message?: string } }
+          | undefined;
+        const entry = payload?.entry;
         if (entry) {
           setActiveModel(
             entry.providerOverride && entry.modelOverride
@@ -245,6 +277,12 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
           );
           if (entry.thinkingLevel !== undefined) setActiveEffort(entry.thinkingLevel ?? null);
           if (entry.fastMode !== undefined) setActiveFast(entry.fastMode ?? null);
+        }
+        // A model switch the gateway refused (too small for this conversation):
+        // the entry above already reverted the chip to the kept model; tell the
+        // user why so the no-op isn't silent.
+        if (payload?.modelRefused?.message) {
+          toast.error(payload.modelRefused.message);
         }
         // Run params freeze at turn start: a change landing mid-run (or with
         // turns queued) only takes effect on the NEXT turn.

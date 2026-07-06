@@ -106,10 +106,16 @@ export function announceSessionSettingsChange(params: {
     });
   }
   if (delta.thinkingLevel) {
-    enqueueSystemEvent(formatThinkingSwitchEvent(delta.thinkingLevel.to), {
-      sessionKey,
-      contextKey: "mode:thinking",
-    });
+    // A cleared override (to === undefined) reverts to the model DEFAULT, which
+    // may itself be on (adaptive/medium). Announcing "Thinking disabled." there
+    // would be a false signal — say it reset to the default instead. An
+    // explicit "off" still reads as disabled.
+    enqueueSystemEvent(
+      delta.thinkingLevel.to === undefined
+        ? "Thinking level reset to the model default."
+        : formatThinkingSwitchEvent(delta.thinkingLevel.to),
+      { sessionKey, contextKey: "mode:thinking" },
+    );
   }
   if (delta.fastMode) {
     enqueueSystemEvent(formatFastModeSwitchEvent(delta.fastMode.to), {
@@ -118,15 +124,21 @@ export function announceSessionSettingsChange(params: {
     });
   }
   if (delta.reasoningLevel) {
-    enqueueSystemEvent(formatReasoningEvent((delta.reasoningLevel.to ?? "off") as ReasoningLevel), {
-      sessionKey,
-      contextKey: "mode:reasoning",
-    });
+    // Same as thinking: a cleared reasoning override reverts to the (possibly
+    // on) model default, so don't coerce undefined to "OFF".
+    enqueueSystemEvent(
+      delta.reasoningLevel.to === undefined
+        ? "Reasoning reset to the model default."
+        : formatReasoningEvent(delta.reasoningLevel.to as ReasoningLevel),
+      { sessionKey, contextKey: "mode:reasoning" },
+    );
   }
   if (delta.elevatedLevel) {
-    enqueueSystemEvent(formatElevatedEvent((delta.elevatedLevel.to ?? "off") as ElevatedLevel), {
-      sessionKey,
-      contextKey: "mode:elevated",
-    });
+    enqueueSystemEvent(
+      delta.elevatedLevel.to === undefined
+        ? "Elevated reset to the default."
+        : formatElevatedEvent(delta.elevatedLevel.to as ElevatedLevel),
+      { sessionKey, contextKey: "mode:elevated" },
+    );
   }
 }

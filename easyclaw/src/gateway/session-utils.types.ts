@@ -97,4 +97,14 @@ export type SessionsPatchResult = SessionsPatchResultBase<SessionEntry> & {
     modelProvider?: string;
     model?: string;
   };
+  /** Present when a requested model switch was refused by the context-fit
+   *  guard: the switch was skipped (the session kept its current model) and
+   *  the client should surface this and not leave the picker showing the
+   *  refused model. */
+  modelRefused?: {
+    candidate: string;
+    required: number;
+    candidateContextWindow: number;
+    message: string;
+  };
 };
