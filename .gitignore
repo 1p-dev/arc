@@ -39,7 +39,7 @@ dev-certs/
 
 # OpenClaw local config (symlinks to plugin/)
 .openclaw/
-.local/
+.local*
 
 # Cloudflare Wrangler local cache
 relay/.wrangler/
@@ -76,3 +76,4 @@ credentials.enc
 .encryption_key
 *.token.json
 application_default_credentials.json
+.local.backup/.deploy.log
