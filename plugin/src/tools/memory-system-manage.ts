@@ -370,7 +370,7 @@ export function createMemorySystemRegisterTool() {
         },
         fold_endpoint_url: {
           type: "string",
-          description: "Optional. Fold endpoint URL (e.g. 'https://host.example.com'). Read from `context_sources.config.url`. Disambiguates multi-endpoint setups. The tool will enrich this from context_sources if you pass slug or UUID without it.",
+          description: "Optional. Fold endpoint URL (e.g. 'https://fold.example.com'). Read from `context_sources.config.url`. Disambiguates multi-endpoint setups. The tool will enrich this from context_sources if you pass slug or UUID without it.",
         },
         fold_token_var: {
           type: "string",

@@ -87,7 +87,7 @@ Passing `workspaceId` to `preview_url` enables **live-reload**: when you edit an
 `preview_url` opens the pane right now, but the operator may close it and want to reopen it later. **A plain markdown link to the page URL opens in a new tab — it does NOT open the wide preview pane.** Use the `preview-url://` convention to render a clickable chat button that opens the wide pane on click:
 
 ```
-[Open the picker in wide preview](preview-url://https%3A%2F%host.example.com%2F__files__%2F<guid>%2F?mode=wide)
+[Open the picker in wide preview](preview-url://https%3A%2F%2F<gateway-host>%2F__files__%2F<guid>%2F?mode=wide)
 ```
 
 The URL after `preview-url://` is URL-encoded. The optional `?mode=wide` (default) or `?mode=standard` controls pane width. The button uses a panel icon and clicking it calls the UI's `openUrlPreview` — same path `preview_url` triggers, but on the operator's terms.

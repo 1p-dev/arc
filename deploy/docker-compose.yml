@@ -149,7 +149,7 @@ services:
       Sidecar__JwtSecret: ${SIDECAR_JWT_SECRET:?JWT secret required}
       Sidecar__InternalSecret: ${SIDECAR_INTERNAL_SECRET:?Internal secret required}
       Sidecar__SeedUsername: ${SIDECAR_SEED_USERNAME:-admin}
-      Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:-admin123}
+      Sidecar__SeedPassword: ${SIDECAR_SEED_PASSWORD:?Seed password required} # env interpolation, no literal value -- secret-scan-ok
       Sidecar__GatewayToken: ${OPENCLAW_GATEWAY_TOKEN}
       Sidecar__GatewayUrl: ${SIDECAR_GATEWAY_URL}
       Sidecar__VoiceBotInternalUrl: ${SIDECAR_VOICE_BOT_INTERNAL_URL:-}

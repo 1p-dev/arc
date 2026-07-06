@@ -551,7 +551,7 @@ function enrichInboundEnvelope(message: Record<string, unknown>): Record<string,
 
   if (headers.subject) enriched.subject = headers.subject;
   if (headers.from) {
-    // "Felix <operator-email>" or "<operator-email>"
+    // "Jane <jane@example.com>" or "jane@example.com"
     const nameAddr = headers.from.match(/^(.+?)\s*<([^>]+)>$/);
     if (nameAddr) {
       enriched.from = { name: nameAddr[1].trim(), address: nameAddr[2].trim() };

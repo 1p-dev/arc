@@ -770,7 +770,7 @@ const COMPILE_NEED_CHECKS: CompileNeedCheck[] = [
     fix: 'Add a plain-English need or hint naming the log destination, such as a workspace file, spreadsheet, ticket system, or database.',
   },
   {
-    trigger: /\b(?:ask\s+(?:the\s+)?operator|ask\s+Frank|approval|approve|approves|Frank\s+approves)\b/i,
+    trigger: /\b(?:ask\s+(?:the\s+)?(?:operator|owner)|approval|approve|approves)\b/i,
     detail: /\b(?:in-app|operator\s+(?:prompt|channel|approval)|telegram|slack|email\s+approval|approval\s+channel|Easy\s+approval)\b/i,
     message: 'The flow waits for approval but does not say how the operator should be asked.',
     fix: 'Add a plain-English need or hint naming the approval route, for example "an in-app operator approval prompt".',

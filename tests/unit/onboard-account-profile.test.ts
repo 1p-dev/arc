@@ -44,11 +44,11 @@ describe("buildOpenAICodexAccount (ChatGPT id_token decode)", () => {
     // This is exactly the real ChatGPT access token shape: email lives under the
     // profile claim, not the top-level `email`.
     const access = makeJwt({
-      [OPENAI_PROFILE]: { email: "user@example.com", email_verified: true },
+      [OPENAI_PROFILE]: { email: "dubai@example.com", email_verified: true },
       [OPENAI_AUTH]: { chatgpt_plan_type: "pro", chatgpt_account_id: "acct_x" },
     });
     const account = buildOpenAICodexAccount({ access });
-    expect(account?.email).toBe("user@example.com");
+    expect(account?.email).toBe("dubai@example.com");
     expect(account?.planLabel).toBe("ChatGPT Pro");
     expect(account?.details?.emailVerified).toBe(true);
   });
