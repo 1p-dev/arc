@@ -61,7 +61,8 @@
 #   SANDBOX_SHARES_ROOT default /var/sandbox/shares
 #   SANDBOX_KEY_DIR     explicit override; default is derived from the
 #                       gateway user's home: <gw-home>/.openclaw/sandbox-keys
-#   GATEWAY_USER        gateway uid check target; default $USER
+#   GATEWAY_USER        gateway uid check target; default $SUDO_USER,
+#                       falling back to $USER
 #
 # IDEMPOTENCE
 #   create/grant are safe to re-run. delete/revoke are no-ops when absent.
@@ -306,6 +307,12 @@ cmd_agent_create() {
   # same helper) always matches where we actually write the key. An
   # explicit --config participates in the fallback resolution.
   local key_dir; key_dir=$(resolve_key_dir "$config_path")
+  # The key's OWNER is the owner of the resolved gateway home -- NOT
+  # `${SUDO_USER:-$USER}`: on a direct-root run that is root, and the
+  # `install -d -o` below would re-chown the gateway's EXISTING key dir
+  # to root, locking the gateway out of every identity key it has.
+  local gw_home; gw_home=$(resolve_gateway_home "$config_path")
+  local gw_user; gw_user=$(stat -c %U "$gw_home")
 
   # All steps below are idempotent; no early-return. This guarantees
   # that `repair` can fix any single missing artifact regardless of
@@ -331,9 +338,9 @@ cmd_agent_create() {
   sudo install -d -m 700 -o "$user" -g "$user" "$home_dir"
   sudo install -d -m 700 -o "$user" -g "$user" "$workspace"
 
-  # 3. SSH key on gateway side -- lives in the gateway user's home
-  # (resolved above). Chown to the gateway user so they can read it.
-  local gw_user="${SUDO_USER:-$USER}"
+  # 3. SSH key on gateway side -- lives in the gateway user's home,
+  # owned by the gateway user ($gw_user, resolved above) so they can
+  # read it.
   sudo install -d -m 700 -o "$gw_user" -g "$gw_user" "$key_dir"
   if [ ! -f "$key_dir/$agent_id" ]; then
     sudo -u "$gw_user" ssh-keygen -t ed25519 -N "" -f "$key_dir/$agent_id" -C "$user" -q
