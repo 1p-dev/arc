@@ -297,7 +297,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   api.registerTool((_ctx: any) => createVoiceCredentialSaveTool());
   api.registerTool((ctx: any) => createAudioSayTool(ctx.agentId));
-  api.registerTool((_ctx: any) => createSiteAdminTool());
+  // sessionKey feeds site_admin(begin_update) — the walkthrough lock is
+  // per-conversation, so the tool needs to know which conversation it is.
+  api.registerTool((ctx: any) => createSiteAdminTool(typeof ctx?.sessionKey === "string" ? ctx.sessionKey : undefined));
   api.registerTool((_ctx: any) => createServeFileTool());
   api.registerTool((ctx: any) => createHostSiteTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }));
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));

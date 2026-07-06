@@ -310,7 +310,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
           ?? nodePath.join(getWorkspacesDir(), "main");
         const currentVersion = (globalThis as any).__updateGateCurrentVersion as string | undefined
           ?? getBuildInfo().version;
-        updateGateDirective = await buildMainUpdateDirective({ mainWorkspace: mainWs, currentVersion });
+        updateGateDirective = await buildMainUpdateDirective({ mainWorkspace: mainWs, currentVersion, sessionKey });
       } catch { /* gate is best-effort -- never block the prompt build */ }
     }
 

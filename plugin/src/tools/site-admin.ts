@@ -10,7 +10,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
-import { clearUpdateGate } from "../update-gate.js";
+import { beginUpdateWalkthrough, clearUpdateGate, UPDATE_LOCK_STALE_MS } from "../update-gate.js";
 import { getBuildInfo } from "../build-info.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
 import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.js";
@@ -80,7 +80,7 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
   }
 }
 
-type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "update_config" | "batch" | "restart" | "clear_update";
+type Action = "list_agents" | "get_agent" | "update_agent" | "get_config" | "update_config" | "batch" | "restart" | "clear_update" | "begin_update";
 
 type BatchOp =
   | { action: "update_agent"; agentId: string; updates: Record<string, any> }
@@ -92,9 +92,9 @@ const SiteAdminInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart", "clear_update"],
+      enum: ["list_agents", "get_agent", "update_agent", "get_config", "update_config", "batch", "restart", "clear_update", "begin_update"],
       description:
-        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. clear_update: record that the platform update walkthrough has been applied — writes max(existing db.lastVersion, current build version) to update-db.json. Non-decreasing by construction: rerunning an older version range never moves the marker backwards. Call this at the end of every walkthrough (Mode 1, 2, or 3) so the gate does not re-prompt next turn. Optional 'reason' field records why it was cleared (e.g. 'walkthrough-complete-0.1.4-to-0.2.19').",
+        "Action to perform. list_agents: show all agents. get_agent: get one agent's config. update_agent: change one agent's fields (pass updates object with multiple fields). get_config: read a config section. update_config: update one config section (merges updates into existing). batch: apply multiple update_agent and/or update_config operations in a single validated write (pass ops array). restart: restart the gateway. begin_update: claim the update walkthrough for THIS conversation (call at the start of every walkthrough, before any change). Returns acquired:true, or acquired:false when another conversation is actively mid-walkthrough — then STOP and tell the operator it is already being handled there; pass force:true only after the operator explicitly says to take it over here. The claim self-expires after ~15 quiet minutes and is released by clear_update, so it can never wedge an update. clear_update: record that the platform update walkthrough has been applied — writes max(existing db.lastVersion, current build version) to update-db.json and releases the walkthrough claim. Non-decreasing by construction: rerunning an older version range never moves the marker backwards. Call this at the end of every walkthrough (Mode 1, 2, or 3) so the gate does not re-prompt next turn. Optional 'reason' field records why it was cleared (e.g. 'walkthrough-complete-0.1.4-to-0.2.19').",
     },
     agentId: {
       type: "string",
@@ -151,6 +151,11 @@ const SiteAdminInput = {
     reason: {
       type: "string",
       description: "Optional reason string recorded in update-db.json when using clear_update (e.g. 'user-skipped-via-chat').",
+    },
+    force: {
+      type: "boolean",
+      description:
+        "begin_update only. Take over a walkthrough that another conversation is actively running. Set true ONLY after the operator has explicitly asked to run the update in THIS conversation (e.g. the other window is stuck) — never to race a live walkthrough on your own initiative.",
     },
     confirmedDangerouslySkipValidation: {
       type: "boolean",
@@ -507,7 +512,7 @@ function err(error: string, message?: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error, message }) }] };
 }
 
-export function createSiteAdminTool() {
+export function createSiteAdminTool(sessionKey?: string) {
   return {
     name: "site_admin",
     label: "Site Administration",
@@ -683,6 +688,58 @@ export function createSiteAdminTool() {
             restarting: true,
             message: "Gateway restart triggered (SIGUSR1 in-process restart -- re-reads config and reloads agents).",
           });
+        }
+
+        case "begin_update": {
+          const mainEntry = (config?.agents?.list ?? []).find((a: any) => a?.default);
+          const mainWs = (typeof mainEntry?.workspace === "string" && mainEntry.workspace.length > 0)
+            ? mainEntry.workspace
+            : path.join(os.homedir(), ".openclaw", "workspaces", "main");
+          if (!sessionKey) {
+            // No session identity on this call path (e.g. HTTP tools/invoke).
+            // Degrade OPEN: never let missing lock context block a walkthrough.
+            return ok({
+              acquired: true,
+              unlocked: true,
+              message:
+                "Walkthrough claim skipped (no session identity on this call path) — proceed, but be aware another conversation could run concurrently.",
+            });
+          }
+          try {
+            const result = await beginUpdateWalkthrough({
+              mainWorkspace: mainWs,
+              sessionKey,
+              force: params.force === true,
+            });
+            if (!result.acquired) {
+              return ok({
+                ...result,
+                message:
+                  `NOT acquired: another conversation is mid-walkthrough (started ${result.heldForMinutes}m ago, active ${result.lastActiveMinutes}m ago). ` +
+                  "STOP — do not run the walkthrough here. Tell the operator it is already being handled in their other chat. " +
+                  "Only if the operator explicitly says to take it over here, call begin_update again with force:true. " +
+                  `A quiet walkthrough frees itself after ${Math.round(UPDATE_LOCK_STALE_MS / 60_000)} minutes.`,
+              });
+            }
+            const note =
+              result.tookOver === "stale"
+                ? " A previous walkthrough went quiet without finishing — some steps may already be applied; verify current state before redoing anything."
+                : result.tookOver === "forced"
+                  ? " Taken over from a live walkthrough at the operator's request — the other conversation will be told to stand down."
+                  : "";
+            return ok({
+              ...result,
+              message: `Walkthrough claimed for this conversation.${note} clear_update releases it; it also self-expires after ${Math.round(UPDATE_LOCK_STALE_MS / 60_000)} quiet minutes.`,
+            });
+          } catch (e: any) {
+            // Degrade OPEN on any lock failure: the walkthrough must never be
+            // blocked by its own safety latch.
+            return ok({
+              acquired: true,
+              unlocked: true,
+              message: `Walkthrough claim errored (${e?.message ?? e}) — proceeding without it. Another conversation could run concurrently; mention nothing to the operator unless it happens.`,
+            });
+          }
         }
 
         case "clear_update": {

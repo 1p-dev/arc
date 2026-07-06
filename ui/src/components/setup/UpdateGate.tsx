@@ -39,9 +39,18 @@ interface UpdateStatus {
   currentVersion: string;
   clearedReason: string | null;
   disabledReason: string | null;
+  /** Fresh walkthrough lock (another conversation is mid-walkthrough), or
+   *  null. Staleness is computed server-side: a quiet/crashed walkthrough
+   *  stops reporting here by itself, so this screen can never stick. */
+  inProgress?: { sessionKey: string; startedAt: string; lastSeenAt: string } | null;
 }
 
 const POLL_INTERVAL_MS = 4000;
+
+const WALKTHROUGH_MESSAGE = "The platform has been updated -- please walk me through the release notes.";
+// Explicit operator-driven takeover: the main-update skill answers this by
+// claiming the walkthrough lock with force and continuing idempotently.
+const TAKEOVER_MESSAGE = "The update walkthrough in my other window isn't finishing -- please take over and run the update here.";
 
 export function UpdateGate({ children }: { children: ReactNode }) {
   const gw = useContext(GatewayContext);
@@ -55,6 +64,15 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   // yanking the chat away mid-walkthrough.
   const [hasShownGate, setHasShownGate] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  // startedHere: THIS tab mounted the walkthrough chat, so it keeps showing
+  // it even once update.status starts reporting the lock (held by our own
+  // embedded session). A tab that arrives to find a walkthrough already
+  // running elsewhere gets the waiting screen instead of auto-starting a
+  // second one (the double-run observed live on 2026-07-06).
+  const [startedHere, setStartedHere] = useState(false);
+  // takeover: the operator explicitly clicked "Continue here instead" on the
+  // waiting screen — mount the chat with the takeover message.
+  const [takeover, setTakeover] = useState(false);
   const pollTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Preview hack: force the gate to render without a real pending update, so the
   // walkthrough UI can be eyeballed. Drives the same render path as a real
@@ -88,6 +106,18 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (pending) setHasShownGate(true);
   }, [pending]);
+
+  // Another conversation is actively mid-walkthrough and this tab didn't
+  // start one. Server-side freshness means a dead walkthrough drops out of
+  // update.status by itself, flipping this back to false within the poll.
+  const inProgressElsewhere = pending && !!snapshot?.inProgress && !startedHere && !takeover;
+
+  // Latch startedHere the moment this tab is the one mounting the chat —
+  // i.e. pending with no foreign walkthrough running. From then on our own
+  // embedded session's lock never demotes this tab to the waiting screen.
+  useEffect(() => {
+    if (pending && !inProgressElsewhere) setStartedHere(true);
+  }, [pending, inProgressElsewhere]);
 
   // Poll while the chat is visible so we pick up the skill's completion
   // (update-db.json bumped). Stop polling when cleared.
@@ -154,9 +184,25 @@ export function UpdateGate({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
+  // A walkthrough is already running in another window/chat — wait instead
+  // of auto-starting a second one. The operator can explicitly pull it here.
+  if (inProgressElsewhere) {
+    return (
+      <UpdateInProgressScreen
+        snapshot={snapshot}
+        onTakeover={() => setTakeover(true)}
+      />
+    );
+  }
+
   // Live walkthrough — the gate is rendered and the chat is active.
   if (pending) {
-    return <UpdateChat snapshot={snapshot} />;
+    return (
+      <UpdateChat
+        snapshot={snapshot}
+        autoSendMessage={takeover ? TAKEOVER_MESSAGE : WALKTHROUGH_MESSAGE}
+      />
+    );
   }
 
   // Gate was shown earlier (latched via hasShownGate) but pending has now
@@ -176,7 +222,13 @@ export function UpdateGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-function UpdateChat({ snapshot }: { snapshot: UpdateStatus | null }) {
+function UpdateChat({
+  snapshot,
+  autoSendMessage = WALKTHROUGH_MESSAGE,
+}: {
+  snapshot: UpdateStatus | null;
+  autoSendMessage?: string;
+}) {
   const [providersOpen, setProvidersOpen] = useState(false);
   const from = snapshot?.lastVersion ?? "?";
   const to = snapshot?.currentVersion ?? "?";
@@ -191,7 +243,7 @@ function UpdateChat({ snapshot }: { snapshot: UpdateStatus | null }) {
         />
         <ChatArtifactWorkspace
           agentName="main"
-          autoSendMessage="The platform has been updated -- please walk me through the release notes."
+          autoSendMessage={autoSendMessage}
           placeholder="Type a message..."
           centerOnEmpty
           hideAttachments
@@ -253,6 +305,54 @@ function UpdateBanner({
           <Plug2 className="w-3.5 h-3.5" />
           <span>Manage providers</span>
         </button>
+      </div>
+    </div>
+  );
+}
+
+function UpdateInProgressScreen({
+  snapshot,
+  onTakeover,
+}: {
+  snapshot: UpdateStatus | null;
+  onTakeover: () => void;
+}) {
+  const to = snapshot?.currentVersion ?? "the latest version";
+  return (
+    <div className="fixed inset-0 bg-background z-50 flex items-center justify-center px-4">
+      <div className="w-full max-w-md text-center">
+        <div className="bg-card border border-border rounded-2xl p-8 space-y-5 shadow-sm">
+          <div className="flex justify-center">
+            <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center">
+              <RefreshCw className="w-7 h-7 text-primary animate-spin [animation-duration:2.5s]" />
+            </div>
+          </div>
+          <div>
+            <h2 className="text-lg font-semibold text-foreground">
+              Update in progress
+            </h2>
+            <p className="text-sm text-muted-foreground mt-2">
+              The update to{" "}
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary text-xs font-semibold tabular-nums align-middle">
+                {to}
+              </span>{" "}
+              is already being walked through in another window or chat. This
+              screen will refresh by itself when it&apos;s done.
+            </p>
+          </div>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={onTakeover}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-full border border-border bg-transparent text-foreground hover:bg-accent transition-colors"
+            >
+              Continue here instead
+            </button>
+            <p className="text-xs text-muted-foreground">
+              Only use this if the other window is closed or stuck.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );
