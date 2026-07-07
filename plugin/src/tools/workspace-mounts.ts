@@ -286,15 +286,42 @@ export function scheduledSyncBackoffMs(consecutiveFailures: number): number {
 }
 
 /**
+ * Duration-aware pacing for scheduled syncs: after a finished pass, wait at
+ * least twice that pass's duration before the scheduler starts the next one
+ * (capped at an hour). A whole-drive bisync re-checks every file each pass --
+ * ~4 minutes on a 17k-file drive against a 5-minute schedule left the mount
+ * showing "syncing…" ~80% of wall-clock time (seen live on mai, 2026-07-07).
+ * A seconds-long pass yields a pacing gap far below the schedule interval, so
+ * small mounts keep their normal freshness. The cap keeps one huge pass
+ * (e.g. the initial baseline) from stalling the schedule for many hours.
+ * Manual syncs bypass pacing entirely.
+ */
+export function scheduledSyncPacingMs(lastDurationMs: number | null | undefined): number {
+  if (typeof lastDurationMs !== "number" || !Number.isFinite(lastDurationMs) || lastDurationMs <= 0) return 0;
+  return Math.min(2 * lastDurationMs, 60 * 60 * 1000);
+}
+
+/**
  * Should the scheduler skip this mount for now? `lastAttemptAtMs` is the start
- * time of the most recent sync operation for the mount.
+ * time of the most recent sync operation; `lastCompletedAtMs`/`lastDurationMs`
+ * describe the most recent FINISHED operation (any status) and drive the
+ * duration-aware pacing above. Failure backoff and pacing are independent --
+ * either can skip the tick.
  */
 export function shouldSkipScheduledSync(input: {
   consecutiveFailures: number;
   lastAttemptAtMs: number | null;
   nowMs: number;
+  lastCompletedAtMs?: number | null;
+  lastDurationMs?: number | null;
 }): boolean {
   const backoff = scheduledSyncBackoffMs(input.consecutiveFailures);
-  if (backoff <= 0 || input.lastAttemptAtMs === null) return false;
-  return input.nowMs - input.lastAttemptAtMs < backoff;
+  if (backoff > 0 && input.lastAttemptAtMs !== null && input.nowMs - input.lastAttemptAtMs < backoff) {
+    return true;
+  }
+  const pacing = scheduledSyncPacingMs(input.lastDurationMs);
+  if (pacing > 0 && typeof input.lastCompletedAtMs === "number" && input.nowMs - input.lastCompletedAtMs < pacing) {
+    return true;
+  }
+  return false;
 }
