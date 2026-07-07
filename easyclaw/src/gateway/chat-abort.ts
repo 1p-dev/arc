@@ -12,6 +12,12 @@ export type ChatAbortControllerEntry = {
   expiresAtMs: number;
   ownerConnId?: string;
   ownerDeviceId?: string;
+  /** Which RPC registered this run. Agent RPC runs share this map so
+   *  chat.abort can stop them, but agent.wait must tell the two apart:
+   *  an in-flight AGENT run must not read as "a chat run is active" (that
+   *  flips the dedupe reader into trusting a stale chat: snapshot).
+   *  Absent means chat -- only the agent dispatch sets it. */
+  origin?: "chat" | "agent";
 };
 
 export function isChatStopCommandText(text: string): boolean {

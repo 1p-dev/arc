@@ -167,6 +167,10 @@ function dispatchAgentRunFromGateway(params: {
     sessionKey: params.ingressOpts.sessionKey || "",
     startedAtMs: Date.now(),
     expiresAtMs: Date.now() + 86_400_000,
+    // Mark the entry as an agent RPC run: agent.wait keys its stale-snapshot
+    // guards on which run kind is in flight, and without the marker an active
+    // agent run reads as "chat run active" and serves a stale chat: snapshot.
+    origin: "agent",
   });
   params.ingressOpts.abortSignal = abortController.signal;
 
@@ -921,12 +925,20 @@ export const agentHandlers: GatewayRequestHandlers = {
       typeof p.timeoutMs === "number" && Number.isFinite(p.timeoutMs)
         ? Math.max(0, Math.floor(p.timeoutMs))
         : 30_000;
-    const hasActiveChatRun = context.chatAbortControllers.has(runId);
+    // Agent RPC runs register in chatAbortControllers too (so chat.abort can
+    // stop them) -- the origin marker tells the two kinds apart. Guarding on
+    // bare .has(runId) here made an in-flight AGENT run read as "chat run
+    // active", which flipped the dedupe reader into serving a stale completed
+    // chat: snapshot while the agent run was still executing.
+    const activeRun = context.chatAbortControllers.get(runId);
+    const hasActiveAgentRun = activeRun?.origin === "agent";
+    const hasActiveChatRun = Boolean(activeRun) && !hasActiveAgentRun;
 
     const cachedGatewaySnapshot = readTerminalSnapshotFromGatewayDedupe({
       dedupe: context.dedupe,
       runId,
       ignoreAgentTerminalSnapshot: hasActiveChatRun,
+      ignoreChatTerminalSnapshot: hasActiveAgentRun,
     });
     if (cachedGatewaySnapshot) {
       respond(true, {
@@ -945,9 +957,12 @@ export const agentHandlers: GatewayRequestHandlers = {
       runId,
       timeoutMs,
       signal: lifecycleAbortController.signal,
-      // When chat.send is active with the same runId, ignore cached lifecycle
-      // snapshots so stale agent results do not preempt the active chat run.
-      ignoreCachedSnapshot: hasActiveChatRun,
+      // When ANY run is active with the same runId (chat.send or agent RPC),
+      // ignore cached lifecycle snapshots: they describe a PREVIOUS run that
+      // reused the id (an in-flight agent run may not have emitted its
+      // lifecycle start yet, so the registry can still hold the old terminal
+      // snapshot). Wait for fresh lifecycle events instead.
+      ignoreCachedSnapshot: hasActiveChatRun || hasActiveAgentRun,
     });
     const dedupePromise = waitForTerminalGatewayDedupe({
       dedupe: context.dedupe,
@@ -955,6 +970,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       timeoutMs,
       signal: dedupeAbortController.signal,
       ignoreAgentTerminalSnapshot: hasActiveChatRun,
+      ignoreChatTerminalSnapshot: hasActiveAgentRun,
     });
 
     const first = await Promise.race([
