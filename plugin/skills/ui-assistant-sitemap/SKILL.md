@@ -14,7 +14,7 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Area | What it is | Coverage | Skill |
 |---|---|---|---|
 | Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
-| Agents (`/agents`) | The gallery of every agent: build a new one (Forge) or find the right one. The per-agent detail page (`/agents/:name`) has its own inline chat, so no assist panel there | partial | `ui-agents` |
+| Agents (`/agents`) | The gallery of every agent: build a new one (Forge) or find the right one. The per-agent detail page (`/agents/:name`) has no dedicated assist panel; chatting with an agent is on the main chat surface | partial | `ui-agents` |
 | Settings (`/settings/*`) | Platform configuration in tabs -- agent model routing and image-model selection, connected providers, voice, branding, and search/Fold diagnostics; the assist panel auto-opens here | partial | `ui-settings` |
 | Workspaces (`/workspaces`) | The file spaces agents read and write: create, browse, upload, attach cloud or a Fold index | partial | `ui-workspaces` |
 | Jobs (`/jobs`) | Background multi-agent work: a coordinator plans, dispatches workers, reports back; list plus a job's team/tasks/plan/files | partial | `ui-jobs` |

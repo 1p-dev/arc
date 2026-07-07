@@ -32,6 +32,7 @@ Below the nav sits the **recent-chats list** (pin, rename, fork, delete a chat),
 
 - The switcher shows who the chat list is scoped to -- **All agents** (every agent's chats) or a single agent, with its avatar and name. Tap it to pick.
 - Picking an agent filters the recent and pinned lists to that agent and -- on a new or blank chat -- also aims the composer at them, so **New chat** starts a chat with that agent (the New-chat label then carries the agent's name). **All agents** is a list filter only; it never changes who a chat is with.
+- Opening an agent -- its card in the gallery, or its detail page -- scopes the sidebar to that agent the same way, so its recent chats and the New-chat target follow you there.
 - The picker follows the one-open-menu rule: opening it closes any open nav section, and a nav click closes it.
 
 The account footer sits at the bottom. The operator can see all of this; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.

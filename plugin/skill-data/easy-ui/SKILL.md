@@ -60,7 +60,7 @@ Routes not in the sidebar but reachable from the UI:
 | Route | What it is |
 |-------|-----------|
 | `/agents/new` | **Agent Forge** — create a new agent. Pick name, avatar, role, strengths, tool profile, initial skills. |
-| `/agents/:name/*` | **Agent detail** — conversation history with that agent, their profile, tool list, voice config, prompt config, danger zone (delete). |
+| `/agents/:name/*` | **Agent detail** — the agent's profile, skills, workspace, tasks, and Advanced settings (tool list, voice config, prompt config, memory access, danger-zone delete). No Chat tab: chatting with the agent is on the main chat surface, and opening the agent scopes the sidebar to it. |
 | `/jobs/:jobId` | **Job detail** — plan, team, runs, tasks, messages, activity, and per-task session transcripts. Approve or reject planned tasks here. |
 | `/workspaces/:workspaceId` | **Workspace files** — one workspace on three tabs: **Files** (drag-and-drop manager + viewer), **Cloud sync** (cloud folders synced in, with status: sync now / full resync / detach), and **Knowledge** (Fold attach / detach / reindex / search / stats). |
 | `/manage/flows/:runId` | **Flow run detail** — live visualiser + right rail with run metadata, source/build traceability, inputs, progress, saved result, and event log. Events and step rows pan the canvas to the matching card when step information is available. |

@@ -37,7 +37,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents` | Agents | Grid of every agent (default team + forged). Click into one to open its detail. |
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
-| `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `chat`, `advanced`. |
+| `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `advanced`. There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
 | `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together. Each card links into the specific run/flow/job. When it's empty, the operator sets automations up by asking an agent. |
 | `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
