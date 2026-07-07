@@ -926,6 +926,14 @@ function rcloneJobConfig(): Record<string, unknown> {
   const config: Record<string, unknown> = {
     Transfers: Number.isFinite(transfersRaw) && transfersRaw > 0 ? transfersRaw : 2,
     Checkers: Number.isFinite(checkersRaw) && checkersRaw > 0 ? checkersRaw : 4,
+    // Recursive listing (--fast-list). An rc-submitted bisync does NOT enable
+    // ListR by itself, and without it the listing phase walks the remote one
+    // directory per API call at round-trip latency -- on a 2.3k-dir Google
+    // Drive that was ~3m40 of a ~3m42 pass; the identical pass with ListR is
+    // ~21s (measured live on mai, 2026-07-07; directory sets verified
+    // identical with and without). WORKSPACE_SYNC_FAST_LIST=0 opts out, for
+    // remotes that hit rclone's empty-dir-on-ListR quirk.
+    UseListR: process.env.WORKSPACE_SYNC_FAST_LIST !== "0",
   };
   const bwLimit = optionalEnv("WORKSPACE_SYNC_BWLIMIT");
   if (bwLimit) config.BwLimit = bwLimit;
