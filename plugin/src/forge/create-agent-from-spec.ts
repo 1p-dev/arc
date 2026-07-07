@@ -1,4 +1,5 @@
 import * as fs from "fs/promises";
+import { composeAgentsIntoConfig } from "../config-write.js";
 import { getConfigPath } from "../openclaw-paths.js";
 import { createAgentCreateTool } from "../tools/agent-create.js";
 import { emitAgentsUpdated } from "../events/publishers.js";
@@ -147,7 +148,14 @@ export async function createAgentFromSpec(
   let existingIds = new Set<string>();
   try {
     const cfgPath = getConfigPath();
-    const cfg = JSON.parse(await fs.readFile(cfgPath, "utf-8"));
+    // Compose the per-agent registration files into agents.list before reading
+    // ids: in the default files-only storage mode the on-disk openclaw.json
+    // carries NO agents.list, so a raw read saw an empty registry and every
+    // duplicate-named forge targeted the same slug instead of -2/-3 -- the
+    // collision then only surfaced as agent_create's "already exists" refusal.
+    const cfg = composeAgentsIntoConfig(
+      JSON.parse(await fs.readFile(cfgPath, "utf-8")) as Record<string, any>,
+    );
     existingIds = new Set<string>(
       (cfg.agents?.list ?? []).map((a: any) => a?.id).filter(Boolean),
     );
