@@ -5,6 +5,7 @@ import path from "node:path";
 import { openBoundaryFile } from "../infra/boundary-file-read.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { runCommandWithTimeout } from "../process/exec.js";
+import { FALLBACK_AGENT_ID } from "../gateway/http-utils.js";
 import { isCronSessionKey, isSubagentSessionKey } from "../routing/session-key.js";
 import { resolveUserPath } from "../utils.js";
 import { resolveWorkspaceTemplateDir } from "./workspace-templates.js";
@@ -352,6 +353,7 @@ const workspaceBootstrapEnsured = new Set<string>();
 export async function ensureAgentWorkspace(params?: {
   dir?: string;
   ensureBootstrapFiles?: boolean;
+  agentId?: string;
 }): Promise<{
   dir: string;
   agentsPath?: string;
@@ -363,7 +365,14 @@ export async function ensureAgentWorkspace(params?: {
   const dir = resolveUserPath(rawDir);
   await fs.mkdir(dir, { recursive: true });
 
-  if (!params?.ensureBootstrapFiles) {
+  // The passthrough agent (the gateway's tool-less fallback proxy) is bare by
+  // design: its system prompt is stripped and it holds no tools. It must NEVER
+  // carry workspace bootstrap files -- a seeded AGENTS.md is injected into the
+  // wire prompt every turn, and on the Anthropic OAuth (Claude subscription)
+  // path a large seeded AGENTS.md trips Anthropic's "third-party usage"
+  // classifier, which bounces the request with a misleading "extra usage / plan
+  // limits" 400. Never seed it, whatever the caller passes.
+  if (!params?.ensureBootstrapFiles || params?.agentId === FALLBACK_AGENT_ID) {
     return { dir };
   }
 
