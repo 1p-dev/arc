@@ -403,7 +403,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createMemorySystemGetTool());
   api.registerTool(() => createMemorySystemSettingsGetTool());
   api.registerTool(() => createMemorySystemSettingsSetTool());
-  api.registerTool(() => createMemorySystemSleepTriggerTool());
+  // api threaded through so the tool can spawn the engram sleep agent (#123);
+  // without it runSleepFor always bails with "no api context for spawn".
+  api.registerTool(() => createMemorySystemSleepTriggerTool(api));
   api.registerTool(() => createMemorySystemSleepCompleteTool());
   api.registerTool(() => createMemorySystemSleepCandidatesTool());
   api.registerTool(() => createMemorySystemDeleteTool());
