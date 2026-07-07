@@ -14,6 +14,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
       // stack, a taller-than-assumed toast (e.g. the gateway-reconnected one with
       // a Reload button) jumps to its true position on hover. expand avoids that.
       expand
+      // Top-right, away from the composer and the scroll-to-bottom pill: the
+      // default bottom-right sat directly over the lower-right chat controls
+      // (#125). Global so every status notice keeps clear of the input area.
+      position="top-right"
       className="toaster group"
       toastOptions={{
         classNames: {

@@ -237,11 +237,15 @@ function showGatewayReconnectedToast(
             "div",
             {
               role: "status",
-              // Click anywhere on the toast to dismiss it; the X stops propagation.
-              onClick: () => toast.dismiss(id),
+              // A plain reconnect is dismissible (click anywhere; the X stops
+              // propagation). A confirmed RESTART is not (#125): the gateway
+              // process was replaced, so the notice must stay visible until the
+              // operator reloads rather than be swiped away and forgotten.
+              onClick: restartConfirmed ? undefined : () => toast.dismiss(id),
               className:
                 "relative flex w-[min(360px,86vw)] items-start gap-3 rounded-lg border border-border " +
-                "bg-background p-4 pr-9 shadow-lg cursor-pointer",
+                "bg-background p-4 pr-9 shadow-lg" +
+                (restartConfirmed ? "" : " cursor-pointer"),
             },
             createElement(TriangleAlert, {
               className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
@@ -262,21 +266,23 @@ function showGatewayReconnectedToast(
                   : `The live connection is back. · ${reconnectedAt}`,
               ),
             ),
-            createElement(
-              "button",
-              {
-                type: "button",
-                "aria-label": "Dismiss",
-                onClick: (e: { stopPropagation: () => void }) => {
-                  e.stopPropagation();
-                  toast.dismiss(id);
-                },
-                className:
-                  "absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md " +
-                  "text-muted-foreground hover:bg-muted hover:text-foreground transition-colors",
-              },
-              createElement(X, { className: "w-3.5 h-3.5" }),
-            ),
+            restartConfirmed
+              ? null
+              : createElement(
+                  "button",
+                  {
+                    type: "button",
+                    "aria-label": "Dismiss",
+                    onClick: (e: { stopPropagation: () => void }) => {
+                      e.stopPropagation();
+                      toast.dismiss(id);
+                    },
+                    className:
+                      "absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md " +
+                      "text-muted-foreground hover:bg-muted hover:text-foreground transition-colors",
+                  },
+                  createElement(X, { className: "w-3.5 h-3.5" }),
+                ),
           ),
     { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY, unstyled: true },
   );
