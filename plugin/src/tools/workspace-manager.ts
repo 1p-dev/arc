@@ -719,18 +719,37 @@ export type WorkspaceSyncSummary = {
   bytesTransferred?: number;
 };
 
-/** Consecutive trailing failures for a mount (a success or empty history resets to 0). */
-function mountConsecutiveFailures(db: ReturnType<typeof getDb>, mountId: string): { failures: number; lastAttemptAtMs: number | null } {
+/**
+ * Scheduling signals for a mount: consecutive trailing failures (a success or
+ * empty history resets to 0), the start of the most recent attempt, and the
+ * completion time + duration of the most recent FINISHED pass (any status) --
+ * the latter two drive duration-aware pacing (see scheduledSyncPacingMs).
+ */
+function mountRecentSyncSignals(db: ReturnType<typeof getDb>, mountId: string): {
+  failures: number;
+  lastAttemptAtMs: number | null;
+  lastCompletedAtMs: number | null;
+  lastDurationMs: number | null;
+} {
   const rows = db
-    .prepare("SELECT status, startedAt FROM sync_operations WHERE mountId = ? AND status != 'running' ORDER BY startedAt DESC LIMIT 12")
-    .all(mountId) as Array<{ status: string; startedAt: string }>;
+    .prepare("SELECT status, startedAt, completedAt FROM sync_operations WHERE mountId = ? AND status != 'running' ORDER BY startedAt DESC LIMIT 12")
+    .all(mountId) as Array<{ status: string; startedAt: string; completedAt: string | null }>;
   let failures = 0;
   for (const row of rows) {
     if (row.status !== "failed") break;
     failures += 1;
   }
   const lastAttemptAt = rows[0]?.startedAt ? Date.parse(rows[0].startedAt) : NaN;
-  return { failures, lastAttemptAtMs: Number.isFinite(lastAttemptAt) ? lastAttemptAt : null };
+  const lastFinished = rows.find((row) => row.completedAt);
+  const completedMs = lastFinished?.completedAt ? Date.parse(lastFinished.completedAt) : NaN;
+  const startedMs = lastFinished?.startedAt ? Date.parse(lastFinished.startedAt) : NaN;
+  const durationMs = Number.isFinite(completedMs) && Number.isFinite(startedMs) ? Math.max(0, completedMs - startedMs) : NaN;
+  return {
+    failures,
+    lastAttemptAtMs: Number.isFinite(lastAttemptAt) ? lastAttemptAt : null,
+    lastCompletedAtMs: Number.isFinite(completedMs) ? completedMs : null,
+    lastDurationMs: Number.isFinite(durationMs) ? durationMs : null,
+  };
 }
 
 export async function workspaceSyncAll(params: {
@@ -847,9 +866,12 @@ export async function workspaceSyncAll(params: {
   for (const mountRow of mountRows) {
     const mount = rowToMountPoint(mountRow);
     if (params.scheduled) {
-      const { failures, lastAttemptAtMs } = mountConsecutiveFailures(db, mount.id);
-      if (shouldSkipScheduledSync({ consecutiveFailures: failures, lastAttemptAtMs, nowMs: Date.now() })) {
-        tasks.push(Promise.resolve({ mountId: mount.id, operationId: "", status: "skipped" as const, error: `backing off after ${failures} consecutive failures` }));
+      const { failures, lastAttemptAtMs, lastCompletedAtMs, lastDurationMs } = mountRecentSyncSignals(db, mount.id);
+      if (shouldSkipScheduledSync({ consecutiveFailures: failures, lastAttemptAtMs, nowMs: Date.now(), lastCompletedAtMs, lastDurationMs })) {
+        const reason = failures >= 3
+          ? `backing off after ${failures} consecutive failures`
+          : `paced — the previous sync pass took ${Math.round((lastDurationMs ?? 0) / 1000)}s; waiting before the next scheduled pass`;
+        tasks.push(Promise.resolve({ mountId: mount.id, operationId: "", status: "skipped" as const, error: reason }));
         continue;
       }
     }
