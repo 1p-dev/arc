@@ -7,6 +7,7 @@ import { join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import yauzl from "yauzl";
 import { dataDir, getDb } from "../db.js";
+import { mutateConfigFile } from "../config-write.js";
 import type { CollisionResolution } from "./apply.js";
 import { getApplier, hasApplier, snapshotOpenClawConfigUndo } from "./apply.js";
 import { writeAudit } from "./audit.js";
@@ -331,6 +332,22 @@ export async function applyImport(
         undo();
       } catch {
         // best-effort filesystem rollback
+      }
+    }
+    // Re-sync the gateway's runtime snapshot with the rolled-back disk state
+    // (#139): the forward agent apply persisted via the snapshot-refreshing
+    // path, but the undo above restores the file raw -- without this, the
+    // stale snapshot still holds the rolled-back agent and the gateway's next
+    // own write would re-persist it (the #137 clobber mechanism on the
+    // rollback path). A no-op mutation rewrites the restored state through
+    // the standard path, refreshing the snapshot. Best-effort: if the
+    // restored config cannot be re-persisted, the stale-snapshot window
+    // remains until the next successful config write, same as before.
+    if (fsUndo.length > 0) {
+      try {
+        await mutateConfigFile(() => true);
+      } catch {
+        // best-effort snapshot resync
       }
     }
     const msg = err instanceof Error ? err.message : String(err);

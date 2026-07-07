@@ -26,7 +26,7 @@
  */
 
 import * as fsSync from "node:fs";
-import { writeConfigAtomicSync } from "./config-atomic-write.js";
+import { mutateConfigFile } from "./config-write.js";
 import { getConfigPath } from "./openclaw-paths.js";
 import {
   listFlowProvidersByManagedBy,
@@ -79,37 +79,40 @@ export function parseChannelAdapterProviderId(providerId: string): ChannelAdapte
 }
 
 /**
- * Flip the `enabled` flag for a channel adapter directly in
- * openclaw.json, then trigger an immediate reconcile so the
- * `flow_providers` row reflects the change without waiting for the
- * 60-second tick. Synchronous read-modify-write — same pattern as
- * `operator-channel-config` and `setup-operator-channel`. The race
- * window with concurrent writes is the same as today's tools.
+ * Flip the `enabled` flag for a channel adapter in openclaw.json, then
+ * trigger an immediate reconcile so the `flow_providers` row reflects the
+ * change without waiting for the 60-second tick.
+ *
+ * Runs under the shared config lock with a fresh in-lock read and a runtime
+ * snapshot refresh (#139): this is a user-facing on/off switch, and the old
+ * raw sync write was invisible to the running gateway (the adapter never
+ * actually changed state until restart) while the gateway's next own write
+ * could revert the flag on disk. Errors propagate to the RPC caller.
  *
  * For accounts represented under `channels.<id>.accounts.<accountId>`,
  * flips the per-account `enabled`. For single-instance channels (no
  * `accounts` block; reconciler synthesises a "default" accountId),
  * flips the channel-level `enabled`.
  */
-export function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: boolean): void {
-  const raw = fsSync.readFileSync(getConfigPath(), "utf-8");
-  const config = JSON.parse(raw) as Record<string, unknown>;
-  const channels = isPlainObject(config.channels) ? config.channels : (config.channels = {} as Record<string, unknown>);
-  const channelValueRaw = channels[target.channelId];
-  const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw) ? channelValueRaw : null;
-  if (!channelValue) {
-    throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
-  }
-  const accountsRaw = channelValue.accounts;
-  const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw) ? accountsRaw : null;
-  if (accounts && isPlainObject(accounts[target.accountId])) {
-    (accounts[target.accountId] as Record<string, unknown>).enabled = enabled;
-  } else if (target.accountId === "default") {
-    channelValue.enabled = enabled;
-  } else {
-    throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`);
-  }
-  writeConfigAtomicSync(getConfigPath(), config);
+export async function setChannelAdapterEnabled(target: ChannelAdapterTarget, enabled: boolean): Promise<void> {
+  await mutateConfigFile((config) => {
+    const channels = isPlainObject(config.channels) ? config.channels : (config.channels = {} as Record<string, unknown>);
+    const channelValueRaw = channels[target.channelId];
+    const channelValue: Record<string, unknown> | null = isPlainObject(channelValueRaw) ? channelValueRaw : null;
+    if (!channelValue) {
+      throw new Error(`channel "${target.channelId}" not found in openclaw.json`);
+    }
+    const accountsRaw = channelValue.accounts;
+    const accounts: Record<string, unknown> | null = isPlainObject(accountsRaw) ? accountsRaw : null;
+    if (accounts && isPlainObject(accounts[target.accountId])) {
+      (accounts[target.accountId] as Record<string, unknown>).enabled = enabled;
+    } else if (target.accountId === "default") {
+      channelValue.enabled = enabled;
+    } else {
+      throw new Error(`channel account "${target.channelId}/${target.accountId}" not found in openclaw.json`);
+    }
+    return true;
+  });
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

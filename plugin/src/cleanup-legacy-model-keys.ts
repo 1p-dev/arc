@@ -9,10 +9,9 @@
 // settings, no migration marker) leaves the config untouched. The keys are
 // schema-accepted and unread, so deferring cleanup is always safe.
 
-import * as fs from "node:fs/promises";
 import { createRequire } from "node:module";
-import { writeConfigAtomic } from "./config-atomic-write.js";
-import { getConfigPath, statePath } from "./openclaw-paths.js";
+import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
+import { statePath } from "./openclaw-paths.js";
 
 const require = createRequire(import.meta.url);
 
@@ -38,47 +37,46 @@ function routingStoreMigrated(): boolean {
 export async function cleanupLegacyModelKeys(params: { logger: Logger }): Promise<
   { changed: false; reason: string } | { changed: true; removed: string[] }
 > {
-  const configPath = getConfigPath();
-  let raw: string;
-  try {
-    raw = await fs.readFile(configPath, "utf-8");
-  } catch {
-    return { changed: false, reason: "no config file" };
-  }
-  let config: Record<string, unknown>;
-  try {
-    config = JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    // Corrupt config is docker-setup's recovery problem, never ours.
-    return { changed: false, reason: "config not parseable" };
-  }
-
-  const agents = config.agents as
-    | { defaults?: Record<string, unknown>; list?: Array<Record<string, unknown>> }
-    | undefined;
-  const hasDefaultsModel = agents?.defaults ? "model" in agents.defaults : false;
-  const agentsWithModel = (agents?.list ?? []).filter((entry) => entry && "model" in entry);
-  if (!hasDefaultsModel && agentsWithModel.length === 0) {
-    return { changed: false, reason: "no legacy model keys" };
-  }
-
   if (!routingStoreMigrated()) {
     return { changed: false, reason: "routing store not migrated yet" };
   }
 
-  const removed: string[] = [];
-  if (hasDefaultsModel && agents?.defaults) {
-    delete agents.defaults.model;
-    removed.push("agents.defaults.model");
+  // Locked read-modify-write with a runtime snapshot refresh (#139): a raw
+  // disk write here was invisible to the running gateway (pinned snapshot) and
+  // its next own write resurrected the just-removed legacy keys, so this
+  // cleanup silently re-ran every boot. Fail-open: an unreadable config or a
+  // lock timeout is deferred to the next boot, never fatal.
+  try {
+    const outcome = await mutateConfigFile((config) => {
+      const agents = config.agents as
+        | { defaults?: Record<string, unknown>; list?: Array<Record<string, unknown>> }
+        | undefined;
+      const hasDefaultsModel = agents?.defaults ? "model" in agents.defaults : false;
+      const agentsWithModel = (agents?.list ?? []).filter((entry) => entry && "model" in entry);
+      if (!hasDefaultsModel && agentsWithModel.length === 0) {
+        return SKIP_WRITE;
+      }
+      const removed: string[] = [];
+      if (hasDefaultsModel && agents?.defaults) {
+        delete agents.defaults.model;
+        removed.push("agents.defaults.model");
+      }
+      for (const entry of agentsWithModel) {
+        delete entry.model;
+        removed.push(`agents.list[${String(entry.id ?? "?")}].model`);
+      }
+      return removed;
+      // Generous lock budget: boot writers queue on the shared config lock.
+    }, { lockTimeoutMs: 60_000 });
+    if (outcome === SKIP_WRITE) {
+      return { changed: false, reason: "no legacy model keys" };
+    }
+    params.logger.info(
+      `[model-router] removed migrated legacy model keys from config: ${outcome.join(", ")}`,
+    );
+    return { changed: true, removed: outcome };
+  } catch (err) {
+    // Corrupt/unreadable config is docker-setup's recovery problem, never ours.
+    return { changed: false, reason: `config read/write failed: ${err instanceof Error ? err.message : String(err)}` };
   }
-  for (const entry of agentsWithModel) {
-    delete entry.model;
-    removed.push(`agents.list[${String(entry.id ?? "?")}].model`);
-  }
-
-  await writeConfigAtomic(configPath, config);
-  params.logger.info(
-    `[model-router] removed migrated legacy model keys from config: ${removed.join(", ")}`,
-  );
-  return { changed: true, removed };
 }

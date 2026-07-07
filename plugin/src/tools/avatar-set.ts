@@ -6,9 +6,8 @@
  * Downloads the image if needed and writes it as avatar.webp to the agent's workspace.
  */
 
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as fs from "fs/promises";
-import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as path from "path";
 import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
 import { avatarPoolDir } from "../agent-provision.js";
@@ -163,15 +162,23 @@ export function createAvatarSetTool(callerAgentId?: string) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "write_failed", message: err.message }) }] };
       }
 
-      // Ensure identity.avatar is set in config
-      if (!agent.identity) agent.identity = {};
-      if (agent.identity.avatar !== AVATAR_FILENAME) {
-        agent.identity.avatar = AVATAR_FILENAME;
-        try {
-          await writeConfigAtomic(getConfigPath(), config);
-        } catch {
-          // Non-fatal
-        }
+      // Ensure identity.avatar is set in config -- under the shared lock with
+      // a fresh read and a runtime snapshot refresh (#139). The old raw write
+      // persisted a config object read before the file write above (lost-update
+      // risk against concurrent writers) and was invisible to the running
+      // gateway, whose next own write could revert it via the stale-snapshot
+      // mirror.
+      try {
+        await mutateConfigFile((fresh) => {
+          const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
+          if (!entry) return SKIP_WRITE;
+          if (!entry.identity) entry.identity = {};
+          if (entry.identity.avatar === AVATAR_FILENAME) return SKIP_WRITE;
+          entry.identity.avatar = AVATAR_FILENAME;
+          return true;
+        });
+      } catch {
+        // Non-fatal -- the avatar file itself was written
       }
 
       // Live UI nudge: agents.updated makes every open UI refetch agent

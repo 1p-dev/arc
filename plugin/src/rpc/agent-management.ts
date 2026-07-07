@@ -1,9 +1,8 @@
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as fs from "fs/promises";
-import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getConfigPath, getWorkspacesDir, statePath } from "../openclaw-paths.js";
+import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
 
 import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
@@ -192,11 +191,19 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       respond(false, { error: "write_failed", message: err.message }); return;
     }
 
-    // Update identity.avatar in config if not already set
-    if (!agentEntry.identity) agentEntry.identity = {};
-    agentEntry.identity.avatar = "avatar.webp";
+    // Update identity.avatar in config -- under the shared lock with a fresh
+    // read and a runtime snapshot refresh (#139). The old raw write persisted
+    // the stale pre-read config (lost-update risk) and was invisible to the
+    // running gateway until restart.
     try {
-      await writeConfigAtomic(configPath, config);
+      await mutateConfigFile((fresh) => {
+        const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
+        if (!entry) return SKIP_WRITE;
+        if (!entry.identity) entry.identity = {};
+        if (entry.identity.avatar === "avatar.webp") return SKIP_WRITE;
+        entry.identity.avatar = "avatar.webp";
+        return true;
+      });
     } catch {
       // Non-fatal -- file was written
     }

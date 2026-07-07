@@ -40,17 +40,12 @@
 //
 // Idempotent: subsequent runs on a fresh config are no-ops.
 
-import { composeAgentsIntoConfig } from "./config-write.js";
-import * as fs from "node:fs/promises";
-import * as path from "node:path";
-
-import { writeConfigAtomic } from "./config-atomic-write.js";
+import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 import {
   CURATED_ANTHROPIC_MODELS,
   CURATED_CODEX_MODELS,
   CURATED_OPENAI_MODELS,
 } from "openclaw/plugin-sdk/curated-models";
-import { getConfigPath } from "./openclaw-paths.js";
 import { isRemovedModel } from "./removed-models.js";
 
 // --- Provider flagship + curated lookup ------------------------------------
@@ -182,63 +177,59 @@ export async function checkAndFixModelRouting(params: {
   apply?: boolean;
 }): Promise<ModelRoutingCheckResult> {
   const apply = params.apply ?? true;
-  // Use the central resolver so OPENCLAW_CONFIG_PATH (if set) wins, not just
-  // `<params.stateDir>/openclaw.json`. params.stateDir is retained on the
-  // signature for callers that pass it for logging / scoping.
-  const configPath = getConfigPath();
 
-  let raw: string;
-  try {
-    raw = await fs.readFile(configPath, "utf-8");
-  } catch {
-    // Pre-onboarding: no config yet. Nothing to do.
-    return { scanned: false, edits: [], written: false };
-  }
-
-  let config: unknown;
-  try {
-    config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>);
-  } catch (err) {
-    params.logger.warn(`[model-routing] could not parse ${configPath}: ${String(err)}`);
-    return { scanned: false, edits: [], written: false };
-  }
-
+  // Locked read-modify-write with a runtime snapshot refresh (#139):
+  // mutateConfigFile resolves the config via the central path (so
+  // OPENCLAW_CONFIG_PATH wins -- params.stateDir is retained on the signature
+  // for logging/scoping), reads fresh under the shared lock, composes the
+  // per-agent registration files, and persists via the SDK writeConfigFile so
+  // the running gateway sees the rewritten pins immediately. The raw write it
+  // replaces was invisible to the pinned runtime snapshot and could be
+  // clobbered by the gateway's next own write. Dry-run and no-edit passes map
+  // to SKIP_WRITE (no write at all). Fail-open: any error defers to the next
+  // boot.
   const edits: Edit[] = [];
-  walk(config, "", edits);
-
-  if (edits.length === 0) {
-    return { scanned: true, edits: [], written: false };
-  }
-
-  for (const edit of edits) {
-    if (edit.action === "replace") {
-      params.logger.warn(
-        `[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after}`,
-      );
-    } else if (edit.reason === "removed") {
-      params.logger.warn(
-        `[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`,
-      );
-    } else {
-      params.logger.warn(
-        `[model-routing] stale pin ${edit.path}: ${edit.before} (dropped, no flagship available)`,
-      );
-    }
-  }
-
-  if (!apply) {
-    params.logger.info(`[model-routing] dry-run: ${edits.length} stale pin(s) found, not written`);
-    return { scanned: true, edits, written: false };
-  }
-
   try {
-    await writeConfigAtomic(configPath, config);
-    params.logger.info(`[model-routing] rewrote ${edits.length} stale pin(s) in ${configPath}`);
+    const outcome = await mutateConfigFile((config) => {
+      walk(config, "", edits);
+      if (edits.length === 0 || !apply) return SKIP_WRITE;
+      return true;
+      // Generous lock budget: boot writers queue on the shared config lock.
+    }, { lockTimeoutMs: 60_000 });
+
+    for (const edit of edits) {
+      if (edit.action === "replace") {
+        params.logger.warn(
+          `[model-routing] stale pin ${edit.path}: ${edit.before} -> ${edit.after}`,
+        );
+      } else if (edit.reason === "removed") {
+        params.logger.warn(
+          `[model-routing] withdrawn model ${edit.path}: ${edit.before} (dropped)`,
+        );
+      } else {
+        params.logger.warn(
+          `[model-routing] stale pin ${edit.path}: ${edit.before} (dropped, no flagship available)`,
+        );
+      }
+    }
+
+    if (edits.length === 0) {
+      return { scanned: true, edits: [], written: false };
+    }
+    if (outcome === SKIP_WRITE) {
+      params.logger.info(`[model-routing] dry-run: ${edits.length} stale pin(s) found, not written`);
+      return { scanned: true, edits, written: false };
+    }
+    params.logger.info(`[model-routing] rewrote ${edits.length} stale pin(s) in the config`);
     return { scanned: true, edits, written: true };
   } catch (err) {
-    params.logger.warn(
-      `[model-routing] failed to write ${configPath}: ${err instanceof Error ? err.message : String(err)}`,
-    );
-    return { scanned: true, edits, written: false };
+    // Pre-onboarding (no config yet) is normal and silent; an unparseable
+    // config or write failure is worth a warn. Either way, defer to next boot.
+    if ((err as { code?: string })?.code !== "ENOENT") {
+      params.logger.warn(
+        `[model-routing] could not parse or write the config: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return { scanned: false, edits: [], written: false };
   }
 }
