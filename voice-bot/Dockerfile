@@ -18,6 +18,20 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# Pipecat's sentence aggregation (match_endofsentence, used on every TTS
+# response) tokenizes with NLTK and needs the punkt_tab data at runtime.
+# Without it every ElevenLabs voice reply fails with "Resource 'punkt_tab'
+# not found" (issue #93). Bake it into the image; /usr/local/share/nltk_data
+# is on NLTK's default search path, and NLTK_DATA pins it explicitly.
+# raise_on_error=True instead of `python -m nltk.downloader`: the CLI falls
+# into an interactive "Retry? [n/y/e]" prompt on any install error, which
+# EOFErrors in a non-interactive build; raise_on_error fails fast instead.
+# The second command asserts the data actually resolves, so a bad download
+# fails the build rather than resurfacing as a runtime voice failure.
+ENV NLTK_DATA=/usr/local/share/nltk_data
+RUN python -c "import nltk; nltk.download('punkt_tab', download_dir='/usr/local/share/nltk_data', raise_on_error=True)" \
+    && python -c "import nltk.data; nltk.data.find('tokenizers/punkt_tab/english/')"
+
 ARG BUILD_VERSION=0.0.0
 # Version stamp. CI release builds -- the images rolled to k8s -- pass the git
 # release tag (e.g. 0.3.23). Every other build leaves the bare 0.0.0 sentinel;
