@@ -769,6 +769,31 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
   let configRecoveryAttempted = false;
 
+  // Full-schema gate for schema-invalid recovery triggers: a destructive
+  // backup swap is only worth it when the backup would itself load cleanly.
+  // If every backup fails validation the same way, the failure is
+  // environmental (wrong user, blocked plugin dirs, missing mounts) and the
+  // live file must be left alone. Runs the same parse -> includes -> env
+  // substitution -> plugin validation pipeline as a real load, but against a
+  // COPY of the environment: resolveConfigForRead applies config.env to the
+  // env object it is given, and a merely-candidate config must not leak env
+  // vars into this process.
+  function candidateValidatesCleanly(candidateRaw: string): boolean {
+    try {
+      const parsedRes = parseConfigJson5(candidateRaw, deps.json5);
+      if (!parsedRes.ok) return false;
+      const envCopy = { ...deps.env };
+      const readResolution = resolveConfigForRead(
+        resolveConfigIncludesForRead(parsedRes.parsed, configPath, deps),
+        envCopy,
+      );
+      return validateConfigObjectWithPlugins(readResolution.resolvedConfigRaw, { env: envCopy })
+        .ok;
+    } catch {
+      return false;
+    }
+  }
+
   function loadConfig(): OpenClawConfig {
     try {
       maybeLoadDotEnvForConfig(deps.env);
@@ -930,10 +955,19 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
       ) {
         configRecoveryAttempted = true;
         const reason = describeRecoveryReason(err);
-        const recovery = recoverConfigFromBackupRing(configPath, reason, {
-          fs: deps.fs,
-          json5: deps.json5,
-        });
+        const recovery = recoverConfigFromBackupRing(
+          configPath,
+          reason,
+          {
+            fs: deps.fs,
+            json5: deps.json5,
+          },
+          // Schema failures get the full-validation candidate gate; parse
+          // failures keep parse-ok-only (any parseable backup beats garbage).
+          error?.code === "INVALID_CONFIG"
+            ? { validateCandidate: candidateValidatesCleanly }
+            : undefined,
+        );
         if (recovery) {
           deps.logger.warn(
             `Config recovery: ${reason}; restored from ${path.basename(recovery.restoredFrom)} ` +
@@ -1098,10 +1132,15 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           const reason = firstIssue
             ? `schema-invalid: ${firstIssue.path || "<root>"}: ${firstIssue.message}`
             : "schema-invalid";
-          const recovery = recoverConfigFromBackupRing(configPath, reason, {
-            fs: deps.fs,
-            json5: deps.json5,
-          });
+          const recovery = recoverConfigFromBackupRing(
+            configPath,
+            reason,
+            {
+              fs: deps.fs,
+              json5: deps.json5,
+            },
+            { validateCandidate: candidateValidatesCleanly },
+          );
           if (recovery) {
             deps.logger.warn(
               `Config recovery: ${reason}; restored from ${path.basename(recovery.restoredFrom)} ` +

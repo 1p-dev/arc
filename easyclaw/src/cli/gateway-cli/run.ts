@@ -10,6 +10,7 @@ import {
   resolveStateDir,
   resolveGatewayPort,
 } from "../../config/config.js";
+import { enableConfigRecoveryForThisProcess } from "../../config/io-recovery.js";
 import { hasConfiguredSecretInput } from "../../config/types.secrets.js";
 import { resolveGatewayAuth } from "../../gateway/auth.js";
 import { startGatewayServer } from "../../gateway/server.js";
@@ -163,6 +164,11 @@ function resolveGatewayRunOptions(opts: GatewayRunOpts, command?: Command): Gate
 
 async function runGatewayCommand(opts: GatewayRunOpts) {
   coreBootMark("cli-entry"); // uptime here = node start + bundle load/eval (pre-main)
+  // Destructive config recovery (backup-ring restore) is gateway-only: a
+  // crash-looping gateway is worse than a one-write-back restore, but no other
+  // process gets to rewrite the config it merely failed to read. Must be set
+  // before the first loadConfig() below.
+  enableConfigRecoveryForThisProcess();
   const isDevProfile = process.env.OPENCLAW_PROFILE?.trim().toLowerCase() === "dev";
   const devMode = Boolean(opts.dev) || isDevProfile;
   if (opts.reset && !devMode) {

@@ -26,6 +26,7 @@ import {
   setRuntimeConfigSnapshot,
   writeConfigFile,
 } from "../config/config.js";
+import { enableConfigRecoveryForThisProcess } from "../config/io-recovery.js";
 import { formatConfigIssueLines } from "../config/issue-format.js";
 import { resolveConfigPath } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
@@ -379,6 +380,11 @@ export async function startGatewayServer(
 
   // Recompute degraded-boot state fresh for this boot (covers in-process restarts).
   clearStartupDegraded();
+
+  // The gateway is the one process allowed to run destructive config recovery
+  // (backup-ring restore). The CLI entry arms this before its own loadConfig;
+  // arming here as well covers programmatic embedders and in-process restarts.
+  enableConfigRecoveryForThisProcess();
 
   // Ensure all default port derivations (browser/canvas) see the actual runtime port.
   process.env.OPENCLAW_GATEWAY_PORT = String(port);
