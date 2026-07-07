@@ -135,6 +135,20 @@ function coerceErrorKind(value: unknown): string | undefined {
   return typeof kind === "string" && TOOL_ERROR_KINDS.has(kind) ? kind : undefined;
 }
 
+/**
+ * Abort synthetics: when a run is aborted mid-call (user Stop, a superseding
+ * message, sessions_yield, a timeout) the gateway pairs each pending tool call
+ * with a synthetic error result -- "Not run: <reason> Re-run if still needed."
+ * or the bare legacy "Aborted". Producer: easyclaw/src/agents/pi-tools.abort.ts
+ * (message shape mirrored here, not imported -- the plugin bundle cannot reach
+ * easyclaw/src). Nothing actually failed and there is nothing to learn, so
+ * these classify as exploratory: without this, every user Stop stamped the
+ * save-the-lesson banner onto the synthetic result and armed the MANDATORY
+ * system-prompt warning -- nudging the agent to immediately re-run the very
+ * tools the user had just stopped (seen on tenant 8192a3b5, 2026-07-07).
+ */
+const ABORT_SYNTHETIC_MESSAGE_REGEX = /^\s*(?:Not run:|Aborted\b)/;
+
 const EXPLORATORY_ERROR_CODES: ReadonlySet<string> = new Set([
   // Resource probes: file/path doesn't exist, search returned nothing.
   // workspace_read_file / workspace_search / context_search / agent_inspect
@@ -192,13 +206,22 @@ export function detectToolFailure(input: {
     const r = input.result ?? input.content;
     // isError flag bypasses the exploratory check -- runtime flagged
     // this as an error; assume the agent should learn from it. EXCEPT
-    // "Tool X not found" / "is not available", which is owned by the
-    // loop tracker, not the save-the-lesson ceremony (see regex note above).
+    // "Tool X not found" / "is not available" (owned by the loop tracker,
+    // not the save-the-lesson ceremony -- see regex note above) and abort
+    // synthetics ("Not run: ..." -- nothing ran, nothing to learn).
     const summary = summariseError(typeof r === "string" ? r : JSON.stringify(r ?? "isError flag"));
-    return { summary, exploratory: TOOL_NOT_FOUND_MESSAGE_REGEX.test(summary) };
+    return {
+      summary,
+      exploratory:
+        TOOL_NOT_FOUND_MESSAGE_REGEX.test(summary) ||
+        ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary),
+    };
   }
   if (input?.error) {
-    return { summary: summariseError(input.error), exploratory: false };
+    const summary = summariseError(input.error);
+    // A thrown AbortError lands here as a plain error field; same abort
+    // synthetic, same classification (see ABORT_SYNTHETIC_MESSAGE_REGEX).
+    return { summary, exploratory: ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) };
   }
   // Structured details envelope — the authoritative discriminator for tools that
   // RETURN a failure ({status:"error"}) rather than throw. The content/text scan
@@ -281,6 +304,12 @@ export function detectToolFailure(input: {
   // "Tool X not found" on its own doesn't match the shell-error markers above,
   // but it IS a failure the loop tracker must see surfaced as exploratory.
   if (text && TOOL_NOT_FOUND_MESSAGE_REGEX.test(text)) {
+    return { summary: summariseError(text), exploratory: true };
+  }
+  // An abort synthetic that arrives text-only (no isError flag) is still a
+  // non-run, not a success -- classify it exploratory so the success-after-
+  // failure hint cannot fire on it.
+  if (text && ABORT_SYNTHETIC_MESSAGE_REGEX.test(text)) {
     return { summary: summariseError(text), exploratory: true };
   }
   return null;
