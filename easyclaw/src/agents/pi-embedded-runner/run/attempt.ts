@@ -240,7 +240,7 @@ async function waitForSessionsYieldAbortSettle(params: {
 }
 
 // Return a synthetic aborted response so pi-agent-core unwinds without a real provider call.
-function createYieldAbortedResponse(model: { api?: string; provider?: string; id?: string }): {
+function createAbortedStreamResponse(model: { api?: string; provider?: string; id?: string }): {
   [Symbol.asyncIterator]: () => AsyncGenerator<never, void, unknown>;
   result: () => Promise<{
     role: "assistant";
@@ -2585,9 +2585,19 @@ export async function runEmbeddedAttempt(
 
       const innerStreamFn = activeSession.agent.streamFn;
       activeSession.agent.streamFn = (model, context, options) => {
-        const signal = runAbortController.signal as AbortSignal & { reason?: unknown };
-        if (yieldDetected && signal.aborted && signal.reason === "sessions_yield") {
-          return createYieldAbortedResponse(model) as unknown as Awaited<
+        const signal = runAbortController.signal as AbortSignal;
+        // Short-circuit EVERY provider call once this attempt's run signal has
+        // tripped -- not just the sessions_yield pre-empt this guard was built
+        // for. pi's own Agent.abort() is non-sticky (each loop gets a fresh
+        // AbortController), so an abort landing during the tool phase (user
+        // Stop, timeout) would otherwise let the loop run one more full LLM
+        // round-trip before unwinding -- fresh loops kicked by agent-session's
+        // continue() included. runAbortController is per-attempt and sticky
+        // (it only ever aborts to end the attempt: yield, timeout, gateway
+        // abort), so this closes that window without touching the vendored
+        // loop.
+        if (signal.aborted) {
+          return createAbortedStreamResponse(model) as unknown as Awaited<
             ReturnType<typeof innerStreamFn>
           >;
         }

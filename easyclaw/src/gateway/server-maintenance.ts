@@ -125,7 +125,10 @@ export function startGatewayMaintenanceTimers(params: {
           broadcast: params.broadcast,
           nodeSendToSession: params.nodeSendToSession,
         },
-        { runId, sessionKey: entry.sessionKey, stopReason: "timeout" },
+        // request_timeout, not the default user_stop: this is the expiry
+        // sweeper, and the abort reason drives user-facing copy ("You
+        // stopped this response.") plus the tool-call synthetics.
+        { runId, sessionKey: entry.sessionKey, stopReason: "timeout", abortReason: "request_timeout" },
       );
     }
 

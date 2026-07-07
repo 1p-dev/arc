@@ -138,8 +138,8 @@ function coerceErrorKind(value: unknown): string | undefined {
 /**
  * Abort synthetics: when a run is aborted mid-call (user Stop, a superseding
  * message, sessions_yield, a timeout) the gateway pairs each pending tool call
- * with a synthetic error result -- "Not run: <reason> Re-run if still needed."
- * or the bare legacy "Aborted". Producer: easyclaw/src/agents/pi-tools.abort.ts
+ * with a synthetic error result -- "Not run: <reason-specific guidance>" or
+ * the bare legacy "Aborted". Producer: easyclaw/src/agents/pi-tools.abort.ts
  * (message shape mirrored here, not imported -- the plugin bundle cannot reach
  * easyclaw/src). Nothing actually failed and there is nothing to learn, so
  * these classify as exploratory: without this, every user Stop stamped the
