@@ -138,10 +138,17 @@ export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md"
  *      agent-provision.ts -- it rewrites any prompt-config.json that
  *      still has these entries on disk, so the file matches the runtime.
  *
- * To retire another force-loaded skill: add its name here. No new
- * migration code needed; the existing path catches it on next boot.
+ * To retire another force-loaded skill: add its name here. For a RENAME,
+ * add the OLD name (the new one arrives via the role defaults / baseline
+ * merge). No new migration code needed; the existing path catches it on
+ * next boot.
  */
-export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = ["agent-core", "work-router"];
+export const DEPRECATED_FORCE_LOADED_SKILLS: readonly string[] = [
+  "agent-core",     // -> split into the nano-* skills (2026-04-16)
+  "work-router",    // demoted to hint-only
+  "nano-handoff",   // -> nano-delegate (handoff removal, 2026-06-29)
+  "agent-security", // -> nano-agent-security (nano-* rename, 2026-07-01)
+];
 
 /**
  * Tool force-load entries that must never survive into the prompt, even from
