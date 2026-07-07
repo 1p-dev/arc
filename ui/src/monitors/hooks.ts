@@ -6,7 +6,10 @@ import type { ResourceMonitor } from "./resource-monitor";
 import type { AgentEntry, AgentsState } from "./agents";
 import type { SkillEntry, SkillsState } from "./skills";
 import type { MemorySystemRow, MemorySystemsState } from "./memory-systems";
-import { agentsMonitor, skillsMonitor, memorySystemsMonitor } from "./instances";
+import type { SystemResourcesState } from "./system-resources";
+import { agentsMonitor, skillsMonitor, memorySystemsMonitor, systemResourcesMonitor } from "./instances";
+import { useGatewayStatus } from "../gateway/hooks";
+import { useVisiblePolling } from "../gateway/useVisiblePolling";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
 import { loadServerConfig, invalidateServerConfig } from "../gateway/serverConfigCache";
@@ -113,6 +116,49 @@ export function useMemorySystemsMonitor(): MonitorSnapshot<MemorySystemsState> {
 export function useMemorySystemList(): MemorySystemRow[] {
   const { data } = useMemorySystemsMonitor();
   return data?.systems ?? [];
+}
+
+// ---------------------------------------------------------------------------
+// System resources convenience hook
+// ---------------------------------------------------------------------------
+
+// Like the skills monitor, started LAZILY on first use (topbar chip / System
+// page mount) -- but ALSO capability-gated: `system.resources.status` only
+// exists on gateways that ship the resource sampler, so against an older
+// gateway the monitor never starts, the chip renders null, and no failed RPCs
+// are issued. The gate re-checks on every status flip because `features` is
+// only populated after hello-ok.
+let systemResourcesMonitorStarted = false;
+
+export function useSystemResources(): MonitorSnapshot<SystemResourcesState> {
+  const gw = useContext(GatewayContext);
+  const { status } = useGatewayStatus();
+
+  useEffect(() => {
+    const maybeStart = () => {
+      if (systemResourcesMonitorStarted) return;
+      if (gw.status !== "connected") return;
+      if (!(gw.features?.methods ?? []).includes("system.resources.status")) return;
+      systemResourcesMonitorStarted = true;
+      systemResourcesMonitor.start(gw);
+    };
+    maybeStart();
+    return gw.onStatus(maybeStart);
+  }, [gw]);
+
+  // The pressure broadcast only fires on state FLIPS, so without this poll the
+  // numbers would freeze at the connect-time snapshot. 15s tracks the server's
+  // 10s sampler closely enough for a topbar gauge, and the hook suspends while
+  // the tab is hidden.
+  useVisiblePolling(
+    () => {
+      if (systemResourcesMonitorStarted) void systemResourcesMonitor.refresh();
+    },
+    status === "connected",
+    15_000,
+  );
+
+  return useMonitor(systemResourcesMonitor);
 }
 
 // ---------------------------------------------------------------------------

@@ -23,6 +23,8 @@ import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
+import { PressureBanner } from "./system-resources/PressureBanner";
+import { SystemResourcesChip } from "./system-resources/SystemResourcesChip";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
@@ -51,6 +53,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
+  "/manage/system": { title: "System", subtitle: "CPU, memory, and gateway resource usage" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
   "/debug/sessions": { title: "Sessions", subtitle: "Session inspector" },
   "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
@@ -1835,6 +1838,7 @@ export default function Layout() {
           <div className="hidden md:flex items-stretch self-stretch gap-0.5 text-sm">
             <HeaderUsageIndicator />
             <GatewayClientsChip />
+            <SystemResourcesChip />
           </div>
         </header>
         {/* Bottom row: sidebar (left) + main content (right). The sidebar
@@ -1924,6 +1928,7 @@ export default function Layout() {
           }}
         >
           <PluginBanner />
+          <PressureBanner />
           {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
               around the Outlet so the topbar + sidebar stay mounted while a
               page chunk downloads; only the content area shows the loader. */}

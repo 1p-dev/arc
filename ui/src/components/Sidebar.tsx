@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, List, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
@@ -858,6 +858,7 @@ const manageNavItems: NavItem[] = [
   { to: "/manage/messaging", label: "Communications", icon: PlugZap },
   { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/usage", label: "Usage", icon: BarChart3 },
+  { to: "/manage/system", label: "System", icon: Cpu },
   { to: "/activity", label: "Messages", icon: MessageSquare },
 ];
 

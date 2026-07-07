@@ -1,0 +1,282 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { createElement } from "react";
+import { renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { GatewayContext } from "@/gateway/store";
+import { useSystemResources } from "@/monitors/hooks";
+import {
+  appendRingPoint,
+  isStale,
+  pressureTone,
+  RECENT_RING_CAP,
+  SystemResourcesMonitor,
+  type ResourceSnapshot,
+  type SystemResourcesRingPoint,
+} from "@/monitors/system-resources";
+
+// ---------------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------------
+
+function makeSnapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
+  return {
+    v: 1,
+    atMs: 1_000_000,
+    state: "ok",
+    sampleIntervalMs: 10_000,
+    cgroupMode: "v2",
+    memory: {
+      currentBytes: 900_000_000,
+      workingSetBytes: 800_000_000,
+      limitBytes: 2_000_000_000,
+      fraction: 0.4,
+    },
+    cpu: { percent: 12.4, throttledPercent: 0, cpuLimit: 2 },
+    activity: { activeTasks: 1, queuedTasks: 0 },
+    topProcesses: [{ pid: 42, ppid: 1, name: "faster-whisper", rssBytes: 300_000_000 }],
+    projectedMsToLimit: null,
+    ...overrides,
+  };
+}
+
+const HISTORY_SAMPLES = [
+  { atMs: 980_000, memUsedBytes: 780_000_000, memLimitBytes: 2_000_000_000, cpuPercent: 10 },
+  { atMs: 990_000, memUsedBytes: 790_000_000, memLimitBytes: 2_000_000_000, cpuPercent: 11 },
+];
+
+class MockGatewayClient {
+  status = "connected";
+  error = null;
+  snapshot = null;
+  serverInfo = null;
+  features: { methods: string[]; events: string[] } | null = {
+    methods: ["system.resources.status", "system.resources.history", "system.resources.events"],
+    events: ["system.resources.pressure"],
+  };
+  statusPayload: Record<string, unknown> = {
+    available: true,
+    stale: false,
+    snapshot: makeSnapshot(),
+  };
+  statusFails = false;
+
+  private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
+  private statusSubs = new Set<(status: string, error?: string) => void>();
+
+  request = vi.fn(async (method: string) => {
+    switch (method) {
+      case "system.resources.status":
+        if (this.statusFails) {
+          return { ok: false, error: { code: "UNAVAILABLE", message: "boom" } };
+        }
+        return { ok: true, payload: this.statusPayload };
+      case "system.resources.history":
+        return { ok: true, payload: { resolution: 0, samples: HISTORY_SAMPLES } };
+      default:
+        return { ok: true, payload: {} };
+    }
+  });
+
+  on(event: string, handler: (payload: unknown) => void) {
+    let handlers = this.eventSubs.get(event);
+    if (!handlers) {
+      handlers = new Set();
+      this.eventSubs.set(event, handlers);
+    }
+    handlers.add(handler);
+    return () => {
+      handlers?.delete(handler);
+    };
+  }
+
+  onStatus(handler: (status: string, error?: string) => void) {
+    this.statusSubs.add(handler);
+    return () => {
+      this.statusSubs.delete(handler);
+    };
+  }
+
+  emitStatus(status: string, error?: string) {
+    this.status = status;
+    for (const handler of this.statusSubs) handler(status, error);
+  }
+
+  emit(event: string, payload: unknown) {
+    const handlers = this.eventSubs.get(event);
+    if (!handlers) return;
+    for (const handler of handlers) handler(payload);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Monitor
+// ---------------------------------------------------------------------------
+
+describe("SystemResourcesMonitor", () => {
+  it("maps the status payload and seeds the sparkline ring from raw history", async () => {
+    const gateway = new MockGatewayClient();
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+
+    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+    const data = monitor.data!;
+    expect(data.available).toBe(true);
+    expect(data.stale).toBe(false);
+    expect(data.snapshot?.atMs).toBe(1_000_000);
+    expect(data.snapshot?.memory.fraction).toBe(0.4);
+    expect(typeof data.lastReceivedAtMs).toBe("number");
+    // 2 history points + the live snapshot appended (deduped by atMs).
+    expect(data.recent.map((p) => p.atMs)).toEqual([980_000, 990_000, 1_000_000]);
+    expect(gateway.request).toHaveBeenCalledWith("system.resources.status", {});
+    expect(gateway.request).toHaveBeenCalledWith(
+      "system.resources.history",
+      expect.objectContaining({ resolution: 0 }),
+    );
+  });
+
+  it("surfaces the RPC error message when status fails", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.statusFails = true;
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+
+    await vi.waitFor(() => expect(monitor.error).toBe("boom"));
+    expect(monitor.data).toBeNull();
+  });
+
+  it("applyEvent replaces the snapshot from a pressure broadcast and extends the ring", async () => {
+    const gateway = new MockGatewayClient();
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+
+    gateway.emit("system.resources.pressure", {
+      snapshot: makeSnapshot({ atMs: 1_010_000, state: "high" }),
+      previous: "ok",
+    });
+
+    expect(monitor.data?.snapshot?.state).toBe("high");
+    expect(monitor.data?.recent.at(-1)?.atMs).toBe(1_010_000);
+    expect(monitor.data?.stale).toBe(false);
+  });
+
+  it("ignores pressure broadcasts before any baseline snapshot exists", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.statusFails = true;
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.error).toBe("boom"));
+
+    gateway.emit("system.resources.pressure", {
+      snapshot: makeSnapshot({ atMs: 1_010_000, state: "critical" }),
+      previous: "ok",
+    });
+
+    expect(monitor.data).toBeNull();
+  });
+
+  it("re-baselines after a reconnect (data cleared, then refetched)", async () => {
+    const gateway = new MockGatewayClient();
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+
+    gateway.emitStatus("disconnected");
+    expect(monitor.data).toBeNull();
+
+    gateway.emitStatus("connected");
+    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+    // Status fetched once per connection.
+    const statusCalls = gateway.request.mock.calls.filter(
+      (c) => c[0] === "system.resources.status",
+    );
+    expect(statusCalls).toHaveLength(2);
+    // Ring reseeded from history after the wipe, not carried across.
+    expect(monitor.data?.recent.map((p) => p.atMs)).toEqual([980_000, 990_000, 1_000_000]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+describe("isStale", () => {
+  it("flips strictly beyond 2.5x the sample interval", () => {
+    expect(isStale(0, 10_000, 24_999)).toBe(false);
+    expect(isStale(0, 10_000, 25_000)).toBe(false); // boundary is not stale
+    expect(isStale(0, 10_000, 25_001)).toBe(true);
+  });
+});
+
+describe("pressureTone", () => {
+  it("maps the four server states onto the three UI tones", () => {
+    expect(pressureTone("ok")).toBe("ok");
+    expect(pressureTone("elevated")).toBe("warn");
+    expect(pressureTone("high")).toBe("bad");
+    expect(pressureTone("critical")).toBe("bad");
+  });
+});
+
+describe("appendRingPoint", () => {
+  it("dedupes on atMs and caps the ring length", () => {
+    const snap = makeSnapshot({ atMs: 5_000 });
+    let ring: SystemResourcesRingPoint[] = [];
+    ring = appendRingPoint(ring, snap);
+    expect(ring).toHaveLength(1);
+    // Same sample again (poll faster than the sampler) -- no duplicate.
+    ring = appendRingPoint(ring, snap);
+    expect(ring).toHaveLength(1);
+
+    for (let i = 1; i <= RECENT_RING_CAP + 5; i++) {
+      ring = appendRingPoint(ring, makeSnapshot({ atMs: 5_000 + i * 10_000 }));
+    }
+    expect(ring).toHaveLength(RECENT_RING_CAP);
+    // Oldest points dropped, newest kept.
+    expect(ring.at(-1)?.atMs).toBe(5_000 + (RECENT_RING_CAP + 5) * 10_000);
+  });
+
+  it("returns the ring unchanged for a null snapshot", () => {
+    const ring = [{ atMs: 1, cpuPercent: null, memUsedBytes: null, memLimitBytes: null }];
+    expect(appendRingPoint(ring, null)).toBe(ring);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// useSystemResources capability gate
+// ---------------------------------------------------------------------------
+
+function createWrapper(gateway: MockGatewayClient) {
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return createElement(GatewayContext.Provider, { value: gateway as never }, children);
+  };
+}
+
+describe("useSystemResources", () => {
+  // Order matters: the lazy-start flag in monitors/hooks.ts is module-level,
+  // so the "does not start" case must run before the "starts" case.
+  it("does NOT start the monitor when the gateway lacks the capability", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.features = { methods: ["health"], events: [] };
+    const { result } = renderHook(() => useSystemResources(), {
+      wrapper: createWrapper(gateway),
+    });
+
+    // Give any wrongly-scheduled fetch a beat to fire.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(gateway.request).not.toHaveBeenCalled();
+    expect(result.current.data).toBeNull();
+  });
+
+  it("starts the monitor once connected with the capability advertised", async () => {
+    const gateway = new MockGatewayClient();
+    const { result } = renderHook(() => useSystemResources(), {
+      wrapper: createWrapper(gateway),
+    });
+
+    await waitFor(() => expect(result.current.data).not.toBeNull());
+    expect(gateway.request).toHaveBeenCalledWith("system.resources.status", {});
+    expect(result.current.data?.snapshot?.state).toBe("ok");
+  });
+});

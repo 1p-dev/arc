@@ -65,6 +65,9 @@ const Backups = lazyWithRetry(() => import("./pages/Backups"));
 const Devices = lazyWithRetry(() => import("./pages/Devices"));
 const AutomationsHub = lazyWithRetry(() => import("./pages/AutomationsHub"));
 const Observe = lazyWithRetry(() => import("./pages/Observe"));
+// Carries recharts -- must stay lazy so the chart library never lands in the
+// initial bundle (the topbar chip uses a hand-rolled SVG sparkline instead).
+const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
 
 const queryClient = new QueryClient();
 
@@ -148,6 +151,7 @@ const App = () => (
                     <Route path="/devices" element={<Devices />} />
                     <Route path="/automations" element={<AutomationsHub />} />
                     <Route path="/manage/observe" element={<Observe />} />
+                    <Route path="/manage/system" element={<SystemResources />} />
                     <Route path="/settings/*" element={<Settings />} />
                   </Route>
                   <Route path="/test-bootstrap" element={<TestBootstrapChat />} />

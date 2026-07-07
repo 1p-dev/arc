@@ -1,0 +1,162 @@
+import { useNavigate } from "react-router-dom";
+import { formatBytes } from "@/lib/bytes";
+import {
+  pressureTone,
+  type CgroupMode,
+  type ResourceSnapshot,
+  type SystemResourcesRingPoint,
+} from "@/monitors/system-resources";
+import { Sparkline } from "./Sparkline";
+
+const TIER_LABELS: Record<CgroupMode, string> = {
+  v2: "Container",
+  v1: "Container",
+  none: "Process (dev)",
+};
+
+/** Text tone for the headline numbers, driven by the SERVER pressure state. */
+function toneTextClass(tone: "ok" | "warn" | "bad"): string {
+  if (tone === "bad") return "text-destructive";
+  if (tone === "warn") return "text-[hsl(var(--status-warn))]";
+  return "text-foreground";
+}
+
+/** "2 cores" / "1 core" / "of 0.5 cores" -- fractional quotas read oddly as a
+ *  bare count, so they get the "of" phrasing from the plan's risk note. */
+function coresLabel(cores: number): string {
+  if (Number.isInteger(cores)) return `${cores} ${cores === 1 ? "core" : "cores"}`;
+  return `of ${cores} cores`;
+}
+
+/**
+ * Dropdown body for the topbar system-resources chip. Pure presentation: the
+ * chip owns the trigger, portal shell, and open/close state.
+ */
+export function SystemResourcesPanel({
+  snapshot,
+  recent,
+  stale,
+  onClose,
+}: {
+  snapshot: ResourceSnapshot;
+  recent: SystemResourcesRingPoint[];
+  stale: boolean;
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const tone = pressureTone(snapshot.state);
+  const valueClass = `text-xs tabular-nums font-semibold ${toneTextClass(tone)}`;
+
+  const { memory, cpu, activity } = snapshot;
+
+  // CPU sparkline: 0..1 fractions of the whole envelope. Null samples (first
+  // tick, counter resets) are skipped rather than drawn as zero dips.
+  const cpuValues = recent
+    .filter((s) => s.cpuPercent !== null)
+    .map((s) => (s.cpuPercent as number) / 100);
+
+  // Memory sparkline: fraction of the limit when one exists. Without a limit
+  // there is no meaningful denominator, so normalise against the window's own
+  // peak -- the shape still shows growth, just not headroom.
+  const memLimit = memory.limitBytes && memory.limitBytes > 0 ? memory.limitBytes : null;
+  const memSamples = recent.filter((s) => s.memUsedBytes !== null);
+  const memPeak = Math.max(...memSamples.map((s) => s.memUsedBytes as number), 1);
+  const memValues = memSamples.map((s) => (s.memUsedBytes as number) / (memLimit ?? memPeak));
+
+  return (
+    <div>
+      {/* Title row -- same idiom as the other topbar dropdown panels. */}
+      <div className="px-3 pt-3 pb-1.5 flex items-center justify-between gap-2">
+        <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+          System resources
+        </span>
+        <span className="text-[10px] font-medium text-muted-foreground bg-muted rounded-full px-2 py-0.5">
+          {TIER_LABELS[snapshot.cgroupMode] ?? snapshot.cgroupMode}
+        </span>
+      </div>
+
+      {stale && (
+        <div className="mx-3 mb-1.5 rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2.5 py-1.5 text-[11px] leading-snug text-[hsl(var(--status-warn))]">
+          Readings are stale — no fresh sample from the gateway.
+        </div>
+      )}
+
+      <div className="px-3 pb-2 space-y-3">
+        {/* CPU */}
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-foreground">CPU</span>
+            <span className={valueClass}>
+              {cpu.percent === null ? "–" : `${Math.round(cpu.percent)}%`}
+            </span>
+          </div>
+          <Sparkline values={cpuValues} colorVar="--chart-1" className="h-8 w-full mt-1" />
+          {cpu.cpuLimit !== null && (
+            <div className="text-[10px] text-muted-foreground mt-0.5">
+              {coresLabel(cpu.cpuLimit)}
+            </div>
+          )}
+        </div>
+
+        {/* Memory */}
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-foreground">Memory</span>
+            <span className={valueClass}>
+              {memLimit && memory.fraction !== null
+                ? `${formatBytes(memory.workingSetBytes)} / ${formatBytes(memLimit)} · ${Math.round(memory.fraction * 100)}%`
+                : `${formatBytes(memory.workingSetBytes)} used`}
+            </span>
+          </div>
+          <Sparkline values={memValues} colorVar="--chart-2" className="h-8 w-full mt-1" />
+          {!memLimit && (
+            <div className="text-[10px] text-muted-foreground mt-0.5">no memory limit</div>
+          )}
+        </div>
+      </div>
+
+      {/* Orchestrator activity (task counts from the same sample) */}
+      <div className="border-t border-border px-3 py-2 flex items-center justify-between text-xs">
+        <span className="text-muted-foreground">Tasks</span>
+        <span className="tabular-nums text-foreground">
+          {activity.activeTasks} active · {activity.queuedTasks} queued
+        </span>
+      </div>
+
+      {/* Top processes (largest RSS first, server pre-sorted) */}
+      {snapshot.topProcesses.length > 0 && (
+        <div className="border-t border-border px-3 py-2 space-y-1">
+          <div className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+            Top processes
+          </div>
+          {snapshot.topProcesses.slice(0, 5).map((proc) => (
+            <div key={proc.pid} className="flex items-center justify-between gap-2 text-xs">
+              <span className="min-w-0 truncate text-foreground">
+                {proc.name}
+                <span className="ml-1.5 text-[10px] text-muted-foreground tabular-nums">
+                  {proc.pid}
+                </span>
+              </span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">
+                {formatBytes(proc.rssBytes)}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="border-t border-border">
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            navigate("/manage/system");
+          }}
+          className="w-full px-3 py-2 text-left text-xs font-medium text-primary hover:bg-accent transition-colors"
+        >
+          Open System page →
+        </button>
+      </div>
+    </div>
+  );
+}

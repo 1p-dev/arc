@@ -1,0 +1,228 @@
+import type { GatewayClient } from "../gateway/client";
+import { ResourceMonitor } from "./resource-monitor";
+
+// ---------------------------------------------------------------------------
+// Types (mirror the easyclaw wire shapes -- the UI redeclares, no shared
+// package). Canonical source: easyclaw/src/infra/resource-monitor.ts
+// (ResourceSnapshot) and easyclaw/src/gateway/server-methods/system-resources.ts.
+// ---------------------------------------------------------------------------
+
+export type PressureState = "ok" | "elevated" | "high" | "critical";
+
+/** cgroup envelope the sampler found: full v2, legacy v1, or none (non-Linux
+ *  dev fallback where readings cover the gateway process only). */
+export type CgroupMode = "v2" | "v1" | "none";
+
+export interface ResourceProcess {
+  pid: number;
+  ppid: number | null;
+  name: string;
+  rssBytes: number;
+}
+
+export interface ResourceSnapshot {
+  v: 1;
+  /** Server clock (ms) of the sample. Never compare to Date.now(). */
+  atMs: number;
+  state: PressureState;
+  sampleIntervalMs: number;
+  cgroupMode: CgroupMode;
+  memory: {
+    currentBytes: number;
+    /** current minus inactive file cache -- the OOM-relevant figure. */
+    workingSetBytes: number;
+    /** null when the environment imposes no memory limit. */
+    limitBytes: number | null;
+    /** workingSetBytes / limitBytes in 0..1; null when there is no limit. */
+    fraction: number | null;
+  };
+  cpu: {
+    /** Whole-container CPU%, 0..100; null on the first sample / counter reset. */
+    percent: number | null;
+    throttledPercent: number | null;
+    /** Effective CPU allowance in cores (may be fractional); null = unlimited. */
+    cpuLimit: number | null;
+  };
+  activity: {
+    activeTasks: number;
+    queuedTasks: number;
+  };
+  /** Largest-RSS first, up to 8. */
+  topProcesses: ResourceProcess[];
+  projectedMsToLimit: number | null;
+}
+
+/** Payload of the `system.resources.status` RPC. */
+export interface SystemResourcesStatusPayload {
+  available: boolean;
+  /** Server-side staleness (sampler missed beats by the SERVER's clock). */
+  stale: boolean;
+  snapshot: ResourceSnapshot | null;
+}
+
+/** One point of the client-built sparkline ring. The status RPC carries no
+ *  recent series, so the monitor assembles one: seeded from the raw history
+ *  RPC, then extended with one point per status poll / pressure event. */
+export interface SystemResourcesRingPoint {
+  atMs: number;
+  cpuPercent: number | null;
+  memUsedBytes: number | null;
+  memLimitBytes: number | null;
+}
+
+export interface SystemResourcesState {
+  available: boolean;
+  /** Server-side staleness flag, verbatim from the status RPC. */
+  stale: boolean;
+  snapshot: ResourceSnapshot | null;
+  /** Sparkline ring, oldest to newest, capped at RECENT_RING_CAP. */
+  recent: SystemResourcesRingPoint[];
+  /** CLIENT clock (ms) of when this state last arrived (fetch or event).
+   *  Client-side staleness compares client-to-client, so server/client clock
+   *  skew can never make fresh data look stale (or vice versa). */
+  lastReceivedAtMs: number;
+}
+
+/** Wire payload of the `system.resources.pressure` broadcast (fires on state
+ *  CHANGE only, not per sample). */
+export interface SystemResourcesPressureEvent {
+  snapshot: ResourceSnapshot;
+  previous: PressureState;
+}
+
+// ---------------------------------------------------------------------------
+// Pure helpers (unit-tested)
+// ---------------------------------------------------------------------------
+
+/** True once no payload has arrived for over 2.5x the sampling interval --
+ *  the chip dims and the panel shows its stale banner. Complements the
+ *  server-side `stale` flag: this one catches a dead WS/poll path, the
+ *  server's catches a wedged sampler. All arguments are CLIENT-clock ms. */
+export function isStale(
+  lastReceivedAtMs: number,
+  sampleIntervalMs: number,
+  nowMs: number,
+): boolean {
+  return nowMs - lastReceivedAtMs > 2.5 * sampleIntervalMs;
+}
+
+/** Collapse the four server pressure states into the three UI tones. The
+ *  server's state is the single source of truth -- the UI never re-derives
+ *  thresholds from the raw numbers. */
+export function pressureTone(state: PressureState): "ok" | "warn" | "bad" {
+  switch (state) {
+    case "ok":
+      return "ok";
+    case "elevated":
+      return "warn";
+    case "high":
+    case "critical":
+      return "bad";
+  }
+}
+
+/** ~40 points x 10s sampling covers a little over the 5-minute window the
+ *  dropdown sparklines show. */
+export const RECENT_RING_CAP = 40;
+
+/** Window the ring is seeded with from raw history on first load. */
+export const RECENT_RING_WINDOW_MS = 5 * 60_000;
+
+/** Append the snapshot to the sparkline ring: dedupes on atMs (a poll can
+ *  return the same sample twice inside one 10s server tick) and caps length. */
+export function appendRingPoint(
+  ring: SystemResourcesRingPoint[],
+  snapshot: ResourceSnapshot | null,
+): SystemResourcesRingPoint[] {
+  if (!snapshot) return ring;
+  const last = ring[ring.length - 1];
+  if (last && last.atMs >= snapshot.atMs) return ring;
+  const next = [
+    ...ring,
+    {
+      atMs: snapshot.atMs,
+      cpuPercent: snapshot.cpu.percent,
+      memUsedBytes: snapshot.memory.workingSetBytes,
+      memLimitBytes: snapshot.memory.limitBytes,
+    },
+  ];
+  return next.length > RECENT_RING_CAP ? next.slice(next.length - RECENT_RING_CAP) : next;
+}
+
+// ---------------------------------------------------------------------------
+// Monitor
+// ---------------------------------------------------------------------------
+
+interface HistorySamplesPayload {
+  samples?: Array<{
+    atMs: number;
+    memUsedBytes: number | null;
+    memLimitBytes: number | null;
+    cpuPercent: number | null;
+  }>;
+}
+
+export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState> {
+  protected async fetchData(gw: GatewayClient): Promise<SystemResourcesState> {
+    const res = await gw.request("system.resources.status", {});
+    if (!res.ok || !res.payload) {
+      throw new Error(res.error?.message ?? "system.resources.status failed");
+    }
+    const payload = res.payload as SystemResourcesStatusPayload;
+
+    // Sparkline ring: carried across refreshes; seeded from raw history once
+    // (first load and after a reconnect, when the base class nulls the data).
+    let recent = this.data?.recent ?? [];
+    if (recent.length === 0 && payload.snapshot) {
+      try {
+        const hist = await gw.request("system.resources.history", {
+          fromMs: Date.now() - RECENT_RING_WINDOW_MS,
+          resolution: 0,
+        });
+        if (hist.ok && hist.payload) {
+          recent = ((hist.payload as HistorySamplesPayload).samples ?? []).map((s) => ({
+            atMs: s.atMs,
+            cpuPercent: s.cpuPercent,
+            memUsedBytes: s.memUsedBytes,
+            memLimitBytes: s.memLimitBytes,
+          }));
+        }
+      } catch {
+        // Seeding is best-effort -- the ring still grows one point per poll.
+      }
+    }
+
+    return {
+      available: payload.available,
+      stale: payload.stale,
+      snapshot: payload.snapshot,
+      recent: appendRingPoint(recent, payload.snapshot),
+      lastReceivedAtMs: Date.now(),
+    };
+  }
+
+  protected eventNames(): string[] {
+    return ["system.resources.pressure"];
+  }
+
+  protected applyEvent(
+    current: SystemResourcesState | null,
+    event: string,
+    payload: unknown,
+  ): SystemResourcesState | null {
+    // No baseline yet -- nothing to merge into; the initial fetch (in flight
+    // whenever we are subscribed) carries the new state anyway.
+    if (!current) return null;
+    if (event !== "system.resources.pressure") return null;
+    const snapshot = (payload as Partial<SystemResourcesPressureEvent> | null)?.snapshot;
+    if (!snapshot || typeof snapshot.atMs !== "number") return null;
+    return {
+      ...current,
+      available: true,
+      stale: false,
+      snapshot,
+      recent: appendRingPoint(current.recent, snapshot),
+      lastReceivedAtMs: Date.now(),
+    };
+  }
+}

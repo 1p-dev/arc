@@ -76,6 +76,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/manage/contacts` | Contacts | Contacts directory. |
 | `/manage/webhooks` | Webhooks | Inbound webhook endpoints. |
 | `/manage/messaging` | Messaging (labelled **Communications** in the sidebar) | Messaging channels (Telegram, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect / disconnect / test. |
+| `/manage/system` | System | Live resource monitor — memory used vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with event markers, and the top processes by memory. Where to send the user when they ask "is my machine overloaded?" or an agent reports memory pressure. |
 | `/cron` | Scheduled Jobs | Cron jobs. Create, edit, run-now, delete. |
 | `/cron/<jobId>` | Scheduled job run history | Opens one scheduled job to its run history — past fires with their outcome. |
 | `/cron/<jobId>/<runTs>` | Scheduled job run | Links straight to one specific past run of that job. |
