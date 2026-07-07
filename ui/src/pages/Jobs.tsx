@@ -174,6 +174,50 @@ export default function Jobs() {
     if (job) setPageSubtitle(job.title);
   }, [job, setPageSubtitle]);
 
+  // Freshest worker-session activity for the header badge (#114): the badge
+  // derives from coordinator run freshness alone, so it said "Paused" while
+  // the team panel visibly showed a live worker. Poll the newest (preferably
+  // active) run's sessions while the job is active and feed the freshest
+  // worker lastActiveAt into the badge's derivation.
+  const [workerLastActiveAt, setWorkerLastActiveAt] = useState<string | null>(null);
+  const badgeRunId = useMemo(() => {
+    if (runs.length === 0) return null;
+    const sorted = [...runs].sort(
+      (a, b) =>
+        (Number(b.status === "active") - Number(a.status === "active")) || (b.order - a.order),
+    );
+    return sorted[0]?.id ?? null;
+  }, [runs]);
+  const badgeJobId = job?.status === "active" ? job.id : null;
+  useEffect(() => {
+    if (!badgeJobId || !badgeRunId) {
+      setWorkerLastActiveAt(null);
+      return;
+    }
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const rows = await api.listJobSessions(badgeJobId, badgeRunId);
+        if (stopped) return;
+        const newest = rows
+          .filter((row) => row.kind === "worker" && row.lastActiveAt)
+          .map((row) => Date.parse(row.lastActiveAt!))
+          .filter(Number.isFinite)
+          .sort((a, b) => b - a)[0];
+        setWorkerLastActiveAt(newest ? new Date(newest).toISOString() : null);
+      } catch {
+        // Transient fetch failure: keep the previous value; the badge falls
+        // back to the coordinator-only derivation as the timestamp ages out.
+      }
+    };
+    void tick();
+    const timer = setInterval(tick, 30_000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [api, badgeJobId, badgeRunId]);
+
   // Fetch plan.md from workspace when the Plan tab is active. The deps
   // intentionally narrow to the fields that actually change plan content
   // (job id, planUpdatedAt, workspace identifiers). Depending on the
@@ -579,7 +623,7 @@ export default function Jobs() {
           {/* Single derived state badge -- Working / Needs input / Recovering
               / Needs attention / Paused / Completed / Archived. Shared with
               the job list (lib/jobState.ts). */}
-          <JobStateBadge job={job} />
+          <JobStateBadge job={job} workerLastActiveAt={workerLastActiveAt} />
           {job.agents && job.agents.length > 0 && (
             <div className="flex items-center -space-x-2">
               {job.agents.slice(0, 5).map((id) => {
