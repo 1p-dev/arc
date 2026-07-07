@@ -13,6 +13,7 @@ export type GatewayReloadPlan = {
   restartBrowserControl: boolean;
   restartCron: boolean;
   restartSentry: boolean;
+  restartResourceMonitor: boolean;
   restartHealthMonitor: boolean;
   resetModelCatalog: boolean;
   flushModelProviderCaches: boolean;
@@ -32,6 +33,7 @@ type ReloadAction =
   | "restart-browser-control"
   | "restart-cron"
   | "restart-sentry"
+  | "restart-resource-monitor"
   | "restart-health-monitor"
   | "reset-model-catalog"
   | "flush-model-provider-caches"
@@ -90,6 +92,7 @@ const BASE_RELOAD_RULES: ReloadRule[] = [
   },
   { prefix: "agent.sentry", kind: "hot", actions: ["restart-sentry"] },
   { prefix: "cron", kind: "hot", actions: ["restart-cron"] },
+  { prefix: "resources", kind: "hot", actions: ["restart-resource-monitor"] },
   {
     prefix: "browser",
     kind: "hot",
@@ -173,6 +176,7 @@ export function buildGatewayReloadPlan(changedPaths: string[]): GatewayReloadPla
     restartBrowserControl: false,
     restartCron: false,
     restartSentry: false,
+    restartResourceMonitor: false,
     restartHealthMonitor: false,
     resetModelCatalog: false,
     flushModelProviderCaches: false,
@@ -201,6 +205,9 @@ export function buildGatewayReloadPlan(changedPaths: string[]): GatewayReloadPla
         break;
       case "restart-sentry":
         plan.restartSentry = true;
+        break;
+      case "restart-resource-monitor":
+        plan.restartResourceMonitor = true;
         break;
       case "restart-health-monitor":
         plan.restartHealthMonitor = true;

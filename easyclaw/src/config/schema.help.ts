@@ -1229,6 +1229,28 @@ export const FIELD_HELP: Record<string, string> = {
     "Maximum bytes per cron run-log file before pruning rewrites to the last keepLines entries (for example `2mb`, default `2000000`).",
   "cron.runLog.keepLines":
     "How many trailing run-log lines to retain when a file exceeds maxBytes (default `2000`). Increase for longer forensic history or lower for smaller disks.",
+  resources:
+    "Resource monitor settings: cgroup-aware sampling of container memory/CPU, pressure thresholds, and history retention for the Manage/System graphs. Fail-open by design; keep defaults unless tuning for an unusual container size.",
+  "resources.enabled":
+    "Enables the resource monitor sampler (default `true`). Disabling stops sampling, pressure events, and history recording; the resource_status tool and System page then report monitoring as unavailable.",
+  "resources.sampleSeconds":
+    "Seconds between resource samples (default `10`, range 2-300). Lower values give finer graphs at slightly more overhead; raise on very constrained hosts.",
+  "resources.thresholds":
+    "Memory pressure thresholds as fractions of the container memory limit; must be ordered elevated < high < critical.",
+  "resources.thresholds.elevated":
+    "Fraction of the memory limit that enters the `elevated` pressure state (default `0.75`).",
+  "resources.thresholds.high":
+    "Fraction of the memory limit that enters the `high` pressure state (default `0.85`).",
+  "resources.thresholds.critical":
+    "Fraction of the memory limit that enters the `critical` pressure state (default `0.92`).",
+  "resources.retention":
+    "History retention windows per resolution tier. Raw samples roll up to 1-minute and 10-minute buckets so long histories stay small.",
+  "resources.retention.rawHours":
+    "Hours of raw (per-sample) history to keep (default `2`).",
+  "resources.retention.minuteHours":
+    "Hours of 1-minute rollup history to keep (default `48`).",
+  "resources.retention.tenMinuteDays":
+    "Days of 10-minute rollup history (and the event log) to keep (default `30`).",
   hooks:
     "Inbound webhook automation surface for mapping external events into wake or agent actions in OpenClaw. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
   "hooks.enabled":

@@ -10,6 +10,7 @@ import type { loadConfig } from "../config/config.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { stopGmailWatcher } from "../hooks/gmail-watcher.js";
 import { isTruthyEnvValue } from "../infra/env.js";
+import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import { resetDirectoryCache } from "../infra/outbound/target-resolver.js";
 import {
@@ -43,6 +44,7 @@ type GatewayHotReloadState = {
   hooksConfig: ReturnType<typeof resolveHooksConfig>;
   hookClientIpConfig: HookClientIpConfig;
   sentryRunner: SentryRunner;
+  resourceMonitor: ResourceMonitor;
   cronState: GatewayCronState;
   browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> | null;
   channelHealthMonitor: ChannelHealthMonitor | null;
@@ -125,6 +127,10 @@ export function createGatewayReloadHandlers(params: {
 
     if (plan.restartSentry) {
       nextState.sentryRunner.updateConfig(nextConfig);
+    }
+
+    if (plan.restartResourceMonitor) {
+      nextState.resourceMonitor.updateConfig(nextConfig);
     }
 
     if (plan.flushModelProviderCaches) {

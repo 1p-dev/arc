@@ -41,6 +41,7 @@ import { isDiagnosticsEnabled } from "../infra/diagnostic-events.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import { onSentryEvent } from "../infra/sentry-events.js";
+import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
 import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
@@ -1118,6 +1119,18 @@ export async function startGatewayServer(
       }
     : startSentryRunner({ cfg: cfgAtStart });
 
+  const resourceMonitor: ResourceMonitor = minimalTestGateway
+    ? {
+        stop: () => {},
+        updateConfig: () => {},
+      }
+    : startResourceMonitor({
+        cfg: cfgAtStart,
+        onPressureChange: (snapshot, previous) => {
+          broadcast("system.resources.pressure", { snapshot, previous }, { dropIfSlow: true });
+        },
+      });
+
   const healthCheckMinutes = cfgAtStart.gateway?.channelHealthCheckMinutes;
   const healthCheckDisabled = healthCheckMinutes === 0;
   const staleEventThresholdMinutes = cfgAtStart.gateway?.channelStaleEventThresholdMinutes;
@@ -1372,6 +1385,7 @@ export async function startGatewayServer(
             hooksConfig,
             hookClientIpConfig,
             sentryRunner,
+            resourceMonitor,
             cronState,
             browserControl,
             channelHealthMonitor,
@@ -1453,6 +1467,7 @@ export async function startGatewayServer(
     pluginServices,
     cron,
     sentryRunner,
+    resourceMonitor,
     updateCheckStop: stopGatewayUpdateCheck,
     nodePresenceTimers,
     broadcast,

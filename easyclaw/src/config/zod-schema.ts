@@ -586,6 +586,49 @@ export const OpenClawSchema = z
         }
       })
       .optional(),
+    resources: z
+      .object({
+        enabled: z.boolean().optional(),
+        sampleSeconds: z.number().int().min(2).max(300).optional(),
+        thresholds: z
+          .object({
+            elevated: z.number().gt(0).lt(1).optional(),
+            high: z.number().gt(0).lt(1).optional(),
+            critical: z.number().gt(0).lt(1).optional(),
+          })
+          .strict()
+          .optional(),
+        retention: z
+          .object({
+            rawHours: z.number().int().min(1).max(24).optional(),
+            minuteHours: z
+              .number()
+              .int()
+              .min(1)
+              .max(24 * 14)
+              .optional(),
+            tenMinuteDays: z.number().int().min(1).max(365).optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .superRefine((val, ctx) => {
+        const t = val.thresholds;
+        if (t) {
+          const elevated = t.elevated ?? 0.75;
+          const high = t.high ?? 0.85;
+          const critical = t.critical ?? 0.92;
+          if (!(elevated < high && high < critical)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["thresholds"],
+              message: "thresholds must be ordered: elevated < high < critical",
+            });
+          }
+        }
+      })
+      .optional(),
     hooks: z
       .object({
         enabled: z.boolean().optional(),

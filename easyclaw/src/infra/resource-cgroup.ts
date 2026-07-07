@@ -1,0 +1,315 @@
+/**
+ * Container-envelope readers for the resource monitor (#138).
+ *
+ * Reads the cgroup (v2 preferred, v1 fallback) that this process lives in,
+ * plus per-process RSS from /proc, so the monitor can report the container's
+ * real memory envelope rather than host totals. On non-Linux hosts (dev on
+ * mac/Windows) everything degrades to a process-level pseudo-envelope so the
+ * feature stays exercisable end to end.
+ *
+ * All roots are injectable for tests (fixture directories stand in for
+ * /sys/fs/cgroup and /proc). Every reader fails soft: unreadable files
+ * return null rather than throwing.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+export type CgroupMode = "v2" | "v1" | "none";
+
+export interface ContainerMemory {
+  /** Bytes charged to the cgroup (memory.current / usage_in_bytes). */
+  currentBytes: number;
+  /**
+   * current minus inactive file cache: the figure the kernel effectively
+   * OOMs against (reclaimable page cache does not count as pressure).
+   */
+  workingSetBytes: number;
+  /** Limit in bytes; null when unlimited ("max") or unknown. */
+  limitBytes: number | null;
+}
+
+export interface ContainerCpu {
+  /** Cumulative cgroup CPU time in usec (caller computes deltas). */
+  usageUsec: number;
+  /** Cumulative throttled time in usec; 0 when the controller lacks it. */
+  throttledUsec: number;
+  /** Effective CPU allowance (e.g. 1.5 CPUs); null when unlimited/unknown. */
+  cpuLimit: number | null;
+}
+
+export interface ContainerProcess {
+  pid: number;
+  ppid: number | null;
+  name: string;
+  rssBytes: number;
+}
+
+export interface CgroupReaderOptions {
+  /** Override for /sys/fs/cgroup (tests). */
+  cgroupRoot?: string;
+  /** Override for /proc (tests). */
+  procRoot?: string;
+  /** Force a mode instead of detecting (tests). */
+  forceMode?: CgroupMode;
+}
+
+const PROC_WALK_CAP = 512;
+
+function readText(file: string): string | null {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function readNumber(file: string): number | null {
+  const raw = readText(file);
+  if (raw === null) {
+    return null;
+  }
+  const value = Number.parseInt(raw.trim(), 10);
+  return Number.isFinite(value) ? value : null;
+}
+
+function parseStatFile(raw: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const line of raw.split("\n")) {
+    const space = line.indexOf(" ");
+    if (space <= 0) {
+      continue;
+    }
+    const value = Number.parseInt(line.slice(space + 1), 10);
+    if (Number.isFinite(value)) {
+      out.set(line.slice(0, space), value);
+    }
+  }
+  return out;
+}
+
+/** memory.limit_in_bytes on v1 reports a near-2^63 sentinel when unlimited. */
+const V1_UNLIMITED_FLOOR = 2 ** 60;
+
+export class CgroupReader {
+  private readonly cgroupRoot: string;
+  private readonly procRoot: string;
+  private readonly mode: CgroupMode;
+  /** Resolved directory holding this process's cgroup files (v2 only). */
+  private readonly v2Dir: string | null;
+
+  constructor(options: CgroupReaderOptions = {}) {
+    this.cgroupRoot = options.cgroupRoot ?? "/sys/fs/cgroup";
+    this.procRoot = options.procRoot ?? "/proc";
+    this.mode = options.forceMode ?? this.detect();
+    this.v2Dir = this.mode === "v2" ? this.resolveV2Dir() : null;
+  }
+
+  get cgroupMode(): CgroupMode {
+    return this.mode;
+  }
+
+  private detect(): CgroupMode {
+    if (process.platform !== "linux" && !fs.existsSync(this.cgroupRoot)) {
+      return "none";
+    }
+    if (fs.existsSync(path.join(this.cgroupRoot, "cgroup.controllers"))) {
+      return "v2";
+    }
+    if (fs.existsSync(path.join(this.cgroupRoot, "memory"))) {
+      return "v1";
+    }
+    return "none";
+  }
+
+  /**
+   * Inside a container the cgroup namespace mounts our own cgroup at the
+   * root; on a bare host the process lives in a subtree named by
+   * /proc/self/cgroup. Prefer the subtree when it carries memory files so
+   * a host-run gateway measures itself, not the whole machine.
+   */
+  private resolveV2Dir(): string {
+    const selfCgroup = readText(path.join(this.procRoot, "self", "cgroup"));
+    if (selfCgroup) {
+      const line = selfCgroup.split("\n").find((l) => l.startsWith("0::"));
+      const rel = line?.slice(3).trim();
+      if (rel && rel !== "/") {
+        const dir = path.join(this.cgroupRoot, rel);
+        if (fs.existsSync(path.join(dir, "memory.current"))) {
+          return dir;
+        }
+      }
+    }
+    return this.cgroupRoot;
+  }
+
+  readMemory(): ContainerMemory | null {
+    if (this.mode === "v2" && this.v2Dir) {
+      const current = readNumber(path.join(this.v2Dir, "memory.current"));
+      if (current === null) {
+        return null;
+      }
+      const maxRaw = readText(path.join(this.v2Dir, "memory.max"));
+      const limitBytes =
+        maxRaw === null || maxRaw.trim() === "max"
+          ? null
+          : Number.parseInt(maxRaw.trim(), 10) || null;
+      const statRaw = readText(path.join(this.v2Dir, "memory.stat"));
+      const inactiveFile = statRaw ? (parseStatFile(statRaw).get("inactive_file") ?? 0) : 0;
+      return {
+        currentBytes: current,
+        workingSetBytes: Math.max(0, current - inactiveFile),
+        limitBytes,
+      };
+    }
+    if (this.mode === "v1") {
+      const base = path.join(this.cgroupRoot, "memory");
+      const current = readNumber(path.join(base, "memory.usage_in_bytes"));
+      if (current === null) {
+        return null;
+      }
+      const limitRaw = readNumber(path.join(base, "memory.limit_in_bytes"));
+      const limitBytes = limitRaw !== null && limitRaw < V1_UNLIMITED_FLOOR ? limitRaw : null;
+      const statRaw = readText(path.join(base, "memory.stat"));
+      const inactiveFile = statRaw ? (parseStatFile(statRaw).get("total_inactive_file") ?? 0) : 0;
+      return {
+        currentBytes: current,
+        workingSetBytes: Math.max(0, current - inactiveFile),
+        limitBytes,
+      };
+    }
+    return null;
+  }
+
+  readCpu(): ContainerCpu | null {
+    if (this.mode === "v2" && this.v2Dir) {
+      const statRaw = readText(path.join(this.v2Dir, "cpu.stat"));
+      if (statRaw === null) {
+        return null;
+      }
+      const stat = parseStatFile(statRaw);
+      const usageUsec = stat.get("usage_usec");
+      if (usageUsec === undefined) {
+        return null;
+      }
+      let cpuLimit: number | null = null;
+      const maxRaw = readText(path.join(this.v2Dir, "cpu.max"));
+      if (maxRaw) {
+        const [quota, period] = maxRaw.trim().split(/\s+/);
+        if (quota !== "max") {
+          const q = Number.parseInt(quota, 10);
+          const p = Number.parseInt(period ?? "100000", 10);
+          if (q > 0 && p > 0) {
+            cpuLimit = q / p;
+          }
+        }
+      }
+      return { usageUsec, throttledUsec: stat.get("throttled_usec") ?? 0, cpuLimit };
+    }
+    if (this.mode === "v1") {
+      const usageNs = readNumber(path.join(this.cgroupRoot, "cpuacct", "cpuacct.usage"));
+      if (usageNs === null) {
+        return null;
+      }
+      const statRaw = readText(path.join(this.cgroupRoot, "cpu", "cpu.stat"));
+      const throttledNs = statRaw ? (parseStatFile(statRaw).get("throttled_time") ?? 0) : 0;
+      let cpuLimit: number | null = null;
+      const quota = readNumber(path.join(this.cgroupRoot, "cpu", "cpu.cfs_quota_us"));
+      const period = readNumber(path.join(this.cgroupRoot, "cpu", "cpu.cfs_period_us"));
+      if (quota !== null && quota > 0 && period !== null && period > 0) {
+        cpuLimit = quota / period;
+      }
+      return {
+        usageUsec: Math.floor(usageNs / 1000),
+        throttledUsec: Math.floor(throttledNs / 1000),
+        cpuLimit,
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Every process in the container, largest RSS first. Uses cgroup.procs on
+   * v2 (complete container view, exactly what OOM forensics needs) and a
+   * /proc walk as fallback. Capped to keep the sampler cheap.
+   */
+  listProcesses(limit = 10): ContainerProcess[] {
+    const pids = this.listPids();
+    const out: ContainerProcess[] = [];
+    for (const pid of pids.slice(0, PROC_WALK_CAP)) {
+      const proc = this.readProcess(pid);
+      if (proc) {
+        out.push(proc);
+      }
+    }
+    out.sort((a, b) => b.rssBytes - a.rssBytes);
+    return out.slice(0, limit);
+  }
+
+  private listPids(): number[] {
+    if (this.mode === "v2" && this.v2Dir) {
+      const raw = readText(path.join(this.v2Dir, "cgroup.procs"));
+      if (raw !== null) {
+        return raw
+          .split("\n")
+          .map((l) => Number.parseInt(l, 10))
+          .filter((n) => Number.isFinite(n) && n > 0);
+      }
+    }
+    if (this.mode !== "none") {
+      try {
+        return fs
+          .readdirSync(this.procRoot)
+          .filter((name) => /^\d+$/.test(name))
+          .map((name) => Number.parseInt(name, 10));
+      } catch {
+        return [process.pid];
+      }
+    }
+    return [process.pid];
+  }
+
+  private readProcess(pid: number): ContainerProcess | null {
+    if (this.mode === "none") {
+      if (pid !== process.pid) {
+        return null;
+      }
+      return {
+        pid,
+        ppid: null,
+        name: "gateway",
+        rssBytes: process.memoryUsage().rss,
+      };
+    }
+    const raw = readText(path.join(this.procRoot, String(pid), "status"));
+    if (raw === null) {
+      return null;
+    }
+    let name = "";
+    let ppid: number | null = null;
+    let rssKb = 0;
+    for (const line of raw.split("\n")) {
+      if (line.startsWith("Name:")) {
+        name = line.slice(5).trim();
+      } else if (line.startsWith("PPid:")) {
+        ppid = Number.parseInt(line.slice(5).trim(), 10) || null;
+      } else if (line.startsWith("VmRSS:")) {
+        rssKb = Number.parseInt(line.slice(6).trim(), 10) || 0;
+      }
+    }
+    if (!name) {
+      return null;
+    }
+    return { pid, ppid, name, rssBytes: rssKb * 1024 };
+  }
+
+  /**
+   * Dev fallback envelope for hosts without cgroups: the gateway process RSS
+   * against total system memory, so thresholds and the UI remain exercisable.
+   */
+  static devFallbackMemory(): ContainerMemory {
+    const rss = process.memoryUsage().rss;
+    return { currentBytes: rss, workingSetBytes: rss, limitBytes: os.totalmem() };
+  }
+}

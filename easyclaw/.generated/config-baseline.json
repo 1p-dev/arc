@@ -6742,6 +6742,7 @@
         "medium",
         "high",
         "xhigh",
+        "max",
         "adaptive"
       ],
       "deprecated": false,
