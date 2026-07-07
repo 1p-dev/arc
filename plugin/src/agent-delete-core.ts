@@ -20,7 +20,7 @@ import * as fs from "fs/promises";
 import * as fsSync from "node:fs";
 import * as nodePath from "path";
 import { getWorkspacesDir, statePath } from "./openclaw-paths.js";
-import { mutateConfigFile } from "./config-write.js";
+import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 
 export interface TeardownLogger {
   info?: (msg: string) => void;
@@ -64,6 +64,13 @@ export async function teardownAgentRegistration(params: {
   trashData?: boolean;
   /** Copy workspace files into the default workspace first (RPC option). */
   moveFilesToDefault?: boolean;
+  /** Create-rollback safety: abort the registration prune (and its agent.json
+   *  unlink + deletion tombstone) when the id turns out to be REGISTERED in the
+   *  fresh composed config read under the lock -- a concurrent create of the
+   *  same id won while the failed create was rolling back, and pruning would
+   *  durably delete the winner. Deletion callers leave this unset: for a real
+   *  delete the prune must be unconditional. */
+  abortPruneIfRegistered?: boolean;
   logger?: TeardownLogger;
 }): Promise<TeardownReport> {
   const { agentId, agentEntry, trashData, moveFilesToDefault } = params;
@@ -222,7 +229,14 @@ export async function teardownAgentRegistration(params: {
   let registrationRemoved = false;
   let softConfigWarning: string | undefined;
   try {
-    await mutateConfigFile((fresh) => {
+    const pruneOutcome = await mutateConfigFile((fresh) => {
+      // Create-rollback guard, decided UNDER the lock against the fresh
+      // composed config: if the id is registered here, a concurrent create won
+      // the race -- do not prune it, unlink its agent.json, or tombstone it.
+      if (params.abortPruneIfRegistered) {
+        const list = Array.isArray(fresh?.agents?.list) ? fresh.agents.list : [];
+        if (list.some((a: any) => a?.id === agentId)) return SKIP_WRITE;
+      }
       if (Array.isArray(fresh?.agents?.list)) {
         fresh.agents.list = fresh.agents.list.filter((a: any) => a?.id !== agentId);
       }
@@ -234,9 +248,14 @@ export async function teardownAgentRegistration(params: {
       const tomb = agentDeletionTombstonePath(agentId);
       fsSync.mkdirSync(nodePath.dirname(tomb), { recursive: true });
       fsSync.writeFileSync(tomb, `${new Date().toISOString()}\n`, "utf-8");
+      return true;
     });
-    registrationRemoved = true;
-    record("registration_prune", true);
+    if (pruneOutcome === SKIP_WRITE) {
+      record("registration_prune", true, "skipped: id registered under the lock (concurrent create won) -- left in place");
+    } else {
+      registrationRemoved = true;
+      record("registration_prune", true);
+    }
   } catch (err: any) {
     const msg = err?.message ?? String(err);
     if (/runtime snapshot refresh failed/.test(msg)) {

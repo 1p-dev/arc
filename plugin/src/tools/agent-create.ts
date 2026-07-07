@@ -92,7 +92,7 @@ export async function deprovisionSandboxUser(agentId: string): Promise<void> {
 
 import { bootstrapAgentWorkspace } from "../agent-workspace-bootstrap.js";
 import { avatarAssetsDir, WORKER_PLUGIN_TOOLS } from "../agent-provision.js";
-import { ensureNamedWorkspaceForLocalPath } from "./workspace-manager.js";
+import { ensureNamedWorkspaceForLocalPath, workspaceFindByLocalPath } from "./workspace-manager.js";
 import { getDb } from "../db.js";
 import { registerAgent } from "../agent-registry.js";
 import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
@@ -231,6 +231,17 @@ export function createAgentCreateTool() {
       const workspace = agentWorkspaceDir(normalised);
       const agDir = agentDir(normalised);
 
+      // Whether the workspace dir pre-existed (e.g. retained data from a
+      // deleted agent being recreated). The failure-path rollback only trashes
+      // the workspace when THIS create brought it into existence -- never
+      // pre-existing operator data.
+      let workspaceExistedBefore = true;
+      try {
+        await fs.access(workspace);
+      } catch {
+        workspaceExistedBefore = false;
+      }
+
       // Check if agent already exists
       const existing = findAgent(config, normalised);
       if (existing) {
@@ -285,6 +296,11 @@ export function createAgentCreateTool() {
       let sandboxInfo:
         | Awaited<ReturnType<typeof provisionSandbox>>
         | null = null;
+      // Set when step (e) ADOPTED a pre-existing workspace row (matched by
+      // localPath) rather than creating one. The failure-path rollback un-tags
+      // that row instead of letting the teardown delete it -- and, crucially,
+      // delete the pre-existing Fold project it may carry.
+      let adoptedWorkspaceRowId: string | null = null;
       if (sandbox) {
         try {
           sandboxInfo = await provisionSandbox({
@@ -386,11 +402,18 @@ export function createAgentCreateTool() {
       try {
         const db = getDb();
         const now = new Date().toISOString();
+        // Detect adoption BEFORE the ensure: a row already matched by localPath
+        // is someone else's (or a previous life's) -- the rollback must restore
+        // it, never delete it.
+        const preExistingRow = await workspaceFindByLocalPath(workspace);
         const ws = await ensureNamedWorkspaceForLocalPath({
           localPath: workspace,
           name,
           description: `Workspace for the ${name} agent`,
         });
+        if (preExistingRow && preExistingRow.id === ws.id) {
+          adoptedWorkspaceRowId = ws.id as string;
+        }
         db.prepare("UPDATE workspaces SET agentId = ?, kind = 'agent', updatedAt = ? WHERE id = ?").run(
           normalised, now, ws.id,
         );
@@ -602,10 +625,104 @@ export function createAgentCreateTool() {
       };
 
       } catch (err: any) {
-        // Rollback OS sandbox if we provisioned it, so we don't leave an
-        // orphaned oc-<id> user around. (No-op if sandbox was not requested.)
-        if (sandboxInfo) {
-          await deprovisionSandboxUser(normalised);
+        // Roll back EVERYTHING this create provisioned, not just the OS
+        // sandbox: registry + profile.json, the named-workspace DB row, the
+        // Fold project attach, group/credentials wiring, plugin-state
+        // preloadSkills, and (only when this create brought the dir into
+        // existence) the half-built workspace, moved to <state>/.trash.
+        // Reuses the agent-delete teardown so create-rollback and delete can
+        // never drift (#88 -- failed forges used to leave orphaned partial
+        // agents behind).
+        const rollbackSteps: Array<{ step: string; ok: boolean; note?: string }> = [];
+        let rollbackSkipped: string | null = null;
+        let sandboxRolledBack = false;
+        try {
+          // GATE: never tear down an id that is REGISTERED in the fresh,
+          // composed config. Two verified hazards make this mandatory:
+          // (1) a concurrent same-id create may have WON while this one was
+          // failing -- a teardown keyed only by agentId would durably destroy
+          // the winner's live agent (server-side Fold project delete, config
+          // prune + deletion tombstone, workspace moved to .trash);
+          // (2) a post-config-write failure misclassified as pre-write (the
+          // soft-success check is a message regex) -- if OUR write actually
+          // persisted, the entry exists and tearing down would gut a live
+          // agent. Skipping leaves recoverable orphans; tearing down a live
+          // agent is unrecoverable. An unreadable config fails SAFE (treated
+          // as registered -- we cannot prove the resources are unowned).
+          let idRegistered = true;
+          try {
+            const rawCfg = JSON.parse(await fs.readFile(getConfigPath(), "utf-8"));
+            idRegistered = !!findAgent(composeAgentsIntoConfig(rawCfg), normalised);
+          } catch {
+            idRegistered = true;
+          }
+          if (idRegistered) {
+            rollbackSkipped =
+              "agent id is registered in config (a concurrent create may own these resources, or this create's config write persisted); leaving resources in place";
+            console.warn(`[agent_create] rollback for '${normalised}' skipped: ${rollbackSkipped}`);
+          } else {
+            // Un-adopt a pre-existing workspace row before the teardown: the
+            // teardown finds rows by agentId, so clearing the tag makes the
+            // adopted row (and its pre-existing Fold project) invisible to the
+            // destructive steps. Rows this call CREATED stay tagged and are
+            // cleaned up normally.
+            if (adoptedWorkspaceRowId) {
+              try {
+                getDb()
+                  .prepare("UPDATE workspaces SET agentId = NULL WHERE id = ?")
+                  .run(adoptedWorkspaceRowId);
+              } catch {
+                // Best-effort: if the un-tag fails the teardown may still
+                // remove the adopted row; prefer attempting it over aborting
+                // the whole rollback.
+              }
+            }
+            const { teardownAgentRegistration } = await import("../agent-delete-core.js");
+            const report = await teardownAgentRegistration({
+              agentId: normalised,
+              agentEntry: {
+                id: normalised,
+                workspace,
+                ...(sandboxInfo ? { sandbox: { mode: "all" } } : {}),
+              },
+              trashData: !workspaceExistedBefore,
+              // Under-lock re-check: if a concurrent create registers this id
+              // between our gate read above and the prune, skip the prune
+              // rather than deleting the winner's registration.
+              abortPruneIfRegistered: true,
+              logger: {
+                info: (m: string) => console.log(m),
+                warn: (m: string) => console.warn(m),
+              },
+            });
+            rollbackSteps.push(...report.steps);
+            sandboxRolledBack = report.steps.some(
+              (s) => s.step === "sandbox_deprovision" && s.ok,
+            );
+          }
+        } catch (rollbackErr: any) {
+          console.warn(
+            `[agent_create] rollback for '${normalised}' failed: ${rollbackErr?.message ?? rollbackErr}`,
+          );
+        }
+        // FLOOR: preserve the pre-teardown guarantee. If this call provisioned
+        // the OS sandbox and the teardown did not get to deprovision it (it
+        // aborted early -- e.g. an unopenable plugin DB kills the whole
+        // teardown before the DB-free steps -- or threw), remove the oc-<id>
+        // user directly, exactly as the old rollback did. Skipped when the id
+        // is registered: a winning concurrent create shares that Unix user.
+        if (sandboxInfo && !sandboxRolledBack && !rollbackSkipped) {
+          try {
+            await deprovisionSandboxUser(normalised);
+            sandboxRolledBack = true;
+            rollbackSteps.push({ step: "sandbox_deprovision", ok: true, note: "direct floor fallback" });
+          } catch (deprovErr: any) {
+            rollbackSteps.push({
+              step: "sandbox_deprovision",
+              ok: false,
+              note: `floor fallback failed: ${deprovErr?.message ?? deprovErr}`,
+            });
+          }
         }
         return {
           content: [{
@@ -613,7 +730,9 @@ export function createAgentCreateTool() {
             text: JSON.stringify({
               error: "agent_create_failed",
               message: err?.message || String(err),
-              rolledBackSandbox: !!sandboxInfo,
+              rolledBackSandbox: sandboxRolledBack,
+              rollback: rollbackSteps,
+              ...(rollbackSkipped ? { rollbackSkipped } : {}),
             }),
           }],
         };

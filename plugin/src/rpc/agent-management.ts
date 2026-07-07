@@ -426,6 +426,16 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     try {
       const outcome = await createAgentFromSpec(draft, { logger: api.logger, emitAction: "forge_commit" });
       if (!outcome.ok) {
+        // Log the full rejection body server-side BEFORE responding: a failed
+        // forge otherwise leaves no trace in the gateway logs (the payload
+        // goes only to the UI), which is what made the #88 incident
+        // undiagnosable from the server.
+        api.logger.warn(
+          `[forge.commit] rejected: error=${outcome.error}` +
+            ` draft id=${(draft.id ?? "").trim()} title="${fTitle}" sandbox=${!!draft.sandbox}` +
+            (outcome.message ? ` message=${outcome.message}` : "") +
+            (outcome.detail !== undefined ? ` detail=${JSON.stringify(outcome.detail)}` : ""),
+        );
         // `create_failed` relays the raw agent_create error payload verbatim
         // (preserves the prior `respond(false, parsed)` behaviour); the rest
         // are simple { error, message } shapes.
@@ -453,6 +463,10 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         message: `Agent '${outcome.agentId}' forged${draft.sandbox ? " (sandboxed)" : ""}.${welcomeUrl ? " First meeting ready." : ""} ${pendingTools.length > 0 ? `${pendingTools.length} tool definition(s) pending review -- main should walk tool-author before installing.` : "Ready to open."}`,
       });
     } catch (err: any) {
+      api.logger.warn(
+        `[forge.commit] failed: draft id=${(draft.id ?? "").trim()} title="${fTitle}"` +
+          ` sandbox=${!!draft.sandbox}: ${err?.stack ?? err?.message ?? String(err)}`,
+      );
       respond(false, { error: "forge_commit_failed", message: err?.message ?? String(err) });
     }
   });
