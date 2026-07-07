@@ -320,6 +320,34 @@ export default function SystemResources() {
     );
   }
 
+  // The gateway is capable but the monitor reports itself unavailable
+  // (resources.enabled=false, or the sampler never produced a snapshot).
+  // Without this branch the page would sit on "Waiting for the first resource
+  // sample…" forever — a misleading loading state for a real configuration.
+  if (connected && capable && data && !data.available) {
+    return (
+      <PageShell>
+        <div className="space-y-6">
+          <PageHeader
+            icon={Cpu}
+            title="System"
+            description="CPU, memory, and pressure for this instance."
+          />
+          <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
+            <p className="text-sm font-medium text-foreground">
+              Resource monitoring is turned off on this gateway.
+            </p>
+            <p className="text-xs text-muted-foreground mt-1">
+              The gateway supports monitoring but is not currently sampling — it is disabled in the
+              gateway configuration, or the monitor stopped after repeated errors. History from
+              earlier sessions may still be available below once sampling resumes.
+            </p>
+          </div>
+        </div>
+      </PageShell>
+    );
+  }
+
   // ---- happy path ----------------------------------------------------------
 
   return (

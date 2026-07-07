@@ -203,10 +203,22 @@ describe("SystemResourcesMonitor", () => {
 // ---------------------------------------------------------------------------
 
 describe("isStale", () => {
-  it("flips strictly beyond 2.5x the sample interval", () => {
-    expect(isStale(0, 10_000, 24_999)).toBe(false);
-    expect(isStale(0, 10_000, 25_000)).toBe(false); // boundary is not stale
-    expect(isStale(0, 10_000, 25_001)).toBe(true);
+  it("flips strictly beyond 2.5x the sample interval for long intervals", () => {
+    // 60s interval -> 150s threshold (the multiplier dominates the floor).
+    expect(isStale(0, 60_000, 149_999)).toBe(false);
+    expect(isStale(0, 60_000, 150_000)).toBe(false); // boundary is not stale
+    expect(isStale(0, 60_000, 150_001)).toBe(true);
+  });
+
+  it("floors the threshold at 45s so short sample intervals cannot out-pace the 15s poll", () => {
+    // Default 10s interval: 2.5x would be 25s, under the poll cadence -- the
+    // 45s floor wins, so a single slow poll does not flicker the chip stale.
+    expect(isStale(0, 10_000, 44_999)).toBe(false);
+    expect(isStale(0, 10_000, 45_000)).toBe(false);
+    expect(isStale(0, 10_000, 45_001)).toBe(true);
+    // Minimum configurable interval (2s) behaves the same.
+    expect(isStale(0, 2_000, 44_999)).toBe(false);
+    expect(isStale(0, 2_000, 45_001)).toBe(true);
   });
 });
 

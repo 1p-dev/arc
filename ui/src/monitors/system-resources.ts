@@ -94,16 +94,23 @@ export interface SystemResourcesPressureEvent {
 // Pure helpers (unit-tested)
 // ---------------------------------------------------------------------------
 
-/** True once no payload has arrived for over 2.5x the sampling interval --
- *  the chip dims and the panel shows its stale banner. Complements the
- *  server-side `stale` flag: this one catches a dead WS/poll path, the
- *  server's catches a wedged sampler. All arguments are CLIENT-clock ms. */
+/** Client staleness floor: the hook polls every 15s regardless of the server's
+ *  sample interval, so a short `resources.sampleSeconds` (valid down to 2s)
+ *  must not flag healthy data stale between polls. Three missed polls,
+ *  mirroring the server's own `max(3x interval, 30s)` clamp. */
+export const STALE_FLOOR_MS = 45_000;
+
+/** True once no payload has arrived for over 2.5x the sampling interval
+ *  (floored to STALE_FLOOR_MS) -- the chip dims and the panel shows its stale
+ *  banner. Complements the server-side `stale` flag: this one catches a dead
+ *  WS/poll path, the server's catches a wedged sampler. All arguments are
+ *  CLIENT-clock ms. */
 export function isStale(
   lastReceivedAtMs: number,
   sampleIntervalMs: number,
   nowMs: number,
 ): boolean {
-  return nowMs - lastReceivedAtMs > 2.5 * sampleIntervalMs;
+  return nowMs - lastReceivedAtMs > Math.max(2.5 * sampleIntervalMs, STALE_FLOOR_MS);
 }
 
 /** Collapse the four server pressure states into the three UI tones. The

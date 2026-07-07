@@ -8,8 +8,6 @@ import type { SkillEntry, SkillsState } from "./skills";
 import type { MemorySystemRow, MemorySystemsState } from "./memory-systems";
 import type { SystemResourcesState } from "./system-resources";
 import { agentsMonitor, skillsMonitor, memorySystemsMonitor, systemResourcesMonitor } from "./instances";
-import { useGatewayStatus } from "../gateway/hooks";
-import { useVisiblePolling } from "../gateway/useVisiblePolling";
 import { useOrchestrationEvents } from "../gateway/useOrchestrationEvents";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "../gateway/orchestrationEvents";
 import { loadServerConfig, invalidateServerConfig } from "../gateway/serverConfigCache";
@@ -130,9 +128,53 @@ export function useMemorySystemList(): MemorySystemRow[] {
 // only populated after hello-ok.
 let systemResourcesMonitorStarted = false;
 
+// ONE shared 15s polling loop for ALL useSystemResources consumers. The topbar
+// chip, the pressure banner and the System page each mount the hook; a loop per
+// consumer would multiply the status RPC rate (two always-mounted consumers =
+// one call every 7.5s instead of 15s). Refcounted: the first mounted consumer
+// starts the loop, the last unmount stops it. Suspends while the tab is hidden
+// and refreshes immediately on refocus, mirroring useVisiblePolling. The
+// pressure broadcast only fires on state FLIPS, so without this poll the
+// numbers would freeze at the connect-time snapshot; refresh() is a no-op
+// while disconnected or before the monitor starts.
+const SYSTEM_RESOURCES_POLL_MS = 15_000;
+let systemResourcesPollRefs = 0;
+let stopSystemResourcesPoll: (() => void) | null = null;
+
+function startSystemResourcesPollLoop(): () => void {
+  let interval: ReturnType<typeof setInterval> | null = null;
+  const tick = () => {
+    if (systemResourcesMonitorStarted) void systemResourcesMonitor.refresh();
+  };
+  const stopInterval = () => {
+    if (interval) {
+      clearInterval(interval);
+      interval = null;
+    }
+  };
+  const startInterval = () => {
+    if (!interval && document.visibilityState === "visible") {
+      interval = setInterval(tick, SYSTEM_RESOURCES_POLL_MS);
+    }
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") {
+      stopInterval();
+    } else {
+      tick();
+      startInterval();
+    }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  startInterval();
+  return () => {
+    document.removeEventListener("visibilitychange", onVisibility);
+    stopInterval();
+  };
+}
+
 export function useSystemResources(): MonitorSnapshot<SystemResourcesState> {
   const gw = useContext(GatewayContext);
-  const { status } = useGatewayStatus();
 
   useEffect(() => {
     const maybeStart = () => {
@@ -146,17 +188,19 @@ export function useSystemResources(): MonitorSnapshot<SystemResourcesState> {
     return gw.onStatus(maybeStart);
   }, [gw]);
 
-  // The pressure broadcast only fires on state FLIPS, so without this poll the
-  // numbers would freeze at the connect-time snapshot. 15s tracks the server's
-  // 10s sampler closely enough for a topbar gauge, and the hook suspends while
-  // the tab is hidden.
-  useVisiblePolling(
-    () => {
-      if (systemResourcesMonitorStarted) void systemResourcesMonitor.refresh();
-    },
-    status === "connected",
-    15_000,
-  );
+  useEffect(() => {
+    systemResourcesPollRefs += 1;
+    if (systemResourcesPollRefs === 1) {
+      stopSystemResourcesPoll = startSystemResourcesPollLoop();
+    }
+    return () => {
+      systemResourcesPollRefs -= 1;
+      if (systemResourcesPollRefs === 0) {
+        stopSystemResourcesPoll?.();
+        stopSystemResourcesPoll = null;
+      }
+    };
+  }, []);
 
   return useMonitor(systemResourcesMonitor);
 }
