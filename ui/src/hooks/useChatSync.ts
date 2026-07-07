@@ -1760,7 +1760,7 @@ export function useChatSync(
         streamGenRef.current += 1;
         setIsRunning(true);
         // Inject an empty streaming message so assistant-ui has an
-        // in-progress message to render the ThinkingIndicator on.
+        // in-progress message to render the thinking equalizer on.
         // Without this, isRunning=true but no message shows the animation.
         setStreamingMessage({
           role: "assistant",
@@ -2520,7 +2520,7 @@ export function useChatSync(
           queuedSendGraceUntilRef.current = 0;
           streamGenRef.current += 1;
           setIsRunning(true);
-          // Inject empty streaming message so the ThinkingIndicator renders
+          // Inject empty streaming message so the thinking equalizer renders
           // while we wait for actual agent events to arrive.
           setStreamingMessage({
             role: "assistant",

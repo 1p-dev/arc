@@ -70,11 +70,13 @@ const WINDOW_STEP = 50;
 
 interface MessageWindowCtx {
   hasOlder: boolean;
-  loadOlder: () => void;
+  /** Resolves when the reveal/fetch has finished, so the caller can show an
+   *  in-flight indicator for slow server pages (local widens resolve at once). */
+  loadOlder: () => Promise<void>;
   /** scrollToMessageIndex adjusted for the current window offset. */
   adjustedScrollIndex: number | null | undefined;
 }
-const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: () => {}, adjustedScrollIndex: undefined });
+const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: async () => {}, adjustedScrollIndex: undefined });
 export function useMessageWindow() { return useContext(MessageWindowContext); }
 
 // Loading-history signal -- lets the Thread drive its open skeleton off the
@@ -506,7 +508,7 @@ export function AgentRuntimeProvider({
   // "Older" exists either locally (within the loaded set, beyond the window) or
   // on the server (older pages not yet fetched via chat.history.page).
   const hasOlderMessages = windowSize < totalMessages || hasMoreOlder;
-  const loadOlderMessages = useCallback(() => {
+  const loadOlderMessages = useCallback(async (): Promise<void> => {
     if (windowSize < totalMessages) {
       // Reveal more already-loaded history first (no server round-trip).
       setWindowSize((prev) => Math.min(totalMessages, prev + WINDOW_STEP));
@@ -517,9 +519,8 @@ export function AgentRuntimeProvider({
     // at the FRONT of the list, so the end-anchored window must grow by that
     // many to bring them into view.
     if (hasMoreOlder) {
-      void loadOlder().then((added) => {
-        if (added > 0) setWindowSize((prev) => prev + added);
-      });
+      const added = await loadOlder();
+      if (added > 0) setWindowSize((prev) => prev + added);
     }
   }, [windowSize, totalMessages, hasMoreOlder, loadOlder]);
 
