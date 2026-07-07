@@ -11,7 +11,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { selectorTriggerOpen, selectorChevron, selectorPanelMotion } from "@/components/chat/selectorSource";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
@@ -326,6 +326,7 @@ function LastUsedAgentsRow({
             >
               <img
                 src={getAgentAvatarUrl(agent)}
+                onError={handleAvatarError(agent)}
                 alt={aName}
                 className="w-9 h-9 rounded-full object-cover shrink-0"
               />
@@ -413,6 +414,7 @@ function AgentSelector({
         <img
           data-agent-avatar-target
           src={getAgentAvatarUrl(selected ?? { name })}
+          onError={handleAvatarError(selected ?? { name })}
           alt={name}
           className="w-8 h-8 rounded-full object-cover"
         />
@@ -455,7 +457,7 @@ function AgentSelector({
               isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
             )}
           >
-            <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+            <img src={getAgentAvatarUrl(agent)} onError={handleAvatarError(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
             <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
               <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
               {isSelected && (
@@ -483,7 +485,7 @@ function AgentSelector({
             className="flex items-center gap-1.5 shrink-0 rounded-full pl-1 pr-2.5 py-1 bg-muted/60 hover:bg-accent transition-colors"
             title={`Talking to ${name}`}
           >
-            <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
+            <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
             <span className="text-[11px] font-normal text-foreground max-w-[84px] truncate">{name}</span>
             <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
           </button>
@@ -527,7 +529,7 @@ function AgentSelector({
           title={`Talking to ${name}`}
         >
           {/* Always renders a face via the helper — uploaded avatar or DiceBear seeded fallback. */}
-          <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
+          <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
           <ChevronDown className={cn("w-3 h-3 text-muted-foreground group-hover:text-foreground transition-colors group-data-[state=open]:text-black", selectorChevron)} />
         </button>
       </PopoverTrigger>
@@ -637,7 +639,7 @@ function AgentPickerPanel({
                   isSelected ? "bg-[hsl(var(--brand-950))]" : "hover:bg-accent",
                 )}
               >
-                <img src={getAgentAvatarUrl(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
+                <img src={getAgentAvatarUrl(agent)} onError={handleAvatarError(agent)} alt={aName} className="w-7 h-7 rounded-full object-cover shrink-0" />
                 <div className={cn("min-w-0 flex-1 text-[11px] leading-snug line-clamp-2", isSelected ? "text-white/70" : "text-muted-foreground")}>
                   <span className={cn("text-[13px] font-medium", isSelected ? "text-white" : "text-foreground")}>{aName}</span>
                   {isSelected && (

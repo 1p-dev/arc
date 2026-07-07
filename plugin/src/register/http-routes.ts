@@ -11,6 +11,7 @@ import { readSiteSettings, toClientSettings } from "../site-settings.js";
 import { createBrandingHttpHandler, readBrandingIndex } from "../branding/index.js";
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
+import { workspaceDir as resolveWorkspaceDir } from "../openclaw-paths.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -130,19 +131,46 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       if (homeConfig !== configCandidates[0]) configCandidates.push(homeConfig);
       let avatarFilename = "avatar.webp";
       let workspaceDir: string | undefined;
-      for (const configPath of configCandidates) {
-        try {
-          const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
-          const agent = (config?.agents?.list ?? []).find(
-            (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
-          );
-          if (!agent) continue;
-          if (agent.workspace) workspaceDir = agent.workspace;
+      // Files-only agent storage (the default since 2026-06): the agent's
+      // registration lives at <stateDir>/agents/<id>/agent.json. Read it
+      // directly off the captured stateDir param FIRST — composeAgentsIntoConfig
+      // resolves the agents dir through the module-global getStateDir(), which
+      // in this handler's serving realm can fall back to ~/.openclaw and miss
+      // every file-backed agent (seen live on k8s tenants: /data/state/agents
+      // holds the files while ~/.openclaw/agents is a stale empty tree, so
+      // every avatar 404'd). The param is resolved once at boot from the
+      // gateway runtime and is the reliable root; this read also picks up a
+      // custom identity.avatar filename that a compose miss would drop.
+      try {
+        const raw = await fs.readFile(
+          nodePath.join(stateDir, "agents", agentId, "agent.json"),
+          "utf-8",
+        );
+        const entry = (JSON.parse(raw) as { agent?: Record<string, any> })?.agent;
+        if (entry) {
+          if (typeof entry.workspace === "string" && entry.workspace) {
+            workspaceDir = entry.workspace;
+          }
           const configured =
-            typeof agent.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
+            typeof entry.identity?.avatar === "string" ? entry.identity.avatar.trim() : "";
           if (configured) avatarFilename = configured;
-          if (workspaceDir) break;
-        } catch { /* try next candidate */ }
+        }
+      } catch { /* no registration file (legacy array mode) — use the config read below */ }
+      if (!workspaceDir) {
+        for (const configPath of configCandidates) {
+          try {
+            const config = composeAgentsIntoConfig(JSON.parse(await fs.readFile(configPath, "utf-8")));
+            const agent = (config?.agents?.list ?? []).find(
+              (a: any) => a?.id === agentId || (a?.default && agentId === "main"),
+            );
+            if (!agent) continue;
+            if (agent.workspace) workspaceDir = agent.workspace;
+            const configured =
+              typeof agent.identity?.avatar === "string" ? agent.identity.avatar.trim() : "";
+            if (configured) avatarFilename = configured;
+            if (workspaceDir) break;
+          } catch { /* try next candidate */ }
+        }
       }
 
       // Fallback for "core" agents (engram, etc.) that aren't in
@@ -182,7 +210,14 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
       }
 
       if (!workspaceDir) {
-        workspaceDir = nodePath.join(stateDir, "workspaces", agentId);
+        // HOME-relative on purpose: agent workspaces live under
+        // $HOME/.openclaw/workspaces even when OPENCLAW_STATE_DIR points
+        // elsewhere (k8s /data/state) — the provisioner writes avatar.webp
+        // there (agent-provision copyAvatarToWorkspace) and the gateway
+        // resolves workspaces from HOME, never the state dir. Joining
+        // stateDir here pointed at /data/state/workspaces (empty on k8s)
+        // and 404'd every agent whose registration lookup missed.
+        workspaceDir = resolveWorkspaceDir(agentId);
       }
       // Guard against path traversal: the resolved avatar path must be
       // inside the workspace directory.
