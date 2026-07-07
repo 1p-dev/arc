@@ -1,5 +1,5 @@
 import { useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, PanelLeft, PanelLeftClose, Link } from "lucide-react";
+import { Pencil, X, Loader2, Check, ChevronLeft, ChevronRight, ChevronDown, Clock, FolderOpen, FolderPlus, Camera, Upload, Plus, Search, Shield, Save, Trash2, AlertTriangle, Link } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import PageShell from "@/components/PageShell";
@@ -14,21 +14,18 @@ import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
-import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useAgentSessions, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { isNanoSkill } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
 import { agentsMonitor, skillsMonitor } from "@/monitors/instances";
 import type { AgentProfile } from "@/monitors/agents";
-import type { ModelChoice, SessionRow as SessionRowData } from "@/monitors/hooks";
 import { GatewayContext } from "@/gateway/store";
 import type { GatewayClient } from "@/gateway/client";
 import { useGatewayStatus } from "@/gateway/hooks";
-import { chatDebug } from "@/lib/chat-debug";
+import type { ChatKickoffState } from "@/lib/chatKickoff";
 import { useSession } from "@/contexts/SessionContext";
-import { SessionRow } from "@/components/SessionRow";
-import { sessionTitle, formatAge } from "@/components/session-helpers";
 import WorkspaceExplorer, { type WorkspaceExplorerHandle } from "@/components/workspace/WorkspaceExplorer";
 import { useJobsApi, type NamedWorkspace, type NamedWorkspaceDetail, type Task } from "@/gateway/jobsApi";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -38,11 +35,6 @@ import { AgentToolsTab } from "@/components/agent-tools/AgentToolsTab";
 import { AgentMemoryAccess } from "@/components/agent-memory/AgentMemoryAccess";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
-import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
-import type { SessionMessage } from "@/contexts/SessionContext";
-import { extractSeedMeta } from "@/lib/message-converter";
-import { useSearch } from "@/gateway/jobsApi";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { handleAvatarError } from "@/lib/agentAvatar";
 
@@ -56,9 +48,11 @@ const FILE_TABS = [
 
 // -- Top-level tabs ------------------------------------------------------------
 
-// Figma labels are mostly singular ("Task", "Chat"); the settings tab reads "Advanced".
-// Matches the Agent Detail frame the operator screenshotted.
-const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Chat", "Advanced"] as const;
+// Figma labels are mostly singular ("Task"); the settings tab reads "Advanced".
+// Matches the Agent Detail frame the operator screenshotted. No Chat tab: the
+// agent's chats live in the (agent-scoped) sidebar and on the chat surface —
+// old /agents/<id>/chat links are redirected there (see the effect below).
+const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Advanced"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -111,10 +105,17 @@ export default function AgentDetail() {
   const { files, loading } = useAgentFiles(agentId);
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   const routingApi = useRoutingApi();
-  const sessionsState = useAgentSessions(agentId);
   const allSkills = useSkillList();
   const api = useJobsApi();
   const { devMode } = useDevMode();
+  const { setSelectedAgentId } = useSession();
+  // Viewing an agent scopes the sidebar to it — recent chats, pinned, and the
+  // New-chat target all follow, same as picking it in the sidebar's scope
+  // switcher. Wait for the agent to resolve so a mistyped URL never scopes the
+  // sidebar to a non-existent id.
+  useEffect(() => {
+    if (agent?.id) setSelectedAgentId(agent.id);
+  }, [agent?.id, setSelectedAgentId]);
   const agentTabs = useMemo<AgentTab[]>(() => {
     const tabs = devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS];
     if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills");
@@ -159,6 +160,18 @@ export default function AgentDetail() {
     }
     return "Info";
   });
+  // The Chat tab is gone: old /agents/<id>/chat links (and the older
+  // ?tab=Chats&session=<key> deep links) land on the chat surface instead,
+  // opening the named session when one is carried.
+  useEffect(() => {
+    if (!urlTab || !/^chats?$/i.test(urlTab)) return;
+    const sessionParam = searchParams.get("session");
+    if (sessionParam) {
+      navigate(`/chat/${sessionParam.split(":").join("/")}`, { replace: true });
+    } else if (agentId) {
+      navigate(`/chat/${agentId}`, { replace: true });
+    }
+  }, [urlTab, searchParams, navigate, agentId]);
   const setTopTab = useCallback((tab: AgentTab) => {
     setTopTabState(tab);
     const base = `/agents/${agentId}`;
@@ -207,13 +220,13 @@ export default function AgentDetail() {
   const { tags: allTagsList, refetch: refetchAllTags } = useAllTags();
   const [tagsSaving, setTagsSaving] = useState(false);
 
-  // Pending skill-import chat session (from drag-drop on Skills tab)
-  const [pendingImportChat, setPendingImportChat] = useState<PendingSession | null>(null);
-
+  // Skill-import chat (from drag-drop / URL import on the Skills tab): opens
+  // the minted session on the main chat surface, with the import prompt
+  // auto-sent via Index's kickoff mechanism (see chatKickoff.ts).
   const handleStartImportChat = useCallback((pending: PendingSession) => {
-    setPendingImportChat(pending);
-    setTopTab("Chat");
-  }, [setTopTab]);
+    const state: ChatKickoffState = { kickoff: { text: pending.message } };
+    navigate(`/chat/${pending.key.split(":").join("/")}`, { state });
+  }, [navigate]);
 
   // Delete agent
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0); // 0=none, 1=first warning, 2=final confirm
@@ -406,13 +419,9 @@ export default function AgentDetail() {
   const avatarUrl = agent?.identity?.avatarUrl;
   const color = cardColor(agentIndex >= 0 ? agentIndex : 0);
 
-  // Shared: agent header + tab bar used in both render paths
   // `compactHeader` shrinks the agent header + hides strengths/tags; applies
-  // to tabs that prefer maximum vertical space for their content (Chats and
-  // Advanced). `chatBody` is narrower: only Chats renders the full-height
-  // AgentChatsPage body. All other tabs render the normal constrained body.
-  const compactHeader = topTab === "Chat" || topTab === "Advanced";
-  const chatBody = topTab === "Chat";
+  // to tabs that prefer maximum vertical space for their content (Advanced).
+  const compactHeader = topTab === "Advanced";
   const compact = compactHeader; // kept for the header JSX branches below
 
   const agentHeaderJSX = (
@@ -512,24 +521,14 @@ export default function AgentDetail() {
   );
 
   return (
-    <div className={`flex min-w-0 flex-col ${chatBody ? "h-full overflow-hidden" : "h-full overflow-auto"}`} style={{ scrollbarGutter: "stable" }}>
+    <div className="flex min-w-0 flex-col h-full overflow-auto" style={{ scrollbarGutter: "stable" }}>
       {/* Header + tabs -- always mounted, transitions between compact/full */}
       <div className={`shrink-0 px-6 w-full transition-all duration-150 ease-in-out ${compactHeader ? "pt-3 space-y-2" : "pt-6 space-y-6"}`}>
         {agentHeaderJSX}
         {tabBarJSX(false)}
       </div>
 
-      {/* Chat body -- full width, flex-fills remaining height */}
-      {chatBody && (
-        <div className="flex-1 min-h-0 min-w-0 overflow-hidden w-full border-t border-border">
-          {agentId && (
-            <AgentChatsPage agentId={agentId} agentName={name} namedWorkspaceId={agentWorkspace?.workspace.id} pendingSession={pendingImportChat} onPendingConsumed={() => setPendingImportChat(null)} />
-          )}
-        </div>
-      )}
-
-      {/* Non-chat tab body -- full-width to match the rest of the app */}
-      {!chatBody && (
+      {/* Tab body -- full-width to match the rest of the app */}
           <div className="px-6 pt-6 pb-6 space-y-6 w-full">
 
       {/* Tab content */}
@@ -709,7 +708,6 @@ export default function AgentDetail() {
       )}
 
           </div>
-      )}
 
       {/* Modals -- always mounted */}
       {pendingGroupSwitch && (
@@ -1697,415 +1695,6 @@ function TasksTab({ agentId, api }: { agentId: string | undefined; api: ReturnTy
   );
 }
 
-// ---------------------------------------------------------------------------
-// Chats tab -- full embedded chat with sessions sidebar
-// ---------------------------------------------------------------------------
-
-function AgentChatsPage({ agentId, agentName, namedWorkspaceId, pendingSession, onPendingConsumed, recentChatsLimit = 4 }: {
-  agentId: string;
-  agentName: string;
-  namedWorkspaceId?: string;
-  pendingSession?: PendingSession | null;
-  onPendingConsumed?: () => void;
-  recentChatsLimit?: number;
-}) {
-  const gw = useContext(GatewayContext);
-  const isMobile = useIsMobile();
-  const [searchParams] = useSearchParams();
-  const [allSessions, setAllSessions] = useState<SessionRowData[]>([]);
-  const [sessionsLoading, setSessionsLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [activeKey, setActiveKey] = useState<string | undefined>(undefined);
-  const [activeMessages, setActiveMessages] = useState<SessionMessage[] | undefined>(undefined);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [chatNonce, setChatNonce] = useState(0);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [autoSendMessage, setAutoSendMessage] = useState<string | undefined>(undefined);
-
-  // Auto-open session from URL query param.
-  //
-  // Re-read the param every render so that clicking a session link from
-  // INSIDE this component (sidebar, task modal, anywhere that navigates
-  // to ?session=X) opens the new key. Previously the param was captured
-  // once at mount into a ref and consumed on first fire, so any
-  // subsequent navigation to a different session key was ignored -- the
-  // user landed on the URL but the chat surface stayed on whatever was
-  // already open (or empty).
-  //
-  // handleOpenSession is no-op when key === activeKey, so re-firing on
-  // every render or unrelated gw.status flip is cheap.
-  const sessionFromUrl = searchParams.get("session");
-  useEffect(() => {
-    if (!sessionFromUrl || gw.status !== "connected") return;
-    void handleOpenSession(sessionFromUrl);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionFromUrl, gw.status]);
-
-  // Handle pending skill-import session from SkillsTab drag-drop.
-  // onPendingConsumed is fired imperatively as a one-shot side effect; we
-  // only re-run when a new pendingSession arrives, not when the parent
-  // re-renders its callback identity.
-  useEffect(() => {
-    if (!pendingSession) return;
-    setActiveKey(pendingSession.key);
-    setActiveMessages(undefined);
-    setAutoSendMessage(pendingSession.message);
-    setChatNonce((n) => n + 1);
-    onPendingConsumed?.();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingSession]);
-
-  // Fetch recent sessions from session index (capped at 20)
-  useEffect(() => {
-    if (!agentId || gw.status !== "connected") {
-      setSessionsLoading(false);
-      return;
-    }
-    setSessionsLoading(true);
-    gw.request("session_index.list", {
-      agentId,
-      limit: 20,
-      orderBy: "updatedAt",
-      order: "desc",
-    }).then((res) => {
-      if (res.ok && res.payload) {
-        const rows = ((res.payload as { sessions?: unknown[] }).sessions ?? []) as Array<{
-          sessionKey: string; title: string | null; kind: string | null;
-          model: string | null; lastText: string | null; updatedAt: string;
-        }>;
-        setAllSessions(rows.map((r) => ({
-          key: r.sessionKey,
-          kind: r.kind ?? "direct",
-          label: r.title ?? undefined,
-          lastMessagePreview: r.lastText ?? undefined,
-          updatedAt: r.updatedAt ? new Date(r.updatedAt).getTime() : null,
-          model: r.model ?? undefined,
-        })));
-      }
-      setSessionsLoading(false);
-    }).catch(() => setSessionsLoading(false));
-  }, [agentId, gw]);
-
-  // Server-side search via Meili
-  const { results: searchResults, loading: searchLoading } = useSearch({
-    query: search,
-    type: "session",
-    filter: `agent_id = "${agentId}"`,
-    limit: 20,
-    debounceMs: 250,
-  });
-
-  const searchSessions = useMemo<SessionRowData[]>(() => {
-    if (!search || !searchResults) return [];
-    return searchResults.hits
-      .filter((h) => h.session_key)
-      .map((h) => ({
-        key: h.session_key!,
-        kind: "session",
-        label: h.session_title || undefined,
-        derivedTitle: h.session_title || h.title || undefined,
-        displayName: h.session_title || h.title || h.session_key!,
-        updatedAt: h.updated_at ? new Date(h.updated_at).getTime() : null,
-      } as SessionRowData));
-  }, [search, searchResults]);
-
-  const handleOpenSession = async (key: string) => {
-    if (key === activeKey) return;
-    setLoadingHistory(true);
-    // This fetch GATES the spinner the user stares at. Use the indexed,
-    // paginated RPC to fetch only the latest page (O(page) read via the
-    // byte-offset index) for instant first paint. Fall back to chat.history if
-    // chat.history.page isn't available (e.g. plugin not yet deployed) so the
-    // open never breaks. useChatSync then polls chat.history for the
-    // authoritative recent set + run status, and load-older pages back further.
-    const openT0 = Date.now();
-    try {
-      let res = await gw.request("chat.history.page", { sessionKey: key, limit: 80 });
-      if (!res.ok) res = await gw.request("chat.history", { sessionKey: key, limit: 500 });
-      const openMs = Date.now() - openT0;
-      const raw = (res.ok && res.payload)
-        ? ((res.payload as { messages?: unknown[] }).messages ?? [])
-        : [];
-      if (chatDebug.enabled) {
-        let bytes = 0;
-        try { bytes = JSON.stringify(res.payload).length; } catch { /* ignore */ }
-        chatDebug.log("perf", "open:history", { sessionKey: key, data: { roundTripMs: openMs, msgCount: raw.length, bytes } },
-          `${openMs}ms · ${raw.length} msgs · ${Math.round(bytes / 1024)}KB (spinner-gating, indexed page)`);
-      }
-      const messages: SessionMessage[] = [];
-      for (const msg of raw as Array<{ role?: string; content?: unknown; text?: string; timestamp?: string | number; createdAt?: string | number; created_at?: string | number }>) {
-        const meta = extractSeedMeta(msg as Record<string, unknown>);
-        // Include compaction boundary markers (role "system") so the divider
-        // seeds on the first paint instead of flicking in on the later fetch.
-        if (msg.role !== "user" && msg.role !== "assistant" && !meta.compaction) continue;
-        const content = meta.compaction
-          ? ""
-          : Array.isArray(msg.content) && msg.content.length > 0
-            ? msg.content
-            : typeof msg.content === "string" && msg.content
-              ? msg.content
-              : typeof msg.text === "string" && msg.text
-                ? msg.text
-                : null;
-        if (content == null) continue;
-        // Carry transcript seq / model / usage / compaction / timestamp through
-        // the seed so the first paint keys + footers + dividers identically to
-        // useChatSync's force-fetch -- otherwise the seed paints positional ids
-        // with no model footer and the fetch remounts the whole list (jitter).
-        const rawTs = msg.timestamp ?? msg.createdAt ?? msg.created_at;
-        messages.push({
-          role: msg.role as SessionMessage["role"],
-          content: content as SessionMessage["content"],
-          createdAt: rawTs ? new Date(rawTs) : undefined,
-          id: meta.messageId,
-          transcriptSeqs: meta.transcriptSeqs,
-          model: meta.model,
-          usage: meta.usage,
-          compaction: meta.compaction,
-        });
-      }
-      setActiveKey(key);
-      setActiveMessages(messages);
-      setAutoSendMessage(undefined);
-      setSidebarOpen(false);
-    } finally {
-      setLoadingHistory(false);
-    }
-  };
-
-  const handleNewChat = () => {
-    setActiveKey(undefined);
-    setActiveMessages(undefined);
-    setAutoSendMessage(undefined);
-    setChatNonce((n) => n + 1);
-  };
-
-  const runtimeKey = activeKey ?? `new:${agentId}:${chatNonce}`;
-
-  const filtered = search ? searchSessions : allSessions;
-  const listLoading = search ? searchLoading : sessionsLoading;
-
-  // Welcome message: show recent chats when no session is active
-  const welcomeMessage = !activeKey && allSessions.length > 0 ? (
-    <div className="flex flex-col items-center justify-center h-full px-4">
-      <div className="w-full max-w-md">
-        <div className="text-xs font-medium text-muted-foreground mb-2">Recent chats</div>
-        <div className="bg-card rounded-xl border border-border divide-y divide-border">
-          {allSessions.slice(0, recentChatsLimit).map((s) => (
-            <SessionRow
-              key={s.key}
-              session={s}
-              onClick={() => void handleOpenSession(s.key)}
-              compact
-            />
-          ))}
-        </div>
-      </div>
-    </div>
-  ) : undefined;
-
-  return (
-    <div className="flex h-full min-h-0 min-w-0 w-full overflow-hidden relative">
-      {/* Backdrop */}
-      {sidebarOpen && (
-        <div className="absolute inset-0 bg-black/40 z-20" onClick={() => setSidebarOpen(false)} />
-      )}
-      {/* Sessions sidebar -- collapsible, absolute overlay on mobile */}
-      <div
-        className={`absolute top-0 left-0 h-full z-30 bg-background border-r border-border flex flex-col overflow-hidden transition-[width] duration-200 min-w-0 ${
-          sidebarOpen ? (isMobile ? "w-[80vw]" : "w-72") : "w-0 border-r-0"
-        }`}
-      >
-        {sidebarOpen ? (
-          <>
-            <div className="flex items-center gap-2 pr-3 pt-3 pb-2 min-w-0">
-              <div className="relative flex-1 min-w-0">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-muted-foreground" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search..."
-                  className="w-full bg-muted rounded-xl pl-6 pr-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:ring-1 focus:ring-ring"
-                />
-              </div>
-              <button
-                onClick={handleNewChat}
-                className="shrink-0 p-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
-                title="New chat"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setSidebarOpen(false)}
-                className="shrink-0 p-1 rounded-xl text-muted-foreground hover:text-foreground transition-colors"
-                title="Collapse sidebar"
-              >
-                <PanelLeftClose className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto pr-3 pb-3">
-              {listLoading ? (
-                <div className="py-4 text-center">
-                  <Loader2 className="w-4 h-4 animate-spin mx-auto text-muted-foreground" />
-                </div>
-              ) : filtered.length === 0 ? (
-                <div className="text-xs text-muted-foreground py-4 text-center">
-                  {search ? "No matching chats" : "No chats yet"}
-                </div>
-              ) : (
-                <div className="space-y-0.5">
-                  {filtered.map((s) => {
-                    const title = sessionTitle(s);
-                    const age = s.updatedAt ? formatAge(Date.now() - s.updatedAt) : "";
-                    const isActive = s.key === activeKey;
-                    return (
-                      <button
-                        key={s.key}
-                        onClick={() => void handleOpenSession(s.key)}
-                        className={`w-full text-left px-2 py-2 rounded-xl transition-colors ${
-                          isActive
-                            ? "bg-accent text-foreground"
-                            : "hover:bg-accent/50 text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <div className="text-xs font-medium truncate">{title}</div>
-                        {age && <div className="text-[10px] text-muted-foreground mt-0.5">{age}</div>}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </>
-        ) : null}
-      </div>
-      {/* Chat area */}
-      <div className="flex-1 min-w-0 relative overflow-hidden">
-        {!sidebarOpen && (
-          <button
-            onClick={() => setSidebarOpen(true)}
-            className="absolute top-2 left-2 z-10 p-1.5 rounded-xl bg-muted/80 text-muted-foreground hover:text-foreground transition-colors"
-            title="Show chat history"
-          >
-            <PanelLeft className="w-4 h-4" />
-          </button>
-        )}
-        {loadingHistory && (
-          <div className="absolute inset-0 bg-background/50 flex items-center justify-center z-10">
-            <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
-          </div>
-        )}
-        <ChatArtifactWorkspace
-          key={runtimeKey}
-          agentName={agentId}
-          sessionKey={activeKey}
-          initialMessages={activeMessages}
-          autoSendMessage={autoSendMessage}
-          namedWorkspaceId={namedWorkspaceId}
-          onNewChat={handleNewChat}
-          welcomeMessage={welcomeMessage}
-          historyLoading={loadingHistory}
-          placeholder={`Ask ${agentName} something...`}
-          className="h-full w-full min-w-0"
-        />
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Chats tab -- legacy session list (kept for reference, replaced by AgentChatsPage)
-// ---------------------------------------------------------------------------
-
-
-function ChatsTab({
-  sessions,
-  totalCount,
-  loading,
-  error,
-  page,
-  pageCount,
-  setPage,
-}: {
-  sessions: SessionRowData[];
-  totalCount: number;
-  loading: boolean;
-  error: string | null;
-  page: number;
-  pageCount: number;
-  setPage: (p: number) => void;
-}) {
-  const navigate = useNavigate();
-  const { continueSession } = useSession();
-
-  const handleOpenSession = (key: string) => {
-    void continueSession(key).then(() => {
-      navigate("/");
-    });
-  };
-
-  if (loading && sessions.length === 0) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground py-12 justify-center">
-        <Loader2 className="w-4 h-4 animate-spin" />
-        Loading chats...
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="text-sm text-destructive bg-destructive/10 rounded-lg px-4 py-2">{error}</div>
-    );
-  }
-
-  if (totalCount === 0) {
-    return (
-      <div className="text-sm text-muted-foreground py-12 text-center">
-        No chats yet.
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="bg-card rounded-xl border border-border divide-y divide-border">
-        {sessions.map((s) => (
-          <SessionRow
-            key={s.key}
-            session={s}
-            onClick={() => handleOpenSession(s.key)}
-          />
-        ))}
-      </div>
-
-      {/* Pagination */}
-      {pageCount > 1 && (
-        <div className="flex items-center justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => setPage(page - 1)}
-            disabled={page === 0}
-            className="p-1.5 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {page + 1} / {pageCount}
-          </span>
-          <button
-            type="button"
-            onClick={() => setPage(page + 1)}
-            disabled={page >= pageCount - 1}
-            className="p-1.5 rounded text-muted-foreground hover:text-foreground disabled:opacity-30 transition-colors"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Info tab (file tabs + editor) -- uses workspace.files.* directly
