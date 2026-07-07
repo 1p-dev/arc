@@ -122,6 +122,12 @@ export interface RpcAttachment {
 
 interface PendingSend {
   id: string;
+  /** ORIGIN session key -- the chat this message was composed in. Every flush
+   *  path must send to THIS key (or re-home the item to its origin's stored
+   *  queue), never to the currently-active session: reading the live session
+   *  key at flush time let a message queued in a not-ready chat be delivered
+   *  into whatever chat the user switched to (#119). */
+  sessionKey: string;
   text: string;
   extraSystemPrompt?: string;
   attachments?: RpcAttachment[];
@@ -142,6 +148,10 @@ export interface QueuedChatMessagePreview {
 
 interface StoredPendingSend {
   id: string;
+  /** Origin session key. Optional for payloads stored before the field existed;
+   *  those deserialize with the storage key they were read from, which IS their
+   *  origin (the queue store is per-session). */
+  sessionKey?: string;
   text: string;
   extraSystemPrompt?: string;
   attachments?: RpcAttachment[];
@@ -1013,6 +1023,7 @@ function queueStorageKey(sessionKey: string): string {
 function serializePendingSend(pending: PendingSend): StoredPendingSend {
   return {
     id: pending.id,
+    sessionKey: pending.sessionKey,
     text: pending.text,
     extraSystemPrompt: pending.extraSystemPrompt,
     attachments: pending.attachments,
@@ -1022,7 +1033,9 @@ function serializePendingSend(pending: PendingSend): StoredPendingSend {
   };
 }
 
-function deserializePendingSend(stored: StoredPendingSend): PendingSend {
+/** `contextSessionKey` is the storage key the entry was read from -- the
+ *  correct origin for legacy payloads stored before sessionKey existed. */
+function deserializePendingSend(stored: StoredPendingSend, contextSessionKey: string): PendingSend {
   const preview = stored.suppressPreview
     ? undefined
     : buildOptimisticUserMessage(stored.displayText ?? stored.text, stored.attachments);
@@ -1031,6 +1044,7 @@ function deserializePendingSend(stored: StoredPendingSend): PendingSend {
   }
   return {
     id: stored.id,
+    sessionKey: stored.sessionKey ?? contextSessionKey,
     text: stored.text,
     extraSystemPrompt: stored.extraSystemPrompt,
     attachments: stored.attachments,
@@ -1086,6 +1100,34 @@ function writeStoredQueueState(
     window.localStorage.setItem(key, JSON.stringify(payload));
   } catch {
     // Best-effort persistence only. If storage is full, keep the in-memory queue.
+  }
+}
+
+/**
+ * Re-home a pending send to its ORIGIN session's stored queue (#119). Used when
+ * a flush path finds an item whose origin is no longer the active session: the
+ * message must never be retargeted at the current chat, so it goes back to its
+ * origin's localStorage queue and flushes when the user returns to that chat
+ * (the restore effect pumps non-empty restored queues). Appends without
+ * disturbing the origin queue's paused/editing state; dedupes by id.
+ */
+function rehomePendingToOrigin(pending: PendingSend): void {
+  if (typeof window === "undefined" || !pending.sessionKey) return;
+  try {
+    const existing = readStoredQueueState(pending.sessionKey);
+    const entries = existing?.pending ?? [];
+    if (!entries.some((entry) => entry.id === pending.id)) {
+      entries.push(serializePendingSend(pending));
+    }
+    const payload: StoredQueueState = {
+      version: QUEUE_STORAGE_VERSION,
+      paused: existing?.paused ?? false,
+      pending: entries,
+      editingId: existing?.editingId ?? undefined,
+    };
+    window.localStorage.setItem(queueStorageKey(pending.sessionKey), JSON.stringify(payload));
+  } catch {
+    // Best-effort: worst case the message stays only in memory for this tab.
   }
 }
 
@@ -1509,7 +1551,7 @@ export function useChatSync(
     }
     const restored = readStoredQueueState(sessionKey);
     syncPendingSends(
-      restored?.pending.map(deserializePendingSend) ?? [],
+      restored?.pending.map((stored) => deserializePendingSend(stored, sessionKey)) ?? [],
     );
     setQueuePaused(restored?.paused ?? false);
     // Restore editing state -- composer text is now persisted in localStorage
@@ -1520,6 +1562,15 @@ export function useChatSync(
 
   useEffect(() => {
     if (!sessionKey) return;
+    // Transitional-render guard (#119): when the session key prop changes,
+    // this effect can fire with the PREVIOUS session's pendingSends state
+    // (the restore effect's setState lands next render). Writing those under
+    // the new key both poisoned the new session's stored queue with foreign
+    // messages (the wrong-conversation delivery on the next restore+pump) and
+    // could clobber the new session's own stored queue. Persist only when
+    // every item belongs to this session; foreign items are already durable
+    // under their origin key from the persist runs while it was active.
+    if (pendingSends.some((pending) => pending.sessionKey !== sessionKey)) return;
     writeStoredQueueState(sessionKey, pendingSends, isQueuePaused, editingQueuedId);
   }, [sessionKey, pendingSends, isQueuePaused, editingQueuedId]);
 
@@ -2658,7 +2709,10 @@ export function useChatSync(
   // agent run for an intercepted command, so we send, then refresh history to
   // surface the result and clear the running state.
   const sendSlashCommand = useCallback(async (pending: PendingSend): Promise<void> => {
-    const key = sessionKeyRef.current;
+    // Origin-bound (#119). Callers (performSendMessageNow / sendNowFromQueue)
+    // only reach here when the origin IS the active session, so the local UI
+    // side-effects below still target the right view.
+    const key = pending.sessionKey;
     if (!key) return;
     const attachments = pending.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
@@ -2736,8 +2790,17 @@ export function useChatSync(
   }, [gateway, doFetch, resetStreamState, setIsRunning]);
 
   const performSendMessageNow = useCallback(async (pending: PendingSend) => {
-    const key = sessionKeyRef.current;
+    // Send to the ORIGIN session, never the live one (#119). If the user
+    // switched chats between dequeue and this call, re-home the item to its
+    // origin's stored queue instead of delivering it into the wrong
+    // conversation (and instead of injecting its preview into the wrong view).
+    const key = pending.sessionKey;
     if (!key || (!pending.text.trim() && !pending.attachments?.length)) return;
+    if (key !== sessionKeyRef.current) {
+      rehomePendingToOrigin(pending);
+      chatDebug.log("ui", "send-rehomed", { sessionKey: key }, "origin no longer active; message returned to its chat's queue");
+      return;
+    }
 
     chatDebug.log("ui", "send-message", { sessionKey: key },
       `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`);
@@ -2910,6 +2973,19 @@ export function useChatSync(
 
     if (isRunningRef.current || getActiveAutoContinuationPending()) return;
 
+    // Origin guard (#119): the in-memory queue can briefly hold another
+    // session's items after a chat switch (the frozen-runtime-key window keeps
+    // this hook instance mounted while the session key prop changes). Never
+    // flush those here -- re-home each to its origin session's stored queue,
+    // where the restore effect pumps it when the user returns to that chat.
+    const activeKey = sessionKeyRef.current;
+    const foreign = pendingSendsRef.current.filter((p) => p.sessionKey !== activeKey);
+    if (foreign.length > 0) {
+      for (const item of foreign) rehomePendingToOrigin(item);
+      syncPendingSends(pendingSendsRef.current.filter((p) => p.sessionKey === activeKey));
+      chatDebug.log("ui", "queue-rehomed", { sessionKey: activeKey ?? "" }, `${foreign.length} item(s) returned to origin`);
+    }
+
     const pending = pendingSendsRef.current;
     if (pending.length === 0) return;
 
@@ -2952,6 +3028,9 @@ export function useChatSync(
       ...pendingSendsRef.current,
       {
         id: pendingId,
+        // Bind to the session it was composed in (#119): flush paths send to
+        // THIS key, never to whatever chat is active when the queue drains.
+        sessionKey: key,
         text,
         extraSystemPrompt,
         attachments,
@@ -3029,8 +3108,16 @@ export function useChatSync(
   const sendNowFromQueue = useCallback(async (id: string) => {
     const item = pendingSendsRef.current.find((p) => p.id === id);
     if (!item) return;
-    const key = sessionKeyRef.current;
+    // Origin-bound (#119): "send now" delivers to the chat the message was
+    // composed in. A foreign item (stale queue during a chat switch) is
+    // re-homed to its origin's stored queue rather than sent anywhere.
+    const key = item.sessionKey;
     if (!key) return;
+    if (key !== sessionKeyRef.current) {
+      syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== id));
+      rehomePendingToOrigin(item);
+      return;
+    }
     // Pull it out of the queue -- no optimistic message. The item was
     // visible in the queue panel; it will appear in the chat thread once
     // the next fetch picks it up from the server (~200ms). This avoids

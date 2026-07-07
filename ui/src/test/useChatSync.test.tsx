@@ -1025,4 +1025,161 @@ describe("useChatSync", () => {
     });
     expect(completed.find((c) => c.toolName === "preview_url")?.isError).toBe(true);
   });
+
+  // #119: a message queued in one chat must never be delivered to another chat
+  // the user switches to. PendingSend now carries its ORIGIN sessionKey; every
+  // flush path sends to that key or re-homes the item to its origin's stored
+  // queue, and the persist effect never writes one session's queue under
+  // another session's storage key.
+  describe("queued sends stay bound to their origin chat (#119)", () => {
+    const storageKeyFor = (sessionKey: string) => `agency-agent:chat-queue:${sessionKey}`;
+
+    it("does not deliver a queued message to a different chat after switching, and flushes it on return to the origin", async () => {
+      const gateway = new MockGatewayClient();
+      const chatA = "agent:test:aa:origin-chat-a";
+      const chatB = "agent:test:aa:other-chat-b";
+
+      const { result, rerender } = renderHook(
+        ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+      );
+
+      // Chat A is not ready (queue paused), so the send queues.
+      act(() => {
+        result.current.pauseQueue();
+      });
+      await act(async () => {
+        await result.current.sendMessage("bound to chat A");
+      });
+      expect(result.current.queuedCount).toBe(1);
+
+      // Switch to chat B (same hook instance -- the mid-send chat-switch shape).
+      rerender({ sessionKey: chatB });
+
+      // Give any (buggy) flush a chance to fire.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      // The queued message must not have been sent anywhere -- and in
+      // particular never with chat B's session key.
+      const agentCalls = gateway.request.mock.calls.filter(([method]) => method === "agent");
+      expect(
+        agentCalls.some(([, params]) =>
+          (params as { message?: string }).message?.includes("bound to chat A"),
+        ),
+      ).toBe(false);
+
+      // Storage stays partitioned: the message is durable under chat A's key
+      // and must never appear under chat B's (the poisoned-persist regression).
+      expect(window.localStorage.getItem(storageKeyFor(chatA)) ?? "").toContain("bound to chat A");
+      expect(window.localStorage.getItem(storageKeyFor(chatB)) ?? "").not.toContain("bound to chat A");
+
+      // Return to chat A: the queue restores (still paused) and flushes on
+      // resume -- to chat A.
+      rerender({ sessionKey: chatA });
+      await waitFor(() => {
+        expect(result.current.queuedCount).toBe(1);
+      });
+      act(() => {
+        result.current.resumeQueue();
+      });
+
+      await waitFor(() => {
+        expect(gateway.request).toHaveBeenCalledWith(
+          "agent",
+          expect.objectContaining({
+            sessionKey: chatA,
+            message: expect.stringContaining("bound to chat A"),
+          }),
+        );
+      });
+
+      // And never to chat B.
+      const deliveries = gateway.request.mock.calls.filter(
+        ([method, params]) =>
+          method === "agent" &&
+          (params as { message?: string }).message?.includes("bound to chat A"),
+      );
+      expect(deliveries).toHaveLength(1);
+      expect((deliveries[0]![1] as { sessionKey?: string }).sessionKey).toBe(chatA);
+    });
+
+    it("keeps a message queued behind a running turn bound to its origin across a switch", async () => {
+      const gateway = new MockGatewayClient();
+      const chatA = "agent:test:aa:running-chat-a";
+      const chatB = "agent:test:aa:ready-chat-b";
+
+      const { result, rerender } = renderHook(
+        ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+      );
+
+      // Chat A has a live run, so the send queues behind it.
+      act(() => {
+        gateway.emit("sessions.changed", { sessionKey: chatA, phase: "start", runId: "run-a" });
+      });
+      expect(result.current.isRunning).toBe(true);
+      await act(async () => {
+        await result.current.sendMessage("queued behind run in A");
+      });
+      expect(result.current.queuedCount).toBe(1);
+
+      // Switch to idle chat B; the queue pump becomes unblocked there. The
+      // queued message must not follow.
+      rerender({ sessionKey: chatB });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(
+        gateway.request.mock.calls.some(
+          ([method, params]) =>
+            method === "agent" &&
+            (params as { message?: string }).message?.includes("queued behind run in A"),
+        ),
+      ).toBe(false);
+      expect(window.localStorage.getItem(storageKeyFor(chatB)) ?? "").not.toContain(
+        "queued behind run in A",
+      );
+      expect(window.localStorage.getItem(storageKeyFor(chatA)) ?? "").toContain(
+        "queued behind run in A",
+      );
+    });
+
+    it("never writes one chat's queue under another chat's storage key, even transiently", async () => {
+      // The production leak's first hop: on the chat-switch render the persist
+      // effect used to run with the PREVIOUS chat's pendingSends state and
+      // write them under the NEW chat's storage key. The poisoned entry was
+      // cleaned up a render later in the happy path, but a remount landing in
+      // that window (the frozen-runtime-key release) restored and pumped it
+      // into the wrong chat. Spy on setItem to catch the transient write that
+      // a final-state assertion cannot see.
+      const gateway = new MockGatewayClient();
+      const chatA = "agent:test:aa:persist-chat-a";
+      const chatB = "agent:test:aa:persist-chat-b";
+      const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+
+      try {
+        const { result, rerender } = renderHook(
+          ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
+          { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
+        );
+
+        act(() => {
+          gateway.emit("sessions.changed", { sessionKey: chatA, phase: "start", runId: "run-a" });
+        });
+        await act(async () => {
+          await result.current.sendMessage("private to A");
+        });
+        expect(result.current.queuedCount).toBe(1);
+
+        rerender({ sessionKey: chatB });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        const poisonedWrites = setItemSpy.mock.calls.filter(
+          ([key, value]) => key === storageKeyFor(chatB) && String(value).includes("private to A"),
+        );
+        expect(poisonedWrites).toHaveLength(0);
+      } finally {
+        setItemSpy.mockRestore();
+      }
+    });
+  });
 });
