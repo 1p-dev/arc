@@ -1,6 +1,6 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
-import { markWorkerEndedFromHook, pruneOldTerminalWorkerRuns } from "../worker-ledger.js";
+import { markWorkerEndedFromHook, pruneOldTerminalWorkerRuns, reapStaleWorkerRuns } from "../worker-ledger.js";
 
 const PRUNED = Symbol.for("easy.workerLedger.pruned");
 
@@ -22,5 +22,16 @@ export function installWorkerLedgerHooks(api: OpenClawPluginApi): void {
     }
   } catch (err) {
     api.logger.warn(`worker-ledger: prune failed: ${(err as Error)?.message ?? err}`);
+  }
+  // Startup reap (#112): rows still spawning/running belong to the previous
+  // gateway process and can never progress again -- terminalise them so they
+  // stop re-surfacing as phantom-active workers after every restart.
+  try {
+    const reap = reapStaleWorkerRuns();
+    if (reap.reaped > 0) {
+      api.logger.info(`worker-ledger: reaped ${reap.reaped} phantom-active row(s) from a previous gateway process`);
+    }
+  } catch (err) {
+    api.logger.warn(`worker-ledger: startup reap failed: ${(err as Error)?.message ?? err}`);
   }
 }
