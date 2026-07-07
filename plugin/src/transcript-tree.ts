@@ -28,6 +28,7 @@ import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
+import { classifySeqKind, type SeqEntryKind } from "./transcript-seq.js";
 
 const NEWLINE = 0x0a;
 
@@ -38,7 +39,13 @@ export interface EntryMeta {
   role: string | null;
   /** Role-bearing message entry (user/assistant/toolResult/...). */
   isMessage: boolean;
-  /** message OR compaction -- the records `seq` counts (matches readSessionMessages). */
+  /** Seq-item kind (shared basis with the paged history index), or null for
+   *  records that take no seq slot. */
+  seqKind: SeqEntryKind | null;
+  /** Occupies one `seq` slot -- numbered identically to chat.history.page
+   *  (message, compaction, or model/effort switch marker; see
+   *  transcript-seq.ts). The seqs the UI sends to fork/rewind/delete come
+   *  from that index, so this MUST count the same records. */
   isSeqEntry: boolean;
   /** Assistant entry carrying at least one toolCall block. */
   hasToolCall: boolean;
@@ -91,8 +98,9 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     const id = typeof parsed?.id === "string" ? parsed.id : null;
     const parentId = typeof parsed?.parentId === "string" ? parsed.parentId : null;
     const role = parsed?.message && typeof parsed.message.role === "string" ? parsed.message.role : null;
-    const isMessage = !!parsed?.message;
-    const isSeqEntry = isMessage || parsed?.type === "compaction";
+    const seqKind = classifySeqKind(parsed);
+    const isMessage = seqKind === "message";
+    const isSeqEntry = seqKind !== null;
     let hasToolCall = false;
     if (isMessage && role === "assistant" && Array.isArray(parsed.message.content)) {
       hasToolCall = parsed.message.content.some(
@@ -100,7 +108,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
       );
     }
     if (isMessage) totalMessageCount += 1;
-    const meta: EntryMeta = { id, parentId, role, isMessage, isSeqEntry, hasToolCall, byteStart, byteEnd };
+    const meta: EntryMeta = { id, parentId, role, isMessage, seqKind, isSeqEntry, hasToolCall, byteStart, byteEnd };
     entries.push(meta);
     if (id) byId.set(id, meta);
   };
@@ -132,6 +140,12 @@ export interface CoherentPathResult {
   headerLine: string | null;
   header: Record<string, unknown> | null;
   targetFound: boolean;
+  /** The cutoff seq landed on a switch marker with NO message/compaction
+   *  before it (the session-open baseline prefix). targetFound is false, but
+   *  unlike a past-the-end seq the caller asked for a real cut: rewind must
+   *  treat this as rewind-to-zero, not a no-op (the UI's replay/edit of the
+   *  FIRST message sends minSeq-1, which lands here on marker-opening chats). */
+  steppedOffStart: boolean;
   /** Whether the cutoff entry reaches a true root (parentId === null). */
   reachedRoot: boolean;
   /** Byte ranges of the coherent path, root -> leaf order. */
@@ -141,9 +155,10 @@ export interface CoherentPathResult {
 }
 
 /**
- * Resolve a transcript `seq` (numbered exactly like readSessionMessages:
- * message OR compaction, file order) to its entry and walk it to the root.
- * `cutoffSeq === Infinity` selects the whole session up to its current tip.
+ * Resolve a transcript `seq` (numbered by the shared classifier in
+ * transcript-seq.ts, file order -- the same numbering chat.history.page hands
+ * the UI) to its entry and walk it to the root. `cutoffSeq === Infinity`
+ * selects the whole session up to its current tip.
  */
 export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): CoherentPathResult {
   let seq = 0;
@@ -158,11 +173,33 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
   }
   if (!target && cutoffSeq === Infinity) target = lastSeqEntry;
 
+  // A cutoff can land on a model/effort switch marker (a divider the paged
+  // history numbers like any item). A marker is not a conversation leaf --
+  // resolve to the nearest preceding message/compaction in file order, so the
+  // cut lands just before the divider rather than on it. When nothing
+  // conversational precedes it (the session-open baseline marker prefix),
+  // report steppedOffStart so rewind can distinguish "cut before everything"
+  // from a past-the-end no-op.
+  let steppedOffStart = false;
+  if (target && target.seqKind !== "message" && target.seqKind !== "compaction") {
+    const at = index.entries.indexOf(target);
+    target = null;
+    for (let i = at - 1; i >= 0; i--) {
+      const e = index.entries[i];
+      if (e.seqKind === "message" || e.seqKind === "compaction") {
+        target = e;
+        break;
+      }
+    }
+    steppedOffStart = target === null;
+  }
+
   if (!target) {
     return {
       headerLine: index.headerLine,
       header: index.header,
       targetFound: false,
+      steppedOffStart,
       reachedRoot: false,
       pathRanges: [],
       messageCount: 0,
@@ -190,6 +227,7 @@ export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): 
     headerLine: index.headerLine,
     header: index.header,
     targetFound: true,
+    steppedOffStart: false,
     reachedRoot,
     pathRanges: pathMeta.map((m) => ({ byteStart: m.byteStart, byteEnd: m.byteEnd })),
     messageCount: pathMeta.reduce((n, m) => n + (m.isMessage ? 1 : 0), 0),
