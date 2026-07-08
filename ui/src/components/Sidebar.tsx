@@ -7,7 +7,7 @@ import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentM
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
-import { useHelpUrl } from "@/hooks/use-help-url";
+import { useHelpUrl, openHelp } from "@/hooks/use-help-url";
 import { useAgentList } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -907,7 +907,7 @@ function AccountMenuContent({
         Settings
       </DropdownMenuItem>
       <DropdownMenuItem
-        onClick={() => window.open(helpUrl, "_blank", "noopener,noreferrer")}
+        onClick={() => openHelp(helpUrl)}
       >
         <HelpCircle className="w-4 h-4 mr-2" strokeWidth={2} />
         Help
