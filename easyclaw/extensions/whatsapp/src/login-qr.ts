@@ -35,6 +35,7 @@ type ActiveLogin = {
   errorStatus?: number;
   waitPromise: Promise<void>;
   restartAttempted: boolean;
+  wentLive: boolean;
   verbose: boolean;
 };
 
@@ -100,21 +101,60 @@ async function startChannelAfterLogin(authDir: string, accountId: string, runtim
   }
 }
 
-function attachLoginWaiter(accountId: string, login: ActiveLogin) {
+/**
+ * Bring the live inbound monitor online once the login socket has authenticated.
+ * The monitor owns the persistent socket, so close the login socket first and
+ * never run two sockets on one authDir. Guarded so the handoff happens once.
+ */
+async function goLiveAfterLogin(login: ActiveLogin, runtime: RuntimeEnv) {
+  if (login.wentLive) {
+    return;
+  }
+  login.wentLive = true;
+  login.connected = true;
+  // Close the login socket (the monitor owns the persistent one) but KEEP the
+  // activeLogins entry so a later waitForWebLogin poll — which may only run after
+  // this event-driven handoff already completed — still observes connected=true
+  // and reports the link as successful. resetActiveLogin / the TTL prune it later.
+  closeSocket(login.sock);
+  try {
+    await startChannelAfterLogin(login.authDir, login.accountId, runtime);
+  } catch (err) {
+    runtime.log(danger(`WhatsApp channel go-live after login failed: ${formatError(err)}`));
+  }
+}
+
+function attachLoginWaiter(accountId: string, login: ActiveLogin, runtime: RuntimeEnv) {
   login.waitPromise = waitForWaConnection(login.sock)
-    .then(() => {
-      const current = activeLogins.get(accountId);
-      if (current?.id === login.id) {
-        current.connected = true;
-      }
-    })
-    .catch((err) => {
+    .then(async () => {
       const current = activeLogins.get(accountId);
       if (current?.id !== login.id) {
         return;
       }
+      // Event-driven go-live: complete the link as soon as the socket opens,
+      // without depending on a waitForWebLogin poll being active at that moment.
+      await goLiveAfterLogin(current, runtime);
+    })
+    .catch(async (err) => {
+      const current = activeLogins.get(accountId);
+      if (current?.id !== login.id) {
+        return;
+      }
+      const status = getStatusCode(err);
+      // WhatsApp closes the socket right after pairing with a 515 "restart
+      // required" and REQUIRES a reconnect using the saved creds. Handle it here
+      // (event-driven) so the reconnect happens even when no waitForWebLogin poll
+      // is active — the pairing can complete long after the wait call returned,
+      // which previously left the link stuck half-paired until a manual gateway
+      // restart.
+      if (status === 515 && !current.restartAttempted) {
+        const restarted = await restartLoginSocket(current, runtime);
+        if (restarted) {
+          return;
+        }
+      }
       current.error = formatError(err);
-      current.errorStatus = getStatusCode(err);
+      current.errorStatus = status;
     });
 }
 
@@ -136,7 +176,7 @@ async function restartLoginSocket(login: ActiveLogin, runtime: RuntimeEnv) {
     login.connected = false;
     login.error = undefined;
     login.errorStatus = undefined;
-    attachLoginWaiter(login.accountId, login);
+    attachLoginWaiter(login.accountId, login, runtime);
     return true;
   } catch (err) {
     login.error = formatError(err);
@@ -173,7 +213,7 @@ export async function startWebLoginWithQr(
   // ~20s; serving the stale first code after a slow caller comes back is exactly
   // what makes the phone reject the scan with "couldn't link device". A dead
   // socket (error set) falls through to a fresh login below.
-  if (existing && isLoginFresh(existing) && existing.qr && !existing.error) {
+  if (existing && isLoginFresh(existing) && existing.qr && !existing.error && !existing.wentLive) {
     const base64 = await renderQrPngBase64(existing.qr);
     existing.qrDataUrl = `data:image/png;base64,${base64}`;
     return {
@@ -238,13 +278,14 @@ export async function startWebLoginWithQr(
     connected: false,
     waitPromise: Promise.resolve(),
     restartAttempted: false,
+    wentLive: false,
     verbose: Boolean(opts.verbose),
   };
   activeLogins.set(account.accountId, login);
   if (pendingQr && !login.qr) {
     login.qr = pendingQr;
   }
-  attachLoginWaiter(account.accountId, login);
+  attachLoginWaiter(account.accountId, login, runtime);
 
   let qr: string;
   try {
@@ -272,7 +313,20 @@ export async function waitForWebLogin(
   const cfg = loadConfig();
   const account = resolveWhatsAppAccount({ cfg, accountId: opts.accountId });
   const activeLogin = activeLogins.get(account.accountId);
+  // The event-driven waiter may have completed the link (goLiveAfterLogin) before
+  // this poll ran. Report success from the retained login, or — if it was already
+  // pruned — from the persisted web session on disk.
+  if (activeLogin?.connected || activeLogin?.wentLive) {
+    const message = "✅ Linked! WhatsApp is ready.";
+    runtime.log(success(message));
+    return { connected: true, message };
+  }
   if (!activeLogin) {
+    if (await webAuthExists(account.authDir)) {
+      const message = "✅ Linked! WhatsApp is ready.";
+      runtime.log(success(message));
+      return { connected: true, message };
+    }
     return {
       connected: false,
       message: "No active WhatsApp login in progress.",
@@ -291,6 +345,28 @@ export async function waitForWebLogin(
   const deadline = Date.now() + timeoutMs;
 
   while (true) {
+    // The waiter brings the monitor online event-driven (goLiveAfterLogin) and sets
+    // connected=true on this captured object even if no poll was active — report it.
+    if (login.connected) {
+      const message = "✅ Linked! WhatsApp is ready.";
+      runtime.log(success(message));
+      return { connected: true, message };
+    }
+    // If this login was superseded (force-relink) or pruned, stop observing rather
+    // than spinning to the deadline; fall back to the on-disk session for success.
+    const current = activeLogins.get(account.accountId);
+    if (!current || current.id !== login.id) {
+      if (await webAuthExists(account.authDir)) {
+        const message = "✅ Linked! WhatsApp is ready.";
+        runtime.log(success(message));
+        return { connected: true, message };
+      }
+      return {
+        connected: false,
+        message: "This QR login was replaced by a newer one.",
+      };
+    }
+
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       return {
@@ -298,16 +374,26 @@ export async function waitForWebLogin(
         message: "Still waiting for the QR scan. Let me know when you’ve scanned it.",
       };
     }
-    const timeout = new Promise<"timeout">((resolve) =>
-      setTimeout(() => resolve("timeout"), remaining),
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<"timeout">((resolve) => {
+      timer = setTimeout(() => resolve("timeout"), remaining);
+    });
     const result = await Promise.race([login.waitPromise.then(() => "done"), timeout]);
+    if (timer) {
+      clearTimeout(timer);
+    }
 
     if (result === "timeout") {
       return {
         connected: false,
         message: "Still waiting for the QR scan. Let me know when you’ve scanned it.",
       };
+    }
+
+    if (login.connected) {
+      const message = "✅ Linked! WhatsApp is ready.";
+      runtime.log(success(message));
+      return { connected: true, message };
     }
 
     if (login.error) {
@@ -323,26 +409,15 @@ export async function waitForWebLogin(
         runtime.log(danger(message));
         return { connected: false, message };
       }
-      if (login.errorStatus === 515) {
-        const restarted = await restartLoginSocket(login, runtime);
-        if (restarted && isLoginFresh(login)) {
-          continue;
-        }
-      }
       const message = `WhatsApp login failed: ${login.error}`;
       await resetActiveLogin(account.accountId, message);
       runtime.log(danger(message));
       return { connected: false, message };
     }
 
-    if (login.connected) {
-      const message = "✅ Linked! WhatsApp is ready.";
-      runtime.log(success(message));
-      await resetActiveLogin(account.accountId);
-      await startChannelAfterLogin(account.authDir, account.accountId, runtime);
-      return { connected: true, message };
-    }
-
-    return { connected: false, message: "Login ended without a connection." };
+    // Neither open nor errored yet: the waiter is mid 515-restart and has
+    // re-attached a fresh socket. Yield briefly (avoid a hot spin while the new
+    // socket is being created) and keep observing until the deadline.
+    await new Promise((resolve) => setTimeout(resolve, 200));
   }
 }

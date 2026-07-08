@@ -147,4 +147,55 @@ describe("login-qr", () => {
     expect(createWaSocketMock).toHaveBeenCalledTimes(2);
     expect(logoutWebMock).not.toHaveBeenCalled();
   });
+
+  it("completes the link event-driven on a 515 with no active wait", async () => {
+    // The bug this guards: the 515 restart-required + go-live used to live only in
+    // waitForWebLogin's poll loop, so if pairing completed after the wait call
+    // returned, nothing drove it and the link stuck half-paired. Here we NEVER call
+    // waitForWebLogin — the socket's own handler must restart and bring the monitor
+    // online on its own.
+    const startAccount = vi.fn(async () => {});
+    (globalThis as { __g1_startChannelAccount?: unknown }).__g1_startChannelAccount = startAccount;
+    try {
+      waitForWaConnectionMock
+        .mockRejectedValueOnce({ error: { output: { statusCode: 515 } } }) // pairing 515
+        .mockResolvedValueOnce(undefined); // reconnected socket opens
+      const accountId = "acct-evt";
+
+      await startWebLoginWithQr({ timeoutMs: 5000, accountId });
+      // No waitForWebLogin poll — let the event-driven handler complete the link.
+      for (let i = 0; i < 8; i++) {
+        await new Promise((r) => setTimeout(r, 20));
+      }
+
+      expect(createWaSocketMock).toHaveBeenCalledTimes(2); // original + 515 restart
+      expect(startAccount).toHaveBeenCalledWith("whatsapp", accountId); // monitor brought online
+    } finally {
+      delete (globalThis as { __g1_startChannelAccount?: unknown }).__g1_startChannelAccount;
+    }
+  });
+
+  it("waitForWebLogin reports Linked when go-live completed before the poll", async () => {
+    // Regression guard: goLiveAfterLogin used to delete the login, so a wait call
+    // that ran AFTER the event-driven handoff reported "no active login" for a link
+    // that had actually succeeded. The entry is now retained with connected=true.
+    const startAccount = vi.fn(async () => {});
+    (globalThis as { __g1_startChannelAccount?: unknown }).__g1_startChannelAccount = startAccount;
+    try {
+      waitForWaConnectionMock
+        .mockRejectedValueOnce({ error: { output: { statusCode: 515 } } })
+        .mockResolvedValueOnce(undefined);
+      const accountId = "acct-golive-wait";
+
+      await startWebLoginWithQr({ timeoutMs: 5000, accountId });
+      for (let i = 0; i < 8; i++) {
+        await new Promise((r) => setTimeout(r, 20)); // let go-live finish first
+      }
+
+      const result = await waitForWebLogin({ timeoutMs: 5000, accountId });
+      expect(result.connected).toBe(true);
+    } finally {
+      delete (globalThis as { __g1_startChannelAccount?: unknown }).__g1_startChannelAccount;
+    }
+  });
 });
