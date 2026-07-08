@@ -136,6 +136,7 @@ import {
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
+import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import {
   attachOpenClawTranscriptMeta,
@@ -1030,7 +1031,13 @@ export async function startGatewayServer(
               runtimeMs: sessionRow.runtimeMs,
             }
           : {};
-        const message = attachOpenClawTranscriptMeta(update.message, {
+        // Strip AI-facing inbound metadata (Conversation info / Sender blocks
+        // injected by buildInboundUserContextPrefix, plus the envelope) before
+        // the live broadcast, the same way chat.history and broadcastChatFinal
+        // do. Without this, every inbound channel message (e.g. Telegram) leaks
+        // its untrusted-metadata block into the chat bubble live, until a reload
+        // re-fetches the stripped chat.history. See #128.
+        const message = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
           ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
           ...(typeof messageSeq === "number" ? { seq: messageSeq } : {}),
         });
