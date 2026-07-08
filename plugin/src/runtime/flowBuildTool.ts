@@ -89,6 +89,15 @@ export function createFlowBuildTool() {
           items: { type: "object" },
         },
         smokeInput: {
+          // MUST declare `type: "object"`. Without it the harness arg-sanitiser
+          // strips this property before the tool runs, so a top-level smokeInput
+          // silently vanishes and the build fails "either smokeTape ... or
+          // smokeInput ... is required" — even though the caller passed it. Every
+          // other object-shaped param here (artifact, compileReport, bindings)
+          // carries an explicit type for the same reason; smokeInput was the lone
+          // untyped one. A bare `type: "object"` (no `properties`) still passes
+          // arbitrary nested content through, matching `compileReport`.
+          type: "object",
           description: "Legacy v3 input object passed to the artifact via EASY_FLOW_INPUT_JSON (one process invocation only).",
         },
         sourceText: { type: "string", description: "Optional FLOW.md content for the build's audit trail." },
