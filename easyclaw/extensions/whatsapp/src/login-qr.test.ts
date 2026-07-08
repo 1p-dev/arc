@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { startWebLoginWithQr, waitForWebLogin } from "./login-qr.js";
+import { renderQrPngBase64 } from "./qr-image.js";
 import {
   createWaSocket,
   logoutWeb,
@@ -60,6 +61,61 @@ async function flushTasks() {
 describe("login-qr", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // waitForWaConnection has no useful factory default; keep it pending so the
+    // login waiter can attach without throwing until a test opts into a
+    // resolution/rejection. mockReset also clears any leftover `*Once` queue.
+    waitForWaConnectionMock.mockReset();
+    waitForWaConnectionMock.mockReturnValue(new Promise<void>(() => {}));
+  });
+
+  it("serves the latest QR rotation on a repeat start, not the stale first code", async () => {
+    let capturedOnQr: ((qr: string) => void) | undefined;
+    createWaSocketMock.mockImplementationOnce(
+      async (_printQr: boolean, _verbose: boolean, opts?: { onQr?: (qr: string) => void }) => {
+        capturedOnQr = opts?.onQr;
+        opts?.onQr?.("qr-1");
+        return { ws: { close: vi.fn() } } as unknown as Awaited<ReturnType<typeof createWaSocket>>;
+      },
+    );
+    const renderMock = vi.mocked(renderQrPngBase64);
+    // Unique account so this test's module-global active-login state doesn't leak
+    // into sibling tests that expect a clean slate.
+    const accountId = "acct-rotation";
+
+    const first = await startWebLoginWithQr({ timeoutMs: 5000, accountId });
+    expect(first.qrDataUrl).toBe("data:image/png;base64,base64");
+    expect(renderMock).toHaveBeenLastCalledWith("qr-1");
+
+    // WhatsApp rotates the QR (~every 20s) while we wait for the scan.
+    capturedOnQr?.("qr-2");
+
+    // A repeat start within the TTL must re-render the CURRENT code, not the
+    // stale first one, and must not spin up a second socket.
+    const second = await startWebLoginWithQr({ timeoutMs: 5000, accountId });
+    expect(second.qrDataUrl).toBe("data:image/png;base64,base64");
+    expect(renderMock).toHaveBeenLastCalledWith("qr-2");
+    expect(createWaSocketMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reuse a dead login socket; starts a fresh one", async () => {
+    // First socket emits a QR then its connection closes (error recorded on the
+    // active login by the waiter).
+    createWaSocketMock.mockImplementationOnce(
+      async (_printQr: boolean, _verbose: boolean, opts?: { onQr?: (qr: string) => void }) => {
+        opts?.onQr?.("qr-dead");
+        return { ws: { close: vi.fn() } } as unknown as Awaited<ReturnType<typeof createWaSocket>>;
+      },
+    );
+    waitForWaConnectionMock.mockRejectedValueOnce(new Error("Connection closed"));
+    const accountId = "acct-dead";
+
+    await startWebLoginWithQr({ timeoutMs: 5000, accountId });
+    await flushTasks();
+    await flushTasks();
+
+    // The active login now has an error; a repeat start must NOT reuse it.
+    await startWebLoginWithQr({ timeoutMs: 5000, accountId });
+    expect(createWaSocketMock).toHaveBeenCalledTimes(2);
   });
 
   it("restarts login once on status 515 and completes", async () => {

@@ -167,10 +167,18 @@ export async function startWebLoginWithQr(
   }
 
   const existing = activeLogins.get(account.accountId);
-  if (existing && isLoginFresh(existing) && existing.qrDataUrl) {
+  // Reuse an in-progress login only while its socket is still alive (no close or
+  // error) and within the QR TTL, and re-render from the LATEST rotation Baileys
+  // emitted rather than the first code we captured. WhatsApp rotates the QR every
+  // ~20s; serving the stale first code after a slow caller comes back is exactly
+  // what makes the phone reject the scan with "couldn't link device". A dead
+  // socket (error set) falls through to a fresh login below.
+  if (existing && isLoginFresh(existing) && existing.qr && !existing.error) {
+    const base64 = await renderQrPngBase64(existing.qr);
+    existing.qrDataUrl = `data:image/png;base64,${base64}`;
     return {
       qrDataUrl: existing.qrDataUrl,
-      message: "QR already active. Scan it in WhatsApp → Linked Devices.",
+      message: "QR refreshed. Scan it in WhatsApp → Linked Devices.",
     };
   }
 
@@ -196,14 +204,18 @@ export async function startWebLoginWithQr(
     sock = await createWaSocket(false, Boolean(opts.verbose), {
       authDir: account.authDir,
       onQr: (qr: string) => {
+        // Track every rotation so a later (cached) start serves the CURRENT code.
+        // WhatsApp rotates the QR roughly every 20s; keeping only the first one
+        // guarantees a dead scan once any delay passes before the user scans.
+        const current = activeLogins.get(account.accountId);
+        if (current) {
+          current.qr = qr;
+          current.qrDataUrl = undefined; // stale; re-rendered lazily from `qr`
+        }
         if (pendingQr) {
           return;
         }
         pendingQr = qr;
-        const current = activeLogins.get(account.accountId);
-        if (current && !current.qr) {
-          current.qr = qr;
-        }
         clearTimeout(qrTimer);
         runtime.log(info("WhatsApp QR received."));
         resolveQr?.(qr);

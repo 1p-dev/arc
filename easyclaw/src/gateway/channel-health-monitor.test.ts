@@ -192,6 +192,69 @@ describe("channel-health-monitor", () => {
     monitor.stop();
   });
 
+  it("does not restart a logged-out account (terminal auth state)", async () => {
+    const manager = createSnapshotManager({
+      whatsapp: {
+        default: { running: false, enabled: true, configured: true, healthState: "logged-out" },
+      },
+    });
+    await expectNoRestart(manager);
+  });
+
+  it("restarts an account in a Web session conflict (recoverable, not terminal)", async () => {
+    // A 440 conflict keeps credentials valid and self-heals once the competing
+    // session yields, so it must flow through the bounded auto-restart, unlike a
+    // logged-out (revoked) session.
+    const manager = createSnapshotManager({
+      whatsapp: {
+        default: { running: false, enabled: true, configured: true, healthState: "conflict" },
+      },
+    });
+    const monitor = await startAndRunCheck(manager);
+    expect(manager.startChannel).toHaveBeenCalledWith("whatsapp", "default");
+    monitor.stop();
+  });
+
+  it("still restarts a stopped account without a terminal auth state", async () => {
+    const manager = createSnapshotManager({
+      whatsapp: {
+        default: { running: false, enabled: true, configured: true, healthState: "stopped" },
+      },
+    });
+    const monitor = await startAndRunCheck(manager);
+    expect(manager.startChannel).toHaveBeenCalledWith("whatsapp", "default");
+    monitor.stop();
+  });
+
+  it("resumes restarting a logged-out account once it recovers to healthy", async () => {
+    let healthState: string | undefined = "logged-out";
+    const manager = createMockChannelManager({
+      getRuntimeSnapshot: vi.fn(() =>
+        snapshotWith({
+          whatsapp: {
+            default: {
+              running: healthState === undefined,
+              enabled: true,
+              configured: true,
+              healthState,
+            },
+          },
+        }),
+      ),
+    });
+    const monitor = startDefaultMonitor(manager);
+    // Cycle 1: logged-out -> skipped.
+    await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS + 1);
+    expect(manager.startChannel).not.toHaveBeenCalled();
+    // Account recovers (healthy) then later drops to a plain stopped state.
+    healthState = undefined; // running + healthy
+    await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+    healthState = "stopped"; // not-running, recoverable
+    await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+    expect(manager.startChannel).toHaveBeenCalledWith("whatsapp", "default");
+    monitor.stop();
+  });
+
   it("skips disabled channels", async () => {
     const manager = createSnapshotManager({
       imessage: {
