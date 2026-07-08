@@ -133,9 +133,21 @@ function registerFlowChannelMessageHook(api: OpenClawPluginApi): void {
         if (!claimLiveMessage(message)) return;
         const result = await dispatchChannelEvent(api, message, "message_received");
         const report = isPlainObject(result.report) ? result.report : {};
-        if (Number(report.matched ?? 0) > 0 || Number(report.fired ?? 0) > 0) {
+        const total = Number(report.total ?? 0);
+        const matched = Number(report.matched ?? 0);
+        const fired = Number(report.fired ?? 0);
+        if (matched > 0 || fired > 0) {
           api.logger.info(
-            `[flowdown] message_received channel=${message.channel ?? "?"} matched=${report.matched ?? 0} fired=${report.fired ?? 0}`,
+            `[flowdown] message_received channel=${message.channel ?? "?"} matched=${matched} fired=${fired}`,
+          );
+        } else if (total > 0) {
+          // The bridge delivered an inbound and there ARE active channel.message
+          // subscriptions, yet none matched. Without this line a mis-scoped filter
+          // (e.g. a WhatsApp JID that never reconciled against a bare-E.164 allowlist)
+          // looks identical to a dead bridge: the hook logs nothing at all. Surface
+          // the near-miss so the gap is diagnosable from the tenant log. See #140.
+          api.logger.info(
+            `[flowdown] message_received channel=${message.channel ?? "?"} chatId=${message.chatId ?? "?"} senderId=${message.senderId ?? "?"} matched=0 of ${total} active subscription(s)`,
           );
         }
       } catch (err) {
@@ -363,7 +375,9 @@ async function requireSubscription(id: string): Promise<FlowTriggerSubscription>
   return subscription;
 }
 
-function channelEventMatches(subscription: FlowTriggerSubscription, message: Record<string, unknown>): boolean {
+// Exported for unit tests (tests/unit/flowdown-channel-jid-match.test.ts).
+// It is otherwise an internal of dispatchChannelEvent.
+export function channelEventMatches(subscription: FlowTriggerSubscription, message: Record<string, unknown>): boolean {
   const filter = isPlainObject(subscription.declaration.filter)
     ? subscription.declaration.filter
     : inferChannelFilterFromTriggerText(subscription.declaration);
@@ -379,8 +393,18 @@ function channelEventMatches(subscription: FlowTriggerSubscription, message: Rec
   if (expectedChatId && expectedChatId !== "*" && !chatIdMatches(expectedChatId, message)) return false;
   if (expectedType && expectedType !== "*" && message.messageType !== expectedType) return false;
   if (Array.isArray(filter.from) && filter.from.length > 0) {
-    const allowed = new Set(filter.from.filter((entry): entry is string => typeof entry === "string"));
-    if (!allowed.has(String(message.senderId ?? ""))) return false;
+    const allowedRaw = filter.from.filter((entry): entry is string => typeof entry === "string");
+    const sender = String(message.senderId ?? "");
+    const allowed = new Set(allowedRaw);
+    if (!allowed.has(sender)) {
+      // WhatsApp (and similar) deliver senderId as a JID (`<e164>@s.whatsapp.net`,
+      // no leading "+"), but operators author `from` allowlists as bare E.164
+      // numbers, usually with a "+". Fall back to a canonicalised compare so the
+      // allowlist actually gates the JID on the wire. See #140.
+      const senderCanon = canonicalAddressToken(sender);
+      const allowedCanon = new Set(allowedRaw.map(canonicalAddressToken));
+      if (!senderCanon || !allowedCanon.has(senderCanon)) return false;
+    }
   }
   const text = typeof message.text === "string" ? message.text : "";
   const exactText = typeof filter.text === "string" ? filter.text : null;
@@ -429,13 +453,56 @@ function inferChannelName(text: string): string | undefined {
 }
 
 /**
+ * Address-domain suffixes used by messaging channels that carry the routing
+ * address inline (WhatsApp JIDs and friends). We only collapse the `@…` suffix
+ * for these known domains so that e-mail addresses — where the domain is
+ * significant — never get stripped (two distinct mailboxes at the same
+ * domain must not collapse into one).
+ */
+const MESSAGING_ADDRESS_DOMAINS = new Set([
+  "s.whatsapp.net",
+  "g.us",
+  "c.us",
+  "lid",
+  "broadcast",
+  "newsletter",
+]);
+
+/**
+ * Reduce a channel address (chatId, conversationId or a `from` allowlist entry)
+ * to a comparable token so the same participant matches regardless of the form
+ * each side happens to hold:
+ *   - strip a `<channel>:` routing prefix (`telegram:555000123` -> `555000123`)
+ *   - strip a WhatsApp/JID address domain (`3569…@s.whatsapp.net` -> `3569…`)
+ *   - drop a leading `+` so E.164 written with or without it reconciles
+ * WhatsApp is the motivating case (#140): the bridge delivers `<e164>@s.whatsapp.net`
+ * with no `+`, while operators author filters as `+<e164>`.
+ */
+function canonicalAddressToken(address: string): string {
+  let addr = address.trim();
+  if (!addr) return addr;
+  const colon = addr.indexOf(":");
+  if (colon > 0 && /^[a-z0-9_-]+$/i.test(addr.slice(0, colon))) {
+    addr = addr.slice(colon + 1);
+  }
+  const at = addr.lastIndexOf("@");
+  if (at > 0 && MESSAGING_ADDRESS_DOMAINS.has(addr.slice(at + 1).toLowerCase())) {
+    addr = addr.slice(0, at);
+  }
+  if (addr.startsWith("+")) addr = addr.slice(1);
+  return addr;
+}
+
+/**
  * Match an expected chatId against a normalised inbound message.
  *
  * Channel adapters deliver `chatId`/`conversationId` as `<channel>:<id>`
  * (e.g. `telegram:555000123`), but flow manifest filters often store the
  * bare id (`555000123`). Accept any of: exact match, prefix-stripped
  * match, or expected-prefix-added match — so the dispatcher matches in
- * either direction regardless of which form the compiler wrote.
+ * either direction regardless of which form the compiler wrote. WhatsApp
+ * additionally delivers a JID (`<e164>@s.whatsapp.net`); the canonical-token
+ * compare reconciles that against a bare-E.164 filter (#140).
  */
 function chatIdMatches(expected: string, message: Record<string, unknown>): boolean {
   const candidates = [message.chatId, message.conversationId]
@@ -448,6 +515,7 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
     : null;
   const expectedBare = expected.includes(":") ? expected.slice(expected.indexOf(":") + 1) : expected;
   const expectedWithPrefix = channelPrefix ? `${channelPrefix}${expectedBare}` : expected;
+  const expectedCanon = canonicalAddressToken(expected);
 
   for (const candidate of candidates) {
     if (candidate === expected) return true;
@@ -455,6 +523,7 @@ function chatIdMatches(expected: string, message: Record<string, unknown>): bool
     if (candidate === expectedWithPrefix) return true;
     const candidateBare = candidate.includes(":") ? candidate.slice(candidate.indexOf(":") + 1) : candidate;
     if (candidateBare === expectedBare) return true;
+    if (expectedCanon && canonicalAddressToken(candidate) === expectedCanon) return true;
   }
   return false;
 }
