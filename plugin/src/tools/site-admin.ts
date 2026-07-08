@@ -21,7 +21,7 @@ import { diffConfig, summariseConfigDiff, type ConfigDiff } from "./config-diff.
 // at every read/write site, never cache the value -- setStateDir() may not have
 // run yet when this module is first imported.
 import { getConfigPath, getStateDir } from "../openclaw-paths.js";
-import { acquireConfigLock, composeAgentsIntoConfig } from "../config-write.js";
+import { acquireConfigLock, composeAgentsIntoConfig, stripAgentsListForDisk } from "../config-write.js";
 function configPath(): string { return getConfigPath(); }
 function backupDir(): string { return path.join(getStateDir(), "config-backups"); }
 
@@ -253,7 +253,13 @@ async function writeConfig(
       before = {}; // first write or unreadable -- diff against empty
     }
 
-    const diff = diffConfig(before, config);
+    // Diff the DISK PROJECTION, not the composed in-memory config. In files-only
+    // mode writeConfigFile persists no agents.list (entries live in per-agent
+    // files), so diffing the composed config reports the whole roster as a
+    // phantom +agents.list (~30KB) on every write and computes the size-drop
+    // alert on bytes that never hit disk. Strip both sides to what is persisted.
+    // See #146.
+    const diff = diffConfig(stripAgentsListForDisk(before), stripAgentsListForDisk(config));
     const backup = await backupCurrentConfig();
 
     // Persist via openclaw's writeConfigFile rather than a raw atomic write so
