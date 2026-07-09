@@ -258,14 +258,14 @@ export const UserMessage = memo(function UserMessage() {
   const interSession = (message.metadata?.custom as Record<string, unknown> | undefined)
     ?.interSession as { sourceSessionKey?: string } | undefined;
   if (interSession) {
+    // The card renders its own MessagePrimitive.Root (assistant-style layout
+    // with the avatar outside the Root, mirroring AssistantMessage).
     return (
-      <MessagePrimitive.Root>
-        <TeamChatMessageCard
-          sourceSessionKey={interSession.sourceSessionKey}
-          text={rawText}
-          createdAt={message.createdAt}
-        />
-      </MessagePrimitive.Root>
+      <TeamChatMessageCard
+        sourceSessionKey={interSession.sourceSessionKey}
+        text={rawText}
+        createdAt={message.createdAt}
+      />
     );
   }
 
