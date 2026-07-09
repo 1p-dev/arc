@@ -4,6 +4,7 @@ import {
   DEFAULT_CHANNEL_CONNECT_GRACE_MS,
   DEFAULT_CHANNEL_STALE_EVENT_THRESHOLD_MS,
   evaluateChannelHealth,
+  isTerminalAuthHealthState,
   resolveChannelRestartReason,
   type ChannelHealthPolicy,
 } from "./channel-health-policy.js";
@@ -85,6 +86,10 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
 
   const cooldownMs = cooldownCycles * checkIntervalMs;
   const restartRecords = new Map<string, RestartRecord>();
+  // Accounts we've already logged a terminal-auth skip for, so we warn once per
+  // logged-out episode instead of every check cycle. Cleared when the account
+  // recovers (becomes healthy) so a later re-logout logs again.
+  const terminalSkipLogged = new Set<string>();
   const startedAt = Date.now();
   let stopped = false;
   let checkInFlight = false;
@@ -131,11 +136,27 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
             channelConnectGraceMs: timing.channelConnectGraceMs,
           };
           const health = evaluateChannelHealth(status, healthPolicy);
+          const key = rKey(channelId, accountId);
           if (health.healthy) {
+            terminalSkipLogged.delete(key);
             continue;
           }
 
-          const key = rKey(channelId, accountId);
+          // A revoked session (logged-out) can't be fixed by restarting, so leave
+          // it stopped and wait for a manual re-link instead of resurrecting it
+          // every cycle and hammering the upstream API. A recoverable Web-session
+          // conflict is intentionally excluded — it self-heals via auto-restart.
+          if (isTerminalAuthHealthState(status.healthState)) {
+            if (!terminalSkipLogged.has(key)) {
+              terminalSkipLogged.add(key);
+              log.warn?.(
+                `[${channelId}:${accountId}] health-monitor: not auto-restarting (${status.healthState}); manual re-link required`,
+              );
+            }
+            continue;
+          }
+          terminalSkipLogged.delete(key);
+
           const record = restartRecords.get(key) ?? {
             lastRestartAt: 0,
             restartsThisHour: [],

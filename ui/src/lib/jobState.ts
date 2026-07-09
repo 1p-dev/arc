@@ -46,6 +46,25 @@ export interface JobState {
 // within the window. Kept in sync with the orchestrator's own staleness view.
 const ACTIVE_STALE_MS = 15 * 60 * 1000;
 
+// How fresh a WORKER session's lastActiveAt must be to count as "a worker is
+// running right now" for the badge. Deliberately tighter than ACTIVE_STALE_MS:
+// this exists to stop the badge saying "Paused" while the team panel visibly
+// shows a live worker (#114), so it should reflect current activity, not
+// recent history. Generous enough to absorb the caller's poll interval.
+const WORKER_ACTIVE_FRESH_MS = 2 * 60 * 1000;
+
+export interface DeriveJobStateOptions {
+  /**
+   * Freshest `lastActiveAt` across the job's WORKER sessions (the same signal
+   * the team panel's green activity dot uses). When it is fresh, an otherwise
+   * "Paused" job renders as worker-active instead: the coordinator being idle
+   * while a worker executes is normal orchestration, not a paused job (#114).
+   * Optional -- surfaces without session data (the jobs list) omit it and keep
+   * the coordinator-only derivation.
+   */
+  workerLastActiveAt?: string | null;
+}
+
 export function isActuallyRunning(job: JobSummary): boolean {
   if ((job.counts?.runsActive ?? 0) === 0) return false;
   if (job.orchestrator?.needsResume === true) return false;
@@ -63,7 +82,7 @@ export function isActuallyRunning(job: JobSummary): boolean {
  * (needs_input / attention / recovering) ahead of the ordinary
  * working/paused split, because those are the ones the operator must act on.
  */
-export function deriveJobState(job: JobSummary): JobState {
+export function deriveJobState(job: JobSummary, opts?: DeriveJobStateOptions): JobState {
   // Archived wins over everything -- the operator explicitly tucked it
   // away; honour that even if a stale pendingReview is still attached.
   if (job.status === "archived") {
@@ -126,6 +145,18 @@ export function deriveJobState(job: JobSummary): JobState {
   }
   if (isActuallyRunning(job)) {
     return { key: "working", label: "Working now", tone: "running", title: "Actively working" };
+  }
+  // A live worker session outranks "Paused": the coordinator sitting idle
+  // while a worker executes is normal orchestration, and the badge saying
+  // "Paused" next to a visibly-running worker reads as a contradiction (#114).
+  const workerAt = opts?.workerLastActiveAt ? Date.parse(opts.workerLastActiveAt) : Number.NaN;
+  if (Number.isFinite(workerAt) && Date.now() - workerAt < WORKER_ACTIVE_FRESH_MS) {
+    return {
+      key: "working",
+      label: "Worker active",
+      tone: "running",
+      title: "A worker session is running right now. The coordinator is idle and picks up when the worker reports back.",
+    };
   }
   return { key: "paused", label: "Paused", tone: "idle", title: "Active but idle -- no live run right now." };
 }

@@ -96,6 +96,21 @@ describe("ensureAgentWorkspace", () => {
     expect((await readWorkspaceState(tempDir)).setupCompletedAt).toBeUndefined();
   });
 
+  it("never seeds bootstrap files for the passthrough agent, even with ensureBootstrapFiles", async () => {
+    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+
+    const result = await ensureAgentWorkspace({
+      dir: tempDir,
+      ensureBootstrapFiles: true,
+      agentId: "passthrough",
+    });
+
+    for (const name of [DEFAULT_AGENTS_FILENAME, DEFAULT_USER_FILENAME, DEFAULT_BOOTSTRAP_FILENAME]) {
+      await expect(fs.access(path.join(tempDir, name))).rejects.toMatchObject({ code: "ENOENT" });
+    }
+    expect(result.agentsPath).toBeUndefined();
+  });
+
   it("recovers partial initialization by creating BOOTSTRAP.md when marker is missing", async () => {
     const tempDir = await makeTempWorkspace("openclaw-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_AGENTS_FILENAME, content: "existing" });

@@ -1,7 +1,7 @@
 // Assistant message rendering: splits content into text / activity / media /
 // tool-call segments and renders each, with thinking + artifact indicators.
 
-import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useMemo } from "react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
@@ -24,11 +24,9 @@ import {
 } from "./message-helpers";
 import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, UserImagePart } from "./message-parts";
 import { SmartText } from "./smart-text";
-import { ArtifactStreamingIndicator, ThinkingIndicator } from "./disclosure";
+import { ArtifactStreamingIndicator } from "./disclosure";
+import { EasyLoader } from "@/components/EasyLoader";
 import { formatModelLabel } from "./utils";
-
-/** Minimum time (ms) to show the thinking indicator so it doesn't flash. */
-const THINKING_MIN_MS = 400;
 
 function useMessageSegments(message: MessageState) {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
@@ -153,38 +151,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
     segments[0].texts.length === 1 &&
     segments[0].texts[0].text.trim() === OC_COMPACTING_SENTINEL;
 
-  const rawThinking = isRunning && !hasAnyContent;
-
-  // Hold the thinking indicator visible for at least THINKING_MIN_MS so it
-  // doesn't flash for a single frame when content arrives immediately.
-  const [holdThinking, setHoldThinking] = useState(false);
-  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (!rawThinking) {
-      if (!holdTimerRef.current) setHoldThinking(false);
-      return;
-    }
-
-    setHoldThinking(true);
-    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
-    holdTimerRef.current = setTimeout(() => {
-      holdTimerRef.current = null;
-      setHoldThinking(false);
-    }, THINKING_MIN_MS);
-  }, [rawThinking]);
-
-  useEffect(() => {
-    return () => {
-      if (holdTimerRef.current) {
-        clearTimeout(holdTimerRef.current);
-        holdTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const thinking = rawThinking || holdThinking;
-
   const isLast = message.isLast;
   // Gate on hasAnyContent so a stale artifactStreaming=true from the previous
   // run doesn't flash the indicator on the next run's initial empty message.
@@ -194,12 +160,20 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
   const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
 
+  // The activity ribbon, compaction widget, and artifact card each animate
+  // their own running state -- the footer equalizer yields to them so two
+  // "working" animations never show at once. Opacity only: the footer box
+  // must never change height.
+  const showFooterEqualizer =
+    isRunning && !isCompacting && !showArtifactIndicator &&
+    segments[segments.length - 1]?.kind !== "activity";
+
   // Safe to bail now -- all hooks above ran unconditionally.
   if (isModelDirectiveAck) return null;
-  if (!hasAnyContent && !thinking && !showArtifactIndicator && !isCompacting) return null;
+  if (!hasAnyContent && !isRunning && !showArtifactIndicator && !isCompacting) return null;
 
   return (
-    <div className={`flex items-start gap-3 transition-[height] duration-300 ease-in-out ${thinking && !showArtifactIndicator ? "h-[40px]" : ""}`}>
+    <div className="flex items-start gap-3">
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
           the name -- the narrow column has no room for it. */}
       {!squeezed && (
@@ -218,8 +192,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
         <div className="text-foreground pb-3 text-base">
           {isCompacting ? (
             <CompactionRunningIndicator />
-          ) : thinking && !showArtifactIndicator ? (
-            <ThinkingIndicator />
           ) : (
             <>
               {segments.map((seg, i) => {
@@ -301,20 +273,45 @@ export const AssistantMessage = memo(function AssistantMessage() {
             </>
           )}
         </div>
-        {!thinking && !showArtifactIndicator && !isCompacting && (
-          <span className="flex h-[30px] items-center gap-2 -mt-2 mb-1">
-            <span className="text-xs text-muted-foreground">
-              <MessageTime date={message.createdAt} />
-              {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}
-            </span>
-            <MessageCopyButton text={extractMessageText(message.content)} />
-            <MessageOverflowMenu />
+        {/* Footer slot -- a fixed-height box reserved from the moment the
+            bubble mounts, holding everything that comes and goes at the end
+            of a message: the thinking equalizer while this message is the
+            running tail, the time+model row once it settles. The two are
+            absolute layers that cross-fade INSIDE the box; nothing here may
+            add or remove height, because the thread is bottom-pinned and any
+            footer resize bounces the whole chat above it. */}
+        <div className="relative h-[30px] -mt-2 mb-1">
+          <span
+            className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-200 ${
+              isRunning ? "opacity-0 pointer-events-none" : "opacity-100"
+            }`}
+          >
+            {/* Children unmount while running: hiding them with opacity alone
+                would leave invisible but keyboard-focusable buttons in the tab
+                order (the axe aria-hidden-focus violation). */}
+            {!isRunning && (
+              <>
+                <span className="text-xs text-muted-foreground">
+                  <MessageTime date={message.createdAt} />
+                  {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}
+                </span>
+                <MessageCopyButton text={extractMessageText(message.content)} />
+                <MessageOverflowMenu />
+              </>
+            )}
           </span>
-        )}
-        {isRunning && !thinking && !showArtifactIndicator && !isCompacting &&
-          segments[segments.length - 1]?.kind !== "activity" && (
-          <ThinkingIndicator />
-        )}
+          <span
+            aria-hidden={!showFooterEqualizer}
+            className={`absolute inset-0 flex items-center pointer-events-none transition-opacity duration-200 ${
+              showFooterEqualizer ? "opacity-100" : "opacity-0"
+            }`}
+          >
+            {/* Mounted only while this message runs: an opacity-hidden
+                EasyLoader keeps its infinite bar animations compositing, and
+                every settled message in the thread would pay that forever. */}
+            {isRunning && <EasyLoader size={18} className="easy-loader--thick" label="Thinking" />}
+          </span>
+        </div>
       </MessagePrimitive.Root>
     </div>
   );

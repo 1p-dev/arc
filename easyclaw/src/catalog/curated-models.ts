@@ -775,6 +775,44 @@ const CODEX: CuratedModel[] = [
 // values mirror the extension's connection (api.x.ai/v1, openai-completions).
 const XAI: CuratedModel[] = [
   {
+    id: "grok-4.5",
+    name: "Grok 4.5",
+    // NOT `recommended` yet: grok-4.5 went public 9 Jul 2026, but the operator's
+    // xAI account is EU-region and xAI's EU rollout only lands ~Aug 2026
+    // (operator-confirmed 2026-07-09). Verified live against api.x.ai/v1/models on
+    // 2026-07-09: the account's list stops at grok-4.3 + grok-build-0.1 (plus
+    // grok-4.20 snapshots) -- no grok-4.5. So a route TO grok-4.5 would 404 here.
+    // grok-4.3 stays the recommended xai default so the route keeps working;
+    // promote 4.5 to `recommended: true` (and drop it from 4.3) once the account
+    // actually serves it -- re-check with the live /v1/models call.
+    provider: "xai",
+    api: "openai-completions",
+    reasoning: true,
+    input: ["text", "image"],
+    // Per https://docs.x.ai/developers/models/grok-4.5: 500k context, text+image,
+    // $2 in / $6 out / $0.50 cached input per MTok (no separate cache-write rate).
+    cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
+    contextWindow: 500_000,
+    maxTokens: 64_000,
+    releasedAt: "2026-07-09",
+    tokenUsage: "average",
+    tagline: "NON-EU: xAI's Opus-class flagship: fastest, most intelligent Grok",
+    description:
+      "Grok 4.5 (9 Jul 2026): xAI's flagship, described as an Opus-class model that is faster, more token-efficient and cheaper than Opus. 500k-token context, text-plus-image input, $2/$6 in/out ($0.50 cached input). Unifies the frontier and Grok Build coding lines (aliases grok-4.5-latest, grok-build-latest) -- xAI's default for everything, including code.",
+    // Opus-class flagship and the coding successor to grok-build-0.1.
+    capabilities: { "tool-use": "native", coding: "native" },
+    // Mirrors grok-4.3's xAI reasoning_effort surface -- same provider + API knob
+    // (none|low|medium|high, xAI default low; `fast` = the priority service tier).
+    // xAI has not separately published 4.5's effort levels; revise if the live
+    // /v1/models later exposes a different surface.
+    effort: {
+      levels: ["off", "low", "medium", "high"],
+      native: "low",
+      default: "low",
+      toggles: { fast: true },
+    },
+  },
+  {
     id: "grok-4.3",
     name: "Grok 4.3",
     recommended: true,

@@ -89,11 +89,12 @@ interface SessionContextValue {
   /** Update the display title for the active chat session. */
   setChatTitle: (title: string | null) => void;
   /**
-   * The agent the operator is currently composing for / viewing on the chat
-   * surface. Set by Index.tsx from the agent selector (or the active session),
-   * read by the Sidebar so its pinned + recent lists scope to that agent.
-   * Null means "no scope" (show every agent's chats) -- Index clears it on
-   * unmount so the filter is a property of the chat surface, not global.
+   * The agent the operator is currently composing for / viewing. Set by
+   * Index.tsx from the agent selector (or the active session) and by
+   * AgentDetail when an agent page is opened, read by the Sidebar so its
+   * pinned + recent lists and the New-chat target scope to that agent.
+   * Null means "no scope" (show every agent's chats). The scope persists
+   * across navigation until another surface (or the sidebar picker) sets it.
    */
   selectedAgentId: string | null;
   /** Set the chat-surface agent scope (null = no scope). */

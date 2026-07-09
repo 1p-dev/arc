@@ -10,9 +10,8 @@
  * files are never overwritten.
  */
 
-import { composeAgentsIntoConfig } from "./config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 import * as fs from "fs/promises";
-import { writeConfigAtomic } from "./config-atomic-write.js";
 import { existsSync } from "fs";
 import * as path from "path";
 import { getConfigPath, getStateDir, statePath, workspaceDir } from "./openclaw-paths.js";
@@ -366,22 +365,18 @@ export const ensurePlannerAgents = ensureCoreAgents;
 export async function ensureDebuggerAgent(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {
-  let raw: string;
+  // Existence pre-check on a composed read; the registration itself happens
+  // under the shared config lock below (#139), re-checked against the fresh
+  // in-lock config, so it can neither clobber nor be clobbered by concurrent
+  // writers -- and the running gateway sees the new agent immediately.
+  let config: Record<string, any>;
   try {
-    raw = await fs.readFile(getConfigPath(), "utf-8");
+    config = composeAgentsIntoConfig(
+      JSON.parse(await fs.readFile(getConfigPath(), "utf-8")) as Record<string, any>,
+    );
   } catch {
     throw new Error("Could not read openclaw.json");
   }
-
-  let config: Record<string, any>;
-  try {
-    config = composeAgentsIntoConfig(JSON.parse(raw));
-  } catch {
-    throw new Error("Could not parse openclaw.json");
-  }
-
-  if (!config.agents) config.agents = {};
-  if (!Array.isArray(config.agents.list)) config.agents.list = [];
 
   if (findAgent(config, "debugger")) {
     log.info("agent-provision: debugger agent already exists");
@@ -391,7 +386,7 @@ export async function ensureDebuggerAgent(
   const workspace = agentWorkspaceDir("debugger");
   const agDir = agentDir("debugger");
 
-  config.agents.list.push({
+  const debuggerEntry: Record<string, any> = {
     id: "debugger",
     name: "Debugger",
     workspace,
@@ -404,7 +399,7 @@ export async function ensureDebuggerAgent(
       emoji: "🔍",
       avatar: AVATAR_FILENAME,
     },
-  });
+  };
 
   try {
     const result = await bootstrapAgentWorkspace({
@@ -425,8 +420,17 @@ export async function ensureDebuggerAgent(
   await copyAvatarToWorkspace(workspace, "general.webp", log);
 
   try {
-    await writeConfigAtomic(getConfigPath(), config);
-    log.info("agent-provision: wrote debugger agent to openclaw.json");
+    const outcome = await mutateConfigFile((fresh) => {
+      if (findAgent(fresh, "debugger")) return SKIP_WRITE;
+      if (!fresh.agents) fresh.agents = {};
+      if (!Array.isArray(fresh.agents.list)) fresh.agents.list = [];
+      fresh.agents.list.push(debuggerEntry);
+      return true;
+      // Generous lock budget: creation must queue behind other writers.
+    }, { lockTimeoutMs: 60_000 });
+    if (outcome !== SKIP_WRITE) {
+      log.info("agent-provision: wrote debugger agent to openclaw.json");
+    }
   } catch (err) {
     throw new Error(`Failed to write openclaw.json: ${err}`);
   }
@@ -732,29 +736,34 @@ export async function ensureCoreAgents(
   }
 
   if (configChanged) {
-    // Re-read the config to avoid race conditions (EasyClaw may load the plugin
-    // in multiple contexts). Apply our tool changes to the fresh config.
+    // Under the shared config lock with a fresh in-lock read and a runtime
+    // snapshot refresh (#139). This replaces a hand-rolled fresh-re-read merge
+    // that still raced other writers between its read and its raw write, and
+    // whose disk-only write left the gateway's pinned snapshot stale -- the
+    // #137 clobber class: the gateway's next own config write reverted the
+    // sweep's tool/identity sync until the following restart.
     try {
-      const freshRaw = await fs.readFile(getConfigPath(), "utf-8");
-      const freshConfig = composeAgentsIntoConfig(JSON.parse(freshRaw));
-      if (Array.isArray(freshConfig.agents?.list)) {
-        for (const agent of freshConfig.agents.list) {
-          const ours = config.agents.list.find((a: any) => a.id === agent.id);
-          if (ours) {
-            agent.tools = ours.tools;
-            agent.identity = ours.identity;
+      await mutateConfigFile((fresh) => {
+        if (Array.isArray(fresh.agents?.list)) {
+          for (const agent of fresh.agents.list) {
+            const ours = config.agents.list.find((a: any) => a.id === agent.id);
+            if (ours) {
+              agent.tools = ours.tools;
+              agent.identity = ours.identity;
+            }
           }
-        }
-        // Append any new agents we created that don't exist in fresh config
-        for (const ours of config.agents.list) {
-          if (!freshConfig.agents.list.find((a: any) => a.id === ours.id)) {
-            freshConfig.agents.list.push(ours);
+          // Append any new agents we created that don't exist in fresh config
+          for (const ours of config.agents.list) {
+            if (!fresh.agents.list.find((a: any) => a.id === ours.id)) {
+              fresh.agents.list.push(ours);
+            }
           }
+        } else {
+          fresh.agents = config.agents;
         }
-        await writeConfigAtomic(getConfigPath(), freshConfig);
-      } else {
-        await writeConfigAtomic(getConfigPath(), config);
-      }
+        return true;
+        // Generous lock budget: boot writers queue on the shared config lock.
+      }, { lockTimeoutMs: 60_000 });
       log.info("agent-provision: updated openclaw.json with core agents");
     } catch (err) {
       log.warn(`agent-provision: failed to write openclaw.json: ${err}`);

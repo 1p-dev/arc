@@ -26,6 +26,8 @@ The built-in `whatsapp_login` tool returns the QR as a ~10KB base64 data URL. Yo
 
 ### Step 1: Configure channel security FIRST
 
+**This order is load-bearing, not style.** A `config.patch` to `channels.whatsapp` is hot-applied: the gateway automatically stops and restarts the WhatsApp channel (a manual gateway restart is never needed for channel config changes). Patching after a QR is generated kills the in-flight pairing: the scan can still register server-side, so status later claims "connected", but the listener is dead — the phone shows "Couldn't link device" and nothing flows (verified live 2026-07-08; the tell is a `channels.whatsapp failed` gateway notice at the moment of the patch). Finish ALL channel config before `action: "start"`, and never patch `channels.whatsapp` between generating a QR and a link confirmed by the self-message test.
+
 Before generating any QR code, set the WhatsApp channel policy. You need the user's phone number for the allowlist — but you may already have it: **check the contacts directory first.** Look for `kind: "operator"` contacts with a phone/WhatsApp channel row:
 
 ```
@@ -84,7 +86,7 @@ If `connected: true`, WhatsApp is linked. Move to Step 4.
 
 If `connected: false` and the QR expired, generate a fresh one with `action: "start"` and repeat (mind the 3-per-hour cap noted in Step 2).
 
-If the phone shows an explicit error like **"Couldn't link device"** right after scanning (rather than quietly timing out), do **not** regenerate — retries cannot fix it and only burn pairing slots. See the error reference: the gateway's WhatsApp library is likely out of date.
+If the phone shows an explicit error like **"Couldn't link device"** right after scanning (rather than quietly timing out), do **not** immediately regenerate — retries burn pairing slots. First check whether anything restarted the channel mid-pairing (a `channels.whatsapp` config patch is the usual culprit — see Step 1); WhatsApp also briefly refuses new links right after a just-broken pairing. See the error reference for the full cause ladder.
 
 ### Step 4: Self-test (no restart needed)
 
@@ -212,7 +214,7 @@ If the WhatsApp session drops (phone restart, Baileys timeout):
 | QR code expires before scan | Baileys QR TTL ~60s | Generate a new one with `action: "start"` (mind the 3-per-hour pairing cap) |
 | QR not visible in chat | `qrMarkdown` not in response | Copy the `qrMarkdown` field verbatim into your message |
 | Phone shows "Can't link new devices" | Pairing-request cap hit (3 pending per channel, each expires 1h after generation) | Tell the user to either wait ~1h for old requests to expire, or open WhatsApp → Settings → Linked Devices on the phone and remove any pending/unused entries; then retry `action: "start"` |
-| Phone errors "Couldn't link device" / "Unable to link device" right after every scan, while the gateway keeps waiting for the scan | WhatsApp changed its device-pairing protocol; the gateway's bundled WhatsApp library predates the change (happened May 2026 — new QR format) | Not fixable by retrying — stop generating QRs. The gateway needs a platform update with a newer WhatsApp library. Tell the user plainly that WhatsApp linking is broken until the platform is updated, and surface it to the operator |
+| Phone errors "Couldn't link device" / "try again later" right after a scan, while the gateway keeps waiting or reports "connected" with no active listener | In order of likelihood: (1) the pairing was disrupted on our side — usually a `channels.whatsapp` config patch mid-login restarted the channel (tell: a `channels.whatsapp failed` notice at patch time; see Step 1); (2) WhatsApp briefly refuses new links right after a just-broken/revoked pairing; (3) accumulated attempts tripped a per-account cooldown (~1h+). A pairing-protocol change WhatsApp-side is possible but rare (last: May 2026) and cannot be concluded from a failed scan alone — the other causes mimic it | Stop generating QRs. Finish all config, have the user remove dead entries in Linked Devices, wait it out (the refusal after a single broken pairing clears in minutes; a cooldown from repeated attempts can need an hour or more), then ONE clean attempt with no config changes mid-link, confirmed by the self-message test. If a genuinely clean post-cooldown attempt still fails identically, surface to the operator with raw facts (exact phone error, attempt timing, gateway log lines) — do NOT assert a diagnosis such as "the WhatsApp library is out of date"; only the operator can verify the platform's library pin against upstream |
 | Linked OK, then minutes later a repeating "session logged out" / 401 loop; device absent from the phone's Linked Devices | Phone never completed its side of the pairing; WhatsApp revoked the link server-side | Disconnect, have the user clear pending entries on the phone, retry once cleanly and confirm with the self-message test. If it recurs on every attempt → platform fault, surface to the operator |
 | `whatsapp_not_installed` | Extension not loaded | Install with `openclaw plugins install whatsapp`, restart gateway |
 | `config reload skipped (invalid config): channels.whatsapp.groupPolicy` | Patched `groupPolicy: "off"` -- not a valid value | Re-patch with `groupPolicy: "disabled"` (schema accepts `"open" \| "allowlist" \| "disabled"`) |

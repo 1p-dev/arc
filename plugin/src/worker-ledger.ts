@@ -57,7 +57,10 @@ export function listWorkerRuns(params: ListWorkerRunsParams = {}): WorkerRun[] {
     where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
     bindings.push(...statuses);
   } else if (params.includeTerminal !== true) {
-    where.push("status NOT IN ('done', 'failed', 'cancelled')");
+    // stale_unknown means "the run ENDED, outcome unknown" (subagent_ended with
+    // outcome ok, or the startup reaper) -- it is an ended state and must not
+    // surface in the default non-terminal view as a phantom worker (#112).
+    where.push("status NOT IN ('done', 'failed', 'cancelled', 'stale_unknown')");
   }
 
   const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
@@ -203,10 +206,37 @@ export function pruneOldTerminalWorkerRuns(retentionDays = 30): { deleted: numbe
   const db = getDb();
   const result = db.prepare(
     `DELETE FROM job_worker_runs
-      WHERE status IN ('done', 'failed', 'cancelled')
+      WHERE status IN ('done', 'failed', 'cancelled', 'stale_unknown')
         AND COALESCE(endedAt, lastSeenAt, spawnedAt) < ?`,
   ).run(...sqlParams(cutoff));
   return { deleted: Number(result.changes ?? 0), cutoff };
+}
+
+/**
+ * Terminalise phantom-active rows left behind by a dead gateway process (#112).
+ * Workers are in-process subagent runs, so after a restart every row still in
+ * `spawning`/`running` is a carcass -- there is no process that could bump it
+ * again -- yet the durable ledger carried them as active indefinitely (the
+ * subagent_ended hook never fired for a killed process). Marks them
+ * `stale_unknown` (ended, outcome unknown) with an explanatory error.
+ *
+ * `minAgeMs` is a safety margin so a row written moments before the call (or
+ * by a racing same-boot spawn) is never touched; rows younger than it are
+ * picked up by the next restart's sweep instead.
+ */
+export function reapStaleWorkerRuns(minAgeMs = 10 * 60 * 1000): { reaped: number; cutoff: string } {
+  const cutoff = new Date(Date.now() - Math.max(0, minAgeMs)).toISOString();
+  const now = new Date().toISOString();
+  const db = getDb();
+  const result = db.prepare(
+    `UPDATE job_worker_runs
+        SET status = 'stale_unknown',
+            endedAt = COALESCE(endedAt, ?),
+            error = COALESCE(error, 'reaped at gateway startup: the process that ran this worker is gone')
+      WHERE status IN ('spawning', 'running')
+        AND COALESCE(lastSeenAt, linkedAt, spawnedAt) < ?`,
+  ).run(...sqlParams(now, cutoff));
+  return { reaped: Number(result.changes ?? 0), cutoff };
 }
 
 function updateWorkerRun(workerSessionKey: string, fields: Partial<Omit<WorkerRun, "id" | "workerSessionKey">>): WorkerRun | null {

@@ -247,8 +247,23 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
   // sticky fallback promotion). Track the last seen marker and emit a
   // divider only on an actual change after conversation has begun, so the
   // session's initial model (and duplicate markers) stay invisible.
-  const marker = readModelMarker(parsed);
-  if (marker) {
+  //
+  // Numbering: every marker RECORD consumes one seq slot, whether or not a
+  // divider is emitted -- the same basis as the paged byte-offset index
+  // (plugin message-offset-index.ts) and the mutation resolvers (plugin
+  // transcript-tree.ts, via their shared transcript-seq.ts classifier). The
+  // UI sends these seqs back to chat.fork/rewind/deleteMessage, so a
+  // suppressed or display-folded marker must keep its slot: only the emitted
+  // ITEM folds away, never the number.
+  const isModelMarkerRecord =
+    parsed?.type === "model_change" ||
+    (parsed?.type === "custom" && parsed.customType === "model-snapshot");
+  if (isModelMarkerRecord) {
+    st.messageSeq += 1;
+    const marker = readModelMarker(parsed);
+    if (!marker) {
+      return;
+    }
     const isSwitch =
       st.sawConversation &&
       st.lastModelMarker !== null &&
@@ -261,15 +276,14 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       // A model change and an effort change written back-to-back (no
       // conversation between) are ONE event to the reader: fold the pending
       // effort divider into this model divider — it carries the level, so a
-      // second squiggle would just duplicate it.
+      // second squiggle would just duplicate it. Display-only: the folded
+      // divider's record keeps its seq slot.
       const prev = st.messages[st.messages.length - 1] as
         | { __openclaw?: { kind?: string; thinkingLevel?: string } }
         | undefined;
       if (prev?.__openclaw?.kind === "thinking_level_change") {
         st.messages.pop();
-        st.messageSeq -= 1;
       }
-      st.messageSeq += 1;
       st.messages.push({
         role: "system",
         content: [
@@ -292,6 +306,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
         },
       });
     }
+    return;
   }
 
   // Effort switches mid-conversation surface the same way as model switches:
@@ -299,9 +314,17 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
   // change after conversation has begun (the initial level and duplicate
   // snapshots stay invisible). The record is written at RUN time, so the
   // divider lands at the point the new level took effect — the composer chip
-  // covers the pending interim.
-  const thinkingMarker = readThinkingMarker(parsed);
-  if (thinkingMarker !== null) {
+  // covers the pending interim. Same numbering rule as model markers above:
+  // the record always consumes one seq slot.
+  const isThinkingMarkerRecord =
+    parsed?.type === "thinking_level_change" ||
+    (parsed?.type === "custom" && parsed.customType === "thinking-snapshot");
+  if (isThinkingMarkerRecord) {
+    st.messageSeq += 1;
+    const thinkingMarker = readThinkingMarker(parsed);
+    if (thinkingMarker === null) {
+      return;
+    }
     const isSwitch =
       st.sawConversation &&
       st.lastThinkingMarker !== null &&
@@ -331,7 +354,6 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
       }
       const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
       const timestamp = Number.isFinite(ts) ? ts : Date.now();
-      st.messageSeq += 1;
       st.messages.push({
         role: "system",
         content: [{ type: "text", text: `Effort → ${thinkingMarker}` }],

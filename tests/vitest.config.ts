@@ -40,6 +40,11 @@ export default defineConfig({
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },
+      // `ws` is a transitive dep of plugin/src (subagentRuntimeFallback) that
+      // tests/ does not itself depend on; point it at the gateway's copy so a
+      // unit test can import plugin modules whose graph reaches it without a
+      // socket ever being opened.
+      { find: /^ws$/, replacement: resolve(__dirname, "../easyclaw/node_modules/ws/index.js") },
       // Vendored flowdown-runtime bare specifiers, so a backbone artifact (e.g. the
       // conductor) can be unit-tested with a mock rt without a vendored node_modules.
       { find: /^flowdown-runtime\/stepper$/, replacement: resolve(__dirname, "../flowdown/runtime/js/lib/stepper.mjs") },

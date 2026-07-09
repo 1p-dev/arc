@@ -9,7 +9,7 @@
 // overwritten contains secret fields, the existing secret values are
 // preserved — the import never wipes live credentials.
 
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile } from "../config-write.js";
 import {
   readdirSync,
   readFileSync,
@@ -22,7 +22,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { writeConfigAtomicSync } from "../config-atomic-write.js";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { getConfigPath, statePath } from "../openclaw-paths.js";
 import { getDb, sqlParams } from "../db.js";
@@ -494,10 +493,6 @@ function readOpenClawConfig(): Record<string, unknown> {
   return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>) as Record<string, unknown>;
 }
 
-function writeOpenClawConfig(config: Record<string, unknown>): void {
-  writeConfigAtomicSync(getConfigPath(), config);
-}
-
 function findAgentIndex(
   config: Record<string, unknown>,
   id: string,
@@ -530,30 +525,36 @@ export const agentApplier: EntityApplier = {
       `agents/${entity.id}/config.json`,
     );
 
-    // 1. Upsert openclaw.json entry.
-    const config = readOpenClawConfig();
-    if (!config.agents) config.agents = {};
-    const agents = config.agents as Record<string, unknown>;
-    if (!Array.isArray(agents.list)) agents.list = [];
-    const list = agents.list as OpenClawAgentEntry[];
-    const existingIdx = list.findIndex((a) => a.id === entity.id);
+    // 1. Upsert openclaw.json entry -- under the shared config lock with a
+    //    fresh in-lock read and a runtime snapshot refresh (#139). The raw
+    //    write this replaces was invisible to the running gateway, whose next
+    //    own write mirror-upserted its STALE agents list back over the freshly
+    //    restored agent (restore silently reverted until restart).
+    let incoming: OpenClawAgentEntry = rawIncoming;
+    await mutateConfigFile((fresh) => {
+      if (!fresh.agents) fresh.agents = {};
+      const agents = fresh.agents as Record<string, unknown>;
+      if (!Array.isArray(agents.list)) agents.list = [];
+      const list = agents.list as OpenClawAgentEntry[];
+      const existingIdx = list.findIndex((a) => a.id === entity.id);
 
-    // When the export carried no secrets, restore redacted fields from the live
-    // entry (or drop them) so we never overwrite a live credential with the
-    // sentinel and never persist the literal sentinel.
-    const incoming = ctx.includeSecrets
-      ? rawIncoming
-      : (restoreRedacted(
-          rawIncoming,
-          existingIdx >= 0 ? list[existingIdx] : null,
-        ) as OpenClawAgentEntry);
+      // When the export carried no secrets, restore redacted fields from the
+      // live entry (or drop them) so we never overwrite a live credential with
+      // the sentinel and never persist the literal sentinel.
+      incoming = ctx.includeSecrets
+        ? rawIncoming
+        : (restoreRedacted(
+            rawIncoming,
+            existingIdx >= 0 ? list[existingIdx] : null,
+          ) as OpenClawAgentEntry);
 
-    if (existingIdx >= 0) {
-      list[existingIdx] = incoming;
-    } else {
-      list.push(incoming);
-    }
-    writeOpenClawConfig(config);
+      if (existingIdx >= 0) {
+        list[existingIdx] = incoming;
+      } else {
+        list.push(incoming);
+      }
+      return true;
+    });
 
     // 2. Restore workspace dir (working files; the skills/ subdir was excluded
     //    on pack and is restored separately below).

@@ -191,6 +191,21 @@ describe("chat abort transcript persistence", () => {
       },
     });
     expect(runBPersisted).toBeUndefined();
+
+    // The abort notice persists per aborted RUN, not per buffered partial:
+    // run-b has a blank buffer but must still leave a durable record.
+    for (const abortedRunId of ["run-a", "run-b"]) {
+      const notice = lines
+        .map((line) => line.message)
+        .find((message) => message?.idempotencyKey === `${abortedRunId}:abort-notice`);
+      expect(notice).toMatchObject({
+        content: [{ type: "text", text: "[Response interrupted by user]" }],
+        openclawSystem: {
+          type: "abort",
+          data: { reason: "user_stop" },
+        },
+      });
+    }
   });
 
   it("persists /stop partials with stop-command metadata", async () => {
@@ -239,7 +254,7 @@ describe("chat abort transcript persistence", () => {
     });
   });
 
-  it("skips run-scoped transcript persistence when partial text is blank", async () => {
+  it("skips the partial but still persists the abort notice when partial text is blank", async () => {
     const { transcriptPath, sessionId } = await createTranscriptFixture(
       "openclaw-chat-abort-run-blank-",
     );
@@ -267,5 +282,19 @@ describe("chat abort transcript persistence", () => {
       .map((line) => line.message)
       .find((message) => message?.idempotencyKey === `${runId}:assistant`);
     expect(persisted).toBeUndefined();
+
+    // A Stop landing during the tool phase has no buffered text, but the
+    // durable notice must still be written -- without it the UI shows
+    // nothing and the next-turn model never learns it was stopped.
+    const notice = lines
+      .map((line) => line.message)
+      .find((message) => message?.idempotencyKey === `${runId}:abort-notice`);
+    expect(notice).toMatchObject({
+      content: [{ type: "text", text: "[Response interrupted by user]" }],
+      openclawSystem: {
+        type: "abort",
+        data: { reason: "user_stop" },
+      },
+    });
   });
 });

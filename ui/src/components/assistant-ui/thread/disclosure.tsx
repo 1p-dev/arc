@@ -1,10 +1,9 @@
 // Shared disclosure / animation primitives: expanded-state stores that survive
 // streaming remounts, the hooks that read them, an animated collapse wrapper,
-// a copy-to-clipboard <pre>, and the streaming indicators.
+// a copy-to-clipboard <pre>, and the artifact streaming indicator.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, Loader2 } from "lucide-react";
-import { EasyLoader } from "@/components/EasyLoader";
 
 // Expanded-state store (survives component remounts during streaming)
 
@@ -117,13 +116,6 @@ export const CopyablePre = ({ text, className }: { text: string; className?: str
     </div>
   );
 };
-
-/** Brand equalizer shown while waiting for the first token. */
-export const ThinkingIndicator = () => (
-  <div className="flex items-center h-6 my-1">
-    <EasyLoader size={18} className="easy-loader--thick" label="Thinking" />
-  </div>
-);
 
 /** Shown when the assistant is streaming an artifact block. */
 export const ArtifactStreamingIndicator = () => (

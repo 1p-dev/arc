@@ -175,6 +175,45 @@ describe("resolveEffectiveEnableState", () => {
     expect(state).toEqual({ enabled: true });
   });
 
+  it("enables a bundled channel enabled after boot even when a non-empty plugins.allow omits it", () => {
+    // The silent-death case (ticket #1269): plugins.allow is populated but the
+    // channel was turned on later, so it never made the list. channels.<id>.enabled
+    // must still bring the bundled channel online without a pod restart.
+    const state = resolveBundledTelegramState({
+      enabled: true,
+      allow: ["easy-models", "email", "team-orchestration", "whatsapp"],
+    });
+    expect(state).toEqual({ enabled: true });
+  });
+
+  it("does not let a non-bundled plugin bypass plugins.allow via a colliding channel id", () => {
+    const state = resolveEffectiveEnableState({
+      id: "telegram",
+      origin: "config",
+      config: normalizePluginsConfig({
+        enabled: true,
+        allow: ["easy-models"],
+      }),
+      rootConfig: {
+        channels: {
+          telegram: {
+            enabled: true,
+          },
+        },
+      },
+    });
+    expect(state).toEqual({ enabled: false, reason: "not in allowlist" });
+  });
+
+  it("keeps denylist authoritative for a bundled channel even when channel-enabled", () => {
+    const state = resolveBundledTelegramState({
+      enabled: true,
+      allow: ["easy-models"],
+      deny: ["telegram"],
+    });
+    expect(state).toEqual({ enabled: false, reason: "blocked by denylist" });
+  });
+
   it("keeps explicit plugin-level disable authoritative", () => {
     const state = resolveBundledTelegramState({
       enabled: true,

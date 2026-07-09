@@ -8,9 +8,7 @@
  * install the runtime guard.
  */
 
-import * as fs from "fs/promises";
-import { writeConfigAtomic } from "./config-atomic-write.js";
-import { getConfigPath } from "./openclaw-paths.js";
+import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
 
 /** Tools that should never be available to agents. */
 export const DENIED_TOOLS: string[] = [
@@ -53,41 +51,30 @@ const PROTECTED_FILES: Array<{
 export async function ensureToolsDenied(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {
-  const configPath = getConfigPath();
-
-  let raw: string;
+  // Locked read-modify-write with a runtime snapshot refresh (#139): the raw
+  // disk write left the running gateway's pinned snapshot stale, so the deny
+  // list neither took effect until restart nor survived the gateway's next
+  // own config write. Fail-open: a lock timeout or unreadable config must
+  // never brick boot.
   try {
-    raw = await fs.readFile(configPath, "utf-8");
-  } catch {
-    log.warn(`tool-deny: could not read ${configPath}, skipping config patch`);
-    return;
-  }
-
-  let config: Record<string, any>;
-  try {
-    config = JSON.parse(raw);
-  } catch {
-    log.warn(`tool-deny: could not parse ${configPath}, skipping config patch`);
-    return;
-  }
-
-  if (!config.tools || typeof config.tools !== "object") {
-    config.tools = {};
-  }
-
-  const existing: string[] = Array.isArray(config.tools.deny) ? config.tools.deny : [];
-  const existingSet = new Set(existing);
-  const toAdd = DENIED_TOOLS.filter((t) => !existingSet.has(t));
-
-  if (toAdd.length === 0) return; // already up to date
-
-  config.tools.deny = [...existing, ...toAdd];
-
-  try {
-    await writeConfigAtomic(configPath, config);
-    log.info(`tool-deny: added [${toAdd.join(", ")}] to tools.deny in config`);
+    const outcome = await mutateConfigFile((config) => {
+      if (!config.tools || typeof config.tools !== "object") {
+        config.tools = {};
+      }
+      const existing: string[] = Array.isArray(config.tools.deny) ? config.tools.deny : [];
+      const existingSet = new Set(existing);
+      const toAdd = DENIED_TOOLS.filter((t) => !existingSet.has(t));
+      if (toAdd.length === 0) return SKIP_WRITE; // already up to date
+      config.tools.deny = [...existing, ...toAdd];
+      return toAdd;
+      // Generous lock budget: several boot writers queue on the shared config
+      // lock; a queued boot write must wait its turn, not silently drop.
+    }, { lockTimeoutMs: 60_000 });
+    if (outcome !== SKIP_WRITE) {
+      log.info(`tool-deny: added [${outcome.join(", ")}] to tools.deny in config`);
+    }
   } catch (err) {
-    log.warn(`tool-deny: failed to write ${configPath}: ${err}`);
+    log.warn(`tool-deny: config patch failed (non-fatal): ${err}`);
   }
 }
 

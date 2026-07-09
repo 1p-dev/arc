@@ -7,8 +7,18 @@
 // appended to ~/.openclaw/config-recovery.log so an agent or operator can see
 // what happened on next session start.
 //
-// Gated by OPENCLAW_CONFIG_RECOVERY=1 — the gateway boot opts in; the CLI does
-// not, so `openclaw config validate` keeps reporting invalid files honestly.
+// Recovery is a DESTRUCTIVE write (the live config is swapped for a backup
+// that is always at least one write behind), so it only runs where a dead
+// config means a dead product: the gateway process opts in at boot via
+// enableConfigRecoveryForThisProcess(). Every other process — including
+// read-only CLI commands like `openclaw status` — reports the invalid config
+// honestly and leaves the file alone. This matters beyond honesty: a CLI run
+// under the wrong user (e.g. root kubectl exec in a tenant pod) can fail
+// validation for purely environmental reasons (plugin ownership gate) and
+// must never "repair" a config the gateway is happily running with.
+// OPENCLAW_CONFIG_RECOVERY overrides in both directions: 0/false/no/off
+// disables recovery even in the gateway; any other non-empty value enables it
+// in any process (explicit operator opt-in).
 
 import path from "node:path";
 
@@ -45,16 +55,27 @@ export type ConfigRecoveryDeps = {
   json5: { parse: (raw: string) => unknown };
 };
 
-// Default ON. Set OPENCLAW_CONFIG_RECOVERY=0 / false / no / off to disable.
-// Any other value (including empty, unset, "1", "true") leaves recovery enabled.
-// Rationale: a CrashLoopBackOff on a corrupt config is worse than a backup
-// restore the operator can inspect after the fact, so the safer behaviour is
-// the default.
+// Gateway-process opt-in. A module flag (not an env var) so the opt-in does
+// not leak into child processes the gateway spawns — those are back to
+// CLI-like semantics and must not run destructive recovery either.
+let processOptedIntoRecovery = false;
+
+export function enableConfigRecoveryForThisProcess(): void {
+  processOptedIntoRecovery = true;
+}
+
+// Recovery runs when the gateway boot opted in (see module header), unless
+// OPENCLAW_CONFIG_RECOVERY overrides: 0/false/no/off forces it off anywhere,
+// any other non-empty value forces it on anywhere. Rationale for the gateway
+// default: a CrashLoopBackOff on a corrupt config is worse than a backup
+// restore the operator can inspect after the fact.
 export function isConfigRecoveryEnabled(env: NodeJS.ProcessEnv): boolean {
   const raw = env.OPENCLAW_CONFIG_RECOVERY;
-  if (typeof raw !== "string") return true;
-  const v = raw.trim().toLowerCase();
-  return !(v === "0" || v === "false" || v === "no" || v === "off");
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const v = raw.trim().toLowerCase();
+    return !(v === "0" || v === "false" || v === "no" || v === "off");
+  }
+  return processOptedIntoRecovery;
 }
 
 export function isRecoveryEligibleError(err: unknown): boolean {
@@ -117,16 +138,25 @@ function buildBrokenPath(
  * Side effects when a candidate is found:
  *  - Copies the current corrupt file aside (collision-safe timestamped name).
  *  - Atomically writes the candidate over configPath (tmp + rename).
+ *  - Preserves the original file's uid/gid on both files (best-effort), so a
+ *    recovery running as a different user never locks the gateway out of its
+ *    own config.
  *  - Appends a JSON-line record to <configDir>/config-recovery.log.
  *
- * No schema validation here — parse-ok is the gate. The caller re-runs the
- * full load (including schema validation) against the restored file. If the
- * restored file also fails validation, recovery does not re-enter (one shot).
+ * Parse-ok is always the gate; `opts.validateCandidate` tightens it. Callers
+ * pass a full-schema validator for schema-invalid triggers: if no backup in
+ * the ring validates either, the failure is environmental (the config is not
+ * the problem) and restoring would only discard the newest write — so nothing
+ * is touched. Parse-failure triggers stay parse-ok-only: when the live file
+ * is unparseable garbage, any parseable backup is an improvement. The caller
+ * re-runs the full load against the restored file; if that still fails,
+ * recovery does not re-enter (one shot).
  */
 export function recoverConfigFromBackupRing(
   configPath: string,
   reason: string,
   deps: ConfigRecoveryDeps,
+  opts?: { validateCandidate?: (candidateRaw: string) => boolean },
 ): ConfigRecoveryRecord | null {
   if (recoveryAttemptedThisProcess) return null;
   recoveryAttemptedThisProcess = true;
@@ -143,12 +173,18 @@ export function recoverConfigFromBackupRing(
     } catch {
       continue;
     }
+    if (opts?.validateCandidate && !opts.validateCandidate(candidateRaw)) {
+      continue;
+    }
 
     const brokenStat = deps.fs.statSync(configPath);
     const brokenPath = buildBrokenPath(configPath, deps, new Date());
     deps.fs.copyFileSync(configPath, brokenPath);
     try {
       deps.fs.chmodSync(brokenPath, 0o600);
+      // Keep the original owner: the copy is created as the recovering
+      // process's user, which may not be the user the gateway runs as.
+      deps.fs.chownSync(brokenPath, brokenStat.uid, brokenStat.gid);
     } catch {
       // best-effort permission hardening
     }
@@ -179,6 +215,15 @@ export function recoverConfigFromBackupRing(
         }
         throw renameErr;
       }
+    }
+    try {
+      // Restore the original uid/gid: a recovery performed by a different
+      // user (root exec session, misconfigured service) must not leave the
+      // config unreadable to the gateway's own user. No-op when the owner
+      // already matches; fails silently where chown is not permitted.
+      deps.fs.chownSync(configPath, brokenStat.uid, brokenStat.gid);
+    } catch {
+      /* best-effort */
     }
 
     const record: ConfigRecoveryRecord = {

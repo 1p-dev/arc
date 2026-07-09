@@ -178,6 +178,76 @@ describe("session.message websocket events", () => {
     }
   });
 
+  test("strips injected inbound metadata from the live session.message broadcast (#128)", async () => {
+    const storePath = await createSessionStoreFile();
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId: "sess-main",
+          updatedAt: Date.now(),
+        },
+      },
+      storePath,
+    });
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const ws = await harness.openWs();
+      try {
+        await connectOk(ws, { scopes: ["operator.read"] });
+        await rpcReq(ws, "sessions.subscribe");
+
+        const eventPromise = onceMessage(
+          ws,
+          (message) =>
+            message.type === "event" &&
+            message.event === "session.message" &&
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
+              "agent:main:main",
+        );
+
+        // The stored inbound user turn carries the AI-facing metadata block that
+        // buildInboundUserContextPrefix injects (Conversation info / Sender). The
+        // live broadcast must strip it, the way chat.history does, so it never
+        // reaches the chat bubble. See #128.
+        const userText = [
+          "Conversation info (untrusted metadata):",
+          "```json",
+          '{"channel":"telegram","chatId":"12345"}',
+          "```",
+          "Sender (untrusted metadata):",
+          "```json",
+          '{"id":"6789","label":"Elias"}',
+          "```",
+          "",
+          "hello from telegram",
+        ].join("\n");
+
+        emitSessionTranscriptUpdate({
+          sessionFile: storePath,
+          sessionKey: "agent:main:main",
+          message: { role: "user", content: userText },
+          messageId: "msg-inbound-1",
+        });
+
+        const event = await eventPromise;
+        const message = (event.payload as { message?: { content?: unknown } }).message;
+        const content =
+          typeof message?.content === "string"
+            ? message.content
+            : JSON.stringify(message?.content ?? "");
+        expect(content).toContain("hello from telegram");
+        expect(content).not.toContain("untrusted metadata");
+        expect(content).not.toContain("Conversation info");
+        expect(content).not.toContain("6789");
+      } finally {
+        ws.close();
+      }
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("includes live usage metadata on session.message and sessions.changed transcript events", async () => {
     const storePath = await createSessionStoreFile();
     await writeSessionStore({

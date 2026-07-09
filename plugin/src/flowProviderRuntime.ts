@@ -223,7 +223,7 @@ export function registerFlowProviderGateway(api: OpenClawPluginApi): void {
       }
       const target = parseChannelAdapterProviderId(providerId);
       if (!target) throw new Error(`unrecognised channel-adapter provider id: ${providerId}`);
-      setChannelAdapterEnabled(target, state === "active");
+      await setChannelAdapterEnabled(target, state === "active");
       reconcileChannelProvidersOnce();
       const updated = getFlowProvider(providerId);
       if (!updated) throw new Error(`provider not found after toggle: ${providerId}`);

@@ -980,16 +980,28 @@ function persistAbortedPartials(params: {
   }
 }
 
+/** Per-run abort-notice target. Unlike AbortedPartialSnapshot this carries no
+ *  buffered text: the notice must persist for EVERY aborted run -- a Stop that
+ *  lands during the tool phase has an empty stream buffer but still needs the
+ *  durable "[Response interrupted...]" record (the UI shows nothing and the
+ *  next-turn model never learns it was stopped otherwise). */
+type AbortNoticeTarget = {
+  runId: string;
+  sessionId: string;
+  abortOrigin: AbortOrigin;
+  abortReason: AbortReason;
+};
+
 function persistAbortNotice(params: {
   context: Pick<GatewayRequestContext, "logGateway">;
   sessionKey: string;
-  snapshots: AbortedPartialSnapshot[];
+  targets: AbortNoticeTarget[];
 }) {
-  if (params.snapshots.length === 0) {
+  if (params.targets.length === 0) {
     return;
   }
   const { storePath, entry } = loadSessionEntry(params.sessionKey);
-  for (const snapshot of params.snapshots) {
+  for (const snapshot of params.targets) {
     const sessionId = entry?.sessionId ?? snapshot.sessionId ?? snapshot.runId;
     const reason: AbortReason = snapshot.abortReason ?? "unknown";
     // Keep the canonical user-stop wording (existing UI parser + tests rely on
@@ -1136,6 +1148,19 @@ function abortChatRunsForSessionKeyWithPartials(params: {
     abortOrigin: params.abortOrigin,
   });
   const abortReason = abortReasonFromOrigin(params.abortOrigin);
+  // Capture notice targets BEFORE aborting -- abortChatRunById deletes the
+  // controller entry, and the notice needs each run's sessionId even when
+  // there is no buffered partial (snapshots only cover non-empty buffers).
+  const noticeTargets = new Map<string, AbortNoticeTarget>();
+  for (const runId of authorizedRunIds) {
+    const active = params.context.chatAbortControllers.get(runId);
+    noticeTargets.set(runId, {
+      runId,
+      sessionId: active?.sessionId ?? runId,
+      abortOrigin: params.abortOrigin,
+      abortReason,
+    });
+  }
   const runIds: string[] = [];
   for (const runId of authorizedRunIds) {
     const res = abortChatRunById(params.ops, {
@@ -1165,10 +1190,12 @@ function abortChatRunsForSessionKeyWithPartials(params: {
     // Inject a visible abort notice so the LLM (and UI) knows the previous
     // response was interrupted.  Uses its own idempotency key to avoid
     // colliding with the runner's own flush or the abort partial above.
+    // One notice per aborted RUN -- not per buffered partial: a Stop during
+    // the tool phase has an empty buffer but must still leave a record.
     persistAbortNotice({
       context: params.context,
       sessionKey: params.sessionKey,
-      snapshots,
+      targets: runIds.map((runId) => noticeTargets.get(runId)).filter((t): t is AbortNoticeTarget => Boolean(t)),
     });
   }
   return res;
@@ -1658,25 +1685,41 @@ export const chatHandlers: GatewayRequestHandlers = {
         // Best-effort.
       }
     }
-    if (res.aborted && partialText && partialText.trim()) {
-      const snapshots: AbortedPartialSnapshot[] = [
-        {
-          runId,
-          sessionId: active.sessionId,
-          text: partialText,
-          abortOrigin: "rpc",
-          abortReason: "user_stop",
-        },
-      ];
-      persistAbortedPartials({
-        context,
-        sessionKey: rawSessionKey,
-        snapshots,
-      });
+    if (res.aborted) {
+      // Drop the aborted run from the in-flight set (parity with the
+      // session-scoped path): an abort does not always emit the lifecycle
+      // end phase, and a lingering entry surfaces a false "gateway restarted
+      // mid-response" notice on this session after a later restart.
+      markRunEnded({ runId });
+      if (partialText && partialText.trim()) {
+        persistAbortedPartials({
+          context,
+          sessionKey: rawSessionKey,
+          snapshots: [
+            {
+              runId,
+              sessionId: active.sessionId,
+              text: partialText,
+              abortOrigin: "rpc",
+              abortReason: "user_stop",
+            },
+          ],
+        });
+      }
+      // The notice is deliberately NOT gated on partial text: a Stop that
+      // lands during the tool phase has an empty stream buffer but still
+      // needs the durable "[Response interrupted by user]" record.
       persistAbortNotice({
         context,
         sessionKey: rawSessionKey,
-        snapshots,
+        targets: [
+          {
+            runId,
+            sessionId: active.sessionId,
+            abortOrigin: "rpc",
+            abortReason: "user_stop",
+          },
+        ],
       });
     }
     respond(true, {

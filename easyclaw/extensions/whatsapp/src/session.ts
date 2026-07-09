@@ -9,7 +9,7 @@ import {
 } from "@whiskeysockets/baileys";
 import { formatCliCommand } from "openclaw/plugin-sdk/cli-runtime";
 import { VERSION } from "openclaw/plugin-sdk/cli-runtime";
-import { danger, success } from "openclaw/plugin-sdk/runtime-env";
+import { danger, shouldLogVerbose, success } from "openclaw/plugin-sdk/runtime-env";
 import { getChildLogger, toPinoLikeLogger } from "openclaw/plugin-sdk/runtime-env";
 import { ensureDir, resolveUserPath } from "openclaw/plugin-sdk/text-runtime";
 import qrcode from "qrcode-terminal";
@@ -103,13 +103,19 @@ export async function createWaSocket(
   verbose: boolean,
   opts: { authDir?: string; onQr?: (qr: string) => void } = {},
 ): Promise<ReturnType<typeof makeWASocket>> {
+  // Honour the global debug toggle (OPENCLAW_LOG_LEVEL=debug / --verbose) in
+  // addition to the caller's flag, so the LOGIN and 515-restart sockets — which
+  // callers always create with verbose=false — still emit Baileys' internal
+  // records (including the full <stream:error> node) when debugging a link
+  // failure. Without this only the live monitor socket honoured the toggle.
+  const effectiveVerbose = verbose || shouldLogVerbose();
   const baseLogger = getChildLogger(
     { module: "baileys" },
     {
-      level: verbose ? "info" : "silent",
+      level: effectiveVerbose ? "info" : "silent",
     },
   );
-  const logger = toPinoLikeLogger(baseLogger, verbose ? "info" : "silent");
+  const logger = toPinoLikeLogger(baseLogger, effectiveVerbose ? "info" : "silent");
   const authDir = resolveUserPath(opts.authDir ?? resolveDefaultWebAuthDir());
   await ensureDir(authDir);
   const sessionLogger = getChildLogger({ module: "web-session" });

@@ -336,9 +336,19 @@ export function resolveEffectiveEnableState(params: {
   enabledByDefault?: boolean;
 }): { enabled: boolean; reason?: string } {
   const base = resolveEnableState(params.id, params.origin, params.config, params.enabledByDefault);
+  // A bundled channel plugin (telegram, slack, discord, signal, …) gets gated out
+  // two ways: the disabled-by-default rule, or -- once plugins.allow is non-empty --
+  // the allowlist gate ("not in allowlist"). Either way, an operator who set
+  // channels.<id>.enabled === true has explicitly asked for that channel, which is
+  // exactly the trust signal the gate exists to check. Let the bundled channel
+  // through so a channel enabled after boot starts without a pod restart. The
+  // origin === "bundled" guard stops a third-party plugin bypassing the allowlist
+  // by colliding with a channel id; deny and entries.<id>.enabled === false still
+  // win, both being evaluated ahead of these reasons in resolveEnableState.
   if (
     !base.enabled &&
-    base.reason === "bundled (disabled by default)" &&
+    params.origin === "bundled" &&
+    (base.reason === "bundled (disabled by default)" || base.reason === "not in allowlist") &&
     isBundledChannelEnabledByChannelConfig(params.rootConfig, params.id)
   ) {
     return { enabled: true };

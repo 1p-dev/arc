@@ -213,8 +213,22 @@ export const channelsHandlers: GatewayRequestHandlers = {
     for (const plugin of plugins) {
       const { accounts, defaultAccountId, defaultAccount, resolvedAccounts } =
         await buildChannelAccounts(plugin.id);
-      const fallbackAccount =
-        resolvedAccounts[defaultAccountId] ?? plugin.config.resolveAccount(cfg, defaultAccountId);
+      // Lazy + guarded: some plugins (email) THROW from resolveAccount for an
+      // unconfigured account id rather than returning undefined, and the
+      // fallback id here can be the synthetic "default" on a zero-account
+      // channel. That throw escaped this handler and failed the ENTIRE
+      // channels.status payload ("email account not found: default" broke
+      // /manage/messaging for every channel). Zero accounts must read as
+      // "not configured", never as a payload-wide error -- same rationale as
+      // resolveChannelDefaultAccountId's guard (channels/plugins/helpers.ts).
+      let fallbackAccount = resolvedAccounts[defaultAccountId];
+      if (fallbackAccount === undefined && plugin.status?.buildChannelSummary) {
+        try {
+          fallbackAccount = plugin.config.resolveAccount(cfg, defaultAccountId);
+        } catch {
+          // Unconfigured -- leave undefined; the summary renders unconfigured.
+        }
+      }
       const summary = plugin.status?.buildChannelSummary
         ? await plugin.status.buildChannelSummary({
             account: fallbackAccount,

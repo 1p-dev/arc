@@ -563,6 +563,12 @@ describe("readSessionMessages", () => {
 // that carries the level. The plugin's paged reader
 // (plugin/src/message-offset-index.ts) implements the same semantics — keep
 // its tests (tests/unit/message-offset-index.test.ts) in lockstep with these.
+//
+// Seq numbering: every marker RECORD consumes one seq slot even when its
+// display item is suppressed or folded away — the same basis as the paged
+// index and the mutation resolvers (plugin transcript-seq.ts). The seq pins
+// below guard that parity: a reader that skips suppressed markers when
+// numbering makes the UI's fork/rewind/delete seqs resolve off-target.
 describe("readSessionMessages switch-marker dividers", () => {
   let tmpDir: string;
   let storePath: string;
@@ -592,6 +598,8 @@ describe("readSessionMessages switch-marker dividers", () => {
   });
   const kinds = (messages: unknown[]) =>
     messages.map((m) => (m as { __openclaw?: { kind?: string } }).__openclaw?.kind);
+  const seqs = (messages: unknown[]) =>
+    messages.map((m) => (m as { __openclaw?: { seq?: number } }).__openclaw?.seq);
 
   function readLines(sessionId: string, lines: unknown[]): unknown[] {
     fs.writeFileSync(
@@ -613,6 +621,8 @@ describe("readSessionMessages switch-marker dividers", () => {
       assistantMsg("hi"),
     ]);
     expect(kinds(out)).toEqual([undefined, undefined]);
+    // The four suppressed baseline markers occupy seqs 1..4.
+    expect(seqs(out)).toEqual([5, 6]);
   });
 
   test("simultaneous model+effort change folds into one model divider carrying the level", () => {
@@ -626,6 +636,9 @@ describe("readSessionMessages switch-marker dividers", () => {
       userMsg("three"),
     ]);
     expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
+    // Baselines at 1..2; divider carries the model record's seq 5; the folded
+    // thinking record keeps slot 6 invisibly.
+    expect(seqs(out)).toEqual([3, 4, 5, 7]);
     const divider = out[2] as {
       content?: Array<{ text?: string }>;
       __openclaw?: { modelId?: string; thinkingLevel?: string };
@@ -645,6 +658,7 @@ describe("readSessionMessages switch-marker dividers", () => {
       userMsg("three"),
     ]);
     expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
+    expect(seqs(out)).toEqual([3, 4, 5, 6]);
     const divider = out[2] as {
       content?: Array<{ text?: string }>;
       __openclaw?: { thinkingLevel?: string };
@@ -662,6 +676,7 @@ describe("readSessionMessages switch-marker dividers", () => {
       userMsg("three"),
     ]);
     expect(kinds(out)).toEqual([undefined, undefined, "thinking_level_change", undefined]);
+    expect(seqs(out)).toEqual([2, 3, 4, 5]);
     expect((out[2] as { __openclaw?: { thinkingLevel?: string } }).__openclaw?.thinkingLevel).toBe(
       "medium",
     );
@@ -678,6 +693,10 @@ describe("readSessionMessages switch-marker dividers", () => {
       userMsg("three"),
     ]);
     expect(kinds(out)).toEqual([undefined, undefined, "model_change", undefined]);
+    // The absorbed thinking record keeps slot 5; the divider carries the model
+    // record's seq 6 — matching the paged reader, which renders the model row
+    // and suppresses its absorbed thinking partner.
+    expect(seqs(out)).toEqual([3, 4, 6, 7]);
     const divider = out[2] as { __openclaw?: { modelId?: string; thinkingLevel?: string } };
     expect(divider.__openclaw?.modelId).toBe("grok-4.3");
     expect(divider.__openclaw?.thinkingLevel).toBe("high");

@@ -14,6 +14,7 @@ import {
   normalizeOptionalAccountId,
 } from "../routing/session-key.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { isTerminalAuthHealthState } from "./channel-health-policy.js";
 
 const CHANNEL_RESTART_POLICY: BackoffPolicy = {
   initialMs: 5_000,
@@ -337,6 +338,10 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             restartPending: false,
             lastStartAt: Date.now(),
             lastError: null,
+            // Clear any prior terminal auth state (logged-out) so a re-link
+            // recovers the account instead of the health monitor and the
+            // auto-restart loop continuing to treat it as unrecoverable.
+            healthState: undefined,
             reconnectAttempts: preserveRestartAttempts ? (restartAttempts.get(rKey) ?? 0) : 0,
           });
 
@@ -368,6 +373,21 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
             })
             .then(async () => {
               if (manuallyStopped.has(rKey)) {
+                return;
+              }
+              // A revoked session (logged-out) can't be fixed by restarting — the
+              // credentials are gone. Stop the auto-restart loop and wait for a
+              // manual re-link rather than hammering the upstream API (for WhatsApp
+              // this deepens the account's link throttle). The health monitor also
+              // skips this state, so it stays stopped until an explicit start clears
+              // it. A recoverable Web-session conflict is intentionally NOT terminal
+              // and still flows through the bounded auto-restart below.
+              const terminalHealthState = getRuntime(channelId, id).healthState;
+              if (isTerminalAuthHealthState(terminalHealthState)) {
+                setRuntime(channelId, id, { accountId: id, restartPending: false });
+                log.warn?.(
+                  `[${id}] not auto-restarting (${terminalHealthState}); manual re-link required`,
+                );
                 return;
               }
               const attempt = (restartAttempts.get(rKey) ?? 0) + 1;

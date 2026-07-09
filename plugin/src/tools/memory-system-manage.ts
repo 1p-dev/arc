@@ -15,6 +15,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 
 import { existsSync } from "node:fs";
+import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
   applySettingsToRow,
@@ -587,7 +588,7 @@ export function createMemorySystemSleepCompleteTool() {
   };
 }
 
-export function createMemorySystemSleepTriggerTool() {
+export function createMemorySystemSleepTriggerTool(api?: OpenClawPluginApi | null) {
   return {
     name: "memory_system_sleep_trigger",
     label: "Trigger Memory System Sleep",
@@ -609,10 +610,15 @@ export function createMemorySystemSleepTriggerTool() {
         const inbox_files = countInboxFiles(row.system_root);
         log("sleep_trigger", { slug, inbox_files });
         const logger = { info: (m: string) => console.log(m), warn: (m: string) => console.warn(m) };
+        // Thread the plugin api through so runSleepFor can spawn the engram
+        // agent. Without it the run always bails with "no api context for
+        // spawn" from the agent-tool surface (#123) -- the RPC path
+        // (memory_systems.sleep_trigger) has always passed it.
         const result = await runSleepFor(
           slug,
           { slug, reason: "files", inbox_files, minutes_since_last_sleep: null },
           logger,
+          api,
         );
         if (result.status === "failed") {
           logWarn("sleep_trigger.failed", { slug, message: result.message });

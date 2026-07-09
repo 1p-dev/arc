@@ -197,6 +197,58 @@ describe("agent wait dedupe helper", () => {
     });
   });
 
+  it("ignores stale chat snapshots when waiting for an active agent run", async () => {
+    const dedupe = new Map();
+    const runId = "run-agent-active-ignore-chat";
+    // A completed chat run reused this runId earlier; its terminal snapshot
+    // must not preempt the agent run that is in flight right now.
+    setRunEntry({
+      dedupe,
+      kind: "chat",
+      runId,
+      payload: {
+        runId,
+        status: "ok",
+      },
+    });
+
+    expect(
+      readTerminalSnapshotFromGatewayDedupe({
+        dedupe,
+        runId,
+        ignoreChatTerminalSnapshot: true,
+      }),
+    ).toBeNull();
+
+    const wait = waitForTerminalGatewayDedupe({
+      dedupe,
+      runId,
+      timeoutMs: 1_000,
+      ignoreChatTerminalSnapshot: true,
+    });
+    await Promise.resolve();
+    expect(__testing.getWaiterCount(runId)).toBe(1);
+
+    setRunEntry({
+      dedupe,
+      kind: "agent",
+      runId,
+      payload: {
+        runId,
+        status: "ok",
+        startedAt: 123,
+        endedAt: 456,
+      },
+    });
+
+    await expect(wait).resolves.toEqual({
+      status: "ok",
+      startedAt: 123,
+      endedAt: 456,
+      error: undefined,
+    });
+  });
+
   it("prefers the freshest terminal snapshot when agent/chat dedupe keys collide", () => {
     const runId = "run-collision";
     const dedupe = new Map();

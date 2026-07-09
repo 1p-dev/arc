@@ -194,14 +194,12 @@ export default function ActivityTimeline({ activities, showTaskId = false, scrol
                         // Prefer the Team tab deep-link when we have a
                         // jobId + taskId: lands in the per-run sidebar
                         // with this worker's session auto-selected.
-                        // Falls back to the agent chat view (legacy
-                        // path) only when the activity isn't task-bound.
+                        // Otherwise open the session on the chat surface
+                        // (the agent page's Chat tab is gone).
                         if (a.jobId && a.taskId) {
                           navigate(`/jobs/${a.jobId}/team/${encodeURIComponent(a.taskId)}`);
-                        } else if (agentName) {
-                          navigate(`/agents/${encodeURIComponent(agentName)}?tab=Chats&session=${encodeURIComponent(a.sessionKey!)}`);
                         } else {
-                          navigate(`/?session=${encodeURIComponent(a.sessionKey!)}`);
+                          navigate(`/chat/${a.sessionKey!.split(":").join("/")}`);
                         }
                       }}
                       className="inline-flex items-center gap-1 mt-1 text-xs text-info underline hover:text-info/80 cursor-pointer"

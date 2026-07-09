@@ -13,7 +13,28 @@ export type ChannelHealthSnapshot = {
   lastStartAt?: number | null;
   reconnectAttempts?: number;
   mode?: string;
+  healthState?: string;
 };
+
+/**
+ * Health states that mean the account's credentials are revoked and it cannot
+ * work again until a manual re-link — the channel adapter reports this when the
+ * upstream has invalidated the session (WhatsApp: a 401 `logged-out`). Neither
+ * the health monitor nor the channel manager may auto-restart an account in this
+ * state: reconnecting with revoked credentials can never succeed, and each
+ * attempt just hammers the upstream API — which, for WhatsApp, deepens the
+ * account's link throttle.
+ *
+ * A Web-session `conflict` (WhatsApp 440) is deliberately NOT terminal: those
+ * credentials stay valid and the session self-heals once the competing client
+ * yields, so it is left to the bounded auto-restart loop (capped attempts +
+ * health-monitor rate limit) rather than being killed permanently.
+ */
+export const TERMINAL_AUTH_HEALTH_STATES: ReadonlySet<string> = new Set(["logged-out"]);
+
+export function isTerminalAuthHealthState(healthState: string | undefined | null): boolean {
+  return healthState != null && TERMINAL_AUTH_HEALTH_STATES.has(healthState);
+}
 
 export type ChannelHealthEvaluationReason =
   | "healthy"

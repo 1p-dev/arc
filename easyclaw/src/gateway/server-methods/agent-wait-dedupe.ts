@@ -110,7 +110,14 @@ export function readTerminalSnapshotFromDedupeEntry(
 export function readTerminalSnapshotFromGatewayDedupe(params: {
   dedupe: Map<string, DedupeEntry>;
   runId: string;
+  /** An active CHAT run reuses this runId: ignore agent: snapshots so a stale
+   *  agent result does not preempt the live chat run. */
   ignoreAgentTerminalSnapshot?: boolean;
+  /** An active AGENT run reuses this runId: the mirror case -- ignore chat:
+   *  snapshots so a stale completed chat run does not preempt the live agent
+   *  run (agent.wait returned "ok" instantly while the agent run was still
+   *  executing). */
+  ignoreChatTerminalSnapshot?: boolean;
 }): AgentWaitTerminalSnapshot | null {
   if (params.ignoreAgentTerminalSnapshot) {
     const chatEntry = params.dedupe.get(`chat:${params.runId}`);
@@ -118,6 +125,13 @@ export function readTerminalSnapshotFromGatewayDedupe(params: {
       return null;
     }
     return readTerminalSnapshotFromDedupeEntry(chatEntry);
+  }
+  if (params.ignoreChatTerminalSnapshot) {
+    const agentEntry = params.dedupe.get(`agent:${params.runId}`);
+    if (!agentEntry) {
+      return null;
+    }
+    return readTerminalSnapshotFromDedupeEntry(agentEntry);
   }
 
   const chatEntry = params.dedupe.get(`chat:${params.runId}`);
@@ -151,6 +165,7 @@ export async function waitForTerminalGatewayDedupe(params: {
   timeoutMs: number;
   signal?: AbortSignal;
   ignoreAgentTerminalSnapshot?: boolean;
+  ignoreChatTerminalSnapshot?: boolean;
 }): Promise<AgentWaitTerminalSnapshot | null> {
   const initial = readTerminalSnapshotFromGatewayDedupe(params);
   if (initial) {

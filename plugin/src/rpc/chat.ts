@@ -417,6 +417,18 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       }
 
       if (!extract.targetFound) {
+        if (extract.steppedOffStart) {
+          // The cutoff landed in the session-open baseline-marker prefix --
+          // "cut just before that divider" keeps nothing conversational, the
+          // same outcome as rewind-to-zero. Without this, the UI's replay of
+          // the FIRST message (which sends minSeq-1) would silently no-op and
+          // then append a duplicate on top of the intact history.
+          await writeHeaderOnly(filePath, extract.headerLine);
+          sessionIndexOnEnd({ sessionKey, messageCount: 0 });
+          emitSessionIndexUpdated(sessionKey, { action: "rewind" });
+          respond(true, { ok: true, messagesRemoved: extract.totalMessageCount, messagesRemaining: 0 });
+          return;
+        }
         // Nothing at/after that seq -- treat as a no-op rewind.
         respond(true, { ok: true, messagesRemoved: 0, messagesRemaining: extract.totalMessageCount });
         return;

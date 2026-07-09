@@ -1,9 +1,8 @@
-import { composeAgentsIntoConfig } from "../config-write.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config-write.js";
 import * as fs from "fs/promises";
-import { writeConfigAtomic } from "../config-atomic-write.js";
 import * as nodePath from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import { getConfigPath, getWorkspacesDir, statePath } from "../openclaw-paths.js";
+import { getConfigPath, getWorkspacesDir } from "../openclaw-paths.js";
 
 import { registerAgentToolsRpc } from "../tools/agent-tools-rpc.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
@@ -192,11 +191,19 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
       respond(false, { error: "write_failed", message: err.message }); return;
     }
 
-    // Update identity.avatar in config if not already set
-    if (!agentEntry.identity) agentEntry.identity = {};
-    agentEntry.identity.avatar = "avatar.webp";
+    // Update identity.avatar in config -- under the shared lock with a fresh
+    // read and a runtime snapshot refresh (#139). The old raw write persisted
+    // the stale pre-read config (lost-update risk) and was invisible to the
+    // running gateway until restart.
     try {
-      await writeConfigAtomic(configPath, config);
+      await mutateConfigFile((fresh) => {
+        const entry = (fresh?.agents?.list ?? []).find((a: any) => a?.id === agentId);
+        if (!entry) return SKIP_WRITE;
+        if (!entry.identity) entry.identity = {};
+        if (entry.identity.avatar === "avatar.webp") return SKIP_WRITE;
+        entry.identity.avatar = "avatar.webp";
+        return true;
+      });
     } catch {
       // Non-fatal -- file was written
     }
@@ -426,6 +433,16 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     try {
       const outcome = await createAgentFromSpec(draft, { logger: api.logger, emitAction: "forge_commit" });
       if (!outcome.ok) {
+        // Log the full rejection body server-side BEFORE responding: a failed
+        // forge otherwise leaves no trace in the gateway logs (the payload
+        // goes only to the UI), which is what made the #88 incident
+        // undiagnosable from the server.
+        api.logger.warn(
+          `[forge.commit] rejected: error=${outcome.error}` +
+            ` draft id=${(draft.id ?? "").trim()} title="${fTitle}" sandbox=${!!draft.sandbox}` +
+            (outcome.message ? ` message=${outcome.message}` : "") +
+            (outcome.detail !== undefined ? ` detail=${JSON.stringify(outcome.detail)}` : ""),
+        );
         // `create_failed` relays the raw agent_create error payload verbatim
         // (preserves the prior `respond(false, parsed)` behaviour); the rest
         // are simple { error, message } shapes.
@@ -453,6 +470,10 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         message: `Agent '${outcome.agentId}' forged${draft.sandbox ? " (sandboxed)" : ""}.${welcomeUrl ? " First meeting ready." : ""} ${pendingTools.length > 0 ? `${pendingTools.length} tool definition(s) pending review -- main should walk tool-author before installing.` : "Ready to open."}`,
       });
     } catch (err: any) {
+      api.logger.warn(
+        `[forge.commit] failed: draft id=${(draft.id ?? "").trim()} title="${fTitle}"` +
+          ` sandbox=${!!draft.sandbox}: ${err?.stack ?? err?.message ?? String(err)}`,
+      );
       respond(false, { error: "forge_commit_failed", message: err?.message ?? String(err) });
     }
   });

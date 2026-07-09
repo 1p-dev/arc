@@ -14,12 +14,25 @@ import {
   setSseHeaders,
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
+import { stripEnvelopeFromMessage, stripEnvelopeFromMessages } from "./chat-sanitize.js";
 import {
   attachOpenClawTranscriptMeta,
   readSessionMessages,
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "./session-utils.js";
+
+// Read persisted transcript messages already stripped of AI-facing inbound
+// metadata (Conversation info / Sender blocks + envelope), so this display
+// endpoint never surfaces them. Mirrors chat.history / the WS session.message
+// broadcast. See #128.
+function readDisplayMessages(
+  sessionId: string,
+  storePath: string,
+  sessionFile: string,
+): unknown[] {
+  return stripEnvelopeFromMessages(readSessionMessages(sessionId, storePath, sessionFile));
+}
 
 const MAX_SESSION_HISTORY_LIMIT = 1000;
 
@@ -184,7 +197,7 @@ export async function handleSessionHistoryHttpRequest(
   const cursor = resolveCursor(req);
   const history = paginateSessionMessages(
     entry?.sessionId
-      ? readSessionMessages(entry.sessionId, target.storePath, entry.sessionFile)
+      ? readDisplayMessages(entry.sessionId, target.storePath, entry.sessionFile)
       : [],
     limit,
     cursor,
@@ -235,7 +248,7 @@ export async function handleSessionHistoryHttpRequest(
     }
     if (update.message !== undefined) {
       const previousSeq = resolveMessageSeq(sentHistory.items.at(-1));
-      const nextMessage = attachOpenClawTranscriptMeta(update.message, {
+      const nextMessage = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
         ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
         seq:
           typeof previousSeq === "number"
@@ -258,7 +271,7 @@ export async function handleSessionHistoryHttpRequest(
       }
     }
     sentHistory = paginateSessionMessages(
-      readSessionMessages(entry.sessionId, target.storePath, entry.sessionFile),
+      readDisplayMessages(entry.sessionId, target.storePath, entry.sessionFile),
       limit,
       cursor,
     );

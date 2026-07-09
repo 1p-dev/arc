@@ -15,6 +15,20 @@ type SubagentRunFn = (params: {
 
 const ACTIVE_WORKER_STATUSES: WorkerRunStatus[] = ["spawning", "running"];
 
+// Same window the derivedState uses: a spawning/running row with no sign of
+// life for this long is a stale suspect, not a live worker.
+const WORKER_STALE_MS = 15 * 60 * 1000;
+
+/** True when a nominally-active row has shown no life within the window --
+ *  the "phantom active" shape from #112. Shared by derivedState and the
+ *  active/terminal counts so the summary can never disagree with the rows. */
+function isWorkerStaleSuspect(worker: WorkerRun): boolean {
+  if (!ACTIVE_WORKER_STATUSES.includes(worker.status)) return false;
+  const lastSeenAt = worker.lastSeenAt ?? worker.linkedAt ?? worker.spawnedAt;
+  const lastSeenMs = Date.parse(lastSeenAt);
+  return Number.isFinite(lastSeenMs) && Date.now() - lastSeenMs > WORKER_STALE_MS;
+}
+
 const WorkerListInput = {
   type: "object",
   properties: {
@@ -82,7 +96,10 @@ export function createWorkerListTool(callerSessionKey?: string) {
         },
         counts: {
           total: workers.length,
-          active: workers.filter((w) => ACTIVE_WORKER_STATUSES.includes(w.status)).length,
+          // Stale suspects are excluded from `active` (#112): a row whose
+          // process is long gone must not inflate the live-worker count.
+          active: workers.filter((w) => ACTIVE_WORKER_STATUSES.includes(w.status) && !isWorkerStaleSuspect(w)).length,
+          staleSuspect: workers.filter(isWorkerStaleSuspect).length,
           terminal: workers.filter((w) => !ACTIVE_WORKER_STATUSES.includes(w.status)).length,
         },
         workers: workers.map(projectWorker),
@@ -172,10 +189,9 @@ export function createWorkerCancelTool(callerSessionKey?: string, subagentRun?: 
 }
 
 function projectWorker(worker: WorkerRun) {
-  const lastSeenAt = worker.lastSeenAt ?? worker.linkedAt ?? worker.spawnedAt;
-  const lastSeenMs = Date.parse(lastSeenAt);
-  const ageMs = Number.isFinite(lastSeenMs) ? Date.now() - lastSeenMs : null;
-  const stale = worker.status === "running" && ageMs != null && ageMs > 15 * 60 * 1000;
+  // Covers stuck `spawning` rows too (a never-linked spawn on an agent that
+  // could not do the task sat "active" forever, #112), not just `running`.
+  const stale = isWorkerStaleSuspect(worker);
   return {
     id: worker.id,
     jobId: worker.jobId,

@@ -1829,9 +1829,25 @@ function validateScenarios(params: { flowPath: string; artifactCwd?: string; cre
  */
 function extractPrimaryFunctionName(raw: string): string | null {
   if (!raw) return null;
-  const trimmed = raw.replace(/`/g, "").trim();
+  let trimmed = raw.replace(/`/g, "").trim();
   if (!trimmed || trimmed.includes("<")) return null;
-  // Take the first identifier-looking token (drop method-qualifier prefix).
+  // Drop parenthetical context so a descriptive cell reduces to its primary
+  // reference: `handleTrigger (reads inbound)` -> `handleTrigger`,
+  // `n/a (manifest)` -> `n/a`. Without this the last-identifier heuristic below
+  // would pick the word inside the parentheses (`inbound` / `manifest`) and
+  // report it as an unreachable function — the exact false positive that
+  // rejected a valid whatsapp-ping build (a manifest-level triggerSubscriptions
+  // row legitimately has no runtime function).
+  trimmed = trimmed.replace(/\([^)]*\)/g, " ").trim();
+  if (!trimmed) return null;
+  // Rows that map to config rather than a runtime function (a manifest-level
+  // trigger subscription, a binding, etc.) carry a not-applicable marker in the
+  // Function name cell. There is no call-graph node to check, so skip
+  // reachability for them. Compare on letters/digits only so `n/a`, `N / A`,
+  // `none` and `n.a.` all collapse to the same marker token.
+  const marker = trimmed.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (NON_FUNCTION_CELL_MARKERS.has(marker)) return null;
+  // Take an identifier-looking token (drop method-qualifier prefix).
   const match = trimmed.match(/[A-Za-z_$][\w$]*/g);
   if (!match || match.length === 0) return null;
   // For `Module.foo` style, the leaf is more discriminating; for `foo / bar`
@@ -1839,6 +1855,25 @@ function extractPrimaryFunctionName(raw: string): string | null {
   const tokens = match.filter((t) => !RESERVED_JS_KEYWORDS.has(t));
   return tokens[tokens.length - 1] ?? tokens[0] ?? null;
 }
+
+/**
+ * Function-name cells that mean "this row maps to config, not a runtime
+ * function" — reachability does not apply. Matched against the cell with all
+ * non-alphanumerics stripped (`n/a` -> `na`), after parenthetical context has
+ * been removed, so `n/a (manifest)` and a bare `manifest` both resolve here.
+ */
+const NON_FUNCTION_CELL_MARKERS = new Set([
+  "na",            // n/a, N/A, n / a, n.a.
+  "none",
+  "nil",
+  "null",
+  "skip",
+  "placeholder",
+  "tbd",
+  "notapplicable",
+  "manifest",      // a manifest.json row (e.g. triggerSubscriptions): config, not code
+  "bindings",      // a bindings row: config, not code
+]);
 
 const RESERVED_JS_KEYWORDS = new Set([
   "async", "await", "function", "const", "let", "var", "return", "if", "else",

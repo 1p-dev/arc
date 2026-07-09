@@ -160,15 +160,23 @@ interface ThreadProps {
 function LoadOlderSentinel({
   loadOlder,
   rootRef,
+  enabled,
 }: {
   loadOlder: () => void;
   rootRef?: RefObject<HTMLElement | null>;
+  /** Arms the observer. The probe element itself stays mounted regardless:
+   *  the thread column's space-y-4 gives the first message a top margin as
+   *  soon as ANY first sibling exists, so even this 1px probe mounting or
+   *  unmounting shifts the whole thread by ~17px. Permanent probe, toggled
+   *  behaviour. */
+  enabled: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const loadOlderRef = useRef(loadOlder);
   loadOlderRef.current = loadOlder;
 
   useEffect(() => {
+    if (!enabled) return;
     const el = ref.current;
     if (!el) return;
     const root = rootRef?.current ?? null;
@@ -196,13 +204,16 @@ function LoadOlderSentinel({
       observer.disconnect();
       if (timer) clearTimeout(timer);
     };
-  }, [rootRef]);
+  }, [rootRef, enabled]);
 
-  return (
-    <div ref={ref} className="w-full py-2 flex items-center justify-center">
-      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-    </div>
-  );
+  // Invisible probe -- no inline spinner. A visible box here flashed at the
+  // top of short chats on open (the whole thread fits the viewport, so the
+  // sentinel is "reached" instantly, fires a fetch that comes back empty, and
+  // vanishes -- a pointless spinner plus a layout shift). Feedback for a
+  // genuinely slow fetch is the floating chip in Thread instead, which is
+  // layout-neutral. h-px rather than h-0: a zero-area target makes
+  // IntersectionObserver behave inconsistently across engines.
+  return <div ref={ref} className="w-full h-px" aria-hidden />;
 }
 
 /** Hosts the single relative-time ticker. Isolated in its own component so the
@@ -361,6 +372,18 @@ const Thread = ({
     const t = setTimeout(() => setShowSettleSkeleton(true), 100);
     return () => clearTimeout(t);
   }, [threadRevealed, messageCount]);
+
+  // Arm the load-older sentinel only once the open settle has finished, plus
+  // a beat. On open the viewport starts at the top before the pin lands, so a
+  // sentinel mounted immediately reads as "at the start of history" and fires
+  // a premature page fetch (and, on short chats, used to flash its spinner).
+  // Thread remounts per session, so the latch resets with it.
+  const [sentinelArmed, setSentinelArmed] = useState(false);
+  useEffect(() => {
+    if (!threadRevealed || sentinelArmed) return;
+    const t = setTimeout(() => setSentinelArmed(true), 500);
+    return () => clearTimeout(t);
+  }, [threadRevealed, sentinelArmed]);
 
   // Memoise callbacks object so the context value is stable across renders.
   // The individual callbacks may change, but the context ref only updates
@@ -663,6 +686,10 @@ const Thread = ({
   const anchorScrollTopRef = useRef(0);
   const anchorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // In-flight flag for the floating "loading older" chip. Local window widens
+  // resolve immediately, so with the chip's 300ms CSS reveal delay only a
+  // genuinely slow server page ever paints it.
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const anchoredLoadOlder = useCallback(() => {
     const el = viewportRef.current;
     if (el) {
@@ -674,7 +701,8 @@ const Thread = ({
       if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current);
       anchorTimerRef.current = setTimeout(() => { anchorPendingRef.current = false; }, 1500);
     }
-    loadOlder();
+    setLoadingOlder(true);
+    void loadOlder().finally(() => setLoadingOlder(false));
   }, [loadOlder]);
 
   useEffect(() => {
@@ -716,6 +744,16 @@ const Thread = ({
       {!centered && messageCount > 0 && !threadRevealed && showSettleSkeleton && (
         <div className="absolute inset-x-0 top-12 bottom-24 z-[5] overflow-hidden pointer-events-none animate-[fade-in-soft_100ms_ease-out_both]" aria-hidden>
           <ChatSkeleton />
+        </div>
+      )}
+      {/* Floating load-older feedback: absolute so it can never move the
+          thread, CSS-delayed 300ms so fast page fetches never paint it. */}
+      {loadingOlder && (
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center animate-[fade-in-soft_150ms_ease-out_300ms_both]" aria-hidden>
+          <span className="flex items-center gap-2 rounded-full border border-border bg-background/90 px-3 py-1.5 shadow-sm">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+            <span className="text-xs text-muted-foreground">Loading older messages</span>
+          </span>
         </div>
       )}
       <ThreadPrimitive.Viewport
@@ -768,7 +806,7 @@ const Thread = ({
         </ThreadPrimitive.Empty>
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
 
-        {hasOlder && <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} />}
+        <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} />
         <ThreadPrimitive.Messages
           components={{
             UserMessage: BounceUserMessage,

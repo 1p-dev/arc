@@ -33,12 +33,38 @@ describe("wrapToolWithAbortSignal pre-aborted message", () => {
     expect(err.message).not.toBe("Aborted");
   });
 
-  it("describes a known abort reason (user stop)", async () => {
+  it("tells the model to stand down on a user stop, not to retry", async () => {
     const err = await callPreAborted("user_stop");
     expect(err.name).toBe("AbortError");
     expect(err.message).toMatch(/Not run:/);
-    expect(err.message).toMatch(/Re-run if still needed/);
+    expect(err.message).toMatch(/Do not re-run/);
+    expect(err.message).not.toMatch(/Re-run if still needed/i);
   });
+
+  it("tells the model to stand down on a stop command", async () => {
+    const err = await callPreAborted("stop_command");
+    expect(err.name).toBe("AbortError");
+    expect(err.message).toMatch(/Not run:/);
+    expect(err.message).toMatch(/Do not re-run/);
+  });
+
+  it("points a superseded run at the latest message instead of a blind retry", async () => {
+    const err = await callPreAborted("superseded");
+    expect(err.name).toBe("AbortError");
+    expect(err.message).toMatch(/Not run:/);
+    expect(err.message).toMatch(/latest message/);
+    expect(err.message).not.toMatch(/Re-run if still needed/i);
+  });
+
+  it.each(["request_timeout", "candidate_timeout", "compaction_timeout", "connection_lost"] as const)(
+    "invites a retry for transient infrastructure aborts (%s)",
+    async (reason) => {
+      const err = await callPreAborted(reason);
+      expect(err.name).toBe("AbortError");
+      expect(err.message).toMatch(/Not run:/);
+      expect(err.message).toMatch(/Re-run it if still needed/);
+    },
+  );
 
   it("falls back to bare Aborted for an unknown reason", async () => {
     const err = await callPreAborted(undefined);
