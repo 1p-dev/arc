@@ -9513,6 +9513,79 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
         },
         additionalProperties: false,
       },
+      resources: {
+        type: "object",
+        properties: {
+          enabled: {
+            type: "boolean",
+          },
+          sampleSeconds: {
+            type: "integer",
+            minimum: 2,
+            maximum: 300,
+          },
+          thresholds: {
+            type: "object",
+            properties: {
+              elevated: {
+                type: "number",
+                exclusiveMinimum: 0,
+                exclusiveMaximum: 1,
+              },
+              high: {
+                type: "number",
+                exclusiveMinimum: 0,
+                exclusiveMaximum: 1,
+              },
+              critical: {
+                type: "number",
+                exclusiveMinimum: 0,
+                exclusiveMaximum: 1,
+              },
+            },
+            additionalProperties: false,
+          },
+          retention: {
+            type: "object",
+            properties: {
+              rawHours: {
+                type: "integer",
+                minimum: 1,
+                maximum: 24,
+              },
+              minuteHours: {
+                type: "integer",
+                minimum: 1,
+                maximum: 336,
+              },
+              tenMinuteDays: {
+                type: "integer",
+                minimum: 1,
+                maximum: 365,
+              },
+            },
+            additionalProperties: false,
+          },
+          alerts: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              openChatAtCritical: {
+                type: "boolean",
+              },
+              episodeCooldownMinutes: {
+                type: "integer",
+                minimum: 0,
+                maximum: 1440,
+              },
+            },
+            additionalProperties: false,
+          },
+        },
+        additionalProperties: false,
+      },
       hooks: {
         type: "object",
         properties: {
@@ -16312,6 +16385,66 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "plugins.installs.*.marketplacePlugin": {
       label: "Plugin Marketplace Plugin",
       help: "Plugin entry name inside the source marketplace, used for later updates.",
+      tags: ["advanced"],
+    },
+    resources: {
+      help: "Resource monitor settings: cgroup-aware sampling of container memory/CPU, pressure thresholds, and history retention for the Manage/System graphs. Fail-open by design; keep defaults unless tuning for an unusual container size.",
+      tags: ["advanced"],
+    },
+    "resources.enabled": {
+      help: "Enables the resource monitor sampler (default `true`). Disabling stops sampling, pressure events, and history recording; the resource_status tool and System page then report monitoring as unavailable.",
+      tags: ["advanced"],
+    },
+    "resources.sampleSeconds": {
+      help: "Seconds between resource samples (default `10`, range 2-300). Lower values give finer graphs at slightly more overhead; raise on very constrained hosts.",
+      tags: ["advanced"],
+    },
+    "resources.thresholds": {
+      help: "Memory pressure thresholds as fractions of the container memory limit; must be ordered elevated < high < critical.",
+      tags: ["advanced"],
+    },
+    "resources.thresholds.elevated": {
+      help: "Fraction of the memory limit that enters the `elevated` pressure state (default `0.75`).",
+      tags: ["advanced"],
+    },
+    "resources.thresholds.high": {
+      help: "Fraction of the memory limit that enters the `high` pressure state (default `0.85`).",
+      tags: ["advanced"],
+    },
+    "resources.thresholds.critical": {
+      help: "Fraction of the memory limit that enters the `critical` pressure state (default `0.92`).",
+      tags: ["advanced"],
+    },
+    "resources.retention": {
+      help: "History retention windows per resolution tier. Raw samples roll up to 1-minute and 10-minute buckets so long histories stay small.",
+      tags: ["advanced"],
+    },
+    "resources.retention.rawHours": {
+      help: "Hours of raw (per-sample) history to keep (default `2`).",
+      tags: ["advanced"],
+    },
+    "resources.retention.minuteHours": {
+      help: "Hours of 1-minute rollup history to keep (default `48`).",
+      tags: ["advanced"],
+    },
+    "resources.retention.tenMinuteDays": {
+      help: "Days of 10-minute rollup history (and the event log) to keep (default `30`).",
+      tags: ["advanced"],
+    },
+    "resources.alerts": {
+      help: "Pressure alerting behaviour: operator notifications by urgency tier and the critical open-chat trigger. Alerts fire once per level per pressure episode with a cross-episode cooldown, so a flapping boundary cannot spam channels.",
+      tags: ["advanced"],
+    },
+    "resources.alerts.enabled": {
+      help: "Enables pressure alerting (default `true`). Disabling stops operator notifications, in-chat pressure notices, and the critical open-chat; monitoring and graphs continue.",
+      tags: ["advanced"],
+    },
+    "resources.alerts.openChatAtCritical": {
+      help: "At critical pressure (or high persisting 5+ minutes), open a fresh main-agent chat with an auto-sent prompt so the agent sheds load without waiting for a human (default `true`).",
+      tags: ["advanced"],
+    },
+    "resources.alerts.episodeCooldownMinutes": {
+      help: "Minimum minutes before the same alert may fire again across pressure episodes (default `30`).",
       tags: ["advanced"],
     },
     "models.providers.*.headers.*": {

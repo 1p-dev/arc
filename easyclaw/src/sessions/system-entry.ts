@@ -47,6 +47,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "gateway-restart", // gateway went down / came back
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
+  "resource-pressure", // container memory pressure changed (resource monitor, #138)
 ] as const;
 
 export type SystemEntryType = (typeof SYSTEM_ENTRY_TYPE_VALUES)[number];
@@ -100,6 +101,9 @@ const SYSTEM_FORWARDING_POLICY: Partial<Record<SystemEntryType, SystemForwarding
   // A detail-less "the run didn't finish" notice carries nothing the model can
   // act on; it's a UI affordance (offer the user a "continue"). Don't forward it.
   "run-incomplete": { forwardToModel: false },
+  // The model already learns about pressure through its per-turn system-prompt
+  // section (system-prompt.ts); the transcript card is for the human timeline.
+  "resource-pressure": { forwardToModel: false },
 };
 
 export function systemForwardingPolicy(type: SystemEntryType): SystemForwardingPolicy {

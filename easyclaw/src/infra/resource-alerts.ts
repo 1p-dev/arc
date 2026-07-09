@@ -1,0 +1,169 @@
+import type { PressureState } from "./resource-pressure.js";
+
+/**
+ * Alert decision logic for resource pressure (#138 Phase 2).
+ *
+ * Pure state machine: feed it every pressure update, it returns the alert
+ * actions to fire NOW. All delivery (operator channel, transcript entries,
+ * open-chat) happens in the callers; this module only answers "should this
+ * alert fire?", enforcing episode semantics so a flapping boundary can never
+ * spam anyone:
+ *
+ * - An EPISODE starts when pressure leaves ok and ends after pressure has
+ *   been continuously ok for EPISODE_RESET_MS.
+ * - Each alert (kind + level) fires at most once per episode, on first entry
+ *   to that level.
+ * - A cross-episode cooldown additionally suppresses repeats of the same
+ *   alert within cooldownMs, so back-to-back episodes do not double-fire.
+ * - open-chat fires on entering critical, or when high has persisted for
+ *   HIGH_PERSIST_MS without recovering.
+ */
+
+export type AlertTier = "fyi" | "normal" | "critical";
+
+export interface AlertAction {
+  kind: "notify" | "open-chat" | "recovered";
+  level: PressureState;
+  tier: AlertTier;
+  /** Monotonic per-process episode counter, for logging/dedupe downstream. */
+  episodeId: number;
+  /** True when this open-chat fired because high persisted, not critical. */
+  persistedHigh?: boolean;
+}
+
+export const EPISODE_RESET_MS = 10 * 60 * 1000;
+export const HIGH_PERSIST_MS = 5 * 60 * 1000;
+export const DEFAULT_ALERT_COOLDOWN_MS = 30 * 60 * 1000;
+
+export function tierForLevel(level: PressureState): AlertTier {
+  switch (level) {
+    case "critical":
+      return "critical";
+    case "high":
+      return "normal";
+    default:
+      return "fyi";
+  }
+}
+
+const LEVEL_ORDER: readonly PressureState[] = ["ok", "elevated", "high", "critical"];
+
+function levelIndex(state: PressureState): number {
+  return LEVEL_ORDER.indexOf(state);
+}
+
+export class ResourceAlertTracker {
+  private episodeId = 0;
+  private episodeActive = false;
+  private okSinceMs: number | null = null;
+  private highSinceMs: number | null = null;
+  private firedThisEpisode = new Set<string>();
+  private deliveredThisEpisode = false;
+  private lastFiredMs = new Map<string, number>();
+  private readonly cooldownMs: number;
+
+  constructor(opts: { cooldownMs?: number } = {}) {
+    this.cooldownMs = opts.cooldownMs ?? DEFAULT_ALERT_COOLDOWN_MS;
+  }
+
+  get currentEpisodeId(): number {
+    return this.episodeActive ? this.episodeId : 0;
+  }
+
+  update(state: PressureState, atMs: number): AlertAction[] {
+    const actions: AlertAction[] = [];
+
+    if (state === "ok") {
+      if (this.okSinceMs === null) {
+        this.okSinceMs = atMs;
+      }
+      if (this.episodeActive && atMs - this.okSinceMs >= EPISODE_RESET_MS) {
+        this.episodeActive = false;
+        this.firedThisEpisode.clear();
+        // One "all clear" per episode, and only if the episode actually said
+        // something (a cooldown-suppressed episode ends silently too).
+        if (this.deliveredThisEpisode) {
+          actions.push({ kind: "recovered", level: "ok", tier: "fyi", episodeId: this.episodeId });
+        }
+        this.deliveredThisEpisode = false;
+      }
+      this.highSinceMs = null;
+      return actions;
+    }
+
+    this.okSinceMs = null;
+    if (!this.episodeActive) {
+      this.episodeActive = true;
+      this.episodeId += 1;
+      this.firedThisEpisode.clear();
+    }
+
+    // Notify once per level per episode. Entering a level also covers the
+    // levels below it (a straight jump to critical should not later fire an
+    // elevated notify on the way down); covered levels are marked for the
+    // episode but do not start a cross-episode cooldown, since nothing was
+    // actually delivered for them.
+    for (const level of ["elevated", "high", "critical"] as const) {
+      if (levelIndex(state) >= levelIndex(level)) {
+        if (level === state) {
+          if (this.fire(`notify:${level}`, atMs)) {
+            actions.push({
+              kind: "notify",
+              level,
+              tier: tierForLevel(level),
+              episodeId: this.episodeId,
+            });
+          }
+        } else {
+          this.firedThisEpisode.add(`notify:${level}`);
+        }
+      }
+    }
+
+    // Track persistence of high for the delayed open-chat.
+    if (levelIndex(state) >= levelIndex("high")) {
+      if (this.highSinceMs === null) {
+        this.highSinceMs = atMs;
+      }
+    } else {
+      this.highSinceMs = null;
+    }
+
+    const criticalNow = state === "critical";
+    const persistedHigh =
+      state === "high" && this.highSinceMs !== null && atMs - this.highSinceMs >= HIGH_PERSIST_MS;
+    if (criticalNow || persistedHigh) {
+      if (this.fire("open-chat", atMs)) {
+        actions.push({
+          kind: "open-chat",
+          level: state,
+          tier: "critical",
+          episodeId: this.episodeId,
+          persistedHigh: !criticalNow,
+        });
+      }
+    }
+
+    if (actions.length > 0) {
+      this.deliveredThisEpisode = true;
+    }
+    return actions;
+  }
+
+  /** Marks the alert fired if allowed; returns whether it fired. */
+  private fire(key: string, atMs: number): boolean {
+    if (this.firedThisEpisode.has(key)) {
+      return false;
+    }
+    const last = this.lastFiredMs.get(key);
+    if (last !== undefined && atMs - last < this.cooldownMs) {
+      // Cooldown across episodes: mark as fired for this episode so we do
+      // not retry every sample, but emit nothing.
+      this.firedThisEpisode.add(key);
+      return false;
+    }
+    this.firedThisEpisode.add(key);
+    this.lastFiredMs.set(key, atMs);
+    return true;
+  }
+}

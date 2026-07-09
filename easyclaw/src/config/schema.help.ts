@@ -1245,12 +1245,18 @@ export const FIELD_HELP: Record<string, string> = {
     "Fraction of the memory limit that enters the `critical` pressure state (default `0.92`).",
   "resources.retention":
     "History retention windows per resolution tier. Raw samples roll up to 1-minute and 10-minute buckets so long histories stay small.",
-  "resources.retention.rawHours":
-    "Hours of raw (per-sample) history to keep (default `2`).",
-  "resources.retention.minuteHours":
-    "Hours of 1-minute rollup history to keep (default `48`).",
+  "resources.retention.rawHours": "Hours of raw (per-sample) history to keep (default `2`).",
+  "resources.retention.minuteHours": "Hours of 1-minute rollup history to keep (default `48`).",
   "resources.retention.tenMinuteDays":
     "Days of 10-minute rollup history (and the event log) to keep (default `30`).",
+  "resources.alerts":
+    "Pressure alerting behaviour: operator notifications by urgency tier and the critical open-chat trigger. Alerts fire once per level per pressure episode with a cross-episode cooldown, so a flapping boundary cannot spam channels.",
+  "resources.alerts.enabled":
+    "Enables pressure alerting (default `true`). Disabling stops operator notifications, in-chat pressure notices, and the critical open-chat; monitoring and graphs continue.",
+  "resources.alerts.openChatAtCritical":
+    "At critical pressure (or high persisting 5+ minutes), open a fresh main-agent chat with an auto-sent prompt so the agent sheds load without waiting for a human (default `true`).",
+  "resources.alerts.episodeCooldownMinutes":
+    "Minimum minutes before the same alert may fire again across pressure episodes (default `30`).",
   hooks:
     "Inbound webhook automation surface for mapping external events into wake or agent actions in OpenClaw. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
   "hooks.enabled":

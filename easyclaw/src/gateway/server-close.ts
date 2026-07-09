@@ -28,6 +28,7 @@ export function createGatewayCloseHandler(params: {
   routingMaintenance?: ReturnType<typeof setInterval> | null;
   agentUnsub: (() => void) | null;
   heartbeatUnsub: (() => void) | null;
+  resourcePressureUnsub: (() => void) | null;
   transcriptUnsub: (() => void) | null;
   lifecycleUnsub: (() => void) | null;
   chatRunState: { clear: () => void };
@@ -112,6 +113,13 @@ export function createGatewayCloseHandler(params: {
       if (params.heartbeatUnsub) {
         try {
           params.heartbeatUnsub();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (params.resourcePressureUnsub) {
+        try {
+          params.resourcePressureUnsub();
         } catch {
           /* ignore */
         }

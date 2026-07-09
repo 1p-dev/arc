@@ -57127,6 +57127,201 @@
       "hasChildren": false
     },
     {
+      "path": "resources",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Resource monitor settings: cgroup-aware sampling of container memory/CPU, pressure thresholds, and history retention for the Manage/System graphs. Fail-open by design; keep defaults unless tuning for an unusual container size.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.alerts",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Pressure alerting behaviour: operator notifications by urgency tier and the critical open-chat trigger. Alerts fire once per level per pressure episode with a cross-episode cooldown, so a flapping boundary cannot spam channels.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.alerts.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Enables pressure alerting (default `true`). Disabling stops operator notifications, in-chat pressure notices, and the critical open-chat; monitoring and graphs continue.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.alerts.episodeCooldownMinutes",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Minimum minutes before the same alert may fire again across pressure episodes (default `30`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.alerts.openChatAtCritical",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "At critical pressure (or high persisting 5+ minutes), open a fresh main-agent chat with an auto-sent prompt so the agent sheds load without waiting for a human (default `true`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Enables the resource monitor sampler (default `true`). Disabling stops sampling, pressure events, and history recording; the resource_status tool and System page then report monitoring as unavailable.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.retention",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "History retention windows per resolution tier. Raw samples roll up to 1-minute and 10-minute buckets so long histories stay small.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.retention.minuteHours",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Hours of 1-minute rollup history to keep (default `48`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.retention.rawHours",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Hours of raw (per-sample) history to keep (default `2`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.retention.tenMinuteDays",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Days of 10-minute rollup history (and the event log) to keep (default `30`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.sampleSeconds",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Seconds between resource samples (default `10`, range 2-300). Lower values give finer graphs at slightly more overhead; raise on very constrained hosts.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.thresholds",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Memory pressure thresholds as fractions of the container memory limit; must be ordered elevated < high < critical.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.thresholds.critical",
+      "kind": "core",
+      "type": "number",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Fraction of the memory limit that enters the `critical` pressure state (default `0.92`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.thresholds.elevated",
+      "kind": "core",
+      "type": "number",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Fraction of the memory limit that enters the `elevated` pressure state (default `0.75`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.thresholds.high",
+      "kind": "core",
+      "type": "number",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Fraction of the memory limit that enters the `high` pressure state (default `0.85`).",
+      "hasChildren": false
+    },
+    {
       "path": "secrets",
       "kind": "core",
       "type": "object",

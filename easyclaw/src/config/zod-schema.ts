@@ -611,6 +611,19 @@ export const OpenClawSchema = z
           })
           .strict()
           .optional(),
+        alerts: z
+          .object({
+            enabled: z.boolean().optional(),
+            openChatAtCritical: z.boolean().optional(),
+            episodeCooldownMinutes: z
+              .number()
+              .int()
+              .min(0)
+              .max(24 * 60)
+              .optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .superRefine((val, ctx) => {

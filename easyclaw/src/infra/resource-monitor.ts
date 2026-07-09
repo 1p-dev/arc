@@ -5,7 +5,9 @@ import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getActiveTaskCount, getTotalQueueSize } from "../process/command-queue.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeJsonAtomic } from "./json-files.js";
+import { ResourceAlertTracker, type AlertAction } from "./resource-alerts.js";
 import { CgroupReader, type ContainerProcess } from "./resource-cgroup.js";
 import {
   DEFAULT_PRESSURE_THRESHOLDS,
@@ -66,6 +68,11 @@ export interface ResolvedResourcesConfig {
   sampleSeconds: number;
   thresholds: PressureThresholds;
   retention: ResourceRetention;
+  alerts: {
+    enabled: boolean;
+    openChatAtCritical: boolean;
+    cooldownMs: number;
+  };
 }
 
 export const PRESSURE_MARKER_FILENAME = "last-pressure.json";
@@ -81,26 +88,83 @@ export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesC
   const raw = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
   const thresholds = (raw.thresholds ?? {}) as Partial<PressureThresholds>;
   const retention = (raw.retention ?? {}) as Partial<ResourceRetention>;
+  const alertsRaw = (raw.alerts ?? {}) as Record<string, unknown>;
   const sampleSeconds =
     typeof raw.sampleSeconds === "number" && Number.isFinite(raw.sampleSeconds)
       ? Math.min(Math.max(Math.floor(raw.sampleSeconds), 2), 300)
       : 10;
+  const cooldownMinutes =
+    typeof alertsRaw.episodeCooldownMinutes === "number" &&
+    Number.isFinite(alertsRaw.episodeCooldownMinutes)
+      ? Math.min(Math.max(Math.floor(alertsRaw.episodeCooldownMinutes), 0), 24 * 60)
+      : 30;
   return {
     enabled: raw.enabled !== false,
     sampleSeconds,
     thresholds: { ...DEFAULT_PRESSURE_THRESHOLDS, ...thresholds },
     retention: { ...DEFAULT_RESOURCE_RETENTION, ...retention },
+    alerts: {
+      enabled: alertsRaw.enabled !== false,
+      openChatAtCritical: alertsRaw.openChatAtCritical !== false,
+      cooldownMs: cooldownMinutes * 60 * 1000,
+    },
   };
 }
 
-// ── Module-level snapshot (sentry-wake pattern) ─────────────────────────────
-// RPC handlers and the resource_status agent tool read the latest snapshot
-// through this getter instead of holding a reference to the runner.
+// ── Shared module state ─────────────────────────────────────────────────────
+// RPC handlers, the resource_status agent tool, the prompt builder and the
+// plugin-sdk seam all read through these getters instead of holding a runner
+// reference. Kept on globalThis (command-queue pattern) so every bundled
+// entry/chunk -- including the plugin-sdk subpath entry -- shares one state.
 
-let lastSnapshot: ResourceSnapshot | null = null;
+/** A pressure alert the delivery layers (gateway notices, plugin) act on. */
+export interface ResourcePressureAlertEvent {
+  action: AlertAction;
+  snapshot: ResourceSnapshot;
+  /** Config echo so subscribers need no config read of their own. */
+  openChatAtCritical: boolean;
+}
+
+type AlertSubscriber = (event: ResourcePressureAlertEvent) => void;
+
+const RESOURCE_MONITOR_STATE_KEY = Symbol.for("openclaw.resourceMonitorState");
+
+const sharedState = resolveGlobalSingleton(RESOURCE_MONITOR_STATE_KEY, () => ({
+  lastSnapshot: null as ResourceSnapshot | null,
+  alertSubscribers: new Set<AlertSubscriber>(),
+  alertingEnabled: true,
+}));
 
 export function getResourceMonitorSnapshot(): ResourceSnapshot | null {
-  return lastSnapshot;
+  return sharedState.lastSnapshot;
+}
+
+/** Whether pressure alerting (notices, prompt section, open-chat) is on. */
+export function isResourceAlertingEnabled(): boolean {
+  return sharedState.alertingEnabled;
+}
+
+/**
+ * Subscribe to pressure alert actions (already episode-deduped and
+ * cooldown-gated by the monitor). Returns an unsubscribe function.
+ * Subscriber errors are isolated; a throwing subscriber cannot break the
+ * sampler or other subscribers.
+ */
+export function onResourcePressureAlert(cb: AlertSubscriber): () => void {
+  sharedState.alertSubscribers.add(cb);
+  return () => {
+    sharedState.alertSubscribers.delete(cb);
+  };
+}
+
+function emitResourcePressureAlert(event: ResourcePressureAlertEvent): void {
+  for (const subscriber of sharedState.alertSubscribers) {
+    try {
+      subscriber(event);
+    } catch (err) {
+      log.warn(`resource alert subscriber failed: ${String(err)}`);
+    }
+  }
 }
 
 /**
@@ -118,7 +182,14 @@ export function isResourceSnapshotStale(
 }
 
 export function resetResourceMonitorForTests(): void {
-  lastSnapshot = null;
+  sharedState.lastSnapshot = null;
+  sharedState.alertSubscribers.clear();
+  sharedState.alertingEnabled = true;
+}
+
+/** Test hook: force a snapshot so prompt/tool surfaces can be exercised. */
+export function setResourceMonitorSnapshotForTests(snapshot: ResourceSnapshot | null): void {
+  sharedState.lastSnapshot = snapshot;
 }
 
 // ── The runner ──────────────────────────────────────────────────────────────
@@ -144,11 +215,13 @@ export function startResourceMonitor(opts: {
     return { stop: () => {}, updateConfig: () => {} };
   }
   let tracker = new PressureTracker(resolved.thresholds);
+  let alertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
   let consecutiveFailures = 0;
   let lastCpu: { atMs: number; usageUsec: number; throttledUsec: number } | null = null;
   let lastMaintainMs = 0;
+  sharedState.alertingEnabled = resolved.alerts.enabled;
 
   const markerPath =
     opts.markerPath ?? path.join(resolveStateDir(), "resource-monitor", PRESSURE_MARKER_FILENAME);
@@ -204,7 +277,7 @@ export function startResourceMonitor(opts: {
         topProcesses: reader.listProcesses(TOP_PROCESS_COUNT),
         projectedMsToLimit: update.projectedMsToLimit,
       };
-      lastSnapshot = snapshot;
+      sharedState.lastSnapshot = snapshot;
 
       recordResourceSample({
         atMs,
@@ -235,6 +308,26 @@ export function startResourceMonitor(opts: {
           opts.onPressureChange?.(snapshot, update.previous);
         } catch (err) {
           log.warn(`pressure change handler failed: ${String(err)}`);
+        }
+      }
+
+      if (resolved.alerts.enabled) {
+        for (const action of alertTracker.update(update.state, atMs)) {
+          recordResourceEvent("alert", {
+            kind: action.kind,
+            level: action.level,
+            tier: action.tier,
+            episodeId: action.episodeId,
+            persistedHigh: action.persistedHigh,
+          });
+          log.info(
+            `pressure alert: ${action.kind} at ${action.level} (episode ${action.episodeId})`,
+          );
+          emitResourcePressureAlert({
+            action,
+            snapshot,
+            openChatAtCritical: resolved.alerts.openChatAtCritical,
+          });
         }
       }
 
@@ -298,11 +391,18 @@ export function startResourceMonitor(opts: {
       const wasEnabled = resolved.enabled;
       const thresholdsChanged =
         JSON.stringify(next.thresholds) !== JSON.stringify(resolved.thresholds);
+      const cooldownChanged = next.alerts.cooldownMs !== resolved.alerts.cooldownMs;
       resolved = next;
+      sharedState.alertingEnabled = next.alerts.enabled;
       if (thresholdsChanged) {
         // A fresh tracker re-derives the state on the next sample; escalation
         // is immediate, so at most one interval of stale state.
         tracker = new PressureTracker(next.thresholds);
+      }
+      if (cooldownChanged) {
+        // Episode/cooldown memory resets on a cooldown change; acceptable for
+        // a rare operator edit.
+        alertTracker = new ResourceAlertTracker({ cooldownMs: next.alerts.cooldownMs });
       }
       if (!next.enabled && timer) {
         clearTimeout(timer);

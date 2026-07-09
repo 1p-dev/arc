@@ -2,6 +2,11 @@ import { createHmac, createHash } from "node:crypto";
 import type { ReasoningLevel, ThinkLevel } from "../auto-reply/thinking.js";
 import { SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import type { MemoryCitationsMode } from "../config/types.memory.js";
+import {
+  getResourceMonitorSnapshot,
+  isResourceAlertingEnabled,
+  isResourceSnapshotStale,
+} from "../infra/resource-monitor.js";
 import { buildMemoryPromptSection } from "../memory/prompt-section.js";
 import { listDeliverableMessageChannels } from "../utils/message-channel.js";
 import type { ResolvedTimeFormat } from "./date-time.js";
@@ -625,7 +630,35 @@ export function buildAgentSystemPrompt(params: {
     `Reasoning: ${reasoningLevel} (hidden unless on/stream). Toggle /reasoning; /status shows Reasoning when enabled.`,
   );
 
+  // Resource pressure (#138): appended LAST so the cached prompt prefix is
+  // unchanged whenever pressure is ok (the common case), and a pressure flip
+  // only invalidates the suffix. Wording is coarse and per-state stable (no
+  // live numbers) so it cannot bust the cache every turn within an episode.
+  lines.push(...buildResourcePressureSection());
+
   return lines.filter(Boolean).join("\n");
+}
+
+function buildResourcePressureSection(): string[] {
+  if (!isResourceAlertingEnabled()) {
+    return [];
+  }
+  const snapshot = getResourceMonitorSnapshot();
+  if (!snapshot || isResourceSnapshotStale(snapshot) || snapshot.state === "ok") {
+    return [];
+  }
+  const directive =
+    snapshot.state === "critical"
+      ? "Memory is CRITICALLY low. Do not spawn subagents or start new background work. Finish or checkpoint what is running; pause or cancel background jobs if needed. Load the resource-guard skill if you need the shedding playbook."
+      : snapshot.state === "high"
+        ? "Memory is high. Do not spawn subagents or launch memory-heavy commands; prefer finishing current work over starting more."
+        : "Memory is elevated. Prefer sequential over parallel for heavy work and re-check before large fan-outs.";
+  return [
+    "",
+    "## Resource Pressure",
+    directive,
+    "Use the resource status tool for live numbers before heavy work.",
+  ];
 }
 
 export function buildRuntimeLine(

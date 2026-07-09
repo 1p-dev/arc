@@ -41,16 +41,16 @@ import {
 import { isDiagnosticsEnabled } from "../infra/diagnostic-events.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
-import { onSentryEvent } from "../infra/sentry-events.js";
-import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
-import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
 import { ensureOpenClawCliOnPath } from "../infra/path-env.js";
 import {
   detectPluginInstallPathIssue,
   formatPluginInstallPathIssue,
 } from "../infra/plugin-install-path-warnings.js";
+import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
+import { onSentryEvent } from "../infra/sentry-events.js";
+import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
 import {
   primeRemoteSkillsCache,
   refreshRemoteBinsForConnectedNodes,
@@ -85,6 +85,7 @@ import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { runSetupWizard } from "../wizard/setup.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
 import { startChannelHealthMonitor } from "./channel-health-monitor.js";
+import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { startGatewayConfigReloader } from "./config-reload.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark } from "./core-boot-trace.js";
@@ -95,6 +96,7 @@ import {
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
+import { installResourcePressureNotices } from "./resource-pressure-notices.js";
 import type { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { createChannelManager } from "./server-channels.js";
 import {
@@ -137,7 +139,6 @@ import {
 import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
-import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import {
   attachOpenClawTranscriptMeta,
@@ -979,6 +980,8 @@ export async function startGatewayServer(
         broadcast("sentry", evt, { dropIfSlow: true });
       });
 
+  const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
+
   const transcriptUnsub = minimalTestGateway
     ? null
     : onSessionTranscriptUpdate((update) => {
@@ -1491,6 +1494,7 @@ export async function startGatewayServer(
     routingMaintenance,
     agentUnsub,
     heartbeatUnsub,
+    resourcePressureUnsub,
     transcriptUnsub,
     lifecycleUnsub,
     chatRunState,
