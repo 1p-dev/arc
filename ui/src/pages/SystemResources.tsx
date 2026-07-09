@@ -20,6 +20,7 @@ import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useSystemResources } from "@/monitors/hooks";
 import { formatBytes } from "@/lib/bytes";
 import {
+  displayProcessName,
   isStale,
   pressureTone,
   type PressureState,
@@ -639,7 +640,7 @@ export default function SystemResources() {
                 {snapshot.topProcesses.map((proc) => (
                   <tr key={proc.pid} className="border-t border-border">
                     <td className="py-2 text-sm text-foreground truncate max-w-[240px]">
-                      {proc.name}
+                      {displayProcessName(proc.name)}
                     </td>
                     <td className="py-2 text-sm text-muted-foreground tabular-nums">{proc.pid}</td>
                     <td className="py-2 text-sm text-foreground tabular-nums text-right">

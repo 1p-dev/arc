@@ -151,7 +151,7 @@ export function SystemResourcesChip() {
           />
         </span>
         <span
-          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cpuClass}`}
+          className={`mt-[5px] text-xs font-bold tabular-nums tracking-tight leading-none ${cpuClass}`}
         >
           {stale ? "·" : cpuStr}
         </span>

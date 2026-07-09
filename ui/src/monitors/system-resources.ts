@@ -113,6 +113,15 @@ export function isStale(
   return nowMs - lastReceivedAtMs > Math.max(2.5 * sampleIntervalMs, STALE_FLOOR_MS);
 }
 
+/** Kernel comm names are capped at 15 chars and still carry the legacy binary
+ *  names; map them to product names for display (the UI shows Easy, never
+ *  openclaw). The wire value is untouched -- this is presentation only. */
+export function displayProcessName(name: string): string {
+  if (/^openclaw-gatewa/i.test(name)) return "easy-gateway";
+  if (/^openclaw/i.test(name)) return "easy";
+  return name;
+}
+
 /** Collapse the four server pressure states into the three UI tones. The
  *  server's state is the single source of truth -- the UI never re-derives
  *  thresholds from the raw numbers. */

@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
 import { formatBytes } from "@/lib/bytes";
 import {
+  displayProcessName,
   pressureTone,
   type CgroupMode,
   type ResourceSnapshot,
@@ -132,7 +133,7 @@ export function SystemResourcesPanel({
           {snapshot.topProcesses.slice(0, 5).map((proc) => (
             <div key={proc.pid} className="flex items-center justify-between gap-2 text-xs">
               <span className="min-w-0 truncate text-foreground">
-                {proc.name}
+                {displayProcessName(proc.name)}
                 <span className="ml-1.5 text-[10px] text-muted-foreground tabular-nums">
                   {proc.pid}
                 </span>
