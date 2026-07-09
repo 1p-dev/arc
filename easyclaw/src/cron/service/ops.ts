@@ -138,7 +138,13 @@ export async function start(state: CronServiceState) {
     // this path runs before the scheduler begins servicing regular timer ticks.
     // Avoid an extra reload/write cycle on startup.
     await ensureLoaded(state, { skipRecompute: true });
-    const changed = recomputeNextRuns(state);
+    // With the catch-up skipped (safe mode), the full recompute would advance
+    // past-due recurring slots to their NEXT occurrence without execution —
+    // silently dropping the missed runs (#13992 bug class). Maintenance-only
+    // recompute preserves past-due values so the first regular tick sees
+    // them, where planGovernorDeferral staggers them out while the hold
+    // lasts (deferral pushes nextRunAtMs forward, so no armTimer hot loop).
+    const changed = skipCatchup ? recomputeNextRunsForMaintenance(state) : recomputeNextRuns(state);
     if (changed) {
       await persist(state);
     }

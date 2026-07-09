@@ -55,7 +55,6 @@ import {
 import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import {
   evaluateBootSafeMode,
-  getSafeModeStatus,
   writeCleanShutdownSentinelSync,
 } from "../infra/resource-safe-mode.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";

@@ -127,8 +127,15 @@ export function formatGovernorNotice(event: GovernorPostureChangeEvent): {
       ? ` (memory ${Math.round(event.snapshot.memory.fraction * 100)}%)`
       : "";
   if (event.posture === "normal") {
-    // Honest release wording: dark mode never restricted anything, and a
-    // kill-switch disable is not "pressure cleared".
+    // Honest release wording: dark mode never restricted anything, a
+    // kill-switch disable is not "pressure cleared", and a safe-mode hold
+    // releasing is neither.
+    if (event.cause === "safe-mode") {
+      return {
+        text: "Load governor: safe-mode hold released; background auto-resume restored.",
+        severity: "info",
+      };
+    }
     if (event.cause === "disabled") {
       return {
         text: "Load governor: disabled by config; no further load governing.",

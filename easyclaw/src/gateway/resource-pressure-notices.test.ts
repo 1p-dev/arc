@@ -137,6 +137,16 @@ describe("formatGovernorNotice", () => {
     expect(text).not.toContain("pressure cleared");
   });
 
+  it("announces a safe-mode release honestly (never 'nothing was restricted')", () => {
+    const { text, severity } = formatGovernorNotice(
+      governorEvent({ cause: "safe-mode", posture: "normal", previous: "halt", mode: "dark" }),
+    );
+    expect(severity).toBe("info");
+    expect(text).toContain("safe-mode hold released");
+    expect(text).not.toContain("nothing was restricted");
+    expect(text).not.toContain("pressure cleared");
+  });
+
   it("announces safe mode as an error card without claiming live pressure", () => {
     const { text, severity } = formatGovernorNotice(
       governorEvent({ cause: "safe-mode", posture: "halt", previous: "normal", mode: "enforce" }),

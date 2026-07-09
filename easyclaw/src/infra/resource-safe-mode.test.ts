@@ -128,6 +128,18 @@ describe("boot classification", () => {
     expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
   });
 
+  it("ignores a stale sentinel that a fresh pressured marker post-dates", () => {
+    const now = Date.now();
+    // Sentinel from a clean stop 30 minutes ago; the process demonstrably
+    // ran again (marker 30s old at high) and then died without consuming it
+    // (e.g. an earlier unlink failure) — the death is NOT clean.
+    writeSentinel(now - 30 * 60_000);
+    writeMarker("critical", now - 30_000);
+    const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(status.active).toBe(true);
+    expect(status.cause).toBe("probable-oom");
+  });
+
   it("boots normally on corrupt evidence files", () => {
     const now = Date.now();
     fs.mkdirSync(path.dirname(markerPath()), { recursive: true });
@@ -213,6 +225,51 @@ describe("repeat breaker", () => {
     const after = evaluateBootSafeMode({ nowMs: base + 20_000, stateDir });
     expect(after.locked).toBe(false);
     expect(after.active).toBe(false);
+  });
+});
+
+describe("breaker counting hygiene", () => {
+  it("ignores future-dated boot entries (clock skew must not pre-arm the lock)", () => {
+    const now = Date.now();
+    fs.mkdirSync(path.join(stateDir, "resource-monitor"), { recursive: true });
+    fs.writeFileSync(
+      path.join(stateDir, "resource-monitor", BOOT_HISTORY_FILENAME),
+      JSON.stringify({
+        v: 1,
+        boots: [
+          { bootId: "f1", atMs: now + 10 * 60_000, probableOom: true, safeMode: true },
+          { bootId: "f2", atMs: now + 20 * 60_000, probableOom: true, safeMode: true },
+        ],
+        lock: null,
+      }),
+    );
+    writeMarker("critical", now - 30_000);
+    const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+    // Only the current boot counts; no lock.
+    expect(status.probableOomBootsInWindow).toBe(1);
+    expect(status.locked).toBe(false);
+  });
+
+  it("interleaved clean restarts do not evict in-window OOM entries", () => {
+    const base = Date.now();
+    // Two probable-OOM boots, then a burst of clean restarts, then a third
+    // OOM boot inside the hour: the breaker must still trip.
+    for (const offset of [40 * 60_000, 30 * 60_000]) {
+      writeMarker("critical", base - offset - 30_000);
+      evaluateBootSafeMode({ nowMs: base - offset, stateDir });
+      resetSafeModeForTests();
+    }
+    for (let i = 0; i < 12; i++) {
+      writeSentinel(base - 20 * 60_000 + i * 60_000);
+      writeMarker("ok", base - 20 * 60_000 + i * 60_000);
+      evaluateBootSafeMode({ nowMs: base - 20 * 60_000 + i * 60_000 + 1, stateDir });
+      resetSafeModeForTests();
+    }
+    writeMarker("critical", base - 30_000);
+    const status = evaluateBootSafeMode({ nowMs: base, stateDir });
+    expect(status.probableOomBootsInWindow).toBe(3);
+    expect(status.locked).toBe(true);
+    clearSafeMode({ by: "test" });
   });
 });
 

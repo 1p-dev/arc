@@ -55,8 +55,16 @@ const PROBABLE_OOM_WINDOW_MS = 60 * 60 * 1000;
 const BREAKER_BOOTS = 3;
 const BREAKER_WINDOW_MS = 60 * 60 * 1000;
 
-/** Boot entries kept in boot-history.json. */
-const BOOT_HISTORY_CAP = 10;
+/**
+ * A clean-shutdown sentinel older than the marker by more than this is
+ * stale: the process ran on well past the "clean" stop it recorded. Covers
+ * the graceful drain window (90s drain + 30s stop budget) with slack.
+ */
+const SENTINEL_GRACE_MS = 5 * 60 * 1000;
+
+/** Boot entries kept in boot-history.json (age-pruned to the breaker window
+ *  first, so interleaved clean restarts cannot evict in-window OOM boots). */
+const BOOT_HISTORY_CAP = 40;
 
 const DEFAULT_HOLD_MINUTES = 10;
 
@@ -201,14 +209,29 @@ export function evaluateBootSafeMode(opts?: {
 
     // Consume the sentinel: this lifetime runs "dirty" until its own
     // deliberate exit writes a fresh one.
-    const sentinel = readJsonFile<{ v: 1; atMs: number }>(sentinelPath);
+    const rawSentinel = readJsonFile<{ v: 1; atMs: number }>(sentinelPath);
     try {
       fs.unlinkSync(sentinelPath);
-    } catch {
-      /* absent or unremovable — either way we proceed */
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+        // A wedged sentinel (EPERM/EROFS) would mark every future crash as
+        // clean — make it visible, though we still proceed fail-open.
+        log.warn(`clean-shutdown sentinel unlink failed: ${String(err)}`);
+      }
     }
 
     const marker = readJsonFile<ResourceSnapshot>(path.join(dir, PRESSURE_MARKER_FILENAME));
+    // A sentinel is only proof of a deliberate exit for THIS death if the
+    // marker does not post-date it well beyond a graceful drain window: a
+    // fresher pressured marker means the process demonstrably ran again
+    // after the "clean" stop without consuming the sentinel.
+    const sentinel =
+      rawSentinel &&
+      marker &&
+      typeof rawSentinel.atMs === "number" &&
+      marker.atMs > rawSentinel.atMs + SENTINEL_GRACE_MS
+        ? null
+        : rawSentinel;
     const markerAgeMs = marker ? nowMs - marker.atMs : null;
     const markerFresh =
       markerAgeMs !== null && markerAgeMs >= 0 && markerAgeMs <= PROBABLE_OOM_WINDOW_MS;
@@ -222,9 +245,12 @@ export function evaluateBootSafeMode(opts?: {
     const history = readJsonFile<BootHistoryFile>(historyPath) ?? { v: 1, boots: [], lock: null };
     const boots = Array.isArray(history.boots) ? history.boots : [];
     const bootId = randomUUID();
+    // Both-side bounded: future-dated entries (clock skew) must not pre-arm
+    // the operator-clear-only lock.
     const oomBootsInWindow =
-      boots.filter((b) => b?.probableOom && nowMs - b.atMs <= BREAKER_WINDOW_MS).length +
-      (probableOom ? 1 : 0);
+      boots.filter(
+        (b) => b?.probableOom && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS,
+      ).length + (probableOom ? 1 : 0);
 
     // Breaker: repeated probable-OOM boots lock safe mode until an operator
     // clears it (or the config kill switch does). A corrupt/missing history
@@ -263,9 +289,16 @@ export function evaluateBootSafeMode(opts?: {
       safeMode: active,
     };
     try {
+      // Prune by AGE first (keep everything inside the breaker window), then
+      // cap: a burst of interleaved clean restarts must not evict in-window
+      // probable-OOM entries and undercount the breaker.
+      const kept = boots.filter(
+        (b) =>
+          typeof b?.atMs === "number" && nowMs - b.atMs >= 0 && nowMs - b.atMs <= BREAKER_WINDOW_MS,
+      );
       writeJsonFileSync(historyPath, {
         v: 1,
-        boots: [...boots.slice(-(BOOT_HISTORY_CAP - 1)), entry],
+        boots: [...kept, entry].slice(-BOOT_HISTORY_CAP),
         lock,
       } satisfies BootHistoryFile);
     } catch (err) {

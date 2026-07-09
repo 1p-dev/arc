@@ -158,6 +158,13 @@ describe("cron governor deferral", () => {
     await start(state);
     expect(run).not.toHaveBeenCalled();
 
+    // The missed slot must SURVIVE the skip: the full recompute would
+    // advance the past-due nextRunAtMs to the next future occurrence and
+    // silently drop the run (#13992 bug class). Maintenance-only recompute
+    // keeps it past-due so the first regular tick sees it.
+    const job = state.store?.jobs.find((candidate) => candidate.id === "job-catchup");
+    expect(job?.state.nextRunAtMs).toBe(now - 1_000);
+
     const { stop } = await import("./service/ops.js");
     await stop(state);
     await store.cleanup();

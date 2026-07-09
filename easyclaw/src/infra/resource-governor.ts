@@ -152,6 +152,9 @@ const sharedState = resolveGlobalSingleton(RESOURCE_GOVERNOR_STATE_KEY, () => ({
   resolved: null as ResolvedGovernorConfig | null,
   lastPosture: "normal" as GovernorPosture,
   lastMode: "dark" as GovernorMode,
+  /** Whether the last-seen stretch was driven by the safe-mode floor, so the
+   *  RELEASE transition can be labelled honestly (not "pressure cleared"). */
+  lastFloor: false,
   postureSinceMs: null as number | null,
   postureSubscribers: new Set<PostureSubscriber>(),
   /** choke (or "lane:<name>") -> restricted decisions this posture stretch. */
@@ -484,6 +487,7 @@ export function resetResourceGovernorForTests(): void {
   sharedState.resolved = null;
   sharedState.lastPosture = "normal";
   sharedState.lastMode = "dark";
+  sharedState.lastFloor = false;
   sharedState.postureSinceMs = null;
   sharedState.postureSubscribers.clear();
   sharedState.decisionCounts.clear();
@@ -526,20 +530,24 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
       // boots and idle-time config edits stay quiet.
       if (posture === previous && (effectiveMode === previousMode || posture === "normal")) {
         sharedState.lastMode = effectiveMode;
+        sharedState.lastFloor = Boolean(floor);
         return;
       }
-      const cause: GovernorPostureChangeEvent["cause"] = floor
-        ? "safe-mode"
-        : !cfg.enabled
-          ? "disabled"
-          : posture === previous
-            ? "mode-change"
-            : stale
-              ? "stale"
-              : "pressure";
+      const floorReleased = sharedState.lastFloor && !floor && posture === "normal";
+      const cause: GovernorPostureChangeEvent["cause"] =
+        floor || floorReleased
+          ? "safe-mode"
+          : !cfg.enabled
+            ? "disabled"
+            : posture === previous
+              ? "mode-change"
+              : stale
+                ? "stale"
+                : "pressure";
       previousStretchDecisions = Object.fromEntries(sharedState.decisionCounts);
       sharedState.lastPosture = posture;
       sharedState.lastMode = effectiveMode;
+      sharedState.lastFloor = Boolean(floor);
       sharedState.postureSinceMs = nowMs;
       sharedState.decisionCounts.clear();
       sharedState.notedDecisions.clear();
