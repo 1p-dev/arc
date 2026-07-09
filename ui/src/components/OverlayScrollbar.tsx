@@ -1,0 +1,117 @@
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+
+/**
+ * Floating overlay scrollbar for a scroller whose native bar is hidden
+ * (`scrollbar-none`). Renders a thin rounded thumb over the content's right
+ * edge that fades in while the content is scrolled and fades out after a
+ * short idle delay -- so it never reserves horizontal space the way a native
+ * (non-overlay) scrollbar does. The thumb is draggable like a real bar.
+ *
+ * Mount it as a sibling of the scroller inside a `relative` parent that
+ * matches the scroller's box (the thumb positions itself against that
+ * parent). Pass the scroller's ref.
+ */
+export function OverlayScrollbar({ scrollRef }: { scrollRef: RefObject<HTMLElement | null> }) {
+  const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
+  const [visible, setVisible] = useState(false);
+  const hideTimer = useRef<number | undefined>(undefined);
+  const dragRef = useRef<{ startY: number; startScrollTop: number } | null>(null);
+
+  const update = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const { scrollTop, scrollHeight, clientHeight } = el;
+    // Content fits: no bar at all.
+    if (scrollHeight <= clientHeight + 1) {
+      setThumb(null);
+      return;
+    }
+    const thumbHeight = Math.max(24, (clientHeight / scrollHeight) * clientHeight);
+    const maxTop = clientHeight - thumbHeight;
+    const top = (scrollTop / (scrollHeight - clientHeight)) * maxTop;
+    setThumb({ top, height: thumbHeight });
+  }, [scrollRef]);
+
+  // Reveal the bar and schedule its fade-out. Dragging pins it visible; the
+  // pointer-up handler re-schedules the hide.
+  const reveal = useCallback(() => {
+    setVisible(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => {
+      if (!dragRef.current) setVisible(false);
+    }, 2000);
+  }, []);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      update();
+      reveal();
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    // Track geometry changes (sidebar resize, collapse/expand). Content
+    // growth without a scroll leaves the thumb stale, but it's invisible
+    // then -- the next scroll recomputes before the fade-in.
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    update();
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      ro.disconnect();
+      window.clearTimeout(hideTimer.current);
+    };
+  }, [scrollRef, update, reveal]);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = { startY: e.clientY, startScrollTop: el.scrollTop };
+    setVisible(true);
+    window.clearTimeout(hideTimer.current);
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollRef.current;
+    const drag = dragRef.current;
+    if (!el || !drag || !thumb) return;
+    const { scrollHeight, clientHeight } = el;
+    const maxTop = clientHeight - thumb.height;
+    if (maxTop <= 0) return;
+    const dy = e.clientY - drag.startY;
+    el.scrollTop = drag.startScrollTop + (dy / maxTop) * (scrollHeight - clientHeight);
+  };
+  // Shared by pointerup AND pointercancel: a touch drag interrupted by a
+  // system gesture fires only pointercancel, and without clearing the drag
+  // there the reveal() timer would refuse to hide the thumb forever.
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch { /* pointer already gone (cancelled touch) */ }
+    reveal();
+  };
+
+  if (!thumb) return null;
+  // Outer div = the grab zone (wider than the bar, easier to hit); inner div
+  // = the visible thumb.
+  return (
+    <div
+      aria-hidden
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      className={`group absolute right-0 z-30 w-3 flex justify-center transition-opacity duration-300 cursor-grab active:cursor-grabbing touch-none ${
+        visible ? "opacity-100" : "opacity-0 pointer-events-none"
+      }`}
+      style={{ top: thumb.top, height: thumb.height }}
+    >
+      {/* [corner-shape:round] opts the thumb out of the global squircle
+          curvature -- on a 6px pill the squircle flattens the end caps into
+          near-square ends; circular rounding keeps them properly domed. */}
+      <div className="w-1.5 h-full rounded-full [corner-shape:round] bg-muted-foreground/35 group-hover:bg-muted-foreground/55 group-active:bg-muted-foreground/60" />
+    </div>
+  );
+}

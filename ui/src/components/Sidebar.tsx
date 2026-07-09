@@ -1,5 +1,6 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
@@ -316,7 +317,7 @@ function sessionRowActions(isPinned: boolean, onAction: (a: SessionMenuAction) =
 const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
-export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: { onNavigate?: () => void; menuPulse?: number; onPickerActivity?: () => void } = {}) {
+export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, topContent }: { onNavigate?: () => void; menuPulse?: number; onPickerActivity?: () => void; topContent?: ReactNode } = {}) {
   const agents = useAgentList();
   const navigate = useNavigate();
   const location = useLocation();
@@ -536,7 +537,13 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
   }, [updateHeaderPushFade, groups, visiblePins, pickingAgent]);
 
   if (initialLoading) {
-    return <div className="flex-1 min-h-0" />;
+    // Keep the nav (topContent) visible while the first chat fetch is in
+    // flight -- only the list area below it stays blank.
+    return (
+      <div className="flex-1 min-h-0 flex flex-col">
+        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-none">{topContent}</div>
+      </div>
+    );
   }
 
   const agentSwitcher = (
@@ -563,13 +570,16 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
   );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
-      {/* Fixed row outside the scroll area so it aligns with the nav (pl-3,
-          no scrollbar) instead of shifting with the chat list. */}
-      <div className="pl-3 shrink-0 mb-1">{agentSwitcher}</div>
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      {/* ONE scroller for the whole sidebar body: the nav (passed in as
+          topContent), the agent-scope row, and the chat list scroll
+          together, so every row shares the same right edge. The native
+          scrollbar is hidden (scrollbar-none) so it reserves no horizontal
+          space; the floating OverlayScrollbar fades in while scrolling
+          (and is draggable) in its place. */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto scrollbar-thin-fade pl-2"
+        className="flex-1 min-h-0 overflow-y-auto scrollbar-none"
         onScroll={(e) => {
           updateHeaderPushFade();
           const el = e.currentTarget;
@@ -578,6 +588,9 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
           }
         }}
       >
+      {topContent}
+      <div className="pl-3 mb-1">{agentSwitcher}</div>
+      <div className="pl-2">
       {pickingAgent ? (
         <div className="space-y-0.5">
           <button
@@ -804,6 +817,9 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity }: 
       </>
       )}
       </div>
+      </div>
+
+      <OverlayScrollbar scrollRef={scrollRef} />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>
@@ -1112,10 +1128,20 @@ export default function Sidebar() {
     setMobileOpen(false);
   }, [location.pathname]);
 
-  const sidebarContent = (
-    <>
-      <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "py-2 pl-3 space-y-1"} shrink-0`}>
-        {visibleNavItems.map((item) => {
+  // The nav block. Rendered directly in the icon rail when collapsed;
+  // when expanded it is passed into SidebarRecentChats as topContent so the
+  // whole sidebar body (nav + agent scope + chats) shares one scroller.
+  // pb-1 (not py-2's 8px) so the agent-scope row below the nav sits the
+  // same 4px (space-y-1) gap the nav items keep between themselves.
+  const navSection = (
+      <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "pt-1 pb-1 pl-3 space-y-1"} shrink-0`}>
+        {/* Expanded: "New chat" is NOT in this (scrolling) list -- it renders
+            as the pinned newChatRow above the scroller so it stays at the top
+            however deep the chat list is scrolled. (CSS sticky can't do this:
+            a sticky row can never escape its parent nav's box, which scrolls
+            away entirely.) The collapsed icon rail doesn't scroll, so there
+            it stays inline. */}
+        {visibleNavItems.filter((item) => (collapsed && !mobileOpen) || item.to !== "/").map((item) => {
           const isActive = item.to === "/"
             ? isNewChatActive
             : item.to === "/automations"
@@ -1263,13 +1289,54 @@ export default function Sidebar() {
         )}
 
       </nav>
+  );
 
-      {/* Recent chats -- virtual scrolled, fills remaining space. Kept mounted
-          and merely hidden when collapsed (display:none via `hidden`, layout-
+  // Pinned "New chat" row (expanded sidebar only): sits ABOVE the scroller so
+  // it stays at the top of the sidebar no matter how far the list below is
+  // scrolled. Same behaviour as the old in-nav row: fresh chat for the scoped
+  // agent, bare "/" for main.
+  const newChatRow = (
+    <div className="pt-2 pl-3 shrink-0">
+      <NavLink
+        to="/"
+        onClick={(e) => {
+          e.preventDefault();
+          resetChat(scopedAgentId ?? undefined);
+          navigate(scopedAgentId ? `/chat/${scopedAgentId}` : "/");
+          collapseMenus();
+        }}
+        className={`px-2.5 py-1.5 gap-2 rounded-l-full flex items-center text-sm font-normal transition-colors ${
+          isNewChatActive
+            ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
+            : "text-sidebar-foreground hover:bg-sidebar-accent"
+        }`}
+        title={scopedAgentName ? `New chat – ${scopedAgentName}` : undefined}
+      >
+        <MessageSquare className={`w-5 h-5 shrink-0 ${isNewChatActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+        <span className="flex-1 min-w-0 truncate">
+          New chat
+          {scopedAgentName && (
+            <span className={isNewChatActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}> – {scopedAgentName}</span>
+          )}
+        </span>
+      </NavLink>
+    </div>
+  );
+
+  const sidebarContent = (
+    <>
+      {/* Collapsed rail: the nav renders here on its own (the chats section
+          below is hidden). Expanded: New chat pins above the scroller and the
+          rest of the nav rides inside SidebarRecentChats' scroller as
+          topContent, so exactly one copy of each exists. */}
+      {collapsed && !mobileOpen ? navSection : newChatRow}
+
+      {/* Recent chats -- fills remaining space. Kept mounted and merely
+          hidden when collapsed (display:none via `hidden`, layout-
           transparent via `contents` when shown) so expanding doesn't re-mount
           and re-fetch the list -- that re-draw was the jerk on open. */}
       <div className={collapsed && !mobileOpen ? "hidden" : "contents"}>
-        <SidebarRecentChats onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} />
+        <SidebarRecentChats onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed && !mobileOpen ? null : navSection} />
       </div>
 
       {/*
