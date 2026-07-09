@@ -38,6 +38,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 | **Communications** | `/manage/messaging` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
+| **System** | `/manage/system` | Live resource monitor — memory vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with restart/pressure markers, and the top processes by memory. Where to look when "is my machine overloaded?". |
 | **Messages** | `/activity` | Cross-job message / activity feed. The operator's inbox for "operator" sentinel messages and agent-to-agent traffic. |
 
 ### Advanced (expander)
