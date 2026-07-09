@@ -13,6 +13,10 @@ import { InboundEmailCard, InboundFlowMessageCard, parseInboundFlowMessageMarker
 import { JobNeedsInputCard, parseJobNeedsInputMarker } from "@/components/chat/JobNeedsInputCard";
 import { WebPageReplyCard, parseWebPageReplyMarker } from "@/components/chat/WebPageReplyCard";
 import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
+import {
+  InternalTaskCompletionCard,
+  parseInternalTaskCompletionMarker,
+} from "@/components/chat/InternalTaskCompletionCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -226,6 +230,21 @@ export const UserMessage = memo(function UserMessage() {
           text={webPageReply.text}
           dataJson={webPageReply.dataJson}
         />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Internal task-completion prompt: the runtime tells the parent agent a
+  // subagent/cron child finished and to announce the result. The raw prompt
+  // (headers, UNTRUSTED_CHILD_RESULT sentinels, stats, reply instruction) is
+  // internal plumbing -- render one compact outcome card per event instead.
+  // Checked before the team-chat branch below: these carry inter_session
+  // provenance too, and the generic card would show the boilerplate verbatim.
+  const internalCompletions = parseInternalTaskCompletionMarker(rawText);
+  if (internalCompletions) {
+    return (
+      <MessagePrimitive.Root>
+        <InternalTaskCompletionCard events={internalCompletions} />
       </MessagePrimitive.Root>
     );
   }
