@@ -146,6 +146,18 @@ export type CronJobState = {
   lastDeliveryError?: string;
   /** Whether the last run's output was delivered to the target channel. */
   lastDelivered?: boolean;
+  /**
+   * Load-governor deferral marker (#138 Phase 3): set when a due run was
+   * pushed back because of resource pressure (nextRunAtMs was advanced
+   * WITHOUT execution — this marker is what distinguishes a deliberate
+   * deferral from the silently-skipped-slot bug class, #13992). Cleared when
+   * the job actually runs.
+   */
+  governorDeferredAtMs?: number;
+  /** Why the governor deferred the run (human text). */
+  governorDeferredReason?: string;
+  /** Consecutive governor deferrals since the job last ran. */
+  governorDeferredCount?: number;
 };
 
 export type CronJob = CronJobBase<

@@ -18,13 +18,15 @@ import {
 } from "../cron/run-log.js";
 import { CronService } from "../cron/service.js";
 import { resolveCronStorePath } from "../cron/store.js";
+import type { CronJob } from "../cron/types.js";
 import { normalizeHttpWebhookUrl } from "../cron/webhook-url.js";
 import { formatErrorMessage } from "../infra/errors.js";
-import { runSentryOnce } from "../infra/sentry-runner.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
 import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
+import { checkGovernor } from "../infra/resource-governor.js";
+import { runSentryOnce } from "../infra/sentry-runner.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { getChildLogger } from "../logging.js";
 import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
@@ -37,6 +39,20 @@ export type GatewayCronState = {
 };
 
 const CRON_WEBHOOK_TIMEOUT_MS = 10_000;
+
+/** Governor deferral (#138): re-check window before a deferred job re-evaluates. */
+const GOVERNOR_CRON_RECHECK_MS = 60_000;
+/** Governor deferral: per-job spacing so recovery releases jobs gradually. */
+const GOVERNOR_CRON_STAGGER_MS = 5_000;
+
+/**
+ * Time-sensitive cron work the governor never defers: one-shot "at" jobs
+ * (reminders — and a deferral flirts with the skipped-disables-one-shot
+ * trap), wake-now jobs and delete-after-run jobs.
+ */
+function isGovernorExemptCronJob(job: CronJob): boolean {
+  return job.schedule.kind === "at" || job.wakeMode === "now" || job.deleteAfterRun === true;
+}
 
 function trimToOptionalString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -270,9 +286,7 @@ export function buildGatewayCronService(params: {
         ...runtimeConfig.agents?.defaults?.sentry,
         ...agentHeartbeat,
       };
-      const heartbeatOverride = opts?.sentry
-        ? { ...baseHeartbeat, ...opts.sentry }
-        : undefined;
+      const heartbeatOverride = opts?.sentry ? { ...baseHeartbeat, ...opts.sentry } : undefined;
       return await runSentryOnce({
         cfg: runtimeConfig,
         reason: opts?.reason,
@@ -360,6 +374,30 @@ export function buildGatewayCronService(params: {
         payloads: [{ text }],
         deps: createOutboundSendDeps(params.deps),
       });
+    },
+    planGovernorDeferral: ({ jobs, nowMs }) => {
+      // One posture decision per tick batch; the governor records visibility
+      // events and handles dark mode (wouldDeny=true, allow=true) itself.
+      const decision = checkGovernor("cron");
+      if (!decision.wouldDeny || decision.allow) {
+        return { run: jobs, defer: [] };
+      }
+      const run: CronJob[] = [];
+      const defer: Array<{ job: CronJob; reason: string; resumeAtMs: number }> = [];
+      const reason = decision.reason ?? "memory pressure: run deferred by the load governor";
+      let staggerIndex = 0;
+      for (const job of jobs) {
+        if (isGovernorExemptCronJob(job)) {
+          run.push(job);
+          continue;
+        }
+        defer.push({
+          job,
+          reason,
+          resumeAtMs: nowMs + GOVERNOR_CRON_RECHECK_MS + GOVERNOR_CRON_STAGGER_MS * staggerIndex++,
+        });
+      }
+      return { run, defer };
     },
     log: getChildLogger({ module: "cron", storePath }),
     onEvent: (evt) => {

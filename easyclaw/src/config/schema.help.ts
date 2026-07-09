@@ -1257,6 +1257,12 @@ export const FIELD_HELP: Record<string, string> = {
     "At critical pressure (or high persisting 5+ minutes), open a fresh main-agent chat with an auto-sent prompt so the agent sheds load without waiting for a human (default `true`).",
   "resources.alerts.episodeCooldownMinutes":
     "Minimum minutes before the same alert may fire again across pressure episodes (default `30`).",
+  "resources.governor":
+    "Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). Interactive chats and the resource-guard rescue chat are never touched; a stale or missing resource snapshot always fails open to no throttling.",
+  "resources.governor.enabled":
+    "Kill switch for the load governor (default `true`). Disabling returns every choke point to its configured behaviour immediately.",
+  "resources.governor.mode":
+    "`dark` (default) computes and records what the governor WOULD restrict without acting — use it to soak the policy on a live host. `enforce` applies the restrictions.",
   hooks:
     "Inbound webhook automation surface for mapping external events into wake or agent actions in OpenClaw. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
   "hooks.enabled":

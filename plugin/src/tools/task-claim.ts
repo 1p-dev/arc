@@ -4,6 +4,7 @@ import { TaskClaimInput } from "../tool-schemas.js";
 import { appendActivity, buildActivity, getJob, getTask, recordTaskSession, saveJob, listTasks, claimTaskConditional, updateTaskFields } from "../registry.js";
 import { getAgentProfile } from "../agent-registry.js";
 import { getTaggedLogger } from "../log.js";
+import { governorCheck } from "../resource-governor.js";
 import type { Job } from "../types.js";
 
 const log = getTaggedLogger("task-claim");
@@ -100,6 +101,21 @@ export async function claimTaskInternal(input: {
   explicitAgentId?: string;
 }): Promise<ClaimTaskResult> {
   const { jobId, taskId, callerAgentId, callerSessionKey, explicitAgentId } = input;
+
+  // Load governor (#138 Phase 3): under high memory pressure no NEW claims
+  // are accepted (existing claims and their workers are untouched). Checked
+  // before the claim exists, so a refusal needs no rollback and a retry
+  // after pressure clears re-evaluates cleanly.
+  const governor = await governorCheck("job-claim", { sessionKey: callerSessionKey });
+  if (governor && !governor.allow) {
+    return {
+      ok: false,
+      error: "resource_pressure",
+      message:
+        governor.reason ??
+        "Memory pressure is high: new task claims are paused by the load governor. Retry later.",
+    };
+  }
 
   const job = await getJob(jobId);
   if (!job) {

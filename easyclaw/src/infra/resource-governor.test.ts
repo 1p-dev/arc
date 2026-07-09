@@ -1,0 +1,265 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../config/config.js";
+import {
+  checkGovernor,
+  getGovernorPosture,
+  getResourceGovernorStatus,
+  governLaneWidth,
+  onGovernorPostureChange,
+  resetResourceGovernorForTests,
+  resolveGovernorConfig,
+  startResourceGovernor,
+  type GovernorPostureChangeEvent,
+  type ResourceGovernor,
+} from "./resource-governor.js";
+import {
+  resetResourceMonitorForTests,
+  setResourceMonitorSnapshotForTests,
+  type ResourceSnapshot,
+} from "./resource-monitor.js";
+import type { PressureState } from "./resource-pressure.js";
+
+const GIB = 1024 ** 3;
+
+function snapshot(state: PressureState, overrides?: Partial<ResourceSnapshot>): ResourceSnapshot {
+  return {
+    v: 1,
+    atMs: Date.now(),
+    state,
+    sampleIntervalMs: 10_000,
+    cgroupMode: "v2",
+    memory: {
+      currentBytes: 3.6 * GIB,
+      workingSetBytes: 3.5 * GIB,
+      limitBytes: 4 * GIB,
+      fraction: 0.875,
+    },
+    cpu: { percent: 40, throttledPercent: 0, cpuLimit: 1 },
+    activity: { activeTasks: 2, queuedTasks: 0 },
+    topProcesses: [],
+    projectedMsToLimit: null,
+    ...overrides,
+  };
+}
+
+function cfg(governor?: { enabled?: boolean; mode?: "dark" | "enforce" }): OpenClawConfig {
+  return { resources: { governor } } as unknown as OpenClawConfig;
+}
+
+let governor: ResourceGovernor | null = null;
+
+function start(governorCfg?: { enabled?: boolean; mode?: "dark" | "enforce" }): ResourceGovernor {
+  governor = startResourceGovernor({ cfg: cfg(governorCfg) });
+  return governor;
+}
+
+afterEach(() => {
+  governor?.stop();
+  governor = null;
+  resetResourceGovernorForTests();
+  resetResourceMonitorForTests();
+});
+
+describe("resolveGovernorConfig", () => {
+  it("defaults to enabled dark mode", () => {
+    expect(resolveGovernorConfig(undefined)).toEqual({ enabled: true, mode: "dark" });
+    expect(resolveGovernorConfig(cfg())).toEqual({ enabled: true, mode: "dark" });
+  });
+
+  it("reads the kill switch and enforce mode", () => {
+    expect(resolveGovernorConfig(cfg({ enabled: false }))).toEqual({
+      enabled: false,
+      mode: "dark",
+    });
+    expect(resolveGovernorConfig(cfg({ mode: "enforce" }))).toEqual({
+      enabled: true,
+      mode: "enforce",
+    });
+  });
+});
+
+describe("fail-open posture", () => {
+  it("is normal (allowing) when the governor was never started", () => {
+    setResourceMonitorSnapshotForTests(snapshot("critical"));
+    expect(getGovernorPosture().posture).toBe("normal");
+    expect(checkGovernor("subagent-spawn").allow).toBe(true);
+  });
+
+  it("is normal when the snapshot is missing", () => {
+    start({ mode: "enforce" });
+    expect(getGovernorPosture().posture).toBe("normal");
+    expect(checkGovernor("job-claim").allow).toBe(true);
+  });
+
+  it("decays to normal when the snapshot goes stale, even at critical", () => {
+    start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("critical", { atMs: Date.now() - 5 * 60_000 }));
+    const posture = getGovernorPosture();
+    expect(posture.posture).toBe("normal");
+    expect(posture.stale).toBe(true);
+    expect(checkGovernor("subagent-spawn").allow).toBe(true);
+    expect(governLaneWidth("subagent", 8)).toBe(8);
+  });
+
+  it("is normal when the kill switch is off", () => {
+    start({ enabled: false, mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("critical"));
+    expect(getGovernorPosture().posture).toBe("normal");
+    expect(checkGovernor("job-claim").allow).toBe(true);
+  });
+});
+
+describe("posture mapping", () => {
+  it("maps pressure states to postures", () => {
+    start({ mode: "enforce" });
+    for (const [state, posture] of [
+      ["ok", "normal"],
+      ["elevated", "conserve"],
+      ["high", "shed"],
+      ["critical", "halt"],
+    ] as const) {
+      setResourceMonitorSnapshotForTests(snapshot(state));
+      expect(getGovernorPosture().posture).toBe(posture);
+    }
+  });
+});
+
+describe("dark mode", () => {
+  it("computes wouldDeny but always allows", () => {
+    start(); // dark by default
+    setResourceMonitorSnapshotForTests(snapshot("high"));
+    const decision = checkGovernor("subagent-spawn");
+    expect(decision.allow).toBe(true);
+    expect(decision.wouldDeny).toBe(true);
+    expect(decision.mode).toBe("dark");
+  });
+
+  it("never narrows lanes", () => {
+    start();
+    setResourceMonitorSnapshotForTests(snapshot("critical"));
+    expect(governLaneWidth("subagent", 8)).toBe(8);
+  });
+
+  it("counts restricted decisions for the status surface", () => {
+    start();
+    setResourceMonitorSnapshotForTests(snapshot("high"));
+    checkGovernor("subagent-spawn");
+    checkGovernor("subagent-spawn");
+    const status = getResourceGovernorStatus();
+    expect(status.decisions["subagent-spawn"]).toBe(2);
+  });
+});
+
+describe("enforce mode", () => {
+  it("denies spawns, claims and resumes at shed with a self-contained reason", () => {
+    start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("high"));
+    for (const choke of ["subagent-spawn", "job-claim", "job-resume"] as const) {
+      const decision = checkGovernor(choke);
+      expect(decision.allow).toBe(false);
+      expect(decision.wouldDeny).toBe(true);
+      // Reason must carry numbers AND survive as Error.message alone.
+      expect(decision.reason).toContain("memory high");
+      expect(decision.reason).toContain("3584 MiB of 4096 MiB");
+    }
+    expect(checkGovernor("cron").allow).toBe(false);
+  });
+
+  it("allows spawns and claims at conserve (only pacing applies)", () => {
+    start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("elevated"));
+    expect(checkGovernor("subagent-spawn").allow).toBe(true);
+    expect(checkGovernor("job-claim").allow).toBe(true);
+    expect(checkGovernor("cron").allow).toBe(true);
+  });
+
+  it("paces worker spawns at conserve", () => {
+    start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("elevated"));
+    const first = checkGovernor("worker-pacing");
+    expect(first.allow).toBe(true);
+    const second = checkGovernor("worker-pacing");
+    expect(second.allow).toBe(false);
+    expect(second.retryAfterMs).toBeGreaterThan(0);
+    expect(second.reason).toContain("pacing worker spawns");
+  });
+
+  it("narrows governed lanes and leaves the rest alone", () => {
+    start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("elevated"));
+    expect(governLaneWidth("subagent", 8)).toBe(4);
+    expect(governLaneWidth("cron", 4)).toBe(2);
+    expect(governLaneWidth("main", 4)).toBe(4);
+    expect(governLaneWidth("nested", 1)).toBe(1);
+    expect(governLaneWidth("session:agent:main:main", 1)).toBe(1);
+
+    setResourceMonitorSnapshotForTests(snapshot("high"));
+    expect(governLaneWidth("subagent", 8)).toBe(1);
+    setResourceMonitorSnapshotForTests(snapshot("critical"));
+    expect(governLaneWidth("subagent", 8)).toBe(1);
+    // Width-1 lanes are never narrowed to 0.
+    expect(governLaneWidth("cron", 1)).toBe(1);
+  });
+});
+
+describe("resource-guard exemption", () => {
+  it("exempts the guard chat by idempotency key and session key shape at halt", () => {
+    start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("critical"));
+    expect(
+      checkGovernor("subagent-spawn", { idempotencyKey: "resource-pressure-guard-abc123" }).allow,
+    ).toBe(true);
+    expect(
+      checkGovernor("subagent-spawn", { sessionKey: "agent:main:aa:pressure-m3x9k2" }).allow,
+    ).toBe(true);
+    expect(
+      checkGovernor("subagent-spawn", {
+        requesterSessionKey: "agent:main:aa:pressure-m3x9k2",
+      }).allow,
+    ).toBe(true);
+    // A non-guard spawn at halt is still denied.
+    expect(checkGovernor("subagent-spawn", { sessionKey: "agent:main:subagent:job-1" }).allow).toBe(
+      false,
+    );
+  });
+});
+
+describe("posture change events", () => {
+  it("emits transitions with restrictions and resets decision counters", () => {
+    const events: GovernorPostureChangeEvent[] = [];
+    const unsubscribe = onGovernorPostureChange((event) => events.push(event));
+    const running = start({ mode: "enforce" });
+
+    setResourceMonitorSnapshotForTests(snapshot("high"));
+    running.updateConfig(cfg({ mode: "enforce" }));
+    expect(events).toHaveLength(1);
+    expect(events[0]?.posture).toBe("shed");
+    expect(events[0]?.previous).toBe("normal");
+    expect(events[0]?.restrictions.length).toBeGreaterThan(0);
+
+    checkGovernor("job-claim");
+    expect(getResourceGovernorStatus().decisions["job-claim"]).toBe(1);
+
+    setResourceMonitorSnapshotForTests(snapshot("ok"));
+    running.updateConfig(cfg({ mode: "enforce" }));
+    expect(events).toHaveLength(2);
+    expect(events[1]?.posture).toBe("normal");
+    // Counters reset per posture stretch.
+    expect(getResourceGovernorStatus().decisions["job-claim"]).toBeUndefined();
+    unsubscribe();
+  });
+
+  it("returns to normal when the kill switch flips off mid-episode", () => {
+    const events: GovernorPostureChangeEvent[] = [];
+    const unsubscribe = onGovernorPostureChange((event) => events.push(event));
+    const running = start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("critical"));
+    running.updateConfig(cfg({ mode: "enforce" }));
+    expect(events.at(-1)?.posture).toBe("halt");
+
+    running.updateConfig(cfg({ enabled: false, mode: "enforce" }));
+    expect(events.at(-1)?.posture).toBe("normal");
+    expect(checkGovernor("subagent-spawn").allow).toBe(true);
+    unsubscribe();
+  });
+});

@@ -1,3 +1,4 @@
+import { getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import {
   getResourceMonitorSnapshot,
   isResourceSnapshotStale,
@@ -39,6 +40,9 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
         available: snapshot !== null,
         stale: isResourceSnapshotStale(snapshot),
         snapshot,
+        // Additive (#138 Phase 3): the load governor's posture for the UI
+        // badge; older UIs ignore unknown fields.
+        governor: getResourceGovernorStatus(),
       },
       undefined,
     );

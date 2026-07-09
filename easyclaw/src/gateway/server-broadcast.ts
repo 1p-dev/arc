@@ -20,6 +20,7 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   "session.message": [READ_SCOPE],
   "session.tool": [READ_SCOPE],
   "system.resources.pressure": [READ_SCOPE],
+  "system.resources.posture": [READ_SCOPE],
 };
 
 export type GatewayBroadcastStateVersion = {

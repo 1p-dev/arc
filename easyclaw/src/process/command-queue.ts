@@ -53,10 +53,19 @@ type LaneState = {
  */
 const COMMAND_QUEUE_STATE_KEY = Symbol.for("openclaw.commandQueueState");
 
+/**
+ * Optional load-governor hook (#138 Phase 3): maps a lane's configured width
+ * to an effective width at dispatch time. Registered by the resource governor
+ * at gateway start; the queue itself never imports the governor (it is a
+ * low-level leaf shared by every entrypoint).
+ */
+type LaneWidthGovernor = (lane: string, configured: number) => number;
+
 const queueState = resolveGlobalSingleton(COMMAND_QUEUE_STATE_KEY, () => ({
   gatewayDraining: false,
   lanes: new Map<string, LaneState>(),
   nextTaskId: 1,
+  laneWidthGovernor: null as LaneWidthGovernor | null,
 }));
 
 function normalizeLane(lane: string): string {
@@ -84,6 +93,52 @@ function getLaneState(lane: string): LaneState {
   return created;
 }
 
+/**
+ * Effective dispatch width for a lane: the configured width unless the
+ * registered governor narrows it. Fail-open by construction — a throwing or
+ * nonsense governor falls back to the configured width, the result is
+ * clamped to [1, configured] so a governor can neither park a lane at 0 nor
+ * widen it, and no governor means no change.
+ */
+function resolveEffectiveMaxConcurrent(state: LaneState): number {
+  const govern = queueState.laneWidthGovernor;
+  if (!govern) {
+    return state.maxConcurrent;
+  }
+  try {
+    const governed = govern(state.lane, state.maxConcurrent);
+    if (!Number.isFinite(governed)) {
+      return state.maxConcurrent;
+    }
+    return Math.max(1, Math.min(state.maxConcurrent, Math.floor(governed)));
+  } catch (err) {
+    diag.error(`lane width governor failed: lane=${state.lane} error="${String(err)}"`);
+    return state.maxConcurrent;
+  }
+}
+
+/** Register (or clear, with null) the lane-width governor hook. */
+export function setLaneWidthGovernor(fn: LaneWidthGovernor | null): void {
+  queueState.laneWidthGovernor = fn;
+}
+
+/**
+ * Re-run the pump on every lane with queued work. The pump only runs on
+ * enqueue/completion, so when the governor loosens lane widths someone must
+ * kick the queues or work sits until the next unrelated enqueue.
+ */
+export function redrainAllLanes(): void {
+  const lanesToDrain: string[] = [];
+  for (const state of queueState.lanes.values()) {
+    if (state.queue.length > 0) {
+      lanesToDrain.push(state.lane);
+    }
+  }
+  for (const lane of lanesToDrain) {
+    drainLane(lane);
+  }
+}
+
 function completeTask(state: LaneState, taskId: number, taskGeneration: number): boolean {
   if (taskGeneration !== state.generation) {
     return false;
@@ -106,7 +161,10 @@ function drainLane(lane: string) {
 
   const pump = () => {
     try {
-      while (state.activeTaskIds.size < state.maxConcurrent && state.queue.length > 0) {
+      while (
+        state.activeTaskIds.size < resolveEffectiveMaxConcurrent(state) &&
+        state.queue.length > 0
+      ) {
         const entry = state.queue.shift() as QueueEntry;
         const waitedMs = Date.now() - entry.enqueuedAt;
         if (waitedMs >= entry.warnAfterMs) {

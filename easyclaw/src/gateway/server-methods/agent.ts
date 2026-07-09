@@ -5,6 +5,7 @@ import {
   normalizeSpawnedRunMetadata,
   resolveIngressWorkspaceOverrideForSpawnedRun,
 } from "../../agents/spawned-context.js";
+import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { buildBareSessionResetPrompt } from "../../auto-reply/reply/session-reset-prompt.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
 import { loadConfig } from "../../config/config.js";
@@ -22,9 +23,13 @@ import {
   resolveAgentOutboundTarget,
 } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
+import { checkGovernor } from "../../infra/resource-governor.js";
+import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { CommandLane } from "../../process/lanes.js";
 import { classifySessionKeyShape, normalizeAgentId } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import { formatModelFitRefusal, type ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -33,6 +38,7 @@ import {
   isGatewayMessageChannel,
   normalizeMessageChannel,
 } from "../../utils/message-channel.js";
+import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
 import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
@@ -47,13 +53,6 @@ import {
   validateAgentParams,
   validateAgentWaitParams,
 } from "../protocol/index.js";
-import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
-import { applySessionsPatchToStore } from "../sessions-patch.js";
-import {
-  formatModelFitRefusal,
-  type ModelFitRefusal,
-} from "../../sessions/model-fit-check.js";
-import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { performGatewaySessionReset } from "../session-reset-service.js";
 import { reactivateCompletedSubagentSession } from "../session-subagent-reactivation.js";
 import {
@@ -62,6 +61,7 @@ import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
 } from "../session-utils.js";
+import { applySessionsPatchToStore } from "../sessions-patch.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments } from "./agent-audio-transcription.js";
 import { waitForAgentJob } from "./agent-job.js";
@@ -566,6 +566,45 @@ export const agentHandlers: GatewayRequestHandlers = {
           errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"),
         );
         return;
+      }
+      // Load-governor spawn admission (#138 Phase 3). This handler is the one
+      // funnel every background-spawn path crosses (sessions_spawn, the
+      // subagent runtime seam, the loopback backend); interactive user
+      // messages never reach it. The predicate targets NEW background work
+      // only: lane=subagent without a registered run is a spawn (steer and
+      // announce hit sessions that HAVE a registered run — those are how load
+      // gets shed, never gate them), and a brand-new subagent/acp-shaped
+      // session is a seam spawn (the tool path pre-creates its child entry,
+      // so isNewSession alone is not a spawn signal). Denial happens before
+      // markAcceptPending and before any dedupe entry, so a retry after
+      // pressure clears re-evaluates cleanly.
+      {
+        const looksLikeSpawn =
+          (request.lane === CommandLane.Subagent &&
+            !getSubagentRunByChildSessionKey(canonicalKey)) ||
+          (isNewSession && /:(subagent|acp):/.test(canonicalKey));
+        if (looksLikeSpawn) {
+          const admission = checkGovernor("subagent-spawn", {
+            sessionKey: canonicalKey,
+            idempotencyKey: idem,
+            requesterSessionKey: spawnedByValue,
+          });
+          if (!admission.allow) {
+            respond(
+              false,
+              undefined,
+              errorShape(
+                ErrorCodes.UNAVAILABLE,
+                admission.reason ?? "spawn paused by the load governor",
+                {
+                  retryable: true,
+                  ...(admission.retryAfterMs != null && { retryAfterMs: admission.retryAfterMs }),
+                },
+              ),
+            );
+            return;
+          }
+        }
       }
       resolvedSessionId = sessionId;
       const canonicalSessionKey = canonicalKey;

@@ -1,7 +1,7 @@
 import { resetModelCatalogCache } from "../agents/model-catalog.js";
 import { flushModelProviderCaches } from "../agents/model-provider-cache.js";
-import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
+import { flushRouterCaches, primeRouterCatalog } from "../agents/routing/router.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CliDeps } from "../cli/deps.js";
 import { resolveAgentMaxConcurrent, resolveSubagentMaxConcurrent } from "../config/agent-limits.js";
@@ -10,25 +10,26 @@ import type { loadConfig } from "../config/config.js";
 import { startGmailWatcherWithLogs } from "../hooks/gmail-watcher-lifecycle.js";
 import { stopGmailWatcher } from "../hooks/gmail-watcher.js";
 import { isTruthyEnvValue } from "../infra/env.js";
-import type { ResourceMonitor } from "../infra/resource-monitor.js";
-import type { SentryRunner } from "../infra/sentry-runner.js";
 import { resetDirectoryCache } from "../infra/outbound/target-resolver.js";
+import type { ResourceGovernor } from "../infra/resource-governor.js";
+import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import {
   deferGatewayRestartUntilIdle,
   emitGatewayRestart,
   setGatewaySigusr1RestartPolicy,
 } from "../infra/restart.js";
+import type { SentryRunner } from "../infra/sentry-runner.js";
 import { setCommandLaneConcurrency, getTotalQueueSize } from "../process/command-queue.js";
 import { CommandLane } from "../process/lanes.js";
 import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
 import type { ChannelKind } from "./config-reload-plan.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
 import { resolveHooksConfig } from "./hooks.js";
-import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 import { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { buildGatewayCronService, type GatewayCronState } from "./server-cron.js";
 import type { HookClientIpConfig } from "./server-http.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
+import { reconcileWebhookEndpointsFromConfig } from "./webhook-endpoint-sync.js";
 
 // Trailing-edge debounce window for the model-catalogue reset + router
 // re-prime (see applyHotReload). ~1s comfortably clears the config watcher's
@@ -45,6 +46,7 @@ type GatewayHotReloadState = {
   hookClientIpConfig: HookClientIpConfig;
   sentryRunner: SentryRunner;
   resourceMonitor: ResourceMonitor;
+  resourceGovernor: ResourceGovernor;
   cronState: GatewayCronState;
   browserControl: Awaited<ReturnType<typeof startBrowserControlServerIfEnabled>> | null;
   channelHealthMonitor: ChannelHealthMonitor | null;
@@ -131,6 +133,9 @@ export function createGatewayReloadHandlers(params: {
 
     if (plan.restartResourceMonitor) {
       nextState.resourceMonitor.updateConfig(nextConfig);
+      // The governor rides the same "resources" prefix rule; its updateConfig
+      // re-resolves resources.governor and reconciles posture immediately.
+      nextState.resourceGovernor.updateConfig(nextConfig);
     }
 
     if (plan.flushModelProviderCaches) {

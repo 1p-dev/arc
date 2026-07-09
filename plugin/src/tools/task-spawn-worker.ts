@@ -46,6 +46,7 @@ import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
 import { getJob, listTasks } from "../registry.js";
 import type { Job } from "../types.js";
 import { getTaggedLogger } from "../log.js";
+import { governorCheck } from "../resource-governor.js";
 import { authoriseRunMutation } from "./task-authorise.js";
 import { markWorkerInFlight } from "./worker-inflight-tracker.js";
 import { recordWorkerSpawn, recordWorkerSpawnResult, markWorkerTerminal } from "../worker-ledger.js";
@@ -213,6 +214,19 @@ export function createTaskSpawnWorkerTool(
           );
           return err("not_authorised", auth.reason ?? "Cross-lane spawn refused.");
         }
+      }
+
+      // Load governor (#138 Phase 3): while conserving, worker spawns are
+      // paced (min interval between spawns); at high pressure the claim
+      // below refuses outright. Checked BEFORE the claim so a paced refusal
+      // needs no rollback.
+      const pacing = await governorCheck("worker-pacing", { sessionKey: callerSessionKey });
+      if (pacing && !pacing.allow) {
+        return err(
+          "resource_pressure",
+          pacing.reason ??
+            "Memory pressure: worker spawns are being paced by the load governor. Retry shortly.",
+        );
       }
 
       // Step 1: delegated claim. Uses the same claimTaskInternal helper as

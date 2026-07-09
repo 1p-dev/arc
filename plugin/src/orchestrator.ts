@@ -21,6 +21,7 @@ import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
 import { createTaggedLogger, type TaggedLogger } from "./log.js";
 import { resolveMaxResumeAttempts, resumeBudgetExhausted, classifyTerminal, clearOperatorAttention } from "./job-safety.js";
+import { governorCheck, governorHoldsRecovery } from "./resource-governor.js";
 import {
   ENGAGEMENT_WINDOW_MS,
   isOperatorEngaged,
@@ -454,6 +455,20 @@ export function enqueueCompletionDelivery(job: Job, payload: { jobTitle: string;
  * stayed pinned to the very first detection forever).
  */
 export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedLogger): Promise<boolean> {
+  // Load governor (#138 Phase 3): at shed/halt (enforce mode) hold resumes.
+  // Checked here rather than in the tick because job.healthCheck (the UI's
+  // 15s poll) calls resumeJob independently. Returning false BEFORE any flag
+  // mutation leaves needsResume/needsResumeSince armed and consumes no
+  // resume budget -- the next tick after pressure clears retries naturally.
+  const governor = await governorCheck("job-resume");
+  if (governor && !governor.allow) {
+    log.info(
+      { evt: "resume-held-by-governor", job: job.id },
+      "memory pressure: resume deferred by the load governor",
+    );
+    return false;
+  }
+
   // Authoritative per-job resume cap (#29). Every resume path funnels through
   // here -- the orchestrator timer, the job.healthCheck RPC, and startup
   // recovery -- so enforcing the budget at this chokepoint guarantees a job
@@ -1140,6 +1155,16 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
           // domain_events outbox and truncate the WAL. Best-effort, never throws.
           await runDbMaintenance(log);
           await pollRunningSyncOperations(ctx.logger);
+          // Load governor (#138 Phase 3): at shed/halt (enforce mode) hold
+          // auto-recovery for the whole tick. A worker idled by throttled
+          // lanes looks exactly like a dead worker to checkJob's 15-minute
+          // reapers, and resetting it turns a pressure pause into
+          // claim/rollback churn. Completion deliveries still drain (they
+          // free memory); resumeJob has its own internal gate.
+          const recoveryHeld = await governorHoldsRecovery();
+          if (recoveryHeld) {
+            log.info({ evt: "recovery-held-by-governor" }, "memory pressure: skipping job recovery this tick");
+          }
           const jobs = await listJobs();
           for (const job of jobs) {
             // Drain queued completion deliveries regardless of job.status --
@@ -1154,6 +1179,7 @@ export function createOrchestrationService(deps: OrchestrationServiceDeps = {}) 
             }
 
             if (job.status !== "active") continue;
+            if (recoveryHeld) continue;
             await checkJob(job, log, deps.subagentRun);
 
             // Server-side resume: as soon as a check flagged needsResume

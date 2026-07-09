@@ -3,6 +3,7 @@ import type { WebSocketServer } from "ws";
 import type { CanvasHostHandler, CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, listChannelPlugins } from "../channels/plugins/index.js";
 import { stopGmailWatcher } from "../hooks/gmail-watcher.js";
+import type { ResourceGovernor } from "../infra/resource-governor.js";
 import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
@@ -18,6 +19,7 @@ export function createGatewayCloseHandler(params: {
   cron: { stop: () => void };
   sentryRunner: SentryRunner;
   resourceMonitor: ResourceMonitor;
+  resourceGovernor: ResourceGovernor;
   updateCheckStop?: (() => void) | null;
   nodePresenceTimers: Map<string, ReturnType<typeof setInterval>>;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
@@ -29,6 +31,8 @@ export function createGatewayCloseHandler(params: {
   agentUnsub: (() => void) | null;
   heartbeatUnsub: (() => void) | null;
   resourcePressureUnsub: (() => void) | null;
+  governorNoticesUnsub: (() => void) | null;
+  governorPostureUnsub: (() => void) | null;
   transcriptUnsub: (() => void) | null;
   lifecycleUnsub: (() => void) | null;
   chatRunState: { clear: () => void };
@@ -80,6 +84,9 @@ export function createGatewayCloseHandler(params: {
       await stopGmailWatcher();
       params.cron.stop();
       params.sentryRunner.stop();
+      // Governor before monitor: releasing narrowed lanes must happen while
+      // the pressure signal source is still alive.
+      params.resourceGovernor.stop();
       params.resourceMonitor.stop();
       try {
         params.updateCheckStop?.();
@@ -120,6 +127,20 @@ export function createGatewayCloseHandler(params: {
       if (params.resourcePressureUnsub) {
         try {
           params.resourcePressureUnsub();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (params.governorNoticesUnsub) {
+        try {
+          params.governorNoticesUnsub();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (params.governorPostureUnsub) {
+        try {
+          params.governorPostureUnsub();
         } catch {
           /* ignore */
         }

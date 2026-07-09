@@ -14,7 +14,7 @@ import type {
 
 export type CronEvent = {
   jobId: string;
-  action: "added" | "updated" | "removed" | "started" | "finished";
+  action: "added" | "updated" | "removed" | "started" | "finished" | "deferred";
   runAtMs?: number;
   durationMs?: number;
   status?: CronRunStatus;
@@ -26,6 +26,10 @@ export type CronEvent = {
   sessionId?: string;
   sessionKey?: string;
   nextRunAtMs?: number;
+  /** action="deferred" (#138 load governor): when the job will re-check. */
+  deferredUntilMs?: number;
+  /** action="deferred": why the run was pushed back. */
+  deferredReason?: string;
 } & CronRunTelemetry;
 
 export type Logger = {
@@ -112,6 +116,17 @@ export type CronServiceDeps = {
     accountId?: string;
   }) => Promise<void>;
   onEvent?: (evt: CronEvent) => void;
+  /**
+   * Load-governor gate (#138 Phase 3): partition due jobs into run/defer at
+   * the due->executing transition. Deferred jobs get their nextRunAtMs pushed
+   * to resumeAtMs (staggered by the planner) so they re-evaluate later instead
+   * of hot-looping past-due. Fail-open: absent, throwing, or returning a plan
+   * that does not account for every job means "run everything".
+   */
+  planGovernorDeferral?: (params: { jobs: CronJob[]; nowMs: number }) => {
+    run: CronJob[];
+    defer: Array<{ job: CronJob; reason: string; resumeAtMs: number }>;
+  };
 };
 
 export type CronServiceDepsInternal = Omit<CronServiceDeps, "nowMs"> & {

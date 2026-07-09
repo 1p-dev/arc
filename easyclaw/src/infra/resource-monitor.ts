@@ -127,11 +127,14 @@ export interface ResourcePressureAlertEvent {
 
 type AlertSubscriber = (event: ResourcePressureAlertEvent) => void;
 
+type PressureChangeSubscriber = (snapshot: ResourceSnapshot, previous: PressureState) => void;
+
 const RESOURCE_MONITOR_STATE_KEY = Symbol.for("openclaw.resourceMonitorState");
 
 const sharedState = resolveGlobalSingleton(RESOURCE_MONITOR_STATE_KEY, () => ({
   lastSnapshot: null as ResourceSnapshot | null,
   alertSubscribers: new Set<AlertSubscriber>(),
+  pressureChangeSubscribers: new Set<PressureChangeSubscriber>(),
   alertingEnabled: true,
 }));
 
@@ -168,6 +171,29 @@ function emitResourcePressureAlert(event: ResourcePressureAlertEvent): void {
 }
 
 /**
+ * Subscribe to raw pressure-state transitions (every change, un-deduped —
+ * unlike the alert registry, which is episode-deduped and cooldown-gated for
+ * human alerting). Mechanical consumers such as the load governor need every
+ * edge. Returns an unsubscribe function; subscriber errors are isolated.
+ */
+export function onResourcePressureChange(cb: PressureChangeSubscriber): () => void {
+  sharedState.pressureChangeSubscribers.add(cb);
+  return () => {
+    sharedState.pressureChangeSubscribers.delete(cb);
+  };
+}
+
+function emitResourcePressureChange(snapshot: ResourceSnapshot, previous: PressureState): void {
+  for (const subscriber of sharedState.pressureChangeSubscribers) {
+    try {
+      subscriber(snapshot, previous);
+    } catch (err) {
+      log.warn(`pressure change subscriber failed: ${String(err)}`);
+    }
+  }
+}
+
+/**
  * A snapshot older than three sample intervals means the sampler is wedged
  * or disabled; consumers must treat resources as unknown (fail open).
  */
@@ -184,6 +210,7 @@ export function isResourceSnapshotStale(
 export function resetResourceMonitorForTests(): void {
   sharedState.lastSnapshot = null;
   sharedState.alertSubscribers.clear();
+  sharedState.pressureChangeSubscribers.clear();
   sharedState.alertingEnabled = true;
 }
 
@@ -309,6 +336,7 @@ export function startResourceMonitor(opts: {
         } catch (err) {
           log.warn(`pressure change handler failed: ${String(err)}`);
         }
+        emitResourcePressureChange(snapshot, update.previous);
       }
 
       if (resolved.alerts.enabled) {

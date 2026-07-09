@@ -1,0 +1,558 @@
+import type { OpenClawConfig } from "../config/config.js";
+import { loadConfig } from "../config/config.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { redrainAllLanes, setLaneWidthGovernor } from "../process/command-queue.js";
+import { CommandLane } from "../process/lanes.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import {
+  getResourceMonitorSnapshot,
+  isResourceSnapshotStale,
+  onResourcePressureChange,
+  type ResourceSnapshot,
+} from "./resource-monitor.js";
+import type { PressureState } from "./resource-pressure.js";
+import { recordResourceEvent } from "./resource-store.js";
+
+const log = createSubsystemLogger("resource-governor");
+
+/**
+ * The load governor (#138 Phase 3): turns the monitor's pressure state into a
+ * POSTURE that mechanically slows background work at existing choke points —
+ * lane concurrency, subagent spawn admission, orchestrator claims/resumes,
+ * worker spawn pacing and cron deferral. Interactive work is never touched.
+ *
+ * Non-negotiables, enforced here rather than at the call sites:
+ *  - FAIL OPEN: a missing or stale snapshot means posture "normal" and every
+ *    decision allows. The staleness check runs inside EVERY decision, so a
+ *    dead sampler can never leave the platform latched in a throttled state.
+ *  - KILL SWITCH: `resources.governor.enabled: false` returns the governor to
+ *    "normal" on the next decision and the next reconcile tick.
+ *  - GUARD EXEMPTION: the resource-guard chat (Phase 2's rescue mechanism) is
+ *    exempt from admission decisions by idempotency-key and session-key shape.
+ *  - VISIBILITY: every posture change is recorded as a history event and
+ *    emitted to subscribers (transcript card + UI broadcast are wired
+ *    gateway-side); the first restricted decision per choke per posture
+ *    stretch is recorded too.
+ *
+ * Ships in "dark" mode by default: decisions are computed, counted and
+ * recorded, but everything is allowed. `resources.governor.mode: "enforce"`
+ * turns the throttles on.
+ */
+
+export type GovernorPosture = "normal" | "conserve" | "shed" | "halt";
+export type GovernorMode = "dark" | "enforce";
+
+export type GovernorChoke =
+  | "subagent-spawn"
+  | "job-claim"
+  | "job-resume"
+  | "worker-pacing"
+  | "cron";
+
+export interface ResolvedGovernorConfig {
+  enabled: boolean;
+  mode: GovernorMode;
+}
+
+export interface GovernorCheckContext {
+  /** Target session key (the child being spawned, the job session, ...). */
+  sessionKey?: string;
+  /** Request idempotency key when one exists at the choke point. */
+  idempotencyKey?: string;
+  /** The session asking for the work (spawn requester). */
+  requesterSessionKey?: string;
+}
+
+export interface GovernorGateDecision {
+  /** False only in enforce mode with an active restriction. */
+  allow: boolean;
+  /** True whenever the posture restricts this choke, even in dark mode. */
+  wouldDeny: boolean;
+  posture: GovernorPosture;
+  mode: GovernorMode;
+  /**
+   * Self-contained human text with current numbers AND the retry hint —
+   * several callers only ever see Error.message, so structured fields must
+   * not be the only carrier.
+   */
+  reason?: string;
+  retryAfterMs?: number;
+}
+
+export interface GovernorPostureChangeEvent {
+  atMs: number;
+  posture: GovernorPosture;
+  previous: GovernorPosture;
+  pressureState: PressureState | null;
+  mode: GovernorMode;
+  /** True when the change came from stale-snapshot decay, not a sample. */
+  stale: boolean;
+  snapshot: ResourceSnapshot | null;
+  /** Human-readable summary of what is (or would be) restricted. */
+  restrictions: string[];
+}
+
+export interface GovernorStatus {
+  enabled: boolean;
+  mode: GovernorMode;
+  posture: GovernorPosture;
+  pressureState: PressureState | null;
+  stale: boolean;
+  sinceMs: number | null;
+  restrictions: string[];
+  /** Restricted decisions observed since the last posture change. */
+  decisions: Record<string, number>;
+}
+
+const POSTURE_RANK: Record<GovernorPosture, number> = {
+  normal: 0,
+  conserve: 1,
+  shed: 2,
+  halt: 3,
+};
+
+/** Global lanes the governor may narrow. Everything else is exempt:
+ *  "main" is interactive, "nested" holds inner ops of already-running work
+ *  (narrowing it wedges running cron jobs), session/probe lanes are width-1
+ *  serialization lanes. */
+const GOVERNED_LANES = new Set<string>([CommandLane.Subagent, CommandLane.Cron]);
+
+/** Minimum spacing between worker spawns while conserving. */
+const WORKER_PACING_INTERVAL_MS = 15_000;
+
+/** Retry hint for hard denials at shed/halt. */
+const DENIAL_RETRY_MS = 30_000;
+
+/** Reconcile cadence: catches stale-snapshot decay and missed edges. */
+const RECONCILE_INTERVAL_MS = 20_000;
+
+export function resolveGovernorConfig(cfg?: OpenClawConfig): ResolvedGovernorConfig {
+  const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
+  const raw = (resources.governor ?? {}) as Record<string, unknown>;
+  return {
+    enabled: raw.enabled !== false,
+    mode: raw.mode === "enforce" ? "enforce" : "dark",
+  };
+}
+
+// ── Shared module state ─────────────────────────────────────────────────────
+// Decision functions are called from RPC handlers, the command queue, the
+// agent method handler, cron wiring and the plugin-sdk seam; all of them read
+// through this globalThis singleton (resource-monitor pattern) so every
+// bundled entry/chunk shares one posture.
+
+const RESOURCE_GOVERNOR_STATE_KEY = Symbol.for("openclaw.resourceGovernorState");
+
+type PostureSubscriber = (event: GovernorPostureChangeEvent) => void;
+
+const sharedState = resolveGlobalSingleton(RESOURCE_GOVERNOR_STATE_KEY, () => ({
+  resolved: null as ResolvedGovernorConfig | null,
+  lastPosture: "normal" as GovernorPosture,
+  postureSinceMs: null as number | null,
+  postureSubscribers: new Set<PostureSubscriber>(),
+  /** choke (or "lane:<name>") -> restricted decisions this posture stretch. */
+  decisionCounts: new Map<string, number>(),
+  /** chokes already recorded as a history event this posture stretch. */
+  notedDecisions: new Set<string>(),
+  lastPacedWorkerSpawnMs: 0,
+  /** Cleanup for a previously started governor (in-process restarts). */
+  activeCleanup: null as (() => void) | null,
+}));
+
+function activeConfig(): ResolvedGovernorConfig {
+  // Never started (tests, older callers): behave as disabled — fail open.
+  return sharedState.resolved ?? { enabled: false, mode: "dark" };
+}
+
+function postureForPressure(state: PressureState): GovernorPosture {
+  switch (state) {
+    case "critical":
+      return "halt";
+    case "high":
+      return "shed";
+    case "elevated":
+      return "conserve";
+    default:
+      return "normal";
+  }
+}
+
+/**
+ * Compute the current posture from the live snapshot. The staleness check is
+ * deliberately inside this function so it runs on EVERY decision: a wedged
+ * or disabled sampler decays to "normal" (fail open), never latches.
+ */
+export function getGovernorPosture(nowMs = Date.now()): {
+  posture: GovernorPosture;
+  pressureState: PressureState | null;
+  stale: boolean;
+  snapshot: ResourceSnapshot | null;
+} {
+  const cfg = activeConfig();
+  const snapshot = getResourceMonitorSnapshot();
+  const stale = isResourceSnapshotStale(snapshot, nowMs);
+  if (!cfg.enabled || !snapshot || stale) {
+    return { posture: "normal", pressureState: snapshot?.state ?? null, stale, snapshot };
+  }
+  return {
+    posture: postureForPressure(snapshot.state),
+    pressureState: snapshot.state,
+    stale: false,
+    snapshot,
+  };
+}
+
+function mib(bytes: number | null | undefined): string {
+  return typeof bytes === "number" && Number.isFinite(bytes)
+    ? `${Math.round(bytes / (1024 * 1024))} MiB`
+    : "unknown";
+}
+
+function pressureLine(snapshot: ResourceSnapshot | null): string {
+  if (!snapshot) {
+    return "memory pressure";
+  }
+  const pct =
+    typeof snapshot.memory.fraction === "number"
+      ? `, ${Math.round(snapshot.memory.fraction * 100)}%`
+      : "";
+  return `memory ${snapshot.state}: ${mib(snapshot.memory.workingSetBytes)} of ${mib(
+    snapshot.memory.limitBytes,
+  )}${pct}`;
+}
+
+function restrictionsForPosture(posture: GovernorPosture): string[] {
+  switch (posture) {
+    case "conserve":
+      return ["background lanes halved", "worker spawns paced"];
+    case "shed":
+    case "halt":
+      return [
+        "background lanes narrowed to 1",
+        "new background spawns paused",
+        "job claims and resumes held",
+        "recurring cron runs deferred",
+      ];
+    default:
+      return [];
+  }
+}
+
+/** The Phase 2 rescue chat must never be throttled by the governor. */
+function isResourceGuardWork(ctx?: GovernorCheckContext): boolean {
+  if (!ctx) {
+    return false;
+  }
+  if (ctx.idempotencyKey?.startsWith("resource-pressure-guard-")) {
+    return true;
+  }
+  const guardKey = /:aa:pressure-[a-z0-9]+$/;
+  return Boolean(
+    (ctx.sessionKey && guardKey.test(ctx.sessionKey)) ||
+    (ctx.requesterSessionKey && guardKey.test(ctx.requesterSessionKey)),
+  );
+}
+
+function noteRestrictedDecision(
+  key: string,
+  posture: GovernorPosture,
+  mode: GovernorMode,
+  detail: Record<string, unknown>,
+): void {
+  sharedState.decisionCounts.set(key, (sharedState.decisionCounts.get(key) ?? 0) + 1);
+  if (sharedState.notedDecisions.has(key)) {
+    return;
+  }
+  sharedState.notedDecisions.add(key);
+  recordResourceEvent("governor-decision", {
+    choke: key,
+    posture,
+    mode,
+    action: mode === "enforce" ? "restricted" : "would-restrict",
+    ...detail,
+  });
+}
+
+/**
+ * Lane-width hook for the command queue's pump loop. Must stay cheap and
+ * allocation-free on the "no restriction" path — it runs per dispatch
+ * iteration. Returns the configured width unless the posture narrows this
+ * lane in enforce mode; dark mode counts the first would-narrow per lane.
+ */
+export function governLaneWidth(lane: string, configured: number): number {
+  const cfg = activeConfig();
+  if (!cfg.enabled || !GOVERNED_LANES.has(lane)) {
+    return configured;
+  }
+  const { posture, snapshot } = getGovernorPosture();
+  if (posture === "normal") {
+    return configured;
+  }
+  const narrowed =
+    posture === "conserve" ? Math.max(1, Math.ceil(configured / 2)) : Math.min(configured, 1);
+  if (narrowed >= configured) {
+    return configured;
+  }
+  noteRestrictedDecision(`lane:${lane}`, posture, cfg.mode, {
+    lane,
+    configured,
+    narrowed,
+    memoryFraction: snapshot?.memory.fraction ?? null,
+  });
+  return cfg.mode === "enforce" ? narrowed : configured;
+}
+
+/**
+ * Admission decision for one choke point. Fail-open by construction: any
+ * missing prerequisite (not started, disabled, stale snapshot) allows.
+ */
+export function checkGovernor(
+  choke: GovernorChoke,
+  ctx?: GovernorCheckContext,
+): GovernorGateDecision {
+  const cfg = activeConfig();
+  const nowMs = Date.now();
+  const { posture, snapshot } = getGovernorPosture(nowMs);
+  const base: GovernorGateDecision = {
+    allow: true,
+    wouldDeny: false,
+    posture,
+    mode: cfg.mode,
+  };
+  if (!cfg.enabled || posture === "normal") {
+    return base;
+  }
+  if (isResourceGuardWork(ctx)) {
+    return base;
+  }
+
+  let restricted = false;
+  let reason: string | undefined;
+  let retryAfterMs: number | undefined;
+  const line = pressureLine(snapshot);
+
+  switch (choke) {
+    case "subagent-spawn":
+      if (POSTURE_RANK[posture] >= POSTURE_RANK.shed) {
+        restricted = true;
+        retryAfterMs = DENIAL_RETRY_MS;
+        reason =
+          `${line}: the load governor is pausing new background spawns; ` +
+          `retry in ~${Math.round(DENIAL_RETRY_MS / 1000)}s or wait for pressure to clear`;
+      }
+      break;
+    case "job-claim":
+      if (POSTURE_RANK[posture] >= POSTURE_RANK.shed) {
+        restricted = true;
+        retryAfterMs = DENIAL_RETRY_MS;
+        reason =
+          `${line}: the load governor is pausing new task claims; ` +
+          `retry in ~${Math.round(DENIAL_RETRY_MS / 1000)}s or wait for pressure to clear`;
+      }
+      break;
+    case "job-resume":
+      if (POSTURE_RANK[posture] >= POSTURE_RANK.shed) {
+        restricted = true;
+        retryAfterMs = DENIAL_RETRY_MS;
+        reason = `${line}: the load governor is holding job resumes until pressure clears`;
+      }
+      break;
+    case "cron":
+      if (POSTURE_RANK[posture] >= POSTURE_RANK.shed) {
+        restricted = true;
+        reason = `${line}: the load governor is deferring recurring cron runs`;
+      }
+      break;
+    case "worker-pacing":
+      if (POSTURE_RANK[posture] >= POSTURE_RANK.conserve) {
+        const sinceLast = nowMs - sharedState.lastPacedWorkerSpawnMs;
+        if (sinceLast < WORKER_PACING_INTERVAL_MS) {
+          restricted = true;
+          retryAfterMs = WORKER_PACING_INTERVAL_MS - sinceLast;
+          reason =
+            `${line}: the load governor is pacing worker spawns ` +
+            `(min ${Math.round(WORKER_PACING_INTERVAL_MS / 1000)}s apart); ` +
+            `retry in ~${Math.max(1, Math.round(retryAfterMs / 1000))}s`;
+        } else if (cfg.mode === "enforce") {
+          // This spawn consumes the pacing slot (enforce only — dark mode
+          // must not change behaviour, including this timestamp).
+          sharedState.lastPacedWorkerSpawnMs = nowMs;
+        }
+      }
+      break;
+  }
+
+  if (!restricted) {
+    return base;
+  }
+  noteRestrictedDecision(choke, posture, cfg.mode, {
+    sessionKey: ctx?.sessionKey,
+    memoryFraction: snapshot?.memory.fraction ?? null,
+  });
+  return {
+    allow: cfg.mode !== "enforce",
+    wouldDeny: true,
+    posture,
+    mode: cfg.mode,
+    reason,
+    retryAfterMs,
+  };
+}
+
+export function onGovernorPostureChange(cb: PostureSubscriber): () => void {
+  sharedState.postureSubscribers.add(cb);
+  return () => {
+    sharedState.postureSubscribers.delete(cb);
+  };
+}
+
+export function getResourceGovernorStatus(): GovernorStatus {
+  const cfg = activeConfig();
+  const { posture, pressureState, stale } = getGovernorPosture();
+  return {
+    enabled: cfg.enabled && sharedState.resolved !== null,
+    mode: cfg.mode,
+    posture,
+    pressureState,
+    stale,
+    sinceMs: sharedState.postureSinceMs,
+    restrictions: restrictionsForPosture(posture),
+    decisions: Object.fromEntries(sharedState.decisionCounts),
+  };
+}
+
+export function resetResourceGovernorForTests(): void {
+  sharedState.activeCleanup?.();
+  sharedState.resolved = null;
+  sharedState.lastPosture = "normal";
+  sharedState.postureSinceMs = null;
+  sharedState.postureSubscribers.clear();
+  sharedState.decisionCounts.clear();
+  sharedState.notedDecisions.clear();
+  sharedState.lastPacedWorkerSpawnMs = 0;
+}
+
+// ── The runner ──────────────────────────────────────────────────────────────
+
+export type ResourceGovernor = {
+  stop: () => void;
+  updateConfig: (cfg: OpenClawConfig) => void;
+};
+
+export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceGovernor {
+  // An in-process restart may start a second governor before the first one's
+  // close handler ran; tear the old one down so timers and subscriptions
+  // never double up.
+  sharedState.activeCleanup?.();
+
+  sharedState.resolved = resolveGovernorConfig(opts.cfg ?? safeLoadConfig());
+  let stopped = false;
+  let timer: NodeJS.Timeout | null = null;
+
+  const reconcile = (trigger: "pressure-change" | "timer" | "config") => {
+    try {
+      const nowMs = Date.now();
+      const { posture, pressureState, stale, snapshot } = getGovernorPosture(nowMs);
+      const previous = sharedState.lastPosture;
+      if (posture === previous) {
+        return;
+      }
+      const cfg = activeConfig();
+      const decisions = Object.fromEntries(sharedState.decisionCounts);
+      sharedState.lastPosture = posture;
+      sharedState.postureSinceMs = nowMs;
+      sharedState.decisionCounts.clear();
+      sharedState.notedDecisions.clear();
+      const restrictions = restrictionsForPosture(posture);
+      recordResourceEvent("governor", {
+        from: previous,
+        to: posture,
+        pressureState,
+        mode: cfg.mode,
+        stale,
+        trigger,
+        restrictions,
+        previousStretchDecisions: decisions,
+        memoryFraction: snapshot?.memory.fraction ?? null,
+      });
+      log.info(
+        `posture ${previous} -> ${posture} (${cfg.mode}${stale ? ", stale decay" : ""}, trigger ${trigger})`,
+      );
+      const event: GovernorPostureChangeEvent = {
+        atMs: nowMs,
+        posture,
+        previous,
+        pressureState,
+        mode: cfg.mode,
+        stale,
+        snapshot,
+        restrictions,
+      };
+      for (const subscriber of sharedState.postureSubscribers) {
+        try {
+          subscriber(event);
+        } catch (err) {
+          log.warn(`posture subscriber failed: ${String(err)}`);
+        }
+      }
+      // Loosening never self-propagates: the pump only runs on
+      // enqueue/completion, so kick every lane. Harmless on tightening (the
+      // pump re-checks the width per dispatch iteration).
+      redrainAllLanes();
+    } catch (err) {
+      // Fail open: a governor bug must never take the reconcile loop down.
+      log.warn(`governor reconcile failed: ${String(err)}`);
+    }
+  };
+
+  const unsubscribePressure = onResourcePressureChange(() => reconcile("pressure-change"));
+  setLaneWidthGovernor(governLaneWidth);
+
+  // Slow safety loop: a dead sampler emits no pressure-change events, so
+  // stale-snapshot decay back to "normal" (and its lane re-drain) needs a
+  // heartbeat that does not depend on the monitor.
+  timer = setInterval(() => reconcile("timer"), RECONCILE_INTERVAL_MS);
+  timer.unref?.();
+
+  const cleanup = () => {
+    if (stopped) {
+      return;
+    }
+    stopped = true;
+    unsubscribePressure();
+    setLaneWidthGovernor(null);
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (sharedState.activeCleanup === cleanup) {
+      sharedState.activeCleanup = null;
+    }
+    // Release any narrowed lanes immediately rather than on the next enqueue.
+    redrainAllLanes();
+  };
+  sharedState.activeCleanup = cleanup;
+
+  // Surface a non-normal posture that already exists at start (e.g. governor
+  // enabled by hot-reload while pressure is high).
+  reconcile("config");
+
+  return {
+    stop: cleanup,
+    updateConfig: (cfg: OpenClawConfig) => {
+      if (stopped) {
+        return;
+      }
+      sharedState.resolved = resolveGovernorConfig(cfg);
+      reconcile("config");
+    },
+  };
+}
+
+function safeLoadConfig(): OpenClawConfig | undefined {
+  try {
+    return loadConfig();
+  } catch {
+    return undefined;
+  }
+}

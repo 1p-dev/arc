@@ -589,10 +589,42 @@ export async function onTimer(state: CronServiceState) {
   // (for example in a provider call), the scheduler still wakes to re-check.
   armRunningRecheckTimer(state);
   try {
-    const dueJobs = await locked(state, async () => {
+    const tickPlan = await locked(state, async () => {
       await ensureLoaded(state, { forceReload: true, skipRecompute: true });
       const dueCheckNow = state.deps.nowMs();
-      const due = collectRunnableJobs(state, dueCheckNow);
+      let due = collectRunnableJobs(state, dueCheckNow);
+
+      // Load-governor deferral (#138 Phase 3): under memory pressure, push
+      // non-exempt due jobs forward (staggered) instead of executing them.
+      // Deferral deliberately advances nextRunAtMs without execution — the
+      // governorDeferred* marker distinguishes it from the silently-skipped
+      // bug class (#13992) — and it must always land in the future, or
+      // armTimer's MIN_REFIRE_GAP_MS floor turns the tick into a 2s hot loop
+      // exactly while the box is under pressure.
+      const governorDeferred: Array<{ jobId: string; reason: string; resumeAtMs: number }> = [];
+      if (due.length > 0 && state.deps.planGovernorDeferral) {
+        try {
+          const plan = state.deps.planGovernorDeferral({ jobs: due, nowMs: dueCheckNow });
+          if (plan && plan.run.length + plan.defer.length === due.length) {
+            for (const item of plan.defer) {
+              const resumeAtMs = Math.max(item.resumeAtMs, dueCheckNow + 1_000);
+              item.job.state.nextRunAtMs = resumeAtMs;
+              item.job.state.governorDeferredAtMs = dueCheckNow;
+              item.job.state.governorDeferredReason = item.reason;
+              item.job.state.governorDeferredCount =
+                (item.job.state.governorDeferredCount ?? 0) + 1;
+              governorDeferred.push({ jobId: item.job.id, reason: item.reason, resumeAtMs });
+            }
+            due = plan.run;
+          }
+        } catch (err) {
+          // Fail open: a governor bug means "run everything", never "run nothing".
+          state.deps.log.warn(
+            { err: String(err) },
+            "cron: governor deferral plan failed; running all due jobs",
+          );
+        }
+      }
 
       if (due.length === 0) {
         // Use maintenance-only recompute to avoid advancing past-due nextRunAtMs
@@ -602,24 +634,42 @@ export async function onTimer(state: CronServiceState) {
           recomputeExpired: true,
           nowMs: dueCheckNow,
         });
-        if (changed) {
+        if (changed || governorDeferred.length > 0) {
           await persist(state);
         }
-        return [];
+        return { toRun: [], governorDeferred };
       }
 
       const now = state.deps.nowMs();
       for (const job of due) {
         job.state.runningAtMs = now;
         job.state.lastError = undefined;
+        if (job.state.governorDeferredAtMs !== undefined) {
+          job.state.governorDeferredAtMs = undefined;
+          job.state.governorDeferredReason = undefined;
+          job.state.governorDeferredCount = undefined;
+        }
       }
       await persist(state);
 
-      return due.map((j) => ({
-        id: j.id,
-        job: j,
-      }));
+      return {
+        toRun: due.map((j) => ({
+          id: j.id,
+          job: j,
+        })),
+        governorDeferred,
+      };
     });
+
+    for (const deferred of tickPlan.governorDeferred) {
+      emit(state, {
+        jobId: deferred.jobId,
+        action: "deferred",
+        deferredUntilMs: deferred.resumeAtMs,
+        deferredReason: deferred.reason,
+      });
+    }
+    const dueJobs = tickPlan.toRun;
 
     const runDueJob = async (params: {
       id: string;
@@ -1232,10 +1282,7 @@ function emitJobFinished(
   });
 }
 
-export function wake(
-  state: CronServiceState,
-  opts: { mode: "now" | "next-sentry"; text: string },
-) {
+export function wake(state: CronServiceState, opts: { mode: "now" | "next-sentry"; text: string }) {
   const text = opts.text.trim();
   if (!text) {
     return { ok: false } as const;

@@ -162,6 +162,7 @@ export const GATEWAY_EVENTS = [
   "health",
   "sentry",
   "system.resources.pressure",
+  "system.resources.posture",
   "cron",
   "node.pair.requested",
   "node.pair.resolved",

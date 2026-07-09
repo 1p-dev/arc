@@ -1,5 +1,9 @@
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import {
+  onGovernorPostureChange,
+  type GovernorPostureChangeEvent,
+} from "../infra/resource-governor.js";
+import {
   onResourcePressureAlert,
   type ResourcePressureAlertEvent,
 } from "../infra/resource-monitor.js";
@@ -110,6 +114,81 @@ export function installResourcePressureNotices(deps?: {
     } catch (err) {
       // Fail open: a notice failure must never affect the monitor.
       log.warn(`pressure notice failed: ${String(err)}`);
+    }
+  });
+}
+
+export function formatGovernorNotice(event: GovernorPostureChangeEvent): {
+  text: string;
+  severity: SystemSeverity;
+} {
+  const pct =
+    typeof event.snapshot?.memory.fraction === "number"
+      ? ` (memory ${Math.round(event.snapshot.memory.fraction * 100)}%)`
+      : "";
+  if (event.posture === "normal") {
+    const cause = event.stale ? "resource readings went stale (failing open)" : "pressure cleared";
+    return {
+      text: `Load governor: restrictions lifted — ${cause}; background work resumed.`,
+      severity: "info",
+    };
+  }
+  const what = event.restrictions.join(", ");
+  if (event.mode === "dark") {
+    return {
+      text:
+        `Load governor (observe mode): would restrict background work${pct}: ${what}. ` +
+        `No action taken; set resources.governor.mode to "enforce" to act.`,
+      severity: "info",
+    };
+  }
+  const severity: SystemSeverity =
+    event.posture === "halt" ? "error" : event.posture === "shed" ? "warn" : "info";
+  return {
+    text: `Load governor: restricting background work${pct}: ${what}. Interactive chats are unaffected.`,
+    severity,
+  };
+}
+
+/**
+ * Subscribe governor posture changes to main-session transcript notices —
+ * the "transcript entry" leg of the governor's visibility contract. Reuses
+ * the resource-pressure entry type (a new type would be silently degraded by
+ * older readers) with a distinct rollup/idempotency namespace.
+ */
+export function installResourceGovernorNotices(deps?: {
+  append?: typeof appendSystemEntry;
+  resolveSessionKey?: () => string;
+}): () => void {
+  const append = deps?.append ?? appendSystemEntry;
+  const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
+  return onGovernorPostureChange((event) => {
+    try {
+      const { text, severity } = formatGovernorNotice(event);
+      const result = append({
+        sessionKey: resolveSessionKey(),
+        type: "resource-pressure",
+        severity,
+        text,
+        rollupKey: "resource:governor",
+        // Transition-timestamp salt, never per-boot counters (see above).
+        idempotencyKey: `resource-governor:${event.atMs}:${event.posture}`,
+        data: {
+          kind: "governor",
+          posture: event.posture,
+          previous: event.previous,
+          mode: event.mode,
+          stale: event.stale,
+          restrictions: event.restrictions,
+          fraction: event.snapshot?.memory.fraction ?? null,
+        },
+      });
+      if (!result.ok) {
+        log.warn(`governor notice not written: ${result.error ?? "unknown"}`);
+      }
+    } catch (err) {
+      // Fail open: a notice failure must never affect the governor.
+      log.warn(`governor notice failed: ${String(err)}`);
     }
   });
 }

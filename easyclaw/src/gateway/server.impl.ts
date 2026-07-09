@@ -47,6 +47,11 @@ import {
   detectPluginInstallPathIssue,
   formatPluginInstallPathIssue,
 } from "../infra/plugin-install-path-warnings.js";
+import {
+  onGovernorPostureChange,
+  startResourceGovernor,
+  type ResourceGovernor,
+} from "../infra/resource-governor.js";
 import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
 import { onSentryEvent } from "../infra/sentry-events.js";
@@ -96,7 +101,10 @@ import {
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
-import { installResourcePressureNotices } from "./resource-pressure-notices.js";
+import {
+  installResourceGovernorNotices,
+  installResourcePressureNotices,
+} from "./resource-pressure-notices.js";
 import type { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { createChannelManager } from "./server-channels.js";
 import {
@@ -1147,6 +1155,34 @@ export async function startGatewayServer(
         },
       });
 
+  // Load governor (#138 Phase 3): posture from the monitor's pressure state,
+  // enforced at the queue/spawn/cron choke points. Started after the monitor
+  // so its first reconcile sees a snapshot when one already exists.
+  const resourceGovernor: ResourceGovernor = minimalTestGateway
+    ? {
+        stop: () => {},
+        updateConfig: () => {},
+      }
+    : startResourceGovernor({ cfg: cfgAtStart });
+  const governorNoticesUnsub = minimalTestGateway ? null : installResourceGovernorNotices();
+  const governorPostureUnsub = minimalTestGateway
+    ? null
+    : onGovernorPostureChange((event) => {
+        broadcast(
+          "system.resources.posture",
+          {
+            atMs: event.atMs,
+            posture: event.posture,
+            previous: event.previous,
+            mode: event.mode,
+            stale: event.stale,
+            restrictions: event.restrictions,
+            pressureState: event.pressureState,
+          },
+          { dropIfSlow: true },
+        );
+      });
+
   const healthCheckMinutes = cfgAtStart.gateway?.channelHealthCheckMinutes;
   const healthCheckDisabled = healthCheckMinutes === 0;
   const staleEventThresholdMinutes = cfgAtStart.gateway?.channelStaleEventThresholdMinutes;
@@ -1402,6 +1438,7 @@ export async function startGatewayServer(
             hookClientIpConfig,
             sentryRunner,
             resourceMonitor,
+            resourceGovernor,
             cronState,
             browserControl,
             channelHealthMonitor,
@@ -1484,6 +1521,7 @@ export async function startGatewayServer(
     cron,
     sentryRunner,
     resourceMonitor,
+    resourceGovernor,
     updateCheckStop: stopGatewayUpdateCheck,
     nodePresenceTimers,
     broadcast,
@@ -1495,6 +1533,8 @@ export async function startGatewayServer(
     agentUnsub,
     heartbeatUnsub,
     resourcePressureUnsub,
+    governorNoticesUnsub,
+    governorPostureUnsub,
     transcriptUnsub,
     lifecycleUnsub,
     chatRunState,

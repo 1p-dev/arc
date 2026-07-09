@@ -9583,6 +9583,19 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          governor: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              mode: {
+                type: "string",
+                enum: ["dark", "enforce"],
+              },
+            },
+            additionalProperties: false,
+          },
         },
         additionalProperties: false,
       },
@@ -16445,6 +16458,18 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "resources.alerts.episodeCooldownMinutes": {
       help: "Minimum minutes before the same alert may fire again across pressure episodes (default `30`).",
+      tags: ["advanced"],
+    },
+    "resources.governor": {
+      help: "Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). Interactive chats and the resource-guard rescue chat are never touched; a stale or missing resource snapshot always fails open to no throttling.",
+      tags: ["advanced"],
+    },
+    "resources.governor.enabled": {
+      help: "Kill switch for the load governor (default `true`). Disabling returns every choke point to its configured behaviour immediately.",
+      tags: ["advanced"],
+    },
+    "resources.governor.mode": {
+      help: "`dark` (default) computes and records what the governor WOULD restrict without acting — use it to soak the policy on a live host. `enforce` applies the restrictions.",
       tags: ["advanced"],
     },
     "models.providers.*.headers.*": {

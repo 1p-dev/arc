@@ -16,3 +16,20 @@ export {
 } from "../infra/resource-monitor.js";
 export type { AlertAction, AlertTier } from "../infra/resource-alerts.js";
 export type { PressureState } from "../infra/resource-pressure.js";
+// Load governor (#138 Phase 3): posture reads and admission checks for
+// plugin choke points (orchestrator claims/resumes, worker spawn pacing).
+// Same globalThis singleton as the gateway; decisions fail open when the
+// governor is not running or the snapshot is stale.
+export {
+  checkGovernor,
+  getGovernorPosture,
+  getResourceGovernorStatus,
+  onGovernorPostureChange,
+  type GovernorChoke,
+  type GovernorCheckContext,
+  type GovernorGateDecision,
+  type GovernorMode,
+  type GovernorPosture,
+  type GovernorPostureChangeEvent,
+  type GovernorStatus,
+} from "../infra/resource-governor.js";

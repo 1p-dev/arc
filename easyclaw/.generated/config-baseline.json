@@ -57205,6 +57205,49 @@
       "hasChildren": false
     },
     {
+      "path": "resources.governor",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). Interactive chats and the resource-guard rescue chat are never touched; a stale or missing resource snapshot always fails open to no throttling.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.governor.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Kill switch for the load governor (default `true`). Disabling returns every choke point to its configured behaviour immediately.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.governor.mode",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "enumValues": [
+        "dark",
+        "enforce"
+      ],
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "`dark` (default) computes and records what the governor WOULD restrict without acting — use it to soak the policy on a live host. `enforce` applies the restrictions.",
+      "hasChildren": false
+    },
+    {
       "path": "resources.retention",
       "kind": "core",
       "type": "object",

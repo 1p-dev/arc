@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { GovernorPostureChangeEvent } from "../infra/resource-governor.js";
 import type { ResourcePressureAlertEvent } from "../infra/resource-monitor.js";
-import { formatPressureNotice } from "./resource-pressure-notices.js";
+import { formatGovernorNotice, formatPressureNotice } from "./resource-pressure-notices.js";
 
 const GIB = 1024 ** 3;
 
@@ -67,5 +68,55 @@ describe("formatPressureNotice", () => {
     const { text, severity } = formatPressureNotice(event({ kind: "recovered", level: "ok" }));
     expect(severity).toBe("info");
     expect(text).toContain("cleared");
+  });
+});
+
+function governorEvent(overrides: Partial<GovernorPostureChangeEvent>): GovernorPostureChangeEvent {
+  return {
+    atMs: 1000,
+    posture: "shed",
+    previous: "conserve",
+    pressureState: "high",
+    mode: "enforce",
+    stale: false,
+    snapshot: event({ kind: "notify", level: "high" }).snapshot,
+    restrictions: ["background lanes narrowed to 1", "new background spawns paused"],
+    ...overrides,
+  };
+}
+
+describe("formatGovernorNotice", () => {
+  it("formats an enforce tighten with restrictions and percent", () => {
+    const { text, severity } = formatGovernorNotice(governorEvent({}));
+    expect(severity).toBe("warn");
+    expect(text).toContain("restricting background work");
+    expect(text).toContain("88%");
+    expect(text).toContain("background lanes narrowed to 1");
+  });
+
+  it("formats halt as error severity", () => {
+    const { severity } = formatGovernorNotice(governorEvent({ posture: "halt" }));
+    expect(severity).toBe("error");
+  });
+
+  it("formats dark mode as observe-only info", () => {
+    const { text, severity } = formatGovernorNotice(governorEvent({ mode: "dark" }));
+    expect(severity).toBe("info");
+    expect(text).toContain("observe mode");
+    expect(text).toContain("No action taken");
+  });
+
+  it("formats release to normal, naming stale decay when that caused it", () => {
+    const cleared = formatGovernorNotice(
+      governorEvent({ posture: "normal", previous: "shed", pressureState: "ok" }),
+    );
+    expect(cleared.severity).toBe("info");
+    expect(cleared.text).toContain("restrictions lifted");
+    expect(cleared.text).toContain("pressure cleared");
+
+    const stale = formatGovernorNotice(
+      governorEvent({ posture: "normal", previous: "shed", stale: true }),
+    );
+    expect(stale.text).toContain("stale");
   });
 });

@@ -624,6 +624,13 @@ export const OpenClawSchema = z
           })
           .strict()
           .optional(),
+        governor: z
+          .object({
+            enabled: z.boolean().optional(),
+            mode: z.enum(["dark", "enforce"]).optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .superRefine((val, ctx) => {
