@@ -54,19 +54,46 @@ describe("ResourceAlertTracker", () => {
     expect(t.update("critical", HIGH_PERSIST_MS + 10_000).map((a) => a.kind)).toEqual(["notify"]);
   });
 
-  it("keeps the critical notify when open-chat is cooldown-suppressed", () => {
+  it("open-chat is exempt from the cross-episode cooldown (OOM loops re-enter fast)", () => {
     const t = new ResourceAlertTracker();
-    // Episode 1: open-chat via persisted high (critical notify never fires).
+    // Episode 1: open-chat via persisted high.
     t.update("high", 0);
     t.update("high", HIGH_PERSIST_MS);
     // Episode ends.
     t.update("ok", HIGH_PERSIST_MS + MIN);
     t.update("ok", HIGH_PERSIST_MS + MIN + EPISODE_RESET_MS);
-    // Episode 2 goes straight to critical while open-chat is still cooling
-    // down: the notify must survive as the only critical signal.
+    // Episode 2 goes straight to critical well within the 30 min cooldown:
+    // the safety reaction must still fire.
     const actions = t.update("critical", HIGH_PERSIST_MS + 2 * MIN + EPISODE_RESET_MS);
-    expect(actions.map((a) => a.kind)).toEqual(["notify"]);
-    expect(actions[0].level).toBe("critical");
+    expect(actions.map((a) => a.kind)).toEqual(["open-chat"]);
+  });
+
+  it("an episode outliving the cooldown alerts once the cooldown expires", () => {
+    const t = new ResourceAlertTracker(); // 30 min cooldown
+    t.update("elevated", 0); // fires; starts the cooldown clock
+    t.update("ok", MIN);
+    t.update("ok", MIN + EPISODE_RESET_MS); // episode 1 over
+    // Episode 2 enters elevated inside the cooldown: suppressed but NOT
+    // marked fired for the episode.
+    expect(t.update("elevated", 15 * MIN)).toEqual([]);
+    // Same episode, past the cooldown: the notify now fires.
+    const actions = t.update("elevated", DEFAULT_ALERT_COOLDOWN_MS + MIN);
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ kind: "notify", level: "elevated" });
+  });
+
+  it("re-arms serious alerts after a sustained drop below high within one long episode", () => {
+    const t = new ResourceAlertTracker({ cooldownMs: 0 });
+    // Baseline-elevated tenant: spike to critical, recover to elevated
+    // (episode never ends because pressure never reaches ok).
+    expect(t.update("critical", 0).map((a) => a.kind)).toEqual(["open-chat"]);
+    // Recover to elevated and stay there past the re-arm window.
+    for (let i = 1; i <= 11; i++) {
+      expect(t.update("elevated", i * MIN)).toEqual([]);
+    }
+    // Second spike months into the same episode: alerts fire again.
+    const actions = t.update("critical", 12 * MIN);
+    expect(actions.map((a) => a.kind)).toEqual(["open-chat"]);
   });
 
   it("high persistence resets when pressure drops below high", () => {

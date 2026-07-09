@@ -41,11 +41,15 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
   const top = snapshot.topProcesses[0];
   const topNote = top ? ` Largest consumer: ${top.name} (${mib(top.rssBytes)}).` : "";
   if (action.kind === "open-chat") {
+    const lead = action.persistedHigh
+      ? `Memory pressure has stayed high: ${used} of ${limit}${pct}.`
+      : `Memory critically low: ${used} of ${limit}${pct}.`;
+    const engagement = event.openChatAtCritical
+      ? " Opening a chat with the main agent to reduce load."
+      : ' A "Reduce load" notification is waiting in the inbox.';
     return {
-      text:
-        `Memory critically low: ${used} of ${limit}${pct}. Opening a chat with the main agent ` +
-        `to reduce load.${topNote}`,
-      severity: "error",
+      text: `${lead}${engagement}${topNote}`,
+      severity: action.persistedHigh ? "warn" : "error",
     };
   }
   switch (action.level) {
@@ -88,7 +92,10 @@ export function installResourcePressureNotices(deps?: {
         severity,
         text,
         rollupKey: "resource:pressure",
-        idempotencyKey: `resource-pressure:${event.action.episodeId}:${event.action.kind}:${event.action.level}`,
+        // Salted with the sample timestamp: episodeId resets every boot while
+        // the main transcript persists, so an episode-based key would silently
+        // dedupe a NEW incident's cards against a previous boot's entries.
+        idempotencyKey: `resource-pressure:${event.snapshot.atMs}:${event.action.kind}:${event.action.level}`,
         data: {
           kind: event.action.kind,
           level: event.action.level,

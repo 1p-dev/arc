@@ -630,10 +630,12 @@ export function buildAgentSystemPrompt(params: {
     `Reasoning: ${reasoningLevel} (hidden unless on/stream). Toggle /reasoning; /status shows Reasoning when enabled.`,
   );
 
-  // Resource pressure (#138): appended LAST so the cached prompt prefix is
-  // unchanged whenever pressure is ok (the common case), and a pressure flip
-  // only invalidates the suffix. Wording is coarse and per-state stable (no
-  // live numbers) so it cannot bust the cache every turn within an episode.
+  // Resource pressure (#138): in the common case (state ok) this emits
+  // nothing, so the prompt is byte-identical and fully cache-stable. During
+  // an episode the section changes only on state TRANSITIONS (coarse
+  // per-state wording, no live numbers) -- each transition invalidates the
+  // prompt cache once, which is a handful of times per episode, not per
+  // turn. Live numbers belong in oc_resource_status, never here.
   lines.push(...buildResourcePressureSection());
 
   return lines.filter(Boolean).join("\n");

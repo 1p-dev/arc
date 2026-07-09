@@ -357,19 +357,31 @@ export function startResourceMonitor(opts: {
     }
   };
 
-  const schedule = () => {
-    if (stopped || !resolved.enabled) {
+  // Generation guard: a disable->enable flip while a tick is in flight must
+  // not fork a second permanent timer chain -- the stale chain's schedule()
+  // sees an old generation and dies out.
+  let runGeneration = 0;
+
+  const schedule = (generation: number) => {
+    if (stopped || !resolved.enabled || generation !== runGeneration) {
       return;
     }
     timer = setTimeout(() => {
       timer = null;
-      void tick().finally(schedule);
+      void tick().finally(() => schedule(generation));
     }, resolved.sampleSeconds * 1000);
     timer.unref?.();
   };
 
+  const startChain = () => {
+    runGeneration += 1;
+    const generation = runGeneration;
+    void tick().finally(() => schedule(generation));
+  };
+
   const stop = () => {
     stopped = true;
+    runGeneration += 1;
     if (timer) {
       clearTimeout(timer);
       timer = null;
@@ -379,7 +391,7 @@ export function startResourceMonitor(opts: {
   if (resolved.enabled) {
     recordResourceEvent("boot", { cgroupMode: reader.cgroupMode });
     // First sample immediately so the UI and tools have data at boot.
-    void tick().finally(schedule);
+    startChain();
   } else {
     log.info("resource monitor disabled by config");
   }
@@ -404,12 +416,15 @@ export function startResourceMonitor(opts: {
         // a rare operator edit.
         alertTracker = new ResourceAlertTracker({ cooldownMs: next.alerts.cooldownMs });
       }
-      if (!next.enabled && timer) {
-        clearTimeout(timer);
-        timer = null;
+      if (!next.enabled) {
+        runGeneration += 1;
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
       }
       if (next.enabled && !wasEnabled && !stopped) {
-        void tick().finally(schedule);
+        startChain();
       }
       // Interval changes take effect on the next schedule() naturally.
     },

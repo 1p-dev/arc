@@ -60,6 +60,7 @@ export class ResourceAlertTracker {
   private firedThisEpisode = new Set<string>();
   private deliveredThisEpisode = false;
   private lastFiredMs = new Map<string, number>();
+  private belowHighSinceMs: number | null = null;
   private readonly cooldownMs: number;
 
   constructor(opts: { cooldownMs?: number } = {}) {
@@ -77,9 +78,16 @@ export class ResourceAlertTracker {
       if (this.okSinceMs === null) {
         this.okSinceMs = atMs;
       }
+      // ok time also counts towards the below-high re-arm window (an episode
+      // alternating ok/elevated must still re-arm the serious alerts).
+      if (this.belowHighSinceMs === null) {
+        this.belowHighSinceMs = atMs;
+      }
+      this.rearmSeriousAlertsIfDue(atMs);
       if (this.episodeActive && atMs - this.okSinceMs >= EPISODE_RESET_MS) {
         this.episodeActive = false;
         this.firedThisEpisode.clear();
+        this.belowHighSinceMs = null;
         // One "all clear" per episode, and only if the episode actually said
         // something (a cooldown-suppressed episode ends silently too).
         if (this.deliveredThisEpisode) {
@@ -120,20 +128,33 @@ export class ResourceAlertTracker {
       }
     }
 
-    // Track persistence of high for the delayed open-chat.
+    // Track persistence of high for the delayed open-chat, and RE-ARM the
+    // serious alerts once the state has stayed below high for the reset
+    // window while the episode is still alive. Without this, a tenant whose
+    // baseline sits above the elevated threshold lives in one endless
+    // episode and a second critical spike would be silenced forever.
     if (levelIndex(state) >= levelIndex("high")) {
       if (this.highSinceMs === null) {
         this.highSinceMs = atMs;
       }
+      this.belowHighSinceMs = null;
     } else {
       this.highSinceMs = null;
+      if (this.belowHighSinceMs === null) {
+        this.belowHighSinceMs = atMs;
+      }
+      this.rearmSeriousAlertsIfDue(atMs);
     }
 
     const criticalNow = state === "critical";
     const persistedHigh =
       state === "high" && this.highSinceMs !== null && atMs - this.highSinceMs >= HIGH_PERSIST_MS;
     if (criticalNow || persistedHigh) {
-      if (this.fire("open-chat", atMs)) {
+      // The open-chat reaction is the OOM safety mechanism: it is exempt
+      // from the cross-episode cooldown (once per episode still applies).
+      // An OOM loop re-enters critical fast; a deaf 30-minute window there
+      // is exactly the failure this feature exists to prevent.
+      if (this.fire("open-chat", atMs, { ignoreCooldown: true })) {
         // The open-chat delivery path carries its own critical notification,
         // so a generic critical notify from the same tick would be a
         // duplicate; drop it. (When open-chat is cooldown-suppressed the
@@ -160,16 +181,25 @@ export class ResourceAlertTracker {
     return actions;
   }
 
+  private rearmSeriousAlertsIfDue(atMs: number): void {
+    if (this.belowHighSinceMs !== null && atMs - this.belowHighSinceMs >= EPISODE_RESET_MS) {
+      this.firedThisEpisode.delete("notify:high");
+      this.firedThisEpisode.delete("notify:critical");
+      this.firedThisEpisode.delete("open-chat");
+    }
+  }
+
   /** Marks the alert fired if allowed; returns whether it fired. */
-  private fire(key: string, atMs: number): boolean {
+  private fire(key: string, atMs: number, opts?: { ignoreCooldown?: boolean }): boolean {
     if (this.firedThisEpisode.has(key)) {
       return false;
     }
     const last = this.lastFiredMs.get(key);
-    if (last !== undefined && atMs - last < this.cooldownMs) {
-      // Cooldown across episodes: mark as fired for this episode so we do
-      // not retry every sample, but emit nothing.
-      this.firedThisEpisode.add(key);
+    if (!opts?.ignoreCooldown && last !== undefined && atMs - last < this.cooldownMs) {
+      // Cooldown across episodes: emit nothing, but do NOT mark the episode.
+      // The check re-runs each sample, so an episode that outlives the
+      // cooldown alerts as soon as the cooldown expires instead of staying
+      // silent for its whole lifetime.
       return false;
     }
     this.firedThisEpisode.add(key);
