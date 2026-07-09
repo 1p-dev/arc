@@ -141,17 +141,17 @@ export function SystemResourcesChip() {
         >
           {stale ? "·" : memStr}
         </span>
-        <span aria-hidden className="h-1.5 w-2.5 flex items-center">
-          <span
-            className={`w-full border-t ${
-              open
-                ? "border-[hsl(var(--foreground)/0.5)]"
-                : "border-[hsl(var(--topbar-icon-color)/0.5)]"
-            }`}
-          />
-        </span>
+        {/* Divider dash: symmetric 4px breathing room on both sides. */}
         <span
-          className={`mt-[5px] text-xs font-bold tabular-nums tracking-tight leading-none ${cpuClass}`}
+          aria-hidden
+          className={`w-2.5 my-[4px] border-t ${
+            open
+              ? "border-[hsl(var(--foreground)/0.5)]"
+              : "border-[hsl(var(--topbar-icon-color)/0.5)]"
+          }`}
+        />
+        <span
+          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cpuClass}`}
         >
           {stale ? "·" : cpuStr}
         </span>
