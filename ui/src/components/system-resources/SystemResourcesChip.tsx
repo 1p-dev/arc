@@ -4,42 +4,29 @@ import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone } from "@/monitors/system-resources";
 import { SystemResourcesPanel } from "./SystemResourcesPanel";
 
-// Ring maths shared with ContextUsageIndicator: r=7 in a 16x16 viewBox, the
-// progress stroke is a dasharray'd circle rotated -90° so it fills clockwise
-// from 12 o'clock.
-const R = 7;
-const C = 2 * Math.PI * R;
+/** Near-max threshold: a value at or beyond 90% of its ceiling blinks red. */
+const NEAR_MAX_PCT = 90;
 
-function MiniRing({ pct, strokeClass }: { pct: number; strokeClass: string }) {
-  const clamped = Math.min(100, Math.max(0, pct));
-  const dashOffset = C - (clamped / 100) * C;
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      {/* Track: subtle ring in the border colour */}
-      <circle cx="8" cy="8" r={R} fill="none" strokeWidth="2" className="stroke-border" />
-      <circle
-        cx="8"
-        cy="8"
-        r={R}
-        fill="none"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        strokeDasharray={C}
-        strokeDashoffset={dashOffset}
-        transform="rotate(-90 8 8)"
-        className={strokeClass}
-        style={{ transition: "stroke-dashoffset 250ms ease-out" }}
-      />
-    </svg>
-  );
+/** Compact byte figure for the chip readout: "400M", "3.2G". Deliberately
+ *  terser than formatBytes -- the chip has ~3 characters of width. */
+export function compactBytes(bytes: number): string {
+  const GB = 1024 ** 3;
+  if (bytes >= GB) {
+    const g = bytes / GB;
+    return `${g >= 10 ? Math.round(g) : g.toFixed(1)}G`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024 ** 2))}M`;
 }
 
 /**
- * Topbar chip: two mini gauge rings (CPU / memory) with a "12-38" percent
- * readout, coloured by the SERVER's pressure state (never re-derived
- * client-side). Self-subscribing via useSystemResources(), which is
- * capability-gated -- on an older gateway there is no data and the chip
- * renders nothing at all.
+ * Topbar chip: memory (absolute, "400M") stacked over CPU ("30%") with a
+ * short dash between -- text only, no icon, sized to line up with the other
+ * topbar indicators (same button anatomy as ProviderUsageDropdown's trigger).
+ * Each value blinks red INDIVIDUALLY when at/over 90% of its ceiling (memory
+ * vs the container limit, CPU vs 100%); the memory value otherwise carries
+ * the SERVER's pressure tone (never re-derived client-side).
+ * Self-subscribing via useSystemResources(), which is capability-gated -- on
+ * an older gateway there is no data and the chip renders nothing at all.
  *
  * Clicking toggles a portalled dropdown. The shell is a local copy of the
  * ProviderUsageDropdown behaviour in Layout.tsx (anchor to the header's
@@ -92,35 +79,41 @@ export function SystemResourcesChip() {
   const stale =
     data.stale || isStale(data.lastReceivedAtMs, snapshot.sampleIntervalMs, Date.now());
   const tone = pressureTone(snapshot.state);
-  const critical = snapshot.state === "critical";
-
-  const ringStroke =
-    tone === "bad"
-      ? "stroke-[hsl(var(--destructive))]"
-      : tone === "warn"
-        ? "stroke-[hsl(var(--status-warn))]"
-        : "stroke-[hsl(var(--topbar-icon-color))]";
-  const readoutClass = open
-    ? "text-foreground"
-    : tone === "bad"
-      ? "text-destructive"
-      : tone === "warn"
-        ? "text-[hsl(var(--status-warn))]"
-        : "text-[hsl(var(--topbar-icon-color))]";
 
   const cpuPct = snapshot.cpu.percent;
   const memPct = snapshot.memory.fraction !== null ? snapshot.memory.fraction * 100 : null;
-  const cpuStr = cpuPct === null ? "–" : String(Math.round(cpuPct));
-  const memStr = memPct === null ? "–" : String(Math.round(memPct));
+  const memNearMax = memPct !== null && memPct >= NEAR_MAX_PCT;
+  const cpuNearMax = cpuPct !== null && cpuPct >= NEAR_MAX_PCT;
+
+  const memStr = compactBytes(snapshot.memory.workingSetBytes);
+  const cpuStr = cpuPct === null ? "–" : `${Math.round(cpuPct)}%`;
+
+  // Each row blinks red on ITS OWN ceiling; otherwise the memory row carries
+  // the server pressure tone and CPU stays in the neutral topbar tone.
+  const memClass = memNearMax
+    ? "text-destructive animate-pulse"
+    : open
+      ? "text-foreground"
+      : tone === "bad"
+        ? "text-destructive"
+        : tone === "warn"
+          ? "text-[hsl(var(--status-warn))]"
+          : "text-[hsl(var(--topbar-icon-color))]";
+  const cpuClass = cpuNearMax
+    ? "text-destructive animate-pulse"
+    : open
+      ? "text-foreground"
+      : "text-[hsl(var(--topbar-icon-color))]";
+
   const title = stale
     ? "System resources — readings are stale (no fresh sample from the gateway)"
-    : `System resources — CPU ${cpuStr}% · Memory ${memStr}% (${snapshot.state})`;
+    : `System resources — memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
 
   return (
     <div className="relative animate-in fade-in zoom-in-90 duration-200" ref={triggerRef}>
       <button
         type="button"
-        className={`flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-opacity select-none px-1.5 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"} ${stale ? "opacity-60" : ""}`}
+        className={`flex flex-col items-center justify-center cursor-pointer transition-opacity select-none px-2 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"} ${stale ? "opacity-60" : ""}`}
         onClick={() => {
           const rect = triggerRef.current?.getBoundingClientRect();
           // Anchor to the header's border-box bottom (not the chip's rect):
@@ -139,13 +132,24 @@ export function SystemResourcesChip() {
         title={title}
         aria-label="System resources"
       >
-        <span className={`flex items-center gap-0.5 ${critical ? "animate-pulse" : ""}`}>
-          {cpuPct !== null && <MiniRing pct={cpuPct} strokeClass={ringStroke} />}
-          {memPct !== null && <MiniRing pct={memPct} strokeClass={ringStroke} />}
+        <span
+          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${memClass}`}
+        >
+          {stale ? "·" : memStr}
         </span>
-        <div className={`text-xs font-bold tabular-nums tracking-tight leading-none ${readoutClass}`}>
-          {stale ? "·" : `${cpuStr}-${memStr}`}
-        </div>
+        <span
+          aria-hidden
+          className={`w-2.5 border-t my-[3px] ${
+            open
+              ? "border-[hsl(var(--foreground)/0.35)]"
+              : "border-[hsl(var(--topbar-icon-color)/0.35)]"
+          }`}
+        />
+        <span
+          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cpuClass}`}
+        >
+          {stale ? "·" : cpuStr}
+        </span>
       </button>
 
       {open &&

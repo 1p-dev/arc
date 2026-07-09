@@ -88,11 +88,26 @@ describe("SystemResourcesChip", () => {
     expect(gateway.request).not.toHaveBeenCalled();
   });
 
-  it("renders the rounded CPU-MEM readout once a snapshot arrives", async () => {
+  it("renders the stacked MEM-over-CPU readout once a snapshot arrives", async () => {
     const gateway = new MockGatewayClient();
     const { getByText, getByLabelText } = renderChip(gateway);
 
-    await waitFor(() => expect(getByText("12-38")).toBeTruthy());
+    // 760,000,000 bytes -> "725M"; cpu 12.2 -> "12%".
+    await waitFor(() => expect(getByText("725M")).toBeTruthy());
+    expect(getByText("12%")).toBeTruthy();
+    // Healthy values do not blink.
+    expect(getByText("725M").className).not.toContain("animate-pulse");
+    expect(getByText("12%").className).not.toContain("animate-pulse");
     expect(getByLabelText("System resources")).toBeTruthy();
+  });
+});
+
+describe("compactBytes", () => {
+  it("formats megabytes and gigabytes tersely", async () => {
+    const { compactBytes } = await import("@/components/system-resources/SystemResourcesChip");
+    expect(compactBytes(760_000_000)).toBe("725M");
+    expect(compactBytes(400 * 1024 ** 2)).toBe("400M");
+    expect(compactBytes(3.2 * 1024 ** 3)).toBe("3.2G");
+    expect(compactBytes(12 * 1024 ** 3)).toBe("12G");
   });
 });
