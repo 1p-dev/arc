@@ -12,10 +12,12 @@
 //   display  -- the easy-models provider plugin's catalog hooks feed the picker
 //               via `toModelEntry`.
 //
-// There is ONE copy: any edit here propagates to every surface. Ordering
-// matters: the FIRST row of a provider is its flagship (stale-pin rewrites and
-// the router's implicit default both rely on it). The picker re-sorts by
-// release date.
+// There is ONE copy: any edit here propagates to every surface. A provider's
+// FLAGSHIP is its `recommended: true` row (exactly one per provider) -- the
+// router's implicit default, routing.flagships, and curatedModelsForRole all
+// prefer it, falling back to array order only when no row is recommended. So
+// array order is PRESENTATION (the curated list layout; the picker further
+// re-sorts by release date) and may be rearranged without touching routing.
 //
 // ANTI-REGRESSION (model-system v2, the reason this is centralised): curated
 // model data has exactly ONE home -- this file. Dispatch registers from it
@@ -336,9 +338,48 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
 // (https://platform.claude.com/docs/en/about-claude/models/overview). Fable 5
 // (Mythos-class, the tier above Opus) is published at $10/$50 in/out; cache
 // rates follow Anthropic's standard ratios (cacheRead = 0.1x input,
-// cacheWrite = 1.25x input). NOTE: opus-4-8 stays FIRST deliberately -- it is
-// the routing flagship; we are not changing the platform default.
+// cacheWrite = 1.25x input).
+// ORDER (operator decision 2026-07-09): Fable leads the curated list (capability
+// first), Opus 4.8 second, then the older Opus tiers, then the Sonnets under the
+// full Opus series, Haiku last. This is PRESENTATION only -- opus-4-8 remains the
+// routing flagship / platform default via `recommended: true` (flagshipForProvider,
+// firstModelByProvider and curatedModelsForRole all prefer the recommended row,
+// so routing chains and the claude coding-harness default are unchanged).
 const ANTHROPIC: CuratedModel[] = [
+  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). Leads the
+  // list as the most capable model, but is deliberately NOT `recommended`: 2x
+  // Opus pricing must not become the silent default -- Fable is selectable +
+  // routable (e.g. the smart-jobs fallback chain) for work that earns it.
+  {
+    id: "claude-fable-5",
+    name: "Claude Fable 5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    reasoning: true,
+    input: ["text", "image", "document"],
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    releasedAt: "2026-06-09",
+    // "high" like Opus: 2x Opus pricing must never win the budget picker.
+    tokenUsage: "high",
+    tagline: "The best model available right now — at 2x the price of Opus 4.8",
+    description:
+      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
+    // Graded for the coding + reasoning capability routes (coder + researcher
+    // worker domains). Without this the row is invisible to curatedModelsForRole
+    // -- capability roles do NOT default (only `agentic` does).
+    capabilities: { coding: "native", reasoning: "native" },
+    // Always-on adaptive thinking: {type:"disabled"} AND budget mode both 400.
+    // Depth via output_config.effort only; "low" minimizes, never disables.
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+      note: "Always thinks — reasoning cannot be switched off.",
+    },
+  },
   {
     id: "claude-opus-4-8",
     name: "Claude Opus 4.8",
@@ -429,40 +470,6 @@ const ANTHROPIC: CuratedModel[] = [
       adaptive: true,
     },
   },
-  // Re-enabled 2026-07-01 (operator decision; was parked in DISABLED). Placed
-  // AFTER the Opus rows on purpose: Opus 4.8 stays array-first, so it remains
-  // the routing flagship / platform default; Fable is selectable + routable
-  // (e.g. the smart-jobs fallback chain) without becoming the default.
-  {
-    id: "claude-fable-5",
-    name: "Claude Fable 5",
-    provider: "anthropic",
-    api: "anthropic-messages",
-    reasoning: true,
-    input: ["text", "image", "document"],
-    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    releasedAt: "2026-06-09",
-    // "high" like Opus: 2x Opus pricing must never win the budget picker.
-    tokenUsage: "high",
-    tagline: "The best model available right now — at 2x the price of Opus 4.8",
-    description:
-      "Claude Fable 5 (9 Jun 2026): the most capable model available right now. Anthropic's Mythos-class tier above Opus, state-of-the-art on nearly all tested benchmarks; works autonomously for longer than any previous Claude and stays focused across millions of tokens in long-running tasks. Strong on software engineering, codebase migrations, complex analysis and vision. 1M-token context — but TWICE the price of Opus 4.8 ($10/$50 vs $5/$25 per 1M tokens), so route it at work that earns it.",
-    // Graded for the coding + reasoning capability routes (coder + researcher
-    // worker domains). Without this the row is invisible to curatedModelsForRole
-    // -- capability roles do NOT default (only `agentic` does).
-    capabilities: { coding: "native", reasoning: "native" },
-    // Always-on adaptive thinking: {type:"disabled"} AND budget mode both 400.
-    // Depth via output_config.effort only; "low" minimizes, never disables.
-    effort: {
-      levels: ["low", "medium", "high", "xhigh", "max", "adaptive"],
-      native: "adaptive",
-      default: "adaptive",
-      adaptive: true,
-      note: "Always thinks — reasoning cannot be switched off.",
-    },
-  },
   {
     id: "claude-sonnet-5",
     name: "Claude Sonnet 5",
@@ -479,7 +486,7 @@ const ANTHROPIC: CuratedModel[] = [
     maxTokens: 128_000,
     // 30 Jun 2026 -- the newest Claude model, so it sorts ABOVE Sonnet 4.6 (and,
     // by date, above Opus 4.8) in the newest-first picker. Opus 4.8 stays the
-    // recommended flagship + platform default (recommended:true, array-first).
+    // recommended flagship + platform default (recommended:true).
     releasedAt: "2026-06-30",
     tokenUsage: "average",
     tagline: "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
@@ -1681,12 +1688,22 @@ export const CURATED = {
 export function curatedModelsForRole(role: ModelRole): string[] {
   const out: string[] = [];
   for (const rows of Object.values(CURATED)) {
-    for (const m of rows) {
+    const eligible = rows.filter((m) => {
       const caps = effectiveCapabilities(m);
       const isAgentic = caps.agentic !== "limited" && caps.agentic !== "unsupported";
-      if (caps[role] === "native" && isAgentic) {
-        out.push(`${m.provider}/${m.id}`);
-      }
+      return caps[role] === "native" && isAgentic;
+    });
+    // Flagship-first within the provider block: hoist the provider's
+    // `recommended` row (when it is role-eligible) ahead of its siblings, so
+    // capability-route chains and the coding-harness default follow the SAME
+    // flagship rule as flagshipForProvider/firstModelByProvider -- array order
+    // is presentation and must not silently repoint routing (e.g. Fable leading
+    // the anthropic list must not make 2x-priced Fable the coding-route primary
+    // or the claude harness default). Stable sort: non-recommended rows keep
+    // their array order.
+    eligible.sort((a, b) => Number(b.recommended === true) - Number(a.recommended === true));
+    for (const m of eligible) {
+      out.push(`${m.provider}/${m.id}`);
     }
   }
   return out;
