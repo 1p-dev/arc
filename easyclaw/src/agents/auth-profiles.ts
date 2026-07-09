@@ -1,3 +1,5 @@
+export { readStoredAccounts, storedAccountIdentityForProfile } from "./auth-profiles/accounts.js";
+export type { StoredAccountIdentity, StoredProviderAccount } from "./auth-profiles/accounts.js";
 export { CLAUDE_CLI_PROFILE_ID, CODEX_CLI_PROFILE_ID } from "./auth-profiles/constants.js";
 export type {
   AuthCredentialReasonCode,

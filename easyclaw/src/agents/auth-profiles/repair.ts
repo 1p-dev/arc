@@ -1,6 +1,7 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import type { AuthProfileConfig } from "../../config/types.js";
 import { findNormalizedProviderKey, normalizeProviderId } from "../model-selection.js";
+import { type StoredAccountIdentity, storedAccountIdentityForProfile } from "./accounts.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import type { AuthProfileIdRepairResult, AuthProfileStore } from "./types.js";
 
@@ -18,6 +19,23 @@ function isEmailLike(value: string): boolean {
     return false;
   }
   return trimmed.includes("@") && trimmed.includes(".");
+}
+
+/**
+ * Whether two profile identities PROVABLY belong to different accounts:
+ * stable account id first, then email (case-insensitive). Incomparable
+ * identities (one side has only an id, the other only an email) prove
+ * nothing and do not count as different, so the legacy-migration repair
+ * keeps working for stores that captured identity partially or not at all.
+ */
+function provenDifferentAccount(a: StoredAccountIdentity, b: StoredAccountIdentity): boolean {
+  if (a.accountId && b.accountId) {
+    return a.accountId !== b.accountId;
+  }
+  if (a.email && b.email) {
+    return a.email.toLowerCase() !== b.email.toLowerCase();
+  }
+  return false;
 }
 
 export function suggestOAuthProfileIdForLegacyDefault(params: {
@@ -48,9 +66,26 @@ export function suggestOAuthProfileIdForLegacyDefault(params: {
     return null;
   }
 
+  // This suggestion repairs the legacy single-account migration (a stale
+  // `provider:default` whose credential moved to a renamed profile of the SAME
+  // account). It must never resolve to a genuinely different connected
+  // account: that would silently alias the broken profile's inference, usage
+  // meters and cooldowns onto the other account. Drop candidates provably
+  // belonging to a different account than the legacy profile.
+  const legacyIdentity = storedAccountIdentityForProfile(params.store, params.legacyProfileId);
+  const candidates = legacyIdentity
+    ? oauthProfiles.filter((id) => {
+        if (id === params.legacyProfileId) {
+          return true;
+        }
+        const identity = storedAccountIdentityForProfile(params.store, id);
+        return !identity || !provenDifferentAccount(legacyIdentity, identity);
+      })
+    : oauthProfiles;
+
   const configuredEmail = legacyCfg?.email?.trim();
   if (configuredEmail) {
-    const byEmail = oauthProfiles.find((id) => {
+    const byEmail = candidates.find((id) => {
       const cred = params.store.profiles[id];
       if (!cred || cred.type !== "oauth") {
         return false;
@@ -64,11 +99,11 @@ export function suggestOAuthProfileIdForLegacyDefault(params: {
   }
 
   const lastGood = params.store.lastGood?.[providerKey] ?? params.store.lastGood?.[params.provider];
-  if (lastGood && oauthProfiles.includes(lastGood)) {
+  if (lastGood && candidates.includes(lastGood)) {
     return lastGood;
   }
 
-  const nonLegacy = oauthProfiles.filter((id) => id !== params.legacyProfileId);
+  const nonLegacy = candidates.filter((id) => id !== params.legacyProfileId);
   if (nonLegacy.length === 1) {
     return nonLegacy[0] ?? null;
   }
