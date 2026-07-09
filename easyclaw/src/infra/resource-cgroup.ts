@@ -278,7 +278,7 @@ export class CgroupReader {
       return {
         pid,
         ppid: null,
-        name: "gateway",
+        name: "easy-gateway",
         rssBytes: process.memoryUsage().rss,
       };
     }
@@ -301,7 +301,7 @@ export class CgroupReader {
     if (!name) {
       return null;
     }
-    return { pid, ppid, name, rssBytes: rssKb * 1024 };
+    return { pid, ppid, name: friendlyProcessName(name), rssBytes: rssKb * 1024 };
   }
 
   /**
@@ -312,4 +312,20 @@ export class CgroupReader {
     const rss = process.memoryUsage().rss;
     return { currentBytes: rss, workingSetBytes: rss, limitBytes: os.totalmem() };
   }
+}
+
+/**
+ * Product-facing process names: the platform is "easy"; the binary still
+ * titles itself openclaw-*. /proc comm is truncated to 15 chars, so the
+ * gateway reads as "openclaw-gatewa" — special-case it, then swap the prefix
+ * for anything else in the family. Display only: kills/attribution use PIDs.
+ */
+function friendlyProcessName(name: string): string {
+  if (/^openclaw-gatewa/.test(name)) {
+    return "easy-gateway";
+  }
+  if (name.startsWith("openclaw")) {
+    return `easy${name.slice("openclaw".length)}`;
+  }
+  return name;
 }
