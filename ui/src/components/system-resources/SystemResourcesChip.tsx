@@ -113,7 +113,7 @@ export function SystemResourcesChip() {
     <div className="relative animate-in fade-in zoom-in-90 duration-200" ref={triggerRef}>
       <button
         type="button"
-        className={`flex flex-col items-center justify-center cursor-pointer transition-opacity select-none px-2 pb-[2px] h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"} ${stale ? "opacity-60" : ""}`}
+        className={`flex flex-col items-center justify-center cursor-pointer transition-opacity select-none px-2 pt-[2px] h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"} ${stale ? "opacity-60" : ""}`}
         onClick={() => {
           const rect = triggerRef.current?.getBoundingClientRect();
           // Anchor to the header's border-box bottom (not the chip's rect):
@@ -132,21 +132,17 @@ export function SystemResourcesChip() {
         title={title}
         aria-label="System resources"
       >
-        {/* Mirror the sibling indicators' vertical rhythm exactly: a 20px
-            (h-5) top slot where their icons sit, the 6px (h-1.5) gap slot
-            occupied by the divider dash, and the text-xs number row on the
-            same baseline as their readouts. */}
+        {/* Explicit symmetric geometry (no hidden slot space): 12px value,
+            6px gap, 1px line, 6px gap, 12px value = the same 37px visible
+            block as before, with truly equal gaps either side of the dash. */}
         <span
-          className={`h-5 flex items-center text-xs font-bold tabular-nums tracking-tight leading-none ${memClass}`}
+          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${memClass}`}
         >
           {stale ? "·" : memStr}
         </span>
-        {/* Divider dash: the mem row's h-5 slot already leaves ~4px of empty
-            space under its centred text, so the dash carries NO top margin --
-            slot space (4px) above, mb (4px) below reads symmetric. */}
         <span
           aria-hidden
-          className={`w-2.5 mb-[4px] border-t ${
+          className={`w-2.5 my-[6px] border-t ${
             open
               ? "border-[hsl(var(--foreground)/0.5)]"
               : "border-[hsl(var(--topbar-icon-color)/0.5)]"

@@ -82,23 +82,9 @@ export function SystemResourcesPanel({
         </div>
       )}
 
+      {/* Memory first, then CPU -- matches both the chip readout and the
+          System page's chart order. */}
       <div className="px-3 pb-2 space-y-3">
-        {/* CPU */}
-        <div>
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-foreground">CPU</span>
-            <span className={valueClass}>
-              {cpu.percent === null ? "–" : `${Math.round(cpu.percent)}%`}
-            </span>
-          </div>
-          <Sparkline values={cpuValues} colorVar="--chart-1" className="h-8 w-full mt-1" />
-          {cpu.cpuLimit !== null && (
-            <div className="text-[10px] text-muted-foreground mt-0.5">
-              {coresLabel(cpu.cpuLimit)}
-            </div>
-          )}
-        </div>
-
         {/* Memory */}
         <div>
           <div className="flex items-center justify-between">
@@ -112,6 +98,22 @@ export function SystemResourcesPanel({
           <Sparkline values={memValues} colorVar="--chart-2" className="h-8 w-full mt-1" />
           {!memLimit && (
             <div className="text-[10px] text-muted-foreground mt-0.5">no memory limit</div>
+          )}
+        </div>
+
+        {/* CPU */}
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-foreground">CPU</span>
+            <span className={valueClass}>
+              {cpu.percent === null ? "–" : `${Math.round(cpu.percent)}%`}
+            </span>
+          </div>
+          <Sparkline values={cpuValues} colorVar="--chart-1" className="h-8 w-full mt-1" />
+          {cpu.cpuLimit !== null && (
+            <div className="text-[10px] text-muted-foreground mt-0.5">
+              {coresLabel(cpu.cpuLimit)}
+            </div>
           )}
         </div>
       </div>
