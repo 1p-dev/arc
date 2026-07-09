@@ -479,7 +479,7 @@ export default function Agents() {
               onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
             >
             <div
-              className="bg-card rounded-lg border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer group relative flex flex-col"
+              className="bg-card rounded-2xl border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer group relative flex flex-col"
               onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; navigate(`/agents/${agent.id}`); }}
             >
               {/* Navy banner with a gradient wash — clips its own rounded top. */}
