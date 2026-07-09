@@ -13,6 +13,7 @@ import { isTruthyEnvValue } from "../infra/env.js";
 import { resetDirectoryCache } from "../infra/outbound/target-resolver.js";
 import type { ResourceGovernor } from "../infra/resource-governor.js";
 import type { ResourceMonitor } from "../infra/resource-monitor.js";
+import { updateSafeModeConfig } from "../infra/resource-safe-mode.js";
 import {
   deferGatewayRestartUntilIdle,
   emitGatewayRestart,
@@ -136,6 +137,9 @@ export function createGatewayReloadHandlers(params: {
       // The governor rides the same "resources" prefix rule; its updateConfig
       // re-resolves resources.governor and reconciles posture immediately.
       nextState.resourceGovernor.updateConfig(nextConfig);
+      // Safe mode (#138 Phase 4): the kill switch must release an active
+      // hold/lock hot — safe mode by design suppresses other escape routes.
+      updateSafeModeConfig(nextConfig);
     }
 
     if (plan.flushModelProviderCaches) {

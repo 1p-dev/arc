@@ -1,0 +1,259 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../config/config.js";
+import {
+  checkGovernor,
+  getGovernorPosture,
+  getResourceGovernorStatus,
+  resetResourceGovernorForTests,
+} from "./resource-governor.js";
+import { PRESSURE_MARKER_FILENAME } from "./resource-monitor.js";
+import {
+  BOOT_HISTORY_FILENAME,
+  CLEAN_SHUTDOWN_FILENAME,
+  clearSafeMode,
+  evaluateBootSafeMode,
+  getSafeModePostureFloor,
+  getSafeModeStatus,
+  isSafeModeActive,
+  onSafeModeChange,
+  resetSafeModeForTests,
+  resolveSafeModeConfig,
+  updateSafeModeConfig,
+  writeCleanShutdownSentinelSync,
+} from "./resource-safe-mode.js";
+
+const GIB = 1024 ** 3;
+
+let stateDir: string;
+
+function markerPath(): string {
+  return path.join(stateDir, "resource-monitor", PRESSURE_MARKER_FILENAME);
+}
+
+function writeMarker(state: string, atMs: number, overrides?: Record<string, unknown>): void {
+  fs.mkdirSync(path.dirname(markerPath()), { recursive: true });
+  fs.writeFileSync(
+    markerPath(),
+    JSON.stringify({
+      v: 1,
+      atMs,
+      state,
+      sampleIntervalMs: 10_000,
+      cgroupMode: "v2",
+      memory: {
+        currentBytes: 3.8 * GIB,
+        workingSetBytes: 3.7 * GIB,
+        limitBytes: 4 * GIB,
+        fraction: 0.93,
+      },
+      cpu: { percent: null, throttledPercent: null, cpuLimit: null },
+      activity: { activeTasks: 0, queuedTasks: 0 },
+      topProcesses: [],
+      projectedMsToLimit: null,
+      ...overrides,
+    }),
+  );
+}
+
+function writeSentinel(atMs: number): void {
+  const file = path.join(stateDir, "resource-monitor", CLEAN_SHUTDOWN_FILENAME);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ v: 1, atMs, reason: "test" }));
+}
+
+function cfg(safeMode?: Record<string, unknown>): OpenClawConfig {
+  return { resources: { safeMode } } as unknown as OpenClawConfig;
+}
+
+beforeEach(() => {
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "safe-mode-test-"));
+});
+
+afterEach(() => {
+  resetSafeModeForTests();
+  resetResourceGovernorForTests();
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("resolveSafeModeConfig", () => {
+  it("defaults to enabled with a 10 minute hold", () => {
+    expect(resolveSafeModeConfig(undefined)).toEqual({ enabled: true, holdMinutes: 10 });
+    expect(resolveSafeModeConfig(cfg({ enabled: false, holdMinutes: 30 }))).toEqual({
+      enabled: false,
+      holdMinutes: 30,
+    });
+  });
+});
+
+describe("boot classification", () => {
+  it("enters safe mode on a fresh pressured marker with no sentinel", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(status.active).toBe(true);
+    expect(status.cause).toBe("probable-oom");
+    expect(status.locked).toBe(false);
+    expect(status.expiresAtMs).toBe(now + 10 * 60_000);
+    expect(isSafeModeActive(now)).toBe(true);
+  });
+
+  it("boots normally when a clean-shutdown sentinel exists, and consumes it", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    writeSentinel(now - 10_000);
+    const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(status.active).toBe(false);
+    expect(fs.existsSync(path.join(stateDir, "resource-monitor", CLEAN_SHUTDOWN_FILENAME))).toBe(
+      false,
+    );
+  });
+
+  it("boots normally on a stale marker, a calm marker, or no marker", () => {
+    const now = Date.now();
+    expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
+
+    writeMarker("critical", now - 2 * 60 * 60 * 1000);
+    expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
+
+    writeMarker("elevated", now - 30_000);
+    expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
+  });
+
+  it("never engages from a dev-fallback marker (no real cgroup)", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000, { cgroupMode: "none" });
+    expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
+  });
+
+  it("boots normally on corrupt evidence files", () => {
+    const now = Date.now();
+    fs.mkdirSync(path.dirname(markerPath()), { recursive: true });
+    fs.writeFileSync(markerPath(), "{not json");
+    fs.writeFileSync(path.join(stateDir, "resource-monitor", BOOT_HISTORY_FILENAME), "garbage");
+    const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(status.active).toBe(false);
+  });
+
+  it("respects the kill switch", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    const status = evaluateBootSafeMode({
+      cfg: cfg({ enabled: false }),
+      nowMs: now,
+      stateDir,
+    });
+    expect(status.active).toBe(false);
+  });
+});
+
+describe("hold expiry and release", () => {
+  it("self-releases after holdMinutes and notifies subscribers", () => {
+    const now = Date.now();
+    writeMarker("high", now - 30_000);
+    evaluateBootSafeMode({ cfg: cfg({ holdMinutes: 5 }), nowMs: now, stateDir });
+    expect(isSafeModeActive(now)).toBe(true);
+
+    const seen: boolean[] = [];
+    const unsubscribe = onSafeModeChange((status) => seen.push(status.active));
+    expect(isSafeModeActive(now + 5 * 60_000 + 1)).toBe(false);
+    expect(seen).toEqual([false]);
+    expect(getSafeModeStatus().active).toBe(false);
+    unsubscribe();
+  });
+
+  it("clearSafeMode releases and reports", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(clearSafeMode({ by: "test" })).toEqual({ cleared: true });
+    expect(isSafeModeActive(now)).toBe(false);
+    expect(clearSafeMode({ by: "test" })).toEqual({ cleared: false });
+  });
+
+  it("the config kill switch releases an active hold via hot reload", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(isSafeModeActive(now)).toBe(true);
+    updateSafeModeConfig(cfg({ enabled: false }));
+    expect(isSafeModeActive(now)).toBe(false);
+  });
+});
+
+describe("repeat breaker", () => {
+  it("locks after three probable-OOM boots within the window and persists the lock", () => {
+    const base = Date.now();
+    for (const [index, offset] of [40 * 60_000, 20 * 60_000, 0].entries()) {
+      const bootAt = base - offset;
+      writeMarker("critical", bootAt - 30_000);
+      const status = evaluateBootSafeMode({ nowMs: bootAt, stateDir });
+      if (index < 2) {
+        expect(status.locked).toBe(false);
+      } else {
+        expect(status.locked).toBe(true);
+        expect(status.cause).toBe("breaker-locked");
+        expect(status.expiresAtMs).toBeNull();
+      }
+    }
+    // The lock persists into the next boot even with a clean sentinel.
+    resetSafeModeForTests();
+    writeSentinel(base + 1_000);
+    writeMarker("ok", base + 1_000);
+    const next = evaluateBootSafeMode({ nowMs: base + 5_000, stateDir });
+    expect(next.locked).toBe(true);
+    expect(next.active).toBe(true);
+
+    // Operator clear releases AND unlocks durably.
+    clearSafeMode({ by: "operator" });
+    resetSafeModeForTests();
+    writeSentinel(base + 10_000);
+    const after = evaluateBootSafeMode({ nowMs: base + 20_000, stateDir });
+    expect(after.locked).toBe(false);
+    expect(after.active).toBe(false);
+  });
+});
+
+describe("governor floor integration", () => {
+  it("forces an enforced halt regardless of governor config", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    evaluateBootSafeMode({ nowMs: now, stateDir });
+
+    // Governor never started, no snapshot: without the floor this would
+    // fail open to normal.
+    expect(getSafeModePostureFloor()).toBe("halt");
+    expect(getGovernorPosture().posture).toBe("halt");
+
+    const decision = checkGovernor("subagent-spawn");
+    expect(decision.allow).toBe(false);
+    expect(decision.mode).toBe("enforce");
+    expect(decision.reason).toContain("safe mode");
+
+    const status = getResourceGovernorStatus();
+    expect(status.enabled).toBe(true);
+    expect(status.mode).toBe("enforce");
+    expect(status.posture).toBe("halt");
+  });
+
+  it("keeps the resource-guard exemption under the floor", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(
+      checkGovernor("subagent-spawn", { idempotencyKey: "resource-pressure-guard-x" }).allow,
+    ).toBe(true);
+  });
+});
+
+describe("clean-shutdown sentinel writer", () => {
+  it("writes and is readable by the next evaluation", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 30_000);
+    writeCleanShutdownSentinelSync("test-stop", stateDir);
+    const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(status.active).toBe(false);
+  });
+});

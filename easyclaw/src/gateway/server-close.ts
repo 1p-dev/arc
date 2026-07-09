@@ -20,6 +20,10 @@ export function createGatewayCloseHandler(params: {
   sentryRunner: SentryRunner;
   resourceMonitor: ResourceMonitor;
   resourceGovernor: ResourceGovernor;
+  /** #138 Phase 4: records that this exit is deliberate (clean-shutdown
+   *  sentinel). Belt-and-braces with the run-loop's intent write — this leg
+   *  covers embedders that bypass the run loop. */
+  noteCleanShutdown: () => void;
   updateCheckStop?: (() => void) | null;
   nodePresenceTimers: Map<string, ReturnType<typeof setInterval>>;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
@@ -47,6 +51,12 @@ export function createGatewayCloseHandler(params: {
     try {
       const reasonRaw = typeof opts?.reason === "string" ? opts.reason.trim() : "";
       const reason = reasonRaw || "gateway stopping";
+      // First thing, before any await can hang: this exit is deliberate.
+      try {
+        params.noteCleanShutdown();
+      } catch {
+        /* fail open — worst case is one false-positive safe-mode boot */
+      }
       const restartExpectedMs =
         typeof opts?.restartExpectedMs === "number" && Number.isFinite(opts.restartExpectedMs)
           ? Math.max(0, Math.floor(opts.restartExpectedMs))

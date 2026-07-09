@@ -235,6 +235,28 @@ export function startResourcePressureWatcher(api: OpenClawPluginApi): void {
           api.logger.warn(`resource pressure alert delivery failed: ${String(err)}`);
         });
       });
+      // OOM safe mode (#138 Phase 4): if this boot engaged safe mode, page
+      // the operator. The in-app leg is a plain DB insert and always lands;
+      // external channels deliver once they connect. Feature-detected —
+      // older gateways have no safe-mode exports.
+      try {
+        const status = (
+          seam as { getSafeModeStatus?: () => { active: boolean; locked: boolean } }
+        ).getSafeModeStatus?.();
+        if (status?.active) {
+          const lead = status.locked
+            ? "🛟 SAFE MODE (locked): this instance crash-looped on memory and background auto-resume is held until you clear it (system.resources.safeMode.clear)."
+            : "🛟 Safe mode: this instance probably ran out of memory on its last run. Background auto-resume is held for a few minutes so the restart cannot rebuild the workload that caused it.";
+          void notifyOnly(
+            `${lead} Interactive chat works normally. Ask the main agent to investigate with the resource-guard skill.`,
+            "critical",
+          ).catch((err: unknown) => {
+            api.logger.warn(`safe-mode boot page failed: ${String(err)}`);
+          });
+        }
+      } catch (err) {
+        api.logger.warn(`safe-mode boot check failed: ${String(err)}`);
+      }
     })
     .catch((err: unknown) => {
       g.__resourcePressureWatcherStarted = false;

@@ -114,7 +114,24 @@ export async function start(state: CronServiceState) {
     }
   });
 
-  await runMissedJobs(state, { skipJobIds: startupInterruptedJobIds });
+  // Load-governor safe mode (#138 Phase 4): after a probable-OOM boot the
+  // missed-jobs replay is exactly the workload rebuild we must not do. Skip
+  // it entirely — past-due jobs re-evaluate on the regular timer ticks, where
+  // planGovernorDeferral staggers them out as the hold releases.
+  let skipCatchup = false;
+  try {
+    skipCatchup = state.deps.skipStartupCatchup?.() === true;
+  } catch {
+    /* fail open: run the catch-up */
+  }
+  if (skipCatchup) {
+    state.deps.log.warn(
+      {},
+      "cron: startup missed-job catch-up skipped (safe mode); jobs re-evaluate on regular ticks",
+    );
+  } else {
+    await runMissedJobs(state, { skipJobIds: startupInterruptedJobIds });
+  }
 
   await locked(state, async () => {
     // Startup catch-up already persisted the latest in-memory store state, and
@@ -356,11 +373,7 @@ export async function remove(state: CronServiceState, id: string) {
  * concurrent fire cannot clobber the increment. No timer re-arm -- the counter is
  * not schedule-relevant.
  */
-export async function attempt(
-  state: CronServiceState,
-  id: string,
-  opts?: { max?: number },
-) {
+export async function attempt(state: CronServiceState, id: string, opts?: { max?: number }) {
   return await locked(state, async () => {
     warnIfDisabled(state, "attempt");
     await ensureLoaded(state, { skipRecompute: true });
@@ -371,8 +384,7 @@ export async function attempt(
     await persist(state);
     emit(state, { jobId: id, action: "updated", nextRunAtMs: job.state.nextRunAtMs });
     const max = opts?.max;
-    const exhausted =
-      typeof max === "number" && Number.isFinite(max) ? next >= max : undefined;
+    const exhausted = typeof max === "number" && Number.isFinite(max) ? next >= max : undefined;
     return {
       id,
       attemptCount: next,

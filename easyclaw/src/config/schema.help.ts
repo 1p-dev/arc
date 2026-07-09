@@ -1263,6 +1263,12 @@ export const FIELD_HELP: Record<string, string> = {
     "Kill switch for the load governor (default `true`). Disabling returns every choke point to its configured behaviour immediately.",
   "resources.governor.mode":
     "`dark` (default) computes and records what the governor WOULD restrict without acting — use it to soak the policy on a live host. `enforce` applies the restrictions.",
+  "resources.safeMode":
+    "OOM-aware boot: when the previous lifetime probably died of memory pressure (pressure marker high/critical + no clean-shutdown sentinel), background auto-resume (subagent orphan recovery, job resumes, cron catch-up, new background spawns) is held for a bounded window so the restart cannot rebuild the workload that caused the kill. Repeated probable-OOM boots lock the hold until an operator clears it (`system.resources.safeMode.clear`). Interactive chat always runs; any evaluation error means a normal boot.",
+  "resources.safeMode.enabled":
+    "Kill switch for OOM safe mode (default `true`). Disabling also releases an active hold or breaker lock immediately (hot reload).",
+  "resources.safeMode.holdMinutes":
+    "Minutes a (non-locked) safe-mode hold lasts before it self-releases (default `10`). The hold always decays on its own — only the repeat-breaker lock waits for an operator.",
   hooks:
     "Inbound webhook automation surface for mapping external events into wake or agent actions in OpenClaw. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
   "hooks.enabled":

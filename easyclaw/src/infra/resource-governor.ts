@@ -11,6 +11,7 @@ import {
   type ResourceSnapshot,
 } from "./resource-monitor.js";
 import type { PressureState } from "./resource-pressure.js";
+import { getSafeModePostureFloor, onSafeModeChange } from "./resource-safe-mode.js";
 import { recordResourceEvent } from "./resource-store.js";
 
 const log = createSubsystemLogger("resource-governor");
@@ -88,7 +89,7 @@ export interface GovernorPostureChangeEvent {
   /** True when the change came from stale-snapshot decay, not a sample. */
   stale: boolean;
   /** Why the event fired — drives honest card wording. */
-  cause: "pressure" | "stale" | "disabled" | "mode-change";
+  cause: "pressure" | "stale" | "disabled" | "mode-change" | "safe-mode";
   snapshot: ResourceSnapshot | null;
   /** Human-readable summary of what is (or would be) restricted. */
   restrictions: string[];
@@ -189,6 +190,12 @@ function postureForPressure(state: PressureState): GovernorPosture {
  * Compute the current posture from the live snapshot. The staleness check is
  * deliberately inside this function so it runs on EVERY decision: a wedged
  * or disabled sampler decays to "normal" (fail open), never latches.
+ *
+ * The safe-mode floor (#138 Phase 4) is evaluated FIRST and independently of
+ * the governor config and the snapshot: it engages during early boot when
+ * the snapshot is null (which would otherwise fail open to normal), and it
+ * must hold even when the governor is disabled or in dark mode. Its own
+ * wall-clock expiry keeps it fail-open.
  */
 export function getGovernorPosture(nowMs = Date.now()): {
   posture: GovernorPosture;
@@ -196,9 +203,13 @@ export function getGovernorPosture(nowMs = Date.now()): {
   stale: boolean;
   snapshot: ResourceSnapshot | null;
 } {
-  const cfg = activeConfig();
   const snapshot = getResourceMonitorSnapshot();
   const stale = isResourceSnapshotStale(snapshot, nowMs);
+  const floor = getSafeModePostureFloor(nowMs);
+  if (floor) {
+    return { posture: floor, pressureState: snapshot?.state ?? null, stale, snapshot };
+  }
+  const cfg = activeConfig();
   if (!cfg.enabled || !snapshot || stale) {
     return { posture: "normal", pressureState: snapshot?.state ?? null, stale, snapshot };
   }
@@ -301,28 +312,31 @@ export function governLaneWidth(
   configured: number,
   stats?: { queued: number; active: number },
 ): number {
+  const nowMs = Date.now();
+  const floor = getSafeModePostureFloor(nowMs);
   const cfg = activeConfig();
-  if (!cfg.enabled || !GOVERNED_LANES.has(lane)) {
+  if ((!cfg.enabled && !floor) || !GOVERNED_LANES.has(lane)) {
     return configured;
   }
-  const { posture, snapshot } = getGovernorPosture();
+  const { posture, snapshot } = getGovernorPosture(nowMs);
   if (posture === "normal") {
     return configured;
   }
+  const mode: GovernorMode = floor ? "enforce" : cfg.mode;
   const narrowed =
     posture === "conserve" ? Math.max(1, Math.ceil(configured / 2)) : Math.min(configured, 1);
   if (narrowed >= configured) {
     return configured;
   }
   if (stats && stats.queued > 0 && stats.active >= narrowed) {
-    noteRestrictedDecision(`lane:${lane}`, posture, cfg.mode, {
+    noteRestrictedDecision(`lane:${lane}`, posture, mode, {
       lane,
       configured,
       narrowed,
       memoryFraction: snapshot?.memory.fraction ?? null,
     });
   }
-  return cfg.mode === "enforce" ? narrowed : configured;
+  return mode === "enforce" ? narrowed : configured;
 }
 
 /**
@@ -335,14 +349,18 @@ export function checkGovernor(
 ): GovernorGateDecision {
   const cfg = activeConfig();
   const nowMs = Date.now();
+  const floor = getSafeModePostureFloor(nowMs);
   const { posture, snapshot } = getGovernorPosture(nowMs);
+  // Safe mode enforces regardless of the governor's own config: the dark
+  // default (and even the governor kill switch) must not neuter Phase 4.
+  const mode: GovernorMode = floor ? "enforce" : cfg.mode;
   const base: GovernorGateDecision = {
     allow: true,
     wouldDeny: false,
     posture,
-    mode: cfg.mode,
+    mode,
   };
-  if (!cfg.enabled || posture === "normal") {
+  if (posture === "normal" || (!floor && !cfg.enabled)) {
     return base;
   }
   if (isResourceGuardWork(ctx)) {
@@ -352,7 +370,9 @@ export function checkGovernor(
   let restricted = false;
   let reason: string | undefined;
   let retryAfterMs: number | undefined;
-  const line = pressureLine(snapshot);
+  const line = floor
+    ? "safe mode: this instance is recovering from a probable out-of-memory crash"
+    : pressureLine(snapshot);
 
   switch (choke) {
     case "subagent-spawn":
@@ -418,15 +438,16 @@ export function checkGovernor(
   if (!restricted) {
     return base;
   }
-  noteRestrictedDecision(choke, posture, cfg.mode, {
+  noteRestrictedDecision(choke, posture, mode, {
     sessionKey: ctx?.sessionKey,
     memoryFraction: snapshot?.memory.fraction ?? null,
+    ...(floor ? { safeMode: true } : {}),
   });
   return {
-    allow: cfg.mode !== "enforce",
+    allow: mode !== "enforce",
     wouldDeny: true,
     posture,
-    mode: cfg.mode,
+    mode,
     reason,
     retryAfterMs,
   };
@@ -441,10 +462,14 @@ export function onGovernorPostureChange(cb: PostureSubscriber): () => void {
 
 export function getResourceGovernorStatus(): GovernorStatus {
   const cfg = activeConfig();
-  const { posture, pressureState, stale } = getGovernorPosture();
+  const nowMs = Date.now();
+  const floor = getSafeModePostureFloor(nowMs);
+  const { posture, pressureState, stale } = getGovernorPosture(nowMs);
+  // Under the safe-mode floor the status reports enforce semantics so
+  // consumers keyed on mode (the plugin recovery hold) engage too.
   return {
-    enabled: cfg.enabled && sharedState.resolved !== null,
-    mode: cfg.mode,
+    enabled: floor ? true : cfg.enabled && sharedState.resolved !== null,
+    mode: floor ? "enforce" : cfg.mode,
     posture,
     pressureState,
     stale,
@@ -488,8 +513,10 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
     let previousStretchDecisions: Record<string, number>;
     try {
       const nowMs = Date.now();
+      const floor = getSafeModePostureFloor(nowMs);
       const { posture, pressureState, stale, snapshot } = getGovernorPosture(nowMs);
       const cfg = activeConfig();
+      const effectiveMode: GovernorMode = floor ? "enforce" : cfg.mode;
       const previous = sharedState.lastPosture;
       const previousMode = sharedState.lastMode;
       // Keyed on (posture, mode): a dark<->enforce flip mid-stretch changes
@@ -497,32 +524,34 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
       // visible like any other transition. At normal posture the mode is
       // irrelevant (nothing restricted or observed) — track it silently so
       // boots and idle-time config edits stay quiet.
-      if (posture === previous && (cfg.mode === previousMode || posture === "normal")) {
-        sharedState.lastMode = cfg.mode;
+      if (posture === previous && (effectiveMode === previousMode || posture === "normal")) {
+        sharedState.lastMode = effectiveMode;
         return;
       }
-      const cause: GovernorPostureChangeEvent["cause"] = !cfg.enabled
-        ? "disabled"
-        : posture === previous
-          ? "mode-change"
-          : stale
-            ? "stale"
-            : "pressure";
+      const cause: GovernorPostureChangeEvent["cause"] = floor
+        ? "safe-mode"
+        : !cfg.enabled
+          ? "disabled"
+          : posture === previous
+            ? "mode-change"
+            : stale
+              ? "stale"
+              : "pressure";
       previousStretchDecisions = Object.fromEntries(sharedState.decisionCounts);
       sharedState.lastPosture = posture;
-      sharedState.lastMode = cfg.mode;
+      sharedState.lastMode = effectiveMode;
       sharedState.postureSinceMs = nowMs;
       sharedState.decisionCounts.clear();
       sharedState.notedDecisions.clear();
       log.info(
-        `posture ${previous} -> ${posture} (${previousMode} -> ${cfg.mode}, cause ${cause}, trigger ${trigger})`,
+        `posture ${previous} -> ${posture} (${previousMode} -> ${effectiveMode}, cause ${cause}, trigger ${trigger})`,
       );
       event = {
         atMs: nowMs,
         posture,
         previous,
         pressureState,
-        mode: cfg.mode,
+        mode: effectiveMode,
         stale,
         cause,
         snapshot,
@@ -571,6 +600,9 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
   };
 
   const unsubscribePressure = onResourcePressureChange(() => reconcile("pressure-change"));
+  // Safe-mode engage/release must reflect in posture immediately (its expiry
+  // decay is otherwise only noticed by the slow timer below).
+  const unsubscribeSafeMode = onSafeModeChange(() => reconcile("config"));
   setLaneWidthGovernor(governLaneWidth);
 
   // Slow safety loop: a dead sampler emits no pressure-change events, so
@@ -585,6 +617,7 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
     }
     stopped = true;
     unsubscribePressure();
+    unsubscribeSafeMode();
     setLaneWidthGovernor(null);
     if (timer) {
       clearInterval(timer);

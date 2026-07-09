@@ -127,6 +127,12 @@ export type CronServiceDeps = {
     run: CronJob[];
     defer: Array<{ job: CronJob; reason: string; resumeAtMs: number }>;
   };
+  /**
+   * Safe-mode gate (#138 Phase 4): when true at start(), the missed-jobs
+   * catch-up is skipped for this boot (past-due jobs re-evaluate on regular
+   * ticks instead). Fail-open: absent or throwing means "run the catch-up".
+   */
+  skipStartupCatchup?: () => boolean;
 };
 
 export type CronServiceDepsInternal = Omit<CronServiceDeps, "nowMs"> & {

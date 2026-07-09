@@ -25,6 +25,7 @@ import { fetchWithSsrFGuard } from "../infra/net/fetch-guard.js";
 import { SsrFBlockedError } from "../infra/net/ssrf.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { checkGovernor } from "../infra/resource-governor.js";
+import { isSafeModeActive } from "../infra/resource-safe-mode.js";
 import { runSentryOnce } from "../infra/sentry-runner.js";
 import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
@@ -375,6 +376,7 @@ export function buildGatewayCronService(params: {
         deps: createOutboundSendDeps(params.deps),
       });
     },
+    skipStartupCatchup: () => isSafeModeActive(),
     planGovernorDeferral: ({ jobs, nowMs }) => {
       // Partition exemptions FIRST: a tick whose due batch is entirely
       // exempt must not consult (and thus not count) a governor decision —

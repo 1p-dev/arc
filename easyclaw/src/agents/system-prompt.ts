@@ -7,6 +7,7 @@ import {
   isResourceAlertingEnabled,
   isResourceSnapshotStale,
 } from "../infra/resource-monitor.js";
+import { isSafeModeActive } from "../infra/resource-safe-mode.js";
 import { buildMemoryPromptSection } from "../memory/prompt-section.js";
 import { listDeliverableMessageChannels } from "../utils/message-channel.js";
 import type { ResolvedTimeFormat } from "./date-time.js";
@@ -642,6 +643,16 @@ export function buildAgentSystemPrompt(params: {
 }
 
 function buildResourcePressureSection(): string[] {
+  // Safe mode (#138 Phase 4) outranks the live-pressure section: it engages
+  // at boot when the snapshot may not even exist yet. Coarse, stable wording
+  // only (prompt-cache contract: no numbers, no timestamps).
+  if (isSafeModeActive()) {
+    return [
+      "",
+      "## Resource Pressure",
+      "SAFE MODE: this instance probably ran out of memory on its previous run and background auto-resume is held. Do not spawn subagents or restart background jobs; the hold releases automatically. Load the resource-guard skill if asked to investigate.",
+    ];
+  }
   if (!isResourceAlertingEnabled()) {
     return [];
   }

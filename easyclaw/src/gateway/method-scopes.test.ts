@@ -19,6 +19,7 @@ describe("method scope resolution", () => {
     ["system.resources.status", ["operator.read"]],
     ["system.resources.history", ["operator.read"]],
     ["system.resources.events", ["operator.read"]],
+    ["system.resources.safeMode.clear", ["operator.admin"]],
     ["poll", ["operator.write"]],
     ["config.patch", ["operator.admin"]],
     ["wizard.start", ["operator.admin"]],

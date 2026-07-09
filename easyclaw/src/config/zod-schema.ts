@@ -631,6 +631,18 @@ export const OpenClawSchema = z
           })
           .strict()
           .optional(),
+        safeMode: z
+          .object({
+            enabled: z.boolean().optional(),
+            holdMinutes: z
+              .number()
+              .int()
+              .min(1)
+              .max(24 * 60)
+              .optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .superRefine((val, ctx) => {

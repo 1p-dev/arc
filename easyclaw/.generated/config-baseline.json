@@ -57300,6 +57300,45 @@
       "hasChildren": false
     },
     {
+      "path": "resources.safeMode",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "OOM-aware boot: when the previous lifetime probably died of memory pressure (pressure marker high/critical + no clean-shutdown sentinel), background auto-resume (subagent orphan recovery, job resumes, cron catch-up, new background spawns) is held for a bounded window so the restart cannot rebuild the workload that caused the kill. Repeated probable-OOM boots lock the hold until an operator clears it (`system.resources.safeMode.clear`). Interactive chat always runs; any evaluation error means a normal boot.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.safeMode.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Kill switch for OOM safe mode (default `true`). Disabling also releases an active hold or breaker lock immediately (hot reload).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.safeMode.holdMinutes",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Minutes a (non-locked) safe-mode hold lasts before it self-releases (default `10`). The hold always decays on its own — only the repeat-breaker lock waits for an operator.",
+      "hasChildren": false
+    },
+    {
       "path": "resources.sampleSeconds",
       "kind": "core",
       "type": "integer",

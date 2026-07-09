@@ -33,3 +33,13 @@ export {
   type GovernorPostureChangeEvent,
   type GovernorStatus,
 } from "../infra/resource-governor.js";
+// OOM safe mode (#138 Phase 4): read surface for plugins (operator paging at
+// boot, job-card annotations). Enforcement flows through checkGovernor's
+// posture floor — no plugin changes needed for the holds themselves.
+export {
+  getSafeModeStatus,
+  isSafeModeActive,
+  onSafeModeChange,
+  type SafeModeCause,
+  type SafeModeStatus,
+} from "../infra/resource-safe-mode.js";

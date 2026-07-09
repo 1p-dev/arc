@@ -140,6 +140,29 @@ describe("cron governor deferral", () => {
     await store.cleanup();
   });
 
+  it("skips the startup missed-job catch-up when safe mode holds it", async () => {
+    const store = await makeStorePath();
+    const now = Date.parse("2026-07-09T10:00:00.000Z");
+    // Past-due recurring job that startup catch-up would normally replay.
+    await writeStore(store.storePath, [dueRecurringJob({ id: "job-catchup", nowMs: now })]);
+
+    const run = vi.fn(async () => ({ status: "ok" as const, summary: "ran" }));
+    const state = makeState({
+      storePath: store.storePath,
+      nowMs: now,
+      runIsolatedAgentJob: run,
+    });
+    state.deps.skipStartupCatchup = () => true;
+
+    const { start } = await import("./service/ops.js");
+    await start(state);
+    expect(run).not.toHaveBeenCalled();
+
+    const { stop } = await import("./service/ops.js");
+    await stop(state);
+    await store.cleanup();
+  });
+
   it("fails open when the planner throws or drops jobs", async () => {
     const store = await makeStorePath();
     const now = Date.parse("2026-07-09T10:00:00.000Z");

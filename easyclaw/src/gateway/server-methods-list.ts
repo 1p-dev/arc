@@ -97,6 +97,7 @@ const BASE_METHODS = [
   "system.resources.status",
   "system.resources.history",
   "system.resources.events",
+  "system.resources.safeMode.clear",
   "wake",
   "node.pair.request",
   "node.pair.list",

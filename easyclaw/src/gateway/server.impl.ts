@@ -53,6 +53,11 @@ import {
   type ResourceGovernor,
 } from "../infra/resource-governor.js";
 import { startResourceMonitor, type ResourceMonitor } from "../infra/resource-monitor.js";
+import {
+  evaluateBootSafeMode,
+  getSafeModeStatus,
+  writeCleanShutdownSentinelSync,
+} from "../infra/resource-safe-mode.js";
 import { setGatewaySigusr1RestartPolicy, setPreRestartDeferralCheck } from "../infra/restart.js";
 import { onSentryEvent } from "../infra/sentry-events.js";
 import { startSentryRunner, type SentryRunner } from "../infra/sentry-runner.js";
@@ -610,6 +615,16 @@ export async function startGatewayServer(
     log.warn(
       `gateway: matrix install path warning:\n${lines.map((entry) => `- ${entry}`).join("\n")}`,
     );
+  }
+
+  // OOM-aware boot classification (#138 Phase 4). MUST run (a) before
+  // initSubagentRegistry — the earliest auto-resume producer — so the
+  // safe-mode latch is already answering when restore/orphan-recovery ask,
+  // and (b) before startResourceMonitor below, whose first tick overwrites
+  // the last-pressure.json evidence within milliseconds. Fail-open: any
+  // error inside resolves to a normal boot.
+  if (!minimalTestGateway) {
+    evaluateBootSafeMode({ cfg: cfgAtStart });
   }
 
   initSubagentRegistry();
@@ -1526,6 +1541,7 @@ export async function startGatewayServer(
     sentryRunner,
     resourceMonitor,
     resourceGovernor,
+    noteCleanShutdown: () => writeCleanShutdownSentinelSync("gateway-close"),
     updateCheckStop: stopGatewayUpdateCheck,
     nodePresenceTimers,
     broadcast,

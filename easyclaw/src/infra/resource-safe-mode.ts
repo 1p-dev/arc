@@ -1,0 +1,404 @@
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import type { OpenClawConfig } from "../config/config.js";
+import { resolveStateDir } from "../config/paths.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { PRESSURE_MARKER_FILENAME, type ResourceSnapshot } from "./resource-monitor.js";
+import { recordResourceEvent } from "./resource-store.js";
+
+const log = createSubsystemLogger("resource-safe-mode");
+
+/**
+ * OOM-aware boot (#138 Phase 4): break the restart-amplification loop.
+ *
+ * The original incident: the kernel OOM-kills the container, the supervisor
+ * respawns it, and boot auto-resume rebuilds the exact workload that caused
+ * the kill — 26 restarts in 11 hours. This module decides ONCE, at the very
+ * top of boot (before any auto-resume path runs and before the resource
+ * monitor's first tick overwrites the evidence), whether the previous
+ * lifetime probably died of memory pressure, and if so holds background
+ * auto-resume for a bounded window.
+ *
+ * Evidence, all local files in <state>/resource-monitor/:
+ *  - last-pressure.json  (Phase 1 marker, a ResourceSnapshot written every
+ *    sample; "state at death" if fresh)
+ *  - clean-shutdown.json (NEW sentinel: written on every deliberate stop or
+ *    restart; absent after SIGKILL/OOM/eviction/power loss)
+ *  - boot-history.json   (NEW: recent boots + the repeat-breaker lock; the
+ *    breaker authority lives here, NOT in the fail-open SQLite store)
+ *
+ * probable OOM  = no sentinel AND marker fresh AND marker.state high|critical
+ *                 AND the marker came from a real cgroup (dev laptops never
+ *                 enter safe mode)
+ * safe mode     = probable OOM -> hold with a wall-clock expiry (fail-open:
+ *                 a wedged latch decays to normal on its own)
+ * breaker lock  = >= BREAKER_BOOTS probable-OOM boots within BREAKER_WINDOW
+ *                 -> hold until an operator clears it (config kill switch
+ *                 and the ADMIN RPC are the escape hatches)
+ *
+ * FAIL OPEN EVERYWHERE: any read/parse/write error resolves to a NORMAL
+ * boot with one warning. This runs before most infrastructure is up and a
+ * throw here would brick the gateway.
+ */
+
+export const CLEAN_SHUTDOWN_FILENAME = "clean-shutdown.json";
+export const BOOT_HISTORY_FILENAME = "boot-history.json";
+
+/** Marker older than this cannot blame the previous death on memory. Wide on
+ *  purpose: CrashLoopBackOff can delay the respawn by minutes. */
+const PROBABLE_OOM_WINDOW_MS = 60 * 60 * 1000;
+
+/** Repeat breaker: this many probable-OOM boots inside the window locks
+ *  safe mode until an operator clears it. */
+const BREAKER_BOOTS = 3;
+const BREAKER_WINDOW_MS = 60 * 60 * 1000;
+
+/** Boot entries kept in boot-history.json. */
+const BOOT_HISTORY_CAP = 10;
+
+const DEFAULT_HOLD_MINUTES = 10;
+
+export type SafeModeCause = "probable-oom" | "breaker-locked" | null;
+
+export interface ResolvedSafeModeConfig {
+  enabled: boolean;
+  holdMinutes: number;
+}
+
+export interface SafeModeStatus {
+  active: boolean;
+  locked: boolean;
+  cause: SafeModeCause;
+  sinceMs: number | null;
+  /** Non-locked holds decay on their own (fail open); null while locked. */
+  expiresAtMs: number | null;
+  probableOomBootsInWindow: number;
+  prevMarker: { atMs: number; state: string; fraction: number | null } | null;
+}
+
+interface BootHistoryEntry {
+  bootId: string;
+  atMs: number;
+  probableOom: boolean;
+  markerState?: string;
+  markerAtMs?: number;
+  safeMode: boolean;
+}
+
+interface BootHistoryFile {
+  v: 1;
+  boots: BootHistoryEntry[];
+  lock: { atMs: number; count: number; reason: string } | null;
+}
+
+export function resolveSafeModeConfig(cfg?: OpenClawConfig): ResolvedSafeModeConfig {
+  const resources = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
+  const raw = (resources.safeMode ?? {}) as Record<string, unknown>;
+  const holdMinutes =
+    typeof raw.holdMinutes === "number" && Number.isFinite(raw.holdMinutes)
+      ? Math.min(Math.max(Math.floor(raw.holdMinutes), 1), 24 * 60)
+      : DEFAULT_HOLD_MINUTES;
+  return {
+    enabled: raw.enabled !== false,
+    holdMinutes,
+  };
+}
+
+// ── Shared module state ─────────────────────────────────────────────────────
+
+type SafeModeSubscriber = (status: SafeModeStatus) => void;
+
+const RESOURCE_SAFE_MODE_STATE_KEY = Symbol.for("openclaw.resourceSafeModeState");
+
+const INACTIVE: SafeModeStatus = {
+  active: false,
+  locked: false,
+  cause: null,
+  sinceMs: null,
+  expiresAtMs: null,
+  probableOomBootsInWindow: 0,
+  prevMarker: null,
+};
+
+const sharedState = resolveGlobalSingleton(RESOURCE_SAFE_MODE_STATE_KEY, () => ({
+  status: { ...INACTIVE } as SafeModeStatus,
+  subscribers: new Set<SafeModeSubscriber>(),
+  historyPath: null as string | null,
+}));
+
+function markerDir(stateDir?: string): string {
+  return path.join(stateDir ?? resolveStateDir(), "resource-monitor");
+}
+
+function readJsonFile<T>(filePath: string): T | null {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonFileSync(filePath: string, value: unknown): void {
+  // Tiny files; tmp+rename so a mid-write death never leaves a truncated
+  // file for the next boot to choke on.
+  const tmp = `${filePath}.tmp-${process.pid}`;
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+  fs.renameSync(tmp, filePath);
+}
+
+/**
+ * Record that this lifetime is ending on purpose. Called from the run-loop's
+ * shutdown/restart request (intent-based: immune to the force-exit timer and
+ * supervisor SIGKILLs of a slow close) and, belt-and-braces, from the close
+ * handler for embedders that bypass the run loop. Synchronous and
+ * swallow-all: a failed write only risks one false-positive safe-mode boot.
+ */
+export function writeCleanShutdownSentinelSync(reason: string, stateDir?: string): void {
+  if (process.env.VITEST && !stateDir) {
+    return;
+  }
+  try {
+    writeJsonFileSync(path.join(markerDir(stateDir), CLEAN_SHUTDOWN_FILENAME), {
+      v: 1,
+      atMs: Date.now(),
+      reason,
+    });
+  } catch (err) {
+    log.warn(`clean-shutdown sentinel write failed: ${String(err)}`);
+  }
+}
+
+function emitChange(): void {
+  for (const subscriber of sharedState.subscribers) {
+    try {
+      subscriber({ ...sharedState.status });
+    } catch (err) {
+      log.warn(`safe-mode subscriber failed: ${String(err)}`);
+    }
+  }
+}
+
+/**
+ * Evaluate once at boot, BEFORE initSubagentRegistry (the earliest
+ * auto-resume producer) and BEFORE startResourceMonitor (whose first tick
+ * overwrites the marker evidence). Never throws.
+ */
+export function evaluateBootSafeMode(opts?: {
+  cfg?: OpenClawConfig;
+  nowMs?: number;
+  stateDir?: string;
+}): SafeModeStatus {
+  try {
+    const nowMs = opts?.nowMs ?? Date.now();
+    const dir = markerDir(opts?.stateDir);
+    const resolved = resolveSafeModeConfig(opts?.cfg);
+    const sentinelPath = path.join(dir, CLEAN_SHUTDOWN_FILENAME);
+    const historyPath = path.join(dir, BOOT_HISTORY_FILENAME);
+    sharedState.historyPath = historyPath;
+
+    // Consume the sentinel: this lifetime runs "dirty" until its own
+    // deliberate exit writes a fresh one.
+    const sentinel = readJsonFile<{ v: 1; atMs: number }>(sentinelPath);
+    try {
+      fs.unlinkSync(sentinelPath);
+    } catch {
+      /* absent or unremovable — either way we proceed */
+    }
+
+    const marker = readJsonFile<ResourceSnapshot>(path.join(dir, PRESSURE_MARKER_FILENAME));
+    const markerAgeMs = marker ? nowMs - marker.atMs : null;
+    const markerFresh =
+      markerAgeMs !== null && markerAgeMs >= 0 && markerAgeMs <= PROBABLE_OOM_WINDOW_MS;
+    const markerPressured =
+      marker?.v === 1 && (marker.state === "high" || marker.state === "critical");
+    // Dev laptops (no cgroup: the reader falls back to process RSS vs total
+    // RAM) must never boot into safe mode.
+    const realCgroup = marker?.cgroupMode === "v1" || marker?.cgroupMode === "v2";
+    const probableOom = !sentinel && Boolean(markerFresh && markerPressured && realCgroup);
+
+    const history = readJsonFile<BootHistoryFile>(historyPath) ?? { v: 1, boots: [], lock: null };
+    const boots = Array.isArray(history.boots) ? history.boots : [];
+    const bootId = randomUUID();
+    const oomBootsInWindow =
+      boots.filter((b) => b?.probableOom && nowMs - b.atMs <= BREAKER_WINDOW_MS).length +
+      (probableOom ? 1 : 0);
+
+    // Breaker: repeated probable-OOM boots lock safe mode until an operator
+    // clears it (or the config kill switch does). A corrupt/missing history
+    // file reads as no lock — fail open.
+    let lock = history.lock && typeof history.lock.atMs === "number" ? history.lock : null;
+    if (resolved.enabled && probableOom && !lock && oomBootsInWindow >= BREAKER_BOOTS) {
+      lock = {
+        atMs: nowMs,
+        count: oomBootsInWindow,
+        reason: `${oomBootsInWindow} probable-OOM boots within ${Math.round(BREAKER_WINDOW_MS / 60_000)} minutes`,
+      };
+    }
+    if (!resolved.enabled) {
+      lock = null;
+    }
+
+    const active = resolved.enabled && (probableOom || lock !== null);
+    const status: SafeModeStatus = {
+      active,
+      locked: lock !== null,
+      cause: lock !== null ? "breaker-locked" : probableOom ? "probable-oom" : null,
+      sinceMs: active ? nowMs : null,
+      expiresAtMs: active && lock === null ? nowMs + resolved.holdMinutes * 60_000 : null,
+      probableOomBootsInWindow: oomBootsInWindow,
+      prevMarker: marker
+        ? { atMs: marker.atMs, state: marker.state, fraction: marker.memory?.fraction ?? null }
+        : null,
+    };
+    sharedState.status = status;
+
+    const entry: BootHistoryEntry = {
+      bootId,
+      atMs: nowMs,
+      probableOom,
+      ...(marker ? { markerState: marker.state, markerAtMs: marker.atMs } : {}),
+      safeMode: active,
+    };
+    try {
+      writeJsonFileSync(historyPath, {
+        v: 1,
+        boots: [...boots.slice(-(BOOT_HISTORY_CAP - 1)), entry],
+        lock,
+      } satisfies BootHistoryFile);
+    } catch (err) {
+      log.warn(`boot-history write failed: ${String(err)}`);
+    }
+
+    // Visibility only (the store is fail-open on the very disk incidents
+    // this feature handles — never authority).
+    try {
+      recordResourceEvent("boot-classified", {
+        bootId,
+        cause: sentinel ? "clean" : probableOom ? "probable-oom" : "unknown",
+        safeMode: active,
+        locked: status.locked,
+        oomBootsInWindow,
+        prevMarker: status.prevMarker,
+      });
+      if (active) {
+        recordResourceEvent("safe-mode", {
+          action: status.locked ? "locked" : "entered",
+          cause: status.cause,
+          expiresAtMs: status.expiresAtMs,
+          oomBootsInWindow,
+        });
+      }
+    } catch (err) {
+      log.warn(`safe-mode boot events dropped: ${String(err)}`);
+    }
+
+    if (active) {
+      log.warn(
+        `SAFE MODE ${status.locked ? "LOCKED" : "engaged"}: ${status.cause} ` +
+          `(marker ${status.prevMarker?.state ?? "none"}, ${oomBootsInWindow} OOM boot(s) in window); ` +
+          `background auto-resume held${status.expiresAtMs ? ` until ${new Date(status.expiresAtMs).toISOString()}` : " until an operator clears it"}`,
+      );
+    }
+    return { ...status };
+  } catch (err) {
+    // Fail open: any surprise here must degrade to a normal boot.
+    log.warn(`safe-mode evaluation failed (booting normally): ${String(err)}`);
+    sharedState.status = { ...INACTIVE };
+    return { ...INACTIVE };
+  }
+}
+
+/** Live check with the expiry applied — a wedged latch decays on its own. */
+export function isSafeModeActive(nowMs = Date.now()): boolean {
+  const status = sharedState.status;
+  if (!status.active) {
+    return false;
+  }
+  if (!status.locked && status.expiresAtMs !== null && nowMs >= status.expiresAtMs) {
+    releaseSafeMode("expired");
+    return false;
+  }
+  return true;
+}
+
+export function getSafeModeStatus(nowMs = Date.now()): SafeModeStatus {
+  isSafeModeActive(nowMs); // apply expiry decay
+  return { ...sharedState.status };
+}
+
+/**
+ * The single hook the governor consumes: while safe mode is active every
+ * choke behaves as an ENFORCED halt regardless of resources.governor.mode
+ * (the dark default must not neuter Phase 4). Null when inactive.
+ */
+export function getSafeModePostureFloor(nowMs = Date.now()): "halt" | null {
+  return isSafeModeActive(nowMs) ? "halt" : null;
+}
+
+export function onSafeModeChange(cb: SafeModeSubscriber): () => void {
+  sharedState.subscribers.add(cb);
+  return () => {
+    sharedState.subscribers.delete(cb);
+  };
+}
+
+function releaseSafeMode(action: "expired" | "cleared" | "disabled", by?: string): void {
+  const was = sharedState.status;
+  sharedState.status = {
+    ...INACTIVE,
+    probableOomBootsInWindow: was.probableOomBootsInWindow,
+    prevMarker: was.prevMarker,
+  };
+  try {
+    recordResourceEvent("safe-mode", { action, by, previousCause: was.cause });
+  } catch {
+    /* visibility only */
+  }
+  log.info(`safe mode released (${action}${by ? ` by ${by}` : ""})`);
+  emitChange();
+}
+
+/**
+ * Operator release: clears the hold AND the breaker lock (persisted), so the
+ * next boot starts with a clean slate. Also the config kill-switch target.
+ */
+export function clearSafeMode(opts: { by: string }): { cleared: boolean } {
+  const wasActive = sharedState.status.active;
+  if (sharedState.historyPath) {
+    try {
+      const history =
+        readJsonFile<BootHistoryFile>(sharedState.historyPath) ??
+        ({ v: 1, boots: [], lock: null } as BootHistoryFile);
+      if (history.lock) {
+        writeJsonFileSync(sharedState.historyPath, { ...history, lock: null });
+      }
+    } catch (err) {
+      log.warn(`breaker lock clear failed (in-memory release still applies): ${String(err)}`);
+    }
+  }
+  if (wasActive) {
+    releaseSafeMode("cleared", opts.by);
+  }
+  return { cleared: wasActive };
+}
+
+/** Hot-reload seam: the kill switch must release even mid-hold. */
+export function updateSafeModeConfig(cfg: OpenClawConfig): void {
+  const resolved = resolveSafeModeConfig(cfg);
+  if (!resolved.enabled && sharedState.status.active) {
+    clearSafeMode({ by: "config" });
+  }
+}
+
+export function resetSafeModeForTests(): void {
+  sharedState.status = { ...INACTIVE };
+  sharedState.subscribers.clear();
+  sharedState.historyPath = null;
+}
+
+export function setSafeModeForTests(status: Partial<SafeModeStatus> & { active: boolean }): void {
+  sharedState.status = { ...INACTIVE, ...status };
+}

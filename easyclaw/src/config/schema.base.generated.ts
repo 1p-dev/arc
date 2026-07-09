@@ -9596,6 +9596,20 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          safeMode: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              holdMinutes: {
+                type: "integer",
+                minimum: 1,
+                maximum: 1440,
+              },
+            },
+            additionalProperties: false,
+          },
         },
         additionalProperties: false,
       },
@@ -16470,6 +16484,18 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "resources.governor.mode": {
       help: "`dark` (default) computes and records what the governor WOULD restrict without acting — use it to soak the policy on a live host. `enforce` applies the restrictions.",
+      tags: ["advanced"],
+    },
+    "resources.safeMode": {
+      help: "OOM-aware boot: when the previous lifetime probably died of memory pressure (pressure marker high/critical + no clean-shutdown sentinel), background auto-resume (subagent orphan recovery, job resumes, cron catch-up, new background spawns) is held for a bounded window so the restart cannot rebuild the workload that caused the kill. Repeated probable-OOM boots lock the hold until an operator clears it (`system.resources.safeMode.clear`). Interactive chat always runs; any evaluation error means a normal boot.",
+      tags: ["advanced"],
+    },
+    "resources.safeMode.enabled": {
+      help: "Kill switch for OOM safe mode (default `true`). Disabling also releases an active hold or breaker lock immediately (hot reload).",
+      tags: ["advanced"],
+    },
+    "resources.safeMode.holdMinutes": {
+      help: "Minutes a (non-locked) safe-mode hold lasts before it self-releases (default `10`). The hold always decays on its own — only the repeat-breaker lock waits for an operator.",
       tags: ["advanced"],
     },
     "models.providers.*.headers.*": {

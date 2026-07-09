@@ -23,6 +23,7 @@ describe("createGatewayCloseHandler", () => {
       sentryRunner: { stop: vi.fn() } as never,
       resourceMonitor: { stop: vi.fn(), updateConfig: vi.fn() },
       resourceGovernor: { stop: vi.fn(), updateConfig: vi.fn() },
+      noteCleanShutdown: vi.fn(),
       resourcePressureUnsub: null,
       governorNoticesUnsub: null,
       governorPostureUnsub: null,

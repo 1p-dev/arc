@@ -7,6 +7,7 @@ import {
 import type { startGatewayServer } from "../../gateway/server.js";
 import { acquireGatewayLock } from "../../infra/gateway-lock.js";
 import { restartGatewayProcessWithFreshPid } from "../../infra/process-respawn.js";
+import { writeCleanShutdownSentinelSync } from "../../infra/resource-safe-mode.js";
 import {
   consumeGatewaySigusr1RestartAuthorization,
   isGatewaySigusr1RestartExternallyAllowed,
@@ -109,6 +110,12 @@ export async function runGatewayLoop(params: {
     shuttingDown = true;
     const isRestart = action === "restart";
     gatewayLog.info(`received ${signal}; ${isRestart ? "restarting" : "shutting down"}`);
+
+    // #138 Phase 4: intent-based clean-shutdown sentinel, written at request
+    // time rather than close completion so the force-exit timer below (and a
+    // supervisor SIGKILL of a slow stop) cannot turn a deliberate stop into a
+    // false "probable OOM" on the next boot. SIGKILL/OOM never reach here.
+    writeCleanShutdownSentinelSync(`${action}:${signal}`);
 
     // Allow extra time for draining active turns on restart.
     const forceExitMs = isRestart ? DRAIN_TIMEOUT_MS + SHUTDOWN_TIMEOUT_MS : SHUTDOWN_TIMEOUT_MS;

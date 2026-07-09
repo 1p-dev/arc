@@ -18,6 +18,7 @@ import {
 } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
+import { isSafeModeActive } from "../infra/resource-safe-mode.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { replaceSubagentRunAfterSteer } from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
@@ -254,6 +255,8 @@ export async function recoverOrphanedSubagentSessions(params: {
 const MAX_RECOVERY_RETRIES = 3;
 /** Backoff multiplier between retries (exponential). */
 const RETRY_BACKOFF_MULTIPLIER = 2;
+/** Re-check cadence while safe mode (#138 Phase 4) holds recovery. */
+const SAFE_MODE_RECHECK_MS = 60_000;
 
 /**
  * Schedule orphan recovery after a delay, with retry logic.
@@ -272,6 +275,16 @@ export function scheduleOrphanRecovery(params: {
 
   const attemptRecovery = (attempt: number, delay: number) => {
     setTimeout(() => {
+      // Safe mode (#138 Phase 4): after a probable-OOM boot, the synthetic
+      // resume turns this scan sends are the workload rebuild we must not
+      // do. Hold and re-check; the hold self-expires (or an operator clears
+      // it), and the isSafeModeActive() call applies that decay itself, so
+      // this loop cannot wedge. Does not consume the retry budget.
+      if (isSafeModeActive()) {
+        log.info("orphan recovery held by safe mode; re-checking in 60s");
+        attemptRecovery(attempt, SAFE_MODE_RECHECK_MS);
+        return;
+      }
       void recoverOrphanedSubagentSessions({ ...params, resumedSessionKeys })
         .then((result) => {
           if (result.failed > 0 && attempt < maxRetries) {

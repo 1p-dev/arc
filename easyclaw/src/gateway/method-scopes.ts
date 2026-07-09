@@ -213,6 +213,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "set-sentry",
     "system-event",
     "agents.files.set",
+    // Releasing an OOM safe-mode hold / breaker lock (#138 Phase 4) undoes a
+    // crash-loop protection — owner/admin territory.
+    "system.resources.safeMode.clear",
   ],
 };
 

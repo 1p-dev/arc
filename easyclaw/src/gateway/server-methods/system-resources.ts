@@ -3,6 +3,7 @@ import {
   getResourceMonitorSnapshot,
   isResourceSnapshotStale,
 } from "../../infra/resource-monitor.js";
+import { clearSafeMode, getSafeModeStatus } from "../../infra/resource-safe-mode.js";
 import {
   pressureStateForLevel,
   queryResourceEvents,
@@ -43,9 +44,19 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
         // Additive (#138 Phase 3): the load governor's posture for the UI
         // badge; older UIs ignore unknown fields.
         governor: getResourceGovernorStatus(),
+        // Additive (#138 Phase 4): OOM-aware boot state.
+        safeMode: getSafeModeStatus(),
       },
       undefined,
     );
+  },
+  // #138 Phase 4: operator release for a safe-mode hold or breaker lock.
+  // ADMIN scope (listed explicitly in method-scopes.ts — unlisted methods
+  // default to WRITE, a known trap).
+  "system.resources.safeMode.clear": ({ params, respond }) => {
+    const by = typeof params.by === "string" && params.by.trim() ? params.by.trim() : "operator";
+    const result = clearSafeMode({ by });
+    respond(true, { cleared: result.cleared, safeMode: getSafeModeStatus() }, undefined);
   },
   "system.resources.history": ({ params, respond }) => {
     const range = readTimeRange(params);

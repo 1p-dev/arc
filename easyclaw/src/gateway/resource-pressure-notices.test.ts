@@ -137,6 +137,15 @@ describe("formatGovernorNotice", () => {
     expect(text).not.toContain("pressure cleared");
   });
 
+  it("announces safe mode as an error card without claiming live pressure", () => {
+    const { text, severity } = formatGovernorNotice(
+      governorEvent({ cause: "safe-mode", posture: "halt", previous: "normal", mode: "enforce" }),
+    );
+    expect(severity).toBe("error");
+    expect(text).toContain("SAFE MODE");
+    expect(text).toContain("auto-resume is held");
+  });
+
   it("announces mid-stretch mode flips in both directions", () => {
     const enforcing = formatGovernorNotice(governorEvent({ cause: "mode-change" }));
     expect(enforcing.severity).toBe("warn");

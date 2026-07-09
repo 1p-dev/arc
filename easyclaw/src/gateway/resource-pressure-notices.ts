@@ -149,6 +149,15 @@ export function formatGovernorNotice(event: GovernorPostureChangeEvent): {
     };
   }
   const what = event.restrictions.join(", ");
+  if (event.cause === "safe-mode") {
+    return {
+      text:
+        "Load governor: SAFE MODE — this instance probably ran out of memory on its last run. " +
+        "Background auto-resume is held so the restart cannot rebuild the workload that caused it; " +
+        "interactive chats are unaffected. The hold releases on its own unless repeated crashes locked it.",
+      severity: "error",
+    };
+  }
   if (event.cause === "mode-change") {
     return {
       text:
