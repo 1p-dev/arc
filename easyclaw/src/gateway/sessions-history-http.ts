@@ -29,7 +29,7 @@ import {
 function readDisplayMessages(
   sessionId: string,
   storePath: string,
-  sessionFile: string,
+  sessionFile?: string,
 ): unknown[] {
   return stripEnvelopeFromMessages(readSessionMessages(sessionId, storePath, sessionFile));
 }
