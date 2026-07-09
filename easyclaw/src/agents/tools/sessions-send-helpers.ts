@@ -7,8 +7,19 @@ import type { OpenClawConfig } from "../../config/config.js";
 
 const ANNOUNCE_SKIP_TOKEN = "ANNOUNCE_SKIP";
 const REPLY_SKIP_TOKEN = "REPLY_SKIP";
-const DEFAULT_PING_PONG_TURNS = 15;
+// Default reply-back turns between two agents. Deliberately well below the
+// hard cap: at 15 two polite agents volley acknowledgements for ages, and the
+// operator watches the noise scroll by (real customer complaint, 2026-07-09).
+const DEFAULT_PING_PONG_TURNS = 7;
 const MAX_PING_PONG_TURNS = 15;
+
+// Team-chat framing shared by the A2A context builders. Models treat any
+// user-role input as "the human" unless told otherwise, so say it plainly.
+const TEAM_CHAT_NOTICE =
+  "This is team chat: the incoming message is from another agent (a team member), NOT from the operator/user.";
+const TEAM_CHAT_REPLY_DISCIPLINE =
+  "Reply only if it adds something the other agent needs (an answer, a correction, a blocker). " +
+  "Do not send acknowledgements, thanks, or sign-offs: agent-to-agent feedback loops waste tokens and flood the operator's chat.";
 
 export type AnnounceTarget = {
   channel: string;
@@ -66,13 +77,24 @@ export function resolveAnnounceTargetFromKey(sessionKey: string): AnnounceTarget
   };
 }
 
+/** Sender agent id from a canonical `agent:<id>:...` session key. */
+function readAgentIdFromKey(sessionKey?: string): string | undefined {
+  if (!sessionKey) {
+    return undefined;
+  }
+  const parts = sessionKey.split(":").filter(Boolean);
+  return parts[0] === "agent" && parts[1] ? parts[1] : undefined;
+}
+
 function buildAgentSessionLines(params: {
   requesterSessionKey?: string;
   requesterChannel?: string;
   targetSessionKey: string;
   targetChannel?: string;
 }): string[] {
+  const requesterAgentId = readAgentIdFromKey(params.requesterSessionKey);
   return [
+    requesterAgentId ? `Agent 1 (requester) is agent "${requesterAgentId}".` : undefined,
     params.requesterSessionKey
       ? `Agent 1 (requester) session: ${params.requesterSessionKey}.`
       : undefined,
@@ -89,9 +111,12 @@ export function buildAgentToAgentMessageContext(params: {
   requesterChannel?: string;
   targetSessionKey: string;
 }) {
-  const lines = ["Agent-to-agent message context:", ...buildAgentSessionLines(params)].filter(
-    Boolean,
-  );
+  const lines = [
+    "Agent-to-agent message context:",
+    TEAM_CHAT_NOTICE,
+    ...buildAgentSessionLines(params),
+    TEAM_CHAT_REPLY_DISCIPLINE,
+  ].filter(Boolean);
   return lines.join("\n");
 }
 
@@ -108,10 +133,12 @@ export function buildAgentToAgentReplyContext(params: {
     params.currentRole === "requester" ? "Agent 1 (requester)" : "Agent 2 (target)";
   const lines = [
     "Agent-to-agent reply step:",
+    TEAM_CHAT_NOTICE,
     `Current agent: ${currentLabel}.`,
     `Turn ${params.turn} of ${params.maxTurns}.`,
     ...buildAgentSessionLines(params),
-    `If you want to stop the ping-pong, reply exactly "${REPLY_SKIP_TOKEN}".`,
+    TEAM_CHAT_REPLY_DISCIPLINE,
+    `Prefer stopping: if the work is done or your reply would only acknowledge, reply exactly "${REPLY_SKIP_TOKEN}" to end the exchange.`,
   ].filter(Boolean);
   return lines.join("\n");
 }

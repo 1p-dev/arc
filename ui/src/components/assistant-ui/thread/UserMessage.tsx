@@ -12,6 +12,7 @@ import { GatewayRestartCard, parseGatewayRestartMarker } from "@/components/chat
 import { InboundEmailCard, InboundFlowMessageCard, parseInboundFlowMessageMarker } from "@/components/chat/InboundFlowMessageCard";
 import { JobNeedsInputCard, parseJobNeedsInputMarker } from "@/components/chat/JobNeedsInputCard";
 import { WebPageReplyCard, parseWebPageReplyMarker } from "@/components/chat/WebPageReplyCard";
+import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -224,6 +225,26 @@ export const UserMessage = memo(function UserMessage() {
           mountId={webPageReply.mountId}
           text={webPageReply.text}
           dataJson={webPageReply.dataJson}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // Team chat: another agent sent this message into the session
+  // (sessions_send / A2A reply steps). The converter carries the gateway's
+  // `provenance.kind === "inter_session"` through metadata. Render it under
+  // the sending agent's identity -- NEVER as an operator bubble (customers
+  // reported the agent "posting messages as me"). Checked after the marker
+  // cards above so specialised synthetic messages keep their richer cards.
+  const interSession = (message.metadata?.custom as Record<string, unknown> | undefined)
+    ?.interSession as { sourceSessionKey?: string } | undefined;
+  if (interSession) {
+    return (
+      <MessagePrimitive.Root>
+        <TeamChatMessageCard
+          sourceSessionKey={interSession.sourceSessionKey}
+          text={rawText}
+          createdAt={message.createdAt}
         />
       </MessagePrimitive.Root>
     );

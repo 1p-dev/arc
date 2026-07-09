@@ -92,6 +92,19 @@ export type RawChatMessage = {
    * "Effort <level>" wavy divider, the effort twin of modelChange.
    */
   thinkingChange?: { level?: string };
+  /**
+   * Set when this user-role message is team chat: another agent sent it into
+   * this session (sessions_send / A2A reply steps). The gateway stamps the
+   * stored message with `provenance.kind === "inter_session"`; role stays
+   * "user" so the model treats it as input, but it is NOT operator content.
+   * The converter carries it so the thread renders a team-chat card instead
+   * of an operator bubble (customer-reported mis-attribution, 2026-07-09).
+   */
+  interSession?: {
+    sourceSessionKey?: string;
+    sourceChannel?: string;
+    sourceTool?: string;
+  };
 };
 
 /** UI-side mirror of the gateway's SystemEntryMeta (kept loose -- the UI only
@@ -364,6 +377,23 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     } else {
       const systemMeta = readSystemEntryMeta((msg as Record<string, unknown>).openclawSystem);
       if (systemMeta) entry.system = systemMeta;
+    }
+
+    // Team chat (inter-session) provenance travels on the raw stored message
+    // (like `openclawSystem` above), so it survives every wire path -- core
+    // reader, paged history, and live broadcast -- without gateway lifting.
+    if (role === "user") {
+      const prov = (msg as Record<string, unknown>).provenance as
+        | Record<string, unknown>
+        | undefined;
+      if (prov && prov.kind === "inter_session") {
+        entry.interSession = {
+          sourceSessionKey:
+            typeof prov.sourceSessionKey === "string" ? prov.sourceSessionKey : undefined,
+          sourceChannel: typeof prov.sourceChannel === "string" ? prov.sourceChannel : undefined,
+          sourceTool: typeof prov.sourceTool === "string" ? prov.sourceTool : undefined,
+        };
+      }
     }
 
     // Store extracted clientId for orphan dedup (matched against client:UUID)
@@ -800,7 +830,10 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
 
   // User messages: preserve text and image parts
   if (role === "user") {
-    const metadata = seqs?.length ? { custom: { transcriptSeqs: seqs } } : undefined;
+    const userCustom: Record<string, unknown> = {};
+    if (seqs?.length) userCustom.transcriptSeqs = seqs;
+    if (msg.interSession) userCustom.interSession = msg.interSession;
+    const metadata = Object.keys(userCustom).length > 0 ? { custom: userCustom } : undefined;
     if (typeof msg.content === "string") {
       if (!msg.content) return null;
       // Strip the <chat-attachments> manifest and render its file/clipboard
@@ -938,6 +971,9 @@ let prevOutput: ThreadMessageLike[] = [];
 function fingerprint(msg: RawChatMessage): string {
   const role = msg.role;
   const ts = msg.transcriptSeqs?.join(",") ?? "";
+  // Team-chat flag participates so a message first seen without provenance
+  // (rare wire races) re-converts once the flagged fetch lands.
+  const team = msg.interSession ? "team:" : "";
   const model = msg.model ?? "";
   if (msg.compaction) return `compaction:${msg.compaction.id ?? ts}`;
   let contentSig: string;
@@ -967,7 +1003,7 @@ function fingerprint(msg: RawChatMessage): string {
   } else {
     contentSig = "0";
   }
-  return `${role}:${ts}:${model}:${contentSig}`;
+  return `${role}:${ts}:${team}${model}:${contentSig}`;
 }
 
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {

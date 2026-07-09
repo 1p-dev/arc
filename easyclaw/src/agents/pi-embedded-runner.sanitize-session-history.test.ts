@@ -362,7 +362,9 @@ describe("sanitizeSessionHistory", () => {
     const first = result[0] as Extract<AgentMessage, { role: "user" }>;
     expect(first.role).toBe("user");
     expect(typeof first.content).toBe("string");
-    expect(first.content as string).toContain("[Inter-session message]");
+    expect(first.content as string).toContain(
+      '[Team chat: message from agent "main", not the operator]',
+    );
     expect(first.content as string).toContain("sourceSession=agent:main:req");
   });
 

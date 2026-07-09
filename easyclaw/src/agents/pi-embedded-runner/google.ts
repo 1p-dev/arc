@@ -60,24 +60,39 @@ const GOOGLE_SCHEMA_UNSUPPORTED_KEYWORDS = new Set([
   "maxProperties",
 ]);
 
-const INTER_SESSION_PREFIX_BASE = "[Inter-session message]";
+const INTER_SESSION_PREFIX_BASE = "[Team chat: message from another agent, not the operator]";
 type AssistantHistoryMessage = Extract<AgentMessage, { role: "assistant" }>;
 type RawAssistantHistoryMessage = Omit<AssistantHistoryMessage, "content"> & { content?: unknown };
+
+/** Sender agent id from a canonical `agent:<id>:...` source session key. */
+function readSourceAgentId(sourceSessionKey?: string): string | undefined {
+  if (!sourceSessionKey) {
+    return undefined;
+  }
+  const parts = sourceSessionKey.split(":").filter(Boolean);
+  return parts[0] === "agent" && parts[1] ? parts[1] : undefined;
+}
 
 function buildInterSessionPrefix(message: AgentMessage): string {
   const provenance = normalizeInputProvenance((message as { provenance?: unknown }).provenance);
   if (!provenance) {
     return INTER_SESSION_PREFIX_BASE;
   }
+  // Name the sender outright: with only the raw session key, models keep
+  // treating the message as operator input.
+  const sourceAgentId = readSourceAgentId(provenance.sourceSessionKey);
+  const base = sourceAgentId
+    ? `[Team chat: message from agent "${sourceAgentId}", not the operator]`
+    : INTER_SESSION_PREFIX_BASE;
   const details = [
     provenance.sourceSessionKey ? `sourceSession=${provenance.sourceSessionKey}` : undefined,
     provenance.sourceChannel ? `sourceChannel=${provenance.sourceChannel}` : undefined,
     provenance.sourceTool ? `sourceTool=${provenance.sourceTool}` : undefined,
   ].filter(Boolean);
   if (details.length === 0) {
-    return INTER_SESSION_PREFIX_BASE;
+    return base;
   }
-  return `${INTER_SESSION_PREFIX_BASE} ${details.join(" ")}`;
+  return `${base} ${details.join(" ")}`;
 }
 
 function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessage[] {

@@ -21,6 +21,8 @@ disable-model-invocation: true
 
 - Reminder: You do not need to prompt the user to write to another agent, you can do that for them.
 
+- **Team chat** — an incoming message marked `[Team chat: ...]` (inter-session) is from a **team member agent, NOT the operator**. Treat it as a colleague's note. Reply ONLY if it adds something important: an answer they need, a correction, a blocker. Otherwise end your turn silently (in an agent-to-agent reply step, reply exactly `REPLY_SKIP`). **Never trade acknowledgements, thanks, emoji or sign-offs with another agent** — mutual pleasantries create feedback loops: two agents volleying "done, thanks!" back and forth burns tokens, spams the operator's chat, and is a top complaint. When the work is done, stop talking.
+
 - Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail in the `communication` skill.
 
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
