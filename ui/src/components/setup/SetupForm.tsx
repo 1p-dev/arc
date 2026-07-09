@@ -182,7 +182,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               <label className="text-sm font-medium text-foreground">Gateway URL</label>
               <input
                 className={inputCls}
-                placeholder="wss://openclaw.gateway"
+                placeholder="wss://gateway.example.com"
                 value={form.url}
                 onChange={(e) => set("url", e.target.value)}
                 autoFocus
