@@ -42,6 +42,35 @@ export async function setAuthProfileOrder(params: {
   });
 }
 
+/**
+ * An explicit per-provider order list is the COMPLETE rotation candidate set
+ * (resolveAuthProfileOrder deliberately never bypasses it), and the reorder
+ * writers never re-sync it. So when a NEW profile is stored for a provider
+ * that has an explicit order, append it -- otherwise connecting an account
+ * silently strands it outside rotation and off the usage surfaces.
+ */
+export function appendNewProfileToExplicitOrder(
+  store: AuthProfileStore,
+  profileId: string,
+  provider: string,
+): boolean {
+  if (!store.order) {
+    return false;
+  }
+  const providerAuthKey = normalizeProviderIdForAuth(provider);
+  let appended = false;
+  for (const [key, list] of Object.entries(store.order)) {
+    if (normalizeProviderIdForAuth(key) !== providerAuthKey) {
+      continue;
+    }
+    if (Array.isArray(list) && !list.includes(profileId)) {
+      list.push(profileId);
+      appended = true;
+    }
+  }
+  return appended;
+}
+
 export function upsertAuthProfile(params: {
   profileId: string;
   credential: AuthProfileCredential;
@@ -59,7 +88,11 @@ export function upsertAuthProfile(params: {
         ? { ...params.credential, token: normalizeSecretInput(params.credential.token) }
         : params.credential;
   const store = ensureAuthProfileStore(params.agentDir);
+  const isNew = !(params.profileId in store.profiles);
   store.profiles[params.profileId] = credential;
+  if (isNew) {
+    appendNewProfileToExplicitOrder(store, params.profileId, credential.provider);
+  }
   saveAuthProfileStore(store, params.agentDir);
 }
 
@@ -71,7 +104,11 @@ export async function upsertAuthProfileWithLock(params: {
   return await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
+      const isNew = !(params.profileId in store.profiles);
       store.profiles[params.profileId] = params.credential;
+      if (isNew) {
+        appendNewProfileToExplicitOrder(store, params.profileId, params.credential.provider);
+      }
       return true;
     },
   });
