@@ -149,6 +149,17 @@ function makeTimeTickFormatter(rangeMs: number): (ts: number) => string {
   };
 }
 
+/** Evenly spaced X ticks across the REQUESTED window. The axis domain is
+ *  pinned to the selected range (not the data extent) so switching 1h/6h/24h
+ *  visibly rescales the axis even while the store only holds a short history
+ *  (fresh deploy: every range returns the same half hour of samples, and with
+ *  a data-extent domain the times never changed -- the reported bug). */
+function makeWindowTicks(fromMs: number, toMs: number): number[] {
+  const span = toMs - fromMs;
+  const count = 5;
+  return Array.from({ length: count }, (_, i) => Math.round(fromMs + (span * i) / (count - 1)));
+}
+
 function tooltipLabel(ts: number): string {
   return new Date(ts).toLocaleString(undefined, {
     month: "short",
@@ -234,6 +245,9 @@ export default function SystemResources() {
 
   const [samples, setSamples] = useState<HistorySample[]>([]);
   const [events, setEvents] = useState<ResourceEventRow[]>([]);
+  // The window the charts' X axes span -- set together with the samples it
+  // was fetched for, so axis and data always move as one.
+  const [chartWindow, setChartWindow] = useState<{ fromMs: number; toMs: number } | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const fetchRef = useRef(0);
 
@@ -244,7 +258,8 @@ export default function SystemResources() {
 
   const doFetchHistory = useCallback(() => {
     if (!connected || !capable) return;
-    const fromMs = Date.now() - range.ms;
+    const toMs = Date.now();
+    const fromMs = toMs - range.ms;
     const id = ++fetchRef.current;
     void Promise.all([
       gw.request("system.resources.history", { fromMs, resolution: range.resolution }),
@@ -254,6 +269,7 @@ export default function SystemResources() {
         if (id !== fetchRef.current) return;
         if (historyRes.ok && historyRes.payload) {
           setSamples((historyRes.payload as { samples?: HistorySample[] }).samples ?? []);
+          setChartWindow({ fromMs, toMs });
           setHistoryError(null);
         } else {
           setHistoryError(historyRes.error?.message ?? "system.resources.history failed");
@@ -292,6 +308,14 @@ export default function SystemResources() {
     null;
 
   const fmtTick = makeTimeTickFormatter(range.ms);
+  // Pin both X axes to the fetched window (fall back to the data extent only
+  // before the first history response lands).
+  const xDomain = chartWindow
+    ? ([chartWindow.fromMs, chartWindow.toMs] as [number, number])
+    : (["dataMin", "dataMax"] as ["dataMin", "dataMax"]);
+  const xTicks = chartWindow
+    ? makeWindowTicks(chartWindow.fromMs, chartWindow.toMs)
+    : undefined;
   const hasMemSeries = samples.some((s) => s.memUsedBytes !== null);
   const hasCpuSeries = samples.some((s) => s.cpuPercent !== null);
 
@@ -446,7 +470,8 @@ export default function SystemResources() {
                   <XAxis
                     dataKey="atMs"
                     type="number"
-                    domain={["dataMin", "dataMax"]}
+                    domain={xDomain}
+                    ticks={xTicks}
                     tickFormatter={fmtTick}
                     tick={{ fontSize: 11 }}
                     stroke="hsl(var(--muted-foreground))"
@@ -548,7 +573,8 @@ export default function SystemResources() {
                   <XAxis
                     dataKey="atMs"
                     type="number"
-                    domain={["dataMin", "dataMax"]}
+                    domain={xDomain}
+                    ticks={xTicks}
                     tickFormatter={fmtTick}
                     tick={{ fontSize: 11 }}
                     stroke="hsl(var(--muted-foreground))"
