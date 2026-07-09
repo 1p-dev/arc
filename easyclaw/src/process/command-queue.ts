@@ -57,9 +57,14 @@ const COMMAND_QUEUE_STATE_KEY = Symbol.for("openclaw.commandQueueState");
  * Optional load-governor hook (#138 Phase 3): maps a lane's configured width
  * to an effective width at dispatch time. Registered by the resource governor
  * at gateway start; the queue itself never imports the governor (it is a
- * low-level leaf shared by every entrypoint).
+ * low-level leaf shared by every entrypoint). `stats` lets the governor count
+ * only narrowings that actually withhold queued work.
  */
-type LaneWidthGovernor = (lane: string, configured: number) => number;
+type LaneWidthGovernor = (
+  lane: string,
+  configured: number,
+  stats?: { queued: number; active: number },
+) => number;
 
 const queueState = resolveGlobalSingleton(COMMAND_QUEUE_STATE_KEY, () => ({
   gatewayDraining: false,
@@ -106,7 +111,10 @@ function resolveEffectiveMaxConcurrent(state: LaneState): number {
     return state.maxConcurrent;
   }
   try {
-    const governed = govern(state.lane, state.maxConcurrent);
+    const governed = govern(state.lane, state.maxConcurrent, {
+      queued: state.queue.length,
+      active: state.activeTaskIds.size,
+    });
     if (!Number.isFinite(governed)) {
       return state.maxConcurrent;
     }

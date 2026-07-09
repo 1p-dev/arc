@@ -1156,14 +1156,11 @@ export async function startGatewayServer(
       });
 
   // Load governor (#138 Phase 3): posture from the monitor's pressure state,
-  // enforced at the queue/spawn/cron choke points. Started after the monitor
-  // so its first reconcile sees a snapshot when one already exists.
-  const resourceGovernor: ResourceGovernor = minimalTestGateway
-    ? {
-        stop: () => {},
-        updateConfig: () => {},
-      }
-    : startResourceGovernor({ cfg: cfgAtStart });
+  // enforced at the queue/spawn/cron choke points. Visibility subscribers are
+  // installed BEFORE the governor starts — its initial reconcile fires a
+  // posture event when the gateway boots under pressure, and that first event
+  // must not go to an empty registry. Started after the monitor so the
+  // reconcile sees a snapshot when one already exists.
   const governorNoticesUnsub = minimalTestGateway ? null : installResourceGovernorNotices();
   const governorPostureUnsub = minimalTestGateway
     ? null
@@ -1176,12 +1173,19 @@ export async function startGatewayServer(
             previous: event.previous,
             mode: event.mode,
             stale: event.stale,
+            cause: event.cause,
             restrictions: event.restrictions,
             pressureState: event.pressureState,
           },
           { dropIfSlow: true },
         );
       });
+  const resourceGovernor: ResourceGovernor = minimalTestGateway
+    ? {
+        stop: () => {},
+        updateConfig: () => {},
+      }
+    : startResourceGovernor({ cfg: cfgAtStart });
 
   const healthCheckMinutes = cfgAtStart.gateway?.channelHealthCheckMinutes;
   const healthCheckDisabled = healthCheckMinutes === 0;

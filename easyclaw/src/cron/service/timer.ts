@@ -318,6 +318,13 @@ export function applyJobResult(
     }
   };
   job.state.runningAtMs = undefined;
+  // The job actually ran (whatever the outcome), so any governor deferral
+  // marker is stale. Cleared here because every execution path — timer,
+  // manual/forced run, startup catch-up — funnels its result through this
+  // function (#138 marker contract in types.ts).
+  job.state.governorDeferredAtMs = undefined;
+  job.state.governorDeferredReason = undefined;
+  job.state.governorDeferredCount = undefined;
   job.state.lastRunAtMs = result.startedAt;
   job.state.lastRunStatus = result.status;
   job.state.lastStatus = result.status;
@@ -644,11 +651,6 @@ export async function onTimer(state: CronServiceState) {
       for (const job of due) {
         job.state.runningAtMs = now;
         job.state.lastError = undefined;
-        if (job.state.governorDeferredAtMs !== undefined) {
-          job.state.governorDeferredAtMs = undefined;
-          job.state.governorDeferredReason = undefined;
-          job.state.governorDeferredCount = undefined;
-        }
       }
       await persist(state);
 
@@ -832,6 +834,11 @@ function isRunnableJob(params: {
     return false;
   }
   if (!params.allowCronMissedRunByLastRun || job.schedule.kind !== "cron") {
+    return false;
+  }
+  if (job.state.governorDeferredAtMs !== undefined) {
+    // The future nextRunAtMs is a deliberate load-governor deferral (#138),
+    // not a missed slot — replaying it at startup would bypass the deferral.
     return false;
   }
   let previousRunAtMs: number | undefined;

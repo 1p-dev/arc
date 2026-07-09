@@ -79,6 +79,7 @@ function governorEvent(overrides: Partial<GovernorPostureChangeEvent>): Governor
     pressureState: "high",
     mode: "enforce",
     stale: false,
+    cause: "pressure",
     snapshot: event({ kind: "notify", level: "high" }).snapshot,
     restrictions: ["background lanes narrowed to 1", "new background spawns paused"],
     ...overrides,
@@ -115,8 +116,34 @@ describe("formatGovernorNotice", () => {
     expect(cleared.text).toContain("pressure cleared");
 
     const stale = formatGovernorNotice(
-      governorEvent({ posture: "normal", previous: "shed", stale: true }),
+      governorEvent({ posture: "normal", previous: "shed", stale: true, cause: "stale" }),
     );
     expect(stale.text).toContain("stale");
+  });
+
+  it("does not claim restrictions were lifted after a dark-mode episode", () => {
+    const { text } = formatGovernorNotice(
+      governorEvent({ posture: "normal", previous: "shed", mode: "dark" }),
+    );
+    expect(text).toContain("nothing was restricted");
+    expect(text).not.toContain("restrictions lifted");
+  });
+
+  it("names the kill switch instead of claiming pressure cleared", () => {
+    const { text } = formatGovernorNotice(
+      governorEvent({ posture: "normal", previous: "halt", cause: "disabled" }),
+    );
+    expect(text).toContain("disabled by config");
+    expect(text).not.toContain("pressure cleared");
+  });
+
+  it("announces mid-stretch mode flips in both directions", () => {
+    const enforcing = formatGovernorNotice(governorEvent({ cause: "mode-change" }));
+    expect(enforcing.severity).toBe("warn");
+    expect(enforcing.text).toContain("ENFORCING");
+
+    const observing = formatGovernorNotice(governorEvent({ cause: "mode-change", mode: "dark" }));
+    expect(observing.severity).toBe("info");
+    expect(observing.text).toContain("observe mode");
   });
 });

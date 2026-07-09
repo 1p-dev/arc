@@ -23,7 +23,7 @@ import {
   resolveAgentOutboundTarget,
 } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
-import { checkGovernor } from "../../infra/resource-governor.js";
+import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { CommandLane } from "../../process/lanes.js";
 import { classifySessionKeyShape, normalizeAgentId } from "../../routing/session-key.js";
@@ -43,7 +43,11 @@ import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
 import { resolveAssistantAvatarUrl } from "../control-ui-shared.js";
 import { ADMIN_SCOPE } from "../method-scopes.js";
-import { GATEWAY_CLIENT_CAPS, hasGatewayClientCap } from "../protocol/client-info.js";
+import {
+  GATEWAY_CLIENT_CAPS,
+  GATEWAY_CLIENT_IDS,
+  hasGatewayClientCap,
+} from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
@@ -324,6 +328,9 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
+    // May be rewritten by the load-governor gate below (control-message
+    // reroute); the dispatch at the bottom uses this, not request.lane.
+    let dispatchLane = request.lane;
     const normalizedSpawned = normalizeSpawnedRunMetadata({
       groupId: request.groupId,
       groupChannel: request.groupChannel,
@@ -568,21 +575,26 @@ export const agentHandlers: GatewayRequestHandlers = {
         return;
       }
       // Load-governor spawn admission (#138 Phase 3). This handler is the one
-      // funnel every background-spawn path crosses (sessions_spawn, the
-      // subagent runtime seam, the loopback backend); interactive user
-      // messages never reach it. The predicate targets NEW background work
-      // only: lane=subagent without a registered run is a spawn (steer and
-      // announce hit sessions that HAVE a registered run — those are how load
-      // gets shed, never gate them), and a brand-new subagent/acp-shaped
-      // session is a seam spawn (the tool path pre-creates its child entry,
-      // so isNewSession alone is not a spawn signal). Denial happens before
-      // markAcceptPending and before any dedupe entry, so a retry after
-      // pressure clears re-evaluates cleanly.
+      // funnel every embedded background-spawn path crosses (sessions_spawn,
+      // the subagent runtime seam, the loopback backend); interactive user
+      // messages never reach the predicate. Targets NEW background work only:
+      // lane=subagent without a registered run is a spawn (steer and announce
+      // hit sessions that HAVE a registered run — those are how load gets
+      // shed, never gate them). The second arm catches seam spawns (which
+      // pass no lane) by key shape, and is scoped to the gateway seam client
+      // so an operator UI send into a pruned-but-reopened subagent session is
+      // never misread as a spawn. Denial happens before markAcceptPending and
+      // before any dedupe entry, so a retry after pressure clears
+      // re-evaluates cleanly. (ACP spawns pre-create their session and are
+      // gated in spawnAcpDirect instead.)
       {
+        const hasRegisteredRun =
+          request.lane === CommandLane.Subagent &&
+          Boolean(getSubagentRunByChildSessionKey(canonicalKey));
+        const isSeamClient = client?.connect?.client?.id === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT;
         const looksLikeSpawn =
-          (request.lane === CommandLane.Subagent &&
-            !getSubagentRunByChildSessionKey(canonicalKey)) ||
-          (isNewSession && /:(subagent|acp):/.test(canonicalKey));
+          (request.lane === CommandLane.Subagent && !hasRegisteredRun) ||
+          (isNewSession && isSeamClient && /:(subagent|acp):/.test(canonicalKey));
         if (looksLikeSpawn) {
           const admission = checkGovernor("subagent-spawn", {
             sessionKey: canonicalKey,
@@ -603,6 +615,19 @@ export const agentHandlers: GatewayRequestHandlers = {
               ),
             );
             return;
+          }
+        } else if (hasRegisteredRun) {
+          // Control messages (steer/announce to a live child) must not starve
+          // behind the narrowed subagent lane while the governor is shedding:
+          // they are how load gets reduced. Reroute them to the nested lane
+          // (exempt from narrowing) only while actively enforcing.
+          const governor = getResourceGovernorStatus();
+          if (
+            governor.enabled &&
+            governor.mode === "enforce" &&
+            (governor.posture === "shed" || governor.posture === "halt")
+          ) {
+            dispatchLane = CommandLane.Nested;
           }
         }
       }
@@ -874,7 +899,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         bestEffortDeliver,
         messageChannel: originMessageChannel,
         runId,
-        lane: request.lane,
+        lane: dispatchLane,
         extraSystemPrompt: request.extraSystemPrompt,
         internalEvents: request.internalEvents,
         inputProvenance,

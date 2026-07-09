@@ -9,7 +9,7 @@ import {
   pruneLegacyStoreKeys,
   resolveGatewaySessionStoreTarget,
 } from "../gateway/session-utils.js";
-import { checkGovernor } from "../infra/resource-governor.js";
+import { checkGovernor, getResourceGovernorStatus } from "../infra/resource-governor.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import {
   isValidAgentId,
@@ -405,15 +405,19 @@ export async function spawnSubagentDirect(
   // Load-governor admission (#138 Phase 3), checked here in the validation
   // phase so the tool path gets a clean typed refusal before any session
   // mutation. The gateway `agent` handler holds the authoritative gate (seam
-  // and loopback spawns bypass this function entirely).
-  const governorAdmission = checkGovernor("subagent-spawn", {
-    requesterSessionKey: requesterInternalKey,
-  });
-  if (!governorAdmission.allow) {
-    return {
-      status: "forbidden",
-      error: governorAdmission.reason ?? "new spawns are paused by the load governor",
-    };
+  // and loopback spawns bypass this function entirely) and does the dark-mode
+  // observation for this path — checking here too would double-count, so this
+  // belt only runs when the governor is actually enforcing.
+  if (getResourceGovernorStatus().mode === "enforce") {
+    const governorAdmission = checkGovernor("subagent-spawn", {
+      requesterSessionKey: requesterInternalKey,
+    });
+    if (!governorAdmission.allow) {
+      return {
+        status: "forbidden",
+        error: governorAdmission.reason ?? "new spawns are paused by the load governor",
+      };
+    }
   }
 
   const requesterAgentId = normalizeAgentId(

@@ -33,13 +33,14 @@ import {
 } from "../config/sessions.js";
 import { resolveSessionTranscriptFile } from "../config/sessions/transcript.js";
 import { callGateway } from "../gateway/call.js";
-import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { resolveConversationIdFromTargets } from "../infra/outbound/conversation-id.js";
 import {
   getSessionBindingService,
   isSessionBindingError,
   type SessionBindingRecord,
 } from "../infra/outbound/session-binding-service.js";
+import { checkGovernor } from "../infra/resource-governor.js";
+import { areSentryEnabled } from "../infra/sentry-wake.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   isSubagentSessionKey,
@@ -713,6 +714,21 @@ export async function spawnAcpDirect(
     return {
       status: "error",
       error: 'sessions_spawn streamTo="parent" requires an active requester session context.',
+    };
+  }
+
+  // Load-governor admission (#138 Phase 3). ACP spawns pre-create their
+  // session and dispatch the agent method with no lane, so the gateway
+  // funnel's spawn predicate never sees them — this validation-phase check is
+  // their ONLY gate (runs in dark mode too, for observation). ACP children
+  // are heavier than embedded subagents.
+  const governorAdmission = checkGovernor("subagent-spawn", {
+    requesterSessionKey: requesterInternalKey,
+  });
+  if (!governorAdmission.allow) {
+    return {
+      status: "forbidden",
+      error: governorAdmission.reason ?? "new spawns are paused by the load governor",
     };
   }
 

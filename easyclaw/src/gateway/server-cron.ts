@@ -376,27 +376,26 @@ export function buildGatewayCronService(params: {
       });
     },
     planGovernorDeferral: ({ jobs, nowMs }) => {
-      // One posture decision per tick batch; the governor records visibility
-      // events and handles dark mode (wouldDeny=true, allow=true) itself.
-      const decision = checkGovernor("cron");
-      if (!decision.wouldDeny || decision.allow) {
+      // Partition exemptions FIRST: a tick whose due batch is entirely
+      // exempt must not consult (and thus not count) a governor decision —
+      // nothing would be deferred. One posture decision per tick batch; the
+      // governor records visibility events and handles dark mode
+      // (wouldDeny=true, allow=true) itself.
+      const deferrable = jobs.filter((job) => !isGovernorExemptCronJob(job));
+      if (deferrable.length === 0) {
         return { run: jobs, defer: [] };
       }
-      const run: CronJob[] = [];
-      const defer: Array<{ job: CronJob; reason: string; resumeAtMs: number }> = [];
-      const reason = decision.reason ?? "memory pressure: run deferred by the load governor";
-      let staggerIndex = 0;
-      for (const job of jobs) {
-        if (isGovernorExemptCronJob(job)) {
-          run.push(job);
-          continue;
-        }
-        defer.push({
-          job,
-          reason,
-          resumeAtMs: nowMs + GOVERNOR_CRON_RECHECK_MS + GOVERNOR_CRON_STAGGER_MS * staggerIndex++,
-        });
+      const decision = checkGovernor("cron");
+      if (decision.allow) {
+        return { run: jobs, defer: [] };
       }
+      const reason = decision.reason ?? "memory pressure: run deferred by the load governor";
+      const run = jobs.filter((job) => isGovernorExemptCronJob(job));
+      const defer = deferrable.map((job, index) => ({
+        job,
+        reason,
+        resumeAtMs: nowMs + GOVERNOR_CRON_RECHECK_MS + GOVERNOR_CRON_STAGGER_MS * index,
+      }));
       return { run, defer };
     },
     log: getChildLogger({ module: "cron", storePath }),

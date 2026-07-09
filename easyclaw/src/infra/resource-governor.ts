@@ -87,6 +87,8 @@ export interface GovernorPostureChangeEvent {
   mode: GovernorMode;
   /** True when the change came from stale-snapshot decay, not a sample. */
   stale: boolean;
+  /** Why the event fired — drives honest card wording. */
+  cause: "pressure" | "stale" | "disabled" | "mode-change";
   snapshot: ResourceSnapshot | null;
   /** Human-readable summary of what is (or would be) restricted. */
   restrictions: string[];
@@ -148,13 +150,19 @@ type PostureSubscriber = (event: GovernorPostureChangeEvent) => void;
 const sharedState = resolveGlobalSingleton(RESOURCE_GOVERNOR_STATE_KEY, () => ({
   resolved: null as ResolvedGovernorConfig | null,
   lastPosture: "normal" as GovernorPosture,
+  lastMode: "dark" as GovernorMode,
   postureSinceMs: null as number | null,
   postureSubscribers: new Set<PostureSubscriber>(),
   /** choke (or "lane:<name>") -> restricted decisions this posture stretch. */
   decisionCounts: new Map<string, number>(),
   /** chokes already recorded as a history event this posture stretch. */
   notedDecisions: new Set<string>(),
-  lastPacedWorkerSpawnMs: 0,
+  /**
+   * Last ALLOWED worker-pacing check, updated in both modes: enforce
+   * consumes it as the pacing slot; dark mode reads it so would-pace
+   * decisions are observable during a soak.
+   */
+  lastWorkerSpawnCheckMs: 0,
   /** Cleanup for a previously started governor (in-process restarts). */
   activeCleanup: null as (() => void) | null,
 }));
@@ -264,22 +272,35 @@ function noteRestrictedDecision(
     return;
   }
   sharedState.notedDecisions.add(key);
-  recordResourceEvent("governor-decision", {
-    choke: key,
-    posture,
-    mode,
-    action: mode === "enforce" ? "restricted" : "would-restrict",
-    ...detail,
-  });
+  try {
+    recordResourceEvent("governor-decision", {
+      choke: key,
+      posture,
+      mode,
+      action: mode === "enforce" ? "restricted" : "would-restrict",
+      ...detail,
+    });
+  } catch (err) {
+    // Fail open: a store write error (disk full during the very incident
+    // this feature handles) must never escape into a decision — the spawn
+    // gate call sites have no catch of their own by design.
+    log.warn(`governor decision event dropped: ${String(err)}`);
+  }
 }
 
 /**
  * Lane-width hook for the command queue's pump loop. Must stay cheap and
  * allocation-free on the "no restriction" path — it runs per dispatch
  * iteration. Returns the configured width unless the posture narrows this
- * lane in enforce mode; dark mode counts the first would-narrow per lane.
+ * lane in enforce mode. Decisions are counted only when the narrowed width
+ * actually withholds queued work (stats provided by the pump) — an idle
+ * lane being narrower on paper restricts nothing.
  */
-export function governLaneWidth(lane: string, configured: number): number {
+export function governLaneWidth(
+  lane: string,
+  configured: number,
+  stats?: { queued: number; active: number },
+): number {
   const cfg = activeConfig();
   if (!cfg.enabled || !GOVERNED_LANES.has(lane)) {
     return configured;
@@ -293,12 +314,14 @@ export function governLaneWidth(lane: string, configured: number): number {
   if (narrowed >= configured) {
     return configured;
   }
-  noteRestrictedDecision(`lane:${lane}`, posture, cfg.mode, {
-    lane,
-    configured,
-    narrowed,
-    memoryFraction: snapshot?.memory.fraction ?? null,
-  });
+  if (stats && stats.queued > 0 && stats.active >= narrowed) {
+    noteRestrictedDecision(`lane:${lane}`, posture, cfg.mode, {
+      lane,
+      configured,
+      narrowed,
+      memoryFraction: snapshot?.memory.fraction ?? null,
+    });
+  }
   return cfg.mode === "enforce" ? narrowed : configured;
 }
 
@@ -364,8 +387,16 @@ export function checkGovernor(
       }
       break;
     case "worker-pacing":
-      if (POSTURE_RANK[posture] >= POSTURE_RANK.conserve) {
-        const sinceLast = nowMs - sharedState.lastPacedWorkerSpawnMs;
+      if (POSTURE_RANK[posture] >= POSTURE_RANK.shed) {
+        // At shed/halt the claim gate refuses every spawn anyway — deny hard
+        // here instead of burning the pacing slot on doomed attempts.
+        restricted = true;
+        retryAfterMs = DENIAL_RETRY_MS;
+        reason =
+          `${line}: the load governor is pausing new worker spawns; ` +
+          `retry in ~${Math.round(DENIAL_RETRY_MS / 1000)}s or wait for pressure to clear`;
+      } else if (posture === "conserve") {
+        const sinceLast = nowMs - sharedState.lastWorkerSpawnCheckMs;
         if (sinceLast < WORKER_PACING_INTERVAL_MS) {
           restricted = true;
           retryAfterMs = WORKER_PACING_INTERVAL_MS - sinceLast;
@@ -373,10 +404,12 @@ export function checkGovernor(
             `${line}: the load governor is pacing worker spawns ` +
             `(min ${Math.round(WORKER_PACING_INTERVAL_MS / 1000)}s apart); ` +
             `retry in ~${Math.max(1, Math.round(retryAfterMs / 1000))}s`;
-        } else if (cfg.mode === "enforce") {
-          // This spawn consumes the pacing slot (enforce only — dark mode
-          // must not change behaviour, including this timestamp).
-          sharedState.lastPacedWorkerSpawnMs = nowMs;
+        } else {
+          // Allowed check stamps the slot in BOTH modes: enforce consumes it
+          // as the pace, dark mode needs it so would-pace decisions are
+          // observable during a soak (behaviour is still identical — dark
+          // always allows).
+          sharedState.lastWorkerSpawnCheckMs = nowMs;
         }
       }
       break;
@@ -425,11 +458,12 @@ export function resetResourceGovernorForTests(): void {
   sharedState.activeCleanup?.();
   sharedState.resolved = null;
   sharedState.lastPosture = "normal";
+  sharedState.lastMode = "dark";
   sharedState.postureSinceMs = null;
   sharedState.postureSubscribers.clear();
   sharedState.decisionCounts.clear();
   sharedState.notedDecisions.clear();
-  sharedState.lastPacedWorkerSpawnMs = 0;
+  sharedState.lastWorkerSpawnCheckMs = 0;
 }
 
 // ── The runner ──────────────────────────────────────────────────────────────
@@ -450,58 +484,89 @@ export function startResourceGovernor(opts: { cfg?: OpenClawConfig }): ResourceG
   let timer: NodeJS.Timeout | null = null;
 
   const reconcile = (trigger: "pressure-change" | "timer" | "config") => {
+    let event: GovernorPostureChangeEvent;
+    let previousStretchDecisions: Record<string, number>;
     try {
       const nowMs = Date.now();
       const { posture, pressureState, stale, snapshot } = getGovernorPosture(nowMs);
+      const cfg = activeConfig();
       const previous = sharedState.lastPosture;
-      if (posture === previous) {
+      const previousMode = sharedState.lastMode;
+      // Keyed on (posture, mode): a dark<->enforce flip mid-stretch changes
+      // what every decision means, so it must reset the counters and be
+      // visible like any other transition. At normal posture the mode is
+      // irrelevant (nothing restricted or observed) — track it silently so
+      // boots and idle-time config edits stay quiet.
+      if (posture === previous && (cfg.mode === previousMode || posture === "normal")) {
+        sharedState.lastMode = cfg.mode;
         return;
       }
-      const cfg = activeConfig();
-      const decisions = Object.fromEntries(sharedState.decisionCounts);
+      const cause: GovernorPostureChangeEvent["cause"] = !cfg.enabled
+        ? "disabled"
+        : posture === previous
+          ? "mode-change"
+          : stale
+            ? "stale"
+            : "pressure";
+      previousStretchDecisions = Object.fromEntries(sharedState.decisionCounts);
       sharedState.lastPosture = posture;
+      sharedState.lastMode = cfg.mode;
       sharedState.postureSinceMs = nowMs;
       sharedState.decisionCounts.clear();
       sharedState.notedDecisions.clear();
-      const restrictions = restrictionsForPosture(posture);
-      recordResourceEvent("governor", {
-        from: previous,
-        to: posture,
-        pressureState,
-        mode: cfg.mode,
-        stale,
-        trigger,
-        restrictions,
-        previousStretchDecisions: decisions,
-        memoryFraction: snapshot?.memory.fraction ?? null,
-      });
       log.info(
-        `posture ${previous} -> ${posture} (${cfg.mode}${stale ? ", stale decay" : ""}, trigger ${trigger})`,
+        `posture ${previous} -> ${posture} (${previousMode} -> ${cfg.mode}, cause ${cause}, trigger ${trigger})`,
       );
-      const event: GovernorPostureChangeEvent = {
+      event = {
         atMs: nowMs,
         posture,
         previous,
         pressureState,
         mode: cfg.mode,
         stale,
+        cause,
         snapshot,
-        restrictions,
+        restrictions: restrictionsForPosture(posture),
       };
-      for (const subscriber of sharedState.postureSubscribers) {
-        try {
-          subscriber(event);
-        } catch (err) {
-          log.warn(`posture subscriber failed: ${String(err)}`);
-        }
+    } catch (err) {
+      // Fail open: a governor bug must never take the reconcile loop down.
+      log.warn(`governor reconcile failed: ${String(err)}`);
+      return;
+    }
+    // Side effects AFTER the state commit, each individually guarded: a
+    // throwing store write must not swallow the lane re-drain or the
+    // visibility fan-out (the next tick early-returns on unchanged state, so
+    // a skipped effect would never re-run for this transition).
+    try {
+      recordResourceEvent("governor", {
+        from: event.previous,
+        to: event.posture,
+        pressureState: event.pressureState,
+        mode: event.mode,
+        stale: event.stale,
+        cause: event.cause,
+        trigger,
+        restrictions: event.restrictions,
+        previousStretchDecisions,
+        memoryFraction: event.snapshot?.memory.fraction ?? null,
+      });
+    } catch (err) {
+      log.warn(`governor posture event dropped: ${String(err)}`);
+    }
+    for (const subscriber of sharedState.postureSubscribers) {
+      try {
+        subscriber(event);
+      } catch (err) {
+        log.warn(`posture subscriber failed: ${String(err)}`);
       }
+    }
+    try {
       // Loosening never self-propagates: the pump only runs on
       // enqueue/completion, so kick every lane. Harmless on tightening (the
       // pump re-checks the width per dispatch iteration).
       redrainAllLanes();
     } catch (err) {
-      // Fail open: a governor bug must never take the reconcile loop down.
-      log.warn(`governor reconcile failed: ${String(err)}`);
+      log.warn(`governor redrain failed: ${String(err)}`);
     }
   };
 

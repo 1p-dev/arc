@@ -127,13 +127,37 @@ export function formatGovernorNotice(event: GovernorPostureChangeEvent): {
       ? ` (memory ${Math.round(event.snapshot.memory.fraction * 100)}%)`
       : "";
   if (event.posture === "normal") {
-    const cause = event.stale ? "resource readings went stale (failing open)" : "pressure cleared";
+    // Honest release wording: dark mode never restricted anything, and a
+    // kill-switch disable is not "pressure cleared".
+    if (event.cause === "disabled") {
+      return {
+        text: "Load governor: disabled by config; no further load governing.",
+        severity: "info",
+      };
+    }
+    const cause =
+      event.cause === "stale" ? "resource readings went stale (failing open)" : "pressure cleared";
+    if (event.mode === "dark") {
+      return {
+        text: `Load governor (observe mode): ${cause}; the observation episode ended — nothing was restricted.`,
+        severity: "info",
+      };
+    }
     return {
       text: `Load governor: restrictions lifted — ${cause}; background work resumed.`,
       severity: "info",
     };
   }
   const what = event.restrictions.join(", ");
+  if (event.cause === "mode-change") {
+    return {
+      text:
+        event.mode === "enforce"
+          ? `Load governor: switched from observing to ENFORCING${pct}: ${what}. Interactive chats are unaffected.`
+          : `Load governor: switched from enforcing to observe mode${pct}; restrictions released, decisions are recorded only.`,
+      severity: event.mode === "enforce" ? "warn" : "info",
+    };
+  }
   if (event.mode === "dark") {
     return {
       text:

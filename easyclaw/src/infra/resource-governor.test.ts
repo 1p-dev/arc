@@ -148,6 +148,19 @@ describe("dark mode", () => {
     const status = getResourceGovernorStatus();
     expect(status.decisions["subagent-spawn"]).toBe(2);
   });
+
+  it("observes would-pace decisions without changing behaviour", () => {
+    start(); // dark
+    setResourceMonitorSnapshotForTests(snapshot("elevated"));
+    const first = checkGovernor("worker-pacing");
+    expect(first.allow).toBe(true);
+    expect(first.wouldDeny).toBe(false);
+    const second = checkGovernor("worker-pacing");
+    // Within the pacing window: observable as would-deny, still allowed.
+    expect(second.allow).toBe(true);
+    expect(second.wouldDeny).toBe(true);
+    expect(getResourceGovernorStatus().decisions["worker-pacing"]).toBe(1);
+  });
 });
 
 describe("enforce mode", () => {
@@ -182,6 +195,14 @@ describe("enforce mode", () => {
     expect(second.allow).toBe(false);
     expect(second.retryAfterMs).toBeGreaterThan(0);
     expect(second.reason).toContain("pacing worker spawns");
+  });
+
+  it("hard-denies worker spawns at shed instead of burning the pacing slot", () => {
+    start({ mode: "enforce" });
+    setResourceMonitorSnapshotForTests(snapshot("high"));
+    const decision = checkGovernor("worker-pacing");
+    expect(decision.allow).toBe(false);
+    expect(decision.reason).toContain("pausing new worker spawns");
   });
 
   it("narrows governed lanes and leaves the rest alone", () => {
@@ -235,6 +256,7 @@ describe("posture change events", () => {
     expect(events).toHaveLength(1);
     expect(events[0]?.posture).toBe("shed");
     expect(events[0]?.previous).toBe("normal");
+    expect(events[0]?.cause).toBe("pressure");
     expect(events[0]?.restrictions.length).toBeGreaterThan(0);
 
     checkGovernor("job-claim");
@@ -259,7 +281,31 @@ describe("posture change events", () => {
 
     running.updateConfig(cfg({ enabled: false, mode: "enforce" }));
     expect(events.at(-1)?.posture).toBe("normal");
+    expect(events.at(-1)?.cause).toBe("disabled");
     expect(checkGovernor("subagent-spawn").allow).toBe(true);
+    unsubscribe();
+  });
+
+  it("makes a dark->enforce flip mid-stretch visible and resets counters", () => {
+    const events: GovernorPostureChangeEvent[] = [];
+    const unsubscribe = onGovernorPostureChange((event) => events.push(event));
+    const running = start(); // dark
+    setResourceMonitorSnapshotForTests(snapshot("high"));
+    running.updateConfig(cfg());
+    expect(events.at(-1)?.posture).toBe("shed");
+    expect(events.at(-1)?.mode).toBe("dark");
+
+    checkGovernor("job-claim");
+    expect(getResourceGovernorStatus().decisions["job-claim"]).toBe(1);
+
+    running.updateConfig(cfg({ mode: "enforce" }));
+    expect(events.at(-1)?.cause).toBe("mode-change");
+    expect(events.at(-1)?.mode).toBe("enforce");
+    expect(events.at(-1)?.posture).toBe("shed");
+    // Counters reset: post-flip denials are counted (and recorded) as
+    // enforced, not inherited from the dark stretch.
+    expect(getResourceGovernorStatus().decisions["job-claim"]).toBeUndefined();
+    expect(checkGovernor("job-claim").allow).toBe(false);
     unsubscribe();
   });
 });
