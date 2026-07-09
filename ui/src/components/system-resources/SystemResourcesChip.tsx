@@ -132,19 +132,24 @@ export function SystemResourcesChip() {
         title={title}
         aria-label="System resources"
       >
+        {/* Mirror the sibling indicators' vertical rhythm exactly: a 20px
+            (h-5) top slot where their icons sit, the 6px (h-1.5) gap slot
+            occupied by the divider dash, and the text-xs number row on the
+            same baseline as their readouts. */}
         <span
-          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${memClass}`}
+          className={`h-5 flex items-center text-xs font-bold tabular-nums tracking-tight leading-none ${memClass}`}
         >
           {stale ? "·" : memStr}
         </span>
-        <span
-          aria-hidden
-          className={`w-2.5 border-t my-[3px] ${
-            open
-              ? "border-[hsl(var(--foreground)/0.35)]"
-              : "border-[hsl(var(--topbar-icon-color)/0.35)]"
-          }`}
-        />
+        <span aria-hidden className="h-1.5 w-2.5 flex items-center">
+          <span
+            className={`w-full border-t ${
+              open
+                ? "border-[hsl(var(--foreground)/0.5)]"
+                : "border-[hsl(var(--topbar-icon-color)/0.5)]"
+            }`}
+          />
+        </span>
         <span
           className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cpuClass}`}
         >
