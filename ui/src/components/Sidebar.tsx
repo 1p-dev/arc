@@ -1013,16 +1013,6 @@ export default function Sidebar() {
     setGravatarFailed(false);
   }, [uploadedAvatarSrc, derivedAvatarUrl]);
 
-  useEffect(() => {
-    const onAutomations = AUTOMATIONS_PATHS.some(
-      (p) => location.pathname === p || location.pathname.startsWith(p + "/"),
-    );
-    if (onAutomations) {
-      setOpenMenu("/automations");
-      localStorage.setItem(OPEN_MENU_KEY, "/automations");
-    }
-  }, [location.pathname]);
-
   // Settings pages are dense: auto-collapse the sidebar on entry and restore
   // whatever state it had once the operator navigates away.
   const collapsedBeforeSettingsRef = useRef<boolean | null>(null);
@@ -1071,6 +1061,32 @@ export default function Sidebar() {
   ];
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
   const isDevItemActive = advancedItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const isAutomationsItemActive = AUTOMATIONS_PATHS.some(
+    (p) => location.pathname === p || location.pathname.startsWith(p + "/"),
+  );
+
+  // The route's parent menu section follows navigation: landing anywhere
+  // inside a section — from its own child rows, an in-page link, or a deep
+  // link — opens that section (and, for Advanced, the Manage section it
+  // nests in) so the sidebar always shows where you are. Only navigation
+  // re-runs this, so manually closing a section while sitting on one of its
+  // pages sticks until the next route change.
+  useEffect(() => {
+    const open = (key: string) => {
+      setOpenMenu(key);
+      localStorage.setItem(OPEN_MENU_KEY, key);
+    };
+    if (isAutomationsItemActive) {
+      open("/automations");
+    } else if (isDevItemActive) {
+      open("manage");
+      setAdvancedSubOpen(true);
+    } else if (isManageItemActive) {
+      open("manage");
+    }
+    // location.pathname is a dep in its own right so moving BETWEEN two
+    // children of the same section still re-asserts that section open.
+  }, [location.pathname, isAutomationsItemActive, isDevItemActive, isManageItemActive]);
 
   // "New chat" lights up only when the chat surface shows a BLANK chat; an
   // open session highlights its own row in the recent list instead.
@@ -1104,7 +1120,7 @@ export default function Sidebar() {
           const isActive = item.to === "/"
             ? isNewChatActive
             : item.to === "/automations"
-              ? AUTOMATIONS_PATHS.some((p) => location.pathname === p || location.pathname.startsWith(p + "/"))
+              ? isAutomationsItemActive
               : location.pathname === item.to;
           // A parent whose CHILD is the current page shows the light accent
           // bar; the child row itself carries the primary selected colour.
