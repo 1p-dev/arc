@@ -35,6 +35,8 @@ Note: this is **not** the same as the platform `fold.search` gateway method (tha
 
 **To reach the operator when they are not watching** (from a flow, cron, job, or async context), and to set up channels (Telegram, Slack, WhatsApp, email), read the `communication` skill.
 
+**On memory-pressure warnings, or before heavy parallel/background work, load `resource-guard`** -- `oc_resource_status` shows the container's live envelope; the skill is the load-shedding playbook.
+
 **Match the user's technical level.** Default to middle-technical: mix plain language with terminology, explain tricky bits. Check `USER.md` -> Communication Preferences -- Technical fluency shifts the baseline; Expert in X pushes it up further.
 
 ## Memory
