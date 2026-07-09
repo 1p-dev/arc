@@ -166,20 +166,42 @@ function credTypeBadge(info: ProviderInfo): string {
   return "Profile";
 }
 
+/** Freemail providers whose domain identifies nothing about the account
+ *  owner -- safe to show in full on the providers list. Anything else
+ *  (company / personal domains, where the domain IS the identity) gets
+ *  partially masked like the local part. */
+const FREEMAIL_DOMAINS = new Set([
+  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
+  "yahoo.com", "icloud.com", "me.com", "proton.me", "protonmail.com",
+  "aol.com", "msn.com", "gmx.com", "gmx.net", "mail.com", "fastmail.com",
+]);
+
+/** Up to 4 leading chars, always hiding at least one. */
+function maskPart(part: string): string {
+  return part.length <= 2 ? part.slice(0, 1) : part.slice(0, Math.min(4, part.length - 1));
+}
+
 /** Partially censor an account identity for the always-visible providers
- *  list: "maxwell@gmail.com" -> "ma**@**il.com". Enough to recognise which
- *  account is signed in without exposing the full address to shoulder-surfers
- *  or screenshots; the provider detail panel still shows it in full. */
+ *  list. Freemail domains show in full ("alex**@gmail.com" style) since they
+ *  identify nothing; custom/company domains ARE the identity, so they mask
+ *  like the local part, keeping the TLD ("m**@exam**.com" style). Enough to
+ *  tell accounts apart at a glance without handing shoulder-surfers or
+ *  screenshots the whole address; the detail panel shows it in full. */
 function maskAccountIdentity(value: string): string {
   const at = value.indexOf("@");
   if (at > 0) {
     const local = value.slice(0, at);
     const domain = value.slice(at + 1);
-    const domainVisible = domain.length > 6 ? domain.slice(-6) : domain.slice(-Math.min(2, domain.length));
-    return `${local.slice(0, 2)}**@**${domainVisible}`;
+    if (FREEMAIL_DOMAINS.has(domain.toLowerCase())) {
+      return `${maskPart(local)}**@${domain}`;
+    }
+    const lastDot = domain.lastIndexOf(".");
+    const name = lastDot > 0 ? domain.slice(0, lastDot) : domain;
+    const tld = lastDot > 0 ? domain.slice(lastDot) : "";
+    return `${maskPart(local)}**@${maskPart(name)}**${tld}`;
   }
   if (value.length <= 4) return `${value.slice(0, 1)}**`;
-  return `${value.slice(0, 2)}**${value.slice(-2)}`;
+  return `${value.slice(0, 3)}**${value.slice(-3)}`;
 }
 
 /** Pick the OLDEST model in a pool. The newest ids are the ones most likely
