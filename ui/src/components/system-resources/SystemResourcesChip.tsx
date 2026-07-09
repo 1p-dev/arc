@@ -113,7 +113,7 @@ export function SystemResourcesChip() {
     <div className="relative animate-in fade-in zoom-in-90 duration-200" ref={triggerRef}>
       <button
         type="button"
-        className={`flex flex-col items-center justify-center cursor-pointer transition-opacity select-none px-2 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"} ${stale ? "opacity-60" : ""}`}
+        className={`flex flex-col items-center justify-center cursor-pointer transition-opacity select-none px-2 pb-[2px] h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"} ${stale ? "opacity-60" : ""}`}
         onClick={() => {
           const rect = triggerRef.current?.getBoundingClientRect();
           // Anchor to the header's border-box bottom (not the chip's rect):
@@ -141,10 +141,12 @@ export function SystemResourcesChip() {
         >
           {stale ? "·" : memStr}
         </span>
-        {/* Divider dash: symmetric 4px breathing room on both sides. */}
+        {/* Divider dash: the mem row's h-5 slot already leaves ~4px of empty
+            space under its centred text, so the dash carries NO top margin --
+            slot space (4px) above, mb (4px) below reads symmetric. */}
         <span
           aria-hidden
-          className={`w-2.5 my-[4px] border-t ${
+          className={`w-2.5 mb-[4px] border-t ${
             open
               ? "border-[hsl(var(--foreground)/0.5)]"
               : "border-[hsl(var(--topbar-icon-color)/0.5)]"
