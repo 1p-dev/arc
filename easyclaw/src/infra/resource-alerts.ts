@@ -134,6 +134,16 @@ export class ResourceAlertTracker {
       state === "high" && this.highSinceMs !== null && atMs - this.highSinceMs >= HIGH_PERSIST_MS;
     if (criticalNow || persistedHigh) {
       if (this.fire("open-chat", atMs)) {
+        // The open-chat delivery path carries its own critical notification,
+        // so a generic critical notify from the same tick would be a
+        // duplicate; drop it. (When open-chat is cooldown-suppressed the
+        // notify stays -- it is then the only critical signal.)
+        const duplicateNotify = actions.findIndex(
+          (a) => a.kind === "notify" && a.level === "critical",
+        );
+        if (duplicateNotify !== -1) {
+          actions.splice(duplicateNotify, 1);
+        }
         actions.push({
           kind: "open-chat",
           level: state,

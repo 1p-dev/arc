@@ -25,16 +25,17 @@ describe("ResourceAlertTracker", () => {
     const a2 = t.update("high", 20_000);
     expect(a2).toHaveLength(1);
     expect(a2[0]).toMatchObject({ kind: "notify", level: "high", tier: "normal" });
+    // The open-chat delivery carries its own critical notification, so the
+    // generic critical notify from the same tick is suppressed.
     const a3 = t.update("critical", 30_000);
-    expect(a3).toHaveLength(2);
-    expect(a3[0]).toMatchObject({ kind: "notify", level: "critical", tier: "critical" });
-    expect(a3[1]).toMatchObject({ kind: "open-chat", level: "critical" });
+    expect(a3).toHaveLength(1);
+    expect(a3[0]).toMatchObject({ kind: "open-chat", level: "critical" });
   });
 
-  it("a straight jump to critical fires critical notify + open-chat only", () => {
+  it("a straight jump to critical fires open-chat only", () => {
     const t = new ResourceAlertTracker();
     const actions = t.update("critical", 0);
-    expect(actions.map((a) => a.kind)).toEqual(["notify", "open-chat"]);
+    expect(actions.map((a) => a.kind)).toEqual(["open-chat"]);
     expect(actions[0].level).toBe("critical");
     // Decaying back down through high/elevated stays silent (covered).
     expect(t.update("high", 10_000)).toEqual([]);
@@ -48,8 +49,24 @@ describe("ResourceAlertTracker", () => {
     const actions = t.update("high", HIGH_PERSIST_MS);
     expect(actions).toHaveLength(1);
     expect(actions[0]).toMatchObject({ kind: "open-chat", level: "high", persistedHigh: true });
-    // Not again in the same episode, even at critical.
+    // Open-chat not again in the same episode; the later critical entry still
+    // notifies (nothing suppresses it -- no open-chat fired in that tick).
     expect(t.update("critical", HIGH_PERSIST_MS + 10_000).map((a) => a.kind)).toEqual(["notify"]);
+  });
+
+  it("keeps the critical notify when open-chat is cooldown-suppressed", () => {
+    const t = new ResourceAlertTracker();
+    // Episode 1: open-chat via persisted high (critical notify never fires).
+    t.update("high", 0);
+    t.update("high", HIGH_PERSIST_MS);
+    // Episode ends.
+    t.update("ok", HIGH_PERSIST_MS + MIN);
+    t.update("ok", HIGH_PERSIST_MS + MIN + EPISODE_RESET_MS);
+    // Episode 2 goes straight to critical while open-chat is still cooling
+    // down: the notify must survive as the only critical signal.
+    const actions = t.update("critical", HIGH_PERSIST_MS + 2 * MIN + EPISODE_RESET_MS);
+    expect(actions.map((a) => a.kind)).toEqual(["notify"]);
+    expect(actions[0].level).toBe("critical");
   });
 
   it("high persistence resets when pressure drops below high", () => {

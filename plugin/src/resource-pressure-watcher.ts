@@ -144,7 +144,9 @@ async function handleAlert(api: OpenClawPluginApi, event: ResourcePressureAlertE
     return;
   }
 
-  // Attended: bell notification with the one-click open-chat action.
+  // Attended: bell notification with the one-click open-chat action. The
+  // open-chat row itself is in-app only, so also send a critical notify for
+  // the external channels (the tracker suppressed the generic one).
   await notifyOpenChat({
     message: `🔴 Memory critically low: ${memoryLine(event)}. Open a chat to reduce load.`,
     prompt,
@@ -153,6 +155,15 @@ async function handleAlert(api: OpenClawPluginApi, event: ResourcePressureAlertE
     source: SOURCE,
     urgency: "critical",
   });
+  const result = await askOperator({
+    question:
+      `🔴 Memory critically low: ${memoryLine(event)}.${topConsumerLine(event)} ` +
+      `Open the app and use the "Reduce load" notification to engage the main agent.`,
+    source: SOURCE,
+    urgency: "critical",
+    expectReply: false,
+  });
+  await cancelOperatorRequest({ requestId: result.requestId, reason: "notify_only" });
 }
 
 /**
