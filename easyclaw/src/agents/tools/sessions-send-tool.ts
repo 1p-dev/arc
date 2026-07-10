@@ -76,7 +76,10 @@ export function createSessionsSendTool(opts?: {
     label: "Session Send",
     name: "sessions_send",
     description:
-      "Send a message into another session. Use sessionKey or label to identify the target.",
+      "Send a message into another agent session (team chat). Use sessionKey or label to identify the target. " +
+      "The target session wakes immediately and can reply. Works between any two visible sessions; no job required. " +
+      "Inside an orchestrated job team, prefer teammate_message (the job mailbox, jobId-scoped) for coordination notes; " +
+      "use this tool when you have no jobId or the recipient is outside the job.",
     parameters: SessionsSendToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;

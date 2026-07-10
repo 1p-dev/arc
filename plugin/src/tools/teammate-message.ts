@@ -8,7 +8,7 @@ export function createTeammateMessageTool(agentId?: string) {
     name: "teammate_message",
     label: "Send Message",
     description:
-      "Send a private async message to a job team member. The recipient reads it via teammate_inbox. To reach the human operator, use operator_ask (two-way) or operator_notify (one-way) instead -- those route to every channel the operator has configured.",
+      "Send a private async message to a job team member via the job mailbox. Job-scoped: requires the jobId of a job you belong to, and the recipient must be on that job's team. The recipient does NOT wake -- they read it via teammate_inbox on their next turn. No jobId (you are not a job worker), recipient outside the job, or you need them to act now: use oc_sessions_send to message their session directly instead. To reach the human operator, use operator_ask (two-way) or operator_notify (one-way) -- those route to every channel the operator has configured.",
     parameters: TeammateMessageInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
