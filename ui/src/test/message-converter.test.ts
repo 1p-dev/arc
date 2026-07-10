@@ -52,6 +52,40 @@ describe("message-converter compaction handling", () => {
   });
 });
 
+describe("message-converter team-chat identity", () => {
+  it("keeps the same UI id when a live preview becomes a durable transcript row", () => {
+    const teamChat = {
+      threadId: "thread-live",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:main",
+      deliveryMode: "wake" as const,
+      direction: "outgoing" as const,
+      runId: "target-run",
+    };
+    const preview = convertToThreadMessages([
+      {
+        role: "user",
+        content: "Please investigate",
+        messageId: "live-team-chat:call-1:0",
+        teamChat,
+      },
+    ]);
+    const durable = convertToThreadMessages([
+      {
+        role: "user",
+        content: "Please investigate",
+        messageId: "stored-message",
+        transcriptSeqs: [8],
+        teamChat,
+      },
+    ]);
+
+    expect(preview[0]?.id).toBe(durable[0]?.id);
+  });
+});
+
 describe("message-converter system entries", () => {
   it("routes a system-notice to the system slot from the raw openclawSystem field (no __openclaw.kind)", () => {
     // The paged history reader (chat.history.page) and the live broadcasters

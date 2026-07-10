@@ -1,35 +1,77 @@
+import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
-import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { type AgentEventPayload, getAgentRunContext } from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
+import {
+  normalizeTeamChatMessageDescriptor,
+  type TeamChatMessageDescriptor,
+} from "../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
-import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
-import { appendSystemEntry } from "./system-entry.js";
-import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
-import { markRunActive, markRunEnded } from "./active-runs.js";
 import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
+import { markRunActive, markRunEnded } from "./active-runs.js";
+import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
+import { classifyRunErrorToSystemEntry } from "./system-entry-classify.js";
+import { appendSystemEntry } from "./system-entry.js";
 
 const chatLifecycleLog = createSubsystemLogger("chat-lifecycle");
+import { resolveSessionActivity } from "./session-activity.js";
 import {
   deriveGatewaySessionLifecycleSnapshot,
   persistGatewaySessionLifecycleEvent,
 } from "./session-lifecycle-state.js";
-import { resolveSessionActivity } from "./session-activity.js";
 import { loadGatewaySessionRow, loadSessionEntry } from "./session-utils.js";
 import { formatForLog } from "./ws-log.js";
+
+const TEAM_CHAT_TOOL_NAMES = new Set([
+  "agent_chat",
+  "oc_agent_chat",
+  "sessions_send",
+  "oc_sessions_send",
+  "teammate_message",
+]);
+
+function readTeamChatToolMessages(data: Record<string, unknown>): TeamChatMessageDescriptor[] {
+  const toolName = typeof data.name === "string" ? data.name.trim().toLowerCase() : "";
+  if (!TEAM_CHAT_TOOL_NAMES.has(toolName)) return [];
+
+  const messages: TeamChatMessageDescriptor[] = [];
+  const seen = new Set<string>();
+  for (const source of [data.partialResult, data.result]) {
+    if (!source || typeof source !== "object" || Array.isArray(source)) continue;
+    const details = (source as { details?: unknown }).details;
+    if (!details || typeof details !== "object" || Array.isArray(details)) continue;
+    const candidates = (details as { teamChatMessages?: unknown }).teamChatMessages;
+    if (!Array.isArray(candidates)) continue;
+    for (const candidate of candidates) {
+      const normalized = normalizeTeamChatMessageDescriptor(candidate);
+      if (!normalized) continue;
+      const record = normalized.teamChat;
+      const key = [
+        record.threadId,
+        record.runId ?? "",
+        record.direction,
+        record.fromSessionKey,
+        record.toSessionKey ?? "",
+        normalized.message,
+      ].join("\u0000");
+      if (seen.has(key)) continue;
+      seen.add(key);
+      messages.push(normalized);
+      if (messages.length >= 8) return messages;
+    }
+  }
+  return messages;
+}
 
 function resolveSentryAckMaxChars(): number {
   try {
     const cfg = loadConfig();
-    return Math.max(
-      0,
-      cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS,
-    );
+    return Math.max(0, cfg.agents?.defaults?.sentry?.ackMaxChars ?? DEFAULT_SENTRY_ACK_MAX_CHARS);
   } catch {
     return DEFAULT_SENTRY_ACK_MAX_CHARS;
   }
@@ -767,18 +809,26 @@ export function createAgentEventHandler({
     const last = agentRunSeq.get(evt.runId) ?? 0;
     const isToolEvent = evt.stream === "tool";
     const toolVerbose = isToolEvent ? resolveToolVerboseLevel(evt.runId, sessionKey) : "off";
+    const teamChatMessages = isToolEvent ? readTeamChatToolMessages(evt.data) : [];
+    const toolAgentPayload =
+      isToolEvent && teamChatMessages.length > 0
+        ? {
+            ...agentPayload,
+            data: { ...agentPayload.data, teamChatMessages },
+          }
+        : agentPayload;
     // Build tool payload: strip result/partialResult unless verbose=full
     const toolPayload =
       isToolEvent && toolVerbose !== "full"
         ? (() => {
-            const data = evt.data ? { ...evt.data } : {};
+            const data = toolAgentPayload.data ? { ...toolAgentPayload.data } : {};
             delete data.result;
             delete data.partialResult;
             return sessionKey
               ? { ...eventForClients, sessionKey, data }
               : { ...eventForClients, data };
           })()
-        : agentPayload;
+        : toolAgentPayload;
     if (last > 0 && evt.seq !== last + 1) {
       broadcast("agent", {
         runId: eventRunId,

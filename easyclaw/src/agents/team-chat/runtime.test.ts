@@ -210,7 +210,90 @@ describe("agent chat runtime", () => {
     expect(gateway.mock.calls.filter(([request]) => request.method === "agent")).toHaveLength(0);
   });
 
-  it("returns immediately then wakes the sender once on the original external route", async () => {
+  it("reports the outgoing card before an explicit correlated wait completes", async () => {
+    const thread = openPair();
+    let resolveWait: ((value: { status: string }) => void) | undefined;
+    const wait = new Promise<{ status: string }>((resolve) => {
+      resolveWait = resolve;
+    });
+    const gateway = vi.fn(async (request: { method: string }) => {
+      if (request.method === "agent.wait") return await wait;
+      if (request.method === "chat.history") {
+        return {
+          messages: [
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Finished reply" }],
+              teamChat: {
+                threadId: thread.threadId,
+                fromAgentId: "researcher",
+                fromSessionKey: thread.targetSessionKey,
+                toAgentId: "main",
+                deliveryMode: "wake",
+                direction: "outgoing",
+                runId: "wait-run",
+              },
+            },
+          ],
+        };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const execute = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: config(),
+        callGateway: gateway as never,
+      },
+      {
+        spawnSubagent: vi.fn(async () => ({
+          status: "accepted" as const,
+          runId: "wait-run",
+          childSessionKey: thread.targetSessionKey,
+        })) as never,
+      },
+    );
+    const onUpdate = vi.fn();
+
+    const pending = execute(
+      {
+        action: "send",
+        threadId: thread.threadId,
+        message: "Show this immediately",
+        wait: true,
+        timeoutSeconds: 30,
+      },
+      onUpdate,
+    );
+
+    await vi.waitFor(() => {
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+    });
+    expect(onUpdate.mock.calls[0]?.[0]).toMatchObject({
+      details: {
+        status: "accepted",
+        runId: "wait-run",
+        teamChatMessages: [
+          {
+            message: "Show this immediately",
+            teamChat: { direction: "outgoing", runId: "wait-run" },
+          },
+        ],
+      },
+    });
+
+    resolveWait?.({ status: "ok" });
+    const result = await pending;
+    expect(result.details).toMatchObject({
+      reply: "Finished reply",
+      teamChatMessages: [
+        { teamChat: { direction: "outgoing" } },
+        { teamChat: { direction: "incoming" } },
+      ],
+    });
+  });
+
+  it("returns immediately by default then wakes the sender once on the original external route", async () => {
     const thread = openTeamChatThread({
       kind: "explicit",
       requesterAgentId: "main",
@@ -275,7 +358,6 @@ describe("agent chat runtime", () => {
       action: "send",
       threadId: thread.threadId,
       message: "Work in the background",
-      wait: false,
       jobId: "job-1",
       taskId: "task-1",
     });

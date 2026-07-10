@@ -54,6 +54,9 @@ interface AgentEventPayload {
     args?: Record<string, unknown>;
     result?: unknown;
     partialResult?: unknown;
+    /** Validated descriptors retained by the gateway when ordinary tool
+     *  result details are hidden at non-full verbosity. */
+    teamChatMessages?: unknown[];
     /** Lifecycle `error` frames: attempt-level failover error while the
      *  gateway's model-fallback loop retries under the same runId -- not the
      *  run's outcome. */
@@ -240,6 +243,7 @@ const MUTATION_RECONCILE_DELAY_MS = 300;
 const RUNNING_APPEND_RECONCILE_DELAY_MS = 600;
 const ACTIVITY_RECONCILE_DELAY_MS = 1_250;
 const ACTIVITY_RECONCILE_SILENCE_MS = 3_500;
+const LIVE_TEAM_CHAT_MESSAGE_PREFIX = "live-team-chat:";
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
@@ -767,6 +771,91 @@ function combineOlderServer(older: RawChatMessage[], server: RawChatMessage[]): 
   return filtered.length > 0 ? [...filtered, ...server] : server;
 }
 
+function sameTeamChatMessage(left: RawChatMessage, right: RawChatMessage): boolean {
+  const a = left.teamChat;
+  const b = right.teamChat;
+  if (!a || !b) return false;
+  return (
+    a.threadId === b.threadId &&
+    a.direction === b.direction &&
+    (a.runId ?? "") === (b.runId ?? "") &&
+    a.fromSessionKey === b.fromSessionKey &&
+    (a.toSessionKey ?? "") === (b.toSessionKey ?? "") &&
+    messageText(left) === messageText(right)
+  );
+}
+
+function sameTranscriptMessage(left: RawChatMessage, right: RawChatMessage): boolean {
+  if (left.messageId && right.messageId && left.messageId === right.messageId) return true;
+  const rightSeqs = new Set(right.transcriptSeqs ?? []);
+  if ((left.transcriptSeqs ?? []).some((seq) => rightSeqs.has(seq))) return true;
+  return (
+    (left.messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX) === true ||
+      right.messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX) === true) &&
+    sameTeamChatMessage(left, right)
+  );
+}
+
+function upsertTeamChatMessages(
+  current: RawChatMessage[],
+  incoming: RawChatMessage[],
+): RawChatMessage[] {
+  if (incoming.length === 0) return current;
+  let next = current;
+  for (const message of incoming) {
+    const index = next.findIndex((candidate) => sameTranscriptMessage(candidate, message));
+    if (index >= 0) {
+      if (next[index].messageId === message.messageId) continue;
+      const existingIsPreview = next[index].messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX);
+      const incomingIsPreview = message.messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX);
+      if (!existingIsPreview && incomingIsPreview) continue;
+      if (next === current) next = [...current];
+      next[index] = message;
+      continue;
+    }
+    if (next === current) next = [...current];
+    next.push(message);
+  }
+  return next;
+}
+
+function mapToolTeamChatMessages(
+  toolName: string,
+  toolCallId: string,
+  descriptors: unknown,
+): RawChatMessage[] {
+  const normalizedToolName = toolName.replace(/^oc_/, "");
+  if (
+    normalizedToolName !== "agent_chat" &&
+    normalizedToolName !== "sessions_send" &&
+    normalizedToolName !== "teammate_message"
+  ) {
+    return [];
+  }
+  if (!Array.isArray(descriptors)) return [];
+  const raw = descriptors.map((descriptor, index) => {
+    const record = descriptor && typeof descriptor === "object" && !Array.isArray(descriptor)
+      ? descriptor as Record<string, unknown>
+      : {};
+    return {
+      role: "user",
+      content: record.message,
+      timestamp: Date.now(),
+      teamChat: record.teamChat,
+      provenance: record.provenance,
+      __openclaw: {
+        id: `${LIVE_TEAM_CHAT_MESSAGE_PREFIX}${toolCallId}:${index}`,
+      },
+    };
+  });
+  return mapRawChatMessages(raw).filter((message) => Boolean(message.teamChat));
+}
+
+interface PushedTeamChatMessage {
+  message: RawChatMessage;
+  version: number;
+}
+
 /**
  * Append the clientId dedup marker to an outgoing message so optimistic sends
  * reconcile with the server echo on fetch. Applied to slash commands too: the
@@ -1212,6 +1301,12 @@ export function useChatSync(
   olderMessagesRef.current = olderMessages;
   const serverMessagesRef = useRef<RawChatMessage[]>(serverMessages);
   serverMessagesRef.current = serverMessages;
+  const pushedTeamChatMessagesRef = useRef<Map<string, PushedTeamChatMessage>>(new Map());
+  const pushedTeamChatVersionRef = useRef(0);
+  const provisionalTeamChatMessagesRef = useRef<Map<string, RawChatMessage>>(new Map());
+  const terminalTeamChatReconcileRef = useRef(false);
+  const historyFetchSequenceRef = useRef(0);
+  const latestAppliedHistoryFetchRef = useRef(0);
   const loadingOlderRef = useRef(false);
   // Session-level model override from gateway (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
@@ -1319,6 +1414,25 @@ export function useChatSync(
     displayedTextRef.current = "";
     streamToolsRef.current = [];
     lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+  }, []);
+
+  const ingestToolTeamChatEvent = useCallback((payload: AgentEventPayload) => {
+    const data = payload.data;
+    const toolCallId = data?.toolCallId;
+    const name = data?.name;
+    if (!toolCallId || !name) return;
+    const liveTeamChatMessages = mapToolTeamChatMessages(
+      name,
+      toolCallId,
+      data.teamChatMessages,
+    );
+    if (liveTeamChatMessages.length === 0) return;
+    for (const message of liveTeamChatMessages) {
+      if (message.messageId) {
+        provisionalTeamChatMessagesRef.current.set(message.messageId, message);
+      }
+    }
+    setServerMessages((prev) => upsertTeamChatMessages(prev, liveTeamChatMessages));
   }, []);
 
   const clearAutoContinuationPending = useCallback((reason: string, logSessionKey?: string) => {
@@ -1531,6 +1645,12 @@ export function useChatSync(
   useEffect(() => {
     setOlderMessages([]);
     setSessionModelFallback(null);
+    pushedTeamChatMessagesRef.current.clear();
+    pushedTeamChatVersionRef.current = 0;
+    provisionalTeamChatMessagesRef.current.clear();
+    terminalTeamChatReconcileRef.current = false;
+    historyFetchSequenceRef.current = 0;
+    latestAppliedHistoryFetchRef.current = 0;
     loadingOlderRef.current = false;
     clearAutoContinuationPending("session-change", sessionKey ?? undefined);
     if (activityReconcileTimerRef.current) {
@@ -1586,25 +1706,65 @@ export function useChatSync(
     const key = sessionKeyRef.current;
     if (!key || gateway.status !== "connected") return;
 
+    const fetchSequence = historyFetchSequenceRef.current + 1;
+    historyFetchSequenceRef.current = fetchSequence;
     // Snapshot the generation counter before the async fetch so we can
     // detect if a new sendMessage() fired while we were waiting.
     const genBefore = streamGenRef.current;
+    const pushedVersionBeforeFetch = pushedTeamChatVersionRef.current;
+    const reconcileTerminalPreviews = terminalTeamChatReconcileRef.current;
 
     try {
       const result = await fetchHistory(gateway, key);
       if (!isMountedRef.current) return;
 
       // Rebuild attachment blocks from the persisted attachment manifest.
-      const msgs = await injectPersistedAttachments(result.messages, gateway);
+      const fetchedMsgs = await injectPersistedAttachments(result.messages, gateway);
       if (!isMountedRef.current) return;
+      if (sessionKeyRef.current !== key) return;
 
       // If a new run started while we were fetching, the server data is
-      // stale and would overwrite the optimistic user message.  Skip.
+      // stale and would overwrite the optimistic user message. Skip before
+      // mutating any pushed/provisional reconciliation state as well.
       if (streamGenRef.current !== genBefore) {
         chatDebug.log("fetch", "fetch-stale-gen", { sessionKey: key },
           `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
         return;
       }
+      if (fetchSequence < latestAppliedHistoryFetchRef.current) {
+        chatDebug.log("fetch", "fetch-stale-order", { sessionKey: key },
+          `fetch ${fetchSequence} completed after ${latestAppliedHistoryFetchRef.current} -- skipping`);
+        return;
+      }
+      latestAppliedHistoryFetchRef.current = fetchSequence;
+
+      // A session.message push can race an older history request. Retain typed
+      // rows that the in-flight response has not caught up with yet; once the
+      // authoritative page contains the same id/seq, retire the pushed copy.
+      for (const [id, pushed] of pushedTeamChatMessagesRef.current) {
+        if (
+          fetchedMsgs.some((message) => sameTranscriptMessage(message, pushed.message)) ||
+          pushed.version <= pushedVersionBeforeFetch
+        ) {
+          pushedTeamChatMessagesRef.current.delete(id);
+        }
+      }
+      for (const [id, provisional] of provisionalTeamChatMessagesRef.current) {
+        if (fetchedMsgs.some((message) => sameTeamChatMessage(message, provisional))) {
+          provisionalTeamChatMessagesRef.current.delete(id);
+        }
+      }
+      if (reconcileTerminalPreviews) {
+        provisionalTeamChatMessagesRef.current.clear();
+        terminalTeamChatReconcileRef.current = false;
+      }
+      const msgs = upsertTeamChatMessages(
+        upsertTeamChatMessages(
+          fetchedMsgs,
+          [...pushedTeamChatMessagesRef.current.values()].map((entry) => entry.message),
+        ),
+        [...provisionalTeamChatMessagesRef.current.values()],
+      );
 
       // Clear force flag if set (e.g. after seeding from SessionContext).
       if (forceNextFetchRef.current) forceNextFetchRef.current = false;
@@ -2253,6 +2413,7 @@ export function useChatSync(
         const { toolCallId, name, args, result, partialResult } = p.data;
         const phase = p.data.phase as string | undefined;
         if (toolCallId && name) {
+          ingestToolTeamChatEvent(p);
           const existing = streamToolsRef.current.find((t) => t.toolCallId === toolCallId);
           if (phase === "start") {
             if (!existing) {
@@ -2319,6 +2480,9 @@ export function useChatSync(
 
       if (p.stream === "lifecycle") {
         const phase = p.data?.phase;
+        if (phase === "end" || (phase === "error" && p.data?.fallbackPending !== true)) {
+          terminalTeamChatReconcileRef.current = true;
+        }
         // Sticky fallback promotion: the gateway moved the session's model
         // selection onto the fallback that answered. Update the override live so
         // the composer picker follows without waiting for the next history poll.
@@ -2472,6 +2636,7 @@ export function useChatSync(
     doFetch,
     emitStreamingMsg,
     getActiveAutoContinuationPending,
+    ingestToolTeamChatEvent,
     injectRunFailure,
     markAutoContinuationPending,
     resetStreamState,
@@ -2479,6 +2644,53 @@ export function useChatSync(
     setIsRunning,
     startAnimation,
   ]);
+
+  // A viewer can attach after a run started (including a Telegram-originated
+  // turn), in which case live tool updates arrive on the session-scoped mirror
+  // rather than the initiating connection's run-scoped `agent` stream.
+  useEffect(() => {
+    if (!sessionKey) return;
+    return gateway.on("session.tool", (raw: unknown) => {
+      const payload = raw as AgentEventPayload;
+      if (payload.sessionKey !== sessionKey || payload.stream !== "tool") return;
+      ingestToolTeamChatEvent(payload);
+    });
+  }, [gateway, ingestToolTeamChatEvent, sessionKey]);
+
+  // Typed transcript appends are already broadcast durably by the gateway.
+  // Consume team-chat rows directly so cards appear while the containing agent
+  // turn is still running; the normal history fetch remains the backstop.
+  useEffect(() => {
+    if (!sessionKey) return;
+
+    return gateway.on("session.message", (raw: unknown) => {
+      const event = raw as { sessionKey?: unknown; message?: unknown };
+      if (event.sessionKey !== sessionKey) return;
+      if (!event.message || typeof event.message !== "object" || Array.isArray(event.message)) {
+        return;
+      }
+      const mapped = mapRawChatMessages([event.message as Record<string, unknown>])
+        .filter((message) => Boolean(message.teamChat));
+      if (mapped.length === 0) return;
+
+      for (const message of mapped) {
+        if (message.messageId) {
+          pushedTeamChatVersionRef.current += 1;
+          pushedTeamChatMessagesRef.current.set(message.messageId, {
+            message,
+            version: pushedTeamChatVersionRef.current,
+          });
+        }
+        for (const [id, provisional] of provisionalTeamChatMessagesRef.current) {
+          if (sameTeamChatMessage(message, provisional)) {
+            provisionalTeamChatMessagesRef.current.delete(id);
+          }
+        }
+      }
+      lastWsEventRef.current = Date.now();
+      setServerMessages((prev) => upsertTeamChatMessages(prev, mapped));
+    });
+  }, [gateway, sessionKey]);
 
   // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle

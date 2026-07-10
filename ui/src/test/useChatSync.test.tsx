@@ -18,6 +18,7 @@ class MockGatewayClient {
     activeRunId: null,
   };
   orchestrationEvents: Record<string, unknown>[] = [];
+  historyPageGate: Promise<void> | null = null;
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: string, error?: string) => void>();
@@ -35,6 +36,7 @@ class MockGatewayClient {
       // same historyPayload so tests that seed history/activity exercise the real
       // path instead of getting the empty default payload.
       case "chat.history.page":
+        if (this.historyPageGate) await this.historyPageGate;
         return { ok: true, payload: { messages: (this.historyPayload.messages as unknown[]) ?? [] } };
       case "chat.activity":
         return {
@@ -904,6 +906,261 @@ describe("useChatSync", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("renders waited team-chat progress immediately and replaces it with the durable row", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:main:aa:live-team-chat";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "main" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const teamChat = {
+      threadId: "thread-live",
+      fromAgentId: "main",
+      fromSessionKey: sessionKey,
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:subagent:a2a-thread-live",
+      deliveryMode: "wake",
+      direction: "outgoing",
+      runId: "target-run",
+    };
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "source-run",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "source-run",
+        stream: "tool",
+        data: {
+          phase: "update",
+          name: "agent_chat",
+          toolCallId: "call-live",
+          teamChatMessages: [{ message: "Can you check this?", teamChat }],
+        },
+      });
+    });
+
+    expect(result.current.isRunning).toBe(true);
+    expect(result.current.messages.filter((message) => message.teamChat)).toMatchObject([
+      {
+        content: "Can you check this?",
+        messageId: "live-team-chat:call-live:0",
+        teamChat: { direction: "outgoing", runId: "target-run" },
+      },
+    ]);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-outgoing",
+        messageSeq: 8,
+        message: {
+          role: "user",
+          content: "Can you check this?",
+          timestamp: Date.now(),
+          teamChat,
+          __openclaw: { id: "durable-outgoing", seq: 8 },
+        },
+      });
+    });
+
+    expect(result.current.messages.filter((message) => message.teamChat)).toMatchObject([
+      {
+        content: "Can you check this?",
+        messageId: "durable-outgoing",
+        transcriptSeqs: [8],
+      },
+    ]);
+
+    const incomingTeamChat = {
+      ...teamChat,
+      fromAgentId: "researcher",
+      fromSessionKey: teamChat.toSessionKey,
+      toAgentId: "main",
+      toSessionKey: sessionKey,
+      direction: "incoming",
+    };
+    const resultDescriptors = [
+      { message: "Can you check this?", teamChat },
+      { message: "I checked it.", teamChat: incomingTeamChat },
+    ];
+    act(() => {
+      gateway.emit("session.tool", {
+        sessionKey,
+        runId: "source-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "agent_chat",
+          toolCallId: "call-live",
+          teamChatMessages: resultDescriptors,
+        },
+      });
+      // Initiating clients receive the same frame on `agent`; the duplicate
+      // must not add a second pair of cards.
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "source-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "agent_chat",
+          toolCallId: "call-live",
+          teamChatMessages: resultDescriptors,
+        },
+      });
+    });
+    const liveCards = result.current.messages.filter((message) => message.teamChat);
+    expect(liveCards).toHaveLength(2);
+    expect(liveCards[0]?.messageId).toBe("durable-outgoing");
+    expect(liveCards[1]?.messageId).toBe("live-team-chat:call-live:1");
+
+    const durableIncoming = {
+      role: "user",
+      content: "I checked it.",
+      timestamp: Date.now(),
+      teamChat: incomingTeamChat,
+      __openclaw: { id: "durable-incoming", seq: 9 },
+    };
+    gateway.historyPayload = {
+      messages: [
+        {
+          role: "user",
+          content: "Can you check this?",
+          timestamp: Date.now(),
+          teamChat,
+          __openclaw: { id: "durable-outgoing", seq: 8 },
+        },
+        durableIncoming,
+      ],
+      status: null,
+      activeRunId: null,
+    };
+    let releaseHistory: (() => void) | undefined;
+    gateway.historyPageGate = new Promise<void>((resolve) => {
+      releaseHistory = resolve;
+    });
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "source-run",
+        stream: "lifecycle",
+        data: { phase: "end" },
+      });
+    });
+
+    // The terminal refresh is still in flight; the incoming preview must stay
+    // visible rather than blinking out until history catches up.
+    expect(result.current.messages.filter((message) => message.teamChat)).toHaveLength(2);
+    await act(async () => {
+      releaseHistory?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    gateway.historyPageGate = null;
+    await waitFor(() => {
+      const cards = result.current.messages.filter((message) => message.teamChat);
+      expect(cards).toHaveLength(2);
+      expect(cards.map((message) => message.messageId)).toEqual([
+        "durable-outgoing",
+        "durable-incoming",
+      ]);
+    });
+  });
+
+  it("keeps pushed team-chat rows through a stale fetch and deduplicates the history echo", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:main:aa:pushed-team-chat";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "main" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    let releaseHistory: (() => void) | undefined;
+    gateway.historyPageGate = new Promise<void>((resolve) => {
+      releaseHistory = resolve;
+    });
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+
+    const durableMessage = {
+      role: "user",
+      content: "Here is the reply.",
+      timestamp: Date.now(),
+      teamChat: {
+        threadId: "thread-pushed",
+        fromAgentId: "researcher",
+        fromSessionKey: "agent:researcher:subagent:a2a-thread-pushed",
+        toAgentId: "main",
+        toSessionKey: sessionKey,
+        deliveryMode: "wake",
+        direction: "incoming",
+        runId: "reply-run",
+      },
+      __openclaw: { id: "durable-incoming", seq: 12 },
+    };
+    act(() => {
+      gateway.emit("session.message", { sessionKey, message: durableMessage });
+      gateway.emit("session.message", { sessionKey, message: durableMessage });
+      gateway.emit("session.message", {
+        sessionKey: "agent:other:main",
+        message: { ...durableMessage, __openclaw: { id: "wrong-session", seq: 1 } },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        message: {
+          role: "assistant",
+          content: "ordinary transcript append",
+          __openclaw: { id: "ordinary", seq: 13 },
+        },
+      });
+    });
+    expect(result.current.messages.filter((message) => message.teamChat)).toHaveLength(1);
+
+    await act(async () => {
+      releaseHistory?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(result.current.messages.filter((message) => message.teamChat)).toHaveLength(1);
+
+    const pageCallsBeforeAuthoritativeRemoval = gateway.request.mock.calls
+      .filter(([method]) => method === "chat.history.page").length;
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+    await waitFor(() => {
+      const pageCalls = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page").length;
+      expect(pageCalls).toBeGreaterThan(pageCallsBeforeAuthoritativeRemoval);
+      expect(result.current.messages.filter((message) => message.teamChat)).toHaveLength(0);
+    });
+
+    act(() => {
+      gateway.emit("session.message", { sessionKey, message: durableMessage });
+    });
+    expect(result.current.messages.filter((message) => message.teamChat)).toHaveLength(1);
+
+    gateway.historyPageGate = null;
+    gateway.historyPayload = { messages: [durableMessage], status: null, activeRunId: null };
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+    await waitFor(() => {
+      expect(result.current.messages.filter((message) => message.teamChat)).toHaveLength(1);
+      expect(result.current.messages.find((message) => message.teamChat)?.messageId)
+        .toBe("durable-incoming");
+    });
   });
 
   it("stops processing instantly when the gateway broadcasts an abort", async () => {

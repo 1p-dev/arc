@@ -817,11 +817,23 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   return parts;
 }
 
-/** Compute a stable message id. Prefers transcriptSeqs (gateway-assigned,
- *  preserved across window slides / load-older) so a message keeps the same
- *  React identity as its position in the windowed array shifts. Falls back to
- *  position-based id for orphan / pre-seq messages. */
+/** Compute a stable message id. A live team-chat preview and its later durable
+ *  row have different storage ids, so use the exchange correlation first to
+ *  prevent the card remounting as it settles. Other persisted messages prefer
+ *  gateway-assigned transcript seqs, preserved across window slides. */
 function stableMessageId(msg: RawChatMessage, index: number): string {
+  const teamChat = msg.teamChat;
+  if (teamChat?.runId) {
+    const parts = [
+      teamChat.threadId,
+      teamChat.runId,
+      teamChat.direction,
+      teamChat.fromSessionKey,
+      teamChat.toSessionKey ?? "",
+      teamChat.notice ?? "",
+    ];
+    return `msg-team-${parts.map(encodeURIComponent).join(":")}`;
+  }
   const seqs = msg.transcriptSeqs;
   if (seqs && seqs.length > 0) return `msg-seq-${seqs.join("-")}`;
   // Optimistic/client sends and injected error messages have no transcript seq

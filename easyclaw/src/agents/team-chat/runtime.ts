@@ -1,3 +1,4 @@
+import type { AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
 import { callGateway } from "../../gateway/call.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -220,7 +221,7 @@ export function createAgentChatRuntime(
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     spawnSubagent: overrides?.spawnSubagent ?? spawnSubagentDirect,
   };
-  return async (args: Record<string, unknown>) => {
+  return async (args: Record<string, unknown>, onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
     // change A2A policy during that attempt. Resolve against the current
     // config for every execution so grants and revocations apply immediately.
@@ -387,7 +388,7 @@ export function createAgentChatRuntime(
     });
     if (!started.ok) return started.result;
     const exchange = started.exchange;
-    const shouldWait = args.wait !== false;
+    const shouldWait = args.wait === true;
     const timeoutSeconds =
       typeof args.timeoutSeconds === "number" && Number.isFinite(args.timeoutSeconds)
         ? Math.max(0, args.timeoutSeconds)
@@ -401,6 +402,24 @@ export function createAgentChatRuntime(
         sourceTool: "oc_agent_chat",
       },
     };
+
+    // A synchronous wait deliberately keeps the tool call open until the
+    // correlated reply arrives. Surface the accepted outgoing message through
+    // pi's existing tool-progress channel so an open chat can render it now;
+    // the durable copy still stays adjacent to the eventual tool result.
+    if (shouldWait && timeoutSeconds > 0) {
+      onUpdate?.(
+        publicResult(
+          {
+            status: "accepted",
+            runId: exchange.runId,
+            thread: teamChatThreadStatus(exchange.thread),
+            sessionKey: exchange.incoming.toSessionKey,
+          },
+          [outgoingDescriptor],
+        ),
+      );
+    }
 
     if (!shouldWait || timeoutSeconds === 0) {
       attachLateReplyDelivery({ deps, exchange, message, options });

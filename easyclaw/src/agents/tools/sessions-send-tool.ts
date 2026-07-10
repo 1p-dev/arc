@@ -29,21 +29,24 @@ export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAg
       "Backward-compatible alias for agent_chat send. Sends through a persistent typed team-chat thread. " +
       "Use sessionKey or label for an explicit target, or agentId for the stable pair thread.",
     parameters: SessionsSendToolSchema,
-    execute: async (_toolCallId, args) => {
+    execute: async (_toolCallId, args, _signal, onUpdate) => {
       const params = args as Record<string, unknown>;
       const timeoutSeconds =
         typeof params.timeoutSeconds === "number" && Number.isFinite(params.timeoutSeconds)
           ? Math.max(0, params.timeoutSeconds)
           : 30;
-      const unified = await executeAgentChat({
-        action: "send",
-        sessionKey: params.sessionKey,
-        label: params.label,
-        agentId: params.agentId,
-        message: params.message,
-        timeoutSeconds,
-        wait: timeoutSeconds !== 0,
-      });
+      const unified = await executeAgentChat(
+        {
+          action: "send",
+          sessionKey: params.sessionKey,
+          label: params.label,
+          agentId: params.agentId,
+          message: params.message,
+          timeoutSeconds,
+          wait: timeoutSeconds !== 0,
+        },
+        onUpdate,
+      );
       const details =
         unified.details && typeof unified.details === "object"
           ? (unified.details as Record<string, unknown>)

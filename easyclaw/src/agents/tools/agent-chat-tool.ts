@@ -40,9 +40,11 @@ export function createAgentChatTool(options?: AgentChatRuntimeOptions): AnyAgent
     description:
       "Open and use persistent, typed team-chat threads between agents. Defaults to action=send. " +
       "Use agentId for the stable pair thread, or sessionKey/label for an explicit target. " +
+      "Send returns after acceptance by default; pass wait=true only when the correlated reply is needed before continuing. " +
       "Normal sends use the target session's existing serialized turn queue; use oc_subagents steer for urgent interruption. " +
       "Replies are correlated by runId and persisted in both transcripts. A paused thread must be resumed explicitly.",
     parameters: AgentChatToolSchema,
-    execute: async (_toolCallId, args) => await executeAction(args as Record<string, unknown>),
+    execute: async (_toolCallId, args, _signal, onUpdate) =>
+      await executeAction(args as Record<string, unknown>, onUpdate),
   };
 }

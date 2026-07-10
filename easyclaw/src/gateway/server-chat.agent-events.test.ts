@@ -756,10 +756,48 @@ describe("agent event handler", () => {
       ts: Date.now(),
       data: {
         phase: "result",
-        name: "exec",
+        name: "agent_chat",
         toolCallId: "t3",
-        result: { content: [{ type: "text", text: "secret" }] },
-        partialResult: { content: [{ type: "text", text: "partial" }] },
+        result: {
+          content: [{ type: "text", text: "secret" }],
+          details: {
+            teamChatMessages: [
+              {
+                message: "Reply while waiting",
+                teamChat: {
+                  threadId: "thread-1",
+                  fromAgentId: "researcher",
+                  fromSessionKey: "agent:researcher:main",
+                  toAgentId: "main",
+                  toSessionKey: "agent:main:main",
+                  deliveryMode: "wake",
+                  direction: "incoming",
+                  runId: "target-run",
+                },
+              },
+            ],
+          },
+        },
+        partialResult: {
+          content: [{ type: "text", text: "partial" }],
+          details: {
+            teamChatMessages: [
+              {
+                message: "Sent while waiting",
+                teamChat: {
+                  threadId: "thread-1",
+                  fromAgentId: "main",
+                  fromSessionKey: "agent:main:main",
+                  toAgentId: "researcher",
+                  toSessionKey: "agent:researcher:main",
+                  deliveryMode: "wake",
+                  direction: "outgoing",
+                  runId: "target-run",
+                },
+              },
+            ],
+          },
+        },
       },
     });
 
@@ -767,6 +805,16 @@ describe("agent event handler", () => {
     const payload = broadcastToConnIds.mock.calls[0]?.[1] as { data?: Record<string, unknown> };
     expect(payload.data?.result).toBeUndefined();
     expect(payload.data?.partialResult).toBeUndefined();
+    expect(payload.data?.teamChatMessages).toEqual([
+      expect.objectContaining({
+        message: "Sent while waiting",
+        teamChat: expect.objectContaining({ direction: "outgoing", runId: "target-run" }),
+      }),
+      expect.objectContaining({
+        message: "Reply while waiting",
+        teamChat: expect.objectContaining({ direction: "incoming", runId: "target-run" }),
+      }),
+    ]);
     resetAgentRunContextForTest();
   });
 
