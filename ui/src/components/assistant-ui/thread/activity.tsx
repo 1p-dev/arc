@@ -118,7 +118,10 @@ const TOOL_DISPLAY_NAMES: Record<string, string> = {
 };
 
 function friendlyToolName(raw: string): string {
-  const display = TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/_/g, " ");
+  // The oc_ namespace prefix is plumbing, not meaning: "oc_agent_chat"
+  // reads as "Agent Chat", not "Oc Agent Chat". Dictionary entries are
+  // keyed on the full raw name, so strip only on the fallback path.
+  const display = TOOL_DISPLAY_NAMES[raw] ?? raw.replace(/^oc_/, "").replace(/_/g, " ");
   // Title Case every word so dictionary entries and unknown-tool fallbacks
   // render uniformly (e.g. "flow runs get" -> "Flow Runs Get",
   // "Complete run" -> "Complete Run"). Only touches the first letter of each
