@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX } from "lucide-react";
+import { Lightbulb, GripVertical, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -1003,12 +1003,22 @@ export function ProvidersSection({
                 }}
                 className={`overflow-hidden border transition-all cursor-grab active:cursor-grabbing hover:shadow-sm ${
                   groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
-                } ${groupedWithNext ? "rounded-b-none" : "rounded-b-xl"} ${
+                } ${groupedWithNext ? "rounded-b-none border-b-0" : "rounded-b-xl"} ${
                   dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
                     ? "border-primary/40 bg-primary/5"
                     : "border-border"
                 } ${p.migratable ? "opacity-70" : ""}`}
               >
+                  {/* Internal divider between linked accounts of one provider:
+                      a hairline with a chain link, so the group visibly reads
+                      as accounts chained to the same provider. */}
+                  {groupedWithPrev && (
+                    <div aria-hidden className="flex items-center px-3 pt-0.5 text-muted-foreground/50">
+                      <div className="h-px flex-1 bg-border" />
+                      <Link2 className="mx-2 h-3 w-3 shrink-0" />
+                      <div className="h-px flex-1 bg-border" />
+                    </div>
+                  )}
                   <div className="flex min-h-[4rem] items-center gap-2 sm:gap-3 pl-1 pr-2 sm:pr-3 py-2.5">
                     <div className="shrink-0 pl-1.5 text-muted-foreground/40">
                       <GripVertical className="w-4 h-4" />
