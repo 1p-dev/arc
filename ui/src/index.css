@@ -682,6 +682,25 @@
   display: none;
 }
 
+/* Avatar pop-in: transform+opacity only, so surrounding layout never moves.
+   Applied via avatarPopClass() (ui/src/lib/avatarPop.ts) to avatars whose
+   item timestamp is fresh -- new arrivals bounce, reloaded history stays
+   still. */
+/* Same spring as the card badges' sessionTreePop (big 1.3x overshoot). */
+@keyframes avatarPopIn {
+  0% { transform: scale(0.4); opacity: 0; }
+  55% { transform: scale(1.3); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.animate-avatar-pop {
+  animation: avatarPopIn 0.35s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-avatar-pop {
+    animation: none;
+  }
+}
+
 /* Thin floating scrollbar that fades when idle */
 .scrollbar-thin {
   overflow: overlay;

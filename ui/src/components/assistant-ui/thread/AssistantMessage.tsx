@@ -17,6 +17,7 @@ import {
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { ArtifactStreamingContext, CompactLayoutContext } from "./contexts";
 import { ActivityGroup, UserPromptCardWrapper, type ActivityPart } from "./activity";
@@ -210,7 +211,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           src={senderAvatarUrl}
           alt={senderDisplayName}
           onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-          className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
+          className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`}
           draggable={false}
         />
       )}

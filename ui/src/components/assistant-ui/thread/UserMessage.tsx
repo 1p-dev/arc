@@ -20,6 +20,7 @@ import {
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { CompactLayoutContext } from "./contexts";
 import {
@@ -328,7 +329,7 @@ export const UserMessage = memo(function UserMessage() {
   if (fileParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />}
+        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`} draggable={false} />}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
@@ -399,7 +400,7 @@ export const UserMessage = memo(function UserMessage() {
   if (imageParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />}
+        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`} draggable={false} />}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}
@@ -445,7 +446,7 @@ export const UserMessage = memo(function UserMessage() {
 
   return (
     <div className="flex items-start gap-3 flex-row-reverse">
-        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm" draggable={false} />}
+        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`} draggable={false} />}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
           {operatorName}

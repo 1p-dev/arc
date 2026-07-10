@@ -2,6 +2,7 @@ import { Fragment, useContext, useEffect, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Loader2, Wrench } from "lucide-react";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { avatarPopClass } from "@/lib/avatarPop";
 import { GatewayContext } from "@/gateway/store";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
@@ -467,11 +468,13 @@ export function SubagentInlineTranscript({
     // shows a thinking indicator or "no message" depending on run state.
     return (
       <div className="flex items-start gap-3 mt-2">
+        {/* Pop only while live (a spawn warming up); re-expanding a finished
+            subagent's empty transcript stays still. */}
         <img
           src={avatarUrl}
           alt={displayName}
           onError={handleAvatarError(agent ?? { name: displayName })}
-          className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
+          className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${isRunning ? "animate-avatar-pop" : ""}`}
           draggable={false}
         />
         <div className="flex-1 min-w-0 pt-3">
@@ -512,7 +515,7 @@ export function SubagentInlineTranscript({
               src={avatarUrl}
               alt={displayName}
               onError={handleAvatarError(agent ?? { name: displayName })}
-              className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
+              className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${avatarPopClass(message.timestamp)}`}
               draggable={false}
             />
             <div className="flex-1 min-w-0 pt-3">
@@ -535,7 +538,7 @@ export function SubagentInlineTranscript({
                   src={avatarUrl}
                   alt={displayName}
                   onError={handleAvatarError(agent ?? { name: displayName })}
-                  className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
+                  className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${avatarPopClass(message.timestamp)}`}
                   draggable={false}
                 />
                 <div className="flex-1 min-w-0">

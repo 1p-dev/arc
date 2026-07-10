@@ -8,6 +8,7 @@ import {
 } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { avatarPopClass } from "@/lib/avatarPop";
 import { SubagentInlineToggle } from "@/components/chat/SubagentInline";
 import { loadSliderScroll, saveSliderScroll } from "@/lib/agentSliderScroll";
 
@@ -63,7 +64,7 @@ function SessionCard({
         src={getAgentAvatarUrl(agent)}
         onError={handleAvatarError(agent)}
         alt={name}
-        className="w-8 h-8 rounded-full object-cover shrink-0"
+        className={`w-8 h-8 rounded-full object-cover shrink-0 ${avatarPopClass(m.startedAt)}`}
       />
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1">
