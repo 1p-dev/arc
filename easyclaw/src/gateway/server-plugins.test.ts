@@ -23,6 +23,8 @@ const spawnSubagentDirect = vi.hoisted(() =>
     childSessionKey: params.sessionKey ?? "agent:worker:subagent:generated",
   })),
 );
+const executeAgentChat = vi.hoisted(() => vi.fn());
+const createAgentChatRuntime = vi.hoisted(() => vi.fn(() => executeAgentChat));
 
 vi.mock("../plugins/loader.js", () => ({
   loadOpenClawPlugins,
@@ -48,6 +50,10 @@ vi.mock("../agents/subagent-spawn.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../agents/subagent-spawn.js")>();
   return { ...actual, spawnSubagentDirect };
 });
+
+vi.mock("../agents/team-chat/runtime.js", () => ({
+  createAgentChatRuntime,
+}));
 
 vi.mock("../channels/registry.js", () => ({
   CHAT_CHANNEL_ORDER: [],
@@ -163,6 +169,29 @@ beforeEach(() => {
   primeConfiguredBindingRegistry.mockClear().mockReturnValue({ bindingCount: 0, channelCount: 0 });
   handleGatewayRequest.mockReset();
   spawnSubagentDirect.mockClear();
+  createAgentChatRuntime.mockClear();
+  executeAgentChat.mockReset().mockImplementation(async (args: Record<string, unknown>) => {
+    if (args.action === "post") {
+      return {
+        details: {
+          status: "posted",
+          postId: "post-1",
+          sessionKey: "agent:worker:subagent:job-1-task-1",
+          thread: { threadId: "thread-post" },
+          teamChatMessages: [{ message: "For later", teamChat: { direction: "outgoing" } }],
+        },
+      };
+    }
+    return {
+      details: {
+        status: "accepted",
+        runId: "team-run-1",
+        sessionKey: "agent:worker:subagent:job-1-task-1",
+        thread: { threadId: "thread-send" },
+        teamChatMessages: [{ message: "Act now", teamChat: { direction: "outgoing" } }],
+      },
+    };
+  });
   runtimeModule.clearGatewaySubagentRuntime();
   handleGatewayRequest.mockImplementation(async (opts: HandleGatewayRequestOptions) => {
     switch (opts.req.method) {
@@ -282,6 +311,7 @@ describe("loadGatewayPlugins", () => {
     expect(typeof subagent?.getSessionMessages).toBe("function");
     expect(typeof subagent?.getSession).toBe("function");
     expect(typeof subagent?.spawn).toBe("function");
+    expect(typeof subagent?.send).toBe("function");
   });
 
   test("spawns registry-backed plugin workers with typed context", async () => {
@@ -335,6 +365,77 @@ describe("loadGatewayPlugins", () => {
       }),
       { agentSessionKey: "agent:coordinator:subagent:job-1" },
     );
+  });
+
+  test("maps plugin direct messages onto canonical non-blocking team-chat send", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const result = await runtime.send({
+      fromSessionKey: "agent:coordinator:subagent:job-1",
+      targetSessionKey: "agent:worker:subagent:job-1-task-1",
+      message: "Act now",
+      jobId: "job-1",
+      taskId: "task-1",
+      channel: "telegram",
+      accountId: "ops",
+      to: "telegram:operator-chat",
+      threadId: 42,
+      groupId: "group-1",
+      groupChannel: "telegram",
+      groupSpace: "space-1",
+    });
+
+    expect(createAgentChatRuntime).toHaveBeenCalledWith({
+      agentSessionKey: "agent:coordinator:subagent:job-1",
+      agentChannel: "telegram",
+      agentAccountId: "ops",
+      agentTo: "telegram:operator-chat",
+      agentThreadId: 42,
+      agentGroupId: "group-1",
+      agentGroupChannel: "telegram",
+      agentGroupSpace: "space-1",
+    });
+    expect(executeAgentChat).toHaveBeenCalledWith({
+      action: "send",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      message: "Act now",
+      wait: false,
+      jobId: "job-1",
+      taskId: "task-1",
+    });
+    expect(result).toMatchObject({
+      status: "accepted",
+      runId: "team-run-1",
+      threadId: "thread-send",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      teamChatMessages: [{ message: "Act now" }],
+    });
+  });
+
+  test("preserves typed outgoing descriptors from canonical non-waking posts", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const result = await runtime.post({
+      fromSessionKey: "agent:coordinator:subagent:job-1",
+      targetSessionKey: "agent:worker:subagent:job-1-task-1",
+      message: "For later",
+      jobId: "job-1",
+      taskId: "task-1",
+      idempotencyKey: "mailbox:broadcast-1:worker",
+    });
+
+    expect(executeAgentChat).toHaveBeenCalledWith({
+      action: "post",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      message: "For later",
+      jobId: "job-1",
+      taskId: "task-1",
+      idempotencyKey: "mailbox:broadcast-1:worker",
+    });
+    expect(result).toMatchObject({
+      postId: "post-1",
+      threadId: "thread-post",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      teamChatMessages: [{ message: "For later" }],
+    });
   });
 
   test("forwards provider and model overrides when the request scope is authorized", async () => {

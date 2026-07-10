@@ -7,7 +7,26 @@ export type TeamChatPostFn = (params: {
   jobId?: string;
   taskId?: string;
   idempotencyKey?: string;
-}) => Promise<{ postId: string; threadId: string }>;
+}) => Promise<{
+  postId: string;
+  threadId: string;
+  sessionKey?: string;
+  teamChatMessages?: Array<Record<string, unknown>>;
+}>;
+
+export type TeamChatSendFn = (params: {
+  fromSessionKey: string;
+  targetSessionKey: string;
+  message: string;
+  jobId?: string;
+  taskId?: string;
+}) => Promise<{
+  status: "accepted";
+  runId: string;
+  threadId: string;
+  sessionKey?: string;
+  teamChatMessages?: Array<Record<string, unknown>>;
+}>;
 
 export async function resolveJobAgentSession(
   jobId: string,

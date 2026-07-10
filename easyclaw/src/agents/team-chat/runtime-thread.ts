@@ -166,6 +166,8 @@ export async function startTeamChatExchange(params: {
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
   deps: TeamChatRuntimeDeps;
+  jobId?: string;
+  taskId?: string;
 }): Promise<
   | { ok: true; exchange: StartedTeamChatExchange }
   | { ok: false; result: ReturnType<typeof jsonResult> }
@@ -207,6 +209,8 @@ export async function startTeamChatExchange(params: {
       deliveryMode: "wake",
       direction: "incoming",
       runId: runSeed,
+      jobId: params.jobId,
+      taskId: params.taskId,
       paused: reserved.pausedAfter || undefined,
       notice: reserved.pausedAfter ? "turn_budget_paused" : undefined,
     };

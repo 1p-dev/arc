@@ -4,38 +4,37 @@ import { appendMessage, getJob, listTasks } from "../registry.js";
 import {
   formatTeammatePost,
   resolveJobAgentSession,
-  type TeamChatPostFn,
+  type TeamChatSendFn,
 } from "../teammate-post.js";
 import type { MailboxMessage } from "../types.js";
 
 export function createTeammateMessageTool(
   agentId?: string,
   callerSessionKey?: string,
-  post?: TeamChatPostFn,
+  send?: TeamChatSendFn,
 ) {
   return {
     name: "teammate_message",
     label: "Send Message",
     description:
-      "Post a private, non-waking team-chat message to a job team member. The typed message is added to the recipient's transcript on their next turn; teammate_inbox remains an audit view only. Use oc_agent_chat send when they must act now. To reach the human operator, use operator_ask or operator_notify.",
+      "Send a private typed team-chat message to a job team member. It wakes an idle recipient or queues behind their active turn; their reply does the same for the sender. Use oc_subagents steer for urgent interruption. teammate_inbox remains an audit view only. To reach the human operator, use operator_ask or operator_notify.",
     parameters: TeammateMessageInput,
     async execute(toolCallId: string, params: Record<string, unknown>) {
       const input = params as {
         jobId: string;
         taskId?: string;
         toAgentId: string;
-        inputNeeded?: boolean;
         body: string;
         subject?: string;
       };
 
-      if (!callerSessionKey || !post) {
+      if (!callerSessionKey || !send) {
         return {
           content: [{
             type: "text",
             text: JSON.stringify({
               error: "not_available",
-              message: "Typed teammate post delivery is unavailable in this runtime context.",
+              message: "Typed teammate send delivery is unavailable in this runtime context.",
             }),
           }],
         };
@@ -48,6 +47,18 @@ export function createTeammateMessageTool(
             text: JSON.stringify({
               error: "use_operator_channel",
               message: "teammate_message no longer targets the operator. Use operator_ask (two-way, waits for reply) or operator_notify (one-way alert) instead.",
+            }),
+          }],
+        };
+      }
+
+      if (input.toAgentId === agentId) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "self_target",
+              message: "teammate_message cannot target the sending agent.",
             }),
           }],
         };
@@ -77,7 +88,6 @@ export function createTeammateMessageTool(
         taskId: input.taskId,
         fromAgentId: agentId ?? "unknown",
         toAgentId: input.toAgentId,
-        inputNeeded: false,
         subject: input.subject,
         body: input.body,
         sentAt: new Date().toISOString(),
@@ -96,36 +106,52 @@ export function createTeammateMessageTool(
           }],
         };
       }
+      if (targetSessionKey === callerSessionKey) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "self_target",
+              message: "teammate_message cannot target the sending agent.",
+            }),
+          }],
+        };
+      }
 
       await appendMessage(input.jobId, msg);
       try {
-        const posted = await post({
+        const sent = await send({
           fromSessionKey: callerSessionKey,
           targetSessionKey,
           message: formatTeammatePost(input.subject, input.body),
           jobId: input.jobId,
           taskId: input.taskId,
-          idempotencyKey: `mailbox:${msg.id}`,
         });
 
+        const payload = {
+          status: sent.status,
+          messageId: msg.id,
+          sentAt: msg.sentAt,
+          runId: sent.runId,
+          threadId: sent.threadId,
+          deliveryMode: "wake",
+        };
         return {
           content: [{
             type: "text",
-            text: JSON.stringify({
-              messageId: msg.id,
-              sentAt: msg.sentAt,
-              postId: posted.postId,
-              threadId: posted.threadId,
-              deliveryMode: "next-turn",
-            }),
+            text: JSON.stringify(payload),
           }],
+          details: {
+            ...payload,
+            ...(sent.teamChatMessages ? { teamChatMessages: sent.teamChatMessages } : {}),
+          },
         };
       } catch (error) {
         return {
           content: [{
             type: "text",
             text: JSON.stringify({
-              error: "post_failed",
+              error: "send_failed",
               message: error instanceof Error ? error.message : String(error),
               messageId: msg.id,
               mailboxStored: true,

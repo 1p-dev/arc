@@ -341,7 +341,14 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
         idempotencyKey: params.idempotencyKey,
       });
       const details = result.details as
-        | { status?: unknown; postId?: unknown; thread?: { threadId?: unknown }; error?: unknown }
+        | {
+            status?: unknown;
+            postId?: unknown;
+            sessionKey?: unknown;
+            thread?: { threadId?: unknown };
+            teamChatMessages?: unknown;
+            error?: unknown;
+          }
         | undefined;
       if (
         details?.status !== "posted" ||
@@ -352,7 +359,62 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
           typeof details?.error === "string" ? details.error : "Team chat post failed.",
         );
       }
-      return { postId: details.postId, threadId: details.thread.threadId };
+      return {
+        postId: details.postId,
+        threadId: details.thread.threadId,
+        ...(typeof details.sessionKey === "string" ? { sessionKey: details.sessionKey } : {}),
+        ...(Array.isArray(details.teamChatMessages)
+          ? { teamChatMessages: details.teamChatMessages }
+          : {}),
+      };
+    },
+    async send(params) {
+      const execute = createAgentChatRuntime({
+        agentSessionKey: params.fromSessionKey,
+        agentChannel: params.channel,
+        agentAccountId: params.accountId,
+        agentTo: params.to,
+        agentThreadId: params.threadId,
+        agentGroupId: params.groupId,
+        agentGroupChannel: params.groupChannel,
+        agentGroupSpace: params.groupSpace,
+      });
+      const result = await execute({
+        action: "send",
+        sessionKey: params.targetSessionKey,
+        message: params.message,
+        wait: false,
+        jobId: params.jobId,
+        taskId: params.taskId,
+      });
+      const details = result.details as
+        | {
+            status?: unknown;
+            runId?: unknown;
+            sessionKey?: unknown;
+            thread?: { threadId?: unknown };
+            teamChatMessages?: unknown;
+            error?: unknown;
+          }
+        | undefined;
+      if (
+        details?.status !== "accepted" ||
+        typeof details.runId !== "string" ||
+        typeof details.thread?.threadId !== "string"
+      ) {
+        throw new Error(
+          typeof details?.error === "string" ? details.error : "Team chat send failed.",
+        );
+      }
+      return {
+        status: "accepted",
+        runId: details.runId,
+        threadId: details.thread.threadId,
+        ...(typeof details.sessionKey === "string" ? { sessionKey: details.sessionKey } : {}),
+        ...(Array.isArray(details.teamChatMessages)
+          ? { teamChatMessages: details.teamChatMessages }
+          : {}),
+      };
     },
     async run(params) {
       const scope = getPluginRuntimeGatewayRequestScope();

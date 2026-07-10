@@ -13,7 +13,9 @@ describe("agent chat tool surface", () => {
     );
     expect(tool).toBeDefined();
     const schema = tool?.parameters as {
-      properties?: { action?: { anyOf?: Array<{ const?: string }> } };
+      properties?: {
+        action?: { anyOf?: Array<{ const?: string }> };
+      };
     };
     const actions = schema.properties?.action?.anyOf?.map((entry) => entry.const);
     expect(actions).toEqual(

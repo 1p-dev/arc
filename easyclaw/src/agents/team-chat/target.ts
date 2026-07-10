@@ -183,6 +183,14 @@ export async function resolveAgentChatTarget(params: {
       sessionKey: visible.displayKey,
     };
   }
+  if (visible.key === params.context.requesterSessionKey) {
+    return {
+      ok: false,
+      status: "error",
+      error: "Team chat cannot target the calling session.",
+      sessionKey: visible.displayKey,
+    };
+  }
   const access = await checkAgentChatTargetAccess({
     context: params.context,
     targetSessionKey: visible.key,

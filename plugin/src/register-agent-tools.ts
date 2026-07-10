@@ -215,7 +215,16 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     createTeammateMessageTool(
       ctx.agentId,
       ctx.sessionKey,
-      (params) => api.runtime.subagent.post(params),
+      (params) => api.runtime.subagent.send({
+        ...params,
+        channel: ctx.messageChannel,
+        accountId: ctx.agentAccountId,
+        to: ctx.messageTo,
+        threadId: ctx.messageThreadId,
+        groupId: ctx.groupId ?? undefined,
+        groupChannel: ctx.groupChannel ?? undefined,
+        groupSpace: ctx.groupSpace ?? undefined,
+      }),
     ),
   );
   api.registerTool((ctx: any) =>

@@ -114,6 +114,7 @@ describe("plugin runtime command execution", () => {
     setGatewaySubagentRuntime({
       run: vi.fn(),
       spawn: vi.fn(),
+      send: vi.fn(),
       post: vi.fn(),
       waitForRun: vi.fn(),
       getSessionMessages: vi.fn(),
@@ -128,11 +129,17 @@ describe("plugin runtime command execution", () => {
 
   it("late-binds to the gateway subagent when explicitly enabled", async () => {
     const run = vi.fn().mockResolvedValue({ runId: "run-1" });
+    const send = vi.fn().mockResolvedValue({
+      status: "accepted",
+      runId: "send-1",
+      threadId: "thread-1",
+    });
     const runtime = createPluginRuntime({ allowGatewaySubagentBinding: true });
 
     setGatewaySubagentRuntime({
       run,
       spawn: vi.fn(),
+      send,
       post: vi.fn(),
       waitForRun: vi.fn(),
       getSessionMessages: vi.fn(),
@@ -144,5 +151,17 @@ describe("plugin runtime command execution", () => {
       runId: "run-1",
     });
     expect(run).toHaveBeenCalledWith({ sessionKey: "s-2", message: "hello" });
+    await expect(
+      runtime.subagent.send({
+        fromSessionKey: "s-2",
+        targetSessionKey: "s-3",
+        message: "wake now",
+      }),
+    ).resolves.toMatchObject({ status: "accepted", runId: "send-1", threadId: "thread-1" });
+    expect(send).toHaveBeenCalledWith({
+      fromSessionKey: "s-2",
+      targetSessionKey: "s-3",
+      message: "wake now",
+    });
   });
 });

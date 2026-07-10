@@ -859,6 +859,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         return {
           run: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.run(params)),
           spawn: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.spawn(params)),
+          send: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.send(params)),
           post: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.post(params)),
           waitForRun: (params) =>
             withPluginRuntimePluginIdScope(pluginId, () => subagent.waitForRun(params)),

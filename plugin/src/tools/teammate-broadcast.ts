@@ -82,6 +82,7 @@ export function createTeammateBroadcastTool(
             status: "posted" as const,
             postId: posted.postId,
             threadId: posted.threadId,
+            teamChatMessages: posted.teamChatMessages ?? [],
           };
         } catch (error) {
           return {
@@ -92,19 +93,33 @@ export function createTeammateBroadcastTool(
         }
       }));
 
+      const teamChatMessages = results.flatMap((result) =>
+        result.status === "posted" ? result.teamChatMessages : []
+      );
+      const publicResults = results.map((result) => {
+        if (result.status !== "posted") return result;
+        const { teamChatMessages: _teamChatMessages, ...publicResult } = result;
+        return publicResult;
+      });
+      const payload = {
+        messageId: msg.id,
+        sentAt: msg.sentAt,
+        recipients: recipients.length,
+        posted: results.filter((result) => result.status === "posted").length,
+        mailboxStored: true,
+        deliveryMode: "next-turn",
+        results: publicResults,
+      };
+
       return {
         content: [{
           type: "text",
-          text: JSON.stringify({
-            messageId: msg.id,
-            sentAt: msg.sentAt,
-            recipients: recipients.length,
-            posted: results.filter((result) => result.status === "posted").length,
-            mailboxStored: true,
-            deliveryMode: "next-turn",
-            results,
-          }),
+          text: JSON.stringify(payload),
         }],
+        details: {
+          ...payload,
+          ...(teamChatMessages.length > 0 ? { teamChatMessages } : {}),
+        },
       };
     },
   };

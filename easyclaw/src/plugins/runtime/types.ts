@@ -1,5 +1,6 @@
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import type { TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { TeamChatMessageDescriptor, TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import type { PluginRuntimeChannel } from "./types-channel.js";
 import type { PluginRuntimeCore, RuntimeLogger } from "./types-core.js";
 
@@ -62,6 +63,31 @@ export type SubagentPostParams = {
 export type SubagentPostResult = {
   postId: string;
   threadId: string;
+  sessionKey?: string;
+  teamChatMessages?: TeamChatMessageDescriptor[];
+};
+
+export type SubagentSendParams = {
+  fromSessionKey: string;
+  targetSessionKey: string;
+  message: string;
+  jobId?: string;
+  taskId?: string;
+  channel?: GatewayMessageChannel;
+  accountId?: string;
+  to?: string;
+  threadId?: string | number;
+  groupId?: string;
+  groupChannel?: string;
+  groupSpace?: string;
+};
+
+export type SubagentSendResult = {
+  status: "accepted";
+  runId: string;
+  threadId: string;
+  sessionKey?: string;
+  teamChatMessages?: TeamChatMessageDescriptor[];
 };
 
 export type SubagentWaitParams = {
@@ -99,6 +125,7 @@ export type PluginRuntime = PluginRuntimeCore & {
   subagent: {
     run: (params: SubagentRunParams) => Promise<SubagentRunResult>;
     spawn: (params: SubagentSpawnParams) => Promise<SubagentSpawnResult>;
+    send: (params: SubagentSendParams) => Promise<SubagentSendResult>;
     post: (params: SubagentPostParams) => Promise<SubagentPostResult>;
     waitForRun: (params: SubagentWaitParams) => Promise<SubagentWaitResult>;
     getSessionMessages: (

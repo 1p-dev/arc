@@ -92,7 +92,7 @@ describe("agent chat runtime", () => {
 
   it("properly spawns first contact and correlates the waited reply by run id", async () => {
     const thread = openPair(1);
-    const gateway = vi.fn(async (request: { method: string }) => {
+    const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
       if (request.method === "agent.wait") return { status: "ok" };
       if (request.method === "chat.history") {
         return {
@@ -204,9 +204,13 @@ describe("agent chat runtime", () => {
       turnsUsed: 1,
       lastRunId: "run-1",
     });
+    expect(gateway.mock.calls.filter(([request]) => request.method === "agent.wait")).toHaveLength(
+      1,
+    );
+    expect(gateway.mock.calls.filter(([request]) => request.method === "agent")).toHaveLength(0);
   });
 
-  it("returns immediately then wakes the sender with a typed reply", async () => {
+  it("returns immediately then wakes the sender once on the original external route", async () => {
     const thread = openTeamChatThread({
       kind: "explicit",
       requesterAgentId: "main",
@@ -217,6 +221,7 @@ describe("agent chat runtime", () => {
       turnBudget: 7,
     }).thread;
     let resolveWake: (() => void) | undefined;
+    let waitCalls = 0;
     const woke = new Promise<void>((resolve) => {
       resolveWake = resolve;
     });
@@ -224,7 +229,10 @@ describe("agent chat runtime", () => {
       if (request.method === "agent" && request.params?.sessionKey === thread.targetSessionKey) {
         return { runId: "run-2" };
       }
-      if (request.method === "agent.wait") return { status: "ok" };
+      if (request.method === "agent.wait") {
+        waitCalls += 1;
+        return waitCalls === 1 ? { status: "timeout" } : { status: "ok" };
+      }
       if (request.method === "chat.history") {
         return {
           messages: [
@@ -252,6 +260,13 @@ describe("agent chat runtime", () => {
     });
     const execute = createAgentChatRuntime({
       agentSessionKey: "agent:main:main",
+      agentChannel: "telegram",
+      agentAccountId: "ops",
+      agentTo: "telegram:operator-chat",
+      agentThreadId: 42,
+      agentGroupId: "operator-group",
+      agentGroupChannel: "telegram",
+      agentGroupSpace: "operator-space",
       config: config(),
       callGateway: gateway as never,
     });
@@ -261,22 +276,239 @@ describe("agent chat runtime", () => {
       threadId: thread.threadId,
       message: "Work in the background",
       wait: false,
+      jobId: "job-1",
+      taskId: "task-1",
     });
     expect(result.details).toMatchObject({
       status: "accepted",
       teamChatMessages: [{ message: "Work in the background" }],
     });
     await woke;
+    const targetCall = gateway.mock.calls.find(
+      ([request]) =>
+        request.method === "agent" && request.params?.sessionKey === thread.targetSessionKey,
+    )?.[0];
+    expect(targetCall?.params).toMatchObject({
+      message: "Work in the background",
+      teamChat: {
+        record: {
+          deliveryMode: "wake",
+          direction: "incoming",
+          jobId: "job-1",
+          taskId: "task-1",
+        },
+      },
+    });
     const wakeCall = gateway.mock.calls.find(
       ([request]) => request.method === "agent" && request.params?.sessionKey === "agent:main:main",
     )?.[0];
     expect(wakeCall?.params).toMatchObject({
       message: "Background answer",
+      idempotencyKey: "team-chat-wake:run-2",
+      deliver: true,
+      channel: "telegram",
+      accountId: "ops",
+      to: "telegram:operator-chat",
+      threadId: "42",
+      groupId: "operator-group",
+      groupChannel: "telegram",
+      groupSpace: "operator-space",
       teamChat: {
         captureReply: false,
         record: { direction: "incoming", fromAgentId: "researcher", toAgentId: "main" },
       },
     });
+    expect(gateway.mock.calls.filter(([request]) => request.method === "agent.wait")).toHaveLength(
+      2,
+    );
+    expect(
+      gateway.mock.calls.filter(
+        ([request]) =>
+          request.method === "agent" && request.params?.sessionKey === "agent:main:main",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("attaches one late reply turn after a waited timeout and keeps webchat internal", async () => {
+    const thread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: "main",
+      requesterSessionKey: "agent:main:main",
+      targetAgentId: "researcher",
+      targetSessionKey: "agent:researcher:main",
+      createdBy: "agent:main:main",
+      turnBudget: 7,
+    }).thread;
+    let waitCalls = 0;
+    let resolveWake: (() => void) | undefined;
+    const woke = new Promise<void>((resolve) => {
+      resolveWake = resolve;
+    });
+    const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
+      if (request.method === "agent" && request.params?.sessionKey === thread.targetSessionKey) {
+        return { runId: "run-timeout" };
+      }
+      if (request.method === "agent.wait") {
+        waitCalls += 1;
+        return waitCalls === 1 ? { status: "timeout" } : { status: "ok" };
+      }
+      if (request.method === "chat.history") {
+        return {
+          messages: [
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "Late answer" }],
+              teamChat: {
+                threadId: thread.threadId,
+                fromAgentId: "researcher",
+                fromSessionKey: thread.targetSessionKey,
+                toAgentId: "main",
+                deliveryMode: "wake",
+                direction: "outgoing",
+                runId: "run-timeout",
+              },
+            },
+          ],
+        };
+      }
+      if (request.method === "agent" && request.params?.sessionKey === "agent:main:main") {
+        resolveWake?.();
+        return { runId: "wake-timeout" };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      agentChannel: "webchat",
+      agentAccountId: "stale-account",
+      agentTo: "telegram:stale-target",
+      agentThreadId: 99,
+      config: config(),
+      callGateway: gateway as never,
+    });
+
+    const result = await execute({
+      action: "send",
+      threadId: thread.threadId,
+      message: "Keep working after my wait expires",
+      wait: true,
+      timeoutSeconds: 1,
+    });
+    expect(result.details).toMatchObject({
+      status: "timeout",
+      teamChatMessages: [{ message: "Keep working after my wait expires" }],
+    });
+    expect((result.details as { teamChatMessages?: unknown[] }).teamChatMessages).toHaveLength(1);
+
+    await woke;
+    expect(waitCalls).toBe(2);
+    const wakeCalls = gateway.mock.calls.filter(
+      ([request]) => request.method === "agent" && request.params?.sessionKey === "agent:main:main",
+    );
+    expect(wakeCalls).toHaveLength(1);
+    expect(wakeCalls[0]?.[0].params).toMatchObject({
+      message: "Late answer",
+      idempotencyKey: "team-chat-wake:run-timeout",
+      deliver: false,
+      channel: "webchat",
+      teamChat: {
+        captureReply: false,
+        record: { direction: "incoming", fromAgentId: "researcher", toAgentId: "main" },
+      },
+    });
+    expect(wakeCalls[0]?.[0].params).not.toHaveProperty("to");
+    expect(wakeCalls[0]?.[0].params).not.toHaveProperty("accountId");
+    expect(wakeCalls[0]?.[0].params).not.toHaveProperty("threadId");
+    expect(wakeCalls[0]?.[0].params).not.toHaveProperty("groupId");
+    expect(wakeCalls[0]?.[0].params).not.toHaveProperty("groupChannel");
+    expect(wakeCalls[0]?.[0].params).not.toHaveProperty("groupSpace");
+  });
+
+  it("stops listening when agent.wait reports a terminal timeout", async () => {
+    const thread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: "main",
+      requesterSessionKey: "agent:main:main",
+      targetAgentId: "researcher",
+      targetSessionKey: "agent:researcher:main",
+      createdBy: "agent:main:main",
+      turnBudget: 7,
+    }).thread;
+    let resolveWait: (() => void) | undefined;
+    const waitObserved = new Promise<void>((resolve) => {
+      resolveWait = resolve;
+    });
+    const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
+      if (request.method === "agent" && request.params?.sessionKey === thread.targetSessionKey) {
+        return { runId: "timed-out-run" };
+      }
+      if (request.method === "agent.wait") {
+        resolveWait?.();
+        return { status: "timeout", endedAt: 1234 };
+      }
+      throw new Error(`unexpected method ${request.method}`);
+    });
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: gateway as never,
+    });
+
+    await execute({
+      action: "send",
+      threadId: thread.threadId,
+      message: "Try this work",
+      wait: false,
+    });
+
+    await waitObserved;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(gateway.mock.calls.filter(([request]) => request.method === "agent.wait")).toHaveLength(
+      1,
+    );
+    expect(
+      gateway.mock.calls.filter(([request]) => request.method === "chat.history"),
+    ).toHaveLength(0);
+    expect(
+      gateway.mock.calls.filter(
+        ([request]) =>
+          request.method === "agent" && request.params?.sessionKey === "agent:main:main",
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("rejects send and post to the calling session", async () => {
+    const thread = openTeamChatThread({
+      kind: "explicit",
+      requesterAgentId: "main",
+      requesterSessionKey: "agent:main:main",
+      targetAgentId: "main",
+      targetSessionKey: "agent:main:main",
+      createdBy: "agent:main:main",
+      turnBudget: 7,
+    }).thread;
+    const gateway = vi.fn();
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: gateway as never,
+    });
+
+    const sent = await execute({ action: "send", threadId: thread.threadId, message: "loop" });
+    const posted = await execute({ action: "post", threadId: thread.threadId, message: "loop" });
+    const status = await execute({ action: "status", threadId: thread.threadId });
+
+    expect(sent.details).toMatchObject({
+      status: "error",
+      error: "Team chat cannot target the calling session.",
+    });
+    expect(posted.details).toMatchObject({
+      status: "error",
+      error: "Team chat cannot target the calling session.",
+    });
+    expect(status.details).toMatchObject({ status: "ok" });
+    expect(gateway).not.toHaveBeenCalled();
   });
 
   it("queues a durable next-turn post without waking the target", async () => {
