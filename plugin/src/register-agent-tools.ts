@@ -401,17 +401,22 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // because the per-call ctx passed to execute() does not reliably carry
   // session context for plugin tools. tools_load also receives the
   // runtime delivery function so it can auto-bump the next turn after a
-  // successful load (max 5 bumps per session).
+  // successful load (with a high loop-backstop budget per session).
   api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => {
-    const deliverToSession = async (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) => {
+    const deliverToSession = async (params: Parameters<typeof api.runtime.subagent.run>[0]) => {
       return await api.runtime.subagent.run(params);
     };
     // ctx.senderIsOwner: EasyClaw passes the run's owner flag into the plugin
     // tool context (openclaw-tools.ts). tools_load uses it to refuse owner-only
     // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
     // "loading" a name that can never dispatch.
-    return createToolsLoadTool(ctx.sessionKey, deliverToSession, ctx.agentId, ctx.senderIsOwner);
+    return createToolsLoadTool(ctx.sessionKey, deliverToSession, ctx.agentId, ctx.senderIsOwner, {
+      channel: ctx.messageChannel,
+      accountId: ctx.agentAccountId,
+      to: ctx.messageTo,
+      threadId: ctx.messageThreadId,
+    });
   });
   api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createToolsManageTool(ctx.workspaceDir, ctx.agentId));

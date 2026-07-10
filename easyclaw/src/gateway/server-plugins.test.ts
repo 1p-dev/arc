@@ -508,6 +508,31 @@ describe("loadGatewayPlugins", () => {
     });
   });
 
+  test("forwards the originating destination for a delivered same-session continuation", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    serverPluginsModule.setFallbackGatewayContext(createTestContext("continuation-delivery"));
+
+    await runtime.run({
+      sessionKey: "agent:main:main",
+      message: "continue",
+      deliver: true,
+      channel: "telegram",
+      accountId: "primary",
+      to: "telegram:42",
+      threadId: 7,
+    });
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      sessionKey: "agent:main:main",
+      message: "continue",
+      deliver: true,
+      channel: "telegram",
+      accountId: "primary",
+      to: "telegram:42",
+      threadId: "7",
+    });
+  });
+
   test("rejects provider/model overrides for fallback runs without explicit authorization", async () => {
     const serverPlugins = serverPluginsModule;
     const runtime = await createSubagentRuntime(serverPlugins);

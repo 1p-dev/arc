@@ -24,6 +24,11 @@ export type SubagentRunParams = {
   extraSystemPrompt?: string;
   lane?: string;
   deliver?: boolean;
+  /** Preserve the originating channel destination for same-session continuations. */
+  channel?: GatewayMessageChannel;
+  accountId?: string;
+  to?: string;
+  threadId?: string | number;
   idempotencyKey?: string;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;

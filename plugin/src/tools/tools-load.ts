@@ -85,7 +85,17 @@ export type SessionDeliverFn = (params: {
   deliver: boolean;
   idempotencyKey?: string;
   channel?: string;
+  accountId?: string;
+  to?: string;
+  threadId?: string | number;
 }) => Promise<{ runId?: string }>;
+
+export interface SessionDeliveryContext {
+  channel?: string;
+  accountId?: string;
+  to?: string;
+  threadId?: string | number;
+}
 
 /**
  * Marker prefix on the synthetic continuation message. The UI detects this
@@ -138,6 +148,7 @@ function scheduleAutoBump(
   sessionKey: string,
   deliver: SessionDeliverFn,
   load: PendingLoad,
+  deliveryContext?: SessionDeliveryContext,
 ): { scheduled: boolean; remaining: number; batched: boolean } {
   let pending = pendingFlushes.get(sessionKey);
   if (!pending) {
@@ -179,22 +190,31 @@ function scheduleAutoBump(
     const payload = buildContinuationPayload(sessionKey, flush.loads);
     triggerToolsLoadYield(sessionKey, payload);
     const message = `${CONTINUATION_MARKER} ${JSON.stringify(payload)}`;
-    const channel = extractGatewayChannelFromSessionKey(sessionKey);
-    // Decision: if we can extract a real channel from the sessionKey (4-part
-    // `agent:<id>:<channel>:<rest>` shape used by webchat / telegram / email
-    // operators), use deliver:true + channel hint so EasyClaw routes the
-    // response back to the operator's surface. Otherwise -- 3-part shapes
-    // (`agent:<id>:<custom>` script-created sessions) and synthetic shapes
-    // (`flow-healing:...` etc.) -- there is no channel destination, so use
-    // deliver:false to bypass channel resolution. Without this, multi-channel
-    // installs (mai with telegram + email) reject with "Channel is required
-    // when multiple channels are configured".
+    const contextChannel = deliveryContext?.channel?.trim().toLowerCase();
+    const channel = contextChannel
+      ? contextChannel === "webchat"
+        ? undefined
+        : contextChannel
+      : extractGatewayChannelFromSessionKey(sessionKey);
+    // Prefer the trusted origin captured by the tool factory. This covers main
+    // sessions such as `agent:main:main`, whose channel lives in delivery
+    // context rather than in the key. Fall back to four-part channel keys for
+    // older callers. Script-created and synthetic sessions still use
+    // deliver:false, avoiding ambiguous channel selection on multi-channel
+    // installations.
     deliver({
       sessionKey,
       message,
       deliver: !!channel,
       idempotencyKey: randomUUID(),
       ...(channel ? { channel } : {}),
+      ...(channel && deliveryContext?.accountId
+        ? { accountId: deliveryContext.accountId }
+        : {}),
+      ...(channel && deliveryContext?.to ? { to: deliveryContext.to } : {}),
+      ...(channel && deliveryContext?.threadId != null
+        ? { threadId: deliveryContext.threadId }
+        : {}),
     }).catch((error) => {
       // Deliver failed -- the follow-up run will never fire, so release the
       // mark immediately rather than letting it block real announces for the
@@ -254,6 +274,7 @@ export function createToolsLoadTool(
   deliverToSession?: SessionDeliverFn,
   registrationAgentId?: string,
   registrationSenderIsOwner?: boolean,
+  deliveryContext?: SessionDeliveryContext,
 ) {
   return {
     name: "tools_load",
@@ -430,10 +451,15 @@ export function createToolsLoadTool(
         }
 
         const bump = deliverToSession
-          ? scheduleAutoBump(sessionKey, deliverToSession, {
-              toolsets: acceptedToolsets,
-              tools: diff.added,
-            })
+          ? scheduleAutoBump(
+              sessionKey,
+              deliverToSession,
+              {
+                toolsets: acceptedToolsets,
+                tools: diff.added,
+              },
+              deliveryContext,
+            )
           : { scheduled: false, remaining: bumpsRemaining(sessionKey), batched: false };
 
         return ok({
