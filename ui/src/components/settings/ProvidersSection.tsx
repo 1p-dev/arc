@@ -1009,6 +1009,15 @@ export function ProvidersSection({
                     : "border-border"
                 } ${p.migratable ? "opacity-70" : ""}`}
               >
+                  {/* Group header: only on the FIRST of several linked accounts.
+                      Explains the failover order the group encodes -- accounts
+                      first, then other models. */}
+                  {!groupedWithPrev && groupedWithNext && (
+                    <div className="px-3.5 pt-2 -mb-1.5 text-[10px] leading-snug text-muted-foreground/70">
+                      Your selected model is tried on each of these accounts, top to bottom, before
+                      falling back to another model.
+                    </div>
+                  )}
                   {/* Internal divider between linked accounts of one provider:
                       a hairline with a chain link, so the group visibly reads
                       as accounts chained to the same provider. */}
