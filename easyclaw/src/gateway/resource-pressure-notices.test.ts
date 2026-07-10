@@ -76,6 +76,17 @@ describe("formatPressureNotice", () => {
     expect(severity).toBe("info");
     expect(text).toContain("cleared");
   });
+
+  it("explains a trend-escalated alert with the projected time to the limit", () => {
+    const trendEvent = event({ kind: "notify", level: "elevated" });
+    trendEvent.snapshot.projectedMsToLimit = 3 * 60_000;
+    const { text } = formatPressureNotice(trendEvent);
+    expect(text).toContain("climbing fast");
+    expect(text).toContain("roughly 3 min away");
+    // A plain threshold alert (no short projection) stays as before.
+    const flat = formatPressureNotice(event({ kind: "notify", level: "elevated" }));
+    expect(flat.text).not.toContain("climbing fast");
+  });
 });
 
 function diskEvent(overrides: {

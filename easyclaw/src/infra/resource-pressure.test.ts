@@ -102,8 +102,8 @@ describe("PressureTracker", () => {
     const tracker = new PressureTracker();
     // The false-positive class from mai: RSS ramps hard right after boot
     // (5% of the limit per 10s from ~5%), projecting into the limit within
-    // 5 minutes while the container sits at ~21% used. Below the 50% floor
-    // the projection must not escalate.
+    // 5 minutes while the container sits at ~21% used. Below the floor the
+    // projection must not escalate.
     const fractions = [0.05, 0.09, 0.13, 0.17, 0.21];
     const result = feed(tracker, fractions);
     expect(result.projectedMsToLimit).not.toBeNull();
@@ -112,11 +112,21 @@ describe("PressureTracker", () => {
     expect(result.state).toBe("ok");
   });
 
-  it("slope-escalates the same climb once past the load floor", () => {
+  it("does not slope-escalate a fast climb that is still only half full", () => {
     const tracker = new PressureTracker();
-    // Identical 5%-per-sample climb, but starting at 50%: real runaway
-    // territory — the early warning must still fire here.
+    // Operator preference: notifications belong close to 75%+. A climb
+    // passing 66% projects into the limit soon but must stay quiet.
     const fractions = [0.5, 0.54, 0.58, 0.62, 0.66];
+    const result = feed(tracker, fractions);
+    expect(result.slopeEscalated).toBe(false);
+    expect(result.state).toBe("ok");
+  });
+
+  it("slope-escalates the same climb once near the first real threshold", () => {
+    const tracker = new PressureTracker();
+    // 1% per 10s from 70%: limit in ~4.3 min — early warning fires just
+    // under the 75% absolute threshold, not from a half-empty container.
+    const fractions = [0.7, 0.71, 0.72, 0.73, 0.74];
     const result = feed(tracker, fractions);
     expect(result.slopeEscalated).toBe(true);
     expect(result.state).toBe("elevated");

@@ -63,6 +63,15 @@ function openChatLead(event: ResourcePressureAlertEvent): string {
     : `🔴 Memory critically low: ${memoryLine(event)}.`;
 }
 
+/** A trend-escalated state can sit below the level's absolute threshold;
+ *  without this note such an alert reads like a broken threshold alert. */
+function trendLine(event: ResourcePressureAlertEvent): string {
+  const projected = event.snapshot.projectedMsToLimit;
+  return typeof projected === "number" && projected > 0 && projected <= 5 * 60_000
+    ? ` Memory is climbing fast: at the current rate the limit is roughly ${Math.max(1, Math.round(projected / 60_000))} min away.`
+    : "";
+}
+
 export function noticeText(event: ResourcePressureAlertEvent): string {
   const { action } = event;
   if (action.kind === "recovered") {
@@ -71,16 +80,16 @@ export function noticeText(event: ResourcePressureAlertEvent): string {
   switch (action.level) {
     case "critical":
       return (
-        `🔴 Memory critically low: ${memoryLine(event)}.` +
+        `🔴 Memory critically low: ${memoryLine(event)}.${trendLine(event)}` +
         `${topConsumerLine(event)} Reduce background load, or open a chat with the main agent to shed it.`
       );
     case "high":
       return (
-        `⚠️ Memory pressure high: ${memoryLine(event)}.` +
+        `⚠️ Memory pressure high: ${memoryLine(event)}.${trendLine(event)}` +
         `${topConsumerLine(event)} Agents have been told to avoid heavy new work.`
       );
     default:
-      return `Memory pressure elevated: ${memoryLine(event)}.${topConsumerLine(event)}`;
+      return `Memory pressure elevated: ${memoryLine(event)}.${trendLine(event)}${topConsumerLine(event)}`;
   }
 }
 

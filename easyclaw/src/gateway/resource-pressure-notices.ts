@@ -46,6 +46,14 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
       : "";
   const top = snapshot.topProcesses[0];
   const topNote = top ? ` Largest consumer: ${top.name} (${mib(top.rssBytes)}).` : "";
+  // A trend-escalated state can sit below the level's absolute threshold
+  // (slope projection, SLOPE_PROJECTION_MS in resource-pressure.ts); without
+  // this note such a card reads like a broken threshold alert.
+  const projected = snapshot.projectedMsToLimit;
+  const trendNote =
+    typeof projected === "number" && projected > 0 && projected <= 5 * 60_000
+      ? ` Memory is climbing fast: at the current rate the limit is roughly ${Math.max(1, Math.round(projected / 60_000))} min away.`
+      : "";
   if (action.kind === "open-chat") {
     const lead = action.persistedHigh
       ? `Memory pressure has stayed high: ${used} of ${limit}${pct}.`
@@ -61,19 +69,19 @@ export function formatPressureNotice(event: ResourcePressureAlertEvent): {
   switch (action.level) {
     case "critical":
       return {
-        text: `Memory critically low: ${used} of ${limit}${pct}.${topNote}`,
+        text: `Memory critically low: ${used} of ${limit}${pct}.${trendNote}${topNote}`,
         severity: "error",
       };
     case "high":
       return {
         text:
-          `Memory pressure high: ${used} of ${limit}${pct}. Background work may be slowed; ` +
+          `Memory pressure high: ${used} of ${limit}${pct}.${trendNote} Background work may be slowed; ` +
           `agents have been told to avoid heavy new work.${topNote}`,
         severity: "warn",
       };
     default:
       return {
-        text: `Memory pressure elevated: ${used} of ${limit}${pct}.${topNote}`,
+        text: `Memory pressure elevated: ${used} of ${limit}${pct}.${trendNote}${topNote}`,
         severity: "info",
       };
   }

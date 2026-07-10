@@ -43,15 +43,16 @@ const SLOPE_PROJECTION_MS = 300_000;
 const SLOPE_MIN_POINTS = 4;
 
 /**
- * Slope escalation only engages once usage is meaningfully loaded. A
- * near-empty container ramping fast (gateway boot, a busy agent turn
- * allocating a few hundred MB) projects straight into the limit and produced
- * "Memory pressure elevated (21%)" alerts that collapsed back to ok one
- * sample later. Below this fraction the projection is noise and the warning
- * is not actionable anyway; a real runaway climb (the #138 incident class)
- * passes this floor with minutes of headroom left for the early warning.
+ * Slope escalation only engages once usage is already near the first real
+ * threshold (operator preference: notifications belong close to 75%+, never
+ * from a half-empty container). A near-empty container ramping fast (gateway
+ * boot, a busy agent turn allocating a few hundred MB) projects straight
+ * into the limit and produced "Memory pressure elevated (21%)" alerts that
+ * collapsed back to ok one sample later. The projection keeps its real value
+ * above this floor: bumping elevated->high and high->critical minutes early
+ * during a genuine runaway climb (the #138 incident class).
  */
-const SLOPE_MIN_FRACTION = 0.5;
+const SLOPE_MIN_FRACTION = 0.7;
 
 export interface PressureInput {
   atMs: number;
