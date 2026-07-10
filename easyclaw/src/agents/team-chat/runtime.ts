@@ -1,0 +1,348 @@
+import crypto from "node:crypto";
+import { callGateway } from "../../gateway/call.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { TeamChatMessageDescriptor, TeamChatRecord } from "../../sessions/team-chat.js";
+import { normalizeTeamChatRecord } from "../../sessions/team-chat.js";
+import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
+import { AGENT_LANE_NESTED } from "../lanes.js";
+import { spawnSubagentDirect } from "../subagent-spawn.js";
+import { jsonResult, textResult } from "../tools/common.js";
+import { extractAssistantText } from "../tools/sessions-helpers.js";
+import { resolvePingPongTurns } from "../tools/sessions-send-helpers.js";
+import { runSessionsSendA2AFlow } from "../tools/sessions-send-tool.a2a.js";
+import {
+  queueTeamChatPost,
+  resolveTeamChatThread,
+  startTeamChatExchange,
+  teamChatThreadStatus,
+  type StartedTeamChatExchange,
+  type TeamChatRuntimeDeps,
+} from "./runtime-thread.js";
+import { resolveAgentChatToolContext, type AgentChatRuntimeOptions } from "./target.js";
+import {
+  closeTeamChatThread,
+  findPairTeamChatThread,
+  resumeTeamChatThread,
+} from "./thread-store.js";
+
+const log = createSubsystemLogger("agents/team-chat");
+const TEAM_CHAT_SILENT_REPLIES = new Set(["NO_REPLY", "REPLY_SKIP", "ANNOUNCE_SKIP"]);
+
+function publicResult(
+  payload: Record<string, unknown>,
+  teamChatMessages?: TeamChatMessageDescriptor[],
+) {
+  return textResult(JSON.stringify(payload, null, 2), {
+    ...payload,
+    ...(teamChatMessages && teamChatMessages.length > 0 ? { teamChatMessages } : {}),
+  });
+}
+
+async function waitForReply(params: {
+  deps: TeamChatRuntimeDeps;
+  runId: string;
+  sessionKey: string;
+  timeoutMs: number;
+}): Promise<{ status: string; error?: string; reply?: string }> {
+  try {
+    const wait = await params.deps.callGateway<{ status?: string; error?: string }>({
+      method: "agent.wait",
+      params: { runId: params.runId, timeoutMs: params.timeoutMs },
+      timeoutMs: params.timeoutMs + 2_000,
+    });
+    if (wait?.status !== "ok") {
+      return { status: wait?.status ?? "error", error: wait?.error };
+    }
+    const history = await params.deps.callGateway<{ messages?: unknown[] }>({
+      method: "chat.history",
+      params: { sessionKey: params.sessionKey, limit: 100 },
+      timeoutMs: 10_000,
+    });
+    const messages = Array.isArray(history?.messages) ? history.messages : [];
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (!message || typeof message !== "object") continue;
+      if ((message as { role?: unknown }).role !== "assistant") continue;
+      const record = normalizeTeamChatRecord((message as { teamChat?: unknown }).teamChat);
+      if (!record || record.runId !== params.runId) continue;
+      const reply = extractAssistantText(message)?.trim();
+      if (reply && !TEAM_CHAT_SILENT_REPLIES.has(reply)) return { status: "ok", reply };
+    }
+    return { status: "ok" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { status: message.includes("gateway timeout") ? "timeout" : "error", error: message };
+  }
+}
+
+function replyRecord(exchange: StartedTeamChatExchange): TeamChatRecord {
+  return {
+    ...exchange.incoming,
+    fromAgentId: exchange.incoming.toAgentId,
+    fromSessionKey: exchange.incoming.toSessionKey ?? exchange.thread.targetSessionKey,
+    toAgentId: exchange.incoming.fromAgentId,
+    toSessionKey: exchange.incoming.fromSessionKey,
+    direction: "incoming",
+    paused: exchange.pausedAfter || undefined,
+  };
+}
+
+function announceExternal(params: {
+  exchange: StartedTeamChatExchange;
+  message: string;
+  reply: string;
+  options: AgentChatRuntimeOptions;
+}) {
+  void runSessionsSendA2AFlow({
+    targetSessionKey:
+      params.exchange.incoming.toSessionKey ?? params.exchange.thread.targetSessionKey,
+    displayKey: params.exchange.incoming.toSessionKey ?? params.exchange.thread.targetSessionKey,
+    message: params.message,
+    announceTimeoutMs: 30_000,
+    maxPingPongTurns: 0,
+    requesterSessionKey: params.exchange.incoming.fromSessionKey,
+    requesterChannel: params.options.agentChannel,
+    roundOneReply: params.reply,
+  });
+}
+
+async function wakeSender(params: {
+  deps: TeamChatRuntimeDeps;
+  exchange: StartedTeamChatExchange;
+  reply: string;
+}) {
+  const record = replyRecord(params.exchange);
+  await params.deps.callGateway({
+    method: "agent",
+    params: {
+      message: params.reply,
+      sessionKey: record.toSessionKey,
+      idempotencyKey: crypto.randomUUID(),
+      deliver: false,
+      channel: INTERNAL_MESSAGE_CHANNEL,
+      lane: AGENT_LANE_NESTED,
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: record.fromSessionKey,
+        sourceTool: "oc_agent_chat",
+      },
+      teamChat: { record, captureReply: false },
+    },
+    timeoutMs: 10_000,
+  });
+}
+
+export function createAgentChatRuntime(
+  options: AgentChatRuntimeOptions = {},
+  overrides?: Partial<TeamChatRuntimeDeps>,
+) {
+  const deps: TeamChatRuntimeDeps = {
+    callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
+    spawnSubagent: overrides?.spawnSubagent ?? spawnSubagentDirect,
+  };
+  const context = resolveAgentChatToolContext(options);
+  const defaultBudget = Math.max(1, resolvePingPongTurns(context.cfg));
+
+  return async (args: Record<string, unknown>) => {
+    const action = typeof args.action === "string" ? args.action.trim().toLowerCase() : "send";
+    const requestedBudget =
+      typeof args.turnBudget === "number" && Number.isFinite(args.turnBudget)
+        ? Math.max(1, Math.floor(args.turnBudget))
+        : defaultBudget;
+
+    if (action === "status" && typeof args.threadId !== "string") {
+      const agentId = typeof args.agentId === "string" ? args.agentId.trim() : "";
+      const thread = agentId
+        ? findPairTeamChatThread({
+            requesterSessionKey: context.requesterSessionKey,
+            targetAgentId: normalizeAgentId(agentId),
+          })
+        : undefined;
+      return thread
+        ? publicResult({ status: "ok", thread: teamChatThreadStatus(thread) })
+        : jsonResult({ status: "error", error: "Thread not found." });
+    }
+
+    const resolved = await resolveTeamChatThread({
+      args,
+      context,
+      deps,
+      turnBudget: requestedBudget,
+    });
+    if (!resolved.ok) return resolved.result;
+    const { oriented } = resolved;
+
+    if (action === "open" || action === "status") {
+      return publicResult({
+        status: "ok",
+        created: action === "open" ? resolved.created : undefined,
+        thread: teamChatThreadStatus(oriented.thread),
+      });
+    }
+    if (action === "close") {
+      const closed = closeTeamChatThread(oriented.thread.threadId);
+      return publicResult({
+        status: "ok",
+        thread: closed ? teamChatThreadStatus(closed) : undefined,
+      });
+    }
+    if (action === "resume") {
+      const resumed = resumeTeamChatThread({
+        threadId: oriented.thread.threadId,
+        turnBudget: requestedBudget,
+      });
+      return publicResult({
+        status: "ok",
+        thread: resumed ? teamChatThreadStatus(resumed) : undefined,
+      });
+    }
+    if (action === "set-label") {
+      const label = typeof args.newLabel === "string" ? args.newLabel.trim() : "";
+      if (!label) return jsonResult({ status: "error", error: "newLabel is required." });
+      try {
+        await deps.callGateway({
+          method: "sessions.patch",
+          params: { key: oriented.recipientSessionKey, label },
+          timeoutMs: 10_000,
+        });
+        return publicResult({
+          status: "ok",
+          threadId: oriented.thread.threadId,
+          sessionKey: oriented.recipientSessionKey,
+          label,
+        });
+      } catch (error) {
+        return jsonResult({
+          status: "error",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    if (action === "wait") {
+      const runId =
+        (typeof args.runId === "string" && args.runId.trim()) || oriented.thread.lastRunId;
+      if (!runId) return jsonResult({ status: "error", error: "Thread has no run to wait for." });
+      const timeoutSeconds =
+        typeof args.timeoutSeconds === "number" ? Math.max(0, args.timeoutSeconds) : 30;
+      const waited = await waitForReply({
+        deps,
+        runId,
+        sessionKey: oriented.recipientSessionKey,
+        timeoutMs: Math.floor(timeoutSeconds * 1_000),
+      });
+      return publicResult({
+        ...waited,
+        runId,
+        threadId: oriented.thread.threadId,
+        sessionKey: oriented.recipientSessionKey,
+      });
+    }
+    if (action !== "send" && action !== "post") {
+      return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
+    }
+
+    const message = typeof args.message === "string" ? args.message.trim() : "";
+    if (!message) return jsonResult({ status: "error", error: "message is required." });
+    if (action === "post") {
+      const posted = await queueTeamChatPost({
+        oriented,
+        message,
+        context,
+        postId: typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
+        jobId: typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined,
+        taskId: typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined,
+      });
+      if (!posted.ok) return posted.result;
+      return publicResult(
+        {
+          status: "posted",
+          postId: posted.postId,
+          thread: teamChatThreadStatus(posted.exchange.thread),
+          sessionKey: posted.exchange.incoming.toSessionKey,
+        },
+        [
+          {
+            message,
+            teamChat: posted.exchange.outgoing,
+            provenance: {
+              kind: "inter_session",
+              sourceSessionKey: posted.exchange.outgoing.fromSessionKey,
+              sourceTool: "oc_agent_chat",
+            },
+          },
+        ],
+      );
+    }
+    const started = await startTeamChatExchange({ oriented, message, context, options, deps });
+    if (!started.ok) return started.result;
+    const exchange = started.exchange;
+    const shouldWait = args.wait !== false;
+    const timeoutSeconds =
+      typeof args.timeoutSeconds === "number" && Number.isFinite(args.timeoutSeconds)
+        ? Math.max(0, args.timeoutSeconds)
+        : 30;
+    const outgoingDescriptor: TeamChatMessageDescriptor = {
+      message,
+      teamChat: exchange.outgoing,
+      provenance: {
+        kind: "inter_session",
+        sourceSessionKey: exchange.outgoing.fromSessionKey,
+        sourceTool: "oc_agent_chat",
+      },
+    };
+
+    if (!shouldWait || timeoutSeconds === 0) {
+      void waitForReply({
+        deps,
+        runId: exchange.runId,
+        sessionKey: exchange.incoming.toSessionKey ?? exchange.thread.targetSessionKey,
+        timeoutMs: 60_000,
+      })
+        .then(async (waited) => {
+          if (!waited.reply) return;
+          announceExternal({ exchange, message, reply: waited.reply, options });
+          await wakeSender({ deps, exchange, reply: waited.reply });
+        })
+        .catch((error) => {
+          log.warn(`team chat background delivery failed: ${String(error)}`);
+        });
+      return publicResult(
+        {
+          status: "accepted",
+          runId: exchange.runId,
+          thread: teamChatThreadStatus(exchange.thread),
+          sessionKey: exchange.incoming.toSessionKey,
+        },
+        [outgoingDescriptor],
+      );
+    }
+
+    const waited = await waitForReply({
+      deps,
+      runId: exchange.runId,
+      sessionKey: exchange.incoming.toSessionKey ?? exchange.thread.targetSessionKey,
+      timeoutMs: Math.floor(timeoutSeconds * 1_000),
+    });
+    const descriptors: TeamChatMessageDescriptor[] = [outgoingDescriptor];
+    if (waited.reply) {
+      descriptors.push({ message: waited.reply, teamChat: replyRecord(exchange) });
+      announceExternal({ exchange, message, reply: waited.reply, options });
+    }
+    return publicResult(
+      {
+        status: waited.status,
+        error: waited.error,
+        reply: waited.reply,
+        runId: exchange.runId,
+        thread: teamChatThreadStatus(exchange.thread),
+        sessionKey: exchange.incoming.toSessionKey,
+      },
+      descriptors,
+    );
+  };
+}
+
+export const __testing = {
+  resolveAgentIdFromSessionKey,
+};

@@ -8,5 +8,6 @@ describe("tool-catalog", () => {
     expect(policy!.allow).toContain("web_search");
     expect(policy!.allow).toContain("web_fetch");
     expect(policy!.allow).toContain("image_generate");
+    expect(policy!.allow).toContain("agent_chat");
   });
 });

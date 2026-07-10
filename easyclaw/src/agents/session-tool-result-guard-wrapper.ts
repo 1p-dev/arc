@@ -4,6 +4,7 @@ import {
   applyInputProvenanceToUserMessage,
   type InputProvenance,
 } from "../sessions/input-provenance.js";
+import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 
 export type GuardedSessionManager = SessionManager & {
@@ -23,6 +24,7 @@ export function guardSessionManager(
     agentId?: string;
     sessionKey?: string;
     inputProvenance?: InputProvenance;
+    teamChat?: TeamChatRunContext;
     allowSyntheticToolResults?: boolean;
   },
 ): GuardedSessionManager {
@@ -64,7 +66,10 @@ export function guardSessionManager(
   const guard = installSessionToolResultGuard(sessionManager, {
     sessionKey: opts?.sessionKey,
     transformMessageForPersistence: (message) =>
-      applyInputProvenanceToUserMessage(message, opts?.inputProvenance),
+      applyTeamChatToPersistedMessage(
+        applyInputProvenanceToUserMessage(message, opts?.inputProvenance),
+        opts?.teamChat,
+      ),
     transformToolResultForPersistence: transform,
     allowSyntheticToolResults: opts?.allowSyntheticToolResults,
     beforeMessageWriteHook: beforeMessageWrite,

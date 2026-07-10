@@ -173,8 +173,8 @@ import { createFilesSearchTool } from "./tools/files-search.js";
  * with is more readable than centralising every registerTool call.
  */
 export function registerAgentTools(api: OpenClawPluginApi): void {
-  // The subagent.run binding is shared by job_cancel, task_spawn_worker,
-  // task_complete / fail / drop wake-ups, and worker_cancel.
+  // The subagent.run binding is shared by job_cancel, task completion wake-ups,
+  // and worker_cancel. task_spawn_worker uses subagent.spawn below.
   const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
     api.runtime.subagent.run(params);
 
@@ -201,19 +201,30 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     createTaskSpawnWorkerTool(
       ctx.agentId,
       ctx.sessionKey,
-      // Pass the subagent.run binding through so the tool can spawn a
-      // new session without importing api directly. Same shape the
-      // tools_load auto-bump path uses, so behaviour stays consistent
-      // (channel routing, idempotency, etc.).
-      (params) => api.runtime.subagent.run(params),
+      // Pass the subagent.spawn binding through so the tool can spawn a
+      // registered child without importing api directly. Job workers then
+      // participate in the normal subagent control and lifecycle surfaces.
+      (params) => api.runtime.subagent.spawn(params),
     ),
   );
   api.registerTool((ctx: any) => createWorkerListTool(ctx.sessionKey));
   api.registerTool((_ctx: any) => createWorkerStatusTool());
   api.registerTool((ctx: any) => createWorkerCancelTool(ctx.sessionKey, subagentRunForWake));
 
-  api.registerTool((ctx: any) => createTeammateMessageTool(ctx.agentId));
-  api.registerTool((ctx: any) => createTeammateBroadcastTool(ctx.agentId));
+  api.registerTool((ctx: any) =>
+    createTeammateMessageTool(
+      ctx.agentId,
+      ctx.sessionKey,
+      (params) => api.runtime.subagent.post(params),
+    ),
+  );
+  api.registerTool((ctx: any) =>
+    createTeammateBroadcastTool(
+      ctx.agentId,
+      ctx.sessionKey,
+      (params) => api.runtime.subagent.post(params),
+    ),
+  );
   api.registerTool((ctx: any) => createTeammateInboxTool(ctx.agentId));
 
   // --- Operator channel: ask / notify / open-chat / configure ---

@@ -7,6 +7,11 @@ import {
 } from "../../../secrets/ref-contract.js";
 import { INPUT_PROVENANCE_KIND_VALUES } from "../../../sessions/input-provenance.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
+import {
+  TEAM_CHAT_DELIVERY_MODES,
+  TEAM_CHAT_DIRECTIONS,
+  TEAM_CHAT_NOTICE_TYPES,
+} from "../../../sessions/team-chat.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../client-info.js";
 
 export const NonEmptyString = Type.String({ minLength: 1 });
@@ -26,6 +31,34 @@ export const InputProvenanceSchema = Type.Object(
     sourceSessionKey: Type.Optional(Type.String()),
     sourceChannel: Type.Optional(Type.String()),
     sourceTool: Type.Optional(Type.String()),
+  },
+  { additionalProperties: false },
+);
+
+export const TeamChatRecordSchema = Type.Object(
+  {
+    threadId: NonEmptyString,
+    fromAgentId: NonEmptyString,
+    fromSessionKey: NonEmptyString,
+    toAgentId: NonEmptyString,
+    toSessionKey: Type.Optional(NonEmptyString),
+    deliveryMode: Type.String({ enum: [...TEAM_CHAT_DELIVERY_MODES] }),
+    direction: Type.String({ enum: [...TEAM_CHAT_DIRECTIONS] }),
+    runId: Type.Optional(NonEmptyString),
+    jobId: Type.Optional(NonEmptyString),
+    taskId: Type.Optional(NonEmptyString),
+    paused: Type.Optional(Type.Boolean()),
+    notice: Type.Optional(Type.String({ enum: [...TEAM_CHAT_NOTICE_TYPES] })),
+  },
+  { additionalProperties: false },
+);
+
+export const TeamChatRunContextSchema = Type.Object(
+  {
+    record: TeamChatRecordSchema,
+    captureReply: Type.Optional(Type.Boolean()),
+    runId: Type.Optional(NonEmptyString),
+    sessionKey: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

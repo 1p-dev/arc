@@ -31,6 +31,16 @@
       "title": "Session Send",
       "detailKeys": ["label", "sessionKey", "agentId", "timeoutSeconds"]
     },
+    "agent_chat": {
+      "emoji": "💬",
+      "title": "Agent Chat",
+      "detailKeys": ["action", "agentId", "label", "threadId", "sessionKey"]
+    },
+    "oc_agent_chat": {
+      "emoji": "💬",
+      "title": "Agent Chat",
+      "detailKeys": ["action", "agentId", "label", "threadId", "sessionKey"]
+    },
     "sessions_history": {
       "emoji": "🧾",
       "title": "Session History",

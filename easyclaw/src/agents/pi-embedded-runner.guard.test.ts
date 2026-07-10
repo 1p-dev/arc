@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { describe, expect, it } from "vitest";
+import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 import { sanitizeToolUseResultPairing } from "./session-transcript-repair.js";
 
@@ -34,5 +35,113 @@ describe("guardSessionManager integration", () => {
       "toolResult",
       "assistant",
     ]);
+  });
+
+  it("persists typed team chat records from tool details next to the tool result", () => {
+    const sm = guardSessionManager(SessionManager.inMemory());
+    const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    const outgoing: TeamChatRecord = {
+      threadId: "thread-1",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:subagent:a2a-thread-1",
+      deliveryMode: "wake",
+      direction: "outgoing",
+      runId: "run-1",
+    };
+
+    appendMessage(assistantToolCall("call_1"));
+    appendMessage({
+      role: "toolResult",
+      toolCallId: "call_1",
+      toolName: "oc_agent_chat",
+      content: [{ type: "text", text: "Delivered" }],
+      details: {
+        status: "completed",
+        teamChatMessages: [
+          {
+            message: "Please inspect this.",
+            teamChat: outgoing,
+            provenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
+          },
+          {
+            message: "I found it.",
+            teamChat: {
+              ...outgoing,
+              fromAgentId: "researcher",
+              fromSessionKey: outgoing.toSessionKey,
+              toAgentId: "main",
+              toSessionKey: "agent:main:main",
+              direction: "incoming",
+            },
+          },
+        ],
+      },
+    } as AgentMessage);
+
+    const messages = sm
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => (entry as { message: AgentMessage }).message);
+    expect(messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "toolResult",
+      "user",
+      "user",
+    ]);
+    expect((messages[1] as unknown as { details?: unknown }).details).toEqual({
+      status: "completed",
+    });
+    expect(messages[2]).toMatchObject({
+      content: "Please inspect this.",
+      teamChat: outgoing,
+      provenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
+    });
+    expect(messages[3]).toMatchObject({
+      content: "I found it.",
+      teamChat: { direction: "incoming", fromAgentId: "researcher" },
+    });
+  });
+
+  it("tags the incoming turn and exact final reply from run context", () => {
+    const incoming: TeamChatRecord = {
+      threadId: "thread-1",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:subagent:a2a-thread-1",
+      deliveryMode: "wake",
+      direction: "incoming",
+    };
+    const sm = guardSessionManager(SessionManager.inMemory(), {
+      teamChat: {
+        record: incoming,
+        captureReply: true,
+        runId: "run-1",
+        sessionKey: incoming.toSessionKey,
+      },
+    });
+    const appendMessage = sm.appendMessage.bind(sm) as unknown as (message: AgentMessage) => void;
+    appendMessage({ role: "user", content: "Question" } as AgentMessage);
+    appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "Answer" }],
+      stopReason: "stop",
+    } as AgentMessage);
+
+    const messages = sm
+      .getEntries()
+      .filter((entry) => entry.type === "message")
+      .map((entry) => (entry as { message: AgentMessage }).message);
+    expect(messages[0]).toMatchObject({ teamChat: incoming });
+    expect(messages[1]).toMatchObject({
+      teamChat: {
+        direction: "outgoing",
+        fromAgentId: "researcher",
+        toAgentId: "main",
+        runId: "run-1",
+      },
+    });
   });
 });

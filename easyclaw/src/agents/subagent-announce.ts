@@ -16,6 +16,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { normalizeAccountId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { isCronSessionKey } from "../sessions/session-key-utils.js";
+import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { extractTextFromChatContent } from "../shared/chat-content.js";
 import {
   type DeliveryContext,
@@ -1062,6 +1063,8 @@ export function buildSubagentSystemPrompt(params: {
   childDepth?: number;
   /** Config value: max allowed spawn depth. */
   maxSpawnDepth?: number;
+  /** Persistent agent-to-agent thread context for first-contact spawns. */
+  teamChat?: TeamChatRecord;
 }) {
   const taskText =
     typeof params.task === "string" && params.task.trim()
@@ -1075,6 +1078,24 @@ export function buildSubagentSystemPrompt(params: {
   const acpEnabled = params.acpEnabled !== false;
   const canSpawn = childDepth < maxSpawnDepth;
   const parentLabel = childDepth >= 2 ? "parent orchestrator" : "main agent";
+
+  if (params.teamChat) {
+    return [
+      "# Team Chat Context",
+      "",
+      `You are agent \"${params.teamChat.toAgentId}\" in a persistent team chat with agent \"${params.teamChat.fromAgentId}\".`,
+      "The incoming message is from that agent, not from the operator or user.",
+      `Thread: ${params.teamChat.threadId}.`,
+      `Requester session: ${params.teamChat.fromSessionKey}.`,
+      `Your session: ${params.childSessionKey}.`,
+      "",
+      "Respond to the request directly in your final response. The runtime captures that response as the team chat reply.",
+      "Do not call a messaging tool merely to return the reply. Do not send acknowledgements, thanks, or sign-offs.",
+      "This session is retained for later messages in the same thread.",
+      "Stay within the request, use tools when needed, and keep the response concise but complete.",
+      "",
+    ].join("\n");
+  }
 
   const lines = [
     "# Subagent Context",

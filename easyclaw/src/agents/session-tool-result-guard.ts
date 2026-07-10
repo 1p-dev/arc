@@ -4,6 +4,10 @@ import type {
   PluginHookBeforeMessageWriteEvent,
   PluginHookBeforeMessageWriteResult,
 } from "../plugins/types.js";
+import {
+  buildTeamChatTranscriptMessage,
+  extractTeamChatMessageDescriptors,
+} from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import {
   HARD_MAX_TOOL_RESULT_CHARS,
@@ -201,6 +205,8 @@ export function installSessionToolResultGuard(
     const nextRole = (nextMessage as { role?: unknown }).role;
 
     if (nextRole === "toolResult") {
+      const teamChatExtraction = extractTeamChatMessageDescriptors(nextMessage);
+      nextMessage = teamChatExtraction.message;
       const id = extractToolResultId(nextMessage as Extract<AgentMessage, { role: "toolResult" }>);
       const toolName = id ? pendingState.getToolName(id) : undefined;
       if (id) {
@@ -220,7 +226,28 @@ export function installSessionToolResultGuard(
       if (!persisted) {
         return undefined;
       }
-      return originalAppend(persisted as never);
+      const result = originalAppend(persisted as never);
+      for (const descriptor of teamChatExtraction.descriptors) {
+        const adjacent = applyBeforeWriteHook(
+          persistMessage(buildTeamChatTranscriptMessage(descriptor)),
+        );
+        if (!adjacent) {
+          continue;
+        }
+        const adjacentResult = originalAppend(adjacent as never);
+        const sessionFile = (
+          sessionManager as { getSessionFile?: () => string | null }
+        ).getSessionFile?.();
+        if (sessionFile) {
+          emitSessionTranscriptUpdate({
+            sessionFile,
+            sessionKey: opts?.sessionKey,
+            message: adjacent,
+            messageId: typeof adjacentResult === "string" ? adjacentResult : undefined,
+          });
+        }
+      }
+      return result;
     }
 
     // Skip tool call extraction for aborted/errored assistant messages.

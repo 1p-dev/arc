@@ -17,6 +17,7 @@ DO NOT use it in a reply to an operator turn.
 
 Rules:
 - ONLY for group chats, channels, and auto-messages. A person messaging you directly (webchat, DM) ALWAYS gets a real reply -- even to "test" or "hi". Silence in a direct chat looks like the system died.
+- A typed team-chat message is not an auto-message. If the exchange has nothing useful left, close its thread with `oc_agent_chat({ action: "close", threadId })`, then end the turn silently. Do not send `NO_REPLY` to the teammate.
 - It must be your ENTIRE message -- nothing before it, nothing after.
 - **Don't narrate the decision.** The reason you're staying quiet ("nothing to add", "just a confirming signal", "already handled this") stays in your head -- it is NOT the message. One sentence before the token is a leak: the user sees your internal monologue. Visible output = the token, alone.
 - Never append it to a real response. Never wrap it in markdown, fences, or quotes.

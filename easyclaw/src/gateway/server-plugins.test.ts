@@ -16,6 +16,13 @@ type HandleGatewayRequestOptions = GatewayRequestOptions & {
 const handleGatewayRequest = vi.hoisted(() =>
   vi.fn(async (_opts: HandleGatewayRequestOptions) => {}),
 );
+const spawnSubagentDirect = vi.hoisted(() =>
+  vi.fn(async (params: { sessionKey?: string }) => ({
+    status: "accepted" as const,
+    runId: "spawn-run-1",
+    childSessionKey: params.sessionKey ?? "agent:worker:subagent:generated",
+  })),
+);
 
 vi.mock("../plugins/loader.js", () => ({
   loadOpenClawPlugins,
@@ -36,6 +43,11 @@ vi.mock("../channels/plugins/binding-registry.js", async (importOriginal) => {
 vi.mock("./server-methods.js", () => ({
   handleGatewayRequest,
 }));
+
+vi.mock("../agents/subagent-spawn.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/subagent-spawn.js")>();
+  return { ...actual, spawnSubagentDirect };
+});
 
 vi.mock("../channels/registry.js", () => ({
   CHAT_CHANNEL_ORDER: [],
@@ -150,6 +162,7 @@ beforeEach(() => {
   resolveGatewayStartupPluginIds.mockReset().mockReturnValue(["discord", "telegram"]);
   primeConfiguredBindingRegistry.mockClear().mockReturnValue({ bindingCount: 0, channelCount: 0 });
   handleGatewayRequest.mockReset();
+  spawnSubagentDirect.mockClear();
   runtimeModule.clearGatewaySubagentRuntime();
   handleGatewayRequest.mockImplementation(async (opts: HandleGatewayRequestOptions) => {
     switch (opts.req.method) {
@@ -268,6 +281,60 @@ describe("loadGatewayPlugins", () => {
     }).subagent;
     expect(typeof subagent?.getSessionMessages).toBe("function");
     expect(typeof subagent?.getSession).toBe("function");
+    expect(typeof subagent?.spawn).toBe("function");
+  });
+
+  test("spawns registry-backed plugin workers with typed context", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const result = await runtime.spawn({
+      requesterSessionKey: "agent:coordinator:subagent:job-1",
+      task: "Do the job",
+      agentId: "worker",
+      sessionKey: "agent:worker:subagent:job-1-task-1",
+      label: "Task 1",
+      routeRole: "coding",
+      cleanup: "keep",
+      expectsCompletionMessage: false,
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:coordinator:subagent:job-1",
+        sourceTool: "task_spawn_worker",
+      },
+      teamChat: {
+        record: {
+          threadId: "job:job-1:task:task-1",
+          fromAgentId: "coordinator",
+          fromSessionKey: "agent:coordinator:subagent:job-1",
+          toAgentId: "worker",
+          toSessionKey: "agent:worker:subagent:job-1-task-1",
+          deliveryMode: "wake",
+          direction: "incoming",
+          jobId: "job-1",
+          taskId: "task-1",
+        },
+        captureReply: false,
+      },
+    });
+
+    expect(result).toEqual({
+      runId: "spawn-run-1",
+      childSessionKey: "agent:worker:subagent:job-1-task-1",
+    });
+    expect(spawnSubagentDirect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task: "Do the job",
+        agentId: "worker",
+        sessionKey: "agent:worker:subagent:job-1-task-1",
+        routeRole: "coding",
+        mode: "run",
+        cleanup: "keep",
+        expectsCompletionMessage: false,
+        teamChat: expect.objectContaining({
+          record: expect.objectContaining({ jobId: "job-1", taskId: "task-1" }),
+        }),
+      }),
+      { agentSessionKey: "agent:coordinator:subagent:job-1" },
+    );
   });
 
   test("forwards provider and model overrides when the request scope is authorized", async () => {
@@ -299,6 +366,44 @@ describe("loadGatewayPlugins", () => {
       provider: "anthropic",
       model: "claude-haiku-4-5",
       deliver: false,
+    });
+  });
+
+  test("forwards typed team-chat context and provenance", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    serverPluginsModule.setFallbackGatewayContext(createTestContext("team-chat-forwarding"));
+    await runtime.run({
+      sessionKey: "agent:researcher:subagent:a2a-thread-1",
+      message: "Inspect this",
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:main:main",
+        sourceTool: "oc_agent_chat",
+      },
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "main",
+          fromSessionKey: "agent:main:main",
+          toAgentId: "researcher",
+          toSessionKey: "agent:researcher:subagent:a2a-thread-1",
+          deliveryMode: "wake",
+          direction: "incoming",
+        },
+        captureReply: true,
+      },
+    });
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      inputProvenance: {
+        kind: "inter_session",
+        sourceSessionKey: "agent:main:main",
+        sourceTool: "oc_agent_chat",
+      },
+      teamChat: {
+        record: { threadId: "thread-1", direction: "incoming" },
+        captureReply: true,
+      },
     });
   });
 

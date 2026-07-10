@@ -29,9 +29,9 @@
 //   2. Server does a delegated task_claim under the coordinator's session
 //      (same path as if the coordinator called task_claim with explicit
 //      agentId -- task.assignedTo=<worker>, task.sessionKey=<coordinator>).
-//   3. Server spawns a new subagent session on `agentId` with a synthetic
-//      sessionKey, passing the brief + a header instructing the worker to
-//      task_link_session(taskId, jobId) on boot. The link transfers
+//   3. Server registers and spawns a child subagent session on `agentId` with
+//      a synthetic sessionKey, passing the brief and a header instructing the
+//      worker to task_link_session(taskId, jobId) on boot. The link transfers
 //      task.sessionKey from the coordinator to the worker.
 //   4. If the spawn fails, the claim is rolled back (status back to
 //      pending/approved, assignedTo/sessionKey cleared, activity logged).
@@ -110,13 +110,35 @@ function buildWorkspaceContractBlock(job: Job | null): string {
 const BRIEF_MARKER = `--- BRIEF FOLLOWS ---\n`;
 
 type SpawnFn = (params: {
-  sessionKey: string;
-  message: string;
-  deliver: boolean;
-  agentId?: string;
+  requesterSessionKey: string;
+  task: string;
+  agentId: string;
+  sessionKey?: string;
+  label?: string;
   routeRole?: string;
-  idempotencyKey?: string;
-}) => Promise<{ runId: string }>;
+  cleanup?: "delete" | "keep";
+  expectsCompletionMessage?: boolean;
+  inputProvenance?: {
+    kind: string;
+    sourceSessionKey?: string;
+    sourceTool?: string;
+  };
+  teamChat?: {
+    record: {
+      threadId: string;
+      fromAgentId: string;
+      fromSessionKey: string;
+      toAgentId: string;
+      toSessionKey?: string;
+      deliveryMode: "wake" | "next-turn";
+      direction: "incoming" | "outgoing" | "notice";
+      runId?: string;
+      jobId?: string;
+      taskId?: string;
+    };
+    captureReply?: boolean;
+  };
+}) => Promise<{ runId: string; childSessionKey: string }>;
 
 // Maps the required taskType to a model-routing capability role. undefined =
 // no special route (worker runs on the agent default). Fail-open.
@@ -254,9 +276,9 @@ export function createTaskSpawnWorkerTool(
         return err(claim.error, claim.message);
       }
 
-      // Step 2: spawn the worker. Synthetic sessionKey on the worker
-      // agent -- the runtime creates the session when it sees this key
-      // for the first time. The message header is the task-link
+      // Step 2: spawn the worker through the core subagent registry. The
+      // synthetic sessionKey keeps the job/task routing convention while the
+      // registry adds parent-child control, lifecycle and reactivation. The message header is the task-link
       // instruction; the brief follows it. The worker is expected to
       // call task_link_session on boot to transfer the claim from the
       // coordinator's session to its own.
@@ -292,13 +314,40 @@ export function createTaskSpawnWorkerTool(
       const message = `${TASK_LINK_HEADER(taskId, jobId)}${workspaceBlock}${BRIEF_MARKER}${brief.trim()}`;
       try {
         const result = await spawn({
+          requesterSessionKey: callerSessionKey,
+          task: message,
           sessionKey: workerSessionKey,
-          message,
-          deliver: false,
           agentId,
+          label,
           ...(routeRole ? { routeRole } : {}),
-          idempotencyKey: spawnIdempotencyKey,
+          cleanup: "keep",
+          expectsCompletionMessage: false,
+          inputProvenance: {
+            kind: "inter_session",
+            sourceSessionKey: callerSessionKey,
+            sourceTool: "task_spawn_worker",
+          },
+          teamChat: {
+            record: {
+              threadId: `job:${jobId}:task:${taskId}`,
+              fromAgentId: callerAgentId || "coordinator",
+              fromSessionKey: callerSessionKey,
+              toAgentId: agentId,
+              toSessionKey: workerSessionKey,
+              deliveryMode: "wake",
+              direction: "incoming",
+              runId: spawnIdempotencyKey,
+              jobId,
+              taskId,
+            },
+            captureReply: false,
+          },
         });
+        if (result.childSessionKey !== workerSessionKey) {
+          throw new Error(
+            `Subagent registry returned unexpected worker session ${result.childSessionKey}.`,
+          );
+        }
         recordWorkerSpawnResult(workerSessionKey, result.runId);
 
         // Record the worker as in flight for this coordinator so its

@@ -43,7 +43,32 @@ export type SubagentRunFn = (params: {
   message: string;
   deliver: boolean;
   idempotencyKey?: string;
+  inputProvenance?: {
+    kind: string;
+    sourceSessionKey?: string;
+    sourceTool?: string;
+  };
+  teamChat?: {
+    record: {
+      threadId: string;
+      fromAgentId: string;
+      fromSessionKey: string;
+      toAgentId: string;
+      toSessionKey?: string;
+      deliveryMode: "wake" | "next-turn";
+      direction: "incoming" | "outgoing" | "notice";
+      runId?: string;
+      jobId?: string;
+      taskId?: string;
+    };
+    captureReply?: boolean;
+  };
 }) => Promise<{ runId?: string }>;
+
+function agentIdFromSessionKey(sessionKey: string | null | undefined, fallback: string): string {
+  const match = sessionKey?.match(/^agent:([^:]+):/);
+  return match?.[1] || fallback;
+}
 
 /**
  * Find the coordinator session for the run that owns a task. Tasks carry
@@ -165,12 +190,34 @@ export function wakeCoordinatorForTaskEvent(input: {
     }
 
     const message = buildEventMessage({ eventType, taskId, jobId, taskTitle, reason });
+    const eventId = `task-event:${jobId}:${taskId}:${eventType}:${randomUUID()}`;
+    const sourceSessionKey = workerSessionKey || `agent:job:internal:${jobId}`;
     try {
       await subagentRun({
         sessionKey: coordinatorSessionKey,
         message,
         deliver: false,
-        idempotencyKey: `task-event:${jobId}:${taskId}:${eventType}:${randomUUID()}`,
+        idempotencyKey: eventId,
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey,
+          sourceTool: "task_event",
+        },
+        teamChat: {
+          record: {
+            threadId: `job:${jobId}:events`,
+            fromAgentId: agentIdFromSessionKey(workerSessionKey, "job"),
+            fromSessionKey: sourceSessionKey,
+            toAgentId: agentIdFromSessionKey(coordinatorSessionKey, "coordinator"),
+            toSessionKey: coordinatorSessionKey,
+            deliveryMode: "wake",
+            direction: "incoming",
+            runId: eventId,
+            jobId,
+            taskId,
+          },
+          captureReply: false,
+        },
       });
       logger.info(
         { evt: "coord-wake-delivered", job: jobId, task: taskId, session: coordinatorSessionKey },

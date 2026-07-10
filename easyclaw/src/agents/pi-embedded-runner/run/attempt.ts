@@ -97,6 +97,7 @@ import {
 } from "../../skills.js";
 import { buildSystemPromptParams } from "../../system-prompt-params.js";
 import { buildSystemPromptReport } from "../../system-prompt-report.js";
+import { drainPendingTeamChatPostsIntoSessionManager } from "../../team-chat/post-delivery.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
 import { normalizeToolName } from "../../tool-policy.js";
@@ -2226,8 +2227,10 @@ export async function runEmbeddedAttempt(
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         inputProvenance: params.inputProvenance,
+        teamChat: params.teamChat,
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
       });
+      drainPendingTeamChatPostsIntoSessionManager(sessionManager, params.sessionKey);
       trackSessionManagerAccess(params.sessionFile);
       recordSessionLoad(params.sessionKey, Date.now() - sessionLoadStartedAt);
 

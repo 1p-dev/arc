@@ -1,0 +1,282 @@
+import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import { normalizeInputProvenance, type InputProvenance } from "./input-provenance.js";
+
+export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
+export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
+export const TEAM_CHAT_NOTICE_TYPES = [
+  "turn_budget_paused",
+  "thread_resumed",
+  "thread_closed",
+] as const;
+
+export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
+export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
+export type TeamChatNoticeType = (typeof TEAM_CHAT_NOTICE_TYPES)[number];
+
+export type TeamChatRecord = {
+  threadId: string;
+  fromAgentId: string;
+  fromSessionKey: string;
+  toAgentId: string;
+  toSessionKey?: string;
+  deliveryMode: TeamChatDeliveryMode;
+  direction: TeamChatDirection;
+  runId?: string;
+  jobId?: string;
+  taskId?: string;
+  paused?: boolean;
+  notice?: TeamChatNoticeType;
+};
+
+export type TeamChatRunContext = {
+  record: TeamChatRecord;
+  captureReply?: boolean;
+  runId?: string;
+  sessionKey?: string;
+};
+
+export type TeamChatMessageDescriptor = {
+  message: string;
+  teamChat: TeamChatRecord;
+  provenance?: InputProvenance;
+};
+
+function readOptionalString(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function readRequiredString(value: unknown): string | undefined {
+  return readOptionalString(value);
+}
+
+function isDeliveryMode(value: unknown): value is TeamChatDeliveryMode {
+  return (
+    typeof value === "string" && (TEAM_CHAT_DELIVERY_MODES as readonly string[]).includes(value)
+  );
+}
+
+function isDirection(value: unknown): value is TeamChatDirection {
+  return typeof value === "string" && (TEAM_CHAT_DIRECTIONS as readonly string[]).includes(value);
+}
+
+function isNotice(value: unknown): value is TeamChatNoticeType {
+  return typeof value === "string" && (TEAM_CHAT_NOTICE_TYPES as readonly string[]).includes(value);
+}
+
+export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const threadId = readRequiredString(record.threadId);
+  const fromAgentId = readRequiredString(record.fromAgentId);
+  const fromSessionKey = readRequiredString(record.fromSessionKey);
+  const toAgentId = readRequiredString(record.toAgentId);
+  if (!threadId || !fromAgentId || !fromSessionKey || !toAgentId) {
+    return undefined;
+  }
+  if (!isDeliveryMode(record.deliveryMode) || !isDirection(record.direction)) {
+    return undefined;
+  }
+  const notice = isNotice(record.notice) ? record.notice : undefined;
+  return {
+    threadId,
+    fromAgentId,
+    fromSessionKey,
+    toAgentId,
+    toSessionKey: readOptionalString(record.toSessionKey),
+    deliveryMode: record.deliveryMode,
+    direction: record.direction,
+    runId: readOptionalString(record.runId),
+    jobId: readOptionalString(record.jobId),
+    taskId: readOptionalString(record.taskId),
+    paused: record.paused === true || undefined,
+    notice,
+  };
+}
+
+export function normalizeTeamChatRunContext(value: unknown): TeamChatRunContext | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const record = normalizeTeamChatRecord(raw.record);
+  if (!record) {
+    return undefined;
+  }
+  return {
+    record,
+    captureReply: raw.captureReply === true || undefined,
+    runId: readOptionalString(raw.runId),
+    sessionKey: readOptionalString(raw.sessionKey),
+  };
+}
+
+function hasTextContent(message: AgentMessage): boolean {
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === "string") {
+    return content.trim().length > 0;
+  }
+  if (!Array.isArray(content)) {
+    return false;
+  }
+  return content.some((block) => {
+    if (!block || typeof block !== "object") {
+      return false;
+    }
+    const raw = block as { type?: unknown; text?: unknown };
+    return raw.type === "text" && typeof raw.text === "string" && raw.text.trim().length > 0;
+  });
+}
+
+function hasToolCallContent(message: AgentMessage): boolean {
+  const content = (message as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return false;
+  }
+  return content.some((block) => {
+    if (!block || typeof block !== "object") {
+      return false;
+    }
+    const type = (block as { type?: unknown }).type;
+    return type === "toolCall" || type === "tool_use";
+  });
+}
+
+function isFinalAssistantReply(message: AgentMessage): boolean {
+  if ((message as { role?: unknown }).role !== "assistant") {
+    return false;
+  }
+  const stopReason = (message as { stopReason?: unknown }).stopReason;
+  if (stopReason === "error" || stopReason === "aborted" || stopReason === "toolUse") {
+    return false;
+  }
+  return hasTextContent(message) && !hasToolCallContent(message);
+}
+
+export function buildTeamChatReplyRecord(
+  incoming: TeamChatRecord,
+  params: { runId?: string; sessionKey?: string },
+): TeamChatRecord {
+  return {
+    ...incoming,
+    fromAgentId: incoming.toAgentId,
+    fromSessionKey: params.sessionKey ?? incoming.toSessionKey ?? incoming.fromSessionKey,
+    toAgentId: incoming.fromAgentId,
+    toSessionKey: incoming.fromSessionKey,
+    direction: "outgoing",
+    runId: params.runId ?? incoming.runId,
+  };
+}
+
+export function applyTeamChatToPersistedMessage(
+  message: AgentMessage,
+  context: TeamChatRunContext | undefined,
+): AgentMessage {
+  if (!context) {
+    return message;
+  }
+  const raw = message as unknown as Record<string, unknown>;
+  if (normalizeTeamChatRecord(raw.teamChat)) {
+    return message;
+  }
+  const role = raw.role;
+  if (role === "user") {
+    return { ...raw, teamChat: context.record } as unknown as AgentMessage;
+  }
+  if (role !== "assistant" || context.captureReply !== true || !isFinalAssistantReply(message)) {
+    return message;
+  }
+  return {
+    ...raw,
+    teamChat: buildTeamChatReplyRecord(context.record, {
+      runId: context.runId,
+      sessionKey: context.sessionKey,
+    }),
+  } as unknown as AgentMessage;
+}
+
+export function normalizeTeamChatMessageDescriptor(
+  value: unknown,
+): TeamChatMessageDescriptor | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const message = readRequiredString(raw.message);
+  const teamChat = normalizeTeamChatRecord(raw.teamChat);
+  if (!message || !teamChat) {
+    return undefined;
+  }
+  return {
+    message,
+    teamChat,
+    provenance: normalizeInputProvenance(raw.provenance),
+  };
+}
+
+export function extractTeamChatMessageDescriptors(message: AgentMessage): {
+  message: AgentMessage;
+  descriptors: TeamChatMessageDescriptor[];
+} {
+  if ((message as { role?: unknown }).role !== "toolResult") {
+    return { message, descriptors: [] };
+  }
+  const raw = message as unknown as Record<string, unknown>;
+  const details = raw.details;
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return { message, descriptors: [] };
+  }
+  const detailRecord = details as Record<string, unknown>;
+  if (!("teamChatMessages" in detailRecord)) {
+    return { message, descriptors: [] };
+  }
+  const descriptors = Array.isArray(detailRecord.teamChatMessages)
+    ? detailRecord.teamChatMessages
+        .map((value) => normalizeTeamChatMessageDescriptor(value))
+        .filter((value): value is TeamChatMessageDescriptor => Boolean(value))
+    : [];
+  const nextDetails = { ...detailRecord };
+  delete nextDetails.teamChatMessages;
+  const next = { ...raw };
+  if (Object.keys(nextDetails).length > 0) {
+    next.details = nextDetails;
+  } else {
+    delete next.details;
+  }
+  return { message: next as unknown as AgentMessage, descriptors };
+}
+
+export function buildTeamChatTranscriptMessage(
+  descriptor: TeamChatMessageDescriptor,
+  timestamp = Date.now(),
+): AgentMessage {
+  return {
+    role: "user",
+    content: descriptor.message,
+    timestamp,
+    teamChat: descriptor.teamChat,
+    ...(descriptor.provenance ? { provenance: descriptor.provenance } : {}),
+  } as unknown as AgentMessage;
+}
+
+export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord): string {
+  const metadata = [
+    `thread=${teamChat.threadId}`,
+    teamChat.runId ? `run=${teamChat.runId}` : undefined,
+    teamChat.paused ? "state=paused" : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const prefix =
+    teamChat.direction === "outgoing"
+      ? `[Team chat: you sent this to agent "${teamChat.toAgentId}"]`
+      : teamChat.direction === "notice"
+        ? "[Team chat notice]"
+        : `[Team chat: message from agent "${teamChat.fromAgentId}", not the operator]`;
+  return `${prefix}\n[${metadata}]\n\n${message}`;
+}

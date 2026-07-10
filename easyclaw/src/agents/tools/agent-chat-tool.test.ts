@@ -1,0 +1,18 @@
+import { describe, expect, it } from "vitest";
+import { createOpenClawTools } from "../openclaw-tools.js";
+
+describe("agent chat tool surface", () => {
+  it("registers the prefixed core tool with thread actions", () => {
+    const tool = createOpenClawTools({ agentSessionKey: "agent:main:main" }).find(
+      (candidate) => candidate.name === "oc_agent_chat",
+    );
+    expect(tool).toBeDefined();
+    const schema = tool?.parameters as {
+      properties?: { action?: { anyOf?: Array<{ const?: string }> } };
+    };
+    const actions = schema.properties?.action?.anyOf?.map((entry) => entry.const);
+    expect(actions).toEqual(
+      expect.arrayContaining(["send", "post", "wait", "open", "close", "status", "resume"]),
+    );
+  });
+});

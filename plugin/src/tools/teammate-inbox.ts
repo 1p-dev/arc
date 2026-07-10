@@ -1,12 +1,12 @@
 import { TeammateInboxInput } from "../tool-schemas.js";
-import { listMessages, saveMessages } from "../registry.js";
+import { listMessages, markMessagesRead } from "../registry.js";
 
 export function createTeammateInboxTool(agentId?: string) {
   return {
     name: "teammate_inbox",
     label: "Read Inbox",
     description:
-      "Read unread messages addressed to you (private or broadcast). By default marks them as read.",
+      "Legacy audit view of job messages. Typed teammate posts already arrive in your transcript; no polling is required. By default marks returned audit rows as read.",
     parameters: TeammateInboxInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as { jobId: string; markRead?: boolean };
@@ -23,10 +23,7 @@ export function createTeammateInboxTool(agentId?: string) {
       });
 
       if (markRead && unread.length > 0) {
-        for (const msg of unread) {
-          msg.readBy.push(me);
-        }
-        await saveMessages(input.jobId, messages);
+        await markMessagesRead(input.jobId, unread.map((message) => message.id), me);
       }
 
       unread.sort((a, b) => a.sentAt.localeCompare(b.sentAt));

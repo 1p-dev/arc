@@ -1,5 +1,10 @@
 import { Type } from "@sinclair/typebox";
-import { InputProvenanceSchema, NonEmptyString, SessionLabelString } from "./primitives.js";
+import {
+  InputProvenanceSchema,
+  NonEmptyString,
+  SessionLabelString,
+  TeamChatRunContextSchema,
+} from "./primitives.js";
 
 export const AgentInternalEventSchema = Type.Object(
   {
@@ -138,6 +143,7 @@ export const AgentParamsSchema = Type.Object(
     routingScope: Type.Optional(Type.String()),
     internalEvents: Type.Optional(Type.Array(AgentInternalEventSchema)),
     inputProvenance: Type.Optional(InputProvenanceSchema),
+    teamChat: Type.Optional(TeamChatRunContextSchema),
     idempotencyKey: NonEmptyString,
     label: Type.Optional(SessionLabelString),
   },

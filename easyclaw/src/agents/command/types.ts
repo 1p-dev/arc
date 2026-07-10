@@ -3,6 +3,7 @@ import type { ClientToolDefinition } from "../../agents/pi-embedded-runner/run/p
 import type { SpawnedRunMetadata } from "../../agents/spawned-context.js";
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 
 /** Image content block for Claude API multimodal messages. */
 export type ImageContent = {
@@ -101,6 +102,7 @@ export type AgentCommandOpts = {
   extraSystemPrompt?: string;
   internalEvents?: AgentInternalEvent[];
   inputProvenance?: InputProvenance;
+  teamChat?: TeamChatRunContext;
   /**
    * Parse inline slash directives (e.g. "/model x") out of the message text.
    * Defaults to true (operator chat). API ingress (openai-compat) MUST set

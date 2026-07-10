@@ -858,6 +858,8 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         const subagent = Reflect.get(target, prop, receiver);
         return {
           run: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.run(params)),
+          spawn: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.spawn(params)),
+          post: (params) => withPluginRuntimePluginIdScope(pluginId, () => subagent.post(params)),
           waitForRun: (params) =>
             withPluginRuntimePluginIdScope(pluginId, () => subagent.waitForRun(params)),
           getSessionMessages: (params) =>

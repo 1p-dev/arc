@@ -17,7 +17,9 @@ import {
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../routing/session-key.js";
+import type { InputProvenance } from "../sessions/input-provenance.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
+import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
@@ -77,6 +79,11 @@ export type SpawnSubagentParams = {
   cleanup?: "delete" | "keep";
   sandbox?: SpawnSubagentSandboxMode;
   expectsCompletionMessage?: boolean;
+  /** Register the child for lifecycle/control without posting its completion
+   * back to the spawner. Team-chat replies use their typed thread instead. */
+  suppressCompletionAnnounce?: boolean;
+  inputProvenance?: InputProvenance;
+  teamChat?: TeamChatRunContext;
   attachments?: Array<{
     name: string;
     content: string;
@@ -628,6 +635,7 @@ export async function spawnSubagentDirect(
     acpEnabled: cfg.acp?.enabled !== false && !childRuntime.sandboxed,
     childDepth,
     maxSpawnDepth,
+    teamChat: params.teamChat?.record,
   });
 
   let retainOnSessionKeep = false;
@@ -666,11 +674,13 @@ export async function spawnSubagentDirect(
   }
 
   const childTaskMessage = [
-    `[Subagent Context] You are running as a subagent (depth ${childDepth}/${maxSpawnDepth}). Results auto-announce to your requester; do not busy-poll for status.`,
-    spawnMode === "session"
+    params.teamChat
+      ? `[Team Chat Message]: ${task}`
+      : `[Subagent Context] You are running as a subagent (depth ${childDepth}/${maxSpawnDepth}). Results auto-announce to your requester; do not busy-poll for status.`,
+    !params.teamChat && spawnMode === "session"
       ? "[Subagent Context] This subagent session is persistent and remains available for thread follow-up messages."
       : undefined,
-    `[Subagent Task]: ${task}`,
+    params.teamChat ? undefined : `[Subagent Task]: ${task}`,
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n\n");
@@ -754,6 +764,8 @@ export async function spawnSubagentDirect(
         // router's scope-aware route at run time. Visible to the UI routing
         // scenarios; below operator rules.
         ...(routingScope && { routingScope }),
+        inputProvenance: params.inputProvenance,
+        teamChat: params.teamChat,
         ...publicSpawnedMetadata,
       },
       timeoutMs: 10_000,
@@ -836,6 +848,7 @@ export async function spawnSubagentDirect(
       workspaceDir: spawnedMetadata.workspaceDir,
       runTimeoutSeconds,
       expectsCompletionMessage,
+      suppressCompletionAnnounce: params.suppressCompletionAnnounce,
       spawnMode,
       attachmentsDir: attachmentAbsDir,
       attachmentsRootDir: attachmentRootDir,

@@ -20,6 +20,7 @@ import {
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { CompactLayoutContext } from "./contexts";
 import {
   extractAudioParts,
@@ -69,7 +70,28 @@ export const UserMessage = memo(function UserMessage() {
   // timestamp -- shouldSuppressTaskEvent hides cards that arrived
   // AT OR AFTER that point so the historical per-task trail is preserved.
   const taskEvent = parseTaskEventMarker(rawText);
+  const workerInit = parseWorkerTaskInitMarker(rawText);
   const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
+
+  // First-class team chat always wins over legacy marker parsing. This keeps
+  // typed job briefs and replies on one rendering path as older marker-based
+  // records age out of transcripts.
+  const teamChat = (message.metadata?.custom as Record<string, unknown> | undefined)
+    ?.teamChat as UiTeamChatRecord | undefined;
+  if (teamChat) {
+    const displayText = workerInit?.brief
+      ?? (taskEvent
+        ? `Task "${taskEvent.taskTitle}" ${taskEvent.type}.${taskEvent.reason ? ` ${taskEvent.reason}` : ""}`
+        : rawText);
+    return (
+      <TeamChatMessageCard
+        teamChat={teamChat}
+        sourceSessionKey={teamChat.fromSessionKey}
+        text={displayText}
+        createdAt={message.createdAt}
+      />
+    );
+  }
 
   if (/^\s*\/model(\s+\S+)?\s*$/.test(rawText)) {
     return null;
@@ -105,7 +127,6 @@ export const UserMessage = memo(function UserMessage() {
   // a clean card with a link back to the task, hiding the
   // "IMPORTANT FIRST STEP: call task_link_session" boilerplate that's
   // meant for the LLM, not the operator reading the session.
-  const workerInit = parseWorkerTaskInitMarker(rawText);
   if (workerInit) {
     return (
       <MessagePrimitive.Root>

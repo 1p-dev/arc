@@ -647,6 +647,11 @@ function startSubagentAnnounceCleanupFlow(runId: string, entry: SubagentRunRecor
     });
   };
 
+  if (entry.suppressCompletionAnnounce === true) {
+    finalizeAnnounceCleanup(true);
+    return true;
+  }
+
   void runSubagentAnnounceFlow({
     childSessionKey: entry.childSessionKey,
     childRunId: entry.runId,
@@ -1370,6 +1375,7 @@ export function registerSubagentRun(params: {
   workspaceDir?: string;
   runTimeoutSeconds?: number;
   expectsCompletionMessage?: boolean;
+  suppressCompletionAnnounce?: boolean;
   spawnMode?: "run" | "session";
   attachmentsDir?: string;
   attachmentsRootDir?: string;
@@ -1398,6 +1404,7 @@ export function registerSubagentRun(params: {
     task: params.task,
     cleanup: params.cleanup,
     expectsCompletionMessage: params.expectsCompletionMessage,
+    suppressCompletionAnnounce: params.suppressCompletionAnnounce,
     spawnMode,
     label: params.label,
     model: params.model,

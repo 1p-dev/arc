@@ -491,8 +491,8 @@ gate below), NOT turn-by-turn -- busy-polling burns your own context.
   no workspace write at all. `oc_sessions_list` / `oc_session_status` give the
   lighter alive / busy / ended view; `worker_list({ jobId, runId })` is the
   job-scoped ledger.
-- **Correct a worker that is going wrong WHILE it runs:** `oc_sessions_send({
-  sessionKey, message: "<the correction>" })` injects guidance into the running
+- **Correct a worker that is going wrong WHILE it runs:** `oc_agent_chat({
+  action: "send", sessionKey, message: "<the correction>", wait: false })` injects guidance into the running
   session and keeps its context -- far cheaper than a fresh re-dispatch that
   re-reads every skill. Use it the moment you see a worker heading for a wrong
   path or a misplaced output: tell it the exact

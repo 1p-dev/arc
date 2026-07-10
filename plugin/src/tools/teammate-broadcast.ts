@@ -1,21 +1,43 @@
 import { randomUUID } from "crypto";
 import { TeammateBroadcastInput } from "../tool-schemas.js";
-import { getJob, listMessages, saveMessages } from "../registry.js";
+import { appendMessage, getJob } from "../registry.js";
+import {
+  formatTeammatePost,
+  resolveJobAgentSession,
+  type TeamChatPostFn,
+} from "../teammate-post.js";
 import type { MailboxMessage } from "../types.js";
 
-export function createTeammateBroadcastTool(agentId?: string) {
+export function createTeammateBroadcastTool(
+  agentId?: string,
+  callerSessionKey?: string,
+  post?: TeamChatPostFn,
+) {
   return {
     name: "teammate_broadcast",
     label: "Broadcast Message",
     description:
-      "Broadcast an async message to all job team members. Everyone sees it in their teammate_inbox.",
+      "Post a non-waking team-chat message to every other job team member. Typed messages are added to each recipient's transcript on their next turn; teammate_inbox remains an audit view only.",
     parameters: TeammateBroadcastInput,
-    async execute(_id: string, params: Record<string, unknown>) {
+    async execute(toolCallId: string, params: Record<string, unknown>) {
       const input = params as {
         jobId: string;
+        taskId?: string;
         body: string;
         subject?: string;
       };
+
+      if (!callerSessionKey || !post) {
+        return {
+          content: [{
+            type: "text",
+            text: JSON.stringify({
+              error: "not_available",
+              message: "Typed teammate post delivery is unavailable in this runtime context.",
+            }),
+          }],
+        };
+      }
 
       const job = await getJob(input.jobId);
       if (!job) {
@@ -25,8 +47,9 @@ export function createTeammateBroadcastTool(agentId?: string) {
       }
 
       const msg: MailboxMessage = {
-        id: randomUUID(),
+        id: toolCallId || randomUUID(),
         jobId: input.jobId,
+        taskId: input.taskId,
         fromAgentId: agentId ?? "unknown",
         toAgentId: undefined,
         subject: input.subject,
@@ -35,16 +58,52 @@ export function createTeammateBroadcastTool(agentId?: string) {
         readBy: [],
       };
 
-      const messages = await listMessages(input.jobId);
-      messages.push(msg);
-      await saveMessages(input.jobId, messages);
-
-      const recipientCount = job.team.members.length + 1;
+      await appendMessage(input.jobId, msg);
+      const recipients = [...new Set([
+        job.team.coordinator.agentId,
+        ...job.team.members.map((member) => member.agentId),
+      ])].filter((recipientAgentId) => recipientAgentId !== agentId);
+      const results = await Promise.all(recipients.map(async (recipientAgentId) => {
+        const targetSessionKey = await resolveJobAgentSession(input.jobId, recipientAgentId);
+        if (!targetSessionKey) {
+          return { agentId: recipientAgentId, status: "no_session" as const };
+        }
+        try {
+          const posted = await post({
+            fromSessionKey: callerSessionKey,
+            targetSessionKey,
+            message: formatTeammatePost(input.subject, input.body),
+            jobId: input.jobId,
+            taskId: input.taskId,
+            idempotencyKey: `mailbox:${msg.id}:${recipientAgentId}`,
+          });
+          return {
+            agentId: recipientAgentId,
+            status: "posted" as const,
+            postId: posted.postId,
+            threadId: posted.threadId,
+          };
+        } catch (error) {
+          return {
+            agentId: recipientAgentId,
+            status: "failed" as const,
+            error: error instanceof Error ? error.message : String(error),
+          };
+        }
+      }));
 
       return {
         content: [{
           type: "text",
-          text: JSON.stringify({ messageId: msg.id, sentAt: msg.sentAt, recipients: recipientCount }),
+          text: JSON.stringify({
+            messageId: msg.id,
+            sentAt: msg.sentAt,
+            recipients: recipients.length,
+            posted: results.filter((result) => result.status === "posted").length,
+            mailboxStored: true,
+            deliveryMode: "next-turn",
+            results,
+          }),
         }],
       };
     },

@@ -1,3 +1,5 @@
+import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 import type { PluginRuntimeChannel } from "./types-channel.js";
 import type { PluginRuntimeCore, RuntimeLogger } from "./types-core.js";
 
@@ -22,10 +24,44 @@ export type SubagentRunParams = {
   lane?: string;
   deliver?: boolean;
   idempotencyKey?: string;
+  inputProvenance?: InputProvenance;
+  teamChat?: TeamChatRunContext;
 };
 
 export type SubagentRunResult = {
   runId: string;
+};
+
+export type SubagentSpawnParams = {
+  requesterSessionKey: string;
+  task: string;
+  agentId: string;
+  sessionKey?: string;
+  label?: string;
+  routeRole?: string;
+  cleanup?: "delete" | "keep";
+  expectsCompletionMessage?: boolean;
+  inputProvenance?: InputProvenance;
+  teamChat?: TeamChatRunContext;
+};
+
+export type SubagentSpawnResult = {
+  runId: string;
+  childSessionKey: string;
+};
+
+export type SubagentPostParams = {
+  fromSessionKey: string;
+  targetSessionKey: string;
+  message: string;
+  jobId?: string;
+  taskId?: string;
+  idempotencyKey?: string;
+};
+
+export type SubagentPostResult = {
+  postId: string;
+  threadId: string;
 };
 
 export type SubagentWaitParams = {
@@ -62,6 +98,8 @@ export type SubagentDeleteSessionParams = {
 export type PluginRuntime = PluginRuntimeCore & {
   subagent: {
     run: (params: SubagentRunParams) => Promise<SubagentRunResult>;
+    spawn: (params: SubagentSpawnParams) => Promise<SubagentSpawnResult>;
+    post: (params: SubagentPostParams) => Promise<SubagentPostResult>;
     waitForRun: (params: SubagentWaitParams) => Promise<SubagentWaitResult>;
     getSessionMessages: (
       params: SubagentGetSessionMessagesParams,

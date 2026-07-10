@@ -1,6 +1,6 @@
 ---
 name: delegate
-description: "Everything you do WITH a sub-agent (a background helper). Spawn one to run a self-contained slice off your context while you keep the conversation, then fold in its result; reuse an existing helper for a follow-up; check on, steer, or stop one; read its transcript. Reach for it whenever a slice is slow, token-heavy, or parallel and running it here would bloat this session -- but it needs no coordinator or team. Tools: oc_sessions_spawn, oc_sessions_send, oc_sessions_history, oc_subagents. Not a handoff (that moves the whole conversation) and not a job (no coordinator). Triggers: offload/delegate this, do it in the background, run in parallel, spawn a helper / sub-agent, go research X while we carry on, reuse the helper, also do Y, check on / steer / kill the subagent."
+description: "Everything you do WITH a sub-agent (a background helper). Spawn one to run a self-contained slice off your context while you keep the conversation, then fold in its result; reuse an existing helper for a follow-up; check on, steer, or stop one; read its transcript. Reach for it whenever a slice is slow, token-heavy, or parallel and running it here would bloat this session, but it needs no coordinator or team. Tools: oc_sessions_spawn, oc_agent_chat, oc_sessions_history, oc_subagents. Not a handoff (that moves the whole conversation) and not a job (no coordinator). Triggers: offload/delegate this, do it in the background, run in parallel, spawn a helper / sub-agent, go research X while we carry on, reuse the helper, also do Y, check on / steer / kill the subagent."
 metadata:
   openclaw:
     emoji: "\U0001F6F0"
@@ -40,9 +40,9 @@ The result arrives as an `[Internal task completion event]`: a `Result`, a `Stat
 
 A helper's session is just a continuable chat file. When the next ask is a **continuation** of what a helper already did -- "search cars" then "bikes too", "now the used market", "redo with 2024 numbers" -- send it to the **existing** helper, which wakes with its full prior context (format, sources, constraints already in hand) and announces back like a spawn:
 
-`oc_sessions_send({ sessionKey: childSessionKey, message: "Also do bikes, same shape as the cars.", timeoutSeconds: 0 })`
+`oc_agent_chat({ action: "send", sessionKey: childSessionKey, message: "Also do bikes, same shape as the cars.", wait: false })`
 
-- **`timeoutSeconds: 0`** fires and returns immediately (non-blocking). Use a positive timeout only when you want the reply inline.
+- **`wait: false`** fires and returns immediately. Use `wait: true` when you need the correlated reply before continuing.
 - Lost the key (e.g. after compaction)? `oc_subagents` lists the helpers you spawned.
 - Reuse **only for the same line of work** -- the test is whether the prior context would help or just confuse. A genuinely different task gets its own helper.
 - There is **no "persistent session" mode** to switch on; every helper session is already continuable.
@@ -52,7 +52,7 @@ A helper's session is just a continuable chat file. When the next ask is a **con
 You are not blind between spawn and announce. Cheapest first:
 
 - **Glance (no interruption).** `oc_sessions_history({ sessionKey })` reads its transcript; `oc_sessions_list({ activeMinutes, messageLimit: 1 })` shows whether it is still moving (`updatedAt`, token counts, last line). Use these to answer "how's it going?".
-- **Ask it.** `oc_sessions_send({ sessionKey, message: "Where are you up to? One line.", timeoutSeconds: 30 })` -> `{ status: "ok", reply }` is its answer (relay it in your own voice); `{ status: "timeout" }` means it is busy mid-step (the run continues -- glance again shortly). This queues as the helper's next turn, so glance first and only ask when you need it to speak.
+- **Ask it.** `oc_agent_chat({ action: "send", sessionKey, message: "Where are you up to? One line.", wait: true, timeoutSeconds: 30 })` returns the exactly correlated reply; `status: "timeout"` means it is still busy. The exchange already renders as team chat, so add only your decision or commentary. Do not quote the full reply again.
 - **Steer or stop.** `oc_subagents` -- `steer` a drifting helper, `kill` if the operator changes their mind, `info` / `log` for detail. The operator can do the same with `/subagents`.
 
 If a helper goes quiet past its timeout, check rather than assume it finished -- the announce is best-effort.

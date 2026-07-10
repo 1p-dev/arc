@@ -74,6 +74,8 @@ describe("tool-policy", () => {
     expect(normalizeToolName(" BASH ")).toBe("exec");
     expect(normalizeToolName("apply-patch")).toBe("apply_patch");
     expect(normalizeToolName("READ")).toBe("read");
+    expect(normalizeToolName("oc_agent_chat")).toBe("agent_chat");
+    expect(normalizeToolName("oc_sessions_send")).toBe("sessions_send");
   });
 
   it("identifies owner-only tools", () => {

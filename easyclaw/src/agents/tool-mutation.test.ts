@@ -18,6 +18,13 @@ describe("tool mutation helpers", () => {
     ).toBe(true);
   });
 
+  it("treats agent chat status and wait as read-only", () => {
+    expect(isMutatingToolCall("oc_agent_chat", { action: "status" })).toBe(false);
+    expect(isMutatingToolCall("oc_agent_chat", { action: "wait" })).toBe(false);
+    expect(isMutatingToolCall("oc_agent_chat", { action: "send", message: "hello" })).toBe(true);
+    expect(isMutatingToolCall("oc_agent_chat", { action: "resume" })).toBe(true);
+  });
+
   it("builds stable fingerprints for mutating calls and omits read-only calls", () => {
     const writeFingerprint = buildToolActionFingerprint(
       "write",
@@ -67,6 +74,7 @@ describe("tool mutation helpers", () => {
 
   it("keeps legacy name-only mutating heuristics for payload fallback", () => {
     expect(isLikelyMutatingToolName("sessions_send")).toBe(true);
+    expect(isLikelyMutatingToolName("oc_agent_chat")).toBe(true);
     expect(isLikelyMutatingToolName("browser_actions")).toBe(true);
     expect(isLikelyMutatingToolName("message_slack")).toBe(true);
     expect(isLikelyMutatingToolName("browser")).toBe(false);

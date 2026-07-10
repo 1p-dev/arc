@@ -7,6 +7,7 @@ const MUTATING_TOOL_NAMES = new Set([
   "process",
   "message",
   "sessions_send",
+  "agent_chat",
   "cron",
   "gateway",
   "canvas",
@@ -83,7 +84,8 @@ function normalizeFingerprintValue(value: unknown): string | undefined {
 }
 
 export function isLikelyMutatingToolName(toolName: string): boolean {
-  const normalized = toolName.trim().toLowerCase();
+  const raw = toolName.trim().toLowerCase();
+  const normalized = raw.startsWith("oc_") ? raw.slice(3) : raw;
   if (!normalized) {
     return false;
   }
@@ -96,7 +98,8 @@ export function isLikelyMutatingToolName(toolName: string): boolean {
 }
 
 export function isMutatingToolCall(toolName: string, args: unknown): boolean {
-  const normalized = toolName.trim().toLowerCase();
+  const raw = toolName.trim().toLowerCase();
+  const normalized = raw.startsWith("oc_") ? raw.slice(3) : raw;
   const record = asRecord(args);
   const action = normalizeActionName(record?.action);
 
@@ -108,6 +111,8 @@ export function isMutatingToolCall(toolName: string, args: unknown): boolean {
     case "bash":
     case "sessions_send":
       return true;
+    case "agent_chat":
+      return action == null || (action !== "status" && action !== "wait");
     case "process":
       return action != null && PROCESS_MUTATING_ACTIONS.has(action);
     case "message":

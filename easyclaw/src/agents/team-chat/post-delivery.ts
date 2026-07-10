@@ -1,0 +1,47 @@
+import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
+import { acknowledgeTeamChatPost, listPendingTeamChatPosts } from "./thread-store.js";
+
+function hasPost(sessionManager: SessionManager, idempotencyKey: string): boolean {
+  return sessionManager.getEntries().some((entry) => {
+    if (entry.type !== "message") return false;
+    return (
+      (entry.message as unknown as { idempotencyKey?: unknown }).idempotencyKey === idempotencyKey
+    );
+  });
+}
+
+/**
+ * Move durable next-turn posts into the current transcript leaf before the
+ * model context is built. The caller already owns the session write lock.
+ */
+export function drainPendingTeamChatPostsIntoSessionManager(
+  sessionManager: SessionManager,
+  sessionKey: string | undefined,
+): number {
+  if (!sessionKey) return 0;
+  let delivered = 0;
+  for (const post of listPendingTeamChatPosts(sessionKey)) {
+    const idempotencyKey = `team-chat-post:${post.postId}`;
+    try {
+      if (!hasPost(sessionManager, idempotencyKey)) {
+        const message = {
+          ...(buildTeamChatTranscriptMessage(post.descriptor) as unknown as Record<
+            string,
+            unknown
+          >),
+          idempotencyKey,
+        } as unknown as AgentMessage;
+        sessionManager.appendMessage(message as never);
+      }
+      if (acknowledgeTeamChatPost(post.postId)) {
+        delivered += 1;
+      }
+    } catch {
+      // Keep this and later posts queued. Their order is part of the thread.
+      break;
+    }
+  }
+  return delivered;
+}

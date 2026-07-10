@@ -17,7 +17,7 @@ When work is too big for a single turn — spans multiple agents, takes minutes 
 - **Run** — an execution phase inside a job. Runs can depend on each other so you get sequential phases with parallel tasks inside.
 - **Task** — a unit of work inside a run, assigned to a specific agent.
 - **Activity** — the audit trail. Every state change leaves a row.
-- **Message (mailbox)** — inter-agent messages within the job. `"operator"` is a sentinel for messages to the human.
+- **Message**: a typed, non-waking team-chat post within the job. It appears in the recipient's transcript on their next turn. The mailbox is an audit view, not a queue agents need to poll.
 
 Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks also have `planning` and `approved` states so plans can be reviewed before execution.
 
@@ -97,8 +97,8 @@ Tools agents invoke to participate in orchestration:
 | `worker_list` / `worker_status` | Main / coordinator | Reads the restart-safe spawned-worker ledger (operator-driven debug + coord-driven oversight) |
 | `worker_cancel` | Main / coordinator | Requests one worker to stop without deleting its session |
 | `session_digest` | Any active agent | Reads a session transcript as clean markdown |
-| `teammate_message` | Any active agent | Sends a direct message to another agent |
-| `broadcast` | Coordinator | Sends a message to every agent on a job |
+| `teammate_message` | Any active agent | Posts a direct, non-waking typed message to another job agent. It arrives in that agent's transcript on their next turn; do not poll `teammate_inbox`. |
+| `teammate_broadcast` | Coordinator | Posts the same non-waking typed message to every other agent on a job. |
 | `task_approve_plan` / `task_reject_plan` | **Operator via UI (RPC), not main's LLM** | The UI fires the gateway RPC `job.approvePlan` / `job.rejectPlan` directly. The LLM tool exists for coordinator-side pre-approval flows only; main does NOT have it. |
 
 ## Creative compositions

@@ -105,6 +105,24 @@ export type RawChatMessage = {
     sourceChannel?: string;
     sourceTool?: string;
   };
+  /** First-class agent-to-agent transcript metadata. Present on both incoming
+   *  and outgoing records, regardless of stored message role. */
+  teamChat?: UiTeamChatRecord;
+};
+
+export type UiTeamChatRecord = {
+  threadId: string;
+  fromAgentId: string;
+  fromSessionKey: string;
+  toAgentId: string;
+  toSessionKey?: string;
+  deliveryMode: "wake" | "next-turn";
+  direction: "incoming" | "outgoing" | "notice";
+  runId?: string;
+  jobId?: string;
+  taskId?: string;
+  paused?: boolean;
+  notice?: "turn_budget_paused" | "thread_resumed" | "thread_closed";
 };
 
 /** UI-side mirror of the gateway's SystemEntryMeta (kept loose -- the UI only
@@ -135,6 +153,43 @@ function readSystemEntryMeta(value: unknown): UiSystemEntryMeta | undefined {
       r.data && typeof r.data === "object" && !Array.isArray(r.data)
         ? (r.data as Record<string, unknown>)
         : undefined,
+  };
+}
+
+function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const required = [record.threadId, record.fromAgentId, record.fromSessionKey, record.toAgentId];
+  if (required.some((item) => typeof item !== "string" || !item.trim())) return undefined;
+  if (record.deliveryMode !== "wake" && record.deliveryMode !== "next-turn") return undefined;
+  if (
+    record.direction !== "incoming" &&
+    record.direction !== "outgoing" &&
+    record.direction !== "notice"
+  ) {
+    return undefined;
+  }
+  const optionalString = (item: unknown) =>
+    typeof item === "string" && item.trim() ? item.trim() : undefined;
+  const notice =
+    record.notice === "turn_budget_paused" ||
+    record.notice === "thread_resumed" ||
+    record.notice === "thread_closed"
+      ? record.notice
+      : undefined;
+  return {
+    threadId: (record.threadId as string).trim(),
+    fromAgentId: (record.fromAgentId as string).trim(),
+    fromSessionKey: (record.fromSessionKey as string).trim(),
+    toAgentId: (record.toAgentId as string).trim(),
+    toSessionKey: optionalString(record.toSessionKey),
+    deliveryMode: record.deliveryMode,
+    direction: record.direction,
+    runId: optionalString(record.runId),
+    jobId: optionalString(record.jobId),
+    taskId: optionalString(record.taskId),
+    paused: record.paused === true || undefined,
+    notice,
   };
 }
 
@@ -378,6 +433,9 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       const systemMeta = readSystemEntryMeta((msg as Record<string, unknown>).openclawSystem);
       if (systemMeta) entry.system = systemMeta;
     }
+
+    const teamChat = readTeamChatRecord((msg as Record<string, unknown>).teamChat);
+    if (teamChat) entry.teamChat = teamChat;
 
     // Team chat (inter-session) provenance travels on the raw stored message
     // (like `openclawSystem` above), so it survives every wire path -- core
@@ -833,6 +891,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
     const userCustom: Record<string, unknown> = {};
     if (seqs?.length) userCustom.transcriptSeqs = seqs;
     if (msg.interSession) userCustom.interSession = msg.interSession;
+    if (msg.teamChat) userCustom.teamChat = msg.teamChat;
     const metadata = Object.keys(userCustom).length > 0 ? { custom: userCustom } : undefined;
     if (typeof msg.content === "string") {
       if (!msg.content) return null;
@@ -885,6 +944,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   const custom: Record<string, unknown> = {};
   if (msg.model) custom.model = msg.model;
   if (msg.usage) custom.usage = msg.usage;
+  if (msg.teamChat) custom.teamChat = msg.teamChat;
   if (seqs?.length) custom.transcriptSeqs = seqs;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
 
@@ -973,7 +1033,11 @@ function fingerprint(msg: RawChatMessage): string {
   const ts = msg.transcriptSeqs?.join(",") ?? "";
   // Team-chat flag participates so a message first seen without provenance
   // (rare wire races) re-converts once the flagged fetch lands.
-  const team = msg.interSession ? "team:" : "";
+  const team = msg.teamChat
+    ? `team:${msg.teamChat.threadId}:${msg.teamChat.direction}:${msg.teamChat.runId ?? ""}:`
+    : msg.interSession
+      ? "team:legacy:"
+      : "";
   const model = msg.model ?? "";
   if (msg.compaction) return `compaction:${msg.compaction.id ?? ts}`;
   let contentSig: string;

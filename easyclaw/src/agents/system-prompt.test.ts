@@ -660,6 +660,27 @@ describe("buildAgentSystemPrompt", () => {
 });
 
 describe("buildSubagentSystemPrompt", () => {
+  it("uses a persistent team-chat brief for first contact", () => {
+    const prompt = buildSubagentSystemPrompt({
+      childSessionKey: "agent:researcher:subagent:a2a-thread-1",
+      task: "Inspect this",
+      teamChat: {
+        threadId: "thread-1",
+        fromAgentId: "main",
+        fromSessionKey: "agent:main:main",
+        toAgentId: "researcher",
+        toSessionKey: "agent:researcher:subagent:a2a-thread-1",
+        deliveryMode: "wake",
+        direction: "incoming",
+      },
+    });
+
+    expect(prompt).toContain("# Team Chat Context");
+    expect(prompt).toContain("message is from that agent, not from the operator");
+    expect(prompt).toContain("runtime captures that response as the team chat reply");
+    expect(prompt).not.toContain("automatically reported");
+  });
+
   it("renders depth-1 orchestrator guidance, labels, and recovery notes", () => {
     const prompt = buildSubagentSystemPrompt({
       childSessionKey: "agent:main:subagent:abc",

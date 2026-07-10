@@ -18,7 +18,8 @@ export const TOOL_GROUPS: Record<string, string[]> = { ...CORE_TOOL_GROUPS };
 
 export function normalizeToolName(name: string) {
   const normalized = name.trim().toLowerCase();
-  return TOOL_NAME_ALIASES[normalized] ?? normalized;
+  const unprefixed = normalized.startsWith("oc_") ? normalized.slice(3) : normalized;
+  return TOOL_NAME_ALIASES[unprefixed] ?? unprefixed;
 }
 
 export function normalizeToolList(list?: string[]) {

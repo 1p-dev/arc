@@ -17,6 +17,7 @@ import {
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { ArtifactStreamingContext, CompactLayoutContext } from "./contexts";
 import { ActivityGroup, UserPromptCardWrapper, type ActivityPart } from "./activity";
 import {
@@ -167,6 +168,14 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const showArtifactIndicator = isLast && isRunning && artifactStreaming && hasAnyContent;
 
   const customMeta = message.metadata?.custom as Record<string, unknown> | undefined;
+  const teamChat = customMeta?.teamChat as UiTeamChatRecord | undefined;
+  const teamChatText = teamChat
+    ? segments
+        .flatMap((segment) => (segment.kind === "text" ? segment.texts : []))
+        .map((part) => part.text)
+        .join("\n")
+        .trim()
+    : "";
   const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
   const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
 
@@ -180,6 +189,16 @@ export const AssistantMessage = memo(function AssistantMessage() {
 
   // Safe to bail now -- all hooks above ran unconditionally.
   if (isModelDirectiveAck || isA2AControl) return null;
+  if (teamChat && teamChatText) {
+    return (
+      <TeamChatMessageCard
+        teamChat={teamChat}
+        sourceSessionKey={teamChat.fromSessionKey}
+        text={teamChatText}
+        createdAt={message.createdAt}
+      />
+    );
+  }
   if (!hasAnyContent && !isRunning && !showArtifactIndicator && !isCompacting) return null;
 
   return (

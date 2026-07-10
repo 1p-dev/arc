@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import {
+  applyTeamChatToPersistedMessage,
+  buildTeamChatModelText,
+  buildTeamChatReplyRecord,
+  buildTeamChatTranscriptMessage,
+  extractTeamChatMessageDescriptors,
+  normalizeTeamChatMessageDescriptor,
+  normalizeTeamChatRecord,
+  type TeamChatRecord,
+} from "./team-chat.js";
+
+const incoming: TeamChatRecord = {
+  threadId: "thread-1",
+  fromAgentId: "main",
+  fromSessionKey: "agent:main:main",
+  toAgentId: "researcher",
+  toSessionKey: "agent:researcher:subagent:a2a-thread-1",
+  deliveryMode: "wake",
+  direction: "incoming",
+  runId: "run-1",
+};
+
+describe("team chat transcript metadata", () => {
+  it("normalizes a complete record and rejects incomplete records", () => {
+    expect(normalizeTeamChatRecord({ ...incoming, threadId: " thread-1 " })).toEqual(incoming);
+    expect(normalizeTeamChatRecord({ ...incoming, fromAgentId: "" })).toBeUndefined();
+    expect(normalizeTeamChatRecord({ ...incoming, deliveryMode: "later" })).toBeUndefined();
+  });
+
+  it("attaches incoming metadata to the persisted user message", () => {
+    const message = applyTeamChatToPersistedMessage(
+      { role: "user", content: "Please inspect this.", timestamp: 123 },
+      { record: incoming, captureReply: true, runId: "run-1" },
+    ) as unknown as Record<string, unknown>;
+    expect(message.teamChat).toEqual(incoming);
+  });
+
+  it("attaches swapped metadata only to the final assistant reply", () => {
+    const intermediate = applyTeamChatToPersistedMessage(
+      {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "read", arguments: {} }],
+        stopReason: "toolUse",
+      } as never,
+      { record: incoming, captureReply: true, runId: "run-1" },
+    ) as unknown as Record<string, unknown>;
+    expect(intermediate.teamChat).toBeUndefined();
+
+    const final = applyTeamChatToPersistedMessage(
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "I found it." }],
+        stopReason: "stop",
+      } as never,
+      {
+        record: incoming,
+        captureReply: true,
+        runId: "run-1",
+        sessionKey: "agent:researcher:subagent:a2a-thread-1",
+      },
+    ) as unknown as Record<string, unknown>;
+    expect(final.teamChat).toEqual(
+      buildTeamChatReplyRecord(incoming, {
+        runId: "run-1",
+        sessionKey: "agent:researcher:subagent:a2a-thread-1",
+      }),
+    );
+  });
+
+  it("does not tag assistant commentary on a receive-only wake run", () => {
+    const message = applyTeamChatToPersistedMessage(
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "I will follow up." }],
+        stopReason: "stop",
+      } as never,
+      { record: incoming, captureReply: false, runId: "run-1" },
+    ) as unknown as Record<string, unknown>;
+    expect(message.teamChat).toBeUndefined();
+  });
+
+  it("normalizes synthetic message descriptors", () => {
+    expect(
+      normalizeTeamChatMessageDescriptor({
+        message: "Hello",
+        teamChat: incoming,
+        provenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:main:main",
+        },
+      }),
+    ).toMatchObject({ message: "Hello", teamChat: incoming });
+  });
+
+  it("extracts internal descriptors from tool details without dropping public details", () => {
+    const extracted = extractTeamChatMessageDescriptors({
+      role: "toolResult",
+      toolCallId: "call-1",
+      toolName: "oc_agent_chat",
+      content: [{ type: "text", text: "Delivered" }],
+      details: {
+        status: "completed",
+        teamChatMessages: [{ message: "Hello", teamChat: incoming }],
+      },
+    } as never);
+    expect(extracted.descriptors).toHaveLength(1);
+    expect((extracted.message as unknown as { details?: unknown }).details).toEqual({
+      status: "completed",
+    });
+    expect(buildTeamChatTranscriptMessage(extracted.descriptors[0], 123)).toMatchObject({
+      role: "user",
+      content: "Hello",
+      timestamp: 123,
+      teamChat: incoming,
+    });
+  });
+
+  it("builds direction-aware model annotations", () => {
+    expect(buildTeamChatModelText("Hello", incoming)).toContain(
+      'message from agent "main", not the operator',
+    );
+    expect(buildTeamChatModelText("Hello", { ...incoming, direction: "outgoing" })).toContain(
+      'you sent this to agent "researcher"',
+    );
+  });
+});

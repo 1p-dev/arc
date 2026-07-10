@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { normalizeModelRef, parseModelRef } from "../agents/model-selection.js";
 import { isKnownRole } from "../agents/routing/roles.js";
+import { spawnSubagentDirect } from "../agents/subagent-spawn.js";
+import { createAgentChatRuntime } from "../agents/team-chat/runtime.js";
 import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-registry.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -301,6 +303,57 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
   };
 
   return {
+    async spawn(params) {
+      const result = await spawnSubagentDirect(
+        {
+          task: params.task,
+          label: params.label,
+          agentId: params.agentId,
+          sessionKey: params.sessionKey,
+          routeRole: params.routeRole,
+          mode: "run",
+          cleanup: params.cleanup ?? "keep",
+          expectsCompletionMessage: params.expectsCompletionMessage,
+          inputProvenance: params.inputProvenance,
+          teamChat: params.teamChat,
+        },
+        { agentSessionKey: params.requesterSessionKey },
+      );
+      if (
+        result.status !== "accepted" ||
+        typeof result.runId !== "string" ||
+        !result.runId ||
+        typeof result.childSessionKey !== "string" ||
+        !result.childSessionKey
+      ) {
+        throw new Error(result.error || "Subagent spawn was not accepted.");
+      }
+      return { runId: result.runId, childSessionKey: result.childSessionKey };
+    },
+    async post(params) {
+      const execute = createAgentChatRuntime({ agentSessionKey: params.fromSessionKey });
+      const result = await execute({
+        action: "post",
+        sessionKey: params.targetSessionKey,
+        message: params.message,
+        jobId: params.jobId,
+        taskId: params.taskId,
+        idempotencyKey: params.idempotencyKey,
+      });
+      const details = result.details as
+        | { status?: unknown; postId?: unknown; thread?: { threadId?: unknown }; error?: unknown }
+        | undefined;
+      if (
+        details?.status !== "posted" ||
+        typeof details.postId !== "string" ||
+        typeof details.thread?.threadId !== "string"
+      ) {
+        throw new Error(
+          typeof details?.error === "string" ? details.error : "Team chat post failed.",
+        );
+      }
+      return { postId: details.postId, threadId: details.thread.threadId };
+    },
     async run(params) {
       const scope = getPluginRuntimeGatewayRequestScope();
       const overrideRequested = Boolean(params.provider || params.model);
@@ -346,6 +399,8 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
           ...(params.extraSystemPrompt && { extraSystemPrompt: params.extraSystemPrompt }),
           ...(params.lane && { lane: params.lane }),
           ...(params.idempotencyKey && { idempotencyKey: params.idempotencyKey }),
+          ...(params.inputProvenance && { inputProvenance: params.inputProvenance }),
+          ...(params.teamChat && { teamChat: params.teamChat }),
         },
         {
           allowSyntheticModelOverride,

@@ -18,6 +18,7 @@ import {
   MessageTime,
 } from "@/components/assistant-ui/thread/message-parts";
 import { SmartText } from "@/components/assistant-ui/thread/smart-text";
+import type { UiTeamChatRecord } from "@/lib/message-converter";
 
 export interface TeamChatStatusNote {
   label: string;
@@ -31,6 +32,9 @@ export interface TeamChatMessageCardProps {
   /** Small coloured note in the footer (before "via session"), e.g. a
    *  subagent task outcome: "Task completed — Team chat test". */
   statusNote?: TeamChatStatusNote;
+  /** First-class thread metadata. Legacy callers may still pass only
+   *  sourceSessionKey while old provenance records remain in history. */
+  teamChat?: UiTeamChatRecord;
   /** Rendered inside another message (e.g. a teammate's waited reply under a
    *  sessions_send tool pill in an assistant message). Uses a plain div
    *  instead of a second MessagePrimitive.Root, and drops the overflow menu
@@ -90,12 +94,22 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   text,
   createdAt,
   statusNote,
+  teamChat,
   embedded,
 }: TeamChatMessageCardProps) {
   const navigate = useNavigate();
   const squeezed = useContext(CompactLayoutContext);
   const agents = useAgentList();
-  const { agentId, path } = parseSourceSession(sourceSessionKey);
+  const identitySessionKey =
+    teamChat?.direction === "outgoing"
+      ? teamChat.toSessionKey
+      : teamChat?.fromSessionKey ?? sourceSessionKey;
+  const parsedSession = parseSourceSession(identitySessionKey);
+  const agentId =
+    teamChat?.direction === "outgoing"
+      ? teamChat.toAgentId
+      : teamChat?.fromAgentId ?? parsedSession.agentId;
+  const path = parsedSession.path;
   const senderAgent = useMemo(
     () => agents.find((a) => a.id === agentId) ?? { id: agentId ?? "agent" },
     [agents, agentId],
@@ -106,11 +120,25 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     agentId ??
     "Agent";
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
+  const heading =
+    teamChat?.direction === "outgoing"
+      ? `To ${senderDisplayName}`
+      : teamChat?.direction === "notice"
+        ? "Team chat"
+        : senderDisplayName;
+  const threadStatus: TeamChatStatusNote | undefined = teamChat?.paused
+    ? { label: "Thread paused", tone: "warn" }
+    : teamChat?.notice === "thread_resumed"
+      ? { label: "Thread resumed", tone: "ok" }
+      : teamChat?.notice === "thread_closed"
+        ? { label: "Thread closed", tone: "warn" }
+        : statusNote;
+  const routeLabel = teamChat?.direction === "outgoing" ? "to session" : "via session";
 
   const inner = (
     <>
       <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
-        {senderDisplayName}
+        {heading}
       </div>
       <div className="text-foreground pb-3 text-base">
         {/* The tint is the only visual difference from a normal assistant
@@ -127,10 +155,10 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
               {" · "}
             </>
           )}
-          {statusNote && (
+          {threadStatus && (
             <>
-              <span className={`font-medium ${STATUS_TONE_CLS[statusNote.tone]}`}>
-                {statusNote.label}
+              <span className={`font-medium ${STATUS_TONE_CLS[threadStatus.tone]}`}>
+                {threadStatus.label}
               </span>
               {" · "}
             </>
@@ -139,12 +167,12 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             <button
               onClick={() => navigate(path)}
               className="underline hover:text-foreground"
-              title={sourceSessionKey}
+              title={identitySessionKey}
             >
-              via session
+              {routeLabel}
             </button>
           ) : (
-            <span title={sourceSessionKey}>via session</span>
+            <span title={identitySessionKey}>{routeLabel}</span>
           )}
         </span>
         <MessageCopyButton text={text} />

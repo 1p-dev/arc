@@ -108,6 +108,66 @@ describe("message-converter system entries", () => {
   });
 });
 
+describe("message-converter typed team chat", () => {
+  const incoming = {
+    threadId: "thread-1",
+    fromAgentId: "researcher",
+    fromSessionKey: "agent:researcher:subagent:a2a-thread-1",
+    toAgentId: "main",
+    toSessionKey: "agent:main:main",
+    deliveryMode: "wake" as const,
+    direction: "incoming" as const,
+    runId: "run-1",
+  };
+
+  it("carries first-class metadata on user records before legacy provenance", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "Exact answer",
+        teamChat: incoming,
+        provenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:legacy:main",
+        },
+        __openclaw: { seq: 40 },
+      },
+    ]);
+    expect(mapped[0].teamChat).toEqual(incoming);
+
+    const converted = convertToThreadMessages(mapped);
+    expect(converted[0].role).toBe("user");
+    expect(converted[0].metadata?.custom).toMatchObject({
+      teamChat: incoming,
+      interSession: { sourceSessionKey: "agent:legacy:main" },
+    });
+  });
+
+  it("carries outgoing metadata on assistant replies", () => {
+    const outgoing = {
+      ...incoming,
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:subagent:a2a-thread-1",
+      direction: "outgoing" as const,
+      paused: true,
+    };
+    const converted = convertToThreadMessages(
+      mapRawChatMessages([
+        {
+          role: "assistant",
+          content: [{ type: "text", text: "I sent this" }],
+          teamChat: outgoing,
+          __openclaw: { seq: 41 },
+        },
+      ]),
+    );
+    expect(converted[0].role).toBe("assistant");
+    expect(converted[0].metadata?.custom).toMatchObject({ teamChat: outgoing });
+  });
+});
+
 describe("message-converter user command display cleaning", () => {
   it("strips the [date] envelope and clientId marker from a command turn", () => {
     const out = convertToThreadMessages([

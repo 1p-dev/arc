@@ -113,6 +113,8 @@ describe("plugin runtime command execution", () => {
     const runtime = createPluginRuntime();
     setGatewaySubagentRuntime({
       run: vi.fn(),
+      spawn: vi.fn(),
+      post: vi.fn(),
       waitForRun: vi.fn(),
       getSessionMessages: vi.fn(),
       getSession: vi.fn(),
@@ -130,6 +132,8 @@ describe("plugin runtime command execution", () => {
 
     setGatewaySubagentRuntime({
       run,
+      spawn: vi.fn(),
+      post: vi.fn(),
       waitForRun: vi.fn(),
       getSessionMessages: vi.fn(),
       getSession: vi.fn(),

@@ -171,7 +171,7 @@ INLINE, but with one heavy slice sent off to a sub-agent so it does not bloat th
 
 **Make it a first-class default.** Whenever a self-contained slice (deep research, a big generation, a long tool chain, verbose logs) would pollute your context if run here, offshoot it and keep your own thread clean. One or two helpers is DELEGATE; the moment it needs a plan, sequencing, or several coordinated agents, it is a JOB. A delegate spawn keeps *you* in the conversation -- the helper does its slice off to the side and announces back; to route a slice to a different specialist agent, pass their `agentId` when you spawn (`nano-delegate` covers detecting them).
 
-**Action:** read **`delegate`** for the how -- spawning with `oc_sessions_spawn`, briefing a helper that cannot see this chat, checking on it (`oc_sessions_history` / `oc_sessions_send`), and folding in the result it announces back (the announce is a *hint*; check its `Status`).
+**Action:** read **`delegate`** for the method: spawn with `oc_sessions_spawn`, brief a helper that cannot see this chat, check on it (`oc_sessions_history` / `oc_agent_chat`), and fold in the result it announces back (the announce is a *hint*; check its `Status`).
 
 ---
 

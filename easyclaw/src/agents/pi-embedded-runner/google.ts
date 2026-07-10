@@ -9,6 +9,11 @@ import {
   normalizeInputProvenance,
 } from "../../sessions/input-provenance.js";
 import { normalizeSystemEntryMeta } from "../../sessions/system-entry.js";
+import {
+  buildTeamChatModelText,
+  normalizeTeamChatRecord,
+  type TeamChatRecord,
+} from "../../sessions/team-chat.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
 import {
   downgradeOpenAIFunctionCallReasoningPairs,
@@ -99,21 +104,36 @@ function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessag
   let touched = false;
   const out: AgentMessage[] = [];
   for (const msg of messages) {
-    if (!hasInterSessionUserProvenance(msg as { role?: unknown; provenance?: unknown })) {
+    const teamChat = normalizeTeamChatRecord((msg as unknown as { teamChat?: unknown }).teamChat);
+    if (
+      !teamChat &&
+      !hasInterSessionUserProvenance(msg as { role?: unknown; provenance?: unknown })
+    ) {
       out.push(msg);
       continue;
     }
     const prefix = buildInterSessionPrefix(msg);
+    const annotateText = (text: string, record?: TeamChatRecord): string => {
+      if (!record) {
+        return text.startsWith(prefix) ? text : `${prefix}\n${text}`;
+      }
+      const metadataMarker = `[thread=${record.threadId}`;
+      if (text.startsWith("[Team chat") && text.slice(0, 500).includes(metadataMarker)) {
+        return text;
+      }
+      return buildTeamChatModelText(text, record);
+    };
     const user = msg as Extract<AgentMessage, { role: "user" }>;
     if (typeof user.content === "string") {
-      if (user.content.startsWith(prefix)) {
+      const nextText = annotateText(user.content, teamChat);
+      if (nextText === user.content) {
         out.push(msg);
         continue;
       }
       touched = true;
       out.push({
         ...(msg as unknown as Record<string, unknown>),
-        content: `${prefix}\n${user.content}`,
+        content: nextText,
       } as AgentMessage);
       continue;
     }
@@ -132,14 +152,15 @@ function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessag
 
     if (textIndex >= 0) {
       const existing = user.content[textIndex] as { type: "text"; text: string };
-      if (existing.text.startsWith(prefix)) {
+      const nextText = annotateText(existing.text, teamChat);
+      if (nextText === existing.text) {
         out.push(msg);
         continue;
       }
       const nextContent = [...user.content];
       nextContent[textIndex] = {
         ...existing,
-        text: `${prefix}\n${existing.text}`,
+        text: nextText,
       };
       touched = true;
       out.push({
@@ -152,7 +173,13 @@ function annotateInterSessionUserMessages(messages: AgentMessage[]): AgentMessag
     touched = true;
     out.push({
       ...(msg as unknown as Record<string, unknown>),
-      content: [{ type: "text", text: prefix }, ...user.content],
+      content: [
+        {
+          type: "text",
+          text: teamChat ? buildTeamChatModelText("", teamChat).trimEnd() : prefix,
+        },
+        ...user.content,
+      ],
     } as AgentMessage);
   }
   return touched ? out : messages;

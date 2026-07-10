@@ -1,0 +1,212 @@
+import type { OpenClawConfig } from "../../config/config.js";
+import { callGateway } from "../../gateway/call.js";
+import {
+  isValidAgentId,
+  normalizeAgentId,
+  resolveAgentIdFromSessionKey,
+} from "../../routing/session-key.js";
+import type { GatewayMessageChannel } from "../../utils/message-channel.js";
+import {
+  createAgentToAgentPolicy,
+  createSessionVisibilityGuard,
+  resolveEffectiveSessionToolsVisibility,
+} from "../tools/sessions-access.js";
+import {
+  resolveSessionReference,
+  resolveSessionToolContext,
+  resolveVisibleSessionReference,
+} from "../tools/sessions-helpers.js";
+
+export type AgentChatTarget = {
+  kind: "pair" | "explicit";
+  targetAgentId: string;
+  targetSessionKey?: string;
+  displayKey?: string;
+};
+
+export type AgentChatToolContext = {
+  cfg: OpenClawConfig;
+  requesterAgentId: string;
+  requesterSessionKey: string;
+  a2aPolicy: ReturnType<typeof createAgentToAgentPolicy>;
+  visibility: ReturnType<typeof resolveEffectiveSessionToolsVisibility>;
+  restrictToSpawned: boolean;
+  mainKey: string;
+  alias: string;
+  mainSessionKey: string;
+};
+
+type GatewayCaller = typeof callGateway;
+
+export function resolveAgentChatToolContext(opts?: {
+  agentSessionKey?: string;
+  sandboxed?: boolean;
+  config?: OpenClawConfig;
+}): AgentChatToolContext {
+  const sessionContext = resolveSessionToolContext(opts);
+  const cfg = sessionContext.cfg;
+  const requesterSessionKey = sessionContext.effectiveRequesterKey;
+  return {
+    cfg,
+    requesterAgentId: resolveAgentIdFromSessionKey(requesterSessionKey),
+    requesterSessionKey,
+    a2aPolicy: createAgentToAgentPolicy(cfg, {
+      requesterSandboxed: opts?.sandboxed === true,
+    }),
+    visibility: resolveEffectiveSessionToolsVisibility({
+      cfg,
+      sandboxed: opts?.sandboxed === true,
+    }),
+    restrictToSpawned: sessionContext.restrictToSpawned,
+    mainKey: sessionContext.mainKey,
+    alias: sessionContext.alias,
+    mainSessionKey: sessionContext.mainSessionKey,
+  };
+}
+
+async function checkTargetAccess(params: {
+  context: AgentChatToolContext;
+  targetSessionKey: string;
+}): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
+  const guard = await createSessionVisibilityGuard({
+    action: "send",
+    requesterSessionKey: params.context.requesterSessionKey,
+    visibility: params.context.visibility,
+    a2aPolicy: params.context.a2aPolicy,
+  });
+  const access = guard.check(params.targetSessionKey);
+  return access.allowed ? { ok: true } : { ok: false, status: access.status, error: access.error };
+}
+
+export async function resolveAgentChatTarget(params: {
+  context: AgentChatToolContext;
+  sessionKey?: string;
+  label?: string;
+  agentId?: string;
+  callGateway?: GatewayCaller;
+}): Promise<
+  | { ok: true; target: AgentChatTarget }
+  | { ok: false; status: string; error: string; sessionKey?: string }
+> {
+  const gatewayCall = params.callGateway ?? callGateway;
+  const sessionKeyParam = params.sessionKey?.trim();
+  const labelParam = params.label?.trim();
+  const agentIdParam = params.agentId?.trim();
+  if (sessionKeyParam && labelParam) {
+    return { ok: false, status: "error", error: "Provide either sessionKey or label, not both." };
+  }
+  if (sessionKeyParam && agentIdParam) {
+    return { ok: false, status: "error", error: "Provide either sessionKey or agentId, not both." };
+  }
+
+  if (agentIdParam && !labelParam) {
+    if (!isValidAgentId(agentIdParam)) {
+      return {
+        ok: false,
+        status: "error",
+        error: `Invalid agentId "${agentIdParam}". Use agents_list to discover valid targets.`,
+      };
+    }
+    const targetAgentId = normalizeAgentId(agentIdParam);
+    const access = await checkTargetAccess({
+      context: params.context,
+      targetSessionKey: `agent:${targetAgentId}:main`,
+    });
+    if (!access.ok) {
+      return access;
+    }
+    return { ok: true, target: { kind: "pair", targetAgentId } };
+  }
+
+  let requestedKey = sessionKeyParam;
+  if (!requestedKey && labelParam) {
+    try {
+      const resolved = await gatewayCall<{ key?: string }>({
+        method: "sessions.resolve",
+        params: {
+          label: labelParam,
+          ...(agentIdParam ? { agentId: normalizeAgentId(agentIdParam) } : {}),
+          ...(params.context.restrictToSpawned
+            ? { spawnedBy: params.context.requesterSessionKey }
+            : {}),
+        },
+        timeoutMs: 10_000,
+      });
+      requestedKey = resolved?.key?.trim();
+    } catch (error) {
+      return {
+        ok: false,
+        status: params.context.restrictToSpawned ? "forbidden" : "error",
+        error: params.context.restrictToSpawned
+          ? "Session not visible from this sandboxed agent session."
+          : error instanceof Error
+            ? error.message
+            : String(error),
+      };
+    }
+  }
+  if (!requestedKey) {
+    return {
+      ok: false,
+      status: "error",
+      error: "Provide threadId, agentId, sessionKey, or label.",
+    };
+  }
+
+  const resolved = await resolveSessionReference({
+    sessionKey: requestedKey,
+    alias: params.context.alias,
+    mainKey: params.context.mainKey,
+    requesterInternalKey: params.context.requesterSessionKey,
+    restrictToSpawned: params.context.restrictToSpawned,
+    mainTargetKey: params.context.mainSessionKey,
+  });
+  if (!resolved.ok) {
+    return { ok: false, status: resolved.status, error: resolved.error };
+  }
+  const visible = await resolveVisibleSessionReference({
+    resolvedSession: resolved,
+    requesterSessionKey: params.context.requesterSessionKey,
+    restrictToSpawned: params.context.restrictToSpawned,
+    visibilitySessionKey: requestedKey,
+  });
+  if (!visible.ok) {
+    return {
+      ok: false,
+      status: visible.status,
+      error: visible.error,
+      sessionKey: visible.displayKey,
+    };
+  }
+  const access = await checkTargetAccess({
+    context: params.context,
+    targetSessionKey: visible.key,
+  });
+  if (!access.ok) {
+    return { ...access, sessionKey: visible.displayKey };
+  }
+  return {
+    ok: true,
+    target: {
+      kind: "explicit",
+      targetAgentId: resolveAgentIdFromSessionKey(visible.key),
+      targetSessionKey: visible.key,
+      displayKey: visible.displayKey,
+    },
+  };
+}
+
+export type AgentChatRuntimeOptions = {
+  agentSessionKey?: string;
+  agentChannel?: GatewayMessageChannel;
+  agentAccountId?: string;
+  agentTo?: string;
+  agentThreadId?: string | number;
+  agentGroupId?: string | null;
+  agentGroupChannel?: string | null;
+  agentGroupSpace?: string | null;
+  workspaceDir?: string;
+  sandboxed?: boolean;
+  config?: OpenClawConfig;
+  callGateway?: GatewayCaller;
+};
