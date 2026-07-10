@@ -1013,7 +1013,7 @@ export function ProvidersSection({
                       Explains the failover order the group encodes -- accounts
                       first, then other models. */}
                   {!groupedWithPrev && groupedWithNext && (
-                    <div className="px-3.5 pt-2 -mb-1.5 text-[10px] leading-snug text-muted-foreground/70">
+                    <div className="px-3.5 pt-2 -mb-1 text-center text-xs font-medium leading-snug text-muted-foreground">
                       Your selected model is tried on each of these accounts, top to bottom, before
                       falling back to another model.
                     </div>
