@@ -141,6 +141,7 @@ export type EffortLevel =
   | "high"
   | "xhigh"
   | "max"
+  | "ultra"
   | "adaptive";
 
 /** Ascending significance of the ordinal levels ("adaptive" is categorical, not ordinal). */
@@ -152,6 +153,10 @@ export const EFFORT_LEVEL_ORDER: readonly EffortLevel[] = [
   "high",
   "xhigh",
   "max",
+  // GPT-5.6 sol/terra: "maximum reasoning with automatic task delegation" --
+  // one step above max. Only the codex 5.6 rows advertise it; every other
+  // model clamps ultra -> its own ceiling via clampEffortLevel.
+  "ultra",
 ];
 
 /**
@@ -762,8 +767,91 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // NOTE: no `gpt-*-codex` coding variants here -- they do not resolve for
 // ChatGPT-subscription accounts on this surface (tried 2026-06-12), and
 // gpt-5.3-codex is withdrawn outright (plugin/src/removed-models.ts).
+//
+// GPT-5.6 (public 9 Jul 2026) ships on THIS surface as three tiers --
+// gpt-5.6-sol / -terra / -luna (there is NO bare "gpt-5.6" slug here, and the
+// API org does not serve 5.6 at all yet, so these are codex-only rows). Facts
+// verified live against the per-account truth endpoint on 2026-07-10:
+//   GET https://chatgpt.com/backend-api/codex/models?client_version=<x.y.z>
+//   (Bearer <ChatGPT OAuth access> + chatgpt-account-id; the client_version
+//   query param is REQUIRED -- omitting it is a 400, not an auth failure).
+// Each tier has its OWN reasoning-level set (operator-flagged): sol/terra
+// serve low..ultra ("ultra" = maximum reasoning with automatic task
+// delegation, a first-class EffortLevel above max since this work); luna tops
+// out at max. Input window 372k (vs 5.5's 272k), same 128k reserved output.
+// gpt-5.6-terra is the codex `recommended` default (operator decision
+// 2026-07-10). CAVEAT: the coding-harness path still runs the codex-acp ACP
+// adapter pinned at ^0.0.44 (latest 1.1.2), whose baked registry rejects the
+// 5.6 ids -- until it catches up, keep an operator route `harness:codex ->
+// openai-codex/gpt-5.5` on live instances so the codex coding harness stays
+// on a model its adapter can set (the chat/dispatch path is unaffected: the
+// gateway's openai-codex-responses adapter talks to the backend directly).
+const CODEX_56_CONTEXT_TOKENS = 372_000;
+
 const CODEX: CuratedModel[] = [
-  { ...codexRow("gpt-5.5", "GPT-5.5", GPT_55_META), recommended: true },
+  codexRow("gpt-5.5", "GPT-5.5", GPT_55_META),
+  {
+    ...codexRow("gpt-5.6-sol", "GPT-5.6 Sol", {
+      releasedAt: "2026-07-09",
+      tokenUsage: "high",
+      tagline: "Frontier GPT-5.6 tier: deepest reasoning and agentic coding",
+      description:
+        "GPT-5.6 Sol (9 Jul 2026): the most capable GPT-5.6 tier -- OpenAI's latest frontier agentic coding model. 372k-token input window on the ChatGPT surface, reasoning effort low through ultra (ultra adds automatic task delegation). Account default effort is low.",
+    }),
+    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    // Live supported_reasoning_levels: low|medium|high|xhigh|max|ultra
+    // (ultra = "maximum reasoning with automatic task delegation").
+    // Account default_reasoning_level: low.
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      native: "low",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+      note: "Ultra runs maximum reasoning with automatic task delegation.",
+    },
+  },
+  {
+    // The codex flagship/default (operator decision 2026-07-10): Terra, the
+    // balanced everyday tier -- Sol's depth at higher quota burn is opt-in, not
+    // the default. `recommended` drives the picker badge, flagshipForProvider,
+    // and the coding-harness default; the coding-harness (acpx) path is guarded
+    // on live instances by a harness:codex route until the codex-acp ACP
+    // adapter learns the 5.6 ids.
+    recommended: true,
+    ...codexRow("gpt-5.6-terra", "GPT-5.6 Terra", {
+      releasedAt: "2026-07-09",
+      tokenUsage: "average",
+      tagline: "Balanced GPT-5.6 tier for everyday agentic work",
+      description:
+        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for everyday agentic coding -- between Sol's depth and Luna's speed. 372k-token input window, reasoning effort low through ultra (ultra adds automatic task delegation). Account default effort is medium.",
+    }),
+    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    // Same ladder as Sol, ultra included; account default_reasoning_level: medium.
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max", "ultra"],
+      native: "medium",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+      note: "Ultra runs maximum reasoning with automatic task delegation.",
+    },
+  },
+  {
+    ...codexRow("gpt-5.6-luna", "GPT-5.6 Luna", {
+      releasedAt: "2026-07-09",
+      tokenUsage: "low",
+      tagline: "Fastest GPT-5.6 tier; speed-first everyday coding",
+      description:
+        "GPT-5.6 Luna (9 Jul 2026): the speed-first GPT-5.6 tier for fast, high-volume agentic work. 372k-token input window, reasoning effort low through max (no ultra tier). Account default effort is medium.",
+    }),
+    contextWindow: CODEX_56_CONTEXT_TOKENS,
+    // Luna's ladder tops out at max -- NO ultra (per-tier level sets differ).
+    effort: {
+      levels: ["low", "medium", "high", "xhigh", "max"],
+      native: "medium",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+    },
+  },
   codexRow("gpt-5.4", "GPT-5.4", GPT_54_META),
 ];
 

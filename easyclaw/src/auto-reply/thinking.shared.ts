@@ -8,6 +8,7 @@ export type ThinkLevel =
   | "high"
   | "xhigh"
   | "max"
+  | "ultra"
   | "adaptive";
 export type VerboseLevel = "off" | "on" | "full";
 export type NoticeLevel = "off" | "on" | "full";
@@ -112,6 +113,13 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
   if (collapsed === "max" || collapsed === "maximum") {
     return "max";
   }
+  // "ultra" is a first-class level (above max) since GPT-5.6: sol/terra serve a
+  // reasoning_effort "ultra" tier (maximum reasoning + automatic task
+  // delegation). It historically aliased to "high" -- now models without it
+  // clamp via the catalogue effort spec (nearest = their own ceiling).
+  if (collapsed === "ultra" || collapsed === "ultrathink") {
+    return "ultra";
+  }
   if (["off"].includes(key)) {
     return "off";
   }
@@ -127,7 +135,7 @@ export function normalizeThinkLevel(raw?: string | null): ThinkLevel | undefined
   if (["mid", "med", "medium", "thinkharder", "think-harder", "harder"].includes(key)) {
     return "medium";
   }
-  if (["high", "ultra", "ultrathink", "think-hard", "thinkhardest", "highest"].includes(key)) {
+  if (["high", "think-hard", "thinkhardest", "highest"].includes(key)) {
     return "high";
   }
   if (["think"].includes(key)) {

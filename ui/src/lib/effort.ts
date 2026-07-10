@@ -8,7 +8,7 @@ import type { ModelEffortSpec } from "@/monitors/hooks";
  * sessions.patch response carries the clamped truth).
  */
 
-const EFFORT_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const EFFORT_ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"] as const;
 
 export const EFFORT_LABELS: Record<string, { full: string; short: string }> = {
   off: { full: "Off", short: "Off" },
@@ -18,6 +18,7 @@ export const EFFORT_LABELS: Record<string, { full: string; short: string }> = {
   high: { full: "High", short: "High" },
   xhigh: { full: "Extra high", short: "XH" },
   max: { full: "Max", short: "Max" },
+  ultra: { full: "Ultra", short: "Ultra" },
   adaptive: { full: "Adaptive", short: "Auto" },
 };
 

@@ -772,7 +772,7 @@ export const AgentEntrySchema = z
     // the boot migration on success. Do not add new readers.
     model: AgentModelSchema.optional(),
     thinkingDefault: z
-      .enum(["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"])
+      .enum(["off", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "adaptive"])
       .optional(),
     reasoningDefault: z.enum(["on", "off", "stream"]).optional(),
     fastModeDefault: z.boolean().optional(),

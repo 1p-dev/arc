@@ -37,6 +37,7 @@ import {
   createOpenAIServiceTierWrapper,
   resolveOpenAIFastMode,
   resolveOpenAIServiceTier,
+  createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
 import { createXaiEffortWrapper, createXaiFastModeWrapper } from "./xai-stream-wrappers.js";
 import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
@@ -336,6 +337,10 @@ export function applyExtraParamsToAgent(
   // the level for xai models entirely; grok-4.3 always ran at provider-default
   // low). Fixed always-on models (grok-build) never receive the param.
   agent.streamFn = createXaiEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // OpenAI-Codex: rewrite reasoning.effort for the levels pi-core cannot
+  // express (max/ultra -- GPT-5.6 tiers), clamped to the curated ladder.
+  agent.streamFn = createOpenAICodexEffortWrapper(agent.streamFn, thinkingLevel);
 
   // Z.AI GLM-5.2: reasoning_effort high/max on top of pi-ai's binary
   // enable_thinking compat; binary GLMs pass through untouched.

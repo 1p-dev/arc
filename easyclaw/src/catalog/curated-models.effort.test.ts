@@ -118,10 +118,13 @@ describe("clampEffortLevel", () => {
 });
 
 describe("thinking surface reads the catalogue", () => {
-  it("normalizes max as a first-class level (ultrathink stays high)", () => {
+  it("normalizes max and ultra as first-class levels (ultrathink means ultra)", () => {
     expect(normalizeThinkLevel("max")).toBe("max");
     expect(normalizeThinkLevel("MAXIMUM")).toBe("max");
-    expect(normalizeThinkLevel("ultrathink")).toBe("high");
+    // "ultra" is first-class since GPT-5.6 (sol/terra serve it natively);
+    // "ultrathink" rides with it and clamps to each model's own ceiling.
+    expect(normalizeThinkLevel("ultra")).toBe("ultra");
+    expect(normalizeThinkLevel("ultrathink")).toBe("ultra");
   });
 
   it("lists per-model levels from the spec", () => {

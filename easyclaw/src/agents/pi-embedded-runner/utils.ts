@@ -19,6 +19,11 @@ export function mapThinkingLevel(level?: ThinkLevel): ThinkingLevel {
   if (level === "max") {
     return "xhigh";
   }
+  // "ultra" (GPT-5.6 sol/terra) is also above pi-agent-core's ceiling; the
+  // codex effort wrapper re-applies the native level on the outgoing payload.
+  if (level === "ultra") {
+    return "xhigh";
+  }
   return level;
 }
 

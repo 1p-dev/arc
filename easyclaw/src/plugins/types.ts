@@ -826,7 +826,7 @@ export type ProviderPlugin = {
    */
   resolveDefaultThinkingLevel?: (
     ctx: ProviderDefaultThinkingPolicyContext,
-  ) => "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "adaptive" | null | undefined;
+  ) => "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "adaptive" | null | undefined;
   /**
    * Provider-owned "modern model" matcher used by live profile/smoke filters.
    *

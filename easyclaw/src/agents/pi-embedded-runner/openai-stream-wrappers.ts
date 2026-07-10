@@ -3,6 +3,11 @@ import type { SimpleStreamOptions } from "@mariozechner/pi-ai";
 import { streamSimple } from "@mariozechner/pi-ai";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 import { log } from "./logger.js";
+import {
+  clampEffortLevel,
+  curatedEffortSpec,
+  type EffortLevel,
+} from "../../catalog/curated-models.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 
 type OpenAIServiceTier = "auto" | "default" | "flex" | "priority";
@@ -451,6 +456,47 @@ export function createOpenAIAttributionHeadersWrapper(
         ...options?.headers,
         ...resolveProviderAttributionHeaders(attributionProvider),
       },
+    });
+  };
+}
+
+/**
+ * Send the OpenAI-Codex reasoning effort per the catalogue effort spec for the
+ * levels pi-agent-core cannot express. Its ThinkingLevel ceilings at "xhigh"
+ * (mapThinkingLevel squashes max/ultra down to it), which matched the
+ * gpt-5.5/5.4 ladders exactly -- but GPT-5.6 serves "max" on every tier and
+ * "ultra" (maximum reasoning + automatic task delegation) on sol/terra. For a
+ * requested max/ultra this wrapper rewrites the outgoing `reasoning.effort`
+ * from the ORIGINAL platform level, clamped to the model's curated ladder
+ * (5.5: max -> xhigh; luna: ultra -> max; sol/terra: pass through), so the
+ * high tiers actually reach the wire. Every other level keeps pi-ai's own
+ * translation untouched.
+ */
+export function createOpenAICodexEffortWrapper(
+  baseStreamFn: StreamFn | undefined,
+  thinkingLevel: string | undefined,
+): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    if (
+      model.provider !== "openai-codex" ||
+      (thinkingLevel !== "max" && thinkingLevel !== "ultra")
+    ) {
+      return underlying(model, context, options);
+    }
+    const spec = curatedEffortSpec("openai-codex", String(model.id ?? ""));
+    if (!spec) {
+      // Uncurated codex model: pi-core already clamped to xhigh; leave it.
+      return underlying(model, context, options);
+    }
+    const level = clampEffortLevel(thinkingLevel as EffortLevel, spec);
+    return streamWithPayloadPatch(underlying, model, context, options, (payloadObj) => {
+      const existing = payloadObj.reasoning;
+      if (existing && typeof existing === "object" && !Array.isArray(existing)) {
+        (existing as Record<string, unknown>).effort = level;
+      } else {
+        payloadObj.reasoning = { effort: level };
+      }
     });
   };
 }

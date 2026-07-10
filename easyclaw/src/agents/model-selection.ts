@@ -27,6 +27,7 @@ export type ThinkLevel =
   | "high"
   | "xhigh"
   | "max"
+  | "ultra"
   | "adaptive";
 
 export type ModelAliasIndex = {
@@ -620,6 +621,7 @@ export function resolveThinkingDefault(params: {
     perModelThinking === "high" ||
     perModelThinking === "xhigh" ||
     perModelThinking === "max" ||
+    perModelThinking === "ultra" ||
     perModelThinking === "adaptive"
   ) {
     return perModelThinking;
