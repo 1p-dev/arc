@@ -31,6 +31,37 @@ export interface TeamChatMessageCardProps {
   /** Small coloured note in the footer (before "via session"), e.g. a
    *  subagent task outcome: "Task completed — Team chat test". */
   statusNote?: TeamChatStatusNote;
+  /** Rendered inside another message (e.g. a teammate's waited reply under a
+   *  sessions_send tool pill in an assistant message). Uses a plain div
+   *  instead of a second MessagePrimitive.Root, and drops the overflow menu
+   *  (it would act on the ENCLOSING message, not this reply). */
+  embedded?: boolean;
+}
+
+/** A teammate's reply carried inside a `sessions_send`-family tool result
+ *  (`{status:"ok", reply, sessionKey}`). The reply text lives ONLY there --
+ *  it is never persisted into the requester's transcript -- so the thread
+ *  renders it as a team-chat message under the tool pill. Without this the
+ *  operator only sees the reply if the agent quotes it in its next turn
+ *  (which a restart or a lazy relay silently drops). */
+export function extractTeammateReplyFromToolResult(
+  toolName: string | undefined,
+  result: unknown,
+): { reply: string; sessionKey?: string } | null {
+  if (!toolName || !/(^|_)sessions_send$/.test(toolName)) return null;
+  if (typeof result !== "string" || !result.trim()) return null;
+  try {
+    const data = JSON.parse(result) as { status?: string; reply?: string; sessionKey?: string };
+    if (typeof data?.reply === "string" && data.reply.trim()) {
+      return {
+        reply: data.reply,
+        sessionKey: typeof data.sessionKey === "string" ? data.sessionKey : undefined,
+      };
+    }
+  } catch {
+    // not JSON -- an error text or foreign tool shape; nothing to surface
+  }
+  return null;
 }
 
 const STATUS_TONE_CLS: Record<TeamChatStatusNote["tone"], string> = {
@@ -59,6 +90,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   text,
   createdAt,
   statusNote,
+  embedded,
 }: TeamChatMessageCardProps) {
   const navigate = useNavigate();
   const squeezed = useContext(CompactLayoutContext);
@@ -75,6 +107,52 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
     "Agent";
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
 
+  const inner = (
+    <>
+      <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
+        {senderDisplayName}
+      </div>
+      <div className="text-foreground pb-3 text-base">
+        {/* The tint is the only visual difference from a normal assistant
+            reply -- it marks the words as a teammate's, not this agent's. */}
+        <div className="mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5">
+          <SmartText text={text} />
+        </div>
+      </div>
+      <div className="flex h-[30px] items-center gap-2 -mt-2 mb-1">
+        <span className="text-xs text-muted-foreground">
+          {createdAt && (
+            <>
+              <MessageTime date={createdAt} />
+              {" · "}
+            </>
+          )}
+          {statusNote && (
+            <>
+              <span className={`font-medium ${STATUS_TONE_CLS[statusNote.tone]}`}>
+                {statusNote.label}
+              </span>
+              {" · "}
+            </>
+          )}
+          {path ? (
+            <button
+              onClick={() => navigate(path)}
+              className="underline hover:text-foreground"
+              title={sourceSessionKey}
+            >
+              via session
+            </button>
+          ) : (
+            <span title={sourceSessionKey}>via session</span>
+          )}
+        </span>
+        <MessageCopyButton text={text} />
+        {!embedded && <MessageOverflowMenu />}
+      </div>
+    </>
+  );
+
   return (
     <div className="flex items-start gap-3">
       {!squeezed && (
@@ -86,49 +164,11 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
           draggable={false}
         />
       )}
-      <MessagePrimitive.Root className="group flex-1 min-w-0">
-        <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
-          {senderDisplayName}
-        </div>
-        <div className="text-foreground pb-3 text-base">
-          {/* The tint is the only visual difference from a normal assistant
-              reply -- it marks the words as a teammate's, not this agent's. */}
-          <div className="mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5">
-            <SmartText text={text} />
-          </div>
-        </div>
-        <div className="flex h-[30px] items-center gap-2 -mt-2 mb-1">
-          <span className="text-xs text-muted-foreground">
-            {createdAt && (
-              <>
-                <MessageTime date={createdAt} />
-                {" · "}
-              </>
-            )}
-            {statusNote && (
-              <>
-                <span className={`font-medium ${STATUS_TONE_CLS[statusNote.tone]}`}>
-                  {statusNote.label}
-                </span>
-                {" · "}
-              </>
-            )}
-            {path ? (
-              <button
-                onClick={() => navigate(path)}
-                className="underline hover:text-foreground"
-                title={sourceSessionKey}
-              >
-                via session
-              </button>
-            ) : (
-              <span title={sourceSessionKey}>via session</span>
-            )}
-          </span>
-          <MessageCopyButton text={text} />
-          <MessageOverflowMenu />
-        </div>
-      </MessagePrimitive.Root>
+      {embedded ? (
+        <div className="group flex-1 min-w-0">{inner}</div>
+      ) : (
+        <MessagePrimitive.Root className="group flex-1 min-w-0">{inner}</MessagePrimitive.Root>
+      )}
     </div>
   );
 });

@@ -1,8 +1,12 @@
 // Assistant message rendering: splits content into text / activity / media /
 // tool-call segments and renders each, with thinking + artifact indicators.
 
-import { memo, useContext, useMemo } from "react";
+import { Fragment, memo, useContext, useMemo } from "react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
+import {
+  TeamChatMessageCard,
+  extractTeammateReplyFromToolResult,
+} from "@/components/chat/TeamChatMessageCard";
 import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
@@ -209,14 +213,33 @@ export const AssistantMessage = memo(function AssistantMessage() {
                   // treat it as active if the message is still running.
                   const isLastSeg = i === segments.length - 1;
                   const isActive = anyRunning || (isLastSeg && isRunning && !showArtifactIndicator);
+                  // Teammate replies that came back inside sessions_send tool
+                  // results exist ONLY in that JSON -- surface each as a
+                  // team-chat message under the pills so the operator sees the
+                  // reply even when the agent never quotes it (e.g. the relay
+                  // turn died in a gateway restart).
+                  const teammateReplies = seg.parts.flatMap((p) => {
+                    if (p.type !== "tool-call") return [];
+                    const parsed = extractTeammateReplyFromToolResult(p.toolName, p.result);
+                    return parsed ? [parsed] : [];
+                  });
                   return (
-                    <ActivityGroup
-                      key={`a-${i}`}
-                      parts={seg.parts}
-                      isActive={isActive}
-                      model={msgModel}
-                      usage={msgUsage}
-                    />
+                    <Fragment key={`a-${i}`}>
+                      <ActivityGroup
+                        parts={seg.parts}
+                        isActive={isActive}
+                        model={msgModel}
+                        usage={msgUsage}
+                      />
+                      {teammateReplies.map((r, j) => (
+                        <TeamChatMessageCard
+                          key={`a-${i}-reply-${j}`}
+                          embedded
+                          sourceSessionKey={r.sessionKey}
+                          text={r.reply}
+                        />
+                      ))}
+                    </Fragment>
                   );
                 }
                 if (seg.kind === "user-prompt") {
