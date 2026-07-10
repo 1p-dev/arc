@@ -4,17 +4,13 @@
 // agent to announce the result). The raw prompt is internal plumbing --
 // "OpenClaw runtime context (internal): ... <<<BEGIN_UNTRUSTED_CHILD_RESULT>>>"
 // -- and must never show verbatim in the operator's chat. UserMessage detects
-// the header and swaps the text for one compact card per event: outcome pill,
-// task label, sending session link, and the child's result behind a toggle
-// (the parent agent's own announcement follows as a normal assistant message,
-// so the result here is reference material, collapsed by default).
-import { useState } from "react";
-import { Check, ChevronDown, ChevronRight, ExternalLink, TriangleAlert, X } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { useNavigate } from "react-router-dom";
-
-const REACT_MARKDOWN_PLUGINS = [remarkGfm];
+// the header and renders each event as a regular agent-style message (the
+// child agent's avatar, name, and layout via TeamChatMessageCard) with the
+// child's result as the body and the task outcome as a coloured footer note.
+import {
+  TeamChatMessageCard,
+  type TeamChatStatusNote,
+} from "@/components/chat/TeamChatMessageCard";
 
 const HEADER_RE = /^\s*OpenClaw runtime context \(internal\):/;
 const EVENT_MARKER = "[Internal task completion event]";
@@ -77,94 +73,36 @@ export function parseInternalTaskCompletionMarker(
   return events.length > 0 ? events : null;
 }
 
-const VARIANTS: Record<InternalTaskOutcome, { label: string; icon: typeof Check; cls: string; iconCls: string }> = {
-  ok: {
-    label: "Task completed",
-    icon: Check,
-    cls: "border-[hsl(var(--status-done)/0.3)] bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
-    iconCls: "bg-[hsl(var(--status-done)/0.18)]",
-  },
-  failed: {
-    label: "Task failed",
-    icon: X,
-    cls: "border-destructive/30 bg-destructive/12 text-destructive",
-    iconCls: "bg-destructive/18",
-  },
-  warn: {
-    label: "Task ended",
-    icon: TriangleAlert,
-    cls: "border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
-    iconCls: "bg-[hsl(var(--status-warn)/0.18)]",
-  },
+const OUTCOME_LABEL: Record<InternalTaskOutcome, string> = {
+  ok: "Task completed",
+  failed: "Task failed",
+  warn: "Task ended",
 };
 
-function sessionChatPath(sessionKey?: string): string | null {
-  if (!sessionKey) return null;
-  const parts = sessionKey.split(":").filter(Boolean);
-  if (parts[0] !== "agent" || parts.length < 3) return null;
-  return `/chat/${parts.map(encodeURIComponent).join("/")}`;
-}
-
-function InternalTaskCompletionEvent({ event }: { event: ParsedInternalTaskCompletion }) {
-  const navigate = useNavigate();
-  const [expanded, setExpanded] = useState(false);
-  const variant = VARIANTS[event.outcome];
-  const Icon = variant.icon;
-  const path = sessionChatPath(event.sessionKey);
-  const agentId = event.sessionKey?.split(":").filter(Boolean)[1];
-
-  return (
-    <div className="flex w-full flex-col items-start">
-      <div className={`inline-flex max-w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-xs ${variant.cls}`}>
-        <span className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${variant.iconCls}`}>
-          <Icon className="h-3 w-3" strokeWidth={3} />
-        </span>
-        <span className="font-medium shrink-0">{variant.label}</span>
-        <span className="truncate opacity-80">— {event.task}</span>
-        {agentId && (
-          <span className="hidden md:inline truncate opacity-60" title={event.sessionKey}>
-            · {agentId}
-          </span>
-        )}
-        {event.result && (
-          <button
-            onClick={() => setExpanded((v) => !v)}
-            className="ml-1 inline-flex shrink-0 items-center gap-1 underline opacity-80 hover:opacity-100"
-            title={expanded ? "Hide the result" : "Show the result"}
-          >
-            {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-            Result
-          </button>
-        )}
-        {path && (
-          <button
-            onClick={() => navigate(path)}
-            className="ml-1 inline-flex shrink-0 items-center gap-1 underline opacity-80 hover:opacity-100"
-            title="Open the session that ran this task"
-          >
-            <ExternalLink className="h-3 w-3" />
-            Open
-          </button>
-        )}
-      </div>
-      {expanded && event.result && (
-        <div className="mt-1 max-w-[95vw] sm:max-w-[80%] rounded-lg border border-dashed border-border bg-muted/30 px-3.5 py-2 text-sm leading-relaxed text-foreground [&_a]:underline [&_p+p]:mt-2">
-          <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{event.result}</ReactMarkdown>
-        </div>
-      )}
-    </div>
-  );
+function statusNoteFor(event: ParsedInternalTaskCompletion): TeamChatStatusNote {
+  return {
+    label: `${OUTCOME_LABEL[event.outcome]} — ${event.task}`,
+    tone: event.outcome,
+  };
 }
 
 export function InternalTaskCompletionCard({
   events,
+  createdAt,
 }: {
   events: ParsedInternalTaskCompletion[];
+  createdAt?: Date;
 }) {
   return (
     <div className="flex w-full flex-col gap-1.5">
       {events.map((event, i) => (
-        <InternalTaskCompletionEvent key={`${event.sessionKey ?? "event"}-${i}`} event={event} />
+        <TeamChatMessageCard
+          key={`${event.sessionKey ?? "event"}-${i}`}
+          sourceSessionKey={event.sessionKey}
+          text={event.result ?? event.statusLabel}
+          createdAt={createdAt}
+          statusNote={statusNoteFor(event)}
+        />
       ))}
     </div>
   );

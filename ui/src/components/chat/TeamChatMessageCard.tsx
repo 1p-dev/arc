@@ -19,11 +19,25 @@ import {
 } from "@/components/assistant-ui/thread/message-parts";
 import { SmartText } from "@/components/assistant-ui/thread/smart-text";
 
+export interface TeamChatStatusNote {
+  label: string;
+  tone: "ok" | "failed" | "warn";
+}
+
 export interface TeamChatMessageCardProps {
   sourceSessionKey?: string;
   text: string;
   createdAt?: Date;
+  /** Small coloured note in the footer (before "via session"), e.g. a
+   *  subagent task outcome: "Task completed — Team chat test". */
+  statusNote?: TeamChatStatusNote;
 }
+
+const STATUS_TONE_CLS: Record<TeamChatStatusNote["tone"], string> = {
+  ok: "text-[hsl(var(--status-done))]",
+  failed: "text-destructive",
+  warn: "text-[hsl(var(--status-warn))]",
+};
 
 /** Parse `agent:<agentId>:<channel>:...` into the sender's agent id and the
  *  chat route for that session (chat URLs are the session key with ":"
@@ -44,6 +58,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   sourceSessionKey,
   text,
   createdAt,
+  statusNote,
 }: TeamChatMessageCardProps) {
   const navigate = useNavigate();
   const squeezed = useContext(CompactLayoutContext);
@@ -87,6 +102,14 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             {createdAt && (
               <>
                 <MessageTime date={createdAt} />
+                {" · "}
+              </>
+            )}
+            {statusNote && (
+              <>
+                <span className={`font-medium ${STATUS_TONE_CLS[statusNote.tone]}`}>
+                  {statusNote.label}
+                </span>
                 {" · "}
               </>
             )}

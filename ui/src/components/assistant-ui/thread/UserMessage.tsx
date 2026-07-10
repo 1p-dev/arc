@@ -242,11 +242,8 @@ export const UserMessage = memo(function UserMessage() {
   // provenance too, and the generic card would show the boilerplate verbatim.
   const internalCompletions = parseInternalTaskCompletionMarker(rawText);
   if (internalCompletions) {
-    return (
-      <MessagePrimitive.Root>
-        <InternalTaskCompletionCard events={internalCompletions} />
-      </MessagePrimitive.Root>
-    );
+    // Renders agent-style cards that bring their own MessagePrimitive.Root.
+    return <InternalTaskCompletionCard events={internalCompletions} createdAt={message.createdAt} />;
   }
 
   // Team chat: another agent sent this message into the session
