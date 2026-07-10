@@ -1,6 +1,7 @@
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
+import { readStoredAccounts } from "./accounts.js";
 import {
   ensureAuthProfileStore,
   saveAuthProfileStore,
@@ -93,6 +94,8 @@ export function upsertAuthProfile(params: {
   if (isNew) {
     appendNewProfileToExplicitOrder(store, params.profileId, credential.provider);
   }
+  // A deliberate reconnect lifts the operator's removal of this slot.
+  delete store.externalCliRemoved?.[params.profileId];
   saveAuthProfileStore(store, params.agentDir);
 }
 
@@ -109,6 +112,8 @@ export async function upsertAuthProfileWithLock(params: {
       if (isNew) {
         appendNewProfileToExplicitOrder(store, params.profileId, params.credential.provider);
       }
+      // A deliberate reconnect lifts the operator's removal of this slot.
+      delete store.externalCliRemoved?.[params.profileId];
       return true;
     },
   });
@@ -140,6 +145,24 @@ export async function deleteAuthProfilesForProvider(params: {
     updater: (store) => {
       for (const [profileId, cred] of Object.entries(store.profiles)) {
         if (normalizeProviderIdForAuth(cred.provider) === providerKey) {
+          // Record the removal so the external CLI sync cannot resurrect the
+          // same account from the host CLI's login (see externalCliRemoved).
+          if (cred.type === "oauth") {
+            const accounts = readStoredAccounts(store)[profileId];
+            const credAccountId = (cred as { accountId?: unknown }).accountId;
+            const accountId =
+              accounts?.accountId ??
+              (typeof credAccountId === "string" ? credAccountId : undefined);
+            const email = accounts?.email ?? cred.email;
+            store.externalCliRemoved = {
+              ...store.externalCliRemoved,
+              [profileId]: {
+                ...(accountId ? { accountId } : {}),
+                ...(email ? { email } : {}),
+                removedAt: Date.now(),
+              },
+            };
+          }
           delete store.profiles[profileId];
           removed.push(profileId);
         }

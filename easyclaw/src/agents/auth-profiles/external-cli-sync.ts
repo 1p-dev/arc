@@ -4,6 +4,11 @@ import {
   readMiniMaxCliCredentialsCached,
 } from "../cli-credentials.js";
 import {
+  provenDifferentAccount,
+  type StoredAccountIdentity,
+  storedAccountIdentityForProfile,
+} from "./accounts.js";
+import {
   EXTERNAL_CLI_SYNC_TTL_MS,
   QWEN_CLI_PROFILE_ID,
   MINIMAX_CLI_PROFILE_ID,
@@ -15,6 +20,12 @@ const OPENAI_CODEX_DEFAULT_PROFILE_ID = "openai-codex:default";
 
 type ExternalCliSyncOptions = {
   log?: boolean;
+  /** Injection seam for tests; each defaults to the real cached CLI reader. */
+  readers?: {
+    codex?: () => OAuthCredential | null;
+    qwen?: () => OAuthCredential | null;
+    minimax?: () => OAuthCredential | null;
+  };
 };
 
 function shallowEqualOAuthCredentials(a: OAuthCredential | undefined, b: OAuthCredential): boolean {
@@ -36,6 +47,15 @@ function shallowEqualOAuthCredentials(a: OAuthCredential | undefined, b: OAuthCr
   );
 }
 
+function credentialIdentity(cred: OAuthCredential): StoredAccountIdentity {
+  const rawAccountId = (cred as { accountId?: unknown }).accountId;
+  const accountId = typeof rawAccountId === "string" ? rawAccountId : undefined;
+  return {
+    ...(cred.email ? { email: cred.email } : {}),
+    ...(accountId ? { accountId } : {}),
+  };
+}
+
 /** Sync external CLI credentials into the store for a given provider. */
 function syncExternalCliCredentialsForProvider(
   store: AuthProfileStore,
@@ -50,9 +70,39 @@ function syncExternalCliCredentialsForProvider(
     return false;
   }
 
+  // An operator's explicit removal must stick: do not resurrect the removed
+  // credential from the host CLI's login. Only a PROVABLY different account
+  // logging into the CLI lifts the tombstone and resumes syncing (a deliberate
+  // reconnect clears it in the upsert path).
+  const tombstone = store.externalCliRemoved?.[profileId];
+  let tombstoneCleared = false;
+  if (tombstone) {
+    if (!provenDifferentAccount(tombstone, credentialIdentity(creds))) {
+      return false;
+    }
+    delete store.externalCliRemoved?.[profileId];
+    tombstoneCleared = true;
+  }
+
   const existingOAuth = existing?.type === "oauth" ? existing : undefined;
   if (shallowEqualOAuthCredentials(existingOAuth, creds)) {
-    return false;
+    return tombstoneCleared;
+  }
+
+  // Never replace a DIFFERENT account's credential occupying this slot (e.g. a
+  // UI-connected account that was assigned the default profile id): that
+  // destroys the operator's stored login. The CLI credential stays unsynced
+  // until the operator removes or moves the occupying account.
+  if (existingOAuth) {
+    const occupant = storedAccountIdentityForProfile(store, profileId);
+    if (occupant && provenDifferentAccount(occupant, credentialIdentity(creds))) {
+      if (options.log !== false) {
+        log.warn(
+          `skipping external cli sync for ${provider}: ${profileId} holds a different account's credential`,
+        );
+      }
+      return tombstoneCleared;
+    }
   }
 
   store.profiles[profileId] = creds;
@@ -82,7 +132,8 @@ export function syncExternalCliCredentials(
       store,
       QWEN_CLI_PROFILE_ID,
       "qwen-portal",
-      () => readQwenCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
+      options.readers?.qwen ??
+        (() => readQwenCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
       options,
     )
   ) {
@@ -93,7 +144,8 @@ export function syncExternalCliCredentials(
       store,
       MINIMAX_CLI_PROFILE_ID,
       "minimax-portal",
-      () => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
+      options.readers?.minimax ??
+        (() => readMiniMaxCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
       options,
     )
   ) {
@@ -104,7 +156,8 @@ export function syncExternalCliCredentials(
       store,
       OPENAI_CODEX_DEFAULT_PROFILE_ID,
       "openai-codex",
-      () => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS }),
+      options.readers?.codex ??
+        (() => readCodexCliCredentialsCached({ ttlMs: EXTERNAL_CLI_SYNC_TTL_MS })),
       options,
     )
   ) {

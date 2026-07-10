@@ -67,6 +67,14 @@ export type ProfileUsageStats = {
   usageCooldownReason?: string;
 };
 
+/** Identity of a credential the operator explicitly removed; see
+ *  {@link AuthProfileStore.externalCliRemoved}. */
+export type RemovedProfileTombstone = {
+  accountId?: string;
+  email?: string;
+  removedAt: number;
+};
+
 export type AuthProfileStore = {
   version: number;
   profiles: Record<string, AuthProfileCredential>;
@@ -79,6 +87,19 @@ export type AuthProfileStore = {
   lastGood?: Record<string, string>;
   /** Usage statistics per profile for round-robin rotation */
   usageStats?: Record<string, ProfileUsageStats>;
+  /**
+   * Operator removals, keyed by profileId, recording the removed credential's
+   * account identity. The external CLI sync consults this so an explicitly
+   * removed credential is not resurrected from the host CLI's login: the SAME
+   * account stays out until the operator reconnects (which clears the entry);
+   * a DIFFERENT account logging into the CLI clears it and resumes syncing.
+   *
+   * SHARED with the plugin (its removal flow writes it too), so it is
+   * deliberately absent from GATEWAY_STORE_KEYS and rides the foreign-key
+   * carry in store.ts -- do not add it to the owned-keys set without also
+   * threading it through every load/save/merge reconstruction there.
+   */
+  externalCliRemoved?: Record<string, RemovedProfileTombstone>;
 };
 
 export type AuthProfileIdRepairResult = {

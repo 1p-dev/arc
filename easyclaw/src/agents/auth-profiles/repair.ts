@@ -1,7 +1,7 @@
 import type { OpenClawConfig } from "../../config/config.js";
 import type { AuthProfileConfig } from "../../config/types.js";
 import { findNormalizedProviderKey, normalizeProviderId } from "../model-selection.js";
-import { type StoredAccountIdentity, storedAccountIdentityForProfile } from "./accounts.js";
+import { provenDifferentAccount, storedAccountIdentityForProfile } from "./accounts.js";
 import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import type { AuthProfileIdRepairResult, AuthProfileStore } from "./types.js";
 
@@ -19,23 +19,6 @@ function isEmailLike(value: string): boolean {
     return false;
   }
   return trimmed.includes("@") && trimmed.includes(".");
-}
-
-/**
- * Whether two profile identities PROVABLY belong to different accounts:
- * stable account id first, then email (case-insensitive). Incomparable
- * identities (one side has only an id, the other only an email) prove
- * nothing and do not count as different, so the legacy-migration repair
- * keeps working for stores that captured identity partially or not at all.
- */
-function provenDifferentAccount(a: StoredAccountIdentity, b: StoredAccountIdentity): boolean {
-  if (a.accountId && b.accountId) {
-    return a.accountId !== b.accountId;
-  }
-  if (a.email && b.email) {
-    return a.email.toLowerCase() !== b.email.toLowerCase();
-  }
-  return false;
 }
 
 export function suggestOAuthProfileIdForLegacyDefault(params: {

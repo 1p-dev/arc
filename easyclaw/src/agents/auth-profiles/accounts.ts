@@ -31,6 +31,26 @@ export type StoredAccountIdentity = {
   accountId?: string;
 };
 
+/**
+ * Whether two profile identities PROVABLY belong to different accounts:
+ * stable account id first, then email (case-insensitive). Incomparable
+ * identities (one side has only an id, the other only an email) prove
+ * nothing and do not count as different -- callers that must not lose
+ * data on partial identity capture rely on this fail-open shape.
+ */
+export function provenDifferentAccount(
+  a: StoredAccountIdentity,
+  b: StoredAccountIdentity,
+): boolean {
+  if (a.accountId && b.accountId) {
+    return a.accountId !== b.accountId;
+  }
+  if (a.email && b.email) {
+    return a.email.toLowerCase() !== b.email.toLowerCase();
+  }
+  return false;
+}
+
 /** The accounts map is foreign-written JSON; tolerate non-string junk. */
 function asIdentityString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -41,20 +61,24 @@ function asIdentityString(value: unknown): string | undefined {
 }
 
 /**
- * Best-known identity for a profile, merged PER FIELD: accountId from the
- * plugin-captured account, email from the account entry or else the email
- * recorded on the credential itself. A partial accounts entry must not hide a
- * known credential email -- identity comparisons rely on every known field.
- * Undefined when nothing identifies the account.
+ * Best-known identity for a profile, merged PER FIELD: from the
+ * plugin-captured account first, then from the credential itself (some OAuth
+ * credentials carry an accountId, all may carry an email). A partial accounts
+ * entry must not hide a known credential field -- identity comparisons rely
+ * on every known field. Undefined when nothing identifies the account.
  */
 export function storedAccountIdentityForProfile(
   store: AuthProfileStore,
   profileId: string,
 ): StoredAccountIdentity | undefined {
   const account = readStoredAccounts(store)[profileId];
-  const accountId = asIdentityString(account?.accountId);
-  const email =
-    asIdentityString(account?.email) ?? asIdentityString(store.profiles[profileId]?.email);
+  const cred = store.profiles[profileId];
+  const credAccountId =
+    cred && "accountId" in cred
+      ? asIdentityString((cred as { accountId?: unknown }).accountId)
+      : undefined;
+  const accountId = asIdentityString(account?.accountId) ?? credAccountId;
+  const email = asIdentityString(account?.email) ?? asIdentityString(cred?.email);
   if (!accountId && !email) {
     return undefined;
   }
