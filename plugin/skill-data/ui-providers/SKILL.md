@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Settings → Providers
 
-Where the operator connects the AI services their agents run on. One card per connected ACCOUNT (a provider with two subscriptions shows two cards), each showing how it is signed in (a subscription account or an API key), its default model, the signed-in account and plan, and per-card test / refresh / remove controls. The cards are drag-ordered, and that order matters on two levels: cross-provider, the first provider's flagship is the model everything falls back to when no rule or default chain applies (the `config-routing` skill has the precedence); within one provider, dragging its account cards sets the account FAILOVER order -- the order the fallback engine tries the accounts when one is rate-limited or on cooldown.
+Where the operator connects the AI services their agents run on. One card per connected ACCOUNT (a provider with two subscriptions shows two cards), each showing how it is signed in (a subscription account or an API key), its default model, the signed-in account and plan, and per-card test / refresh / remove controls. A provider's accounts render as ONE linked group -- merged cards with chain-link dividers, and a one-off notice above the list explaining the failover -- so dragging across providers moves the whole group. The cards are drag-ordered, and that order matters on two levels: cross-provider, the first provider's flagship is the model everything falls back to when no rule or default chain applies (the `config-routing` skill has the precedence); within one provider, dragging its account cards sets the account FAILOVER order -- the order the fallback engine tries the accounts when one is rate-limited or on cooldown. The failover is strictly per-account: the engine rotates to the next account under ITS OWN name, it never quietly serves one account's traffic on another's credentials, and only when every account of the provider is out does the model chain move to another model.
 
 ## Acting on this tab
 
@@ -33,6 +33,12 @@ Sign-in and ordering happen in the browser, and you cannot do them for the opera
 - **Re-ordering** -- two levels, both drag-driven, both yours to set via a tool:
   - **Provider order** (which brand's flagship is the implicit default): drag a card to a different provider's position, or use the `routing` tool's `set_provider_order`.
   - **Account order** (failover order within one provider that has several accounts): drag its account cards among themselves, or use the `providers` tool's `set_order`. The fallback engine tries the accounts in this order, so it decides which subscription/key carries the load and which is the backup. Work out the order from what the operator describes (e.g. "use the Max account first, the Pro one as backup"), then apply it.
+
+## Signed-out accounts
+
+A subscription account whose sign-in has EXPIRED for good (the refresh token died -- e.g. revoked by a sign-in elsewhere) is marked everywhere it appears: a red "Signed out" tag on its account card IN PLACE of the Test button, a greyed, crossed-out glyph with a dash on its header usage chip, and a signed-out banner in the chip's dropdown. There is deliberately no Test for such a card: the test probe is provider-scoped, so a healthy sibling account would serve it and green-light the dead credential. No refresh, cache flush, or tool can revive a dead refresh token -- the ONLY fix is the operator signing that account in again from this tab (browser OAuth, not yours to do). Until then the engine routes around the account; its usage meters show nothing rather than another account's numbers.
+
+Connecting an extra account appends it to the provider's account order automatically, so it is immediately visible (own usage chip) and part of the failover. If an account is connected but has NO chip and never takes traffic (possible on stores written by older builds), the account order predates it: fix with the `providers` tool's `set_order`, passing the full account list.
 
 ## Where the credentials actually live
 
