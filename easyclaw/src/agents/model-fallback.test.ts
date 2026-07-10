@@ -17,6 +17,7 @@ import {
   maybeForceDevRateLimit,
   runWithImageModelFallback,
   runWithModelFallback,
+  shouldPromoteFallback,
 } from "./model-fallback.js";
 import {
   makeModelFallbackCfg,
@@ -73,6 +74,23 @@ describe("isPrePromptFailoverError", () => {
         process.env.OPENCLAW_DEV_RATELIMIT_MODELS = prev;
       }
     }
+  });
+});
+
+describe("shouldPromoteFallback", () => {
+  it("promotes on durable first-attempt failures, including model_not_found", () => {
+    // Region-gated models (xAI grok 403) classify as model_not_found since
+    // 2026-07-10; the selection must move off a model that can never answer,
+    // or the picker re-runs the dead chain on every send (live hit on mai).
+    expect(shouldPromoteFallback([{ reason: "model_not_found" }])).toBe(true);
+    expect(shouldPromoteFallback([{ reason: "rate_limit" }])).toBe(true);
+    expect(shouldPromoteFallback([{ reason: "auth" }])).toBe(true);
+  });
+
+  it("does not promote on transient or unknown first-attempt failures", () => {
+    expect(shouldPromoteFallback([{ reason: "timeout" }])).toBe(false);
+    expect(shouldPromoteFallback([{ reason: "unknown" }])).toBe(false);
+    expect(shouldPromoteFallback([])).toBe(false);
   });
 });
 

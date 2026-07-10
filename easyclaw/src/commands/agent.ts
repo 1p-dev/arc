@@ -70,6 +70,10 @@ import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
+import {
+  buildFallbackAttemptSummaries,
+  buildFallbackReasonSummary,
+} from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
 import {
@@ -1404,11 +1408,13 @@ async function agentCommandInternal(
       fallbackProvider = fallbackResult.provider;
       fallbackModel = fallbackResult.model;
       // Sticky fallback promotion. If the run fell back off the selected model
-      // because its provider was durably unavailable (rate limit / overloaded /
-      // billing / auth) and a fallback model answered, promote that model to the
-      // session selection -- the same write the picker makes for a manual /model
-      // switch -- so the next turn starts there instead of re-running the dead
-      // chain, and the picker reflects it. Sticks until the operator changes it.
+      // because it was durably unavailable (rate limit / overloaded / billing /
+      // auth / model_not_found) and a fallback model answered, promote that
+      // model to the session selection -- the same write the picker makes for a
+      // manual /model switch -- so the next turn starts there instead of
+      // re-running the dead chain, and the picker reflects it. Sticks until
+      // the operator changes it.
+      let fallbackPromoted = false;
       if (
         sessionStore &&
         sessionKey &&
@@ -1422,6 +1428,7 @@ async function agentCommandInternal(
           profileOverrideSource: "auto",
         });
         if (updated) {
+          fallbackPromoted = true;
           sessionStore[sessionKey] = sessionEntry;
           await persistSessionEntry({
             sessionStore,
@@ -1430,6 +1437,34 @@ async function agentCommandInternal(
             entry: sessionEntry,
           });
         }
+      }
+      // The run recovered on a fallback candidate: emit the "fallback"
+      // lifecycle phase so the UI hears about it live -- the picker follows
+      // promoted=true (sticky), transient fallbacks render a notice -- and
+      // server-chat records the durable "model fell back" entry that stands in
+      // for the attempt-level error card the fallbackPending suppression
+      // withheld. The auto-reply runner (agent-runner.ts) emits the same
+      // event for channel turns; this is the webchat/agent-RPC leg.
+      if (
+        (fallbackProvider !== provider || fallbackModel !== model) &&
+        fallbackResult.attempts.length > 0
+      ) {
+        emitAgentEvent({
+          runId,
+          sessionKey,
+          stream: "lifecycle",
+          data: {
+            phase: "fallback",
+            selectedProvider: provider,
+            selectedModel: model,
+            activeProvider: fallbackProvider,
+            activeModel: fallbackModel,
+            promoted: fallbackPromoted,
+            reasonSummary: buildFallbackReasonSummary(fallbackResult.attempts),
+            attemptSummaries: buildFallbackAttemptSummaries(fallbackResult.attempts),
+            attempts: fallbackResult.attempts,
+          },
+        });
       }
       if (!lifecycleEnded) {
         const stopReason = result.meta.stopReason;

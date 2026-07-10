@@ -55,6 +55,12 @@ const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
   "billing",
   "auth",
   "auth_permanent",
+  // The most durable failure of all: the model cannot serve this account at
+  // all (unknown id, or a region/account gate like xAI's grok 403). Region
+  // 403s classified as "auth" (sticky) until 2026-07-10; the reclassification
+  // to model_not_found silently dropped them out of promotion, leaving the
+  // picker stuck on a dead model that every send re-tried (live hit on mai).
+  "model_not_found",
 ]);
 
 /**
