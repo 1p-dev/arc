@@ -1,5 +1,6 @@
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
+import { hasConfiguredModelFallbacks } from "./agent-scope.js";
 import {
   buildApiErrorObservationFields,
   buildTextObservationFields,
@@ -47,6 +48,21 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
     });
     const rawError = lastAssistant.errorMessage?.trim();
     const failoverReason = classifyFailoverReason(rawError ?? "");
+    // A classified failover with fallbacks configured is an ATTEMPT-level
+    // failure, not the run's outcome: the runner rotates auth profiles in
+    // place or throws to the outer model-fallback loop, which retries under
+    // the SAME runId. Tag the lifecycle error so downstream surfaces
+    // (server-chat) neither finalize the run nor write the durable
+    // system-error entry for it -- the run's true terminal event follows
+    // (a clean end on a fallback candidate, or the fallback loop's run-level
+    // error when every candidate failed).
+    const fallbackPending =
+      failoverReason !== null &&
+      hasConfiguredModelFallbacks({
+        cfg: ctx.params.config,
+        agentId: ctx.params.agentId,
+        sessionKey: ctx.params.sessionKey,
+      });
     const errorText = (friendlyError || lastAssistant.errorMessage || "LLM request failed.").trim();
     const observedError = buildApiErrorObservationFields(rawError);
     const safeErrorText =
@@ -75,6 +91,7 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
         phase: "error",
         error: safeErrorText,
         endedAt: Date.now(),
+        ...(fallbackPending ? { fallbackPending: true } : {}),
       },
     });
     void ctx.params.onAgentEvent?.({
@@ -82,6 +99,7 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
       data: {
         phase: "error",
         error: safeErrorText,
+        ...(fallbackPending ? { fallbackPending: true } : {}),
       },
     });
   } else {

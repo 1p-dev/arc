@@ -3,6 +3,7 @@ import {
   resolveAgentModelFallbackValues,
   resolveAgentModelPrimaryValue,
 } from "../config/model-input.js";
+import { emitAgentEvent } from "../infra/agent-events.js";
 import { resolveRoute } from "./routing/router.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { candidateModelFitsThread, formatContextFit } from "../sessions/model-fit-check.js";
@@ -23,6 +24,7 @@ import {
   FailoverError,
   isFailoverError,
   isTimeoutError,
+  MODEL_RESOLUTION_ERROR_CODE,
 } from "./failover-error.js";
 import {
   shouldAllowCooldownProbeForReason,
@@ -94,6 +96,49 @@ export function maybeForceDevRateLimit(provider: string, model: string): void {
       { reason: "rate_limit", provider, model, status: 429 },
     );
   }
+}
+
+/**
+ * Prompt sent instead of the original body when a fallback candidate re-runs a
+ * turn whose failed attempt already persisted the user message -- re-sending
+ * the body would store the user turn twice.
+ */
+export const FALLBACK_RETRY_PROMPT =
+  "Continue where you left off. The previous model attempt failed or timed out.";
+
+/**
+ * True when a failed fallback attempt is known to have failed BEFORE
+ * session.prompt() ran -- the user turn was never persisted, so the retry must
+ * still send the real task. Only the resolution-time model_not_found thrown in
+ * pi-embedded-runner/run.ts qualifies, identified by its
+ * MODEL_RESOLUTION_ERROR_CODE stamp: the reason alone is not enough, because
+ * providers surface model_not_found from the live call too (e.g. xAI's 403
+ * region gate), after the prompt was appended to the session. Caveat: rare
+ * unclassified pre-prompt failures (e.g. the context-window hard guard throws
+ * reason "unknown") are indistinguishable from prompt-stage errors here.
+ */
+export function isPrePromptFailoverError(error: unknown): boolean {
+  return (
+    isFailoverError(error) &&
+    error.reason === "model_not_found" &&
+    error.code === MODEL_RESOLUTION_ERROR_CODE
+  );
+}
+
+/**
+ * Resolve the prompt for a fallback attempt. Pass isFallbackRetry=true only
+ * when a PREVIOUS failed attempt may have persisted the user turn (track
+ * pre-prompt failures with isPrePromptFailoverError via onError); the swap
+ * keeps the retry from persisting the user message twice.
+ */
+export function resolveFallbackRetryPrompt(params: {
+  body: string;
+  isFallbackRetry: boolean;
+}): string {
+  if (!params.isFallbackRetry) {
+    return params.body;
+  }
+  return FALLBACK_RETRY_PROMPT;
 }
 
 export type ModelFallbackRunOptions = {
@@ -970,6 +1015,25 @@ export async function runWithModelFallback<T>(params: {
     }
   }
 
+  // Terminal run failure: every candidate failed or was skipped. When the last
+  // failure was a classified failover, the attempt-level lifecycle error was
+  // tagged fallbackPending (pi-embedded-subscribe) and deliberately NOT treated
+  // as the run's outcome -- emit the run-level lifecycle error here, in the one
+  // exit every caller shares, so the chat error frame and the durable
+  // system-error entry still land for a run that ultimately failed.
+  // Unclassified failures were never tagged, so their attempt event already
+  // surfaced as final; skip the duplicate.
+  if (params.runId && isFailoverError(lastError)) {
+    emitAgentEvent({
+      runId: params.runId,
+      stream: "lifecycle",
+      data: {
+        phase: "error",
+        endedAt: Date.now(),
+        error: lastError.message,
+      },
+    });
+  }
   throwFallbackFailureSummary({
     attempts,
     candidates,

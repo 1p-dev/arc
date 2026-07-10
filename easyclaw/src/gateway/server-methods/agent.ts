@@ -841,7 +841,10 @@ export const agentHandlers: GatewayRequestHandlers = {
     });
     respond(true, accepted, undefined, { runId });
 
-    if (resolvedSessionKey) {
+    // Nested-lane requests are internal A2A/agent-step deliveries (sessions_send,
+    // ping-pong replies); they must not re-arm a completed child's completion
+    // announces by re-registering its run.
+    if (resolvedSessionKey && request.lane !== CommandLane.Nested) {
       reactivateCompletedSubagentSession({
         sessionKey: resolvedSessionKey,
         runId,

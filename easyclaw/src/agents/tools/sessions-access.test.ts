@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
+  a2aDeniedMessage,
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
   resolveEffectiveSessionToolsVisibility,
@@ -158,6 +159,48 @@ describe("createAgentToAgentPolicy", () => {
     const policy = createAgentToAgentPolicy({} as unknown as OpenClawConfig);
     expect(policy.isAllowed("passthrough", "ops")).toBe(false);
     expect(policy.isAllowed("main", "passthrough")).toBe(false);
+  });
+});
+
+describe("a2aDeniedMessage", () => {
+  const policy = createAgentToAgentPolicy({
+    tools: { agentToAgent: { allow: ["ops-*"] } },
+  } as unknown as OpenClawConfig);
+
+  it("names the requester when only the requester is missing from the allow list", () => {
+    const msg = a2aDeniedMessage({
+      action: "send",
+      requesterAgentId: "guest",
+      targetAgentId: "ops-a",
+      matchesAllow: policy.matchesAllow,
+    });
+    expect(msg).toContain('requester agent "guest"');
+    // The guidance sentence mentions "target agent ids" generically; only a
+    // quoted target id would mean the target side was blamed.
+    expect(msg).not.toContain('target agent "');
+    expect(msg).toContain("restricts BOTH sides");
+  });
+
+  it("names the target when only the target is missing from the allow list", () => {
+    const msg = a2aDeniedMessage({
+      action: "history",
+      requesterAgentId: "ops-a",
+      targetAgentId: "guest",
+      matchesAllow: policy.matchesAllow,
+    });
+    expect(msg).toContain('target agent "guest"');
+    expect(msg).not.toContain('requester agent "');
+    expect(msg).toContain("Agent-to-agent history");
+  });
+
+  it("names both sides when neither matches the allow list", () => {
+    const msg = a2aDeniedMessage({
+      action: "send",
+      requesterAgentId: "guest",
+      targetAgentId: "other",
+      matchesAllow: policy.matchesAllow,
+    });
+    expect(msg).toContain('requester agent "guest" and target agent "other"');
   });
 });
 

@@ -5,6 +5,7 @@ export type {
   SessionToolsVisibility,
 } from "./sessions-access.js";
 export {
+  a2aDeniedMessage,
   createAgentToAgentPolicy,
   createSessionVisibilityGuard,
   resolveEffectiveSessionToolsVisibility,

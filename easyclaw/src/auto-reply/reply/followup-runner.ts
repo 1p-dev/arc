@@ -7,7 +7,11 @@ import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
-import { runWithModelFallback } from "../../agents/model-fallback.js";
+import {
+  isPrePromptFailoverError,
+  resolveFallbackRetryPrompt,
+  runWithModelFallback,
+} from "../../agents/model-fallback.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
@@ -157,6 +161,16 @@ export function createFollowupRunner(params: {
       let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
         activeSessionEntry?.systemPromptReport,
       );
+      // Non-primary attempts must not re-apply hook model overrides
+      // (before_model_resolve) -- see isFallbackRetry in the runner.
+      let fallbackAttemptIndex = 0;
+      // A failed attempt normally persisted the user turn already
+      // (session.prompt appends it before the provider call fails), so a
+      // fallback retry must NOT re-send the original prompt -- it would store
+      // the user message twice. Pre-prompt failures (model_not_found, thrown
+      // before session.prompt) never persisted the turn, so the real task is
+      // kept in that case.
+      let promptPersistedByFailedAttempt = false;
       try {
         const fallbackResult = await runWithModelFallback({
           cfg: queued.run.config,
@@ -169,7 +183,18 @@ export function createFollowupRunner(params: {
             agentId: queued.run.agentId,
             sessionKey: queued.run.sessionKey,
           }),
+          onError: ({ error }) => {
+            if (!isPrePromptFailoverError(error)) {
+              promptPersistedByFailedAttempt = true;
+            }
+          },
           run: async (provider, model, runOptions) => {
+            const isFallbackRetry = fallbackAttemptIndex > 0;
+            fallbackAttemptIndex += 1;
+            const attemptPrompt = resolveFallbackRetryPrompt({
+              body: queued.prompt,
+              isFallbackRetry: isFallbackRetry && promptPersistedByFailedAttempt,
+            });
             const authProfile = resolveRunAuthProfile(queued.run, provider);
             let attemptCompactionCount = 0;
             try {
@@ -202,12 +227,13 @@ export function createFollowupRunner(params: {
                 workspaceDir: queued.run.workspaceDir,
                 config: queued.run.config,
                 skillsSnapshot: queued.run.skillsSnapshot,
-                prompt: queued.prompt,
+                prompt: attemptPrompt,
                 extraSystemPrompt: queued.run.extraSystemPrompt,
                 ownerNumbers: queued.run.ownerNumbers,
                 enforceFinalTag: queued.run.enforceFinalTag,
                 provider,
                 model,
+                isFallbackRetry,
                 ...authProfile,
                 thinkLevel: queued.run.thinkLevel,
                 verboseLevel: queued.run.verboseLevel,

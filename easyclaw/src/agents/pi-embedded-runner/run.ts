@@ -40,6 +40,7 @@ import {
   coerceToFailoverError,
   describeFailoverError,
   FailoverError,
+  MODEL_RESOLUTION_ERROR_CODE,
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
@@ -433,8 +434,12 @@ export async function runEmbeddedPiAgent(
         params.config,
       );
       if (!model) {
+        // code marks this as a RESOLUTION-time failure (no session activity
+        // yet) -- provider-surfaced model_not_found (e.g. a 403 region gate)
+        // arrives without it, after the user turn persisted.
         throw new FailoverError(error ?? `Unknown model: ${provider}/${modelId}`, {
           reason: "model_not_found",
+          code: MODEL_RESOLUTION_ERROR_CODE,
           provider,
           model: modelId,
         });

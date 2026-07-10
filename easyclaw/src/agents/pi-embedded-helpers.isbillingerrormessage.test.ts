@@ -572,6 +572,24 @@ describe("classifyFailoverReasonFromHttpStatus", () => {
     ).toBe("overloaded");
   });
 
+  it("treats a 403 naming an unavailable model as model_not_found, not auth", () => {
+    // xAI region gate: model-scoped -- must not read as a credential failure
+    // (an auth classification benches the profile and poisons every other
+    // model on the provider).
+    expect(
+      classifyFailoverReasonFromHttpStatus(
+        403,
+        'The model grok-4.5 is not available in your region.',
+      ),
+    ).toBe("model_not_found");
+    // A 403 without a model reference stays auth.
+    expect(classifyFailoverReasonFromHttpStatus(403, "Forbidden")).toBe("auth");
+    // Endpoint/account-level region blocks (no model named) stay auth too.
+    expect(
+      classifyFailoverReasonFromHttpStatus(403, "Service is not available in your region."),
+    ).toBe("auth");
+  });
+
   it("treats HTTP 429 with an insufficient-balance body as billing, not rate_limit", () => {
     // z.ai/GLM overload 429 for "out of credit" -- a top-up problem, not transient.
     expect(

@@ -193,17 +193,36 @@ function a2aDisabledMessage(action: SessionAccessAction): string {
   return "Agent-to-agent listing is disabled. Set tools.agentToAgent.enabled=true to allow cross-agent visibility.";
 }
 
-function a2aDeniedMessage(action: SessionAccessAction): string {
-  if (action === "history") {
-    return "Agent-to-agent history denied by tools.agentToAgent.allow.";
-  }
-  if (action === "send") {
-    return "Agent-to-agent messaging denied by tools.agentToAgent.allow.";
-  }
-  if (action === "status") {
-    return "Agent-to-agent status denied by tools.agentToAgent.allow.";
-  }
-  return "Agent-to-agent listing denied by tools.agentToAgent.allow.";
+// Name the concrete missing side(s): a bare "denied by policy" sent a real
+// operator down the wrong fix (they added the TARGET agent to the allow list
+// when the REQUESTER was the blocked side, then restarted the gateway for
+// nothing -- 2026-07-10 incident).
+export function a2aDeniedMessage(params: {
+  action: SessionAccessAction;
+  requesterAgentId: string;
+  targetAgentId: string;
+  matchesAllow: (agentId: string) => boolean;
+}): string {
+  const noun =
+    params.action === "history"
+      ? "history"
+      : params.action === "send"
+        ? "messaging"
+        : params.action === "status"
+          ? "status"
+          : "listing";
+  const missing = [
+    !params.matchesAllow(params.requesterAgentId)
+      ? `requester agent "${params.requesterAgentId}"`
+      : undefined,
+    !params.matchesAllow(params.targetAgentId) ? `target agent "${params.targetAgentId}"` : undefined,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  return (
+    `Agent-to-agent ${noun} denied by tools.agentToAgent.allow: ${missing || "policy"} not in the allow list. ` +
+    `A non-empty allow list restricts BOTH sides -- it must contain the requester and the target agent ids (or "*").`
+  );
 }
 
 function crossVisibilityMessage(action: SessionAccessAction): string {
@@ -267,7 +286,12 @@ export async function createSessionVisibilityGuard(params: {
         return {
           allowed: false,
           status: "forbidden",
-          error: a2aDeniedMessage(params.action),
+          error: a2aDeniedMessage({
+            action: params.action,
+            requesterAgentId,
+            targetAgentId,
+            matchesAllow: params.a2aPolicy.matchesAllow,
+          }),
         };
       }
       return { allowed: true };

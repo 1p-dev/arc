@@ -513,6 +513,12 @@ export function classifyFailoverReasonFromHttpStatus(
     return "rate_limit";
   }
   if (status === 401 || status === 403) {
+    // A 403 that names a specific model (e.g. xAI's region gate) is
+    // model-scoped, not a credential failure: classifying it as auth benches
+    // the profile and poisons every other model on the same provider.
+    if (status === 403 && message && isModelNotFoundErrorMessage(message)) {
+      return "model_not_found";
+    }
     if (message && isAuthPermanentErrorMessage(message)) {
       return "auth_permanent";
     }
@@ -935,6 +941,14 @@ export function isModelNotFoundErrorMessage(raw: string): boolean {
 
   // Google Gemini: "models/X is not found for api version"
   if (/models\/[^\s]+ is not found/i.test(raw)) {
+    return true;
+  }
+
+  // Region/account gating of a SPECIFIC model (xAI: '403 "The model grok-4.5
+  // is not available in your region."'): the credential is fine and other
+  // models on the provider still work, so this is model-scoped. Requires the
+  // word "model" so endpoint/account-level region blocks keep their own class.
+  if (lower.includes("model") && /not (?:available|supported) in your (?:region|country)/.test(lower)) {
     return true;
   }
 

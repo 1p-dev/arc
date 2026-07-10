@@ -8,8 +8,13 @@ import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
+import { FailoverError, MODEL_RESOLUTION_ERROR_CODE } from "./failover-error.js";
 import { isAnthropicBillingError } from "./live-auth-keys.js";
-import { runWithImageModelFallback, runWithModelFallback } from "./model-fallback.js";
+import {
+  isPrePromptFailoverError,
+  runWithImageModelFallback,
+  runWithModelFallback,
+} from "./model-fallback.js";
 import {
   makeModelFallbackCfg,
   resetModelFallbackFixture,
@@ -20,6 +25,29 @@ const makeCfg = makeModelFallbackCfg;
 
 afterEach(() => {
   resetModelFallbackFixture();
+});
+
+describe("isPrePromptFailoverError", () => {
+  it("matches only the resolution-time model_not_found (code-stamped)", () => {
+    // Thrown at model resolution in pi-embedded-runner/run.ts -- no session
+    // activity yet, so the retry must re-send the real task.
+    const resolutionTime = new FailoverError("Unknown model: xai/nope", {
+      reason: "model_not_found",
+      code: MODEL_RESOLUTION_ERROR_CODE,
+    });
+    expect(isPrePromptFailoverError(resolutionTime)).toBe(true);
+
+    // Provider-surfaced model_not_found (e.g. xAI's 403 region gate) arrives
+    // AFTER the user turn persisted -- re-sending the task would duplicate it.
+    const providerGate = new FailoverError(
+      '403 "The model grok-4.5 is not available in your region."',
+      { reason: "model_not_found", status: 403 },
+    );
+    expect(isPrePromptFailoverError(providerGate)).toBe(false);
+
+    expect(isPrePromptFailoverError(new FailoverError("nope", { reason: "auth" }))).toBe(false);
+    expect(isPrePromptFailoverError(new Error("model_not_found"))).toBe(false);
+  });
 });
 
 /**

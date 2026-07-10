@@ -4,7 +4,11 @@ import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-pay
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId } from "../../agents/cli-session.js";
-import { runWithModelFallback } from "../../agents/model-fallback.js";
+import {
+  isPrePromptFailoverError,
+  resolveFallbackRetryPrompt,
+  runWithModelFallback,
+} from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import {
   BILLING_ERROR_USER_MESSAGE,
@@ -220,12 +224,32 @@ export async function runAgentTurnWithFallback(params: {
       // Non-primary attempts must not re-apply hook model overrides
       // (before_model_resolve) -- see isFallbackRetry in the runner.
       let fallbackAttemptIndex = 0;
+      // A failed attempt normally persisted the user turn already
+      // (session.prompt appends it before the provider call fails), so a
+      // fallback retry must NOT re-send the original prompt -- it would store
+      // the user message twice. Pre-prompt failures (model_not_found, thrown
+      // before session.prompt) never persisted the turn, so the real task is
+      // kept in that case.
+      let promptPersistedByFailedAttempt = false;
       const fallbackResult = await runWithModelFallback({
         ...resolveModelFallbackOptions(params.followupRun.run),
         runId,
+        onError: ({ error }) => {
+          if (!isPrePromptFailoverError(error)) {
+            promptPersistedByFailedAttempt = true;
+          }
+        },
         run: (provider, model, runOptions) => {
           const isFallbackRetry = fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
+          const swapRetryPrompt = isFallbackRetry && promptPersistedByFailedAttempt;
+          const attemptPrompt = resolveFallbackRetryPrompt({
+            body: params.commandBody,
+            isFallbackRetry: swapRetryPrompt,
+          });
+          // Images travel with the original user turn; when the retry prompt
+          // replaces it, re-sending them would duplicate the attachments too.
+          const attemptImages = swapRetryPrompt ? undefined : params.opts?.images;
           // Notify that model selection is complete (including after fallback).
           // This allows responsePrefix template interpolation with the actual model.
           params.opts?.onModelSelected?.({
@@ -256,7 +280,7 @@ export async function runAgentTurnWithFallback(params: {
                   sessionFile: params.followupRun.run.sessionFile,
                   workspaceDir: params.followupRun.run.workspaceDir,
                   config: params.followupRun.run.config,
-                  prompt: params.commandBody,
+                  prompt: attemptPrompt,
                   provider,
                   model,
                   thinkLevel: params.followupRun.run.thinkLevel,
@@ -270,7 +294,7 @@ export async function runAgentTurnWithFallback(params: {
                     bootstrapPromptWarningSignaturesSeen[
                       bootstrapPromptWarningSignaturesSeen.length - 1
                     ],
-                  images: params.opts?.images,
+                  images: attemptImages,
                 });
                 bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
                   result.meta?.systemPromptReport,
@@ -356,7 +380,7 @@ export async function runAgentTurnWithFallback(params: {
                 groupSpace: params.sessionCtx.GroupSpace?.trim() ?? undefined,
                 ...senderContext,
                 ...runBaseParams,
-                prompt: params.commandBody,
+                prompt: attemptPrompt,
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
                   const channel = resolveMessageChannel(
@@ -371,7 +395,7 @@ export async function runAgentTurnWithFallback(params: {
                 suppressToolErrorWarnings: params.opts?.suppressToolErrorWarnings,
                 bootstrapContextMode: params.opts?.bootstrapContextMode,
                 bootstrapContextRunKind: params.opts?.isSentry ? "heartbeat" : "default",
-                images: params.opts?.images,
+                images: attemptImages,
                 abortSignal: params.opts?.abortSignal,
                 blockReplyBreak: params.resolvedBlockStreamingBreak,
                 blockReplyChunking: params.blockReplyChunking,

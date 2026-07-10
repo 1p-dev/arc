@@ -8,6 +8,15 @@ import {
 
 const ABORT_TIMEOUT_RE = /request was aborted|request aborted/i;
 
+/**
+ * `code` stamped on the FailoverError thrown at MODEL RESOLUTION (the model id
+ * is unknown to the dispatch registry, before any session activity). Providers
+ * can also surface `model_not_found` from the live call (e.g. a 403 region
+ * gate), AFTER the user turn persisted -- the code is what tells the two apart
+ * (see isPrePromptFailoverError in model-fallback.ts).
+ */
+export const MODEL_RESOLUTION_ERROR_CODE = "model_resolution";
+
 export class FailoverError extends Error {
   readonly reason: FailoverReason;
   readonly provider?: string;

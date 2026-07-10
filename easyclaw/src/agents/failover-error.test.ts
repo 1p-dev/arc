@@ -411,6 +411,15 @@ describe("failover-error", () => {
     expect(resolveFailoverReasonFromError({ status: 403, message: "Forbidden" })).toBe("auth");
   });
 
+  it("403 region-gating a specific model returns model_not_found, not auth", () => {
+    expect(
+      resolveFailoverReasonFromError({
+        status: 403,
+        message: 'The model grok-4.5 is not available in your region.',
+      }),
+    ).toBe("model_not_found");
+  });
+
   it("401 with permanent auth message returns auth_permanent", () => {
     expect(resolveFailoverReasonFromError({ status: 401, message: "invalid_api_key" })).toBe(
       "auth_permanent",

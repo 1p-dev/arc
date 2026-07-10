@@ -551,6 +551,78 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("does NOT reactivate a completed subagent session for nested-lane (A2A) requests", async () => {
+    const childSessionKey = "agent:main:subagent:followup-nested";
+    const completedRun = {
+      runId: "run-old-nested",
+      childSessionKey,
+      controllerSessionKey: "agent:main:main",
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      task: "initial task",
+      cleanup: "keep" as const,
+      createdAt: 1,
+      startedAt: 2,
+      endedAt: 3,
+      outcome: { status: "ok" as const },
+    };
+
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: {},
+      storePath: "/tmp/sessions.json",
+      entry: {
+        sessionId: "sess-followup-nested",
+        updatedAt: Date.now(),
+      },
+      canonicalKey: childSessionKey,
+    });
+    mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
+      const store: Record<string, unknown> = {
+        [childSessionKey]: {
+          sessionId: "sess-followup-nested",
+          updatedAt: Date.now(),
+        },
+      };
+      return await updater(store);
+    });
+    // Without the lane guard this run WOULD be found and re-registered; reset
+    // afterwards so the persistent mock does not leak into later tests.
+    mocks.getSubagentRunByChildSessionKey.mockReturnValue(completedRun);
+    mocks.replaceSubagentRunAfterSteer.mockClear();
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+
+    try {
+      const respond = vi.fn();
+      await invokeAgent(
+        {
+          message: "a2a ping-pong reply",
+          sessionKey: childSessionKey,
+          idempotencyKey: "run-new-nested",
+          lane: "nested",
+        },
+        { respond },
+      );
+
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({
+          runId: "run-new-nested",
+          status: "accepted",
+        }),
+        undefined,
+        { runId: "run-new-nested" },
+      );
+      // Nested-lane A2A deliveries must not re-register the completed child run
+      // (that wipes suppressAnnounceReason and re-arms completion announces).
+      expect(mocks.replaceSubagentRunAfterSteer).not.toHaveBeenCalled();
+    } finally {
+      mocks.getSubagentRunByChildSessionKey.mockReset();
+    }
+  });
+
   it("passes the message to agentCommand WITHOUT a timestamp (injection removed)", async () => {
     setupNewYorkTimeConfig("2026-01-29T01:30:00.000Z");
 
