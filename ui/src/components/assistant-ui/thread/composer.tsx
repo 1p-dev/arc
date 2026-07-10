@@ -2,7 +2,7 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
-import { ArrowUp, AudioLines, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, Square, X } from "lucide-react";
+import { ArrowUp, AudioLines, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PencilLine, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
@@ -82,13 +82,26 @@ function useFileText(file?: File): string | undefined {
 
 /** Thumbnail for a single pending attachment in the composer. */
 const ComposerAttachmentItem = () => {
+  const aui = useAui();
   const file: File | undefined = useAuiState((s: { attachment: { file?: File } }) => s.attachment?.file);
   const attachment = useAuiState((s: { attachment?: { type?: string; name?: string } }) => s.attachment);
+  const composerText = useAuiState((s) => s.composer.text);
   const preview = useFilePreview(file);
   const fileLabel = attachment?.name ?? file?.name ?? "Attachment";
   const isPaste = isClipboardPasteAttachment(fileLabel, file?.type);
   const pastedText = useFileText(isPaste ? file : undefined);
   const [previewOpen, setPreviewOpen] = useState(false);
+
+  // Escape hatch from the paste-as-card flow: move the pasted text INTO the
+  // input (appended after whatever is already typed) and drop the card, so
+  // long pastes can be edited in place instead of round-tripping through
+  // copy -> re-paste (which would just mint another card).
+  const expandIntoInput = useCallback(() => {
+    if (!pastedText) return;
+    const existing = composerText.trim();
+    aui.composer().setText(existing ? `${existing}\n\n${pastedText}` : pastedText);
+    aui.attachment().remove();
+  }, [aui, composerText, pastedText]);
 
   if (isPaste) {
     const summary = pastedText ? summariseClipboardText(pastedText) : undefined;
@@ -114,11 +127,27 @@ const ComposerAttachmentItem = () => {
         <AttachmentPrimitive.Remove className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
           <X className="w-3 h-3" />
         </AttachmentPrimitive.Remove>
+        {/* Sibling of the card, not nested -- the card is itself a <button>. */}
+        {pastedText && (
+          <button
+            type="button"
+            onClick={expandIntoInput}
+            title="Edit as text — move the pasted content into the input"
+            aria-label="Move pasted text into the input for editing"
+            className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-foreground text-background flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+          >
+            <PencilLine className="w-3 h-3" />
+          </button>
+        )}
         <ClipboardPreviewDialog
           open={previewOpen}
           onOpenChange={setPreviewOpen}
           text={pastedText}
           fileName={fileLabel}
+          onEditAsText={() => {
+            setPreviewOpen(false);
+            expandIntoInput();
+          }}
         />
       </AttachmentPrimitive.Root>
     );

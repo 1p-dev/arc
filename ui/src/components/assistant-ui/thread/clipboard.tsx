@@ -3,7 +3,7 @@
 // attachment) and sent-message clipboard cards.
 
 import { useState } from "react";
-import { Check, ClipboardList, Copy } from "lucide-react";
+import { Check, ClipboardList, Copy, PencilLine } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -44,11 +44,15 @@ export const ClipboardPreviewDialog = ({
   onOpenChange,
   text,
   fileName,
+  onEditAsText,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   text: string | undefined;
   fileName?: string;
+  /** Composer-only: move the pasted text into the input and drop the card.
+   *  Sent-message cards don't pass it (nothing to edit any more). */
+  onEditAsText?: () => void;
 }) => {
   const [copied, setCopied] = useState(false);
   const summary = text ? summariseClipboardText(text) : undefined;
@@ -72,7 +76,18 @@ export const ClipboardPreviewDialog = ({
             </DialogDescription>
           )}
         </DialogHeader>
-        <div className="flex items-center justify-end">
+        <div className="flex items-center justify-end gap-2">
+          {onEditAsText && (
+            <button
+              type="button"
+              onClick={onEditAsText}
+              disabled={!text}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-background px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+            >
+              <PencilLine className="h-3 w-3" />
+              Edit in input
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCopy}
