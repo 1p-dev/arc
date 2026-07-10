@@ -1453,6 +1453,70 @@ export default function Layout() {
   const isOnSearch = location.pathname === "/search";
   const path = location.pathname;
 
+  // ── Centred-search overflow guard ────────────────────────────────────
+  // The search pill is absolutely centred, so a crowded right icon cluster
+  // (or a long left title) can slide underneath it. Measure both clusters
+  // and size the centred slot to the gap that clears BOTH sides; when even
+  // a minimum-usable input doesn't fit, collapse the pill to the search
+  // icon (the same one the <lg breakpoint uses). Never collapse on /search
+  // itself -- the header input IS the page's query field there.
+  const SEARCH_MIN_PX = 180;
+  const SEARCH_MAX_PX = 384; // matches the pill's max-w-sm cap
+  const topbarHeaderRef = useRef<HTMLElement>(null);
+  const topbarLeftRef = useRef<HTMLDivElement>(null);
+  const topbarRightRef = useRef<HTMLDivElement>(null);
+  const [searchSlotPx, setSearchSlotPx] = useState<number | null>(null);
+  useEffect(() => {
+    const header = topbarHeaderRef.current;
+    const left = topbarLeftRef.current;
+    const right = topbarRightRef.current;
+    if (!header || !left || !right) return;
+    const measure = () => {
+      const h = header.getBoundingClientRect();
+      if (h.width === 0) return;
+      const leftEdge = left.getBoundingClientRect().right - h.left;
+      const rightEdge = h.right - right.getBoundingClientRect().left;
+      const GAP = 16; // breathing room between the pill and each cluster
+      const available = Math.max(0, Math.floor(h.width - 2 * (Math.max(leftEdge, rightEdge) + GAP)));
+      // Re-render this (large) component only for changes that matter:
+      // ignore sub-8px jitter unless it crosses the collapse threshold or
+      // the max-width cap (the two boundaries that change what renders).
+      setSearchSlotPx((prev) => {
+        if (
+          prev !== null &&
+          Math.abs(prev - available) < 8 &&
+          (prev < SEARCH_MIN_PX) === (available < SEARCH_MIN_PX) &&
+          (prev >= SEARCH_MAX_PX) === (available >= SEARCH_MAX_PX)
+        ) {
+          return prev;
+        }
+        return available;
+      });
+    };
+    // Debounced on resize -- a window drag fires the observer continuously
+    // and re-measuring/re-rendering per tick was visibly jerky. Immediate on
+    // mount so the first paint doesn't flash an unsized pill.
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(measure, 50);
+    };
+    measure();
+    const ro = new ResizeObserver(schedule);
+    ro.observe(header);
+    ro.observe(left);
+    ro.observe(right);
+    return () => {
+      window.clearTimeout(timer);
+      ro.disconnect();
+    };
+  }, []);
+  // Collapse on /search too: keeping a near-zero-width pill alive there let
+  // its inner icons poke out between the header buttons. The icon button
+  // stays visible (highlighted) on /search so search still reads as active;
+  // the scope bar below carries the page.
+  const searchCollapsed = searchSlotPx !== null && searchSlotPx < SEARCH_MIN_PX;
+
   // Pages where the header search filters in-place (no navigate to /search)
   const isFilterablePage =
     path === "/jobs" || path === "/agents" || path === "/skills" || path === "/activity"
@@ -1585,6 +1649,7 @@ export default function Layout() {
        * readable on a dark color and flips to dark on a light color.
        */}
       <header
+        ref={topbarHeaderRef}
         // On mobile, while the fullscreen Preview tab is active, the topbar
         // slides up out of view: animating margin-top to minus its own height
         // moves it off-screen AND reclaims its space in a single transition, so
@@ -1646,7 +1711,7 @@ export default function Layout() {
             <EasyWordmark className="text-[18px] md:text-[24px]" />
           )}
         </button>
-          <div className="min-w-0 flex items-center gap-2">
+          <div ref={topbarLeftRef} className="min-w-0 flex items-center gap-2">
             <SidebarRestoreButton />
             {showBackButton && (
               <button
@@ -1751,11 +1816,12 @@ export default function Layout() {
                 </div>
               ) : isOnSearch ? (
                 /*
-                 * /search: keep the inline search input on mobile (so
-                 * users on a phone still get a keyboard surface).
-                 * Desktop has the centred pill search, so no title needed.
+                 * /search: keep the inline search input on mobile (so users
+                 * on a phone still get a keyboard surface) AND whenever the
+                 * centred pill is collapsed by a crowded topbar -- an icon
+                 * alone would leave nowhere to type the query.
                  */
-                <div className="lg:hidden flex-1 min-w-0">
+                <div className={`${searchCollapsed ? "" : "lg:hidden"} flex-1 min-w-0`}>
                   <div className="relative rounded-xl">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[hsl(var(--topbar-icon-color))]" />
                     <input
@@ -1782,8 +1848,14 @@ export default function Layout() {
                 */}
             </div>
           </div>
-          {/* Centred search -- absolutely positioned so left/right items can't push it */}
-          <div className="absolute left-1/2 -translate-x-1/2 w-full max-w-sm pointer-events-none">
+          {/* Centred search -- absolutely positioned so left/right items can't
+              push it. Its width is capped to the measured gap that clears both
+              clusters (searchSlotPx); when even a minimum-usable input can't
+              fit it collapses to the icon button below. */}
+          <div
+            className={`absolute left-1/2 -translate-x-1/2 max-w-sm pointer-events-none transition-[width] duration-200 ease-out ${searchSlotPx === null ? "w-full" : ""} ${searchCollapsed ? "hidden" : ""}`}
+            style={searchSlotPx === null ? undefined : { width: Math.min(SEARCH_MAX_PX, Math.max(SEARCH_MIN_PX, searchSlotPx)) }}
+          >
             <div className="pointer-events-auto mx-auto">
               {/* Full input on lg+, hidden below */}
               <div className={`hidden lg:block relative rounded-xl ${isOnSearch ? "search-border-glow" : ""}`}>
@@ -1808,9 +1880,14 @@ export default function Layout() {
             </div>
           </div>
           <div className="flex-1" />
+          {/* Right cluster wrapped so the overflow guard can measure its
+              extent; the inner gap mirrors the header's own. */}
+          <div ref={topbarRightRef} className="flex items-center gap-3 md:gap-4 shrink-0 self-stretch">
           <button
             onClick={() => navigate("/search")}
-            className={`lg:hidden flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-[hsl(var(--topbar-icon-color))] hover:opacity-80 ${isOnSearch ? "hidden" : ""}`}
+            title="Search"
+            aria-label="Search"
+            className={`${searchCollapsed ? "" : "lg:hidden"} flex items-center justify-center w-8 h-8 rounded-lg hover:bg-accent transition-colors text-[hsl(var(--topbar-icon-color))] hover:opacity-80 ${isOnSearch ? "hidden" : ""}`}
           >
             <Search className="w-4 h-4" />
           </button>
@@ -1877,6 +1954,7 @@ export default function Layout() {
             <HeaderUsageIndicator />
             <GatewayClientsChip />
             <SystemResourcesChip />
+          </div>
           </div>
         </header>
         {/* Bottom row: sidebar (left) + main content (right). The sidebar
