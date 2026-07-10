@@ -480,6 +480,39 @@ describe("agentCommand", () => {
     });
   });
 
+  it("threads team-chat reply context through the live ingress runner", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      const teamChat = {
+        record: {
+          threadId: "thread-live-ingress",
+          fromAgentId: "main",
+          fromSessionKey: "agent:main:main",
+          toAgentId: "researcher",
+          toSessionKey: "agent:researcher:subagent:a2a-thread-live-ingress",
+          deliveryMode: "wake",
+          direction: "incoming",
+          runId: "run-live-ingress",
+        },
+        captureReply: true,
+      } as const;
+
+      await agentCommandFromIngress(
+        {
+          message: "Reply to this typed team-chat turn",
+          sessionKey: teamChat.record.toSessionKey,
+          senderIsOwner: false,
+          allowModelOverride: false,
+          teamChat,
+        },
+        runtime,
+      );
+
+      expect(getLastEmbeddedCall()?.teamChat).toEqual(teamChat);
+    });
+  });
+
   it("resumes when session-id is provided", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

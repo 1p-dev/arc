@@ -21,6 +21,14 @@ describe("extractTeammateReplyFromToolResult", () => {
     expect(extractTeammateReplyFromToolResult("sessions_send", okResult)).not.toBeNull();
   });
 
+  it("does not duplicate a reply already persisted as a typed team-chat card", () => {
+    const persisted = JSON.stringify({
+      ...JSON.parse(okResult),
+      teamChatReplyPersisted: true,
+    });
+    expect(extractTeammateReplyFromToolResult("oc_sessions_send", persisted)).toBeNull();
+  });
+
   it("ignores other tools even with a reply-shaped payload", () => {
     expect(extractTeammateReplyFromToolResult("oc_sessions_spawn", okResult)).toBeNull();
     expect(extractTeammateReplyFromToolResult("web_fetch", okResult)).toBeNull();

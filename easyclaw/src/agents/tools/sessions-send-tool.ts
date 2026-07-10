@@ -48,10 +48,26 @@ export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAg
         unified.details && typeof unified.details === "object"
           ? (unified.details as Record<string, unknown>)
           : {};
+      const teamChatMessages = Array.isArray(details.teamChatMessages)
+        ? details.teamChatMessages
+        : [];
+      const teamChatReplyPersisted = teamChatMessages.some((descriptor) => {
+        if (!descriptor || typeof descriptor !== "object" || Array.isArray(descriptor)) {
+          return false;
+        }
+        const teamChat = (descriptor as { teamChat?: unknown }).teamChat;
+        return (
+          Boolean(teamChat) &&
+          typeof teamChat === "object" &&
+          !Array.isArray(teamChat) &&
+          (teamChat as { direction?: unknown }).direction === "incoming"
+        );
+      });
       const publicPayload = {
         runId: details.runId,
         status: details.status,
         reply: details.reply,
+        ...(teamChatReplyPersisted ? { teamChatReplyPersisted: true } : {}),
         error: details.error,
         sessionKey: details.sessionKey,
         thread: details.thread,
@@ -59,9 +75,7 @@ export function createSessionsSendTool(options?: AgentChatRuntimeOptions): AnyAg
       };
       return textResult(JSON.stringify(publicPayload, null, 2), {
         ...publicPayload,
-        ...(Array.isArray(details.teamChatMessages)
-          ? { teamChatMessages: details.teamChatMessages }
-          : {}),
+        ...(teamChatMessages.length > 0 ? { teamChatMessages } : {}),
       });
     },
   };

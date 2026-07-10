@@ -7,6 +7,7 @@
 // button) to the sender's session. Routed here by UserMessage via
 // `metadata.custom.interSession` (gateway `provenance.kind === "inter_session"`).
 import { memo, useContext, useMemo } from "react";
+import { ArrowRight } from "lucide-react";
 import { MessagePrimitive } from "@assistant-ui/react";
 import { useNavigate } from "react-router-dom";
 import { useAgentList } from "@/monitors/hooks";
@@ -42,12 +43,9 @@ export interface TeamChatMessageCardProps {
   embedded?: boolean;
 }
 
-/** A teammate's reply carried inside a `sessions_send`-family tool result
- *  (`{status:"ok", reply, sessionKey}`). The reply text lives ONLY there --
- *  it is never persisted into the requester's transcript -- so the thread
- *  renders it as a team-chat message under the tool pill. Without this the
- *  operator only sees the reply if the agent quotes it in its next turn
- *  (which a restart or a lazy relay silently drops). */
+/** Render historical `sessions_send` replies which lived only inside the tool
+ *  result. Current results carry `teamChatReplyPersisted`, because their typed
+ *  adjacent transcript record is the single operator-facing card. */
 export function extractTeammateReplyFromToolResult(
   toolName: string | undefined,
   result: unknown,
@@ -55,7 +53,15 @@ export function extractTeammateReplyFromToolResult(
   if (!toolName || !/(^|_)sessions_send$/.test(toolName)) return null;
   if (typeof result !== "string" || !result.trim()) return null;
   try {
-    const data = JSON.parse(result) as { status?: string; reply?: string; sessionKey?: string };
+    const data = JSON.parse(result) as {
+      status?: string;
+      reply?: string;
+      sessionKey?: string;
+      teamChatReplyPersisted?: boolean;
+    };
+    // New sessions_send results persist an adjacent typed team-chat record.
+    // Keep this extractor only for historical results which lack that record.
+    if (data?.teamChatReplyPersisted === true) return null;
     if (typeof data?.reply === "string" && data.reply.trim()) {
       return {
         reply: data.reply,
@@ -74,6 +80,13 @@ const STATUS_TONE_CLS: Record<TeamChatStatusNote["tone"], string> = {
   warn: "text-[hsl(var(--status-warn))]",
 };
 
+const TEAM_CHAT_MESSAGE_PREFIX_RE = /^\s*\[Team Chat Message\]\s*:\s*/i;
+
+/** Remove the model-facing delivery marker from operator-facing card text. */
+function cleanTeamChatDisplayText(text: string): string {
+  return text.replace(TEAM_CHAT_MESSAGE_PREFIX_RE, "");
+}
+
 /** Parse `agent:<agentId>:<channel>:...` into the sender's agent id and the
  *  chat route for that session (chat URLs are the session key with ":"
  *  swapped for "/", e.g. /chat/agent/mika/subagent/<uuid>). */
@@ -90,7 +103,7 @@ function parseSourceSession(key?: string): { agentId: string | null; path: strin
 }
 
 export const TeamChatMessageCard = memo(function TeamChatMessageCard({
-  sourceSessionKey,
+  sourceSessionKey: legacySourceSessionKey,
   text,
   createdAt,
   statusNote,
@@ -100,32 +113,36 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const navigate = useNavigate();
   const squeezed = useContext(CompactLayoutContext);
   const agents = useAgentList();
-  const identitySessionKey =
-    teamChat?.direction === "outgoing"
-      ? teamChat.toSessionKey
-      : teamChat?.fromSessionKey ?? sourceSessionKey;
-  const parsedSession = parseSourceSession(identitySessionKey);
-  const agentId =
-    teamChat?.direction === "outgoing"
-      ? teamChat.toAgentId
-      : teamChat?.fromAgentId ?? parsedSession.agentId;
-  const path = parsedSession.path;
-  const senderAgent = useMemo(
-    () => agents.find((a) => a.id === agentId) ?? { id: agentId ?? "agent" },
-    [agents, agentId],
+  const isOutgoing = teamChat?.direction === "outgoing";
+  const sourceSessionKey = teamChat?.fromSessionKey ?? legacySourceSessionKey;
+  const destinationSessionKey = teamChat?.toSessionKey;
+  const parsedSourceSession = parseSourceSession(sourceSessionKey);
+  const parsedDestinationSession = parseSourceSession(destinationSessionKey);
+  const sourceAgentId = teamChat?.fromAgentId ?? parsedSourceSession.agentId;
+  const destinationAgentId = teamChat?.toAgentId ?? parsedDestinationSession.agentId;
+  const agentsById = useMemo(
+    () => new Map(agents.map((agent) => [agent.id, agent])),
+    [agents],
   );
+  const senderAgent = agentsById.get(sourceAgentId ?? "") ?? { id: sourceAgentId ?? "agent" };
+  const destinationAgent = agentsById.get(destinationAgentId ?? "") ?? {
+    id: destinationAgentId ?? "agent",
+  };
   const senderDisplayName =
     (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name ??
     (senderAgent as { name?: string }).name ??
-    agentId ??
+    sourceAgentId ??
     "Agent";
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
-  const heading =
-    teamChat?.direction === "outgoing"
-      ? `To ${senderDisplayName}`
-      : teamChat?.direction === "notice"
-        ? "Team chat"
-        : senderDisplayName;
+  const destinationDisplayName =
+    (destinationAgent as { name?: string; identity?: { name?: string } }).identity?.name ??
+    (destinationAgent as { name?: string }).name ??
+    destinationAgentId ??
+    "Agent";
+  const destinationAvatarUrl = getAgentAvatarUrl(destinationAgent);
+  const identitySessionKey = isOutgoing ? destinationSessionKey : sourceSessionKey;
+  const path = isOutgoing ? parsedDestinationSession.path : parsedSourceSession.path;
+  const displayText = cleanTeamChatDisplayText(text);
   const threadStatus: TeamChatStatusNote | undefined = teamChat?.paused
     ? { label: "Thread paused", tone: "warn" }
     : teamChat?.notice === "thread_resumed"
@@ -133,18 +150,36 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       : teamChat?.notice === "thread_closed"
         ? { label: "Thread closed", tone: "warn" }
         : statusNote;
-  const routeLabel = teamChat?.direction === "outgoing" ? "to session" : "via session";
+  const routeLabel = isOutgoing ? "to session" : "via session";
 
   const inner = (
     <>
-      <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
-        {heading}
+      <div className="flex min-w-0 items-center gap-1.5 pt-3 text-xs font-semibold leading-tight tracking-tight text-foreground">
+        {teamChat?.direction === "notice" ? (
+          "Team chat"
+        ) : isOutgoing ? (
+          <>
+            <span className="truncate">{senderDisplayName}</span>
+            <span className="sr-only">to</span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <img
+              src={destinationAvatarUrl}
+              alt={`${destinationDisplayName} avatar`}
+              onError={handleAvatarError(destinationAgent)}
+              className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
+              draggable={false}
+            />
+            <span className="truncate">{destinationDisplayName}</span>
+          </>
+        ) : (
+          senderDisplayName
+        )}
       </div>
       <div className="text-foreground pb-3 text-base">
         {/* The tint is the only visual difference from a normal assistant
             reply -- it marks the words as a teammate's, not this agent's. */}
         <div className="mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5">
-          <SmartText text={text} />
+          <SmartText text={displayText} />
         </div>
       </div>
       <div className="flex h-[30px] items-center gap-2 -mt-2 mb-1">
@@ -175,7 +210,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             <span title={identitySessionKey}>{routeLabel}</span>
           )}
         </span>
-        <MessageCopyButton text={text} />
+        <MessageCopyButton text={displayText} />
         {!embedded && <MessageOverflowMenu />}
       </div>
     </>
@@ -188,7 +223,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
           src={senderAvatarUrl}
           alt={senderDisplayName}
           onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-          className="w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm"
+          className="mt-3 h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
           draggable={false}
         />
       )}

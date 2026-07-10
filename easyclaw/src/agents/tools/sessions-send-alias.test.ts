@@ -74,6 +74,7 @@ describe("sessions_send compatibility alias", () => {
     expect(result.details).toMatchObject({
       status: "ok",
       reply: "Alias answer",
+      teamChatReplyPersisted: true,
       thread: { threadId: thread.threadId },
       teamChatMessages: [
         { message: "Use the unified path", teamChat: { direction: "outgoing" } },
