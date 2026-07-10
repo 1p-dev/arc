@@ -979,6 +979,12 @@ export function ProvidersSection({
           {orderedProviders.map((p, i) => {
             const providerName = providerDisplayName(p.provider);
             const test = testResults[p.id] ?? { status: "idle" as const };
+            // Accounts of one provider move as ONE unit on cross-provider drags
+            // (provider priority), so render them as one segmented card: merged
+            // borders, no gap, each segment's bottom border doubling as the
+            // internal divider. Within the group a drag still reorders accounts.
+            const groupedWithPrev = orderedProviders[i - 1]?.provider === p.provider;
+            const groupedWithNext = orderedProviders[i + 1]?.provider === p.provider;
             return (
               <div
                 key={p.id}
@@ -995,7 +1001,9 @@ export function ProvidersSection({
                   dragProviderRef.current = null;
                   setDragOverProvider(null);
                 }}
-                className={`overflow-hidden rounded-xl border transition-all cursor-grab active:cursor-grabbing hover:shadow-sm ${
+                className={`overflow-hidden border transition-all cursor-grab active:cursor-grabbing hover:shadow-sm ${
+                  groupedWithPrev ? "!mt-0 rounded-t-none border-t-0" : "rounded-t-xl"
+                } ${groupedWithNext ? "rounded-b-none" : "rounded-b-xl"} ${
                   dragOverProvider === i && dragProviderRef.current !== null && dragProviderRef.current !== i
                     ? "border-primary/40 bg-primary/5"
                     : "border-border"

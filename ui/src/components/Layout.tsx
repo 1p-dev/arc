@@ -771,6 +771,10 @@ function ProviderUsageDropdown({
   const isChatGPT = /chatgpt|openai|codex|gpt/i.test(name);
   const isOllama = /ollama/i.test(name);
   const isGrok = /grok|xai/i.test(name);
+  // Dead sign-in (expired refresh token): the account produces no usage, so
+  // without a distinct look its chip would read "0-0" -- identical to a fresh
+  // healthy account. Grey the glyph and strike a large cross over it.
+  const signedOut = provider?.error === "Signed out";
   return (
     // Each indicator zooms itself in when it first mounts -- i.e. when its usage
     // becomes available -- instead of any pre-data placeholder.
@@ -795,8 +799,16 @@ function ProviderUsageDropdown({
           );
           setOpen((v) => !v);
         }}
-        title={cooled ? `${name} paused — over its limit; routing around it until it resets` : name}
+        title={
+          signedOut
+            ? `${name} account signed out — reconnect it in Settings → Providers`
+            : cooled
+              ? `${name} paused — over its limit; routing around it until it resets`
+              : name
+        }
       >
+        <span className="relative inline-flex items-center justify-center">
+          <span className={`inline-flex ${signedOut ? "opacity-40 grayscale" : ""}`}>
         {clients ? (
           // Plug glyph in a neutral-dark square (like the Grok mark) so it stays
           // visible on ANY topbar colour -- a brand-coloured square vanishes when
@@ -835,6 +847,15 @@ function ProviderUsageDropdown({
         ) : (
           <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
         )}
+          </span>
+          {signedOut && (
+            <X
+              aria-hidden
+              strokeWidth={2.25}
+              className="absolute inset-0 m-auto h-7 w-7 text-[hsl(var(--destructive))]"
+            />
+          )}
+        </span>
         {clients ? (
           (() => {
             const dayTokens = clients.reduce((sum, c) => sum + c.day.totalTokens, 0);
@@ -850,12 +871,14 @@ function ProviderUsageDropdown({
             );
           })()
         ) : (
-          <div className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cooled ? "text-red-500 line-through decoration-2" : tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
-            {tokenUsage && tokenUsage.day.totalTokens > 0
-              ? formatTokenCount(tokenUsage.day.totalTokens)
-              : provider
-                ? percents.join("-")
-                : "·"}
+          <div className={`text-xs font-bold tabular-nums tracking-tight leading-none ${signedOut ? "text-muted-foreground/60" : cooled ? "text-red-500 line-through decoration-2" : tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
+            {signedOut
+              ? "–"
+              : tokenUsage && tokenUsage.day.totalTokens > 0
+                ? formatTokenCount(tokenUsage.day.totalTokens)
+                : provider
+                  ? percents.join("-")
+                  : "·"}
           </div>
         )}
       </button>
@@ -895,7 +918,22 @@ function ProviderUsageDropdown({
             {clients ? "Gateway clients" : providerPanelLabel(provider?.displayName ?? name)}
           </div>
 
-          {cooled && (
+          {/* Signed-out banner: the account's refresh token is dead, so no usage
+              or routing happens on it until the operator reconnects. Mirrors the
+              cooldown banner below; a dead sign-in outranks a stale cooldown. */}
+          {signedOut && (
+            <div className="mx-3 mb-1.5 rounded-md border border-[hsl(var(--destructive)/0.3)] bg-[hsl(var(--destructive)/0.1)] px-2.5 py-2 text-[11px] leading-snug text-[hsl(var(--destructive))]">
+              <div className="flex items-start gap-2.5">
+                <X className="w-8 h-8 shrink-0 opacity-90" />
+                <div className="min-w-0">
+                  <div>Signed out — this account's sign-in has expired.</div>
+                  <div>Reconnect it under Settings → Providers to use it again.</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {cooled && !signedOut && (
             <div className="mx-3 mb-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
               <div className="flex items-start gap-2.5">
                 <Snowflake className="w-8 h-8 shrink-0 opacity-90" />
