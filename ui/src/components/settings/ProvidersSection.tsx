@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, GripVertical, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX } from "lucide-react";
+import { Lightbulb, GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
@@ -1015,9 +1015,12 @@ export function ProvidersSection({
                       Explains the failover order the group encodes -- accounts
                       first, then other models. */}
                   {!groupedWithPrev && groupedWithNext && (
-                    <div className="px-3.5 pt-2 -mb-1 text-center text-xs font-medium leading-snug text-muted-foreground">
-                      Your selected model is tried on each of these accounts, top to bottom, before
-                      falling back to another model.
+                    <div className="mx-3 mt-2 -mb-0.5 flex items-center justify-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 text-center text-xs font-medium leading-snug text-muted-foreground">
+                      <Info className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Your selected model is tried on each of these accounts, top to bottom,
+                        before falling back to another model.
+                      </span>
                     </div>
                   )}
                   {/* Internal divider between linked accounts of one provider:
