@@ -484,6 +484,12 @@ export function ProvidersSection({
    * provider the accounts read top-to-bottom in the fallback order the engine
    * uses. The sort is stable, so equal-rank cards keep their load order.
    */
+  // Any provider with several linked accounts? Gates the one-off failover
+  // notice under the section description (adjacent same-provider cards render
+  // as one chained group).
+  const hasAccountGroups = providers.length > 1 &&
+    new Set(providers.map((p) => p.provider)).size < providers.length;
+
   const orderedProviders = (() => {
     const providerRank = new Map(providerOrder.map((id, i) => [id, i]));
     const rankProvider = (p: ProviderInfo) =>
@@ -898,6 +904,15 @@ export function ProvidersSection({
             Providers may expire; use the refresh button if you have problems. Drag to reorder —
             when no model selections are made, providers are chosen in this order.
           </p>
+          {hasAccountGroups && (
+            <div className="mt-2 flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 text-xs font-medium leading-snug text-muted-foreground">
+              <Info className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Chained accounts of a provider are tried top to bottom with your selected model
+                before another model is used.
+              </span>
+            </div>
+          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {/* Cost tip — tucked behind a subtle lightbulb so it's available
@@ -1011,18 +1026,6 @@ export function ProvidersSection({
                     : "border-border"
                 } ${p.migratable ? "opacity-70" : ""}`}
               >
-                  {/* Group header: only on the FIRST of several linked accounts.
-                      Explains the failover order the group encodes -- accounts
-                      first, then other models. */}
-                  {!groupedWithPrev && groupedWithNext && (
-                    <div className="mx-3 mt-2 -mb-0.5 flex items-center justify-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 text-center text-xs font-medium leading-snug text-muted-foreground">
-                      <Info className="h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        Your selected model is tried on each of these accounts, top to bottom,
-                        before falling back to another model.
-                      </span>
-                    </div>
-                  )}
                   {/* Internal divider between linked accounts of one provider:
                       a hairline with a chain link, so the group visibly reads
                       as accounts chained to the same provider. */}
