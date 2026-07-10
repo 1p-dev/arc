@@ -49,6 +49,10 @@ export function isCooldownWorthyRateLimit(err: unknown): boolean {
  * mirrors that gate for the transient store.) Excluded:
  *   - `timeout` / `context_too_small` -- transport/model-path / pre-flight, not auth
  *   - `overloaded`                    -- HTTP 529, provider-wide capacity
+ *   - `model_not_found`               -- model-scoped (unknown id, or a model the
+ *     account/region cannot serve, e.g. xAI's grok region gate): the credential is
+ *     fine and the provider's OTHER models still work; the Model Router's
+ *     unavailable-model flag handles the model itself
  *   - a `rate_limit` whose message reads as a TRANSIENT throttle (e.g. Anthropic's
  *     bare "Rate limited" high-demand throttle) -- not the caller's ceiling
  *
@@ -64,7 +68,8 @@ export function resolveAuthProfileFailureReason(
     !failoverReason ||
     failoverReason === "timeout" ||
     failoverReason === "context_too_small" ||
-    failoverReason === "overloaded"
+    failoverReason === "overloaded" ||
+    failoverReason === "model_not_found"
   ) {
     return null;
   }

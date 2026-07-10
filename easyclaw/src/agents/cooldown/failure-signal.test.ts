@@ -54,6 +54,19 @@ describe("resolveAuthProfileFailureReason", () => {
     expect(resolveAuthProfileFailureReason(null)).toBeNull();
   });
 
+  it("does NOT bench the profile for model_not_found (model-scoped)", () => {
+    // Unknown model id, or a model the account/region cannot serve (xAI's 403
+    // region gate): the credential is fine and the provider's other models
+    // still work -- benching would poison same-provider fallback candidates.
+    expect(resolveAuthProfileFailureReason("model_not_found")).toBeNull();
+    expect(
+      resolveAuthProfileFailureReason(
+        "model_not_found",
+        'The model grok-4.5 is not available in your region.',
+      ),
+    ).toBeNull();
+  });
+
   it("does NOT bench the profile on a TRANSIENT rate-limit throttle", () => {
     // Classifies as rate_limit, but the bare "Rate limited" / "(not your usage
     // limit)" throttle is the provider's high-demand backoff, not the caller's
