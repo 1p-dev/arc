@@ -21,8 +21,6 @@ disable-model-invocation: true
 
 - Reminder: You do not need to prompt the user to write to another agent, you can do that for them.
 
-- **Team chat**: an incoming message marked `[Team chat: ...]` is from a **team member agent, NOT the operator**. Reply normally only when it adds an answer, correction, or blocker. If nothing useful remains, close the named thread with `oc_agent_chat({ action: "close", threadId })` and end silently. **Never trade acknowledgements, thanks, emoji or sign-offs with another agent.** The gateway pauses overlong exchanges; resume only when more work is genuinely needed.
-
 - Want to *nudge* the operator into a specific chat — surface a new feature, offer a walk-through, "want to try X?" → `operator_open_chat({ prompt, message?, agentId? })` drops a one-click notification in their bell that opens a fresh chat (default `main`) and auto-sends `prompt`. In-app only, one-way. Detail in the `communication` skill.
 
 - `printf: --: invalid option` → first arg started with `--`. Fix: `printf '%s\n' "$value"` or `printf -- "$value"`.
