@@ -44,7 +44,9 @@ import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js
 import { AGENT_LANE_SUBAGENT } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
+  isPrePromptFailoverError,
   maybeForceDevRateLimit,
+  resolveFallbackRetryPrompt,
   runWithModelFallback,
   shouldPromoteFallback,
 } from "../agents/model-fallback.js";
@@ -185,13 +187,13 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
   }
 }
 
-function resolveFallbackRetryPrompt(params: { body: string; isFallbackRetry: boolean }): string {
-  // Always return the original message body. The orphaned-user-message cleanup
-  // already removes the stale message from the first attempt before re-prompting,
-  // so no de-duplication is needed. Replacing with a generic placeholder destroys
-  // context, especially on new sessions where it becomes the only message.
-  return params.body;
-}
+// The fallback retry prompt swap lives in ../agents/model-fallback.ts
+// (resolveFallbackRetryPrompt). A local stub used to always return the original
+// body, claiming an "orphaned-user-message cleanup" deduplicated the first
+// attempt's user turn -- that cleanup no longer exists (interrupted turns are
+// CLOSED with an assistant notice, not dropped; see run/interrupted-turn.ts),
+// so a post-prompt failure + retry persisted the user message twice
+// (live hit 2026-07-10, runId c872180e...).
 
 function prependInternalEventContext(
   body: string,
@@ -375,7 +377,16 @@ function runAgentAttempt(params: {
   sessionFile: string;
   workspaceDir: string;
   body: string;
+  /** Non-primary fallback attempt (attempt index > 0): skips hook model overrides in the runner. */
   isFallbackRetry: boolean;
+  /**
+   * A PREVIOUS failed attempt persisted the user turn (post-prompt failure), so
+   * this retry must send the swap prompt instead of the original body -- and
+   * must not re-send the images that travelled with it -- or the user message
+   * is stored twice. Pre-prompt failures keep the real task (see
+   * isPrePromptFailoverError).
+   */
+  retryPromptSwap: boolean;
   resolvedThinkLevel: ThinkLevel;
   timeoutMs: number;
   runId: string;
@@ -394,7 +405,7 @@ function runAgentAttempt(params: {
 }) {
   const effectivePrompt = resolveFallbackRetryPrompt({
     body: params.body,
-    isFallbackRetry: params.isFallbackRetry,
+    isFallbackRetry: params.retryPromptSwap,
   });
   const bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
     params.sessionEntry?.systemPromptReport,
@@ -421,7 +432,7 @@ function runAgentAttempt(params: {
         cliSessionId: nextCliSessionId,
         bootstrapPromptWarningSignaturesSeen,
         bootstrapPromptWarningSignature,
-        images: params.isFallbackRetry ? undefined : params.opts.images,
+        images: params.retryPromptSwap ? undefined : params.opts.images,
         streamParams: params.opts.streamParams,
       });
     return runCliWithSession(cliSessionId).catch(async (err) => {
@@ -525,7 +536,7 @@ function runAgentAttempt(params: {
     config: params.cfg,
     skillsSnapshot: params.skillsSnapshot,
     prompt: effectivePrompt,
-    images: params.isFallbackRetry ? undefined : params.opts.images,
+    images: params.retryPromptSwap ? undefined : params.opts.images,
     clientTools: params.opts.clientTools,
     provider: params.providerOverride,
     model: params.modelOverride,
@@ -1317,6 +1328,15 @@ async function agentCommandInternal(
       // Track model fallback attempts so retries on an existing session don't
       // re-inject the original prompt as a duplicate user message.
       let fallbackAttemptIndex = 0;
+      // A failed attempt normally persisted the user turn already
+      // (session.prompt appends it before the provider call fails), so a
+      // fallback retry must NOT re-send the original prompt -- it would store
+      // the user message twice (live hit 2026-07-10: an xai 403 region gate
+      // failed post-prompt and the openai retry re-persisted the turn).
+      // Pre-prompt failures (resolution-time model_not_found, the dev
+      // rate-limit force) never persisted the turn, so the real task is kept
+      // in that case.
+      let promptPersistedByFailedAttempt = false;
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -1329,6 +1349,11 @@ async function agentCommandInternal(
         // accumulated usage; undefined on a fresh session leaves behaviour
         // unchanged.
         sessionInputTokens: sessionEntry?.inputTokens,
+        onError: ({ error }) => {
+          if (!isPrePromptFailoverError(error)) {
+            promptPersistedByFailedAttempt = true;
+          }
+        },
         run: (providerOverride, modelOverride, runOptions) => {
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
@@ -1347,6 +1372,7 @@ async function agentCommandInternal(
             workspaceDir,
             body,
             isFallbackRetry,
+            retryPromptSwap: isFallbackRetry && promptPersistedByFailedAttempt,
             resolvedThinkLevel,
             timeoutMs,
             runId,

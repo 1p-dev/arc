@@ -54,6 +54,10 @@ interface AgentEventPayload {
     args?: Record<string, unknown>;
     result?: unknown;
     partialResult?: unknown;
+    /** Lifecycle `error` frames: attempt-level failover error while the
+     *  gateway's model-fallback loop retries under the same runId -- not the
+     *  run's outcome. */
+    fallbackPending?: boolean;
     /** Lifecycle `fallback` frames: the model that actually answered, and
      *  whether it was sticky-promoted to the session selection. */
     promoted?: boolean;
@@ -2344,6 +2348,19 @@ export function useChatSync(
               });
             }
           }
+        }
+        // Attempt-level failover error: the gateway's model-fallback loop still
+        // owns this run and a configured fallback is about to retry under the
+        // SAME runId (server-chat withholds the chat error frame and durable
+        // entry for the same reason). Treating it as terminal here painted a
+        // false error card and stopped the spinner between attempts -- ignore
+        // it and keep streaming; the run's true terminal event follows (a clean
+        // "end" on the fallback candidate, or the run-level error after every
+        // candidate failed, which carries no fallbackPending tag).
+        if (phase === "error" && p.data?.fallbackPending === true) {
+          chatDebug.log("state", "lifecycle:error-fallback-pending", { sessionKey, runId: p.runId },
+            "Attempt-level failover; fallback retry pending under same runId -- keeping run active");
+          return;
         }
         if (phase === "end" || phase === "error") {
           chatDebug.log("state", `lifecycle:${phase}`, { sessionKey, runId: p.runId },

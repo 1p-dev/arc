@@ -74,6 +74,14 @@ export function shouldPromoteFallback(
 }
 
 /**
+ * `code` stamped on the FailoverError thrown by maybeForceDevRateLimit. The dev
+ * force throws BEFORE the provider call (and before session.prompt persists the
+ * user turn), so isPrePromptFailoverError must treat it as pre-prompt -- the
+ * retry still has to send the real task, not the "continue" swap prompt.
+ */
+export const DEV_FORCED_RATE_LIMIT_ERROR_CODE = "dev_forced_rate_limit";
+
+/**
  * Developer-only toggle for testing model fallback without a live rate limit.
  * When OPENCLAW_DEV_RATELIMIT_MODELS is set to a comma-separated list of model
  * refs ("provider/model" or bare "model"), any attempt on a listed model throws
@@ -93,7 +101,7 @@ export function maybeForceDevRateLimit(provider: string, model: string): void {
   if (forced.has(`${provider}/${model}`) || forced.has(model)) {
     throw new FailoverError(
       `dev forced rate limit (OPENCLAW_DEV_RATELIMIT_MODELS) for ${provider}/${model}`,
-      { reason: "rate_limit", provider, model, status: 429 },
+      { reason: "rate_limit", provider, model, status: 429, code: DEV_FORCED_RATE_LIMIT_ERROR_CODE },
     );
   }
 }
@@ -110,19 +118,22 @@ export const FALLBACK_RETRY_PROMPT =
  * True when a failed fallback attempt is known to have failed BEFORE
  * session.prompt() ran -- the user turn was never persisted, so the retry must
  * still send the real task. Only the resolution-time model_not_found thrown in
- * pi-embedded-runner/run.ts qualifies, identified by its
- * MODEL_RESOLUTION_ERROR_CODE stamp: the reason alone is not enough, because
- * providers surface model_not_found from the live call too (e.g. xAI's 403
- * region gate), after the prompt was appended to the session. Caveat: rare
- * unclassified pre-prompt failures (e.g. the context-window hard guard throws
- * reason "unknown") are indistinguishable from prompt-stage errors here.
+ * pi-embedded-runner/run.ts (MODEL_RESOLUTION_ERROR_CODE stamp) and the dev
+ * rate-limit force (DEV_FORCED_RATE_LIMIT_ERROR_CODE, thrown before the run
+ * starts) qualify: the reason alone is not enough, because providers surface
+ * model_not_found from the live call too (e.g. xAI's 403 region gate), after
+ * the prompt was appended to the session. Caveat: rare unclassified pre-prompt
+ * failures (e.g. the context-window hard guard throws reason "unknown") are
+ * indistinguishable from prompt-stage errors here.
  */
 export function isPrePromptFailoverError(error: unknown): boolean {
-  return (
-    isFailoverError(error) &&
-    error.reason === "model_not_found" &&
-    error.code === MODEL_RESOLUTION_ERROR_CODE
-  );
+  if (!isFailoverError(error)) {
+    return false;
+  }
+  if (error.code === DEV_FORCED_RATE_LIMIT_ERROR_CODE) {
+    return true;
+  }
+  return error.reason === "model_not_found" && error.code === MODEL_RESOLUTION_ERROR_CODE;
 }
 
 /**
@@ -321,6 +332,17 @@ function sameModelCandidate(a: ModelCandidate, b: ModelCandidate): boolean {
   return a.provider === b.provider && a.model === b.model;
 }
 
+function buildFallbackFailureSummaryText(params: {
+  attempts: FallbackAttempt[];
+  candidates: ModelCandidate[];
+  label: string;
+  formatAttempt: (attempt: FallbackAttempt) => string;
+}): string {
+  const summary =
+    params.attempts.length > 0 ? params.attempts.map(params.formatAttempt).join(" | ") : "unknown";
+  return `All ${params.label} failed (${params.attempts.length || params.candidates.length}): ${summary}`;
+}
+
 function throwFallbackFailureSummary(params: {
   attempts: FallbackAttempt[];
   candidates: ModelCandidate[];
@@ -331,14 +353,9 @@ function throwFallbackFailureSummary(params: {
   if (params.attempts.length <= 1 && params.lastError) {
     throw params.lastError;
   }
-  const summary =
-    params.attempts.length > 0 ? params.attempts.map(params.formatAttempt).join(" | ") : "unknown";
-  throw new Error(
-    `All ${params.label} failed (${params.attempts.length || params.candidates.length}): ${summary}`,
-    {
-      cause: params.lastError instanceof Error ? params.lastError : undefined,
-    },
-  );
+  throw new Error(buildFallbackFailureSummaryText(params), {
+    cause: params.lastError instanceof Error ? params.lastError : undefined,
+  });
 }
 
 function resolveImageFallbackCandidates(params: {
@@ -1023,14 +1040,32 @@ export async function runWithModelFallback<T>(params: {
   // system-error entry still land for a run that ultimately failed.
   // Unclassified failures were never tagged, so their attempt event already
   // surfaced as final; skip the duplicate.
+  const formatModelAttempt = (attempt: FallbackAttempt) =>
+    `${attempt.provider}/${attempt.model}: ${attempt.error}${
+      attempt.reason ? ` (${attempt.reason})` : ""
+    }`;
   if (params.runId && isFailoverError(lastError)) {
+    // Multi-attempt failures emit the same aggregated summary the thrown error
+    // carries, so the chat error frame and the durable system entry name EVERY
+    // failed candidate instead of masking the primary model's failure behind
+    // the last fallback's (live hit 2026-07-10: a region-gated primary was
+    // reported only as the fallback's quota error).
+    const errorMessage =
+      attempts.length > 1
+        ? buildFallbackFailureSummaryText({
+            attempts,
+            candidates,
+            label: "models",
+            formatAttempt: formatModelAttempt,
+          })
+        : lastError.message;
     emitAgentEvent({
       runId: params.runId,
       stream: "lifecycle",
       data: {
         phase: "error",
         endedAt: Date.now(),
-        error: lastError.message,
+        error: errorMessage,
       },
     });
   }
@@ -1039,10 +1074,7 @@ export async function runWithModelFallback<T>(params: {
     candidates,
     lastError,
     label: "models",
-    formatAttempt: (attempt) =>
-      `${attempt.provider}/${attempt.model}: ${attempt.error}${
-        attempt.reason ? ` (${attempt.reason})` : ""
-      }`,
+    formatAttempt: formatModelAttempt,
   });
 }
 

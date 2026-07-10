@@ -402,6 +402,117 @@ describe("useChatSync", () => {
     });
   });
 
+  // Regression (2026-07-10, runId c872180e...): an attempt-level failover error
+  // is tagged fallbackPending by the gateway -- the model-fallback loop retries
+  // under the SAME runId. The UI used to treat it as terminal, painting a false
+  // error card and stopping the spinner between attempts.
+  describe("fallbackPending attempt-level errors", () => {
+    it("keeps the run active and injects no error card", async () => {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:session-fallback-pending";
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "run-fp",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        });
+      });
+      await waitFor(() => {
+        expect(result.current.isRunning).toBe(true);
+      });
+
+      // Attempt 1 fails post-prompt; a configured fallback retries next.
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "run-fp",
+          stream: "lifecycle",
+          data: {
+            phase: "error",
+            error: '403 "The model grok-4.5 is not available in your region."',
+            fallbackPending: true,
+          },
+        });
+      });
+
+      expect(result.current.isRunning).toBe(true);
+      expect(
+        result.current.messages.some((m) =>
+          JSON.stringify(m.content ?? "").includes("not available in your region"),
+        ),
+      ).toBe(false);
+
+      // The fallback candidate re-starts under the same runId and ends cleanly.
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "run-fp",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        });
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "run-fp",
+          stream: "lifecycle",
+          data: { phase: "end" },
+        });
+      });
+      await waitFor(() => {
+        expect(result.current.isRunning).toBe(false);
+      });
+    });
+
+    it("still finalizes on the run-level error, which carries no tag", async () => {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:session-fallback-final-error";
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "run-final",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        });
+      });
+      await waitFor(() => {
+        expect(result.current.isRunning).toBe(true);
+      });
+
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "run-final",
+          stream: "lifecycle",
+          data: {
+            phase: "error",
+            error: "All models failed (2): xai/grok-4.5: 403 (model_not_found) | openai/gpt-5.2: rate limited (rate_limit)",
+          },
+        });
+      });
+
+      await waitFor(() => {
+        expect(result.current.isRunning).toBe(false);
+      });
+      await waitFor(() => {
+        expect(
+          result.current.messages.some((m) =>
+            JSON.stringify(m.content ?? "").includes("All models failed (2)"),
+          ),
+        ).toBe(true);
+      });
+    });
+  });
+
   it("adopts pending auto-continuation from chat history after a reload", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-tools-load-reload";

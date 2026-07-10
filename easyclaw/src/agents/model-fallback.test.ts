@@ -8,10 +8,13 @@ import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
-import { FailoverError, MODEL_RESOLUTION_ERROR_CODE } from "./failover-error.js";
+import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
+import type { AgentEventPayload } from "../infra/agent-events.js";
+import { FailoverError, isFailoverError, MODEL_RESOLUTION_ERROR_CODE } from "./failover-error.js";
 import { isAnthropicBillingError } from "./live-auth-keys.js";
 import {
   isPrePromptFailoverError,
+  maybeForceDevRateLimit,
   runWithImageModelFallback,
   runWithModelFallback,
 } from "./model-fallback.js";
@@ -47,6 +50,85 @@ describe("isPrePromptFailoverError", () => {
 
     expect(isPrePromptFailoverError(new FailoverError("nope", { reason: "auth" }))).toBe(false);
     expect(isPrePromptFailoverError(new Error("model_not_found"))).toBe(false);
+  });
+
+  it("treats the dev rate-limit force as pre-prompt (thrown before the run starts)", () => {
+    const prev = process.env.OPENCLAW_DEV_RATELIMIT_MODELS;
+    process.env.OPENCLAW_DEV_RATELIMIT_MODELS = "xai/grok-4.5";
+    try {
+      let thrown: unknown;
+      try {
+        maybeForceDevRateLimit("xai", "grok-4.5");
+      } catch (err) {
+        thrown = err;
+      }
+      expect(isFailoverError(thrown)).toBe(true);
+      // The force throws before session.prompt could persist anything, so the
+      // retry must keep the real task instead of the swap prompt.
+      expect(isPrePromptFailoverError(thrown)).toBe(true);
+    } finally {
+      if (prev === undefined) {
+        delete process.env.OPENCLAW_DEV_RATELIMIT_MODELS;
+      } else {
+        process.env.OPENCLAW_DEV_RATELIMIT_MODELS = prev;
+      }
+    }
+  });
+});
+
+describe("run-level fallback failure event", () => {
+  it("emits the aggregated multi-attempt summary, not just the last candidate's error", async () => {
+    // Live hit 2026-07-10 (runId c872180e...): a region-gated primary was
+    // reported to the chat/durable entry only as the fallback's quota error.
+    const cfg = makeCfg({
+      agents: {
+        defaults: {
+          model: { primary: "xai/grok-4.5", fallbacks: ["openai/gpt-5.2"] },
+        },
+      },
+    });
+    const events: AgentEventPayload[] = [];
+    onAgentEvent((evt) => events.push(evt));
+    try {
+      const run = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new FailoverError('403 "The model grok-4.5 is not available in your region."', {
+            reason: "model_not_found",
+            status: 403,
+          }),
+        )
+        .mockRejectedValueOnce(
+          new FailoverError("API rate limit reached. Please try again later.", {
+            reason: "rate_limit",
+            status: 429,
+          }),
+        );
+      await expect(
+        runWithModelFallback({
+          cfg,
+          provider: "xai",
+          model: "grok-4.5",
+          runId: "run-summary",
+          run,
+        }),
+      ).rejects.toThrow("All models failed (2)");
+      const errorEvents = events.filter(
+        (evt) =>
+          evt.runId === "run-summary" &&
+          evt.stream === "lifecycle" &&
+          evt.data?.phase === "error",
+      );
+      expect(errorEvents).toHaveLength(1);
+      const message = String(errorEvents[0]?.data?.error ?? "");
+      expect(message).toContain("All models failed (2)");
+      expect(message).toContain("xai/grok-4.5");
+      expect(message).toContain("not available in your region");
+      expect(message).toContain("openai/gpt-5.2");
+      expect(message).toContain("rate limit");
+    } finally {
+      resetAgentEventsForTest();
+    }
   });
 });
 
