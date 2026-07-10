@@ -975,7 +975,9 @@ export function ProvidersSection({
           </button>
         </div>
       ) : (
-        <div className="space-y-1.5">
+        {/* Gap separates GROUPS (linked account segments zero it with !mt-0),
+            so it can be generous -- it is the visual group boundary. */}
+        <div className="space-y-3">
           {orderedProviders.map((p, i) => {
             const providerName = providerDisplayName(p.provider);
             const test = testResults[p.id] ?? { status: "idle" as const };
