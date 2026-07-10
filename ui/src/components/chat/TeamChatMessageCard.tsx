@@ -151,6 +151,15 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
         ? { label: "Thread closed", tone: "warn" }
         : statusNote;
   const routeLabel = isOutgoing ? "to session" : "via session";
+  const destinationAvatar = (
+    <img
+      src={destinationAvatarUrl}
+      alt={`${destinationDisplayName} avatar`}
+      onError={handleAvatarError(destinationAgent)}
+      className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
+      draggable={false}
+    />
+  );
 
   const inner = (
     <>
@@ -162,13 +171,20 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             <span className="truncate">{senderDisplayName}</span>
             <span className="sr-only">to</span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <img
-              src={destinationAvatarUrl}
-              alt={`${destinationDisplayName} avatar`}
-              onError={handleAvatarError(destinationAgent)}
-              className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
-              draggable={false}
-            />
+            {path ? (
+              <button
+                type="button"
+                onClick={() => navigate(path)}
+                aria-label={`Open ${destinationDisplayName}'s session`}
+                title={`Open ${destinationDisplayName}'s session`}
+                className="relative shrink-0 rounded-full transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                <span aria-hidden="true" className="absolute -inset-1.5 rounded-full" />
+                {destinationAvatar}
+              </button>
+            ) : (
+              destinationAvatar
+            )}
             <span className="truncate">{destinationDisplayName}</span>
           </>
         ) : (

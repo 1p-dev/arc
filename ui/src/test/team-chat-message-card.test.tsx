@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { TeamChatMessageCard } from "@/components/chat/TeamChatMessageCard";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
@@ -52,10 +52,15 @@ const outgoing: UiTeamChatRecord = {
   direction: "outgoing",
 };
 
+function RouteProbe() {
+  return <output data-testid="current-route">{useLocation().pathname}</output>;
+}
+
 function renderCard(teamChat: UiTeamChatRecord, text: string) {
   return render(
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <TeamChatMessageCard teamChat={teamChat} text={text} />
+      <RouteProbe />
     </MemoryRouter>,
   );
 }
@@ -81,6 +86,18 @@ describe("TeamChatMessageCard", () => {
     expect(screen.getByText("to")).toHaveClass("sr-only");
     expect(screen.getByText("Yuna")).toBeInTheDocument();
     expect(screen.getByText("Could you check the launch copy?")).toBeInTheDocument();
+  });
+
+  it("opens the target session from the outgoing target avatar", () => {
+    renderCard(outgoing, "Could you check the launch copy?");
+
+    const targetAvatarButton = screen.getByRole("button", { name: "Open Yuna's session" });
+    expect(targetAvatarButton).toHaveClass("relative", "shrink-0");
+    expect(targetAvatarButton.querySelector("span")).toHaveClass("absolute", "-inset-1.5");
+    fireEvent.click(targetAvatarButton);
+    expect(screen.getByTestId("current-route")).toHaveTextContent(
+      "/chat/agent/yuna/subagent/target",
+    );
   });
 
   it("hides the model-facing prefix from the card and copy action", () => {
