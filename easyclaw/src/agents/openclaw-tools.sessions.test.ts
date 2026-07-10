@@ -35,9 +35,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
 import "./test-helpers/fast-core-tools.js";
 import { __testing as openClawToolsTesting, createOpenClawTools } from "./openclaw-tools.js";
 import { __testing as subagentControlTesting } from "./subagent-control.js";
-import { __testing as agentStepTesting } from "./tools/agent-step.js";
 import { __testing as sessionsResolutionTesting } from "./tools/sessions-resolution.js";
-import { __testing as sessionsSendA2ATesting } from "./tools/sessions-send-tool.a2a.js";
 
 const TEST_CONFIG = {
   session: {
@@ -50,15 +48,6 @@ const TEST_CONFIG = {
     agentToAgent: { enabled: true },
   },
 } as OpenClawConfig;
-
-const waitForCalls = async (getCount: () => number, count: number, timeoutMs = 2000) => {
-  await vi.waitFor(
-    () => {
-      expect(getCount()).toBeGreaterThanOrEqual(count);
-    },
-    { timeout: timeoutMs, interval: 5 },
-  );
-};
 
 let sessionsModule: typeof import("../config/sessions.js");
 
@@ -73,13 +62,7 @@ describe("sessions tools", () => {
       callGateway: (opts: unknown) => callGatewayMock(opts),
       config: TEST_CONFIG,
     });
-    agentStepTesting.setDepsForTest({
-      callGateway: (opts: unknown) => callGatewayMock(opts),
-    });
     sessionsResolutionTesting.setDepsForTest({
-      callGateway: (opts: unknown) => callGatewayMock(opts),
-    });
-    sessionsSendA2ATesting.setDepsForTest({
       callGateway: (opts: unknown) => callGatewayMock(opts),
     });
     subagentControlTesting.setDepsForTest({
@@ -560,147 +543,113 @@ describe("sessions tools", () => {
     expect(details.error).toMatch(/Session not found|No session found/);
   });
 
-  it("sessions_send supports fire-and-forget and wait", async () => {
-    const calls: Array<{ method?: string; params?: unknown }> = [];
-    let agentCallCount = 0;
-    let _historyCallCount = 0;
-    let sendCallCount = 0;
+  it("sessions_send maps timeoutSeconds onto unified fire-and-forget and wait behavior", async () => {
+    const calls: Array<{ method?: string; params?: Record<string, unknown> }> = [];
+    const requesterKey = "agent:main:main";
+    const targetKey = "agent:researcher:subagent:sessions-send-modes";
     let lastWaitedRunId: string | undefined;
-    const replyByRunId = new Map<string, string>();
-    const requesterKey = "discord:group:req";
     callGatewayMock.mockImplementation(async (opts: unknown) => {
-      const request = opts as { method?: string; params?: unknown };
+      const request = opts as { method?: string; params?: Record<string, unknown> };
       calls.push(request);
       if (request.method === "agent") {
-        agentCallCount += 1;
-        const runId = `run-${agentCallCount}`;
-        const params = request.params as { message?: string; sessionKey?: string } | undefined;
-        const message = params?.message ?? "";
-        let reply = "REPLY_SKIP";
-        if (message === "ping" || message === "wait") {
-          reply = "done";
-        } else if (message === "Agent-to-agent announce step.") {
-          reply = "ANNOUNCE_SKIP";
-        } else if (params?.sessionKey === requesterKey) {
-          reply = "pong";
-        }
-        replyByRunId.set(runId, reply);
-        return {
-          runId,
-          status: "accepted",
-          acceptedAt: 1234 + agentCallCount,
-        };
+        const runId = request.params?.message === "background" ? "run-background" : "run-wait";
+        return { runId, status: "accepted", acceptedAt: 1234 };
       }
       if (request.method === "agent.wait") {
-        const params = request.params as { runId?: string } | undefined;
-        lastWaitedRunId = params?.runId;
-        return { runId: params?.runId ?? "run-1", status: "ok" };
+        const runId = typeof request.params?.runId === "string" ? request.params.runId : "";
+        lastWaitedRunId = runId;
+        return runId === "run-background"
+          ? { runId, status: "timeout", endedAt: 1235 }
+          : { runId, status: "ok" };
       }
       if (request.method === "chat.history") {
-        _historyCallCount += 1;
-        const text = (lastWaitedRunId && replyByRunId.get(lastWaitedRunId)) ?? "";
         return {
           messages: [
             {
               role: "assistant",
-              content: [
-                {
-                  type: "text",
-                  text,
-                },
-              ],
-              timestamp: 20,
+              content: [{ type: "text", text: "waited answer" }],
+              teamChat: {
+                threadId: "thread-send-modes",
+                fromAgentId: "researcher",
+                fromSessionKey: targetKey,
+                toAgentId: "main",
+                toSessionKey: requesterKey,
+                deliveryMode: "wake",
+                direction: "outgoing",
+                runId: lastWaitedRunId,
+              },
             },
           ],
         };
       }
-      if (request.method === "send") {
-        sendCallCount += 1;
-        return { messageId: "m1" };
-      }
-      return {};
+      if (request.method === "sessions.list") return { sessions: [] };
+      throw new Error(`unexpected gateway method ${request.method}`);
     });
 
-    const tool = createOpenClawTools({
-      agentSessionKey: requesterKey,
-      agentChannel: "discord",
-    }).find((candidate) => candidate.name === "sessions_send");
+    const tool = createOpenClawTools({ agentSessionKey: requesterKey }).find(
+      (candidate) => candidate.name === "oc_sessions_send",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_send tool");
     }
 
     const fire = await tool.execute("call5", {
-      sessionKey: "main",
-      message: "ping",
+      sessionKey: targetKey,
+      message: "background",
       timeoutSeconds: 0,
     });
     expect(fire.details).toMatchObject({
       status: "accepted",
-      runId: "run-1",
+      runId: "run-background",
+      sessionKey: targetKey,
       delivery: { status: "pending", mode: "announce" },
+      teamChatMessages: [
+        { message: "background", teamChat: { direction: "outgoing", runId: "run-background" } },
+      ],
     });
-    await waitForCalls(() => calls.filter((call) => call.method === "agent").length, 4);
-    await waitForCalls(() => calls.filter((call) => call.method === "agent.wait").length, 4);
-    await waitForCalls(() => calls.filter((call) => call.method === "chat.history").length, 4);
+    expect(fire.details).not.toHaveProperty("teamChatReplyPersisted");
+    await vi.waitFor(() => {
+      expect(
+        calls.some(
+          (call) => call.method === "agent.wait" && call.params?.runId === "run-background",
+        ),
+      ).toBe(true);
+    });
 
-    const waitPromise = tool.execute("call6", {
-      sessionKey: "main",
+    const waited = await tool.execute("call6", {
+      sessionKey: targetKey,
       message: "wait",
       timeoutSeconds: 1,
     });
-    const waited = await waitPromise;
     expect(waited.details).toMatchObject({
       status: "ok",
-      reply: "done",
+      reply: "waited answer",
+      runId: "run-wait",
+      sessionKey: targetKey,
+      teamChatReplyPersisted: true,
       delivery: { status: "pending", mode: "announce" },
+      teamChatMessages: [
+        { message: "wait", teamChat: { direction: "outgoing", runId: "run-wait" } },
+        { message: "waited answer", teamChat: { direction: "incoming", runId: "run-wait" } },
+      ],
     });
-    expect(typeof (waited.details as { runId?: string }).runId).toBe("string");
-    await waitForCalls(() => calls.filter((call) => call.method === "agent").length, 8);
-    await waitForCalls(() => calls.filter((call) => call.method === "agent.wait").length, 8);
-    await waitForCalls(() => calls.filter((call) => call.method === "chat.history").length, 8);
 
     const agentCalls = calls.filter((call) => call.method === "agent");
-    const waitCalls = calls.filter((call) => call.method === "agent.wait");
-    const historyOnlyCalls = calls.filter((call) => call.method === "chat.history");
-    expect(agentCalls).toHaveLength(8);
+    expect(agentCalls).toHaveLength(2);
     for (const call of agentCalls) {
       expect(call.params).toMatchObject({
+        sessionKey: targetKey,
+        deliver: false,
         lane: "nested",
-        channel: "webchat",
-        inputProvenance: { kind: "inter_session" },
+        inputProvenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
+        teamChat: { record: { direction: "incoming" }, captureReply: true },
       });
+      expect(call.params).not.toHaveProperty("extraSystemPrompt");
     }
-    expect(
-      agentCalls.some(
-        (call) =>
-          typeof (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt === "string" &&
-          (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt?.includes(
-            "Agent-to-agent message context",
-          ),
-      ),
-    ).toBe(true);
-    expect(
-      agentCalls.some(
-        (call) =>
-          typeof (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt === "string" &&
-          (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt?.includes(
-            "Agent-to-agent reply step",
-          ),
-      ),
-    ).toBe(true);
-    expect(
-      agentCalls.some(
-        (call) =>
-          typeof (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt === "string" &&
-          (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt?.includes(
-            "Agent-to-agent announce step",
-          ),
-      ),
-    ).toBe(true);
-    expect(waitCalls).toHaveLength(8);
-    expect(historyOnlyCalls).toHaveLength(8);
-    expect(sendCallCount).toBe(0);
+    expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(2);
+    expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(1);
+    expect(calls.some((call) => call.method === "send")).toBe(false);
   });
 
   it("sessions_send resolves sessionId inputs", async () => {
@@ -751,121 +700,103 @@ describe("sessions tools", () => {
     });
   });
 
-  it("sessions_send runs ping-pong then announces", async () => {
-    const calls: Array<{ method?: string; params?: unknown }> = [];
-    let agentCallCount = 0;
-    let lastWaitedRunId: string | undefined;
-    const replyByRunId = new Map<string, string>();
-    const requesterKey = "discord:group:req";
-    const targetKey = "discord:group:target";
-    let sendParams: { to?: string; channel?: string; message?: string } = {};
+  it("sessions_send reports the typed outgoing card while waiting for the exact reply", async () => {
+    const calls: Array<{ method?: string; params?: Record<string, unknown> }> = [];
+    const requesterKey = "agent:main:main";
+    const targetKey = "agent:researcher:subagent:sessions-send-correlation";
+    let resolveWait: ((value: { status: string }) => void) | undefined;
+    const waitGate = new Promise<{ status: string }>((resolve) => {
+      resolveWait = resolve;
+    });
     callGatewayMock.mockImplementation(async (opts: unknown) => {
-      const request = opts as { method?: string; params?: unknown };
+      const request = opts as { method?: string; params?: Record<string, unknown> };
       calls.push(request);
       if (request.method === "agent") {
-        agentCallCount += 1;
-        const runId = `run-${agentCallCount}`;
-        const params = request.params as
-          | {
-              message?: string;
-              sessionKey?: string;
-              extraSystemPrompt?: string;
-            }
-          | undefined;
-        let reply = "initial";
-        if (params?.extraSystemPrompt?.includes("Agent-to-agent reply step")) {
-          reply = params.sessionKey === requesterKey ? "pong-1" : "pong-2";
-        }
-        if (params?.extraSystemPrompt?.includes("Agent-to-agent announce step")) {
-          reply = "announce now";
-        }
-        replyByRunId.set(runId, reply);
-        return {
-          runId,
-          status: "accepted",
-          acceptedAt: 2000 + agentCallCount,
-        };
+        return { runId: "run-current", status: "accepted", acceptedAt: 2000 };
       }
-      if (request.method === "agent.wait") {
-        const params = request.params as { runId?: string } | undefined;
-        lastWaitedRunId = params?.runId;
-        return { runId: params?.runId ?? "run-1", status: "ok" };
-      }
+      if (request.method === "agent.wait") return await waitGate;
       if (request.method === "chat.history") {
-        const text = (lastWaitedRunId && replyByRunId.get(lastWaitedRunId)) ?? "";
+        const record = (runId: string) => ({
+          threadId: "thread-correlation",
+          fromAgentId: "researcher",
+          fromSessionKey: targetKey,
+          toAgentId: "main",
+          toSessionKey: requesterKey,
+          deliveryMode: "wake",
+          direction: "outgoing",
+          runId,
+        });
         return {
           messages: [
             {
               role: "assistant",
-              content: [{ type: "text", text }],
-              timestamp: 20,
+              content: [{ type: "text", text: "exact reply" }],
+              teamChat: record("run-current"),
+            },
+            {
+              role: "assistant",
+              content: [{ type: "text", text: "newer but unrelated" }],
+              teamChat: record("run-stale"),
             },
           ],
         };
       }
-      if (request.method === "send") {
-        const params = request.params as
-          | { to?: string; channel?: string; message?: string }
-          | undefined;
-        sendParams = {
-          to: params?.to,
-          channel: params?.channel,
-          message: params?.message,
-        };
-        return { messageId: "m-announce" };
-      }
-      return {};
+      if (request.method === "sessions.list") return { sessions: [] };
+      throw new Error(`unexpected gateway method ${request.method}`);
     });
 
-    const tool = createOpenClawTools({
-      agentSessionKey: requesterKey,
-      agentChannel: "discord",
-    }).find((candidate) => candidate.name === "sessions_send");
+    const tool = createOpenClawTools({ agentSessionKey: requesterKey }).find(
+      (candidate) => candidate.name === "oc_sessions_send",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_send tool");
     }
-
-    const waited = await tool.execute("call7", {
-      sessionKey: targetKey,
-      message: "ping",
-      timeoutSeconds: 1,
-    });
-    expect(waited.details).toMatchObject({
-      status: "ok",
-      reply: "initial",
-    });
-    await vi.waitFor(
-      () => {
-        expect(calls.filter((call) => call.method === "agent")).toHaveLength(4);
-      },
-      { timeout: 2_000, interval: 5 },
+    const onUpdate = vi.fn();
+    const pending = tool.execute(
+      "call7",
+      { sessionKey: targetKey, message: "find the exact reply" },
+      undefined,
+      onUpdate,
     );
+
+    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
+    expect(onUpdate.mock.calls[0]?.[0]?.details).toMatchObject({
+      status: "accepted",
+      runId: "run-current",
+      teamChatMessages: [
+        {
+          message: "find the exact reply",
+          teamChat: { direction: "outgoing", runId: "run-current" },
+        },
+      ],
+    });
+
+    resolveWait?.({ status: "ok" });
+    const result = await pending;
+    expect(result.details).toMatchObject({
+      status: "ok",
+      reply: "exact reply",
+      runId: "run-current",
+      teamChatReplyPersisted: true,
+      teamChatMessages: [
+        { teamChat: { direction: "outgoing", runId: "run-current" } },
+        {
+          message: "exact reply",
+          teamChat: { direction: "incoming", runId: "run-current" },
+        },
+      ],
+    });
+    expect(JSON.stringify(result.content)).not.toContain("teamChatMessages");
 
     const agentCalls = calls.filter((call) => call.method === "agent");
-    expect(agentCalls).toHaveLength(4);
-    for (const call of agentCalls) {
-      expect(call.params).toMatchObject({
-        lane: "nested",
-        channel: "webchat",
-        inputProvenance: { kind: "inter_session" },
-      });
-    }
-
-    const replySteps = calls.filter(
-      (call) =>
-        call.method === "agent" &&
-        typeof (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt === "string" &&
-        (call.params as { extraSystemPrompt?: string })?.extraSystemPrompt?.includes(
-          "Agent-to-agent reply step",
-        ),
-    );
-    expect(replySteps).toHaveLength(2);
-    expect(sendParams).toMatchObject({
-      to: "group:target",
-      channel: "discord",
-      message: "announce now",
-    });
+    expect(agentCalls).toHaveLength(1);
+    expect(agentCalls[0]?.params).not.toHaveProperty("extraSystemPrompt");
+    expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(1);
+    expect(calls.some((call) => call.method === "send")).toBe(false);
+    expect(JSON.stringify(calls)).not.toContain("Agent-to-agent reply step");
+    expect(JSON.stringify(calls)).not.toContain("Agent-to-agent announce step");
   });
 
   it("subagents lists active and recent runs", async () => {
