@@ -43,3 +43,9 @@ export {
   type SafeModeCause,
   type SafeModeStatus,
 } from "../infra/resource-safe-mode.js";
+// Disk-space awareness (#138 Phase 5): a SEPARATE alert subscription from the
+// memory one — old plugins format every ResourcePressureAlertEvent with
+// memory wording, so disk alerts ride an export they never import.
+// Feature-detect at runtime: older gateways ship this subpath without it.
+export { onResourceDiskAlert, type ResourceDiskAlertEvent } from "../infra/resource-monitor.js";
+export type { DiskMountSample, DiskSnapshot, DiskUsageEntry } from "../infra/resource-disk.js";

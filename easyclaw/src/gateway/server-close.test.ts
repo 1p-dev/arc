@@ -25,6 +25,7 @@ describe("createGatewayCloseHandler", () => {
       resourceGovernor: { stop: vi.fn(), updateConfig: vi.fn() },
       noteCleanShutdown: vi.fn(),
       resourcePressureUnsub: null,
+      resourceDiskUnsub: null,
       governorNoticesUnsub: null,
       governorPostureUnsub: null,
       updateCheckStop: null,

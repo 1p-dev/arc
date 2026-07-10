@@ -1269,6 +1269,22 @@ export const FIELD_HELP: Record<string, string> = {
     "Kill switch for OOM safe mode (default `true`). Disabling also releases an active hold or breaker lock immediately (hot reload).",
   "resources.safeMode.holdMinutes":
     "Minutes a (non-locked) safe-mode hold lasts before it self-releases (default `10`). The hold always decays on its own — only the repeat-breaker lock waits for an operator.",
+  "resources.disk":
+    "Disk-space awareness: statfs on the state-dir and workspace mounts with its own pressure state (display + alert only — the load governor stays memory-driven), a usage breakdown of the known growers, and an automatic cleanup pass (history rollups, cron run logs, WAL truncation) that runs before any alert fires. A statfs error reads as unknown, never as full. On Kubernetes only PVC-backed mounts report truthful numbers; the default watch list stays on them.",
+  "resources.disk.enabled":
+    "Enables disk sampling and disk-pressure alerts (default `true`). Memory monitoring is unaffected.",
+  "resources.disk.sampleEveryTicks":
+    "Sample disk every Nth monitor tick (default `6` — about once a minute at the default 10s sample interval). Disk moves slowly; raise to reduce statfs calls further.",
+  "resources.disk.thresholds":
+    "Disk pressure thresholds as used fractions of the mount; must be ordered elevated < high < critical.",
+  "resources.disk.thresholds.elevated":
+    "Used fraction of a watched mount that enters the `elevated` disk state (default `0.80`).",
+  "resources.disk.thresholds.high":
+    "Used fraction that enters the `high` disk state and triggers the automatic cleanup pass (default `0.90`).",
+  "resources.disk.thresholds.critical":
+    "Used fraction that enters the `critical` disk state and opens the rescue chat (default `0.95`).",
+  "resources.disk.paths":
+    "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
   hooks:
     "Inbound webhook automation surface for mapping external events into wake or agent actions in OpenClaw. Keep this locked down with explicit token/session/agent controls before exposing it beyond trusted networks.",
   "hooks.enabled":

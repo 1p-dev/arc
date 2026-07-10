@@ -643,6 +643,22 @@ export const OpenClawSchema = z
           })
           .strict()
           .optional(),
+        disk: z
+          .object({
+            enabled: z.boolean().optional(),
+            sampleEveryTicks: z.number().int().min(1).max(360).optional(),
+            thresholds: z
+              .object({
+                elevated: z.number().gt(0).lt(1).optional(),
+                high: z.number().gt(0).lt(1).optional(),
+                critical: z.number().gt(0).lt(1).optional(),
+              })
+              .strict()
+              .optional(),
+            paths: z.array(z.string().min(1)).max(8).optional(),
+          })
+          .strict()
+          .optional(),
       })
       .strict()
       .superRefine((val, ctx) => {
@@ -655,6 +671,19 @@ export const OpenClawSchema = z
             ctx.addIssue({
               code: z.ZodIssueCode.custom,
               path: ["thresholds"],
+              message: "thresholds must be ordered: elevated < high < critical",
+            });
+          }
+        }
+        const d = val.disk?.thresholds;
+        if (d) {
+          const elevated = d.elevated ?? 0.8;
+          const high = d.high ?? 0.9;
+          const critical = d.critical ?? 0.95;
+          if (!(elevated < high && high < critical)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["disk", "thresholds"],
               message: "thresholds must be ordered: elevated < high < critical",
             });
           }

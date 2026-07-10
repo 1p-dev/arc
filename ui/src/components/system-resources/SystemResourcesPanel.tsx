@@ -118,6 +118,32 @@ export function SystemResourcesPanel({
         </div>
       </div>
 
+      {/* Disk (#138 Phase 5): worst watched mount; absent on older gateways. */}
+      {snapshot.disk && snapshot.disk.mounts.length > 0 && (
+        <div className="border-t border-border px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">Disk</span>
+          <span
+            className={`tabular-nums ${
+              pressureTone(snapshot.disk.state) === "ok"
+                ? "text-foreground"
+                : toneTextClass(pressureTone(snapshot.disk.state))
+            }`}
+          >
+            {snapshot.disk.fraction !== null
+              ? `${Math.round(snapshot.disk.fraction * 100)}% used`
+              : "unknown"}
+            {" · "}
+            {formatBytes(
+              snapshot.disk.mounts.reduce(
+                (worst, m) => (m.fraction > worst.fraction ? m : worst),
+                snapshot.disk.mounts[0],
+              ).freeBytes,
+            )}{" "}
+            free
+          </span>
+        </div>
+      )}
+
       {/* Orchestrator activity (task counts from the same sample) */}
       <div className="border-t border-border px-3 py-2 flex items-center justify-between text-xs">
         <span className="text-muted-foreground">Tasks</span>

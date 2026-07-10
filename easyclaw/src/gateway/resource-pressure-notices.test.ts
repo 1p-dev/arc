@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { GovernorPostureChangeEvent } from "../infra/resource-governor.js";
-import type { ResourcePressureAlertEvent } from "../infra/resource-monitor.js";
-import { formatGovernorNotice, formatPressureNotice } from "./resource-pressure-notices.js";
+import type {
+  ResourceDiskAlertEvent,
+  ResourcePressureAlertEvent,
+} from "../infra/resource-monitor.js";
+import {
+  formatDiskPressureNotice,
+  formatGovernorNotice,
+  formatPressureNotice,
+} from "./resource-pressure-notices.js";
 
 const GIB = 1024 ** 3;
 
@@ -68,6 +75,101 @@ describe("formatPressureNotice", () => {
     const { text, severity } = formatPressureNotice(event({ kind: "recovered", level: "ok" }));
     expect(severity).toBe("info");
     expect(text).toContain("cleared");
+  });
+});
+
+function diskEvent(overrides: {
+  kind: ResourceDiskAlertEvent["action"]["kind"];
+  level?: ResourceDiskAlertEvent["action"]["level"];
+  selfHelpAtMs?: number;
+  attribution?: Array<{ label: string; path: string; bytes: number; truncated: boolean }>;
+}): ResourceDiskAlertEvent {
+  const base = event({ kind: overrides.kind, level: overrides.level });
+  return {
+    ...base,
+    snapshot: {
+      ...base.snapshot,
+      // Memory deliberately healthy: disk cards must never read memory state.
+      state: "ok",
+      disk: {
+        state: overrides.level ?? "high",
+        atMs: 900,
+        fraction: 0.93,
+        mounts: [
+          {
+            path: "/data/state",
+            label: "state",
+            totalBytes: 50 * GIB,
+            freeBytes: 3.5 * GIB,
+            fraction: 0.93,
+          },
+        ],
+        attribution: overrides.attribution ?? [
+          { label: "media", path: "/data/state/media", bytes: 21 * GIB, truncated: false },
+          { label: "sessions", path: "/data/state/agents", bytes: 9 * GIB, truncated: true },
+        ],
+        ...(overrides.selfHelpAtMs ? { selfHelpAtMs: overrides.selfHelpAtMs } : {}),
+      },
+    },
+  };
+}
+
+describe("formatDiskPressureNotice", () => {
+  it("formats a high notify with usage, the attribution table, and the self-help note", () => {
+    const { text, severity } = formatDiskPressureNotice(
+      diskEvent({ kind: "notify", level: "high", selfHelpAtMs: 800 }),
+    );
+    expect(severity).toBe("warn");
+    expect(text).toContain("93% used on the state mount");
+    expect(text).toContain("3.5 GiB free of 50 GiB");
+    expect(text).toContain("Largest consumers:");
+    expect(text).toContain("- media: 21 GiB");
+    expect(text).toContain("- sessions: 9.0 GiB+");
+    expect(text).toContain("automatic cleanup pass");
+  });
+
+  it("formats critical open-chat as an engagement error card", () => {
+    const { text, severity } = formatDiskPressureNotice(
+      diskEvent({ kind: "open-chat", level: "critical" }),
+    );
+    expect(severity).toBe("error");
+    expect(text).toContain("Disk critically full");
+    // "Requesting", never "opening": an older plugin may not perform the
+    // engagement (the disk seam is feature-detected).
+    expect(text).toContain("Requesting a resource-guard chat");
+  });
+
+  it("stays honest when open-chat fired on persisted high, not critical", () => {
+    const event = diskEvent({ kind: "open-chat", level: "high" });
+    event.action.persistedHigh = true;
+    const { text, severity } = formatDiskPressureNotice(event);
+    expect(severity).toBe("warn");
+    expect(text).toContain("Disk usage has stayed high");
+    expect(text).not.toContain("critically full");
+  });
+
+  it("formats elevated as info without the attribution table noise", () => {
+    const { text, severity } = formatDiskPressureNotice(
+      diskEvent({ kind: "notify", level: "elevated" }),
+    );
+    expect(severity).toBe("info");
+    expect(text).toContain("elevated");
+    expect(text).not.toContain("Largest consumers:");
+  });
+
+  it("formats recovery as an all-clear", () => {
+    const { text, severity } = formatDiskPressureNotice(
+      diskEvent({ kind: "recovered", level: "ok" }),
+    );
+    expect(severity).toBe("info");
+    expect(text).toContain("cleared");
+  });
+
+  it("degrades to usage unknown when the snapshot carries no disk section", () => {
+    const bare = { ...diskEvent({ kind: "notify", level: "high" }) };
+    delete (bare.snapshot as { disk?: unknown }).disk;
+    const { text } = formatDiskPressureNotice(bare);
+    expect(text).toContain("usage unknown");
   });
 });
 

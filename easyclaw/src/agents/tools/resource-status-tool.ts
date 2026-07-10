@@ -45,7 +45,39 @@ function recommendationFor(snapshot: ResourceSnapshot): string {
         topNote
       );
     default:
-      return "Resources are healthy; no restrictions needed.";
+      // The primary recommendation reads as the overall verdict, so it must
+      // not declare everything healthy while the disk field disagrees.
+      return diskRecommendationFor(snapshot)
+        ? "Memory is healthy, but disk needs attention — see diskRecommendation."
+        : "Resources are healthy; no restrictions needed.";
+  }
+}
+
+function diskRecommendationFor(snapshot: ResourceSnapshot): string | undefined {
+  const disk = snapshot.disk;
+  if (!disk) {
+    return undefined;
+  }
+  const biggest = disk.attribution?.[0];
+  const biggestNote = biggest
+    ? ` Largest consumer: ${biggest.label} (${mib(biggest.bytes)} MiB).`
+    : "";
+  switch (disk.state) {
+    case "critical":
+      return (
+        "Disk space is critically low. Do not write large files or download media; free space first " +
+        "(prune caches, old logs, temporary files — the resource-guard skill has the playbook)." +
+        biggestNote
+      );
+    case "high":
+      return (
+        "Disk space is running low. Prefer cleanup over new large writes and avoid generating big files." +
+        biggestNote
+      );
+    case "elevated":
+      return "Disk usage is elevated but workable. Avoid unnecessary large writes." + biggestNote;
+    default:
+      return undefined;
   }
 }
 
@@ -84,7 +116,30 @@ export function buildResourceStatusPayload(nowMs = Date.now()): Record<string, u
       name: p.name,
       rssMiB: mib(p.rssBytes),
     })),
+    disk: snapshot.disk
+      ? {
+          state: snapshot.disk.state,
+          ageMs: nowMs - snapshot.disk.atMs,
+          percentUsed:
+            typeof snapshot.disk.fraction === "number"
+              ? Math.round(snapshot.disk.fraction * 100)
+              : null,
+          mounts: snapshot.disk.mounts.map((m) => ({
+            label: m.label,
+            path: m.path,
+            totalMiB: mib(m.totalBytes),
+            freeMiB: mib(m.freeBytes),
+            percentUsed: Math.round(m.fraction * 100),
+          })),
+          attribution: snapshot.disk.attribution?.map((entry) => ({
+            label: entry.label,
+            sizeMiB: mib(entry.bytes),
+            truncated: entry.truncated || undefined,
+          })),
+        }
+      : undefined,
     recommendation: stale ? undefined : recommendationFor(snapshot),
+    diskRecommendation: stale ? undefined : diskRecommendationFor(snapshot),
   };
 }
 
@@ -95,10 +150,11 @@ export function createResourceStatusTool(): AnyAgentTool {
     description:
       "Read the container's current resource envelope: memory used vs the real container limit " +
       "(cgroup-aware), pressure state (ok/elevated/high/critical), CPU usage and throttling, activity " +
-      "counters, and the largest processes by memory. Read-only and cheap. Check it before spawning " +
+      "counters, the largest processes by memory, and disk usage on the watched mounts (with a " +
+      "breakdown of what is taking the space). Read-only and cheap. Check it before spawning " +
       "subagents, starting parallel jobs, or running memory-heavy commands (transcription, video, large " +
-      "builds), and whenever the system warns about memory pressure. Includes a plain recommendation " +
-      "for the current level.",
+      "builds), and whenever the system warns about memory or disk pressure. Includes a plain " +
+      "recommendation for the current level.",
     parameters: ResourceStatusToolSchema,
     // eslint-disable-next-line @typescript-eslint/require-await
     execute: async () => {

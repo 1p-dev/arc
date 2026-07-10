@@ -1,0 +1,269 @@
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { CgroupReader } from "./resource-cgroup.js";
+import type { DiskUsageEntry, StatfsFn } from "./resource-disk.js";
+import {
+  getResourceMonitorSnapshot,
+  onResourceDiskAlert,
+  resetResourceMonitorForTests,
+  startResourceMonitor,
+  type ResourceDiskAlertEvent,
+  type ResourceMonitor,
+} from "./resource-monitor.js";
+import { setResourceDbPathForTests } from "./resource-store.js";
+
+// Integration tests for the disk leg of the monitor tick (#138 Phase 5):
+// injected statfs/self-help/attribution, real first tick (fires immediately
+// on start), no timer advancement needed.
+
+const HALF_GIB = 512 * 1024 ** 2;
+const GIB = 1024 ** 3;
+
+function fakeReader(): CgroupReader {
+  return {
+    cgroupMode: "none",
+    readMemory: () => ({ currentBytes: HALF_GIB, workingSetBytes: HALF_GIB, limitBytes: 4 * GIB }),
+    readCpu: () => null,
+    listProcesses: () => [],
+  } as unknown as CgroupReader;
+}
+
+const tempDirs: string[] = [];
+let running: ResourceMonitor | null = null;
+
+async function makeMarkerPath(): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "disk-monitor-"));
+  tempDirs.push(dir);
+  return path.join(dir, "last-pressure.json");
+}
+
+/** Default targets point at the real state dir, which need not exist on a
+ *  dev box — every monitor test injects a temp-dir target instead. */
+async function makeDiskTargets(): Promise<() => Array<{ path: string; label: string }>> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "disk-target-"));
+  tempDirs.push(dir);
+  return () => [{ path: dir, label: "state" }];
+}
+
+afterEach(async () => {
+  running?.stop();
+  running = null;
+  resetResourceMonitorForTests();
+  setResourceDbPathForTests(null);
+  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});
+
+function statfsAt(fraction: number): StatfsFn {
+  return async () => ({ totalBytes: 100 * GIB, freeBytes: Math.round((1 - fraction) * 100 * GIB) });
+}
+
+const noAttribution = async (): Promise<DiskUsageEntry[]> => [];
+
+describe("resource monitor disk sampling", () => {
+  it("carries the disk section on the snapshot and the marker", async () => {
+    const markerPath = await makeMarkerPath();
+    running = startResourceMonitor({
+      cfg: {} as never,
+      reader: fakeReader(),
+      markerPath,
+      diskTargets: await makeDiskTargets(),
+      statfs: statfsAt(0.5),
+      diskSelfHelp: async () => {
+        throw new Error("must not run at ok");
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()?.disk).toBeTruthy();
+    });
+    const disk = getResourceMonitorSnapshot()?.disk;
+    expect(disk?.state).toBe("ok");
+    expect(disk?.fraction).toBeCloseTo(0.5);
+    expect(disk?.mounts.length).toBeGreaterThanOrEqual(1);
+    expect(disk?.mounts[0]?.label).toBe("state");
+    await vi.waitFor(async () => {
+      const marker = JSON.parse(await fs.readFile(markerPath, "utf-8")) as {
+        v: number;
+        disk?: { state: string };
+      };
+      expect(marker.v).toBe(1);
+      expect(marker.disk?.state).toBe("ok");
+    });
+  });
+
+  it("runs self-help BEFORE alerting and stays quiet when the pass recovers space", async () => {
+    const calls: string[] = [];
+    let sampled = 0;
+    const statfs: StatfsFn = async () => {
+      sampled += 1;
+      calls.push(`statfs:${sampled}`);
+      // First reading lands at high (0.92); after self-help the remeasure
+      // reads back at ok (0.5).
+      const fraction = sampled === 1 ? 0.92 : 0.5;
+      return { totalBytes: 100 * GIB, freeBytes: Math.round((1 - fraction) * 100 * GIB) };
+    };
+    const alerts: ResourceDiskAlertEvent[] = [];
+    const unsub = onResourceDiskAlert((event) => alerts.push(event));
+    running = startResourceMonitor({
+      cfg: {} as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs,
+      diskSelfHelp: async ({ nowMs }) => {
+        calls.push("self-help");
+        return {
+          ranAtMs: nowMs,
+          historyPruned: 3,
+          cronLogsPruned: 1,
+          sessionsWalCheckpointed: true,
+          errors: [],
+        };
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()?.disk).toBeTruthy();
+    });
+    unsub();
+    // Self-help ran between the two statfs reads, and the recovered reading
+    // meant no state change and no alert.
+    expect(calls).toEqual(["statfs:1", "self-help", "statfs:2"]);
+    const disk = getResourceMonitorSnapshot()?.disk;
+    expect(disk?.state).toBe("ok");
+    expect(disk?.selfHelpAtMs).toBeTruthy();
+    expect(alerts).toHaveLength(0);
+  });
+
+  it("alerts when pressure persists past the self-help pass, with attribution", async () => {
+    const alerts: ResourceDiskAlertEvent[] = [];
+    const unsub = onResourceDiskAlert((event) => alerts.push(event));
+    let selfHelpRan = false;
+    running = startResourceMonitor({
+      cfg: {} as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: statfsAt(0.92),
+      diskSelfHelp: async ({ nowMs }) => {
+        selfHelpRan = true;
+        return {
+          ranAtMs: nowMs,
+          historyPruned: 0,
+          cronLogsPruned: 0,
+          sessionsWalCheckpointed: false,
+          errors: [],
+        };
+      },
+      diskAttribution: async () => [
+        { label: "media", path: "/state/media", bytes: 42 * GIB, truncated: false },
+      ],
+    });
+    await vi.waitFor(() => {
+      expect(alerts.length).toBeGreaterThan(0);
+    });
+    unsub();
+    expect(selfHelpRan).toBe(true);
+    const notify = alerts.find((a) => a.action.kind === "notify");
+    expect(notify?.action.level).toBe("high");
+    expect(notify?.snapshot.disk?.state).toBe("high");
+    expect(notify?.snapshot.disk?.attribution?.[0]?.label).toBe("media");
+    // Memory is healthy: the disk episode must not touch the memory state.
+    expect(notify?.snapshot.state).toBe("ok");
+  });
+
+  it("keeps the episode alive when mounts become unreadable at critical: no false recovery", async () => {
+    let sampled = 0;
+    const statfs: StatfsFn = async () => {
+      sampled += 1;
+      if (sampled > 1) {
+        throw new Error("mount went away");
+      }
+      return { totalBytes: 100 * GIB, freeBytes: 4 * GIB }; // 96% -> critical
+    };
+    const alerts: ResourceDiskAlertEvent[] = [];
+    const unsub = onResourceDiskAlert((event) => alerts.push(event));
+    running = startResourceMonitor({
+      cfg: { resources: { sampleSeconds: 2, disk: { sampleEveryTicks: 1 } } } as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs,
+      diskSelfHelp: async ({ nowMs }) => ({
+        ranAtMs: nowMs,
+        historyPruned: 0,
+        cronLogsPruned: 0,
+        sessionsWalCheckpointed: false,
+        errors: [],
+      }),
+      diskAttribution: noAttribution,
+    });
+    // First tick: critical, alert fires, disk section present.
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()?.disk?.state).toBe("critical");
+    });
+    const alertsAtCritical = alerts.length;
+    expect(alertsAtCritical).toBeGreaterThan(0);
+    // Second tick samples again and every statfs now fails: the section is
+    // dropped (unknown), but there must be NO ok-transition and NO recovered
+    // alert — the episode survives the outage.
+    await vi.waitFor(
+      () => {
+        expect(sampled).toBeGreaterThan(1);
+        expect(getResourceMonitorSnapshot()?.disk).toBeUndefined();
+      },
+      { timeout: 10_000 },
+    );
+    unsub();
+    expect(alerts.length).toBe(alertsAtCritical);
+    expect(alerts.every((a) => a.action.kind !== "recovered")).toBe(true);
+  });
+
+  it("treats a failing statfs as unknown: no disk section, no alert, memory unaffected", async () => {
+    const alerts: ResourceDiskAlertEvent[] = [];
+    const unsub = onResourceDiskAlert((event) => alerts.push(event));
+    running = startResourceMonitor({
+      cfg: {} as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: async () => {
+        throw new Error("statfs exploded");
+      },
+      diskSelfHelp: async () => {
+        throw new Error("must not run");
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()).toBeTruthy();
+    });
+    unsub();
+    const snapshot = getResourceMonitorSnapshot();
+    expect(snapshot?.disk).toBeUndefined();
+    expect(snapshot?.state).toBe("ok");
+    expect(alerts).toHaveLength(0);
+  });
+
+  it("skips disk sampling entirely when resources.disk.enabled is false", async () => {
+    let statfsCalls = 0;
+    running = startResourceMonitor({
+      cfg: { resources: { disk: { enabled: false } } } as never,
+      reader: fakeReader(),
+      markerPath: await makeMarkerPath(),
+      diskTargets: await makeDiskTargets(),
+      statfs: async () => {
+        statfsCalls += 1;
+        return { totalBytes: 100 * GIB, freeBytes: 50 * GIB };
+      },
+      diskAttribution: noAttribution,
+    });
+    await vi.waitFor(() => {
+      expect(getResourceMonitorSnapshot()).toBeTruthy();
+    });
+    expect(statfsCalls).toBe(0);
+    expect(getResourceMonitorSnapshot()?.disk).toBeUndefined();
+  });
+});

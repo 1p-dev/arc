@@ -129,35 +129,24 @@ async function pruneIfNeeded(filePath: string, opts: { maxBytes: number; keepLin
   const kept = lines.slice(Math.max(0, lines.length - opts.keepLines));
   const { randomBytes } = await import("node:crypto");
   const tmp = `${filePath}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`;
-  await fs.writeFile(tmp, `${kept.join("\n")}\n`, { encoding: "utf-8", mode: 0o600 });
-  await setSecureFileMode(tmp);
-  await fs.rename(tmp, filePath);
+  try {
+    await fs.writeFile(tmp, `${kept.join("\n")}\n`, { encoding: "utf-8", mode: 0o600 });
+    await setSecureFileMode(tmp);
+    await fs.rename(tmp, filePath);
+  } finally {
+    // A failed write/rename (ENOSPC is the live case: the disk-pressure
+    // self-help sweep runs exactly when the disk is full) must not leak a
+    // partial .tmp — the reclaiming lever would otherwise ADD files to the
+    // full disk. No-op after a successful rename.
+    await fs.rm(tmp, { force: true }).catch(() => undefined);
+  }
   await setSecureFileMode(filePath);
 }
 
-export async function appendCronRunLog(
-  filePath: string,
-  entry: CronRunLogEntry,
-  opts?: { maxBytes?: number; keepLines?: number },
-) {
+async function enqueueRunLogWrite(filePath: string, fn: () => Promise<void>): Promise<void> {
   const resolved = path.resolve(filePath);
   const prev = writesByPath.get(resolved) ?? Promise.resolve();
-  const next = prev
-    .catch(() => undefined)
-    .then(async () => {
-      const runDir = path.dirname(resolved);
-      await fs.mkdir(runDir, { recursive: true, mode: 0o700 });
-      await fs.chmod(runDir, 0o700).catch(() => undefined);
-      await fs.appendFile(resolved, `${JSON.stringify(entry)}\n`, {
-        encoding: "utf-8",
-        mode: 0o600,
-      });
-      await setSecureFileMode(resolved);
-      await pruneIfNeeded(resolved, {
-        maxBytes: opts?.maxBytes ?? DEFAULT_CRON_RUN_LOG_MAX_BYTES,
-        keepLines: opts?.keepLines ?? DEFAULT_CRON_RUN_LOG_KEEP_LINES,
-      });
-    });
+  const next = prev.catch(() => undefined).then(fn);
   writesByPath.set(resolved, next);
   try {
     await next;
@@ -166,6 +155,74 @@ export async function appendCronRunLog(
       writesByPath.delete(resolved);
     }
   }
+}
+
+export async function appendCronRunLog(
+  filePath: string,
+  entry: CronRunLogEntry,
+  opts?: { maxBytes?: number; keepLines?: number },
+) {
+  const resolved = path.resolve(filePath);
+  await enqueueRunLogWrite(resolved, async () => {
+    const runDir = path.dirname(resolved);
+    await fs.mkdir(runDir, { recursive: true, mode: 0o700 });
+    await fs.chmod(runDir, 0o700).catch(() => undefined);
+    await fs.appendFile(resolved, `${JSON.stringify(entry)}\n`, {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+    await setSecureFileMode(resolved);
+    await pruneIfNeeded(resolved, {
+      maxBytes: opts?.maxBytes ?? DEFAULT_CRON_RUN_LOG_MAX_BYTES,
+      keepLines: opts?.keepLines ?? DEFAULT_CRON_RUN_LOG_KEEP_LINES,
+    });
+  });
+}
+
+/**
+ * On-demand sweep applying the append-time size bounds to EVERY run log under
+ * the store's runs dir. The append-time prune only fires when a log grows, so
+ * an idle job's oversized log never shrinks without this. Used by the
+ * disk-pressure self-help pass (#138 Phase 5). Each prune is serialised
+ * through the same per-file write chain as appends, so a sweep cannot drop a
+ * concurrent append. Per-file fail-open; returns how many files shrank.
+ */
+export async function pruneAllCronRunLogs(opts?: {
+  storePath?: string;
+  maxBytes?: number;
+  keepLines?: number;
+}): Promise<number> {
+  const storePath = opts?.storePath ?? (await import("./store.js")).DEFAULT_CRON_STORE_PATH;
+  const runsDir = path.resolve(path.dirname(path.resolve(storePath)), "runs");
+  let names: string[];
+  try {
+    names = await fs.readdir(runsDir);
+  } catch {
+    return 0;
+  }
+  let pruned = 0;
+  for (const name of names) {
+    if (!name.endsWith(".jsonl")) {
+      continue;
+    }
+    const filePath = path.join(runsDir, name);
+    try {
+      const before = (await fs.stat(filePath)).size;
+      await enqueueRunLogWrite(filePath, () =>
+        pruneIfNeeded(filePath, {
+          maxBytes: opts?.maxBytes ?? DEFAULT_CRON_RUN_LOG_MAX_BYTES,
+          keepLines: opts?.keepLines ?? DEFAULT_CRON_RUN_LOG_KEEP_LINES,
+        }),
+      );
+      const after = await fs.stat(filePath).then((s) => s.size);
+      if (after < before) {
+        pruned += 1;
+      }
+    } catch {
+      // A single unreadable log must not stop the sweep.
+    }
+  }
+  return pruned;
 }
 
 export async function readCronRunLogEntries(

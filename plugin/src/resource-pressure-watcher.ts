@@ -17,7 +17,10 @@
 // handler failure is logged and swallowed.
 
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
-import type { ResourcePressureAlertEvent } from "openclaw/plugin-sdk/resource-monitor";
+import type {
+  ResourceDiskAlertEvent,
+  ResourcePressureAlertEvent,
+} from "openclaw/plugin-sdk/resource-monitor";
 import {
   askOperator,
   cancelOperatorRequest,
@@ -109,6 +112,106 @@ export function pressureSessionKey(agentId: string, atMs: number): string {
   return `agent:${agentId}:aa:pressure-${atMs.toString(36)}`;
 }
 
+// ── Disk pressure (#138 Phase 5) ────────────────────────────────────────────
+// Own key namespace: memory and disk can both go critical on the same sample
+// tick, and the shared atMs salt would otherwise collide them into one chat
+// with the wrong playbook.
+
+function humanBytes(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes)) {
+    return "unknown";
+  }
+  const gib = bytes / 1024 ** 3;
+  if (gib >= 10) {
+    return `${Math.round(gib)} GiB`;
+  }
+  if (gib >= 1) {
+    return `${gib.toFixed(1)} GiB`;
+  }
+  return `${Math.round(bytes / 1024 ** 2)} MiB`;
+}
+
+function diskLine(event: ResourceDiskAlertEvent): string {
+  const disk = event.snapshot.disk;
+  const worst = disk?.mounts?.reduce(
+    (acc: NonNullable<typeof disk>["mounts"][number] | null, mount) =>
+      acc === null || mount.fraction > acc.fraction ? mount : acc,
+    null,
+  );
+  if (!worst) {
+    return "usage unknown";
+  }
+  return (
+    `${Math.round(worst.fraction * 100)}% used on the ${worst.label} mount ` +
+    `(${humanBytes(worst.freeBytes)} free of ${humanBytes(worst.totalBytes)})`
+  );
+}
+
+function diskConsumersLine(event: ResourceDiskAlertEvent): string {
+  const rows = event.snapshot.disk?.attribution?.slice(0, 3);
+  if (!rows || rows.length === 0) {
+    return "";
+  }
+  const parts = rows.map(
+    (row) => `${row.label} ${humanBytes(row.bytes)}${row.truncated ? "+" : ""}`,
+  );
+  return ` Largest: ${parts.join(", ")}.`;
+}
+
+function diskSelfHelpNote(event: ResourceDiskAlertEvent): string {
+  return event.snapshot.disk?.selfHelpAtMs
+    ? " An automatic cleanup pass (history rollups, cron run logs, WAL truncation) has already run."
+    : "";
+}
+
+export function diskNoticeText(event: ResourceDiskAlertEvent): string {
+  const { action } = event;
+  if (action.kind === "recovered") {
+    return "✅ Disk pressure cleared; usage is back within limits.";
+  }
+  switch (action.level) {
+    case "critical":
+      return (
+        `🔴 Disk critically full: ${diskLine(event)}.` +
+        `${diskConsumersLine(event)}${diskSelfHelpNote(event)} Free space now, or open a chat with the main agent to clean up.`
+      );
+    case "high":
+      return (
+        `⚠️ Disk space running low: ${diskLine(event)}.` +
+        `${diskConsumersLine(event)}${diskSelfHelpNote(event)}`
+      );
+    default:
+      return `Disk usage elevated: ${diskLine(event)}.${diskConsumersLine(event)}`;
+  }
+}
+
+/** Lead sentence for the disk open-chat moment, honest about the actual level
+ *  (open-chat also fires when "high" persists 5+ minutes, well below critical). */
+function diskOpenChatLead(event: ResourceDiskAlertEvent): string {
+  return event.action.persistedHigh
+    ? `⚠️ Disk usage has stayed high: ${diskLine(event)}.`
+    : `🔴 Disk critically full: ${diskLine(event)}.`;
+}
+
+export function diskGuardPrompt(event: ResourceDiskAlertEvent): string {
+  const lead = event.action.persistedHigh
+    ? `URGENT: disk usage on this instance has stayed high. ${diskLine(event)}.`
+    : `URGENT: this instance is running out of disk space. ${diskLine(event)}.`;
+  return (
+    lead +
+    diskConsumersLine(event) +
+    diskSelfHelpNote(event) +
+    " Load the resource-guard skill and follow its disk playbook: check resource status for the usage " +
+    "breakdown, then free space cooperatively — prune the media cache, expired transcripts per the " +
+    "retention policy, old run logs, and workspace temporary files. Never delete user data without " +
+    "asking. When usage is back under control, summarise what you removed and how much space it freed."
+  );
+}
+
+export function diskSessionKey(agentId: string, atMs: number): string {
+  return `agent:${agentId}:aa:disk-pressure-${atMs.toString(36)}`;
+}
+
 function resolveMainAgentId(api: OpenClawPluginApi): string {
   try {
     const list = ((
@@ -126,17 +229,10 @@ async function notifyOnly(question: string, urgency: Urgency): Promise<void> {
   await cancelOperatorRequest({ requestId: result.requestId, reason: "notify_only" });
 }
 
-async function startGuardChat(
+async function startUnattendedChat(
   api: OpenClawPluginApi,
-  event: ResourcePressureAlertEvent,
+  runRequest: { sessionKey: string; message: string; deliver: boolean; idempotencyKey: string },
 ): Promise<void> {
-  const agentId = resolveMainAgentId(api);
-  const runRequest = {
-    sessionKey: pressureSessionKey(agentId, event.snapshot.atMs),
-    message: guardPrompt(event),
-    deliver: false,
-    idempotencyKey: `resource-pressure-guard-${event.snapshot.atMs.toString(36)}`,
-  };
   // Background subscribers have no gateway request scope, so the in-process
   // runtime call may refuse; the loopback backend is the sanctioned fallback
   // (same pattern as the flow runtime).
@@ -158,6 +254,32 @@ async function startGuardChat(
   }
 }
 
+async function startGuardChat(
+  api: OpenClawPluginApi,
+  event: ResourcePressureAlertEvent,
+): Promise<void> {
+  const agentId = resolveMainAgentId(api);
+  await startUnattendedChat(api, {
+    sessionKey: pressureSessionKey(agentId, event.snapshot.atMs),
+    message: guardPrompt(event),
+    deliver: false,
+    idempotencyKey: `resource-pressure-guard-${event.snapshot.atMs.toString(36)}`,
+  });
+}
+
+async function startDiskGuardChat(
+  api: OpenClawPluginApi,
+  event: ResourceDiskAlertEvent,
+): Promise<void> {
+  const agentId = resolveMainAgentId(api);
+  await startUnattendedChat(api, {
+    sessionKey: diskSessionKey(agentId, event.snapshot.atMs),
+    message: diskGuardPrompt(event),
+    deliver: false,
+    idempotencyKey: `resource-disk-guard-${event.snapshot.atMs.toString(36)}`,
+  });
+}
+
 async function postReduceLoadButton(
   api: OpenClawPluginApi,
   event: ResourcePressureAlertEvent,
@@ -167,6 +289,20 @@ async function postReduceLoadButton(
     prompt: guardPrompt(event),
     agentId: resolveMainAgentId(api),
     buttonLabel: "Reduce load",
+    source: SOURCE,
+    urgency: "critical",
+  });
+}
+
+async function postFreeDiskSpaceButton(
+  api: OpenClawPluginApi,
+  event: ResourceDiskAlertEvent,
+): Promise<void> {
+  await notifyOpenChat({
+    message: `${diskOpenChatLead(event)} Open a chat to free space.`,
+    prompt: diskGuardPrompt(event),
+    agentId: resolveMainAgentId(api),
+    buttonLabel: "Free disk space",
     source: SOURCE,
     urgency: "critical",
   });
@@ -215,6 +351,49 @@ async function handleAlert(
   await postReduceLoadButton(api, event);
 }
 
+/** Disk mirror of handleAlert: same delivery choreography, disk wording/keys. */
+async function handleDiskAlert(
+  api: OpenClawPluginApi,
+  event: ResourceDiskAlertEvent,
+): Promise<void> {
+  const { action } = event;
+
+  if (action.kind === "notify" || action.kind === "recovered") {
+    const urgency: Urgency = action.kind === "recovered" ? "fyi" : action.tier;
+    await notifyOnly(diskNoticeText(event), urgency);
+    return;
+  }
+
+  // open-chat. The page goes out FIRST: it must reach the operator even if
+  // starting the guard chat fails — and at disk-critical the chat's own
+  // transcript writes may be the thing that is failing.
+  if (event.openChatAtCritical) {
+    await notifyOnly(
+      `${diskOpenChatLead(event)}${diskConsumersLine(event)} Starting a "resource guard" chat with the main agent to free space — see the chat list.`,
+      "critical",
+    ).catch((err: unknown) => {
+      api.logger.warn(`disk pressure page failed: ${String(err)}`);
+    });
+    try {
+      await startDiskGuardChat(api, event);
+    } catch (err) {
+      api.logger.warn(
+        `unattended disk-guard chat failed to start: ${String(err)}; posting the in-app button instead`,
+      );
+      await postFreeDiskSpaceButton(api, event);
+    }
+    return;
+  }
+
+  await notifyOnly(
+    `${diskOpenChatLead(event)}${diskConsumersLine(event)} Open the app and use the "Free disk space" notification to engage the main agent.`,
+    "critical",
+  ).catch((err: unknown) => {
+    api.logger.warn(`disk pressure page failed: ${String(err)}`);
+  });
+  await postFreeDiskSpaceButton(api, event);
+}
+
 /**
  * Subscribe the watcher. Multi-load safe: the plugin module evaluates from
  * several loader callsites, so the subscription is globalThis-guarded. The
@@ -235,6 +414,22 @@ export function startResourcePressureWatcher(api: OpenClawPluginApi): void {
           api.logger.warn(`resource pressure alert delivery failed: ${String(err)}`);
         });
       });
+      // Disk pressure (#138 Phase 5): a separate subscription so old plugins
+      // never mis-word disk events as memory ones. Feature-detected — older
+      // gateways ship the seam without it.
+      try {
+        (
+          seam as {
+            onResourceDiskAlert?: (cb: (event: ResourceDiskAlertEvent) => void) => void;
+          }
+        ).onResourceDiskAlert?.((event) => {
+          handleDiskAlert(api, event).catch((err: unknown) => {
+            api.logger.warn(`disk pressure alert delivery failed: ${String(err)}`);
+          });
+        });
+      } catch (err) {
+        api.logger.warn(`disk pressure subscription failed: ${String(err)}`);
+      }
       // OOM safe mode (#138 Phase 4): if this boot engaged safe mode, page
       // the operator. The in-app leg is a plain DB insert and always lands;
       // external channels deliver once they connect. Feature-detected —

@@ -10,8 +10,23 @@ import { writeJsonAtomic } from "./json-files.js";
 import { ResourceAlertTracker, type AlertAction } from "./resource-alerts.js";
 import { CgroupReader, type ContainerProcess } from "./resource-cgroup.js";
 import {
+  DEFAULT_DISK_THRESHOLDS,
+  DiskPressureTracker,
+  measureDiskAttribution,
+  resolveDefaultDiskTargets,
+  runDiskSelfHelp,
+  sampleDiskMounts,
+  worstDiskFraction,
+  type DiskSelfHelpResult,
+  type DiskSnapshot,
+  type DiskUsageEntry,
+  type StatfsFn,
+} from "./resource-disk.js";
+import {
   DEFAULT_PRESSURE_THRESHOLDS,
+  levelForFraction,
   PressureTracker,
+  pressureLevelIndex,
   type PressureState,
   type PressureThresholds,
 } from "./resource-pressure.js";
@@ -61,6 +76,12 @@ export interface ResourceSnapshot {
   };
   topProcesses: ContainerProcess[];
   projectedMsToLimit: number | null;
+  /**
+   * Disk-space section (#138 Phase 5). Additive and optional: older
+   * consumers (UI mirrors, the plugin shim, the safe-mode marker reader)
+   * ignore it; absent means disk is unknown, never "full".
+   */
+  disk?: DiskSnapshot;
 }
 
 export interface ResolvedResourcesConfig {
@@ -73,6 +94,14 @@ export interface ResolvedResourcesConfig {
     openChatAtCritical: boolean;
     cooldownMs: number;
   };
+  disk: {
+    enabled: boolean;
+    /** Disk moves slowly: statfs every Nth monitor tick (default 6). */
+    sampleEveryTicks: number;
+    thresholds: PressureThresholds;
+    /** Extra mounts to watch; the state dir + workspace root are implicit. */
+    paths: string[];
+  };
 }
 
 export const PRESSURE_MARKER_FILENAME = "last-pressure.json";
@@ -83,6 +112,19 @@ const MAX_CONSECUTIVE_FAILURES = 5;
 const MAINTENANCE_INTERVAL_MS = 5 * 60 * 1000;
 
 const TOP_PROCESS_COUNT = 8;
+
+/** At most one disk self-help pass per this window, even under sustained pressure. */
+const DISK_SELF_HELP_MIN_INTERVAL_MS = 10 * 60 * 1000;
+
+/** Attribution is a bounded directory walk: cache it, refresh under pressure. */
+const DISK_ATTRIBUTION_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Whole-disk-sample deadline (statfs + self-help + re-measure + attribution).
+ * A hung mount (uninterruptible statfs on a dead PVC) would otherwise stall
+ * the tick chain forever and silently kill the MEMORY monitor with it.
+ */
+const DISK_SAMPLE_TIMEOUT_MS = 30_000;
 
 export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesConfig {
   const raw = (cfg as { resources?: Record<string, unknown> } | undefined)?.resources ?? {};
@@ -98,6 +140,18 @@ export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesC
     Number.isFinite(alertsRaw.episodeCooldownMinutes)
       ? Math.min(Math.max(Math.floor(alertsRaw.episodeCooldownMinutes), 0), 24 * 60)
       : 30;
+  const diskRaw = (raw.disk ?? {}) as Record<string, unknown>;
+  const diskThresholds = (diskRaw.thresholds ?? {}) as Partial<PressureThresholds>;
+  const sampleEveryTicks =
+    typeof diskRaw.sampleEveryTicks === "number" && Number.isFinite(diskRaw.sampleEveryTicks)
+      ? Math.min(Math.max(Math.floor(diskRaw.sampleEveryTicks), 1), 360)
+      : 6;
+  const diskPaths = Array.isArray(diskRaw.paths)
+    ? diskRaw.paths
+        .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+        .map((p) => p.trim())
+        .slice(0, 8)
+    : [];
   return {
     enabled: raw.enabled !== false,
     sampleSeconds,
@@ -107,6 +161,12 @@ export function resolveResourcesConfig(cfg?: OpenClawConfig): ResolvedResourcesC
       enabled: alertsRaw.enabled !== false,
       openChatAtCritical: alertsRaw.openChatAtCritical !== false,
       cooldownMs: cooldownMinutes * 60 * 1000,
+    },
+    disk: {
+      enabled: diskRaw.enabled !== false,
+      sampleEveryTicks,
+      thresholds: { ...DEFAULT_DISK_THRESHOLDS, ...diskThresholds },
+      paths: diskPaths,
     },
   };
 }
@@ -129,12 +189,28 @@ type AlertSubscriber = (event: ResourcePressureAlertEvent) => void;
 
 type PressureChangeSubscriber = (snapshot: ResourceSnapshot, previous: PressureState) => void;
 
+/**
+ * A disk-pressure alert (#138 Phase 5). Deliberately a SEPARATE registry from
+ * the memory alerts: already-deployed plugins format every
+ * ResourcePressureAlertEvent with memory wording, so disk events must ride an
+ * export old plugins never import (they feature-detect its absence).
+ */
+export interface ResourceDiskAlertEvent {
+  action: AlertAction;
+  snapshot: ResourceSnapshot;
+  /** Config echo so subscribers need no config read of their own. */
+  openChatAtCritical: boolean;
+}
+
+type DiskAlertSubscriber = (event: ResourceDiskAlertEvent) => void;
+
 const RESOURCE_MONITOR_STATE_KEY = Symbol.for("openclaw.resourceMonitorState");
 
 const sharedState = resolveGlobalSingleton(RESOURCE_MONITOR_STATE_KEY, () => ({
   lastSnapshot: null as ResourceSnapshot | null,
   alertSubscribers: new Set<AlertSubscriber>(),
   pressureChangeSubscribers: new Set<PressureChangeSubscriber>(),
+  diskAlertSubscribers: new Set<DiskAlertSubscriber>(),
   alertingEnabled: true,
 }));
 
@@ -194,6 +270,30 @@ function emitResourcePressureChange(snapshot: ResourceSnapshot, previous: Pressu
 }
 
 /**
+ * Subscribe to disk-pressure alert actions (episode-deduped and
+ * cooldown-gated by the monitor's disk alert tracker). Returns an
+ * unsubscribe function; subscriber errors are isolated. NOT fired for
+ * memory pressure — see ResourceDiskAlertEvent for why the registries
+ * are separate.
+ */
+export function onResourceDiskAlert(cb: DiskAlertSubscriber): () => void {
+  sharedState.diskAlertSubscribers.add(cb);
+  return () => {
+    sharedState.diskAlertSubscribers.delete(cb);
+  };
+}
+
+function emitResourceDiskAlert(event: ResourceDiskAlertEvent): void {
+  for (const subscriber of sharedState.diskAlertSubscribers) {
+    try {
+      subscriber(event);
+    } catch (err) {
+      log.warn(`disk alert subscriber failed: ${String(err)}`);
+    }
+  }
+}
+
+/**
  * A snapshot older than three sample intervals means the sampler is wedged
  * or disabled; consumers must treat resources as unknown (fail open).
  */
@@ -211,6 +311,7 @@ export function resetResourceMonitorForTests(): void {
   sharedState.lastSnapshot = null;
   sharedState.alertSubscribers.clear();
   sharedState.pressureChangeSubscribers.clear();
+  sharedState.diskAlertSubscribers.clear();
   sharedState.alertingEnabled = true;
 }
 
@@ -229,9 +330,15 @@ export type ResourceMonitor = {
 export function startResourceMonitor(opts: {
   cfg?: OpenClawConfig;
   onPressureChange?: (snapshot: ResourceSnapshot, previous: PressureState) => void;
+  /** Fired on disk-state transitions (#138 Phase 5); NOT wired to the governor. */
+  onDiskStateChange?: (snapshot: ResourceSnapshot, previousDisk: PressureState) => void;
   /** Test hooks. */
   reader?: CgroupReader;
   markerPath?: string;
+  statfs?: StatfsFn;
+  diskTargets?: typeof resolveDefaultDiskTargets;
+  diskSelfHelp?: typeof runDiskSelfHelp;
+  diskAttribution?: typeof measureDiskAttribution;
 }): ResourceMonitor {
   let resolved = resolveResourcesConfig(opts.cfg ?? safeLoadConfig());
   let reader: CgroupReader;
@@ -243,15 +350,278 @@ export function startResourceMonitor(opts: {
   }
   let tracker = new PressureTracker(resolved.thresholds);
   let alertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
+  let diskTracker = new DiskPressureTracker(resolved.disk.thresholds);
+  let diskAlertTracker = new ResourceAlertTracker({ cooldownMs: resolved.alerts.cooldownMs });
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
   let consecutiveFailures = 0;
   let lastCpu: { atMs: number; usageUsec: number; throttledUsec: number } | null = null;
   let lastMaintainMs = 0;
+  let tickCount = 0;
+  let lastDisk: DiskSnapshot | null = null;
+  let lastSelfHelpMs = 0;
   sharedState.alertingEnabled = resolved.alerts.enabled;
+
+  // Under vitest the implicit levers would touch real mounts and the real
+  // cron/session stores; tests must inject explicitly (the sentinel-writer
+  // contract from resource-safe-mode).
+  const statfsFn = opts.statfs ?? (process.env.VITEST ? null : undefined);
+  const selfHelpFn = opts.diskSelfHelp ?? (process.env.VITEST ? null : runDiskSelfHelp);
+  const attributionFn =
+    opts.diskAttribution ?? (process.env.VITEST ? null : measureDiskAttribution);
 
   const markerPath =
     opts.markerPath ?? path.join(resolveStateDir(), "resource-monitor", PRESSURE_MARKER_FILENAME);
+
+  // The tick and the detached disk leg both write the marker; serialise them
+  // so a disk-less tick write cannot land AFTER (and clobber) the disk leg's
+  // enriched write for the same moment.
+  let markerWriteChain: Promise<void> = Promise.resolve();
+  const writeMarker = (snapshot: ResourceSnapshot): Promise<void> => {
+    markerWriteChain = markerWriteChain.then(() =>
+      writeJsonAtomic(markerPath, snapshot).catch((err: unknown) => {
+        log.warn(`marker write failed: ${String(err)}`);
+      }),
+    );
+    return markerWriteChain;
+  };
+
+  /**
+   * One disk sample (#138 Phase 5): statfs the watched mounts, run the
+   * self-help maintenance pass when the raw reading lands at high or
+   * critical (space is reclaimed BEFORE anyone is alerted, then re-measured
+   * so an alert only fires if pressure persists), refresh the cached
+   * attribution under pressure, and only then commit the disk state machine.
+   *
+   * Fully isolated fail-open: an error must never feed the shared tick
+   * failure counter. Returns null when the sample errored, timed out, or
+   * read nothing — unknown is not "ok": on a null return the state machine
+   * and the disk alert tracker are NOT driven (no false recovery, no
+   * episode decay while a mount is unreadable) and the cached disk section
+   * is dropped from the snapshot rather than shown stale.
+   *
+   * The token invalidates a sample that outlived its timeout: a hung statfs
+   * resolving minutes later must not commit state over a newer sample.
+   */
+  let diskSampleToken = 0;
+
+  const sampleDisk = async (
+    atMs: number,
+  ): Promise<{ changed: boolean; previous: PressureState } | null> => {
+    if (statfsFn === null) {
+      return null;
+    }
+    const token = ++diskSampleToken;
+    try {
+      const targets = (opts.diskTargets ?? resolveDefaultDiskTargets)(resolved.disk.paths);
+      let mounts = await sampleDiskMounts(targets, statfsFn);
+      if (token !== diskSampleToken) {
+        return null;
+      }
+      if (mounts.length === 0) {
+        // Every target unreadable: unknown, never "ok" — leave the state
+        // machine and alert episode untouched, drop the stale section.
+        lastDisk = null;
+        return null;
+      }
+      let fraction = worstDiskFraction(mounts);
+
+      if (
+        selfHelpFn !== null &&
+        fraction !== null &&
+        pressureLevelIndex(levelForFraction(fraction, resolved.disk.thresholds)) >=
+          pressureLevelIndex("high") &&
+        atMs - lastSelfHelpMs >= DISK_SELF_HELP_MIN_INTERVAL_MS
+      ) {
+        lastSelfHelpMs = atMs;
+        // Individually guarded: a throwing pass (or store write) must
+        // degrade to "self-help skipped", never to "alert skipped".
+        try {
+          const selfHelp: DiskSelfHelpResult = await selfHelpFn({
+            nowMs: atMs,
+            retention: resolved.retention,
+          });
+          recordResourceEvent("disk-self-help", { ...selfHelp });
+          log.info(
+            `disk self-help pass: history pruned ${selfHelp.historyPruned}, ` +
+              `cron logs pruned ${selfHelp.cronLogsPruned}, ` +
+              `sessions WAL ${selfHelp.sessionsWalCheckpointed ? "truncated" : "skipped"}`,
+          );
+        } catch (err) {
+          log.warn(`disk self-help pass failed: ${String(err)}`);
+        }
+        if (token !== diskSampleToken) {
+          return null;
+        }
+        // Re-measure so the alert only fires if pressure persists past the
+        // pass. If the re-measure itself reads nothing, alert on the
+        // pre-pass reading — the disk WAS measured at high moments ago;
+        // staying silent on a flaky mount would be the wrong fail-open.
+        const remeasured = await sampleDiskMounts(targets, statfsFn);
+        if (token !== diskSampleToken) {
+          return null;
+        }
+        if (remeasured.length > 0) {
+          mounts = remeasured;
+          fraction = worstDiskFraction(mounts);
+        }
+      }
+
+      // Attribution BEFORE the state-machine commit: a throwing attribution
+      // seam must not eat the transition edge (the tracker would otherwise
+      // already hold the new state, and the next sample would report
+      // changed=false — the event/broadcast for the transition lost forever).
+      // Prospective level ∨ current state covers both entering pressure and
+      // the hysteresis hold.
+      let attribution: DiskUsageEntry[] | undefined = lastDisk?.attribution;
+      let attributionAtMs = lastDisk?.attributionAtMs;
+      const underPressure =
+        (fraction !== null && levelForFraction(fraction, resolved.disk.thresholds) !== "ok") ||
+        diskTracker.current !== "ok";
+      if (
+        attributionFn !== null &&
+        underPressure &&
+        (attribution === undefined || atMs - (attributionAtMs ?? 0) >= DISK_ATTRIBUTION_TTL_MS)
+      ) {
+        attribution = await attributionFn();
+        if (token !== diskSampleToken) {
+          return null;
+        }
+        attributionAtMs = atMs;
+      }
+
+      const update = diskTracker.update(fraction);
+      // A recovered disk drops its attribution: the breakdown belongs to the
+      // pressure episode, not to every healthy snapshot for days after.
+      if (update.state === "ok") {
+        attribution = undefined;
+        attributionAtMs = undefined;
+      }
+      lastDisk = {
+        state: update.state,
+        atMs,
+        fraction,
+        mounts,
+        ...(attribution !== undefined ? { attribution, attributionAtMs } : {}),
+        ...(lastSelfHelpMs > 0 ? { selfHelpAtMs: lastSelfHelpMs } : {}),
+      };
+      return { changed: update.changed, previous: update.previous };
+    } catch (err) {
+      log.warn(`disk sample failed: ${String(err)}`);
+      // Unknown, not stale: the cached section must not outlive a working
+      // sampler (a pinned "critical" from before the mount died would be a
+      // lie either way).
+      lastDisk = null;
+      return null;
+    }
+  };
+
+  /** A hung statfs/mount must not wedge the MEMORY leg of the monitor. */
+  const sampleDiskWithTimeout = async (
+    atMs: number,
+  ): Promise<{ changed: boolean; previous: PressureState } | null> => {
+    let timer: NodeJS.Timeout | null = null;
+    try {
+      return await Promise.race([
+        sampleDisk(atMs),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => {
+            // Invalidate the in-flight sample so a late resolve cannot
+            // commit state over a newer one.
+            diskSampleToken += 1;
+            lastDisk = null;
+            log.warn(
+              `disk sample timed out after ${DISK_SAMPLE_TIMEOUT_MS}ms; treating disk as unknown`,
+            );
+            resolve(null);
+          }, DISK_SAMPLE_TIMEOUT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
+    }
+  };
+
+  /**
+   * The whole disk leg, detached from the tick: sample (with the timeout),
+   * then enrich the already-published snapshot, record/broadcast a
+   * transition, drive the disk alert tracker, and refresh the marker so the
+   * ENOSPC forensics record carries the new reading. Runs concurrently with
+   * at most itself (60s cadence vs 30s cap, and the token invalidates any
+   * straggler); every failure is contained here — never the tick's counter.
+   */
+  const runDiskLeg = async (atMs: number): Promise<void> => {
+    try {
+      const diskResult = await sampleDiskWithTimeout(atMs);
+      if (diskResult === null || stopped) {
+        return;
+      }
+      const base = sharedState.lastSnapshot;
+      if (!base) {
+        return;
+      }
+      const disk = lastDisk;
+      const snapshot: ResourceSnapshot = disk ? { ...base, disk } : { ...base };
+      if (!disk) {
+        delete snapshot.disk;
+      }
+      sharedState.lastSnapshot = snapshot;
+
+      if (diskResult.changed) {
+        const diskState = disk?.state ?? "ok";
+        recordResourceEvent("disk-pressure", {
+          from: diskResult.previous,
+          to: diskState,
+          fraction: disk?.fraction ?? null,
+          mounts: disk?.mounts.map((m) => ({
+            label: m.label,
+            path: m.path,
+            fraction: Number(m.fraction.toFixed(4)),
+          })),
+          attribution: disk?.attribution?.slice(0, 3),
+        });
+        log.info(
+          `disk pressure ${diskResult.previous} -> ${diskState}` +
+            (disk?.fraction != null
+              ? ` (worst mount ${(disk.fraction * 100).toFixed(1)}% used)`
+              : ""),
+        );
+        try {
+          opts.onDiskStateChange?.(snapshot, diskResult.previous);
+        } catch (err) {
+          log.warn(`disk state change handler failed: ${String(err)}`);
+        }
+      }
+
+      // Driven only after a successful sample: an errored sample is
+      // "unknown", which must not alert (fail open) and must not advance
+      // the episode state either way.
+      if (resolved.alerts.enabled) {
+        for (const action of diskAlertTracker.update(disk?.state ?? "ok", atMs)) {
+          recordResourceEvent("disk-alert", {
+            kind: action.kind,
+            level: action.level,
+            tier: action.tier,
+            episodeId: action.episodeId,
+            persistedHigh: action.persistedHigh,
+          });
+          log.info(`disk alert: ${action.kind} at ${action.level} (episode ${action.episodeId})`);
+          emitResourceDiskAlert({
+            action,
+            snapshot,
+            openChatAtCritical: resolved.alerts.openChatAtCritical,
+          });
+        }
+      }
+
+      await writeMarker(snapshot);
+    } catch (err) {
+      log.warn(`disk leg failed: ${String(err)}`);
+    }
+  };
 
   const tick = async () => {
     try {
@@ -284,6 +654,19 @@ export function startResourceMonitor(opts: {
         limitBytes: memory.limitBytes,
       });
 
+      // Disk moves slowly: statfs every Nth tick, cached in between (the
+      // first tick samples so boot has data). Fire-and-forget: the memory
+      // leg — snapshot publish, governor edge, memory alerts, the OOM
+      // marker — must never wait on disk I/O; even the 30s sample timeout
+      // would make freshly published snapshots read stale (staleness cutoff
+      // is max(3x interval, 30s)). The continuation enriches the shared
+      // snapshot when it completes.
+      const diskDue = resolved.disk.enabled && tickCount % resolved.disk.sampleEveryTicks === 0;
+      tickCount += 1;
+      if (diskDue) {
+        void runDiskLeg(atMs);
+      }
+
       const snapshot: ResourceSnapshot = {
         v: 1,
         atMs,
@@ -303,6 +686,7 @@ export function startResourceMonitor(opts: {
         },
         topProcesses: reader.listProcesses(TOP_PROCESS_COUNT),
         projectedMsToLimit: update.projectedMsToLimit,
+        ...(lastDisk ? { disk: lastDisk } : {}),
       };
       sharedState.lastSnapshot = snapshot;
 
@@ -359,9 +743,7 @@ export function startResourceMonitor(opts: {
         }
       }
 
-      await writeJsonAtomic(markerPath, snapshot).catch((err: unknown) => {
-        log.warn(`marker write failed: ${String(err)}`);
-      });
+      await writeMarker(snapshot);
 
       if (atMs - lastMaintainMs >= MAINTENANCE_INTERVAL_MS) {
         lastMaintainMs = atMs;
@@ -432,6 +814,8 @@ export function startResourceMonitor(opts: {
       const thresholdsChanged =
         JSON.stringify(next.thresholds) !== JSON.stringify(resolved.thresholds);
       const cooldownChanged = next.alerts.cooldownMs !== resolved.alerts.cooldownMs;
+      // Both sides come from resolveResourcesConfig, so key order is stable.
+      const diskChanged = JSON.stringify(next.disk) !== JSON.stringify(resolved.disk);
       resolved = next;
       sharedState.alertingEnabled = next.alerts.enabled;
       if (thresholdsChanged) {
@@ -443,6 +827,18 @@ export function startResourceMonitor(opts: {
         // Episode/cooldown memory resets on a cooldown change; acceptable for
         // a rare operator edit.
         alertTracker = new ResourceAlertTracker({ cooldownMs: next.alerts.cooldownMs });
+        diskAlertTracker = new ResourceAlertTracker({ cooldownMs: next.alerts.cooldownMs });
+      }
+      if (diskChanged) {
+        // Re-derive from scratch: fresh state machine, drop the cached
+        // section (a disabled disk watch must disappear from the snapshot
+        // immediately, not linger stale), resample on the next tick. The
+        // token bump invalidates an in-flight sample so it cannot re-commit
+        // a section for the OLD config after this reset.
+        diskSampleToken += 1;
+        diskTracker = new DiskPressureTracker(next.disk.thresholds);
+        lastDisk = null;
+        tickCount = 0;
       }
       if (!next.enabled) {
         runGeneration += 1;
@@ -452,6 +848,11 @@ export function startResourceMonitor(opts: {
         }
       }
       if (next.enabled && !wasEnabled && !stopped) {
+        // Fresh start: an hours-old cached disk section must not be
+        // republished as current, and the first tick must sample disk.
+        diskSampleToken += 1;
+        tickCount = 0;
+        lastDisk = null;
         startChain();
       }
       // Interval changes take effect on the next schedule() naturally.

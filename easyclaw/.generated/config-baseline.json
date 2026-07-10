@@ -57192,6 +57192,120 @@
       "hasChildren": false
     },
     {
+      "path": "resources.disk",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Disk-space awareness: statfs on the state-dir and workspace mounts with its own pressure state (display + alert only — the load governor stays memory-driven), a usage breakdown of the known growers, and an automatic cleanup pass (history rollups, cron run logs, WAL truncation) that runs before any alert fires. A statfs error reads as unknown, never as full. On Kubernetes only PVC-backed mounts report truthful numbers; the default watch list stays on them.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.disk.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Enables disk sampling and disk-pressure alerts (default `true`). Memory monitoring is unaffected.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.disk.paths",
+      "kind": "core",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "storage"
+      ],
+      "help": "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.disk.paths.*",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
+      "path": "resources.disk.sampleEveryTicks",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Sample disk every Nth monitor tick (default `6` — about once a minute at the default 10s sample interval). Disk moves slowly; raise to reduce statfs calls further.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.disk.thresholds",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Disk pressure thresholds as used fractions of the mount; must be ordered elevated < high < critical.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.disk.thresholds.critical",
+      "kind": "core",
+      "type": "number",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Used fraction that enters the `critical` disk state and opens the rescue chat (default `0.95`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.disk.thresholds.elevated",
+      "kind": "core",
+      "type": "number",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Used fraction of a watched mount that enters the `elevated` disk state (default `0.80`).",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.disk.thresholds.high",
+      "kind": "core",
+      "type": "number",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "help": "Used fraction that enters the `high` disk state and triggers the automatic cleanup pass (default `0.90`).",
+      "hasChildren": false
+    },
+    {
       "path": "resources.enabled",
       "kind": "core",
       "type": "boolean",

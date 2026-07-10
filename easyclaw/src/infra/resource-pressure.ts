@@ -61,11 +61,13 @@ export interface PressureUpdate {
   slopeEscalated: boolean;
 }
 
-function levelIndex(state: PressureState): number {
+export function pressureLevelIndex(state: PressureState): number {
   return PRESSURE_LEVELS.indexOf(state);
 }
 
-function levelForFraction(fraction: number, thresholds: PressureThresholds): PressureState {
+const levelIndex = pressureLevelIndex;
+
+export function levelForFraction(fraction: number, thresholds: PressureThresholds): PressureState {
   if (fraction >= thresholds.critical) {
     return "critical";
   }
@@ -78,7 +80,7 @@ function levelForFraction(fraction: number, thresholds: PressureThresholds): Pre
   return "ok";
 }
 
-function entryThreshold(state: PressureState, thresholds: PressureThresholds): number {
+export function entryThreshold(state: PressureState, thresholds: PressureThresholds): number {
   switch (state) {
     case "elevated":
       return thresholds.elevated;

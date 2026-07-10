@@ -20,6 +20,38 @@ export interface ResourceProcess {
   rssBytes: number;
 }
 
+export interface DiskMountSample {
+  path: string;
+  /** Short display name ("state", "workspace", or the configured path). */
+  label: string;
+  totalBytes: number;
+  freeBytes: number;
+  /** used/total in 0..1. */
+  fraction: number;
+}
+
+export interface DiskUsageEntry {
+  label: string;
+  path: string;
+  bytes: number;
+  /** True when the bounded walk hit its entry budget under this label. */
+  truncated: boolean;
+}
+
+/** Disk section (#138 Phase 5); absent on older gateways = unknown. */
+export interface DiskSnapshot {
+  /** Own pressure state (worst watched mount, disk thresholds). */
+  state: PressureState;
+  /** Disk samples every Nth tick, so this can lag snapshot.atMs by ~a minute. */
+  atMs: number;
+  fraction: number | null;
+  mounts: DiskMountSample[];
+  /** Grower attribution, largest first, only present under pressure. */
+  attribution?: DiskUsageEntry[];
+  attributionAtMs?: number;
+  selfHelpAtMs?: number;
+}
+
 export interface ResourceSnapshot {
   v: 1;
   /** Server clock (ms) of the sample. Never compare to Date.now(). */
@@ -50,6 +82,7 @@ export interface ResourceSnapshot {
   /** Largest-RSS first, up to 8. */
   topProcesses: ResourceProcess[];
   projectedMsToLimit: number | null;
+  disk?: DiskSnapshot;
 }
 
 /** Payload of the `system.resources.status` RPC. */

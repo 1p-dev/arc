@@ -106,6 +106,7 @@ import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
 import {
+  installResourceDiskNotices,
   installResourceGovernorNotices,
   installResourcePressureNotices,
 } from "./resource-pressure-notices.js";
@@ -1003,6 +1004,7 @@ export async function startGatewayServer(
       });
 
   const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
+  const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
 
   const transcriptUnsub = minimalTestGateway
     ? null
@@ -1166,6 +1168,18 @@ export async function startGatewayServer(
         cfg: cfgAtStart,
         onPressureChange: (snapshot, previous) => {
           broadcast("system.resources.pressure", { snapshot, previous }, { dropIfSlow: true });
+        },
+        // Disk transitions (#138 Phase 5) ride the same broadcast so the UI
+        // updates without a poll; `previous` stays the memory state (which
+        // did not change) — consumers replace the whole snapshot anyway.
+        // Deliberately NOT wired into the governor's pressure-change
+        // registry: posture stays memory-driven.
+        onDiskStateChange: (snapshot) => {
+          broadcast(
+            "system.resources.pressure",
+            { snapshot, previous: snapshot.state },
+            { dropIfSlow: true },
+          );
         },
       });
 
@@ -1552,6 +1566,7 @@ export async function startGatewayServer(
     agentUnsub,
     heartbeatUnsub,
     resourcePressureUnsub,
+    resourceDiskUnsub,
     governorNoticesUnsub,
     governorPostureUnsub,
     transcriptUnsub,

@@ -174,11 +174,11 @@ function tooltipLabel(ts: number): string {
  *  array (never a fragment -- recharts matches direct children by type). */
 function eventLines(events: ResourceEventRow[]): JSX.Element[] {
   return events
-    .filter((e) => e.kind === "pressure" || e.kind === "boot")
+    .filter((e) => e.kind === "pressure" || e.kind === "boot" || e.kind === "disk-pressure")
     .map((e) => {
-      const label =
-        e.kind === "boot" ? "boot" : String((e.detail as { to?: unknown } | null)?.to ?? "");
-      const serious = label === "high" || label === "critical";
+      const to = String((e.detail as { to?: unknown } | null)?.to ?? "");
+      const label = e.kind === "boot" ? "boot" : e.kind === "disk-pressure" ? `disk ${to}` : to;
+      const serious = to === "high" || to === "critical";
       return (
         <ReferenceLine
           key={`evt-${e.id}`}
@@ -222,7 +222,8 @@ const SYSTEM_ASSIST_DEF = defineAssist({
   summary:
     "The System page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
-    "markers, and the processes using the most memory. The same pressure state colours the gauge chip " +
+    "markers, the processes using the most memory, and disk usage on the watched mounts with a " +
+    "breakdown of what is taking the space. The same pressure state colours the gauge chip " +
     "in the top bar on every page.",
   context:
     "The `ui-system` skill is the page layer. For a live reading or a recommendation while the operator " +
@@ -620,6 +621,100 @@ export default function SystemResources() {
               </ResponsiveContainer>
             )}
           </div>
+        </div>
+
+        {/* Disk (#138 Phase 5: live snapshot, display + alert only) */}
+        <div className="bg-card rounded-lg border border-border shadow-sm p-5">
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-sm font-semibold text-card-foreground">Disk</h2>
+            {snapshot?.disk ? (
+              <div className="flex items-center gap-2">
+                {/* Disk samples every Nth tick; surface the lag once it is
+                    clearly beyond the live sampling cadence. */}
+                {snapshot.atMs - snapshot.disk.atMs > 90_000 ? (
+                  <span className="text-[11px] text-muted-foreground">
+                    sampled {Math.round((snapshot.atMs - snapshot.disk.atMs) / 60_000)}m ago
+                  </span>
+                ) : null}
+                <StatusPill
+                  tone={stale ? "unknown" : pressureTone(snapshot.disk.state)}
+                  label={stale ? "stale" : snapshot.disk.state}
+                />
+              </div>
+            ) : null}
+          </div>
+          {!snapshot?.disk || snapshot.disk.mounts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {snapshot
+                ? "Disk usage is currently unknown — the watched mounts are unreadable, or this gateway predates disk monitoring."
+                : "No disk data available."}
+            </p>
+          ) : (
+            <div className="space-y-4">
+              <div className="space-y-3">
+                {snapshot.disk.mounts.map((mount) => {
+                  // The overall disk state IS the worst mount's state, so
+                  // only that mount's bar carries the pressure tone — a
+                  // healthy mount must not render red because a sibling
+                  // filled up.
+                  const isWorst = mount.fraction === snapshot.disk?.fraction;
+                  const tone = isWorst ? pressureTone(snapshot.disk?.state ?? "ok") : "ok";
+                  return (
+                    <div key={mount.path}>
+                      <div className="flex items-baseline justify-between text-sm">
+                        <span className="text-foreground font-medium">{mount.label}</span>
+                        <span className="text-muted-foreground tabular-nums">
+                          {formatBytes(mount.freeBytes)} free of {formatBytes(mount.totalBytes)} ·{" "}
+                          {Math.round(mount.fraction * 100)}% used
+                        </span>
+                      </div>
+                      <div
+                        className="mt-1 h-1.5 w-full rounded-full bg-muted overflow-hidden"
+                        title={mount.path}
+                      >
+                        <div
+                          className={`h-full rounded-full ${
+                            tone === "bad"
+                              ? "bg-destructive"
+                              : tone === "warn"
+                                ? "bg-[hsl(var(--status-warn))]"
+                                : "bg-[hsl(var(--status-running))]"
+                          }`}
+                          style={{ width: `${Math.min(100, Math.round(mount.fraction * 100))}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              {snapshot.disk.attribution && snapshot.disk.attribution.length > 0 ? (
+                <table className="w-full">
+                  <thead>
+                    <tr className="text-xs text-muted-foreground uppercase tracking-wider">
+                      <th className="text-left pb-3 font-medium">What's using it</th>
+                      <th className="text-right pb-3 font-medium">Size</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {snapshot.disk.attribution.map((entry) => (
+                      <tr key={entry.label} className="border-t border-border">
+                        <td
+                          className="py-2 text-sm text-foreground truncate max-w-[240px]"
+                          title={entry.path}
+                        >
+                          {entry.label}
+                        </td>
+                        <td className="py-2 text-sm text-foreground tabular-nums text-right">
+                          {formatBytes(entry.bytes)}
+                          {entry.truncated ? "+" : ""}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : null}
+            </div>
+          )}
         </div>
 
         {/* Top processes (live snapshot, display-only in v1) */}

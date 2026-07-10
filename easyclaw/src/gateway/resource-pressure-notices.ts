@@ -4,7 +4,9 @@ import {
   type GovernorPostureChangeEvent,
 } from "../infra/resource-governor.js";
 import {
+  onResourceDiskAlert,
   onResourcePressureAlert,
+  type ResourceDiskAlertEvent,
   type ResourcePressureAlertEvent,
 } from "../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -114,6 +116,134 @@ export function installResourcePressureNotices(deps?: {
     } catch (err) {
       // Fail open: a notice failure must never affect the monitor.
       log.warn(`pressure notice failed: ${String(err)}`);
+    }
+  });
+}
+
+function humanBytes(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes)) {
+    return "unknown";
+  }
+  const gib = bytes / 1024 ** 3;
+  if (gib >= 10) {
+    return `${Math.round(gib)} GiB`;
+  }
+  if (gib >= 1) {
+    return `${gib.toFixed(1)} GiB`;
+  }
+  return `${Math.round(bytes / 1024 ** 2)} MiB`;
+}
+
+export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
+  text: string;
+  severity: SystemSeverity;
+} {
+  const { action, snapshot } = event;
+  if (action.kind === "recovered") {
+    return { text: "Disk pressure cleared; usage is back within limits.", severity: "info" };
+  }
+  const disk = snapshot.disk;
+  const worst = disk?.mounts.reduce(
+    (acc: (typeof disk.mounts)[number] | null, mount) =>
+      acc === null || mount.fraction > acc.fraction ? mount : acc,
+    null,
+  );
+  const usage = worst
+    ? `${Math.round(worst.fraction * 100)}% used on the ${worst.label} mount ` +
+      `(${humanBytes(worst.freeBytes)} free of ${humanBytes(worst.totalBytes)})`
+    : "usage unknown";
+  // The attribution table is what makes the alert actionable: "93% full" is
+  // useless without "of which media is 2.1 GiB".
+  const attribution = disk?.attribution?.slice(0, 5) ?? [];
+  const table =
+    attribution.length > 0
+      ? `\nLargest consumers:\n${attribution
+          .map(
+            (entry) => `- ${entry.label}: ${humanBytes(entry.bytes)}${entry.truncated ? "+" : ""}`,
+          )
+          .join("\n")}`
+      : "";
+  const selfHelpNote = disk?.selfHelpAtMs
+    ? " An automatic cleanup pass (history rollups, cron run logs, WAL truncation) has already run."
+    : "";
+  if (action.kind === "open-chat") {
+    // Honest per level: open-chat also fires when "high" persists 5+
+    // minutes, well below the critical threshold.
+    const lead = action.persistedHigh
+      ? `Disk usage has stayed high: ${usage}.`
+      : `Disk critically full: ${usage}.`;
+    // "Requesting", not "opening": the chat/notification legs live in the
+    // plugin behind the feature-detected disk seam — an older plugin never
+    // performs them, and this card must not claim an action that may not
+    // have happened (new-gateway/old-plugin skew is sanctioned degradation).
+    const engagement = event.openChatAtCritical
+      ? " Requesting a resource-guard chat with the main agent to free space."
+      : ' Requesting a "Free disk space" notification for the inbox.';
+    return {
+      text: `${lead}${selfHelpNote}${engagement}${table}`,
+      severity: action.persistedHigh ? "warn" : "error",
+    };
+  }
+  switch (action.level) {
+    case "critical":
+      return {
+        text: `Disk critically full: ${usage}.${selfHelpNote}${table}`,
+        severity: "error",
+      };
+    case "high":
+      return {
+        text: `Disk space running low: ${usage}.${selfHelpNote}${table}`,
+        severity: "warn",
+      };
+    default:
+      return {
+        text: `Disk usage elevated: ${usage}.`,
+        severity: "info",
+      };
+  }
+}
+
+/**
+ * Subscribe disk-pressure alerts (#138 Phase 5) to main-session transcript
+ * notices. Reuses the resource-pressure entry type (a new type would be
+ * silently degraded by older readers) with a distinct rollup/idempotency
+ * namespace so disk and memory cards never roll up together.
+ */
+export function installResourceDiskNotices(deps?: {
+  append?: typeof appendSystemEntry;
+  resolveSessionKey?: () => string;
+}): () => void {
+  const append = deps?.append ?? appendSystemEntry;
+  const resolveSessionKey = deps?.resolveSessionKey ?? resolveMainSessionKeyFromConfig;
+  return onResourceDiskAlert((event) => {
+    try {
+      const { text, severity } = formatDiskPressureNotice(event);
+      const result = append({
+        sessionKey: resolveSessionKey(),
+        type: "resource-pressure",
+        severity,
+        text,
+        rollupKey: "resource:disk",
+        // Sample-timestamp salt, never per-boot counters (see the memory
+        // installer above for why).
+        idempotencyKey: `resource-disk:${event.snapshot.atMs}:${event.action.kind}:${event.action.level}`,
+        data: {
+          kind: event.action.kind,
+          level: event.action.level,
+          episodeId: event.action.episodeId,
+          fraction: event.snapshot.disk?.fraction ?? null,
+          mounts: event.snapshot.disk?.mounts,
+          attribution: event.snapshot.disk?.attribution?.slice(0, 5),
+        },
+      });
+      if (!result.ok) {
+        log.warn(`disk notice not written: ${result.error ?? "unknown"}`);
+      }
+    } catch (err) {
+      // Fail open: a notice failure must never affect the monitor — and at
+      // disk-critical this write may well fail; the operator-channel and
+      // broadcast legs carry the alert regardless.
+      log.warn(`disk notice failed: ${String(err)}`);
     }
   });
 }

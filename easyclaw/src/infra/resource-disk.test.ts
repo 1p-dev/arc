@@ -1,0 +1,277 @@
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { appendCronRunLog, pruneAllCronRunLogs } from "../cron/run-log.js";
+import {
+  DiskPressureTracker,
+  measureDiskAttribution,
+  runDiskSelfHelp,
+  sampleDiskMounts,
+  worstDiskFraction,
+  type DiskMountTarget,
+  type StatfsFn,
+} from "./resource-disk.js";
+
+const tempDirs: string[] = [];
+
+async function makeTempDir(prefix: string): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+});
+
+describe("DiskPressureTracker", () => {
+  it("maps fractions to states with the disk thresholds", () => {
+    const tracker = new DiskPressureTracker();
+    expect(tracker.update(0.5).state).toBe("ok");
+    expect(tracker.update(0.8).state).toBe("elevated");
+    expect(tracker.update(0.9).state).toBe("high");
+    expect(tracker.update(0.95).state).toBe("critical");
+  });
+
+  it("escalates immediately across multiple levels", () => {
+    const tracker = new DiskPressureTracker();
+    const update = tracker.update(0.96);
+    expect(update.state).toBe("critical");
+    expect(update.previous).toBe("ok");
+    expect(update.changed).toBe(true);
+  });
+
+  it("de-escalates one level per sample and only past the 0.03 exit margin", () => {
+    const tracker = new DiskPressureTracker();
+    tracker.update(0.96); // critical
+    // Just below the critical entry threshold but inside the margin: stays.
+    expect(tracker.update(0.93).state).toBe("critical");
+    // Past the margin (0.95 - 0.03): one level down only.
+    expect(tracker.update(0.91).state).toBe("high");
+    // Far below everything: still one level per sample.
+    expect(tracker.update(0.1).state).toBe("elevated");
+    expect(tracker.update(0.1).state).toBe("ok");
+  });
+
+  it("fails open to ok on an unknown fraction", () => {
+    const tracker = new DiskPressureTracker();
+    tracker.update(0.96);
+    const update = tracker.update(null);
+    expect(update.state).toBe("ok");
+    expect(update.changed).toBe(true);
+  });
+
+  it("honours custom thresholds", () => {
+    const tracker = new DiskPressureTracker({ elevated: 0.5, high: 0.6, critical: 0.7 });
+    expect(tracker.update(0.55).state).toBe("elevated");
+    expect(tracker.update(0.65).state).toBe("high");
+  });
+});
+
+describe("sampleDiskMounts", () => {
+  it("samples targets and computes the used fraction", async () => {
+    const dir = await makeTempDir("disk-sample-");
+    const statfs: StatfsFn = async () => ({ totalBytes: 100, freeBytes: 25 });
+    const samples = await sampleDiskMounts([{ path: dir, label: "state" }], statfs);
+    expect(samples).toHaveLength(1);
+    expect(samples[0]).toMatchObject({ label: "state", totalBytes: 100, freeBytes: 25 });
+    expect(samples[0].fraction).toBeCloseTo(0.75);
+  });
+
+  it("dedupes targets that share a filesystem device", async () => {
+    const dir = await makeTempDir("disk-dedupe-");
+    const sub = path.join(dir, "sub");
+    await fs.mkdir(sub);
+    const statfs: StatfsFn = async () => ({ totalBytes: 100, freeBytes: 50 });
+    const samples = await sampleDiskMounts(
+      [
+        { path: dir, label: "state" },
+        { path: sub, label: "workspace" },
+      ],
+      statfs,
+    );
+    // Same temp filesystem: the second target is the same device.
+    expect(samples).toHaveLength(1);
+    expect(samples[0].label).toBe("state");
+  });
+
+  it("fails open per target: missing paths and statfs errors are dropped", async () => {
+    const dir = await makeTempDir("disk-failopen-");
+    let calls = 0;
+    const statfs: StatfsFn = async (p) => {
+      calls += 1;
+      if (p === dir) {
+        throw new Error("statfs exploded");
+      }
+      return { totalBytes: 100, freeBytes: 50 };
+    };
+    const targets: DiskMountTarget[] = [
+      { path: dir, label: "state" },
+      { path: path.join(dir, "does-not-exist"), label: "missing" },
+    ];
+    const samples = await sampleDiskMounts(targets, statfs);
+    expect(samples).toHaveLength(0);
+    // The missing path never reached statfs (stat failed first).
+    expect(calls).toBe(1);
+  });
+
+  it("drops unusable readings and clamps free above total", async () => {
+    const dir = await makeTempDir("disk-clamp-");
+    const zero: StatfsFn = async () => ({ totalBytes: 0, freeBytes: 0 });
+    expect(await sampleDiskMounts([{ path: dir, label: "a" }], zero)).toHaveLength(0);
+    const overFree: StatfsFn = async () => ({ totalBytes: 100, freeBytes: 150 });
+    const samples = await sampleDiskMounts([{ path: dir, label: "a" }], overFree);
+    expect(samples[0].freeBytes).toBe(100);
+    expect(samples[0].fraction).toBe(0);
+  });
+
+  it("worstDiskFraction picks the fullest mount", () => {
+    expect(worstDiskFraction([])).toBeNull();
+    expect(
+      worstDiskFraction([
+        { path: "/a", label: "a", totalBytes: 100, freeBytes: 50, fraction: 0.5 },
+        { path: "/b", label: "b", totalBytes: 100, freeBytes: 10, fraction: 0.9 },
+      ]),
+    ).toBe(0.9);
+  });
+});
+
+describe("measureDiskAttribution", () => {
+  it("sums the known growers, largest first, ignoring symlinks", async () => {
+    const stateDir = await makeTempDir("disk-attr-");
+    await fs.mkdir(path.join(stateDir, "media"));
+    await fs.writeFile(path.join(stateDir, "media", "big.bin"), Buffer.alloc(10_000));
+    await fs.mkdir(path.join(stateDir, "agents", "main", "sessions"), { recursive: true });
+    await fs.writeFile(
+      path.join(stateDir, "agents", "main", "sessions", "t.jsonl"),
+      Buffer.alloc(2_000),
+    );
+    await fs.writeFile(path.join(stateDir, "sessions.db"), Buffer.alloc(500));
+    try {
+      await fs.symlink(path.join(stateDir, "media"), path.join(stateDir, "logs"));
+    } catch {
+      // Symlink creation may need privileges on Windows; the walk skips
+      // symlinks either way, this just strengthens the assertion when it can.
+    }
+    const entries = await measureDiskAttribution({ stateDir });
+    const labels = entries.map((entry) => entry.label);
+    expect(labels[0]).toBe("media");
+    expect(entries[0].bytes).toBe(10_000);
+    expect(labels).toContain("sessions");
+    expect(labels).toContain("databases");
+    // The symlinked logs dir must not double-count media.
+    const logs = entries.find((entry) => entry.label === "logs");
+    expect(logs).toBeUndefined();
+  });
+
+  it("marks entries truncated when the entry budget runs out", async () => {
+    const stateDir = await makeTempDir("disk-attr-budget-");
+    const media = path.join(stateDir, "media");
+    await fs.mkdir(media);
+    for (let i = 0; i < 20; i++) {
+      await fs.writeFile(path.join(media, `f${i}.bin`), Buffer.alloc(10));
+    }
+    const entries = await measureDiskAttribution({ stateDir, entryBudget: 5 });
+    const mediaEntry = entries.find((entry) => entry.label === "media");
+    expect(mediaEntry?.truncated).toBe(true);
+  });
+
+  it("marks entries truncated when the time budget runs out", async () => {
+    const stateDir = await makeTempDir("disk-attr-time-");
+    const media = path.join(stateDir, "media");
+    await fs.mkdir(media);
+    await fs.writeFile(path.join(media, "f.bin"), Buffer.alloc(10));
+    const entries = await measureDiskAttribution({ stateDir, timeBudgetMs: -1 });
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.every((entry) => entry.truncated)).toBe(true);
+    expect(entries.every((entry) => entry.bytes === 0)).toBe(true);
+  });
+
+  it("includes per-agent workspace-<id> dirs under the state dir", async () => {
+    const stateDir = await makeTempDir("disk-attr-ws-");
+    const agentWs = path.join(stateDir, "workspace-agent1");
+    await fs.mkdir(agentWs);
+    await fs.writeFile(path.join(agentWs, "clone.bin"), Buffer.alloc(5_000));
+    const entries = await measureDiskAttribution({ stateDir });
+    const workspace = entries.find((entry) => entry.label === "workspace");
+    expect(workspace?.bytes).toBe(5_000);
+  });
+});
+
+describe("pruneAllCronRunLogs", () => {
+  it("shrinks oversized logs, leaves small ones, ignores non-jsonl files", async () => {
+    const cronDir = await makeTempDir("disk-cron-");
+    const storePath = path.join(cronDir, "jobs.json");
+    const runsDir = path.join(cronDir, "runs");
+    await fs.mkdir(runsDir);
+    const bigLines = Array.from({ length: 100 }, (_, i) =>
+      JSON.stringify({ i, pad: "x".repeat(100) }),
+    );
+    await fs.writeFile(path.join(runsDir, "big.jsonl"), `${bigLines.join("\n")}\n`);
+    await fs.writeFile(path.join(runsDir, "small.jsonl"), `${JSON.stringify({ ok: 1 })}\n`);
+    await fs.writeFile(path.join(runsDir, "not-a-log.txt"), "x".repeat(20_000));
+
+    const pruned = await pruneAllCronRunLogs({ storePath, maxBytes: 1_000, keepLines: 10 });
+    expect(pruned).toBe(1);
+
+    const big = await fs.readFile(path.join(runsDir, "big.jsonl"), "utf-8");
+    expect(big.trim().split("\n")).toHaveLength(10);
+    const untouched = await fs.stat(path.join(runsDir, "not-a-log.txt"));
+    expect(untouched.size).toBe(20_000);
+  });
+
+  it("returns 0 when the runs dir does not exist", async () => {
+    const cronDir = await makeTempDir("disk-cron-empty-");
+    expect(await pruneAllCronRunLogs({ storePath: path.join(cronDir, "jobs.json") })).toBe(0);
+  });
+
+  it("serialises with concurrent appends instead of dropping them", async () => {
+    const cronDir = await makeTempDir("disk-cron-race-");
+    const storePath = path.join(cronDir, "jobs.json");
+    const logPath = path.join(cronDir, "runs", "job.jsonl");
+    await fs.mkdir(path.dirname(logPath), { recursive: true });
+    await fs.writeFile(
+      logPath,
+      `${Array.from({ length: 50 }, (_, i) => JSON.stringify({ i })).join("\n")}\n`,
+    );
+    const append = appendCronRunLog(
+      logPath,
+      { atMs: 1, jobId: "job", action: "finished" } as never,
+      { maxBytes: 10_000_000, keepLines: 10_000 },
+    );
+    const sweep = pruneAllCronRunLogs({ storePath, maxBytes: 100, keepLines: 5 });
+    await Promise.all([append, sweep]);
+    const lines = (await fs.readFile(logPath, "utf-8")).trim().split("\n");
+    // Whatever the interleaving, the file is valid JSONL and bounded.
+    expect(lines.length).toBeLessThanOrEqual(6);
+    for (const line of lines) {
+      expect(() => JSON.parse(line)).not.toThrow();
+    }
+  });
+});
+
+describe("runDiskSelfHelp", () => {
+  it("never throws and reports each lever individually", async () => {
+    const cronDir = await makeTempDir("disk-selfhelp-");
+    const storePath = path.join(cronDir, "jobs.json");
+    const runsDir = path.join(cronDir, "runs");
+    await fs.mkdir(runsDir);
+    await fs.writeFile(
+      path.join(runsDir, "job.jsonl"),
+      `${Array.from({ length: 100 }, (_, i) => JSON.stringify({ i, pad: "x".repeat(100) })).join("\n")}\n`,
+    );
+    const result = await runDiskSelfHelp({ nowMs: Date.now(), cronStorePath: storePath });
+    expect(result.errors).toEqual([]);
+    // maxBytes defaults are large; the log is small enough to survive — the
+    // lever ran without error, which is what this asserts.
+    expect(result.cronLogsPruned).toBeGreaterThanOrEqual(0);
+    expect(typeof result.sessionsWalCheckpointed).toBe("boolean");
+  });
+
+  it("skips the cron sweep under vitest when no explicit store path is given", async () => {
+    const result = await runDiskSelfHelp({ nowMs: Date.now() });
+    expect(result.cronLogsPruned).toBe(0);
+    expect(result.errors).toEqual([]);
+  });
+});

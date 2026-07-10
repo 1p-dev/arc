@@ -9610,6 +9610,49 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          disk: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              sampleEveryTicks: {
+                type: "integer",
+                minimum: 1,
+                maximum: 360,
+              },
+              thresholds: {
+                type: "object",
+                properties: {
+                  elevated: {
+                    type: "number",
+                    exclusiveMinimum: 0,
+                    exclusiveMaximum: 1,
+                  },
+                  high: {
+                    type: "number",
+                    exclusiveMinimum: 0,
+                    exclusiveMaximum: 1,
+                  },
+                  critical: {
+                    type: "number",
+                    exclusiveMinimum: 0,
+                    exclusiveMaximum: 1,
+                  },
+                },
+                additionalProperties: false,
+              },
+              paths: {
+                maxItems: 8,
+                type: "array",
+                items: {
+                  type: "string",
+                  minLength: 1,
+                },
+              },
+            },
+            additionalProperties: false,
+          },
         },
         additionalProperties: false,
       },
@@ -16497,6 +16540,38 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "resources.safeMode.holdMinutes": {
       help: "Minutes a (non-locked) safe-mode hold lasts before it self-releases (default `10`). The hold always decays on its own — only the repeat-breaker lock waits for an operator.",
       tags: ["advanced"],
+    },
+    "resources.disk": {
+      help: "Disk-space awareness: statfs on the state-dir and workspace mounts with its own pressure state (display + alert only — the load governor stays memory-driven), a usage breakdown of the known growers, and an automatic cleanup pass (history rollups, cron run logs, WAL truncation) that runs before any alert fires. A statfs error reads as unknown, never as full. On Kubernetes only PVC-backed mounts report truthful numbers; the default watch list stays on them.",
+      tags: ["advanced"],
+    },
+    "resources.disk.enabled": {
+      help: "Enables disk sampling and disk-pressure alerts (default `true`). Memory monitoring is unaffected.",
+      tags: ["advanced"],
+    },
+    "resources.disk.sampleEveryTicks": {
+      help: "Sample disk every Nth monitor tick (default `6` — about once a minute at the default 10s sample interval). Disk moves slowly; raise to reduce statfs calls further.",
+      tags: ["advanced"],
+    },
+    "resources.disk.thresholds": {
+      help: "Disk pressure thresholds as used fractions of the mount; must be ordered elevated < high < critical.",
+      tags: ["advanced"],
+    },
+    "resources.disk.thresholds.elevated": {
+      help: "Used fraction of a watched mount that enters the `elevated` disk state (default `0.80`).",
+      tags: ["advanced"],
+    },
+    "resources.disk.thresholds.high": {
+      help: "Used fraction that enters the `high` disk state and triggers the automatic cleanup pass (default `0.90`).",
+      tags: ["advanced"],
+    },
+    "resources.disk.thresholds.critical": {
+      help: "Used fraction that enters the `critical` disk state and opens the rescue chat (default `0.95`).",
+      tags: ["advanced"],
+    },
+    "resources.disk.paths": {
+      help: "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
+      tags: ["storage"],
     },
     "models.providers.*.headers.*": {
       sensitive: true,

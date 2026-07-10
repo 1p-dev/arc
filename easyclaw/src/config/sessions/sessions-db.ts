@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { resolveStateDir } from "../paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { requireNodeSqlite } from "../../memory/sqlite.js";
+import { resolveStateDir } from "../paths.js";
 import { migrateSessionEntryInPlace } from "./store-migrations.js";
 import type { SessionEntry } from "./types.js";
 
@@ -251,10 +251,9 @@ export function dbReadAllEntries(storePath: string): Record<string, SessionEntry
   // converted to point queries. Off unless the env var is set; never throws.
   const dbg = process.env.EASY_SESSION_READALL_DEBUG ? process.hrtime.bigint() : null;
   let count = 0;
-  for (const row of stmt(
-    s,
-    `SELECT session_key, data_json FROM sessions WHERE agent_id = ?`,
-  ).all(ns) as Array<{ session_key: string; data_json: string }>) {
+  for (const row of stmt(s, `SELECT session_key, data_json FROM sessions WHERE agent_id = ?`).all(
+    ns,
+  ) as Array<{ session_key: string; data_json: string }>) {
     const entry = deserializeEntry(row.data_json);
     if (entry) {
       out[row.session_key] = entry;
@@ -280,10 +279,10 @@ export function dbReadEntry(storePath: string, sessionKey: string): SessionEntry
     return undefined;
   }
   const ns = sessionStoreNamespace(storePath);
-  const row = stmt(
-    s,
-    `SELECT data_json FROM sessions WHERE agent_id = ? AND session_key = ?`,
-  ).get(ns, sessionKey) as { data_json: string } | undefined;
+  const row = stmt(s, `SELECT data_json FROM sessions WHERE agent_id = ? AND session_key = ?`).get(
+    ns,
+    sessionKey,
+  ) as { data_json: string } | undefined;
   return row ? deserializeEntry(row.data_json) : undefined;
 }
 
@@ -322,10 +321,10 @@ export function dbReadUpdatedAt(storePath: string, sessionKey: string): number |
     return undefined;
   }
   const ns = sessionStoreNamespace(storePath);
-  const row = stmt(
-    s,
-    `SELECT updated_at FROM sessions WHERE agent_id = ? AND session_key = ?`,
-  ).get(ns, sessionKey) as { updated_at: number } | undefined;
+  const row = stmt(s, `SELECT updated_at FROM sessions WHERE agent_id = ? AND session_key = ?`).get(
+    ns,
+    sessionKey,
+  ) as { updated_at: number } | undefined;
   return row ? Number(row.updated_at) : undefined;
 }
 
@@ -470,10 +469,7 @@ export function dbDeleteKeys(storePath: string, keys: readonly string[]): number
  * mutator path) and by the one-time JSON import. Only the rare/maintenance and
  * migration paths pay the O(n); the hot path uses `dbUpsertEntry`.
  */
-export function dbReplaceAllEntries(
-  storePath: string,
-  store: Record<string, SessionEntry>,
-): void {
+export function dbReplaceAllEntries(storePath: string, store: Record<string, SessionEntry>): void {
   const s = open();
   if (!s) {
     return;
@@ -491,7 +487,9 @@ export function dbReplaceAllEntries(
     }
     // Delete rows that are no longer present in the map (handles maintenance
     // deletions + key renames performed by whole-map mutators).
-    const existing = stmt(s, `SELECT session_key FROM sessions WHERE agent_id = ?`).all(ns) as Array<{
+    const existing = stmt(s, `SELECT session_key FROM sessions WHERE agent_id = ?`).all(
+      ns,
+    ) as Array<{
       session_key: string;
     }>;
     const del = stmt(s, `DELETE FROM sessions WHERE agent_id = ? AND session_key = ?`);
@@ -629,4 +627,47 @@ export function dbSetMeta(key: string, value: string): void {
 /** Marker key for the one-time JSON import, per namespace. */
 export function migrationMarkerKey(storePath: string): string {
   return `migrated_from_json:${sessionStoreNamespace(storePath)}`;
+}
+
+/**
+ * Only truncate a WAL that is actually worth the pause: the TRUNCATE
+ * checkpoint is a synchronous exec on the shared connection (busy_timeout
+ * 5000), so it can block the gateway event loop for seconds — acceptable to
+ * reclaim tens of MB under disk pressure, not for an already-small WAL.
+ */
+const WAL_CHECKPOINT_MIN_BYTES = 4 * 1024 * 1024;
+
+/**
+ * Best-effort WAL truncation for the sessions store, used by the disk-pressure
+ * self-help pass (#138 Phase 5). Fail-open: returns false when the store file
+ * does not exist (never creates one as a side effect), when the WAL is too
+ * small to bother, when the store is unavailable, or when the checkpoint
+ * cannot run; never throws. A busy checkpoint is harmless — the next pass
+ * retries.
+ */
+export function checkpointSessionsDbWal(): boolean {
+  const file = sessionsDbPath();
+  if (file !== ":memory:") {
+    if (!fs.existsSync(file)) {
+      return false;
+    }
+    try {
+      if (fs.statSync(`${file}-wal`).size < WAL_CHECKPOINT_MIN_BYTES) {
+        return false;
+      }
+    } catch {
+      // No WAL file: nothing to truncate.
+      return false;
+    }
+  }
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  try {
+    s.db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+    return true;
+  } catch {
+    return false;
+  }
 }

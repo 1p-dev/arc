@@ -184,30 +184,52 @@ function stmt(s: StoreState, sql: string): ReturnType<DatabaseSync["prepare"]> {
 
 // ── Writes ───────────────────────────────────────────────────────────────────
 
+// Writes must NEVER throw into the caller: they run inside the monitor's tick,
+// BEFORE alert emission, and the likeliest write failure (SQLITE_FULL — the
+// history db lives on the very state-dir mount Phase 5 watches) coincides with
+// exactly the incident being alerted on. A throwing write would swallow the
+// alert and, after five ticks, disable the whole monitor. Rate-limit the warn
+// so a full disk does not also flood the log every 10s.
+
+let lastWriteWarnMs = 0;
+
+function warnWriteFailure(what: string, err: unknown): void {
+  const now = Date.now();
+  if (now - lastWriteWarnMs < 60_000) {
+    return;
+  }
+  lastWriteWarnMs = now;
+  log.warn(`resource store ${what} failed (dropped): ${String(err)}`);
+}
+
 export function recordResourceSample(sample: ResourceSampleRow): void {
   const s = open();
   if (!s) {
     return;
   }
-  stmt(
-    s,
-    `INSERT OR REPLACE INTO resource_samples
-       (resolution, ts, mem_used, mem_peak, mem_limit, cpu_pct, cpu_throttled_pct,
-        active_tasks, queued_tasks, proc_count, state_level)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    RESOLUTION_RAW,
-    sample.atMs,
-    sample.memUsedBytes,
-    sample.memPeakBytes ?? sample.memUsedBytes,
-    sample.memLimitBytes,
-    sample.cpuPercent,
-    sample.cpuThrottledPercent,
-    sample.activeTasks,
-    sample.queuedTasks,
-    sample.processCount,
-    sample.stateLevel,
-  );
+  try {
+    stmt(
+      s,
+      `INSERT OR REPLACE INTO resource_samples
+         (resolution, ts, mem_used, mem_peak, mem_limit, cpu_pct, cpu_throttled_pct,
+          active_tasks, queued_tasks, proc_count, state_level)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      RESOLUTION_RAW,
+      sample.atMs,
+      sample.memUsedBytes,
+      sample.memPeakBytes ?? sample.memUsedBytes,
+      sample.memLimitBytes,
+      sample.cpuPercent,
+      sample.cpuThrottledPercent,
+      sample.activeTasks,
+      sample.queuedTasks,
+      sample.processCount,
+      sample.stateLevel,
+    );
+  } catch (err) {
+    warnWriteFailure("sample write", err);
+  }
 }
 
 export function recordResourceEvent(kind: string, detail?: Record<string, unknown>): void {
@@ -215,11 +237,15 @@ export function recordResourceEvent(kind: string, detail?: Record<string, unknow
   if (!s) {
     return;
   }
-  stmt(s, `INSERT INTO resource_events (ts, kind, detail_json) VALUES (?, ?, ?)`).run(
-    Date.now(),
-    kind,
-    detail ? JSON.stringify(detail) : null,
-  );
+  try {
+    stmt(s, `INSERT INTO resource_events (ts, kind, detail_json) VALUES (?, ?, ?)`).run(
+      Date.now(),
+      kind,
+      detail ? JSON.stringify(detail) : null,
+    );
+  } catch (err) {
+    warnWriteFailure(`event write (${kind})`, err);
+  }
 }
 
 // ── Reads ────────────────────────────────────────────────────────────────────
@@ -371,27 +397,40 @@ export function maintainResourceStore(params?: {
   const nowMs = params?.nowMs ?? Date.now();
   const retention = { ...DEFAULT_RESOURCE_RETENTION, ...params?.retention };
 
-  const rolledMinute = rollupInto(s, RESOLUTION_RAW, RESOLUTION_MINUTE, nowMs);
-  const rolledTenMinute = rollupInto(s, RESOLUTION_MINUTE, RESOLUTION_TEN_MINUTES, nowMs);
-
-  const hour = 60 * 60 * 1000;
-  const cutoffs: Array<[number, number]> = [
-    [RESOLUTION_RAW, nowMs - retention.rawHours * hour],
-    [RESOLUTION_MINUTE, nowMs - retention.minuteHours * hour],
-    [RESOLUTION_TEN_MINUTES, nowMs - retention.tenMinuteDays * 24 * hour],
-  ];
+  // Same never-throw contract as the writes: this runs both in the tick and
+  // as a disk self-help lever, where SQLITE_FULL is a live possibility (even
+  // a DELETE can fail there — it needs journal space). Each stage is guarded
+  // so a failing rollup still lets retention and the WAL truncate run.
+  let rolledMinute = 0;
+  let rolledTenMinute = 0;
   let pruned = 0;
-  for (const [resolution, cutoff] of cutoffs) {
-    const result = stmt(s, `DELETE FROM resource_samples WHERE resolution = ? AND ts < ?`).run(
-      resolution,
-      cutoff,
-    );
-    pruned += Number(result.changes ?? 0);
+  try {
+    rolledMinute = rollupInto(s, RESOLUTION_RAW, RESOLUTION_MINUTE, nowMs);
+    rolledTenMinute = rollupInto(s, RESOLUTION_MINUTE, RESOLUTION_TEN_MINUTES, nowMs);
+  } catch (err) {
+    warnWriteFailure("rollup", err);
   }
-  // Events share the longest retention window.
-  const eventsCutoff = nowMs - retention.tenMinuteDays * 24 * hour;
-  const eventsResult = stmt(s, `DELETE FROM resource_events WHERE ts < ?`).run(eventsCutoff);
-  pruned += Number(eventsResult.changes ?? 0);
+  try {
+    const hour = 60 * 60 * 1000;
+    const cutoffs: Array<[number, number]> = [
+      [RESOLUTION_RAW, nowMs - retention.rawHours * hour],
+      [RESOLUTION_MINUTE, nowMs - retention.minuteHours * hour],
+      [RESOLUTION_TEN_MINUTES, nowMs - retention.tenMinuteDays * 24 * hour],
+    ];
+    for (const [resolution, cutoff] of cutoffs) {
+      const result = stmt(s, `DELETE FROM resource_samples WHERE resolution = ? AND ts < ?`).run(
+        resolution,
+        cutoff,
+      );
+      pruned += Number(result.changes ?? 0);
+    }
+    // Events share the longest retention window.
+    const eventsCutoff = nowMs - retention.tenMinuteDays * 24 * hour;
+    const eventsResult = stmt(s, `DELETE FROM resource_events WHERE ts < ?`).run(eventsCutoff);
+    pruned += Number(eventsResult.changes ?? 0);
+  } catch (err) {
+    warnWriteFailure("retention prune", err);
+  }
 
   try {
     s.db.exec("PRAGMA optimize;");

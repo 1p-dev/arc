@@ -657,19 +657,35 @@ function buildResourcePressureSection(): string[] {
     return [];
   }
   const snapshot = getResourceMonitorSnapshot();
-  if (!snapshot || isResourceSnapshotStale(snapshot) || snapshot.state === "ok") {
+  if (!snapshot || isResourceSnapshotStale(snapshot)) {
     return [];
   }
-  const directive =
+  const memoryDirective =
     snapshot.state === "critical"
       ? "Memory is CRITICALLY low. Do not spawn subagents or start new background work. Finish or checkpoint what is running; pause or cancel background jobs if needed. Load the resource-guard skill if you need the shedding playbook."
       : snapshot.state === "high"
         ? "Memory is high. Do not spawn subagents or launch memory-heavy commands; prefer finishing current work over starting more."
-        : "Memory is elevated. Prefer sequential over parallel for heavy work and re-check before large fan-outs.";
+        : snapshot.state === "elevated"
+          ? "Memory is elevated. Prefer sequential over parallel for heavy work and re-check before large fan-outs."
+          : null;
+  // Disk (#138 Phase 5): same coarse-stable contract, keyed only on the disk
+  // state. Elevated stays silent -- disk moves slowly and the operator card
+  // already fired; the model only needs to change behaviour from high up.
+  const diskState = snapshot.disk?.state;
+  const diskDirective =
+    diskState === "critical"
+      ? "Disk space is CRITICALLY low. Do not write large files or download media. Free space first: load the resource-guard skill for the disk playbook (prune caches, old logs, temporary files)."
+      : diskState === "high"
+        ? "Disk space is running low. Prefer cleanup over new large writes; avoid downloading or generating big files."
+        : null;
+  if (memoryDirective === null && diskDirective === null) {
+    return [];
+  }
   return [
     "",
     "## Resource Pressure",
-    directive,
+    ...(memoryDirective ? [memoryDirective] : []),
+    ...(diskDirective ? [diskDirective] : []),
     "Use the resource status tool for live numbers before heavy work.",
   ];
 }
