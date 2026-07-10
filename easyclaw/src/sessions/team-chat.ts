@@ -186,7 +186,13 @@ export function applyTeamChatToPersistedMessage(
   }
   const role = raw.role;
   if (role === "user") {
-    return { ...raw, teamChat: context.record } as unknown as AgentMessage;
+    return {
+      ...raw,
+      teamChat: {
+        ...context.record,
+        runId: context.runId ?? context.record.runId,
+      },
+    } as unknown as AgentMessage;
   }
   if (role !== "assistant" || context.captureReply !== true || !isFinalAssistantReply(message)) {
     return message;

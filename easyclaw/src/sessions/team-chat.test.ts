@@ -31,7 +31,7 @@ describe("team chat transcript metadata", () => {
   it("attaches incoming metadata to the persisted user message", () => {
     const message = applyTeamChatToPersistedMessage(
       { role: "user", content: "Please inspect this.", timestamp: 123 },
-      { record: incoming, captureReply: true, runId: "run-1" },
+      { record: { ...incoming, runId: "provisional-run" }, captureReply: true, runId: "run-1" },
     ) as unknown as Record<string, unknown>;
     expect(message.teamChat).toEqual(incoming);
   });
