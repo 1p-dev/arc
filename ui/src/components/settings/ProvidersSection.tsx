@@ -904,15 +904,6 @@ export function ProvidersSection({
             Providers may expire; use the refresh button if you have problems. Drag to reorder —
             when no model selections are made, providers are chosen in this order.
           </p>
-          {hasAccountGroups && (
-            <div className="mt-2 flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5 text-xs font-medium leading-snug text-muted-foreground">
-              <Info className="h-3.5 w-3.5 shrink-0" />
-              <span>
-                Chained accounts of a provider are tried top to bottom with your selected model
-                before another model is used.
-              </span>
-            </div>
-          )}
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {/* Cost tip — tucked behind a subtle lightbulb so it's available
@@ -946,6 +937,20 @@ export function ProvidersSection({
           <ProviderHelpVideo className="shrink-0" />
         </div>
       </div>
+
+      {/* Full-width failover notice, shown once when any provider has several
+          linked accounts. Plain language: order = who takes over, and the
+          chosen model keeps working while any account has room. */}
+      {hasAccountGroups && (
+        <div className="-mt-1 flex items-center gap-2.5 rounded-lg border border-primary/25 bg-primary/10 px-3 py-2 text-xs font-medium leading-snug text-foreground/80">
+          <Info className="h-4 w-4 shrink-0 text-primary" />
+          <span>
+            Linked accounts back each other up, top to bottom: when one hits its limit, the next
+            takes over — so your chosen model keeps working as long as any of its accounts has
+            capacity left.
+          </span>
+        </div>
+      )}
 
       {/* Current providers list */}
       {loading ? (
