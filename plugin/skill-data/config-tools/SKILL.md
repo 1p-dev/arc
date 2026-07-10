@@ -122,11 +122,11 @@ tools.sandbox.tools.{allow,alsoAllow,deny}
 Cross-agent calls.
 
 ```
-tools.agentToAgent.enabled            -- default off
-tools.agentToAgent.allow[]            -- target agent IDs permitted
+tools.agentToAgent.enabled            -- default ON; set false to hard-disable
+tools.agentToAgent.allow[]            -- agent IDs (or globs); a non-empty list restricts BOTH sides
 ```
 
-Default off. Don't enable lightly -- uncontrolled cross-agent graphs are hard to reason about.
+Default on. A non-empty `allow` list must match the requester AND the target agent id -- listing only the target still denies the send. Empty list or `"*"` means allow-all. Same-agent sends are always allowed, and a subagent carries its owning agent's id (`agent:test5:subagent:<uuid>` counts as `test5`).
 
 ## `tools.elevated`
 

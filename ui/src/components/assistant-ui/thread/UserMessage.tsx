@@ -30,6 +30,7 @@ import {
   getUserContentParts,
 } from "./message-helpers";
 import { parseInterruptPrefix } from "./parsing";
+import { isA2AAnnounceStepText } from "./a2a-control";
 import { isClipboardPasteAttachment } from "./clipboard";
 import {
   MessageCopyButton,
@@ -244,6 +245,14 @@ export const UserMessage = memo(function UserMessage() {
   if (internalCompletions) {
     // Renders agent-style cards that bring their own MessagePrimitive.Root.
     return <InternalTaskCompletionCard events={internalCompletions} createdAt={message.createdAt} />;
+  }
+
+  // A2A ping-pong plumbing: the reply-step nudge lands as a literal user-role
+  // message with inter_session provenance. Suppress it entirely -- checked
+  // BEFORE the team-chat branch below so it never renders as a teammate
+  // message.
+  if (isA2AAnnounceStepText(rawText)) {
+    return null;
   }
 
   // Team chat: another agent sent this message into the session

@@ -28,6 +28,7 @@ import {
 } from "./message-helpers";
 import { MessageCopyButton, MessageOverflowMenu, MessageTime, UserFilePart, UserImagePart } from "./message-parts";
 import { SmartText } from "./smart-text";
+import { isA2AControlMessage } from "./a2a-control";
 import { ArtifactStreamingIndicator } from "./disclosure";
 import { EasyLoader } from "@/components/EasyLoader";
 import { formatModelLabel } from "./utils";
@@ -132,6 +133,11 @@ export const AssistantMessage = memo(function AssistantMessage() {
     }
   }
 
+  // A2A control-token replies ("NO_REPLY" / "REPLY_SKIP") are protocol
+  // plumbing, not operator content -- suppress the whole message, thinking
+  // block included. Same hooks-safe deferred bail as isModelDirectiveAck.
+  const isA2AControl = isA2AControlMessage(message.content);
+
   const { agentName } = useChatComposer();
   const agents = useAgentList();
   const senderAgent = useMemo(() => {
@@ -173,7 +179,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
     segments[segments.length - 1]?.kind !== "activity";
 
   // Safe to bail now -- all hooks above ran unconditionally.
-  if (isModelDirectiveAck) return null;
+  if (isModelDirectiveAck || isA2AControl) return null;
   if (!hasAnyContent && !isRunning && !showArtifactIndicator && !isCompacting) return null;
 
   return (
