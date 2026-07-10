@@ -43,7 +43,7 @@
 import { randomUUID } from "node:crypto";
 
 import { claimTaskInternal, rollbackClaim } from "./task-claim.js";
-import { getJob, listTasks } from "../registry.js";
+import { getJob, listTasks, recordTaskSession } from "../registry.js";
 import type { Job } from "../types.js";
 import { getTaggedLogger } from "../log.js";
 import { governorCheck } from "../resource-governor.js";
@@ -349,6 +349,20 @@ export function createTaskSpawnWorkerTool(
           );
         }
         recordWorkerSpawnResult(workerSessionKey, result.runId);
+
+        // Surface the worker on the Team tab immediately: listJobSessions
+        // derives worker rows from task_sessions, and until the booted worker
+        // calls task_link_session (a whole LLM turn after spawn) nothing
+        // carried its sessionKey -- the tab showed no worker for tens of
+        // seconds. The later link row for the same (sessionKey, taskId) just
+        // bumps lastActiveAt; listJobSessions dedups the pair.
+        recordTaskSession({
+          jobId,
+          taskId,
+          sessionKey: workerSessionKey,
+          agentId,
+          role: "spawn",
+        });
 
         // Record the worker as in flight for this coordinator so its
         // imminent `oc_sessions_yield` (wait-for-worker) run-end doesn't
