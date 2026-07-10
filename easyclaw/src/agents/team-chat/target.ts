@@ -42,8 +42,13 @@ export function resolveAgentChatToolContext(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
   config?: OpenClawConfig;
+  loadConfig?: () => OpenClawConfig;
 }): AgentChatToolContext {
-  const sessionContext = resolveSessionToolContext(opts);
+  const sessionContext = resolveSessionToolContext({
+    agentSessionKey: opts?.agentSessionKey,
+    sandboxed: opts?.sandboxed,
+    config: opts?.loadConfig?.() ?? opts?.config,
+  });
   const cfg = sessionContext.cfg;
   const requesterSessionKey = sessionContext.effectiveRequesterKey;
   return {
@@ -64,7 +69,7 @@ export function resolveAgentChatToolContext(opts?: {
   };
 }
 
-async function checkTargetAccess(params: {
+export async function checkAgentChatTargetAccess(params: {
   context: AgentChatToolContext;
   targetSessionKey: string;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
@@ -108,7 +113,7 @@ export async function resolveAgentChatTarget(params: {
       };
     }
     const targetAgentId = normalizeAgentId(agentIdParam);
-    const access = await checkTargetAccess({
+    const access = await checkAgentChatTargetAccess({
       context: params.context,
       targetSessionKey: `agent:${targetAgentId}:main`,
     });
@@ -178,7 +183,7 @@ export async function resolveAgentChatTarget(params: {
       sessionKey: visible.displayKey,
     };
   }
-  const access = await checkTargetAccess({
+  const access = await checkAgentChatTargetAccess({
     context: params.context,
     targetSessionKey: visible.key,
   });
@@ -208,5 +213,6 @@ export type AgentChatRuntimeOptions = {
   workspaceDir?: string;
   sandboxed?: boolean;
   config?: OpenClawConfig;
+  loadConfig?: () => OpenClawConfig;
   callGateway?: GatewayCaller;
 };

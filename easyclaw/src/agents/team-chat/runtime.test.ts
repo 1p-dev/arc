@@ -33,6 +33,16 @@ function config(): OpenClawConfig {
   } as OpenClawConfig;
 }
 
+function configWithAllow(allow: string[]): OpenClawConfig {
+  return {
+    tools: {
+      sessions: { visibility: "all" },
+      agentToAgent: { enabled: true, allow },
+    },
+    session: { agentToAgent: { maxPingPongTurns: 7 } },
+  } as OpenClawConfig;
+}
+
 function openPair(turnBudget = 7) {
   return openTeamChatThread({
     requesterAgentId: "main",
@@ -44,6 +54,42 @@ function openPair(turnBudget = 7) {
 }
 
 describe("agent chat runtime", () => {
+  it("applies A2A grants and revocations on the same runtime", async () => {
+    let liveConfig = configWithAllow(["main"]);
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      loadConfig: () => liveConfig,
+      callGateway: vi.fn() as never,
+    });
+
+    const denied = await execute({ action: "open", agentId: "researcher" });
+    expect(denied.details).toMatchObject({ status: "forbidden" });
+
+    liveConfig = configWithAllow(["main", "researcher"]);
+    const opened = await execute({ action: "open", agentId: "researcher" });
+    expect(opened.details).toMatchObject({ status: "ok", created: true });
+    const threadId = (opened.details as { thread?: { threadId?: string } }).thread?.threadId;
+    expect(threadId).toBeTruthy();
+
+    liveConfig = configWithAllow(["main"]);
+    const status = await execute({ action: "status", threadId });
+    expect(status.details).toMatchObject({ status: "ok" });
+
+    const waited = await execute({ action: "wait", threadId, runId: "run-after-revoke" });
+    expect(waited.details).toMatchObject({ status: "forbidden" });
+
+    const relabelled = await execute({ action: "set-label", threadId, newLabel: "Blocked" });
+    expect(relabelled.details).toMatchObject({ status: "forbidden" });
+
+    const revoked = await execute({
+      action: "post",
+      threadId,
+      message: "This must not be queued after revocation",
+    });
+    expect(revoked.details).toMatchObject({ status: "forbidden" });
+    expect(listPendingTeamChatPosts("agent:researcher:main")).toEqual([]);
+  });
+
   it("properly spawns first contact and correlates the waited reply by run id", async () => {
     const thread = openPair(1);
     const gateway = vi.fn(async (request: { method: string }) => {

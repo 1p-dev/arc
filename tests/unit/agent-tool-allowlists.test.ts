@@ -21,12 +21,14 @@
 import { describe, it, expect } from "vitest";
 
 import {
+  TOOLS_COMMUNICATION,
   TOOLS_ORCHESTRATION,
   TOOLS_COORDINATOR_ONLY,
   TOOLS_SESSIONS,
   TOOLS_WORKER_TASK,
   TOOLS_WORKSPACE_CLOUD,
 } from "../../plugin/src/agent-tool-groups";
+import { getToolset } from "../../plugin/src/toolsets";
 
 import {
   MAIN_EXTRA_TOOLS,
@@ -75,6 +77,23 @@ const OPERATOR_LIFECYCLE = [
 ] as const;
 
 describe("agent tool allowlists", () => {
+  describe("typed team chat", () => {
+    it("is available to every active internal role but not support", () => {
+      expect(TOOLS_COMMUNICATION).toContain("oc_agent_chat");
+      expect(MAIN_EXTRA_TOOLS).toContain("oc_agent_chat");
+      expect(COORDINATOR_TOOLS).toContain("oc_agent_chat");
+      expect(WORKER_TOOLS).toContain("oc_agent_chat");
+      expect(SUPPORT_TOOLS).not.toContain("oc_agent_chat");
+      expect(SANDBOX_BUILTINS).not.toContain("oc_agent_chat");
+    });
+
+    it("loads through both teammate and session discovery paths", () => {
+      expect(getToolset("teammates")?.tools).toContain("oc_agent_chat");
+      expect(getToolset("sessions")?.tools).toContain("oc_agent_chat");
+      expect(getToolset("sessions")?.tools).toContain("oc_sessions_send");
+    });
+  });
+
   describe("TOOLS_COORDINATOR_ONLY", () => {
     it("contains the four canonical coord-only verbs", () => {
       for (const t of COORD_ONLY_TOOLS) {

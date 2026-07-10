@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { createOpenClawTools } from "../openclaw-tools.js";
+import { afterEach, describe, expect, it } from "vitest";
+import type { OpenClawConfig } from "../../config/config.js";
+import { __testing, createOpenClawTools } from "../openclaw-tools.js";
+
+afterEach(() => {
+  __testing.setDepsForTest();
+});
 
 describe("agent chat tool surface", () => {
   it("registers the prefixed core tool with thread actions", () => {
@@ -14,5 +19,33 @@ describe("agent chat tool surface", () => {
     expect(actions).toEqual(
       expect.arrayContaining(["send", "post", "wait", "open", "close", "status", "resume"]),
     );
+  });
+
+  it("honours an injected static config over the production live loader", async () => {
+    __testing.setDepsForTest({
+      config: {
+        tools: {
+          sessions: { visibility: "all" },
+          agentToAgent: { enabled: true, allow: ["main"] },
+        },
+      } as OpenClawConfig,
+      loadConfig: () =>
+        ({
+          tools: {
+            sessions: { visibility: "all" },
+            agentToAgent: { enabled: true, allow: ["*"] },
+          },
+        }) as OpenClawConfig,
+    });
+    const tool = createOpenClawTools({ agentSessionKey: "agent:main:main" }).find(
+      (candidate) => candidate.name === "oc_agent_chat",
+    );
+    expect(tool).toBeDefined();
+
+    const result = await tool?.execute("call-policy", {
+      action: "open",
+      agentId: "researcher",
+    });
+    expect(result?.details).toMatchObject({ status: "forbidden" });
   });
 });

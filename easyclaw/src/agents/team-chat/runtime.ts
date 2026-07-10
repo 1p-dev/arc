@@ -19,7 +19,11 @@ import {
   type StartedTeamChatExchange,
   type TeamChatRuntimeDeps,
 } from "./runtime-thread.js";
-import { resolveAgentChatToolContext, type AgentChatRuntimeOptions } from "./target.js";
+import {
+  checkAgentChatTargetAccess,
+  resolveAgentChatToolContext,
+  type AgentChatRuntimeOptions,
+} from "./target.js";
 import {
   closeTeamChatThread,
   findPairTeamChatThread,
@@ -141,10 +145,12 @@ export function createAgentChatRuntime(
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     spawnSubagent: overrides?.spawnSubagent ?? spawnSubagentDirect,
   };
-  const context = resolveAgentChatToolContext(options);
-  const defaultBudget = Math.max(1, resolvePingPongTurns(context.cfg));
-
   return async (args: Record<string, unknown>) => {
+    // Tool instances live for the whole embedded attempt, but site_admin can
+    // change A2A policy during that attempt. Resolve against the current
+    // config for every execution so grants and revocations apply immediately.
+    const context = resolveAgentChatToolContext(options);
+    const defaultBudget = Math.max(1, resolvePingPongTurns(context.cfg));
     const action = typeof args.action === "string" ? args.action.trim().toLowerCase() : "send";
     const requestedBudget =
       typeof args.turnBudget === "number" && Number.isFinite(args.turnBudget)
@@ -196,6 +202,18 @@ export function createAgentChatRuntime(
         status: "ok",
         thread: resumed ? teamChatThreadStatus(resumed) : undefined,
       });
+    }
+    if (action === "set-label" || action === "wait" || action === "send" || action === "post") {
+      // Resolving by agentId/sessionKey checks access while opening the thread.
+      // Existing threadIds must be checked again before any remote read or
+      // mutation so later A2A revocations take effect within the same attempt.
+      const access = await checkAgentChatTargetAccess({
+        context,
+        targetSessionKey: oriented.recipientSessionKey,
+      });
+      if (!access.ok) {
+        return jsonResult({ status: access.status, error: access.error });
+      }
     }
     if (action === "set-label") {
       const label = typeof args.newLabel === "string" ? args.newLabel.trim() : "";

@@ -43,7 +43,15 @@ describe("allowlistFromConfig reader output", () => {
     });
 
     it("INCLUDES main's own surface (coding builtins + operator plugin tools)", () => {
-      for (const t of ["read", "edit", "exec", "oc_message", "job_create", "job_list"]) {
+      for (const t of [
+        "read",
+        "edit",
+        "exec",
+        "oc_message",
+        "oc_agent_chat",
+        "job_create",
+        "job_list",
+      ]) {
         expect(set?.has(t)).toBe(true);
       }
     });
@@ -54,7 +62,11 @@ describe("allowlistFromConfig reader output", () => {
     });
 
     it("does NOT classify a tool main HAS as policy_denied", () => {
-      const c = classifyNotFoundFromAllowlist({ allowlist: set, toolName: "edit", registryHasTool: true });
+      const c = classifyNotFoundFromAllowlist({
+        allowlist: set,
+        toolName: "oc_agent_chat",
+        registryHasTool: true,
+      });
       expect(c.notFoundCase).not.toBe("policy_denied");
     });
   });
@@ -63,6 +75,9 @@ describe("allowlistFromConfig reader output", () => {
     const set = readerFor("coordinator");
     it("INCLUDES the coordinator-only tools", () => {
       for (const t of COORD_ONLY) expect(set?.has(t)).toBe(true);
+    });
+    it("INCLUDES typed team chat", () => {
+      expect(set?.has("oc_agent_chat")).toBe(true);
     });
   });
 
@@ -74,6 +89,9 @@ describe("allowlistFromConfig reader output", () => {
     it("INCLUDES the coding builtins (via TOOLS_CODING in alsoAllow, not the profile)", () => {
       for (const t of ["read", "edit", "exec"]) expect(set?.has(t)).toBe(true);
     });
+    it("INCLUDES typed team chat", () => {
+      expect(set?.has("oc_agent_chat")).toBe(true);
+    });
   });
 
   describe("support (exclusive allow, no profile)", () => {
@@ -82,6 +100,7 @@ describe("allowlistFromConfig reader output", () => {
       expect(set?.has("read")).toBe(true);
       expect(set?.has("job_create")).toBe(false);
       expect(set?.has("task_spawn_worker")).toBe(false);
+      expect(set?.has("oc_agent_chat")).toBe(false);
     });
   });
 });

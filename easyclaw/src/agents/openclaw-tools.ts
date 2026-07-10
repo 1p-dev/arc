@@ -1,4 +1,4 @@
-import type { OpenClawConfig } from "../config/config.js";
+import { loadConfig, type OpenClawConfig } from "../config/config.js";
 import { callGateway } from "../gateway/call.js";
 import { resolvePluginTools } from "../plugins/tools.js";
 import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
@@ -34,11 +34,13 @@ import { resolveWorkspaceRoot } from "./workspace-dir.js";
 
 type OpenClawToolsDeps = {
   callGateway: typeof callGateway;
+  loadConfig: typeof loadConfig;
   config?: OpenClawConfig;
 };
 
 const defaultOpenClawToolsDeps: OpenClawToolsDeps = {
   callGateway,
+  loadConfig,
 };
 
 let openClawToolsDeps: OpenClawToolsDeps = defaultOpenClawToolsDeps;
@@ -101,6 +103,11 @@ export function createOpenClawTools(
   } & SpawnedToolContext,
 ): AnyAgentTool[] {
   const resolvedConfig = options?.config ?? openClawToolsDeps.config;
+  // A test dependency override is deliberately static. Production callers
+  // pass the current attempt snapshot in options.config, while team-chat tools
+  // use the live loader so site_admin A2A changes apply within that attempt.
+  const injectedConfig = openClawToolsDeps.config;
+  const loadTeamChatConfig = injectedConfig ? () => injectedConfig : openClawToolsDeps.loadConfig;
   const workspaceDir = resolveWorkspaceRoot(options?.workspaceDir);
   const spawnWorkspaceDir = resolveWorkspaceRoot(
     options?.spawnWorkspaceDir ?? options?.workspaceDir,
@@ -217,6 +224,7 @@ export function createOpenClawTools(
       agentChannel: options?.agentChannel,
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
+      loadConfig: loadTeamChatConfig,
       callGateway: openClawToolsDeps.callGateway,
     }),
     createAgentChatTool({
@@ -231,6 +239,7 @@ export function createOpenClawTools(
       workspaceDir: spawnWorkspaceDir,
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
+      loadConfig: loadTeamChatConfig,
       callGateway: openClawToolsDeps.callGateway,
     }),
     createSessionsYieldTool({
