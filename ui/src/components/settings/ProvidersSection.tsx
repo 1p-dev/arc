@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Lightbulb, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon } from "lucide-react";
+import { Lightbulb, GripVertical, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, UserX } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import { invalidateProviderUsage, clearAccountCooldown } from "@/gateway/providerUsage";
-import { useProviderCooldowns } from "@/gateway/jobsApi";
+import { useProviderCooldowns, useProviderUsage } from "@/gateway/jobsApi";
 import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
@@ -359,6 +359,21 @@ export function ProvidersSection({
   // Test button; the engine skips it until it recovers.
   const cooldowns = useProviderCooldowns();
   const [clearingCooldown, setClearingCooldown] = useState<string | null>(null);
+  // Per-account credential health from the usage sweep: the gateway resolves
+  // every account's own token there, so a dead sign-in (expired refresh token)
+  // surfaces as a "Signed out" snapshot for that profileId. The row shows a
+  // signed-out tag instead of the Test button -- the identity block alone
+  // looks healthy because it renders the STORED account, not the credential.
+  const { data: providerUsage } = useProviderUsage();
+  const signedOutAccounts = useMemo(() => {
+    const map: Record<string, boolean> = {};
+    for (const snap of providerUsage?.providers ?? []) {
+      if (snap.profileId && snap.error === "Signed out") {
+        map[snap.profileId] = true;
+      }
+    }
+    return map;
+  }, [providerUsage]);
 
   // Provider priority (Model Router): when no model selections are made,
   // providers are chosen in this order. Drag a card to change it; saved to
@@ -668,6 +683,21 @@ export function ProvidersSection({
 
   const handleTest = useCallback(async (p: ProviderInfo) => {
     const startMs = Date.now();
+
+    // A signed-out account can never pass ITS OWN test: the chat probe below is
+    // provider-scoped, so rotation would serve it from a healthy sibling account
+    // and green-light a dead credential. Fail honestly instead.
+    if (signedOutAccounts[p.id]) {
+      setTestResults(prev => ({
+        ...prev,
+        [p.id]: {
+          status: "fail",
+          error: "Account signed out (sign-in expired). Remove and reconnect it.",
+        },
+      }));
+      return;
+    }
+
     setTestResults(prev => ({ ...prev, [p.id]: { status: "testing" } }));
 
     try {
@@ -792,7 +822,7 @@ export function ProvidersSection({
         [p.id]: { status: "fail", error: msg },
       }));
     }
-  }, [gw]);
+  }, [gw, signedOutAccounts]);
 
   const openModal = useCallback((providerId?: string) => {
     setModalProviderId(providerId);
@@ -1074,10 +1104,19 @@ export function ProvidersSection({
                           )}
                         </button>
                       )}
-                      {/* When this account is on cooldown, the routing engine
-                          skips it -- show a cooldown tag (with a clear control)
-                          in place of the Test button. */}
-                      {cooldowns[p.id] ? (
+                      {/* A dead sign-in outranks everything: no Test button (the
+                          probe would be served by rotation from a HEALTHY sibling
+                          account and pass, hiding the problem). Reconnect is the
+                          only cure for an expired refresh token. */}
+                      {signedOutAccounts[p.id] ? (
+                        <span
+                          className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
+                          title="This account's sign-in has expired and can no longer refresh itself. Remove and reconnect the account to use it again."
+                        >
+                          <UserX className="w-3.5 h-3.5 shrink-0" />
+                          <span className="hidden sm:inline">Signed out</span>
+                        </span>
+                      ) : cooldowns[p.id] ? (
                         <>
                           <span
                             className="flex items-center gap-1 px-1.5 sm:px-2 py-1 rounded text-xs font-medium text-[hsl(var(--status-warn))] bg-[hsl(var(--status-warn)/0.12)]"
