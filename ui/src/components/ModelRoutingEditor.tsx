@@ -12,7 +12,7 @@ import { ModelInfoButton, ModelInfoModal } from "@/components/ModelInfoModal";
 import { TriangleAlert as RouteWarnIcon } from "lucide-react";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { displayModelName } from "@/components/modelProviders";
+import { displayModelName, resolveProviderFamily } from "@/components/modelProviders";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
@@ -219,7 +219,7 @@ export function ModelRoutingEditor({
               const isPrimary = i === 0;
               const isDraggingThis = dragging === i;
               const isOver = overIdx === i && dragging !== null && dragging !== i;
-              const provider = resolveProvider(modelId);
+              const provider = resolveProvider(modelId) ?? resolveModel(modelId)?.provider;
               const roleGrade = resolveRoleGrade(modelId);
               const ignoredTitle = resolveIgnoredTitle(modelId);
 
@@ -290,15 +290,23 @@ export function ModelRoutingEditor({
                     </div>
                     {/* Badges live on their OWN wrapping row inside the title
                         column: inline they crush the model name in enclosed
-                        spaces (the rule edit modal). Clicking any badge opens
-                        the full model info modal. */}
-                    {resolveModel(modelId) && (
+                        spaces (the rule edit modal). The provider name leads
+                        the row so every entry says whose model it is. Clicking
+                        any badge opens the full model info modal. */}
+                    {(provider || resolveModel(modelId)) && (
                       <div className="flex items-center gap-1 flex-wrap mt-1">
-                        <ModelCapabilityBadges
-                          capabilities={resolveModel(modelId)?.capabilities}
-                          tokenUsage={resolveModel(modelId)?.tokenUsage}
-                          onBadgeClick={() => setInfoModelId(modelId)}
-                        />
+                        {provider && (
+                          <span className="mr-1 text-[10px] font-medium text-muted-foreground">
+                            {resolveProviderFamily(provider).label}
+                          </span>
+                        )}
+                        {resolveModel(modelId) && (
+                          <ModelCapabilityBadges
+                            capabilities={resolveModel(modelId)?.capabilities}
+                            tokenUsage={resolveModel(modelId)?.tokenUsage}
+                            onBadgeClick={() => setInfoModelId(modelId)}
+                          />
+                        )}
                       </div>
                     )}
                   </div>
