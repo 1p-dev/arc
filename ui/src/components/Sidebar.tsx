@@ -592,20 +592,22 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
       <div className="pl-3 mb-1">{agentSwitcher}</div>
       <div className="pl-2">
       {pickingAgent ? (
+        // The CURRENT selection is omitted from this list -- the trigger row
+        // above already shows it, so listing it again is a dead choice.
         <div className="space-y-0.5">
-          <button
-            type="button"
-            onClick={() => pickAgent(null)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-l-full hover:bg-sidebar-accent transition-colors min-h-[44px]"
-          >
-            <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${!selectedAgentId ? "ring-2 ring-primary" : ""}`}>
-              <Users className="w-4 h-4 text-brand-icon" strokeWidth={2} />
-            </span>
-            <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">All agents</span>
-            {!selectedAgentId && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
-          </button>
-          {rankedAgents.map((a) => {
-            const active = a.id === selectedAgentId;
+          {selectedAgentId && (
+            <button
+              type="button"
+              onClick={() => pickAgent(null)}
+              className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-l-full hover:bg-sidebar-accent transition-colors min-h-[44px]"
+            >
+              <span className="w-6 h-6 rounded-full flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4 text-brand-icon" strokeWidth={2} />
+              </span>
+              <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">All agents</span>
+            </button>
+          )}
+          {rankedAgents.filter((a) => a.id !== selectedAgentId).map((a) => {
             const name = a.name || a.identity?.name || a.id;
             return (
               <button
@@ -615,9 +617,8 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                 className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-l-full hover:bg-sidebar-accent transition-colors min-h-[44px]"
                 title={name}
               >
-                <img src={getAgentAvatarUrl(a)} onError={handleAvatarError(a)} alt="" className={`w-6 h-6 rounded-full object-cover shrink-0 ${active ? "ring-2 ring-primary" : ""}`} draggable={false} />
+                <img src={getAgentAvatarUrl(a)} onError={handleAvatarError(a)} alt="" className="w-6 h-6 rounded-full object-cover shrink-0" draggable={false} />
                 <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">{name}</span>
-                {active && <span className="w-2 h-2 rounded-full bg-primary shrink-0" />}
               </button>
             );
           })}
