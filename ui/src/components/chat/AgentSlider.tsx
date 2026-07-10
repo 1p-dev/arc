@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import {
   useAgentList,
   useSessionGroup,
@@ -14,6 +14,8 @@ import { loadSliderScroll, saveSliderScroll } from "@/lib/agentSliderScroll";
 /** Fixed slider height (px): card (~48) + vertical breathing room for the count
  *  badge overhang and card shadow. The container animates 0 <-> this. */
 const SLIDER_H = 72;
+/** Global (all sessions, survives reloads) hidden/shown preference. */
+const SLIDER_HIDDEN_KEY = "aa:agentSliderHidden";
 
 /** Session key (colon-delimited) -> chat route path (slash-delimited). */
 function keyToPath(key: string): string {
@@ -122,6 +124,24 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const scrollRef = useRef<HTMLDivElement>(null);
   const [atStart, setAtStart] = useState(true);
   const [atEnd, setAtEnd] = useState(true);
+  // Hidden mode: the card row collapses to a count pill. Global preference
+  // (not per-session), persisted so it survives navigation and reloads.
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(SLIDER_HIDDEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleHidden = useCallback(() => {
+    setHidden((h) => {
+      const next = !h;
+      try {
+        localStorage.setItem(SLIDER_HIDDEN_KEY, next ? "1" : "0");
+      } catch { /* storage unavailable -- session-only */ }
+      return next;
+    });
+  }, []);
 
   const byKey = useMemo(() => {
     const map = new Map<string, SessionGroupMemberRow>();
@@ -234,6 +254,47 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
     if (el) el.scrollBy({ left: dir * el.clientWidth * 0.8, behavior: "smooth" });
   };
 
+  const cardCount = children.length + (parent ? 1 : 0);
+  // The pill mirrors the SUM of the cards' own count badges (m.count), not
+  // how many cards there are -- hidden mode still reflects the same "items"
+  // number the badges would have shown.
+  const totalCount =
+    (typeof parent?.count === "number" ? parent.count : 0) +
+    children.reduce((acc, c) => acc + (typeof c.count === "number" ? c.count : 0), 0);
+
+  if (hasCards && hidden) {
+    // Collapsed: a compact pill with the cards' total item count. The bubble
+    // replays the same pop the card badges use whenever that total changes
+    // (keyed), so a worker spawning while hidden still catches the eye.
+    // Clicking reopens.
+    return (
+      // Zero layout height: no strip is reserved above the composer at all.
+      // The pill is absolutely positioned straddling the composer's top edge
+      // (half above, half over the input). z-40 outranks the composer root's
+      // z-30 (a later sibling that would otherwise paint over the overhang).
+      <div className="relative z-40 h-0">
+        <style>{`@keyframes sessionTreePop{0%{transform:scale(0.4)}55%{transform:scale(1.3)}100%{transform:scale(1)}}`}</style>
+        {/* One navy pill: chevron inside, count on its right. Keyed by the
+            count so the whole pill replays the badge pop when it changes. */}
+        <button
+          key={totalCount}
+          type="button"
+          onClick={toggleHidden}
+          title={`Show agent cards (${totalCount} item${totalCount === 1 ? "" : "s"} across ${cardCount} card${cardCount === 1 ? "" : "s"})`}
+          aria-label={`Show ${cardCount} agent session card${cardCount === 1 ? "" : "s"} with ${totalCount} item${totalCount === 1 ? "" : "s"}`}
+          // Positioned via `top`, NOT -translate-y-1/2: the pop animation's
+          // keyframes own `transform` (scale), and a class translate would be
+          // dropped during the animation then snap back at its end -- the
+          // "jumps up ~5px after render" glitch. -top-3 ≈ half the 1.45rem pill.
+          className="pointer-events-auto absolute right-3 -top-3 flex items-center gap-1 rounded-full bg-primary text-primary-foreground pl-1.5 pr-2 h-[1.45rem] text-[11px] font-semibold shadow-[0_2px_6px_-1px_rgba(0,0,0,0.25)] hover:bg-primary/90 transition-colors animate-[sessionTreePop_0.35s_ease-out]"
+        >
+          <ChevronUp className="w-3.5 h-3.5" />
+          {totalCount}
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       className="overflow-hidden transition-[height] duration-300 ease-out"
@@ -295,6 +356,18 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
               <ChevronRight className="w-6 h-6" strokeWidth={2.25} />
             </button>
           )}
+        </div>
+        {/* Hide toggle: collapse the row to the count pill. */}
+        <div className="shrink-0 flex items-center">
+          <button
+            type="button"
+            onClick={toggleHidden}
+            title="Hide agent cards"
+            aria-label="Hide agent cards"
+            className="pointer-events-auto w-6 h-6 rounded-full bg-card shadow-[0_1px_4px_-1px_rgba(0,0,0,0.12)] flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
         </div>
       </div>
     </div>
