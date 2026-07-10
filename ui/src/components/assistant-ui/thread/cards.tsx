@@ -129,16 +129,24 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
   );
 };
 
-/** Renders internal task completion events as structured cards. */
+/** Renders internal task completion events as structured cards. Same
+ *  collapsed-by-default shell as JobCompletionCard: the header line is the
+ *  toggle, the event bubbles expand on click (and each event keeps its own
+ *  preview/full-result expansion inside). */
 export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
   const storeKey = `internal-${data.events.map((e) => e.task).join(",")}`;
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
+  const [open, setOpen] = useState(false);
   const agents = useAgentList();
   const { onArtifactOpen, onWorkspaceOpen, onPreviewUrlOpen } = useContext(MessageCallbacksContext);
 
   return (
     <div className="my-2 rounded-lg border border-border overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center gap-2 px-3 py-2 bg-muted/50 text-left cursor-pointer hover:bg-muted/70 transition-colors"
+      >
         <div className="w-1.5 h-1.5 rounded-full bg-brand-icon shrink-0" />
         <span className="text-xs font-medium text-foreground">
           Task {data.events.length === 1 ? "completion" : "completions"}
@@ -146,8 +154,14 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
         <span className="ml-auto text-[11px] text-muted-foreground">
           {data.events.length} event{data.events.length !== 1 ? "s" : ""}
         </span>
-      </div>
-      <div className="divide-y divide-border">
+        {open ? (
+          <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
+        ) : (
+          <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
+        )}
+      </button>
+      <AnimatedCollapse open={open}>
+      <div className="divide-y divide-border border-t border-border">
         {data.events.map((ev, i) => {
           const style = statusStyle(normaliseEventStatus(ev.status));
           const isExpanded = expandedIdx === i;
@@ -222,6 +236,7 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
           );
         })}
       </div>
+      </AnimatedCollapse>
     </div>
   );
 };
@@ -278,18 +293,35 @@ const SystemEventCard = ({ content }: { content: string }) => (
   </div>
 );
 
-const JobCompletionCard = ({ title, summary }: { title: string; summary: string }) => (
-  <div className="my-2 rounded-lg border border-border overflow-hidden">
-    <div className="flex items-center gap-2 px-3 py-2 bg-muted/50 border-b border-border">
-      <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
-      <span className="text-xs font-medium text-foreground">Job complete</span>
-      <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{title}</span>
+// Collapsed by default: the header line (check + title) is usually all the
+// operator needs; the summary expands on click for the ones they care about.
+const JobCompletionCard = ({ title, summary }: { title: string; summary: string }) => {
+  const [open, setOpen] = useState(false);
+  const hasSummary = !!summary;
+  return (
+    <div className="my-2 rounded-lg border border-border overflow-hidden">
+      <button
+        type="button"
+        onClick={() => hasSummary && setOpen((v) => !v)}
+        className={`w-full flex items-center gap-2 px-3 py-2 bg-muted/50 text-left transition-colors ${hasSummary ? "cursor-pointer hover:bg-muted/70" : "cursor-default"}`}
+      >
+        <CheckCircle className="w-3.5 h-3.5 text-[hsl(var(--status-done))] shrink-0" />
+        <span className="text-xs font-medium text-foreground">Job complete</span>
+        <span className="ml-auto text-[11px] text-muted-foreground truncate max-w-[60%]">{title}</span>
+        {hasSummary && (
+          open ? (
+            <ChevronDown className="w-3 h-3 shrink-0 text-muted-foreground" />
+          ) : (
+            <ChevronRight className="w-3 h-3 shrink-0 text-muted-foreground" />
+          )
+        )}
+      </button>
+      <AnimatedCollapse open={open && hasSummary}>
+        <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap border-t border-border">{summary}</div>
+      </AnimatedCollapse>
     </div>
-    {summary && (
-      <div className="px-3 py-2 text-xs text-muted-foreground whitespace-pre-wrap">{summary}</div>
-    )}
-  </div>
-);
+  );
+};
 
 const CronTriggerCard = ({ name, prompt }: { name: string; prompt: string }) => (
   <div className="my-2 rounded-lg border border-border overflow-hidden">
