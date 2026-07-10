@@ -14,6 +14,11 @@ import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
+import {
+  isSidebarSessionKeyVisible,
+  SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
+  SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+} from "@/lib/sidebarSessions";
 import { GatewayContext } from "@/gateway/store";
 import { saveConfig, defaultConfig, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
 import { createSidecarApi } from "@/gateway/sidecarApi";
@@ -85,7 +90,6 @@ function groupByDay(sessions: TaggedSessionRow[]): DayGroup[] {
 const SIDEBAR_SESSIONS_LIMIT = 100;
 const PINNED_FETCH_LIMIT = 200;
 const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
-const SIDEBAR_HIDDEN_KEY_FRAGMENTS = [":subagent:", ":flowdown:", ":cron:"];
 
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
@@ -195,6 +199,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
         includeTotal: false,
         excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+        allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
       }),
       gw.request("session_index.list", {
         ...agentScope,
@@ -206,6 +211,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
         includeTotal: false,
         excludeAgentIds: SIDEBAR_HIDDEN_AGENTS,
         excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS,
+        allowSessionKeyContains: SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
       }),
     ]).then(
       ([recentRes, pinnedRes]) => {
@@ -220,19 +226,14 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
         // coordinator/workers are job-orchestration noise the operator
         // doesn't want to scroll through in the recents list).
         //
-        // Also hide every spawned-subagent session (`agent:<id>:subagent:*`)
-        // — they're rendered inline inside their parent chat as Slack-style
-        // bubbles + tool pills, so surfacing them as standalone history rows
-        // would just split the operator's view into "ghost" chats.
+        // Ordinary spawned subagents stay inline in their parent chat. Pair
+        // threads and registry-backed job workers are durable agent-owned chats,
+        // so the server-side exception and this client guard keep those visible.
         const hiddenAgents = new Set(SIDEBAR_HIDDEN_AGENTS);
-        const isSubagentKey = (key: string) => /:subagent:/.test(key);
-        const hasHiddenKeyFragment = (key: string) => SIDEBAR_HIDDEN_KEY_FRAGMENTS.some((fragment) => key.includes(fragment));
         const visible = (rows: SessionIndexListRow[]) =>
           rows.filter((r) => {
             if (r.agentId && hiddenAgents.has(r.agentId)) return false;
-            if (isSubagentKey(r.sessionKey)) return false;
-            if (hasHiddenKeyFragment(r.sessionKey)) return false;
-            return true;
+            return isSidebarSessionKeyVisible(r.sessionKey);
           });
         const nextSessions = visible(recentRows).map(rowToSidebarSession);
         const nextPinned = visible(pinnedRows).map(rowToSidebarSession);

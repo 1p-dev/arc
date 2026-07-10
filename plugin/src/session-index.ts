@@ -51,6 +51,8 @@ export type SessionIndexListOptions = {
   agentId?: string;
   excludeAgentIds?: string[];
   excludeSessionKeyContains?: string[];
+  /** Keep matching keys even when they also match an excluded fragment. */
+  allowSessionKeyContains?: string[];
   isPinned?: boolean;
   includeDeleted?: boolean;
   limit?: number;
@@ -775,6 +777,37 @@ export function sessionIndexAddTokens(
 // Reads
 // ---------------------------------------------------------------------------
 
+function escapeSessionKeyLikeFragment(fragment: string): string {
+  return `%${fragment.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`;
+}
+
+function appendSessionKeyVisibilityCondition(
+  conditions: string[],
+  bindings: unknown[],
+  opts?: Pick<
+    SessionIndexListOptions,
+    "excludeSessionKeyContains" | "allowSessionKeyContains"
+  >,
+): void {
+  const excluded = (opts?.excludeSessionKeyContains ?? [])
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (excluded.length === 0) return;
+
+  const allowed = (opts?.allowSessionKeyContains ?? [])
+    .map((value) => value.trim())
+    .filter(Boolean);
+  const excludedSql = excluded.map(() => "sessionKey LIKE ? ESCAPE '\\'").join(" OR ");
+  const allowedSql = allowed.map(() => "sessionKey LIKE ? ESCAPE '\\'").join(" OR ");
+  conditions.push(
+    allowedSql ? `(NOT (${excludedSql}) OR (${allowedSql}))` : `NOT (${excludedSql})`,
+  );
+  bindings.push(
+    ...excluded.map(escapeSessionKeyLikeFragment),
+    ...allowed.map(escapeSessionKeyLikeFragment),
+  );
+}
+
 /** List sessions from the index with optional filtering. */
 export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRow[] {
   const db = getDb();
@@ -796,12 +829,7 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     conditions.push(`agentId NOT IN (${placeholders})`);
     bindings.push(...excludeAgentIds);
   }
-  for (const fragment of opts?.excludeSessionKeyContains ?? []) {
-    const trimmed = fragment.trim();
-    if (!trimmed) continue;
-    conditions.push("sessionKey NOT LIKE ? ESCAPE '\\'");
-    bindings.push(`%${trimmed.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
-  }
+  appendSessionKeyVisibilityCondition(conditions, bindings, opts);
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
@@ -861,7 +889,7 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "excludeAgentIds" | "excludeSessionKeyContains" | "isPinned" | "includeDeleted">): number {
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "includeDeleted">): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
@@ -881,12 +909,7 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
     conditions.push(`agentId NOT IN (${placeholders})`);
     bindings.push(...excludeAgentIds);
   }
-  for (const fragment of opts?.excludeSessionKeyContains ?? []) {
-    const trimmed = fragment.trim();
-    if (!trimmed) continue;
-    conditions.push("sessionKey NOT LIKE ? ESCAPE '\\'");
-    bindings.push(`%${trimmed.replace(/%/g, "\\%").replace(/_/g, "\\_")}%`);
-  }
+  appendSessionKeyVisibilityCondition(conditions, bindings, opts);
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);

@@ -5,8 +5,11 @@ import * as nodePath from "node:path";
 
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import {
+  sessionIndexCount,
   sessionIndexDelete,
   sessionIndexList,
+  sessionIndexOnMessage,
+  sessionIndexOnStart,
   sessionIndexRepairSessionIds,
 } from "../../plugin/src/session-index.js";
 
@@ -79,6 +82,69 @@ describe("sessionIndexList", () => {
     });
 
     expect(rows.map((r) => r.sessionKey)).toEqual(["agent:main:aa:old-real-chat"]);
+  });
+
+  it("includes pair and job-worker rows without letting ordinary subagents consume the limit", () => {
+    insertRow({
+      sessionKey: "agent:main:subagent:ordinary-child",
+      updatedAt: "2026-05-29T11:44:00.000Z",
+      lastTextAt: "2026-05-29T11:44:00.000Z",
+    });
+    insertRow({
+      sessionKey: "agent:main:subagent:a2a-thread-1",
+      updatedAt: "2026-05-29T11:43:00.000Z",
+      lastTextAt: "2026-05-29T11:43:00.000Z",
+    });
+    insertRow({
+      sessionKey: "agent:main:subagent:job-job-1-run-1",
+      updatedAt: "2026-05-29T11:42:00.000Z",
+      lastTextAt: "2026-05-29T11:42:00.000Z",
+    });
+
+    const filters = {
+      agentId: "main",
+      excludeSessionKeyContains: [":subagent:", ":flowdown:", ":cron:"],
+      allowSessionKeyContains: [":subagent:a2a-", ":subagent:job-"],
+    };
+    const rows = sessionIndexList({
+      ...filters,
+      limit: 2,
+      orderBy: "lastTextAt",
+      order: "desc",
+    });
+
+    expect(rows.map((row) => row.sessionKey)).toEqual([
+      "agent:main:subagent:a2a-thread-1",
+      "agent:main:subagent:job-job-1-run-1",
+    ]);
+    expect(sessionIndexCount(filters)).toBe(2);
+  });
+
+  it("creates owner-scoped index rows for pair and registry-backed job sessions", () => {
+    const pairKey = "agent:general:subagent:a2a-thread-2";
+    const workerKey = "agent:general:subagent:job-job-2-run-2";
+    for (const [sessionKey, sessionId] of [
+      [pairKey, "pair-session"],
+      [workerKey, "worker-session"],
+    ] as const) {
+      sessionIndexOnStart({ sessionKey, sessionId, agentId: "general" });
+      sessionIndexOnMessage({
+        sessionKey,
+        text: "Agent-owned chat message",
+        role: "user",
+        agentId: "general",
+      });
+    }
+
+    const rows = sessionIndexList({
+      agentId: "general",
+      minMessages: 1,
+      excludeSessionKeyContains: [":subagent:"],
+      allowSessionKeyContains: [":subagent:a2a-", ":subagent:job-"],
+    });
+
+    expect(rows.map((row) => row.sessionKey).sort()).toEqual([pairKey, workerKey].sort());
+    expect(rows.every((row) => row.agentId === "general")).toBe(true);
   });
 });
 
