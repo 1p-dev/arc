@@ -21,11 +21,39 @@ const SessionsHistoryToolSchema = Type.Object({
   sessionKey: Type.String(),
   limit: Type.Optional(Type.Number({ minimum: 1 })),
   includeTools: Type.Optional(Type.Boolean()),
+  includeReasoning: Type.Optional(
+    Type.Boolean({
+      description: "Include assistant reasoning/thinking blocks (omitted by default).",
+    }),
+  ),
+  includeTurnInfo: Type.Optional(
+    Type.Boolean({
+      description:
+        "Include per-turn agent metadata on messages: model, provider, token usage, cost, stop reason, error (omitted by default).",
+    }),
+  ),
 });
 
 const SESSIONS_HISTORY_MAX_BYTES = 80 * 1024;
 const SESSIONS_HISTORY_TEXT_MAX_CHARS = 100000;
+// Per-turn agent run metadata carried on transcript messages (pi AssistantMessage
+// fields). Stripped by default to keep recall output lean; returned when the
+// caller sets includeTurnInfo.
+const TURN_INFO_FIELDS = ["api", "provider", "model", "responseId", "stopReason", "errorMessage"];
 type GatewayCaller = typeof callGateway;
+
+type HistorySanitizeOptions = {
+  includeReasoning: boolean;
+  includeTurnInfo: boolean;
+};
+
+function isReasoningBlock(block: unknown): boolean {
+  if (!block || typeof block !== "object") {
+    return false;
+  }
+  const type = (block as { type?: unknown }).type;
+  return type === "thinking" || type === "redacted_thinking";
+}
 
 // sandbox policy handling is shared with sessions-list-tool via sessions-helpers.ts
 
@@ -97,29 +125,41 @@ function sanitizeHistoryContentBlock(block: unknown): {
   return { block: entry, truncated, redacted };
 }
 
-function sanitizeHistoryMessage(message: unknown): {
+function sanitizeHistoryMessage(
+  message: unknown,
+  opts: HistorySanitizeOptions,
+): {
   message: unknown;
   truncated: boolean;
   redacted: boolean;
+  drop: boolean;
 } {
   if (!message || typeof message !== "object") {
-    return { message, truncated: false, redacted: false };
+    return { message, truncated: false, redacted: false, drop: false };
   }
   const entry = { ...(message as Record<string, unknown>) };
   let truncated = false;
   let redacted = false;
+  let drop = false;
   // Tool result details often contain very large nested payloads.
   if ("details" in entry) {
     delete entry.details;
     truncated = true;
   }
-  if ("usage" in entry) {
-    delete entry.usage;
-    truncated = true;
-  }
-  if ("cost" in entry) {
-    delete entry.cost;
-    truncated = true;
+  if (!opts.includeTurnInfo) {
+    if ("usage" in entry) {
+      delete entry.usage;
+      truncated = true;
+    }
+    if ("cost" in entry) {
+      delete entry.cost;
+      truncated = true;
+    }
+    for (const field of TURN_INFO_FIELDS) {
+      if (field in entry) {
+        delete entry[field];
+      }
+    }
   }
 
   if (typeof entry.content === "string") {
@@ -128,7 +168,15 @@ function sanitizeHistoryMessage(message: unknown): {
     truncated ||= res.truncated;
     redacted ||= res.redacted;
   } else if (Array.isArray(entry.content)) {
-    const updated = entry.content.map((block) => sanitizeHistoryContentBlock(block));
+    const blocks = opts.includeReasoning
+      ? entry.content
+      : entry.content.filter((block) => !isReasoningBlock(block));
+    // A reasoning-only message has nothing left to show once its thinking
+    // blocks are excluded; drop it rather than returning an empty shell.
+    if (blocks.length === 0 && entry.content.length > 0) {
+      drop = true;
+    }
+    const updated = blocks.map((block) => sanitizeHistoryContentBlock(block));
     entry.content = updated.map((item) => item.block);
     truncated ||= updated.some((item) => item.truncated);
     redacted ||= updated.some((item) => item.redacted);
@@ -139,7 +187,7 @@ function sanitizeHistoryMessage(message: unknown): {
     truncated ||= res.truncated;
     redacted ||= res.redacted;
   }
-  return { message: entry, truncated, redacted };
+  return { message: entry, truncated, redacted, drop };
 }
 
 function enforceSessionsHistoryHardCap(params: {
@@ -176,7 +224,8 @@ export function createSessionsHistoryTool(opts?: {
   return {
     label: "Session History",
     name: "sessions_history",
-    description: "Fetch message history for a session.",
+    description:
+      "Fetch message history for a session. Tool calls/results, assistant reasoning, and per-turn agent metadata (model, token usage, stop reason) are omitted by default; set includeTools / includeReasoning / includeTurnInfo to return them.",
     parameters: SessionsHistoryToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -244,6 +293,10 @@ export function createSessionsHistoryTool(opts?: {
           ? Math.max(1, Math.floor(params.limit))
           : undefined;
       const includeTools = Boolean(params.includeTools);
+      const sanitizeOptions: HistorySanitizeOptions = {
+        includeReasoning: Boolean(params.includeReasoning),
+        includeTurnInfo: Boolean(params.includeTurnInfo),
+      };
       const result = await gatewayCall<{ messages: Array<unknown>; found?: boolean }>({
         method: "chat.history",
         params: { sessionKey: resolvedKey, limit },
@@ -261,14 +314,18 @@ export function createSessionsHistoryTool(opts?: {
       }
       const rawMessages = Array.isArray(result?.messages) ? result.messages : [];
       const selectedMessages = includeTools ? rawMessages : stripToolMessages(rawMessages);
-      const sanitizedMessages = selectedMessages.map((message) => sanitizeHistoryMessage(message));
+      const sanitizedMessages = selectedMessages
+        .map((message) => sanitizeHistoryMessage(message, sanitizeOptions))
+        .filter((entry) => !entry.drop);
       const contentTruncated = sanitizedMessages.some((entry) => entry.truncated);
       const contentRedacted = sanitizedMessages.some((entry) => entry.redacted);
       const cappedMessages = capArrayByJsonBytes(
         sanitizedMessages.map((entry) => entry.message),
         SESSIONS_HISTORY_MAX_BYTES,
       );
-      const droppedMessages = cappedMessages.items.length < selectedMessages.length;
+      // Byte-budget drops only: reasoning-only messages excluded by the
+      // includeReasoning default are a selection choice, not truncation.
+      const droppedMessages = cappedMessages.items.length < sanitizedMessages.length;
       const hardened = enforceSessionsHistoryHardCap({
         items: cappedMessages.items,
         bytes: cappedMessages.bytes,

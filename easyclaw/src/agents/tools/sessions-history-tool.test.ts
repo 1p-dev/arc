@@ -59,3 +59,93 @@ describe("sessions_history found flag", () => {
     expect(payload.messages).toEqual([]);
   });
 });
+
+describe("sessions_history reasoning and turn info toggles", () => {
+  const assistantTurn = {
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: "chain of thought", thinkingSignature: "sig" },
+      { type: "text", text: "answer" },
+    ],
+    api: "anthropic-messages",
+    provider: "anthropic",
+    model: "claude-opus-4-8",
+    responseId: "resp-1",
+    stopReason: "stop",
+    errorMessage: "boom",
+    usage: { input: 10, output: 20 },
+    cost: { total: 0.01 },
+    timestamp: 1234,
+  };
+  const reasoningOnlyTurn = {
+    role: "assistant",
+    content: [{ type: "thinking", thinking: "internal only", thinkingSignature: "sig2" }],
+  };
+
+  function toggleTool() {
+    return historyTool({ found: true, messages: [assistantTurn, reasoningOnlyTurn] });
+  }
+
+  it("strips reasoning blocks and turn metadata by default", async () => {
+    const result = await toggleTool().execute("call-5", { sessionKey: "main" });
+    const payload = parseResult(result as never);
+    const messages = payload.messages as Array<Record<string, unknown>>;
+    // The reasoning-only message is dropped entirely, not returned as an empty shell.
+    expect(messages).toHaveLength(1);
+    const first = messages[0];
+    expect(first.content).toEqual([{ type: "text", text: "answer" }]);
+    for (const field of [
+      "api",
+      "provider",
+      "model",
+      "responseId",
+      "stopReason",
+      "errorMessage",
+      "usage",
+      "cost",
+    ]) {
+      expect(first[field]).toBeUndefined();
+    }
+    expect(first.timestamp).toBe(1234);
+    // Selection is not truncation: nothing here was cut for size.
+    expect(payload.droppedMessages).toBe(false);
+  });
+
+  it("returns reasoning blocks with includeReasoning, still without signatures", async () => {
+    const result = await toggleTool().execute("call-6", {
+      sessionKey: "main",
+      includeReasoning: true,
+    });
+    const payload = parseResult(result as never);
+    const messages = payload.messages as Array<
+      { content: Array<Record<string, unknown>> } & Record<string, unknown>
+    >;
+    expect(messages).toHaveLength(2);
+    const thinkingBlock = messages[0].content.find((block) => block.type === "thinking");
+    expect(thinkingBlock?.thinking).toBe("chain of thought");
+    expect(thinkingBlock?.thinkingSignature).toBeUndefined();
+    expect(messages[1].content).toEqual([{ type: "thinking", thinking: "internal only" }]);
+    // Turn metadata stays off unless independently requested.
+    expect(messages[0].model).toBeUndefined();
+    expect(messages[0].usage).toBeUndefined();
+  });
+
+  it("returns per-turn agent metadata with includeTurnInfo", async () => {
+    const result = await toggleTool().execute("call-7", {
+      sessionKey: "main",
+      includeTurnInfo: true,
+    });
+    const payload = parseResult(result as never);
+    const messages = payload.messages as Array<Record<string, unknown>>;
+    expect(messages).toHaveLength(1);
+    const first = messages[0];
+    expect(first.model).toBe("claude-opus-4-8");
+    expect(first.provider).toBe("anthropic");
+    expect(first.stopReason).toBe("stop");
+    expect(first.errorMessage).toBe("boom");
+    expect(first.usage).toEqual({ input: 10, output: 20 });
+    expect(first.cost).toEqual({ total: 0.01 });
+    // Reasoning stays off unless independently requested.
+    expect(first.content).toEqual([{ type: "text", text: "answer" }]);
+  });
+});

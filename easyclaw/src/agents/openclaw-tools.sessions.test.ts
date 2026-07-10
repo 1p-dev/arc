@@ -72,8 +72,9 @@ describe("sessions tools", () => {
 
   it("uses number (not integer) in tool schemas for Gemini compatibility", () => {
     const tools = createOpenClawTools();
+    // Core tools are exposed to agents with the oc_ namespace prefix.
     const byName = (name: string) => {
-      const tool = tools.find((candidate) => candidate.name === name);
+      const tool = tools.find((candidate) => candidate.name === `oc_${name}`);
       expect(tool).toBeDefined();
       if (!tool) {
         throw new Error(`missing ${name} tool`);
@@ -101,6 +102,8 @@ describe("sessions tools", () => {
     };
 
     expect(schemaProp("sessions_history", "limit").type).toBe("number");
+    expect(schemaProp("sessions_history", "includeReasoning").type).toBe("boolean");
+    expect(schemaProp("sessions_history", "includeTurnInfo").type).toBe("boolean");
     expect(schemaProp("sessions_list", "limit").type).toBe("number");
     expect(schemaProp("sessions_list", "activeMinutes").type).toBe("number");
     expect(schemaProp("sessions_list", "messageLimit").type).toBe("number");
@@ -168,7 +171,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_list");
+    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_list tool");
@@ -227,7 +230,7 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_list");
+    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_list tool");
@@ -262,7 +265,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_history");
+    const tool = createOpenClawTools().find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -311,7 +316,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_history");
+    const tool = createOpenClawTools().find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -320,6 +327,7 @@ describe("sessions tools", () => {
     const result = await tool.execute("call4b", {
       sessionKey: "main",
       includeTools: true,
+      includeReasoning: true,
     });
     const details = result.details as {
       messages?: Array<Record<string, unknown>>;
@@ -353,8 +361,8 @@ describe("sessions tools", () => {
     expect(first?.usage).toBeUndefined();
     const textBlock = first?.content?.find((block) => block.type === "text");
     expect(typeof textBlock?.text).toBe("string");
-    expect((textBlock?.text ?? "").length <= 4015).toBe(true);
     const thinkingBlock = first?.content?.find((block) => block.type === "thinking");
+    expect(typeof thinkingBlock?.thinking).toBe("string");
     expect(thinkingBlock?.thinkingSignature).toBeUndefined();
   });
 
@@ -375,7 +383,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_history");
+    const tool = createOpenClawTools().find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -424,7 +434,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_history");
+    const tool = createOpenClawTools().find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -448,7 +460,10 @@ describe("sessions tools", () => {
 
   it("sessions_history sets both contentRedacted and contentTruncated independently", async () => {
     callGatewayMock.mockReset();
-    const longPrefix = "safe text ".repeat(420);
+    // Long enough to trip the 100k-char text truncation (which also exceeds the
+    // 80KB hard cap, so the surviving message is a placeholder — the flags are
+    // what this test is about).
+    const longPrefix = "safe text ".repeat(10005);
     const sensitiveText = `${longPrefix} sk-9876543210fedcba9876 end`;
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string };
@@ -465,7 +480,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_history");
+    const tool = createOpenClawTools().find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -503,7 +520,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_history");
+    const tool = createOpenClawTools().find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -531,7 +550,9 @@ describe("sessions tools", () => {
       return {};
     });
 
-    const tool = createOpenClawTools().find((candidate) => candidate.name === "sessions_history");
+    const tool = createOpenClawTools().find(
+      (candidate) => candidate.name === "oc_sessions_history",
+    );
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_history tool");
@@ -678,7 +699,7 @@ describe("sessions tools", () => {
     const tool = createOpenClawTools({
       agentSessionKey: "main",
       agentChannel: "discord",
-    }).find((candidate) => candidate.name === "sessions_send");
+    }).find((candidate) => candidate.name === "oc_sessions_send");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_send tool");
@@ -849,7 +870,7 @@ describe("sessions tools", () => {
 
     const tool = createOpenClawTools({
       agentSessionKey: "agent:main:main",
-    }).find((candidate) => candidate.name === "subagents");
+    }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing subagents tool");
@@ -901,7 +922,7 @@ describe("sessions tools", () => {
 
     const tool = createOpenClawTools({
       agentSessionKey: "agent:main:main",
-    }).find((candidate) => candidate.name === "subagents");
+    }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing subagents tool");
@@ -960,7 +981,7 @@ describe("sessions tools", () => {
     try {
       const tool = createOpenClawTools({
         agentSessionKey: "agent:main:main",
-      }).find((candidate) => candidate.name === "subagents");
+      }).find((candidate) => candidate.name === "oc_subagents");
       expect(tool).toBeDefined();
       if (!tool) {
         throw new Error("missing subagents tool");
@@ -1012,7 +1033,7 @@ describe("sessions tools", () => {
     try {
       const tool = createOpenClawTools({
         agentSessionKey: "agent:main:main",
-      }).find((candidate) => candidate.name === "subagents");
+      }).find((candidate) => candidate.name === "oc_subagents");
       expect(tool).toBeDefined();
       if (!tool) {
         throw new Error("missing subagents tool");
@@ -1089,7 +1110,7 @@ describe("sessions tools", () => {
 
     const tool = createOpenClawTools({
       agentSessionKey: "agent:main:main",
-    }).find((candidate) => candidate.name === "subagents");
+    }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing subagents tool");
@@ -1143,7 +1164,7 @@ describe("sessions tools", () => {
 
     const tool = createOpenClawTools({
       agentSessionKey: "agent:main:main",
-    }).find((candidate) => candidate.name === "subagents");
+    }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing subagents tool");
@@ -1188,7 +1209,7 @@ describe("sessions tools", () => {
 
     const tool = createOpenClawTools({
       agentSessionKey: "agent:main:main",
-    }).find((candidate) => candidate.name === "subagents");
+    }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing subagents tool");
@@ -1233,7 +1254,7 @@ describe("sessions tools", () => {
 
     const tool = createOpenClawTools({
       agentSessionKey: "agent:main:main",
-    }).find((candidate) => candidate.name === "subagents");
+    }).find((candidate) => candidate.name === "oc_subagents");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing subagents tool");
