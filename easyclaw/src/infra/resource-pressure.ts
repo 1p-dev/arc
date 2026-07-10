@@ -42,6 +42,17 @@ const SLOPE_PROJECTION_MS = 300_000;
 /** Require a few points before trusting a slope estimate. */
 const SLOPE_MIN_POINTS = 4;
 
+/**
+ * Slope escalation only engages once usage is meaningfully loaded. A
+ * near-empty container ramping fast (gateway boot, a busy agent turn
+ * allocating a few hundred MB) projects straight into the limit and produced
+ * "Memory pressure elevated (21%)" alerts that collapsed back to ok one
+ * sample later. Below this fraction the projection is noise and the warning
+ * is not actionable anyway; a real runaway climb (the #138 incident class)
+ * passes this floor with minutes of headroom left for the early warning.
+ */
+const SLOPE_MIN_FRACTION = 0.5;
+
 export interface PressureInput {
   atMs: number;
   usedBytes: number;
@@ -169,6 +180,7 @@ export class PressureTracker {
     if (
       projectedMsToLimit !== null &&
       projectedMsToLimit <= SLOPE_PROJECTION_MS &&
+      fraction >= SLOPE_MIN_FRACTION &&
       levelIndex(target) < PRESSURE_LEVELS.length - 1
     ) {
       target = PRESSURE_LEVELS[levelIndex(target) + 1];

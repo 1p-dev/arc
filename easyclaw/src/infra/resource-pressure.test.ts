@@ -98,6 +98,30 @@ describe("PressureTracker", () => {
     expect(result.state).toBe("ok");
   });
 
+  it("does not slope-escalate from a near-empty container (boot ramp)", () => {
+    const tracker = new PressureTracker();
+    // The false-positive class from mai: RSS ramps hard right after boot
+    // (5% of the limit per 10s from ~5%), projecting into the limit within
+    // 5 minutes while the container sits at ~21% used. Below the 50% floor
+    // the projection must not escalate.
+    const fractions = [0.05, 0.09, 0.13, 0.17, 0.21];
+    const result = feed(tracker, fractions);
+    expect(result.projectedMsToLimit).not.toBeNull();
+    expect(result.projectedMsToLimit as number).toBeLessThanOrEqual(300_000);
+    expect(result.slopeEscalated).toBe(false);
+    expect(result.state).toBe("ok");
+  });
+
+  it("slope-escalates the same climb once past the load floor", () => {
+    const tracker = new PressureTracker();
+    // Identical 5%-per-sample climb, but starting at 50%: real runaway
+    // territory — the early warning must still fire here.
+    const fractions = [0.5, 0.54, 0.58, 0.62, 0.66];
+    const result = feed(tracker, fractions);
+    expect(result.slopeEscalated).toBe(true);
+    expect(result.state).toBe("elevated");
+  });
+
   it("fails open to ok when no limit is known", () => {
     const tracker = new PressureTracker();
     feed(tracker, [0.5, 0.95]); // critical with a limit
