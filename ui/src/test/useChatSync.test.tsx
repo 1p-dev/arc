@@ -119,7 +119,7 @@ describe("useChatSync", () => {
     window.localStorage.clear();
   });
 
-  it("queues a follow-up during generation and flushes it after the run ends", async () => {
+  it("steers a follow-up during generation into the running turn and clears it on drain", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-1";
     const { result } = renderHook(
@@ -141,33 +141,43 @@ describe("useChatSync", () => {
       await result.current.sendMessage("follow up");
     });
 
+    // Mid-run the message is steered into the RUNNING turn via chat.send --
+    // never a fresh `agent` run -- and the row stays visible as delivering
+    // until the gateway confirms the drain.
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: expect.stringContaining("follow up") }),
+      );
+    });
     expect(result.current.queuedCount).toBe(1);
-    expect(result.current.queuedMessages).toHaveLength(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
     expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
       expect.objectContaining({ message: expect.stringContaining("follow up") }),
     );
 
+    // The gateway's "steered" event (runId = the send's idempotencyKey)
+    // clears the queued row: pi drained the message into the run.
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
     act(() => {
-      gateway.emit("sessions.changed", {
-        sessionKey,
-        phase: "end",
-        runId: "run-1",
-      });
+      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "steered" });
     });
 
     await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("follow up") }),
-      );
+      expect(result.current.queuedCount).toBe(0);
     });
-
-    expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("follow up") }),
+    );
   });
 
-  it("stops the active run and then sends the next queued message", async () => {
+  it("steers during the run; a stop hands the delivering message to the gateway requeue", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-2";
     const { result } = renderHook(
@@ -187,28 +197,34 @@ describe("useChatSync", () => {
       await result.current.sendMessage("after stop");
     });
 
+    // The mid-run send is steered into the running turn immediately.
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: expect.stringContaining("after stop") }),
+      );
+    });
     expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
 
     await act(async () => {
       await result.current.cancelRun();
     });
 
     await waitFor(() => {
-      const methods = gateway.request.mock.calls.map(([method]) => method);
-      expect(methods).toContain("chat.abort");
-      expect(methods).toContain("agent");
+      expect(gateway.request).toHaveBeenCalledWith("chat.abort", expect.anything());
     });
 
-    const abortIndex = gateway.request.mock.calls.findIndex(([method]) => method === "chat.abort");
-    const agentIndex = gateway.request.mock.calls.findIndex(
-      ([method, params]) =>
-        method === "agent" &&
-        (params as { message?: string }).message?.includes("after stop"),
+    // The aborted run never drained the steer -- the GATEWAY requeues it as a
+    // followup turn (onLost); the client must not re-send it as a fresh
+    // `agent` run (that would double-deliver).
+    await waitFor(() => {
+      expect(result.current.queuedCount).toBe(0);
+    });
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("after stop") }),
     );
-
-    expect(abortIndex).toBeGreaterThanOrEqual(0);
-    expect(agentIndex).toBeGreaterThan(abortIndex);
-    expect(result.current.queuedCount).toBe(0);
   });
 
   it("holds queued messages while paused and sends them when resumed", async () => {
@@ -1357,7 +1373,7 @@ describe("useChatSync", () => {
     expect(result.current.isRunning).toBe(true);
   });
 
-  it("does not drain the next queued item when idle is reported during the initial send grace window", async () => {
+  it("steers the next queued item mid-run instead of draining it as a new turn", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-6";
     const { result } = renderHook(
@@ -1389,8 +1405,14 @@ describe("useChatSync", () => {
       gateway.emitStatus("connected");
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 50));
-
+    // "second" must never start a fresh `agent` run while "first"'s run is
+    // live -- it is steered into that run via chat.send instead.
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.send",
+        expect.objectContaining({ message: expect.stringContaining("second") }),
+      );
+    });
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
       expect.objectContaining({ message: expect.stringContaining("second") }),
@@ -1404,12 +1426,15 @@ describe("useChatSync", () => {
       });
     });
 
+    // At run end the delivering row is server-owned (drained or requeued as a
+    // followup); the client must not re-send it.
     await waitFor(() => {
-      expect(gateway.request).toHaveBeenCalledWith(
-        "agent",
-        expect.objectContaining({ message: expect.stringContaining("second") }),
-      );
+      expect(result.current.queuedCount).toBe(0);
     });
+    expect(gateway.request).not.toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("second") }),
+    );
   });
 
   it("fires onToolComplete for a tool whose result arrives without a start event", async () => {

@@ -19,6 +19,7 @@ function createRunHandle(
   return {
     queueMessage: async () => {},
     steerCustom: () => {},
+    steerUser: () => ({}),
     isStreaming: () => true,
     isCompacting: () => overrides.isCompacting ?? false,
     abort,

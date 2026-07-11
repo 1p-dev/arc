@@ -22,6 +22,7 @@ import {
   formatReasoningMessage,
   promoteThinkingTagsToBlocks,
 } from "./pi-embedded-utils.js";
+import { notifyMidTurnSteerDrained } from "./steering-pending.js";
 
 const stripTrailingDirective = (text: string): string => {
   const openIndex = text.lastIndexOf("[[");
@@ -143,6 +144,12 @@ export function handleMessageStart(
   evt: AgentEvent & { message: AgentMessage },
 ) {
   const msg = evt.message;
+  // A user-role message_start mid-run is pi draining a queued steer into the
+  // context (pi emits the queued object by reference). Settle any pending
+  // mid-turn steer so its send surface can flip "queued" to delivered.
+  if (msg?.role === "user") {
+    notifyMidTurnSteerDrained(msg);
+  }
   if (msg?.role !== "assistant" || isTranscriptOnlyOpenClawAssistantMessage(msg)) {
     return;
   }

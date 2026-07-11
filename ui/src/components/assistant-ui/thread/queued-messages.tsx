@@ -243,37 +243,46 @@ export const QueuedMessagesPanel = (_props: { compact?: boolean }) => {
               className={cn(
                 "flex items-center justify-center text-muted-foreground/50 cursor-grab active:cursor-grabbing touch-none",
                 isDragging && "cursor-grabbing",
+                queued.status === "delivering" && "pointer-events-none opacity-30 cursor-default",
               )}
-              title="Drag to reorder"
-              onPointerDown={handleGripPointerDown}
-              onPointerMove={handleGripPointerMove}
-              onPointerUp={handleGripPointerUp}
+              title={queued.status === "delivering" ? "Delivering into the current run" : "Drag to reorder"}
+              onPointerDown={queued.status === "delivering" ? undefined : handleGripPointerDown}
+              onPointerMove={queued.status === "delivering" ? undefined : handleGripPointerMove}
+              onPointerUp={queued.status === "delivering" ? undefined : handleGripPointerUp}
               onPointerCancel={() => setDragState(null)}
             >
               <GripVertical className="h-3 w-3" />
             </div>
             <p className="min-w-0 truncate text-xs text-foreground/80">{summary}</p>
             <div className="text-right text-[10px] text-muted-foreground">
-              {attachments > 0
-                ? `${attachments} file${attachments === 1 ? "" : "s"}`
-                : ""}
+              {queued.status === "delivering"
+                ? "Delivering…"
+                : attachments > 0
+                  ? `${attachments} file${attachments === 1 ? "" : "s"}`
+                  : ""}
             </div>
             <button
               type="button"
               onClick={() => handleEdit(queued.id)}
+              disabled={queued.status === "delivering"}
               className={cn(
                 "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors hover:bg-accent hover:text-foreground",
                 editingQueuedId === queued.id ? "text-primary" : "text-muted-foreground/50",
+                queued.status === "delivering" && "pointer-events-none opacity-40",
               )}
-              title="Edit"
+              title={queued.status === "delivering" ? "Already delivering into the current run" : "Edit"}
             >
               <Pencil className="h-2.5 w-2.5" />
             </button>
             <button
               type="button"
               onClick={() => removeQueuedMessage(queued.id)}
-              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground"
-              title="Remove"
+              disabled={queued.status === "delivering"}
+              className={cn(
+                "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
+                queued.status === "delivering" && "pointer-events-none opacity-40",
+              )}
+              title={queued.status === "delivering" ? "Already delivering into the current run" : "Remove"}
             >
               <X className="h-3 w-3" />
             </button>

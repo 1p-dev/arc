@@ -90,6 +90,7 @@ import {
   resolveSessionLockMaxHoldFromTimeout,
 } from "../../session-write-lock.js";
 import { detectRuntimeShell } from "../../shell-utils.js";
+import { flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
 import { buildMidTurnSteeringPromptSection } from "../../steering.js";
 import {
   applySkillEnvOverrides,
@@ -2880,6 +2881,20 @@ export async function runEmbeddedAttempt(
             timestamp: Date.now(),
           });
         },
+        // Visible mid-run injection: a real user-role message pi persists at
+        // the drain seam through this run's own session writer. Bypasses
+        // activeSession.steer(text) so the exact queued object is returned --
+        // pi re-emits it by reference and steering-pending.ts uses identity
+        // to detect the drain.
+        steerUser: (text: string) => {
+          const message = {
+            role: "user" as const,
+            content: [{ type: "text" as const, text }],
+            timestamp: Date.now(),
+          };
+          activeSession.agent.steer(message);
+          return message;
+        },
         isStreaming: () => activeSession.isStreaming,
         isCompacting: () => subscription.isCompacting(),
         abort: abortRun,
@@ -3401,6 +3416,17 @@ export async function runEmbeddedAttempt(
           );
         }
         clearActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey);
+        // pi's steering queue dies with the run: settle pending mid-turn
+        // steers so an undrained message is requeued instead of silently
+        // lost. The membership check catches drains whose event delivery
+        // raced the unsubscribe above.
+        try {
+          flushPendingMidTurnSteersForSession(params.sessionId, (ref) =>
+            activeSession.messages.includes(ref as (typeof activeSession.messages)[number]),
+          );
+        } catch (err) {
+          log.warn(`mid-turn steer flush failed: runId=${params.runId} ${String(err)}`);
+        }
         params.abortSignal?.removeEventListener?.("abort", onAbort);
       }
 

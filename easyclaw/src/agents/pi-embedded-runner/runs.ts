@@ -20,6 +20,13 @@ export type EmbeddedSteerCustomMessage = {
 type EmbeddedPiQueueHandle = {
   queueMessage: (text: string) => Promise<void>;
   steerCustom: (message: EmbeddedSteerCustomMessage) => void;
+  /**
+   * Queue a visible user-role steer and return the EXACT message object pushed
+   * onto pi's steering queue. pi emits drain events with that object by
+   * reference, so the returned ref is the drain-detection token
+   * (see steering-pending.ts).
+   */
+  steerUser: (text: string) => object;
   isStreaming: () => boolean;
   isCompacting: () => boolean;
   abort: () => void;
@@ -96,6 +103,30 @@ export function steerCustomEmbeddedPiMessage(
   logMessageQueued({ sessionId, source: "pi-embedded-runner" });
   handle.steerCustom(message);
   return true;
+}
+
+/**
+ * Inject a visible user-role message into the active run. Same gates as the
+ * other steer paths. Returns the exact message object queued on pi's steering
+ * queue (the drain-identity token), or null when there is no streaming,
+ * non-compacting run.
+ */
+export function steerUserEmbeddedPiMessage(sessionId: string, text: string): object | null {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle) {
+    diag.debug(`steer user failed: sessionId=${sessionId} reason=no_active_run`);
+    return null;
+  }
+  if (!handle.isStreaming()) {
+    diag.debug(`steer user failed: sessionId=${sessionId} reason=not_streaming`);
+    return null;
+  }
+  if (handle.isCompacting()) {
+    diag.debug(`steer user failed: sessionId=${sessionId} reason=compacting`);
+    return null;
+  }
+  logMessageQueued({ sessionId, source: "pi-embedded-runner" });
+  return handle.steerUser(text);
 }
 
 /**

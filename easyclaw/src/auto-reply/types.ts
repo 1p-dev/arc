@@ -30,6 +30,18 @@ export type GetReplyOptions = {
   images?: ImageContent[];
   /** Notifies when an agent run actually starts (useful for webchat command handling). */
   onAgentRunStart?: (runId: string) => void;
+  /**
+   * Hooks for mid-turn steering (message injected into an already-running
+   * turn instead of starting a new run). `onAccepted` fires synchronously
+   * when the steer is queued; `onDrained` when pi injects it at the next
+   * tool-call seam; `onLost` when the run ended first (the runner requeues
+   * the message as a followup turn before calling it).
+   */
+  midTurnSteer?: {
+    onAccepted?: () => void;
+    onDrained?: () => void | Promise<void>;
+    onLost?: () => void | Promise<void>;
+  };
   onReplyStart?: () => Promise<void> | void;
   /** Called when the typing controller cleans up (e.g., run ended with NO_REPLY). */
   onTypingCleanup?: () => void;

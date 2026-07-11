@@ -2096,6 +2096,22 @@ export const chatHandlers: GatewayRequestHandlers = {
       }
 
       let agentRunStarted = false;
+      let steerAccepted = false;
+      // Fires when a mid-turn steer settles (drained into the running turn,
+      // or requeued as a followup after the run ended first). Either way the
+      // client's queued row is server-owned now; the transcript carries the
+      // message (pi persists drained steers at the seam; followups persist on
+      // their own turn).
+      const broadcastSteered = () => {
+        const payload = {
+          runId: clientRunId,
+          sessionKey: rawSessionKey,
+          seq: 0,
+          state: "steered" as const,
+        };
+        context.broadcast("chat", payload);
+        context.nodeSendToSession(rawSessionKey, "chat", payload);
+      };
       void dispatchInboundMessage({
         ctx,
         cfg,
@@ -2104,6 +2120,13 @@ export const chatHandlers: GatewayRequestHandlers = {
           runId: clientRunId,
           abortSignal: abortController.signal,
           images: parsedImages.length > 0 ? parsedImages : undefined,
+          midTurnSteer: {
+            onAccepted: () => {
+              steerAccepted = true;
+            },
+            onDrained: broadcastSteered,
+            onLost: broadcastSteered,
+          },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
             void emitUserTranscriptUpdate();
@@ -2137,8 +2160,13 @@ export const chatHandlers: GatewayRequestHandlers = {
             // registry-recognised commands this already ran pre-dispatch (so the
             // turn sorts ahead of any mid-run entry); this covers the rest.
             // No-op if already persisted; dedup is by client run id.
-            await persistInboundUserTurn();
-            await emitUserTranscriptUpdate();
+            // Steered sends are the exception: pi persists the drained copy at
+            // the seam it actually entered the run, so persisting here would
+            // duplicate the message (and at the wrong transcript position).
+            if (!steerAccepted) {
+              await persistInboundUserTurn();
+              await emitUserTranscriptUpdate();
+            }
             const btwReplies = deliveredReplies
               .map((entry) => entry.payload)
               .filter(isBtwReplyPayload);

@@ -203,11 +203,58 @@ export async function runReplyAgent(params: {
     }
   };
 
-  if (shouldSteer && isStreaming) {
-    const steered = steerIntoActiveRun(followupRun.run.sessionId, followupRun.prompt, {
-      source: "user",
-    });
-    if (steered && !shouldFollowup) {
+  const queuedRunFollowupTurn = createFollowupRunner({
+    opts,
+    typing,
+    typingMode,
+    sessionEntry: activeSessionEntry,
+    sessionStore: activeSessionStore,
+    sessionKey,
+    storePath,
+    defaultModel,
+    agentCfgContextTokens,
+  });
+
+  // Images can't ride the steer (the injection is text-only) and steered sends
+  // skip the inbound-turn persist, so an image would vanish from model input,
+  // transcript and UI. Keep image messages on the normal queue path, where the
+  // persist and the run's own image handling still run.
+  const steerEligible = shouldSteer && isStreaming && !opts?.images?.length;
+  if (steerEligible) {
+    // Pure steer consumes the message mid-run; steer-backlog also enqueues a
+    // followup below, so drain/lost tracking (which would double-requeue)
+    // only applies to the pure path.
+    const pureSteer = !shouldFollowup;
+    const steerHooks = pureSteer ? opts?.midTurnSteer : undefined;
+    const steered = steerIntoActiveRun(
+      followupRun.run.sessionId,
+      followupRun.prompt,
+      pureSteer
+        ? {
+            source: "user",
+            steerId: opts?.runId,
+            onDrained: steerHooks?.onDrained,
+            // A steer the run never drained (ended first) must not lose the
+            // message: requeue it as a followup turn AND kick the drain
+            // (restartIfIdle=true) -- the ending run won't schedule one
+            // itself, and an agent-RPC run never touches the followup queue,
+            // so without the kick the message strands undelivered.
+            onLost: async () => {
+              enqueueFollowupRun(
+                queueKey,
+                followupRun,
+                resolvedQueue,
+                "message-id",
+                queuedRunFollowupTurn,
+                true,
+              );
+              await steerHooks?.onLost?.();
+            },
+          }
+        : { source: "user" },
+    );
+    if (steered && pureSteer) {
+      steerHooks?.onAccepted?.();
       await touchActiveSessionEntry();
       typing.cleanup();
       return undefined;
@@ -219,18 +266,6 @@ export async function runReplyAgent(params: {
     isSentry,
     shouldFollowup,
     queueMode: resolvedQueue.mode,
-  });
-
-  const queuedRunFollowupTurn = createFollowupRunner({
-    opts,
-    typing,
-    typingMode,
-    sessionEntry: activeSessionEntry,
-    sessionStore: activeSessionStore,
-    sessionKey,
-    storePath,
-    defaultModel,
-    agentCfgContextTokens,
   });
 
   if (activeRunQueueAction === "drop") {
