@@ -506,11 +506,18 @@ function upsertDiscoveredProvider(discovered: FlowProvider): FlowProvider {
   const createdAt = existing?.createdAt ?? discovered.createdAt;
   const approvedAt = existing?.approvedAt ?? null;
   const approvedBy = existing?.approvedBy ?? null;
-  // Use the freshly discovered error (normally none) rather than carrying the
-  // existing one forward: a successful re-discovery should clear a stale error
-  // so provider health can be judged by lastError, not state alone. Paired with
-  // the `lastError = excluded.lastError` clause below.
-  const lastError = discovered.lastError ?? null;
+  // A successful re-discovery clears a stale error so provider health can be
+  // judged by lastError, not state alone -- but ONLY when the reconciled state
+  // is healthy (active/draft). When we PRESERVE an existing `disabled` state
+  // (line above), we must also preserve the error explaining WHY it's disabled
+  // (e.g. a runtime rate-limit auto-disable, whose reason lives on `existing`
+  // and is absent from the freshly-read `discovered` manifest). Otherwise the
+  // reconcile silently wipes the auto-disable reason. Paired with the
+  // `lastError = excluded.lastError` clause below.
+  const lastError =
+    state === "disabled"
+      ? (existing?.lastError ?? discovered.lastError ?? null)
+      : (discovered.lastError ?? null);
   const managedBy = existing?.managedBy ?? discovered.managedBy ?? "compiled-artifact";
   const updatedAt = nowIso();
   getDb().prepare(

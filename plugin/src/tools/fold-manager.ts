@@ -56,6 +56,18 @@ export function toFoldPath(localPath: string): string {
   return path.posix.join(foldPrefix, relative);
 }
 
+// Path containment for Fold root_paths. Fold stores POSIX roots, but on a
+// prefix-less deploy `toFoldPath` returns the local path verbatim — which uses
+// `\` separators on a Windows dev box. Normalising both sides to `/` before the
+// containment check keeps "content inside a claimed corpus project" detection
+// working cross-platform (a no-op on the Linux gateway, where paths are already
+// POSIX). Returns true when `child` equals or sits under `parent`.
+function foldPathContains(parent: string, child: string): boolean {
+  const p = parent.replace(/\\/g, "/").replace(/\/+$/, "");
+  const c = child.replace(/\\/g, "/").replace(/\/+$/, "");
+  return c === p || c.startsWith(p + "/");
+}
+
 // ---------------------------------------------------------------------------
 // Attach Fold to a workspace (create project + store ID)
 // ---------------------------------------------------------------------------
@@ -237,7 +249,7 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
       const claim = foldProjectClaimedBy(project.id, project.slug, slug);
       if (claim) {
         const projectRoot = project.root_path.replace(/\/+$/, "");
-        if (expectedRoot === projectRoot || expectedRoot.startsWith(projectRoot + "/")) {
+        if (foldPathContains(projectRoot, expectedRoot)) {
           // Shared binding (legacy engram inside the corpus project): the
           // content IS indexed by this project. Keep sharing; repair halves.
           if (!row.fold_project || !row.fold_project_id) {
@@ -623,7 +635,7 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
     status.health = halfBound ? "half_binding" : "live";
     return status;
   }
-  if (expected.startsWith(projectRoot + "/") && foldProjectClaimedBy(project.id, project.slug, slug)) {
+  if (foldPathContains(projectRoot, expected) && foldProjectClaimedBy(project.id, project.slug, slug)) {
     // Content sits inside a claimed (workspace-corpus) project — the shared
     // legacy shape. Indexed, searchable, healthy.
     status.shared_with_workspace = true;
