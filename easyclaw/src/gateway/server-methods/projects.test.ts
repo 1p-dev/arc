@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { listGatewayMethods } from "../server-methods-list.js";
 import {
   DEFAULT_PROJECT_ID,
   setSessionProjectId,
@@ -53,6 +54,7 @@ describe("project gateway handlers", () => {
       "project.entity.deleted",
       "project.entities.reconcile",
     ]);
+    expect(listGatewayMethods()).toEqual(expect.arrayContaining(Object.keys(projectsHandlers)));
   });
 
   it("round-trips CRUD and membership envelopes", async () => {

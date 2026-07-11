@@ -1,5 +1,6 @@
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE } from "./events.js";
+import { projectsHandlers } from "./server-methods/projects.js";
 
 const BASE_METHODS = [
   "health",
@@ -146,7 +147,11 @@ const BASE_METHODS = [
 
 export function listGatewayMethods(): string[] {
   const channelMethods = listChannelPlugins().flatMap((plugin) => plugin.gatewayMethods ?? []);
-  return Array.from(new Set([...BASE_METHODS, ...channelMethods]));
+  return Array.from(new Set([
+    ...BASE_METHODS,
+    ...Object.keys(projectsHandlers),
+    ...channelMethods,
+  ]));
 }
 
 export const GATEWAY_EVENTS = [
