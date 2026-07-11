@@ -6,7 +6,6 @@ import googlePlugin from "../extensions/google/index.js";
 import moonshotPlugin from "../extensions/moonshot/index.js";
 import perplexityPlugin from "../extensions/perplexity/index.js";
 import tavilyPlugin from "../extensions/tavily/index.js";
-import xaiPlugin from "../extensions/xai/index.js";
 import type { OpenClawPluginApi } from "./plugins/types.js";
 
 type RegistrablePlugin = {
@@ -66,10 +65,6 @@ export const bundledWebSearchPluginRegistrations: ReadonlyArray<{
     },
     credentialValue: "tvly-test",
   },
-  {
-    get plugin() {
-      return xaiPlugin;
-    },
-    credentialValue: "xai-test",
-  },
+  // No xai entry: the xai extension has no web-search register() hook (Grok web
+  // search is intentionally disabled), so it registers no providers.
 ];

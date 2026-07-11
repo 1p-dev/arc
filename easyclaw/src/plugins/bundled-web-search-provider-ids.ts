@@ -3,7 +3,8 @@ const BUNDLED_WEB_SEARCH_PROVIDER_PLUGIN_IDS = {
   exa: "exa",
   firecrawl: "firecrawl",
   gemini: "google",
-  grok: "xai",
+  // No grok -> xai mapping: xai web search is intentionally disabled (no
+  // register() hook in the xai extension), so grok resolves to no bundled plugin.
   kimi: "moonshot",
   perplexity: "perplexity",
   tavily: "tavily",

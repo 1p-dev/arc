@@ -79,7 +79,6 @@ describe("bundled web search metadata", () => {
       "moonshot",
       "perplexity",
       "tavily",
-      "xai",
     ]);
   });
 
@@ -99,7 +98,8 @@ describe("bundled web search metadata", () => {
     expect(resolveBundledWebSearchPluginId("kimi")).toBe("moonshot");
     expect(resolveBundledWebSearchPluginId("perplexity")).toBe("perplexity");
     expect(resolveBundledWebSearchPluginId("tavily")).toBe("tavily");
-    expect(resolveBundledWebSearchPluginId("grok")).toBe("xai");
+    // grok is intentionally unmapped: xai web search is disabled.
+    expect(resolveBundledWebSearchPluginId("grok")).toBeUndefined();
   });
 
   it("keeps fast-path bundled provider metadata aligned with bundled plugin contracts", async () => {

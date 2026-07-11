@@ -148,7 +148,9 @@ describe("plugin contract registry", () => {
     expect(findWebSearchIdsForPlugin("moonshot")).toEqual(["kimi"]);
     expect(findWebSearchIdsForPlugin("perplexity")).toEqual(["perplexity"]);
     expect(findWebSearchIdsForPlugin("tavily")).toEqual(["tavily"]);
-    expect(findWebSearchIdsForPlugin("xai")).toEqual(["grok"]);
+    // xai intentionally owns no web-search id: the extension ships no register()
+    // hook, so Grok web search is disabled.
+    expect(findWebSearchIdsForPlugin("xai")).toEqual([]);
   });
 
   it("keeps bundled speech ownership explicit", () => {
