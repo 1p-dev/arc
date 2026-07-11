@@ -30,6 +30,7 @@ import {
   resolveCreationProjectIds,
   resolveProjectIdByIdOrName,
   setEntityProjects,
+  setSystemAgentIds,
   setSessionProjectId,
   unlinkEntity,
   updateProject,
@@ -40,9 +41,11 @@ let directory = "";
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "easy-db-projects-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
+  setSystemAgentIds([]);
 });
 
 afterEach(() => {
+  setSystemAgentIds([]);
   closeEasyDb();
   setEasyDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
@@ -145,15 +148,63 @@ describe("easy.db Projects store", () => {
   it("keeps other memberships and defaults true orphans when deleting a project", () => {
     const remove = createProject({ name: "Remove" });
     const keep = createProject({ name: "Keep" });
-    linkEntity("job", "multi", [remove.id, keep.id]);
+    linkEntity("workspace", "multi", [remove.id, keep.id]);
     linkEntity("job", "orphan", remove.id);
     setSessionProjectId("agent:main:chat", remove.id);
 
     deleteProject(remove.id);
 
-    expect(bulkMembership("job")["multi"]).toEqual([keep.id]);
+    expect(bulkMembership("workspace")["multi"]).toEqual([keep.id]);
     expect(bulkMembership("job")["orphan"]).toEqual([DEFAULT_PROJECT_ID]);
     expect(getSessionProjectId("agent:main:chat")).toBe(DEFAULT_PROJECT_ID);
+  });
+
+  it.each(["job", "scheduled_task"] as const)(
+    "moves each %s atomically between projects",
+    (entityType) => {
+      const one = createProject({ name: "One" });
+      const two = createProject({ name: "Two" });
+      linkEntity(entityType, `${entityType}-1`, one.id);
+      linkEntity(entityType, `${entityType}-1`, two.id);
+      expect(bulkMembership(entityType)[`${entityType}-1`]).toEqual([two.id]);
+      expect(() => setEntityProjects(entityType, `${entityType}-1`, [one.id, two.id]))
+        .toThrow("project_single_assignment_required");
+      unlinkEntity(entityType, `${entityType}-1`, two.id);
+      expect(bulkMembership(entityType)[`${entityType}-1`]).toEqual([DEFAULT_PROJECT_ID]);
+    },
+  );
+
+  it("derives System agents across projects and keeps passthrough Default-only", () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    setSystemAgentIds(["coordinator", "flowdown-compiler", "passthrough"]);
+
+    expect(bulkMembership("agent")).toEqual({
+      coordinator: [DEFAULT_PROJECT_ID, one.id, two.id],
+      "flowdown-compiler": [DEFAULT_PROJECT_ID, one.id, two.id],
+      passthrough: [DEFAULT_PROJECT_ID],
+    });
+    expect(projectMembershipSet(two.id, "agent"))
+      .toEqual(new Set(["coordinator", "flowdown-compiler"]));
+    expect(listProjectsForEntity("agent", "coordinator").map((project) => project.id))
+      .toEqual([DEFAULT_PROJECT_ID, one.id, two.id]);
+    expect(listProjectsForEntity("agent", "passthrough").map((project) => project.id))
+      .toEqual([DEFAULT_PROJECT_ID]);
+    expect(listLinksForProject(one.id, "agent")).toEqual([
+      expect.objectContaining({ entityId: "coordinator", mutable: false }),
+      expect.objectContaining({ entityId: "flowdown-compiler", mutable: false }),
+    ]);
+    expect(listLinksForProject(DEFAULT_PROJECT_ID, "agent")
+      .some((link) => link.entityId === "passthrough")).toBe(false);
+    expect(getProject(one.id)?.counts.agent).toBe(2);
+    expect(getProject(DEFAULT_PROJECT_ID)?.counts.agent).toBe(2);
+
+    for (const agentId of ["coordinator", "flowdown-compiler", "passthrough"]) {
+      expect(() => linkEntity("agent", agentId, one.id))
+        .toThrow("project_entity_membership_immutable");
+      expect(() => unlinkEntity("agent", agentId, DEFAULT_PROJECT_ID))
+        .toThrow("project_entity_membership_immutable");
+    }
   });
 
   it("inherits creation from session scope with explicit id/name precedence", () => {

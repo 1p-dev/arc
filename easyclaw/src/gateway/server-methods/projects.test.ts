@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
-import { DEFAULT_PROJECT_ID, setSessionProjectId } from "../../projects/store.js";
+import {
+  DEFAULT_PROJECT_ID,
+  setSessionProjectId,
+  setSystemAgentIds,
+} from "../../projects/store.js";
 import { projectsHandlers } from "./projects.js";
 
 let directory = "";
@@ -12,9 +16,11 @@ let directory = "";
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "easy-project-rpc-"));
   setEasyDbPathForTests(join(directory, "easy.db"));
+  setSystemAgentIds([]);
 });
 
 afterEach(() => {
+  setSystemAgentIds([]);
   closeEasyDb();
   setEasyDbPathForTests(null);
   rmSync(directory, { recursive: true, force: true });
@@ -104,5 +110,30 @@ describe("project gateway handlers", () => {
       ok: false,
       error: { message: "cannot_delete_default_project" },
     });
+  });
+
+  it("moves single-project entities and rejects derived agent mutations", async () => {
+    const one = await call("project.create", { name: "One" });
+    const two = await call("project.create", { name: "Two" });
+    const oneId = (one.payload as { project: { id: string } }).project.id;
+    const twoId = (two.payload as { project: { id: string } }).project.id;
+    await call("project.link", { projectId: oneId, entityType: "job", entityId: "job-1" });
+    await call("project.link", { projectId: twoId, entityType: "job", entityId: "job-1" });
+    expect(await call("project.links.bulk", { entityType: "job" })).toMatchObject({
+      ok: true,
+      payload: { links: { "job-1": [twoId] } },
+    });
+
+    setSystemAgentIds(["coordinator"]);
+    expect(await call("project.link", {
+      projectId: oneId,
+      entityType: "agent",
+      entityId: "coordinator",
+    })).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
+    expect(await call("project.unlink", {
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "agent",
+      entityId: "passthrough",
+    })).toMatchObject({ ok: false, error: { message: "project_entity_membership_immutable" } });
   });
 });

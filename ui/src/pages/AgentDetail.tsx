@@ -39,6 +39,7 @@ import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { handleAvatarError } from "@/lib/agentAvatar";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
+import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -112,6 +113,9 @@ export default function AgentDetail() {
   const { devMode } = useDevMode();
   const { enabled: projectsEnabled } = useProject();
   const { setSelectedAgentId } = useSession();
+  const projectsTabAvailable = agent === null
+    ? agentId !== "passthrough"
+    : canManageAgentProjects(agentId, agent.tags ?? []);
   // Viewing an agent scopes the sidebar to it — recent chats, pinned, and the
   // New-chat target all follow, same as picking it in the sidebar's scope
   // switcher. Wait for the agent to resolve so a mistyped URL never scopes the
@@ -121,10 +125,10 @@ export default function AgentDetail() {
   }, [agent?.id, setSelectedAgentId]);
   const agentTabs = useMemo<AgentTab[]>(() => {
     const tabs = (devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS])
-      .filter((tab) => projectsEnabled || tab !== "Projects");
+      .filter((tab) => (projectsEnabled && projectsTabAvailable) || tab !== "Projects");
     if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills");
     return tabs;
-  }, [devMode, agentId, projectsEnabled]);
+  }, [devMode, agentId, projectsEnabled, projectsTabAvailable]);
 
   // Resolve the agent's named workspaces:
   //   kind="agent"  → agent working directory (Workspace tab)
@@ -182,6 +186,11 @@ export default function AgentDetail() {
     if (tab === "Info") navigate(base, { replace: true });
     else navigate(`${base}/${tab.toLowerCase()}`, { replace: true });
   }, [navigate, agentId]);
+  useEffect(() => {
+    if (topTab !== "Projects" || (projectsEnabled && projectsTabAvailable)) return;
+    setTopTabState("Info");
+    navigate(`/agents/${agentId}`, { replace: true });
+  }, [agentId, navigate, projectsEnabled, projectsTabAvailable, topTab]);
   const [advancedSubTab, setAdvancedSubTabState] = useState<AdvancedSubTab>(() => {
     if (urlSubTab) {
       const match = (["models", "voice", "tools", "prompt", "memory", "dangerous"] as AdvancedSubTab[]).find((t) => t === urlSubTab);
@@ -2269,11 +2278,12 @@ function AgentTagsEditor({
 
   const handleCreateAndAdd = () => {
     const trimmed = newTag.trim();
-    if (!trimmed) return;
+    if (!trimmed || isSystemAgentTag(trimmed)) return;
     onAdd(trimmed);
     setNewTag("");
     setShowCreate(false);
   };
+  const selectableTags = allTags.filter((item) => !isSystemAgentTag(item.tag));
 
   return (
     <div className="flex flex-wrap items-center gap-1.5" ref={ref}>
@@ -2284,14 +2294,19 @@ function AgentTagsEditor({
           className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/50 px-2 py-0.5 text-xs text-muted-foreground"
         >
           {tag}
-          <button
-            type="button"
-            onClick={() => onRemove(tag)}
-            disabled={saving}
-            className="hover:text-destructive transition-colors disabled:opacity-50"
-          >
-            <X className="w-3 h-3" />
-          </button>
+          {isSystemAgentTag(tag) ? (
+            <Shield className="h-3 w-3" aria-label="System tag is locked" />
+          ) : (
+            <button
+              type="button"
+              onClick={() => onRemove(tag)}
+              disabled={saving}
+              className="hover:text-destructive transition-colors disabled:opacity-50"
+              aria-label={`Remove ${tag} tag`}
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
         </span>
       ))}
 
@@ -2315,10 +2330,10 @@ function AgentTagsEditor({
             className="z-50 w-52 rounded-lg border border-border bg-popover shadow-lg"
           >
             <div className="py-1 max-h-48 overflow-auto">
-              {allTags.length === 0 && (
+              {selectableTags.length === 0 && (
                 <p className="px-3 py-2 text-xs text-muted-foreground">No tags yet</p>
               )}
-              {allTags.map((t) => {
+              {selectableTags.map((t) => {
                 const isSelected = currentTags.includes(t.tag);
                 return (
                   <button
@@ -2368,7 +2383,7 @@ function AgentTagsEditor({
                   <button
                     type="button"
                     onClick={handleCreateAndAdd}
-                    disabled={saving || !newTag.trim()}
+                    disabled={saving || !newTag.trim() || isSystemAgentTag(newTag)}
                     className="p-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
                   >
                     {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}

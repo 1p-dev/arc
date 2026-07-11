@@ -27,6 +27,7 @@ import {
   DEFAULT_PROJECT_ID, createProject, deleteProject, linkEntity, listProjectLinks,
   reconcileProjectEntities, unlinkEntity, updateProject, type Project, type ProjectEntityType,
 } from "@/monitors/projects";
+import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 
 type EntityItem = { id: string; name: string };
 
@@ -176,14 +177,20 @@ function ProjectDetail({ projectId }: { projectId: string }) {
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [contactLists, setContactLists] = useState<EntityItem[]>([]);
   const [links, setLinks] = useState<Record<ProjectEntityType, Set<string>>>(emptyEntityLinks);
+  const [lockedLinks, setLockedLinks] = useState<Record<ProjectEntityType, Set<string>>>(emptyEntityLinks);
   const [picker, setPicker] = useState<ProjectEntityType | null>(null);
 
   const refreshLinks = useCallback(async () => {
     try {
       const rows = await listProjectLinks(gateway, projectId);
       const next = emptyEntityLinks();
-      for (const row of rows) next[row.entityType].add(row.entityId);
+      const nextLocked = emptyEntityLinks();
+      for (const row of rows) {
+        next[row.entityType].add(row.entityId);
+        if (row.mutable === false) nextLocked[row.entityType].add(row.entityId);
+      }
       setLinks(next);
+      setLockedLinks(nextLocked);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to load project members.");
     }
@@ -209,7 +216,9 @@ function ProjectDetail({ projectId }: { projectId: string }) {
   useEffect(() => gateway.on("projects.updated", () => { void refreshLinks(); }), [gateway, refreshLinks]);
 
   const entities = useMemo<Record<ProjectEntityType, EntityItem[]>>(() => ({
-    agent: agents.map((agent) => ({ id: agent.id, name: agent.name || agent.identity?.name || agent.id })),
+    agent: agents
+      .filter((agent) => agent.id !== PASSTHROUGH_AGENT_ID)
+      .map((agent) => ({ id: agent.id, name: agent.name || agent.identity?.name || agent.id })),
     workspace: workspaces.map((workspace) => ({ id: workspace.id, name: workspace.name })),
     memory: memories.map((memory) => ({ id: memory.slug, name: memory.title || memory.slug })),
     job: jobs.map((job) => ({ id: job.id, name: job.title || job.id })),
@@ -239,11 +248,16 @@ function ProjectDetail({ projectId }: { projectId: string }) {
         <div className="grid gap-4 lg:grid-cols-2">
           {SECTIONS.map(({ type, label, icon: Icon }) => {
             const linked = entities[type].filter((entity) => links[type].has(entity.id));
+            const singleProject = type === "job" || type === "scheduled_task";
             return (
               <Card key={type} className="p-4">
-                <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2"><Icon className="h-4 w-4 text-brand-icon" /><h2 className="text-sm font-semibold">{label}</h2><Badge variant="secondary">{linked.length}</Badge></div><Button size="sm" variant="outline" onClick={() => setPicker(type)}><Plus className="h-3.5 w-3.5" />Add...</Button></div>
+                <div className="mb-3 flex items-center justify-between"><div className="flex items-center gap-2"><Icon className="h-4 w-4 text-brand-icon" /><h2 className="text-sm font-semibold">{label}</h2><Badge variant="secondary">{linked.length}</Badge></div><Button size="sm" variant="outline" onClick={() => setPicker(type)}><Plus className="h-3.5 w-3.5" />{singleProject ? "Move here..." : "Add..."}</Button></div>
                 {linked.length === 0 ? <p className="py-6 text-center text-xs text-muted-foreground">No {label.toLowerCase()} linked.</p> : (
-                  <div className="divide-y divide-border">{linked.map((entity) => <div key={entity.id} className="flex items-center gap-2 py-2"><span className="min-w-0 flex-1 truncate text-sm">{entity.name}</span><Button size="icon" variant="ghost" aria-label={`Remove ${entity.name}`} onClick={() => void mutate(type, entity.id, "unlink")}><X className="h-4 w-4" /></Button></div>)}</div>
+                  <div className="divide-y divide-border">{linked.map((entity) => {
+                    const locked = lockedLinks[type].has(entity.id);
+                    const removable = !locked && !(singleProject && projectId === DEFAULT_PROJECT_ID);
+                    return <div key={entity.id} className="flex items-center gap-2 py-2"><span className="min-w-0 flex-1 truncate text-sm">{entity.name}</span>{locked ? <Badge variant="secondary">All projects</Badge> : null}{removable ? <Button size="icon" variant="ghost" aria-label={`Remove ${entity.name}`} onClick={() => void mutate(type, entity.id, "unlink")}><X className="h-4 w-4" /></Button> : null}</div>;
+                  })}</div>
                 )}
               </Card>
             );
@@ -253,7 +267,7 @@ function ProjectDetail({ projectId }: { projectId: string }) {
 
       <Dialog open={picker !== null} onOpenChange={(open) => { if (!open) setPicker(null); }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Add {SECTIONS.find((section) => section.type === picker)?.label}</DialogTitle><DialogDescription>Select an item to link to this project.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{picker === "job" || picker === "scheduled_task" ? "Move" : "Add"} {SECTIONS.find((section) => section.type === picker)?.label}</DialogTitle><DialogDescription>{picker === "job" || picker === "scheduled_task" ? "Selecting an item moves its project assignment here." : "Select an item to link to this project."}</DialogDescription></DialogHeader>
           <Command>
             <CommandInput placeholder="Search..." />
             <CommandList><CommandEmpty>No unlinked items found.</CommandEmpty>{picker ? entities[picker].filter((entity) => !links[picker].has(entity.id)).map((entity) => <CommandItem key={entity.id} value={`${entity.name} ${entity.id}`} onSelect={() => { void mutate(picker, entity.id, "link"); setPicker(null); }}>{entity.name}</CommandItem>) : null}</CommandList>

@@ -36,6 +36,7 @@ export interface ProjectLink {
   entityType: ProjectEntityType;
   entityId: string;
   createdAt?: string;
+  mutable?: boolean;
 }
 
 export interface ProjectsState {

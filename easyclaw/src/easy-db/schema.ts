@@ -2,7 +2,38 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 1;
+const EASY_DB_SCHEMA_VERSION = 2;
+
+function repairSingleProjectLinks(db: DatabaseSync): void {
+  const rows = db.prepare(
+    `SELECT project_id, entity_type, entity_id, created_at
+       FROM project_links
+      WHERE entity_type IN ('job', 'scheduled_task')
+      ORDER BY entity_type,
+               entity_id,
+               CASE WHEN project_id = ? THEN 1 ELSE 0 END,
+               created_at DESC,
+               project_id`,
+  ).all(DEFAULT_PROJECT_ID) as Array<{
+    project_id: string;
+    entity_type: string;
+    entity_id: string;
+    created_at: string;
+  }>;
+  const seen = new Set<string>();
+  const remove = db.prepare(
+    `DELETE FROM project_links
+      WHERE project_id = ? AND entity_type = ? AND entity_id = ?`,
+  );
+  for (const row of rows) {
+    const key = `${row.entity_type}\u0000${row.entity_id}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      continue;
+    }
+    remove.run(row.project_id, row.entity_type, row.entity_id);
+  }
+}
 
 export function migrateEasyDb(db: DatabaseSync): void {
   db.exec(`
@@ -42,6 +73,20 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_projects_project ON session_projects(project_id);
   `);
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    repairSingleProjectLinks(db);
+    db.exec(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_project_links_single_project
+        ON project_links(entity_type, entity_id)
+        WHERE entity_type IN ('job', 'scheduled_task');
+    `);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 
   const now = new Date().toISOString();
   db.prepare(

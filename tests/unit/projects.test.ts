@@ -211,6 +211,7 @@ describe("project schema and data layer", () => {
     expect(bulkMembership("agent")).toEqual({
       "agent-1": [DEFAULT_PROJECT_ID],
       "agent-2": [DEFAULT_PROJECT_ID],
+      passthrough: [DEFAULT_PROJECT_ID],
     });
   });
 

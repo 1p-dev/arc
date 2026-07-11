@@ -4,6 +4,12 @@
  */
 
 import { getDb } from "./db.js";
+import { setSystemAgentIds } from "openclaw/plugin-sdk/projects";
+import {
+  isRequiredSystemAgentId,
+  isSystemAgentTag,
+  SYSTEM_AGENT_TAG,
+} from "./system-agent-policy.js";
 
 export interface TagWithCount {
   tag: string;
@@ -42,13 +48,44 @@ export function getAgentTags(agentId: string): string[] {
 }
 
 /** Replace all tags for an agent. Auto-creates tag_order entries for new tags. */
-export function setAgentTags(agentId: string, tags: string[]): void {
+export function getSystemTaggedAgentIds(): string[] {
+  const rows = getDb().prepare(
+    "SELECT DISTINCT agentId FROM agent_tags WHERE lower(tag) = lower(?) ORDER BY agentId",
+  ).all(SYSTEM_AGENT_TAG) as Array<{ agentId: string }>;
+  return rows.map((row) => row.agentId);
+}
+
+export function syncSystemAgentProjectPolicy(): string[] {
+  const agentIds = getSystemTaggedAgentIds();
+  setSystemAgentIds(agentIds);
+  return agentIds;
+}
+
+/** Replace all editable tags while protecting the reserved System marker. */
+export function setAgentTags(agentId: string, tags: string[]): string[] {
   const db = getDb();
+  const current = getAgentTags(agentId);
+  const currentlySystem = current.some(isSystemAgentTag);
+  const requestedSystem = tags.some(isSystemAgentTag);
+  if (requestedSystem && !currentlySystem && !isRequiredSystemAgentId(agentId)) {
+    throw new Error("system_tag_reserved");
+  }
+  if (currentlySystem && !requestedSystem) {
+    throw new Error("system_tag_required");
+  }
+  const canonicalTags = [...new Map(tags.map((tag) => {
+    const trimmed = tag.trim();
+    const canonical = isSystemAgentTag(trimmed) ? SYSTEM_AGENT_TAG : trimmed;
+    return [canonical.toLocaleLowerCase(), canonical] as const;
+  }).filter(([, tag]) => Boolean(tag))).values()];
+  if (isRequiredSystemAgentId(agentId) && !canonicalTags.some(isSystemAgentTag)) {
+    canonicalTags.push(SYSTEM_AGENT_TAG);
+  }
   db.exec("BEGIN");
   try {
     db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
     const insert = db.prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)");
-    for (const tag of tags) {
+    for (const tag of canonicalTags) {
       const trimmed = tag.trim();
       if (trimmed) insert.run(agentId, trimmed);
     }
@@ -60,7 +97,7 @@ export function setAgentTags(agentId: string, tags: string[]): void {
     const insertOrder = db.prepare(
       "INSERT OR IGNORE INTO tag_order (tag, position) VALUES (?, ?)",
     );
-    for (const tag of tags) {
+    for (const tag of canonicalTags) {
       const trimmed = tag.trim();
       if (trimmed) insertOrder.run(trimmed, nextPos++);
     }
@@ -69,6 +106,10 @@ export function setAgentTags(agentId: string, tags: string[]): void {
     db.exec("ROLLBACK");
     throw err;
   }
+  if (currentlySystem || requestedSystem || isRequiredSystemAgentId(agentId)) {
+    syncSystemAgentProjectPolicy();
+  }
+  return canonicalTags;
 }
 
 /** Set the display order of tags (receives ordered array of tag names). */

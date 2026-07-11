@@ -36,9 +36,14 @@ import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 beforeEach(() => {
   state.enabled = true;
   state.membership = ["project-a"];
-  state.bulk.mockReset().mockImplementation(async () => ({ "agent-1": [...state.membership] }));
-  state.link.mockReset().mockImplementation(async (_gateway, projectId: string) => {
-    state.membership = [...new Set([...state.membership, projectId])];
+  state.bulk.mockReset().mockImplementation(async () => ({
+    "agent-1": [...state.membership],
+    "scheduled-1": [...state.membership],
+  }));
+  state.link.mockReset().mockImplementation(async (_gateway, projectId: string, entityType: string) => {
+    state.membership = entityType === "job" || entityType === "scheduled_task"
+      ? [projectId]
+      : [...new Set([...state.membership, projectId])];
   });
   state.unlink.mockReset().mockImplementation(async (_gateway, projectId: string) => {
     state.membership = state.membership.filter((id) => id !== projectId);
@@ -86,5 +91,24 @@ describe("EntityProjectsTab", () => {
     await waitFor(() => expect(state.link).toHaveBeenCalledOnce());
     await waitFor(() => expect(beta).not.toBeChecked());
     expect(screen.getByRole("checkbox", { name: "Alpha" })).toBeChecked();
+  });
+
+  it("moves scheduled tasks with a single project selector", async () => {
+    render(<EntityProjectsTab entityType="scheduled_task" entityId="scheduled-1" entityLabel="this scheduled task" />);
+    const alpha = await screen.findByRole("radio", { name: "Alpha" });
+    const beta = screen.getByRole("radio", { name: "Beta" });
+    expect(alpha).toBeChecked();
+    expect(beta).not.toBeChecked();
+
+    fireEvent.click(beta);
+    await waitFor(() => expect(state.link).toHaveBeenCalledWith(
+      expect.anything(),
+      "project-b",
+      "scheduled_task",
+      "scheduled-1",
+    ));
+    await waitFor(() => expect(beta).toBeChecked());
+    expect(alpha).not.toBeChecked();
+    expect(state.unlink).not.toHaveBeenCalled();
   });
 });

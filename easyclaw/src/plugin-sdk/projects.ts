@@ -1,5 +1,6 @@
 export {
   DEFAULT_PROJECT_ID,
+  PASSTHROUGH_AGENT_ID,
   PROJECT_ENTITY_TYPES,
   assertProjectEntityType,
   bulkMembership,
@@ -19,6 +20,7 @@ export {
   resolveCreationProjectIds,
   resolveProjectIdByIdOrName,
   setEntityProjects,
+  setSystemAgentIds,
   setSessionProjectId,
   unlinkEntity,
   updateProject,
