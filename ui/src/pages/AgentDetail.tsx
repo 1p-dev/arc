@@ -37,6 +37,8 @@ import { AgentAvatarLock } from "@/components/AgentAvatarLock";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { handleAvatarError } from "@/lib/agentAvatar";
+import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { useProject } from "@/contexts/ProjectContext";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -52,7 +54,7 @@ const FILE_TABS = [
 // Matches the Agent Detail frame the operator screenshotted. No Chat tab: the
 // agent's chats live in the (agent-scoped) sidebar and on the chat surface —
 // old /agents/<id>/chat links are redirected there (see the effect below).
-const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Advanced"] as const;
+const BASE_TABS = ["Info", "Skills", "Workspace", "Task", "Projects", "Advanced"] as const;
 const DEV_TABS = [] as const;
 type AgentTab = (typeof BASE_TABS)[number] | (typeof DEV_TABS)[number];
 
@@ -108,6 +110,7 @@ export default function AgentDetail() {
   const allSkills = useSkillList();
   const api = useJobsApi();
   const { devMode } = useDevMode();
+  const { enabled: projectsEnabled } = useProject();
   const { setSelectedAgentId } = useSession();
   // Viewing an agent scopes the sidebar to it — recent chats, pinned, and the
   // New-chat target all follow, same as picking it in the sidebar's scope
@@ -117,10 +120,11 @@ export default function AgentDetail() {
     if (agent?.id) setSelectedAgentId(agent.id);
   }, [agent?.id, setSelectedAgentId]);
   const agentTabs = useMemo<AgentTab[]>(() => {
-    const tabs = devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS];
+    const tabs = (devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS])
+      .filter((tab) => projectsEnabled || tab !== "Projects");
     if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills");
     return tabs;
-  }, [devMode, agentId]);
+  }, [devMode, agentId, projectsEnabled]);
 
   // Resolve the agent's named workspaces:
   //   kind="agent"  → agent working directory (Workspace tab)
@@ -589,6 +593,10 @@ export default function AgentDetail() {
           initialSubTab={urlSubTab ?? undefined}
           onSubTabChange={handleSubTabChange}
         />
+      )}
+
+      {topTab === "Projects" && agentId && (
+        <EntityProjectsTab entityType="agent" entityId={agentId} entityLabel="this agent" />
       )}
 
       {topTab === "Advanced" && (

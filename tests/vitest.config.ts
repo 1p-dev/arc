@@ -37,6 +37,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/config-runtime.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/projects$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

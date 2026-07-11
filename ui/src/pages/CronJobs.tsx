@@ -30,6 +30,14 @@ import TimeText from "@/components/cron/TimeText";
 import type { CronJob } from "@/components/cron/cron-utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { useGateway } from "@/gateway/hooks";
+import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import {
+  reconcileProjectEntities,
+  registerProjectEntityCreated,
+  registerProjectEntityDeleted,
+} from "@/monitors/projects";
 
 type View = "list" | "runs";
 
@@ -76,6 +84,21 @@ export default function CronJobs() {
     loadJobs, loadStatus, addJob, updateJob, removeJob, runJob, loadRuns,
   } = useCronJobs();
   const agents = useAgentList();
+  const gw = useGateway();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectLinks = useProjectLinks("scheduled_task");
+
+  useEffect(() => {
+    if (!projectsEnabled || gw.status !== "connected" || jobs.length === 0) return;
+    void reconcileProjectEntities(gw, "scheduled_task", jobs.map((job) => job.id)).catch(() => undefined);
+  }, [gw, jobs, projectsEnabled]);
+
+  const projectJobs = useMemo(
+    () => projectsEnabled
+      ? jobs.filter((job) => isEntityInProject(projectLinks, job.id, selectedProjectId))
+      : jobs,
+    [jobs, projectLinks, projectsEnabled, selectedProjectId],
+  );
 
   // Filters
   const [query, setQuery] = useState("");
@@ -115,8 +138,11 @@ export default function CronJobs() {
   }, [deepLinkJob, jobs]);
 
   // Subtitle
-  const enabledCount = status?.enabledCount ?? jobs.filter((j) => j.enabled).length;
-  usePageSubtitle(`${total} jobs, ${enabledCount} enabled`);
+  const scopedTotal = projectsEnabled ? projectJobs.length : total;
+  const enabledCount = projectsEnabled
+    ? projectJobs.filter((job) => job.enabled).length
+    : status?.enabledCount ?? jobs.filter((j) => j.enabled).length;
+  usePageSubtitle(`${scopedTotal} jobs, ${enabledCount} enabled`);
 
   // Disabled jobs are hidden behind a [view disabled] toggle by default
   // so the scheduled-tasks list reads as "what's actually firing".
@@ -128,7 +154,7 @@ export default function CronJobs() {
   // search/sort-filtered list once, then split by enabled state so the
   // render layer can show enabled + disabled independently.
   const searchFiltered = useMemo(() => {
-    let list = jobs;
+    let list = projectJobs;
     if (query) {
       const q = query.toLowerCase();
       list = list.filter(
@@ -139,7 +165,7 @@ export default function CronJobs() {
       );
     }
     return list;
-  }, [jobs, query]);
+  }, [projectJobs, query]);
 
   const enabledJobs = useMemo(() => searchFiltered.filter((j) => j.enabled), [searchFiltered]);
   const disabledJobs = useMemo(() => searchFiltered.filter((j) => !j.enabled), [searchFiltered]);
@@ -188,7 +214,10 @@ export default function CronJobs() {
         await updateJob(editingJob.id, payload);
         toast.success(`Updated "${payload.name ?? editingJob.name}"`);
       } else {
-        await addJob(payload);
+        const created = await addJob(payload);
+        if (projectsEnabled && created) {
+          await registerProjectEntityCreated(gw, "scheduled_task", created.id, [selectedProjectId]);
+        }
         toast.success(`Created "${payload.name}"`);
       }
       setFormOpen(false);
@@ -228,7 +257,10 @@ export default function CronJobs() {
     // then perform the async delete + refresh.
     setDeleteTarget(null);
     removeJob(target.id).then(
-      () => { toast.success(`Deleted "${target.name}"`); refresh(); },
+      async () => {
+        if (projectsEnabled) await registerProjectEntityDeleted(gw, "scheduled_task", target.id).catch(() => undefined);
+        toast.success(`Deleted "${target.name}"`); refresh();
+      },
       () => { toast.error("Failed to delete job"); },
     );
   };

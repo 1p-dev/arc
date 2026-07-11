@@ -3,6 +3,7 @@ import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
+import { onProjectsChanged } from "../projects/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
@@ -952,6 +953,10 @@ export async function startGatewayServer(
     broadcast("config.changed", { reasons: [`catalog:${reason}`] });
   });
 
+  const projectsChangeUnsub = onProjectsChanged((event) => {
+    broadcast("projects.updated", event, { dropIfSlow: true });
+  });
+
   const noopInterval = () => setInterval(() => {}, 1 << 30);
   let tickInterval = noopInterval();
   let healthInterval = noopInterval();
@@ -1602,6 +1607,7 @@ export async function startGatewayServer(
         skillsRefreshTimer = null;
       }
       skillsChangeUnsub();
+      projectsChangeUnsub();
       authRateLimiter?.dispose();
       browserAuthRateLimiter.dispose();
       stopModelPricingRefresh();

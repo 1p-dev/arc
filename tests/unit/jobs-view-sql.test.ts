@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { createProject, linkEntity } from "../../plugin/src/projects.js";
 import {
   clearJobs,
   getJob,
@@ -105,6 +106,36 @@ describe("listJobsView SQL classification", () => {
       collected.push(...page.jobs.map((j) => j.id));
     }
     expect(collected).toEqual(full); // same order, no gaps, no dupes
+  });
+
+  it("applies project and search scope to every view, page total, and count bucket", async () => {
+    const project = createProject({ name: "Scoped jobs" });
+    const all = await listJobs();
+    const scopedIds = new Set(all.filter((_, index) => index % 2 === 0).map((item) => item.id));
+    for (const id of scopedIds) linkEntity("job", id, project.id);
+    const now = Date.now();
+
+    for (const view of VIEWS) {
+      const expected = all
+        .filter((item) => scopedIds.has(item.id) && jobInView(item, view, now))
+        .map((item) => item.id)
+        .sort();
+      const result = await listJobsView({ projectId: project.id, view, limit: 1000 });
+      expect(result.jobs.map((item) => item.id).sort(), `project members for ${view}`).toEqual(expected);
+      expect(result.total, `project total for ${view}`).toBe(expected.length);
+      expect(result.counts[view], `project counts.${view}`).toBe(expected.length);
+    }
+
+    const searched = await listJobsView({
+      projectId: project.id,
+      view: "all",
+      search: "working-fresh",
+      limit: 1000,
+    });
+    const shouldMatch = scopedIds.has("working-fresh");
+    expect(searched.jobs.map((item) => item.id)).toEqual(shouldMatch ? ["working-fresh"] : []);
+    expect(searched.total).toBe(shouldMatch ? 1 : 0);
+    expect(searched.counts.all).toBe(shouldMatch ? 1 : 0);
   });
 
   it("freshness is read-time: a working job flips to paused once its updatedAt goes stale", async () => {

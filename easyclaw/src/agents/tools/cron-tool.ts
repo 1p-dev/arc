@@ -117,6 +117,8 @@ const CronToolSchema = Type.Object(
     contextMessages: Type.Optional(
       Type.Number({ minimum: 0, maximum: REMINDER_CONTEXT_MESSAGES_MAX }),
     ),
+    project_id: Type.Optional(Type.String()),
+    projectId: Type.Optional(Type.String()),
     // Filter + pagination for list/runs (forwarded to the matching gateway RPC).
     limit: Type.Optional(Type.Number()),
     offset: Type.Optional(Type.Number()),
@@ -549,7 +551,23 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               }
             }
           }
-          return jsonResult(await callGateway("cron.add", gatewayOpts, job));
+          const created = await callGateway<Record<string, unknown>>("cron.add", gatewayOpts, job);
+          const createdId = readNonEmptyString(created?.id);
+          if (createdId) {
+            try {
+              await callGateway("project.entity.created", gatewayOpts, {
+                entityType: "scheduled_task",
+                entityId: createdId,
+                projectId:
+                  readNonEmptyString(params.project_id) ?? readNonEmptyString(params.projectId),
+                sessionKey: opts?.agentSessionKey,
+              });
+            } catch (error) {
+              await callGateway("cron.remove", gatewayOpts, { id: createdId }).catch(() => undefined);
+              throw error;
+            }
+          }
+          return jsonResult(created);
         }
         case "update": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");
@@ -608,7 +626,12 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (!id) {
             throw new Error("jobId required (id accepted for backward compatibility)");
           }
-          return jsonResult(await callGateway("cron.remove", gatewayOpts, { id }));
+          const removed = await callGateway("cron.remove", gatewayOpts, { id });
+          await callGateway("project.entity.deleted", gatewayOpts, {
+            entityType: "scheduled_task",
+            entityId: id,
+          }).catch(() => undefined);
+          return jsonResult(removed);
         }
         case "run": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");

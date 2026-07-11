@@ -37,6 +37,7 @@ import {
 } from "./contacts.js";
 import { listFlowProvidersByManagedBy } from "../flowProviderRegistry.js";
 import type { ContactKind } from "./types.js";
+import { resolveCreationProjectIds } from "../tools/project-context.js";
 
 // EasyClaw's gateway-method `respond` is (success: boolean, data: object).
 // All other registered methods (operator.getConfig, backup.*, etc.) follow
@@ -81,6 +82,10 @@ export function registerContactsGateway(api: OpenClawPluginApi): void {
         id: stringField(params, "id") || undefined,
         name,
         description: stringField(params, "description") || null,
+        projectIds: resolveCreationProjectIds({
+          projectId: params?.projectId,
+          projectIds: Array.isArray(params?.projectIds) ? params.projectIds : undefined,
+        }),
       });
       ok(respond, { list });
     } catch (e) {

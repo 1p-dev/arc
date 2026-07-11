@@ -12,7 +12,14 @@ vi.mock("../agent-scope.js", () => ({
   resolveSessionAgentId: () => "agent-123",
 }));
 
-import { createCronTool } from "./cron-tool.js";
+import { createCronTool as createRealCronTool } from "./cron-tool.js";
+
+function createCronTool(options?: Parameters<typeof createRealCronTool>[0]) {
+  return createRealCronTool(options, {
+    callGatewayTool: async (method, gatewayOptions, params) =>
+      await callGatewayMock({ method, ...gatewayOptions, params }),
+  });
+}
 
 describe("cron tool", () => {
   function readGatewayCall(index = 0): { method?: string; params?: Record<string, unknown> } {
@@ -123,8 +130,6 @@ describe("cron tool", () => {
       { action: "update", id: "job-2", patch: { foo: "bar" } },
       { id: "job-2", patch: { foo: "bar" } },
     ],
-    ["remove", { action: "remove", jobId: "job-1" }, { id: "job-1" }],
-    ["remove", { action: "remove", id: "job-2" }, { id: "job-2" }],
     ["run", { action: "run", jobId: "job-1" }, { id: "job-1", mode: "force" }],
     ["run", { action: "run", id: "job-2" }, { id: "job-2", mode: "force" }],
     ["runs", { action: "runs", jobId: "job-1" }, { id: "job-1" }],
@@ -182,6 +187,92 @@ describe("cron tool", () => {
       wakeMode: "now",
       payload: { kind: "systemEvent", text: "hello" },
     });
+  });
+
+  it("assigns a newly-created scheduled task to an explicit project", async () => {
+    callGatewayMock
+      .mockResolvedValueOnce({ id: "cron-1" })
+      .mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({ agentSessionKey: "agent:main:discord:channel:ops" });
+    await tool.execute("call-project", {
+      action: "add",
+      project_id: "project-a",
+      job: buildReminderAgentTurnJob(),
+    });
+
+    expect(readGatewayCall(0).method).toBe("cron.add");
+    expect(readGatewayCall(1).method).toBe("project.entity.created");
+    expect(readGatewayCall(1).params).toEqual({
+        entityType: "scheduled_task",
+        entityId: "cron-1",
+        projectId: "project-a",
+        sessionKey: "agent:main:discord:channel:ops",
+    });
+  });
+
+  it("inherits the creating session project when no project is explicit", async () => {
+    callGatewayMock
+      .mockResolvedValueOnce({ id: "cron-2" })
+      .mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({ agentSessionKey: "agent:main:aa:project-chat" });
+    await tool.execute("call-inherit", {
+      action: "add",
+      job: buildReminderAgentTurnJob(),
+    });
+
+    expect(readGatewayCall(1).params).toEqual({
+      entityType: "scheduled_task",
+      entityId: "cron-2",
+      projectId: undefined,
+      sessionKey: "agent:main:aa:project-chat",
+    });
+  });
+
+  it("rolls cron creation back when project assignment fails", async () => {
+    callGatewayMock
+      .mockResolvedValueOnce({ id: "cron-3" })
+      .mockRejectedValueOnce(new Error("project unavailable"))
+      .mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool();
+    await expect(tool.execute("call-rollback", {
+      action: "add",
+      project_id: "project-a",
+      job: buildReminderAgentTurnJob(),
+    })).rejects.toThrow("project unavailable");
+
+    expect(readGatewayCall(2).method).toBe("cron.remove");
+    expect(readGatewayCall(2).params).toEqual({ id: "cron-3" });
+  });
+
+  it.each([
+    { action: "remove", jobId: "job-1" },
+    { action: "remove", id: "job-2" },
+  ])("removes scheduled-task project membership after cron removal", async (args) => {
+    callGatewayMock
+      .mockResolvedValueOnce({ ok: true })
+      .mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool();
+    await tool.execute("call-remove", args);
+    const id = args.jobId ?? args.id;
+
+    expect(readGatewayCall(0).method).toBe("cron.remove");
+    expect(readGatewayCall(0).params).toEqual({ id });
+    expect(readGatewayCall(1).method).toBe("project.entity.deleted");
+    expect(readGatewayCall(1).params).toEqual({ entityType: "scheduled_task", entityId: id });
+  });
+
+  it("keeps a successful cron removal successful when link cleanup fails", async () => {
+    callGatewayMock
+      .mockResolvedValueOnce({ ok: true })
+      .mockRejectedValueOnce(new Error("project cleanup failed"));
+
+    const tool = createCronTool();
+    await expect(tool.execute("call-remove", { action: "remove", jobId: "job-1" }))
+      .resolves.toBeDefined();
   });
 
   it("does not default agentId when job.agentId is null", async () => {

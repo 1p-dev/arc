@@ -20,6 +20,10 @@ import { GatewayContext } from "@/gateway/store";
 import { useSession } from "@/contexts/SessionContext";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
 import { ShapeBadge } from "@/components/flowdown/ShapeBadge";
+import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { useProject } from "@/contexts/ProjectContext";
+import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { reconcileProjectEntities } from "@/monitors/projects";
 import type { FlowShape } from "@flowdown/types.js";
 import {
   useFlows,
@@ -169,6 +173,10 @@ function stringField(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+function flowKey(f: FlowSummary): string {
+  return `${f.workspaceId}::${f.name}`;
+}
+
 export interface FlowLibraryTableProps {
   onCountChange?: (count: number) => void;
 }
@@ -180,6 +188,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   const [searchParams] = useSearchParams();
 
   const { flows, loading, error, refresh } = useFlows();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectLinks = useProjectLinks("flow");
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
@@ -194,17 +204,24 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   const isDisabledFlow = (f: FlowSummary) =>
     f.triggers.length > 0 && !f.triggers.some((t) => t.state === "active");
 
+  const projectFlows = useMemo(
+    () => projectsEnabled
+      ? flows.filter((flow) => isEntityInProject(projectLinks, flowKey(flow), selectedProjectId))
+      : flows,
+    [flows, projectLinks, projectsEnabled, selectedProjectId],
+  );
+
   const searchFiltered = useMemo(() => {
-    if (!query) return flows;
+    if (!query) return projectFlows;
     const q = query.toLowerCase();
-    return flows.filter((f) => {
+    return projectFlows.filter((f) => {
       if (f.name.toLowerCase().includes(q)) return true;
       if (f.description.toLowerCase().includes(q)) return true;
       if (f.workspaceName.toLowerCase().includes(q)) return true;
       if (f.triggers.some((t) => t.type.toLowerCase().includes(q))) return true;
       return false;
     });
-  }, [flows, query]);
+  }, [projectFlows, query]);
 
   const activeFlows = useMemo(
     () => searchFiltered.filter((f) => !isDisabledFlow(f)),
@@ -226,8 +243,6 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
       return next;
     });
   };
-
-  const flowKey = (f: FlowSummary) => `${f.workspaceId}::${f.name}`;
 
   const refreshBuilds = useCallback(async () => {
     if (gw.status !== "connected") {
@@ -257,6 +272,11 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
   useEffect(() => {
     void refreshBuilds();
   }, [flows.length, refreshBuilds]);
+
+  useEffect(() => {
+    if (!projectsEnabled || gw.status !== "connected" || flows.length === 0) return;
+    void reconcileProjectEntities(gw, "flow", flows.map(flowKey)).catch(() => undefined);
+  }, [flows, gw, projectsEnabled]);
 
   // Deep-link from the Cron page (/cron -> Flow triggers section):
   // `/manage/flows/library?flow=<name>&ws=<workspaceId>`. Auto-expand
@@ -396,8 +416,8 @@ export default function FlowLibraryTable({ onCountChange }: FlowLibraryTableProp
     onCountChange?.(flows.length);
   }, [flows.length, onCountChange]);
 
-  const totalTriggers = flows.reduce((n, f) => n + f.triggers.length, 0);
-  const activeTriggers = flows.reduce(
+  const totalTriggers = projectFlows.reduce((n, f) => n + f.triggers.length, 0);
+  const activeTriggers = projectFlows.reduce(
     (n, f) => n + f.triggers.filter((t) => t.state === "active").length,
     0,
   );
@@ -594,6 +614,7 @@ function FlowRow({
   busyIds,
   latestBuild,
 }: FlowRowProps) {
+  const [tab, setTab] = useState<"details" | "projects">("details");
   const hasDownstream = flow.steps.some(
     (s) => s.runFlows.length + s.runSkills.length + s.runJobs.length > 0,
   );
@@ -724,11 +745,15 @@ function FlowRow({
           <td></td>
           <td colSpan={6} className="px-4 py-5">
             <div className="rounded-lg border border-border bg-card p-5 shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.10)] space-y-4">
-              <MetaStrip
-                workspaceId={flow.workspaceId}
-                flowPath={flow.path}
-                build={latestBuild}
-              />
+              <div className="flex gap-1 border-b border-border pb-2">
+                <Button size="sm" variant={tab === "details" ? "secondary" : "ghost"} onClick={() => setTab("details")}>Details</Button>
+                <Button size="sm" variant={tab === "projects" ? "secondary" : "ghost"} onClick={() => setTab("projects")}>Projects</Button>
+              </div>
+              {tab === "projects" ? (
+                <EntityProjectsTab entityType="flow" entityId={rowKey} entityLabel={`flow '${flow.name}'`} />
+              ) : (
+                <>
+              <MetaStrip workspaceId={flow.workspaceId} flowPath={flow.path} build={latestBuild} />
               {flow.parseError && (
                 <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/12 px-3 py-2.5 text-[12px] text-destructive">
                   <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={2.25} />
@@ -763,6 +788,8 @@ function FlowRow({
                   )}
                 </div>
               </div>
+                </>
+              )}
             </div>
           </td>
         </tr>

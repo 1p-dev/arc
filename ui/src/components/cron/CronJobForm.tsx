@@ -19,6 +19,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { useConnectedModels } from "@/monitors/hooks";
+import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import type { CronFormState, CronFieldErrors, CronPreset, CronJob, CronWakeMode, CronDeliveryMode } from "./cron-utils";
 import {
   DEFAULT_FORM,
@@ -117,6 +118,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
   const [errors, setErrors] = useState<CronFieldErrors>({});
   const [showPresets, setShowPresets] = useState(true);
   const [showModelPicker, setShowModelPicker] = useState(false);
+  const [activeTab, setActiveTab] = useState<"details" | "projects">("details");
   const { models, providers } = useConnectedModels();
 
   const isEdit = !!editingJob;
@@ -124,6 +126,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
   // Reset form when opening
   useEffect(() => {
     if (open) {
+      setActiveTab("details");
       if (editingJob) {
         setForm(jobToFormState(editingJob));
         setShowPresets(false);
@@ -176,7 +179,14 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
           <SheetTitle>{isEdit ? "Edit scheduled job" : "New scheduled job"}</SheetTitle>
         </SheetHeader>
 
-        <div className="space-y-6 py-4">
+        {isEdit && (
+          <div className="mt-4 flex gap-1 border-b border-border pb-2">
+            <Button size="sm" variant={activeTab === "details" ? "secondary" : "ghost"} onClick={() => setActiveTab("details")}>Details</Button>
+            <Button size="sm" variant={activeTab === "projects" ? "secondary" : "ghost"} onClick={() => setActiveTab("projects")}>Projects</Button>
+          </div>
+        )}
+
+        {activeTab === "details" ? <div className="space-y-6 py-4">
           {/* Presets (only for new jobs) */}
           {!isEdit && showPresets && (
             <div className="space-y-3">
@@ -637,9 +647,13 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
               )}
             </>
           )}
-        </div>
+        </div> : editingJob ? (
+          <div className="py-4">
+            <EntityProjectsTab entityType="scheduled_task" entityId={editingJob.id} entityLabel={`scheduled task '${editingJob.name}'`} />
+          </div>
+        ) : null}
 
-        <SheetFooter>
+        {activeTab === "details" && <SheetFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
@@ -648,7 +662,7 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
               {busy ? "Saving..." : isEdit ? "Update" : "Create"}
             </Button>
           )}
-        </SheetFooter>
+        </SheetFooter>}
       </SheetContent>
     </Sheet>
 

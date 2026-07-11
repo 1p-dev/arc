@@ -26,13 +26,13 @@ import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerWorkspaceMountActionRpcs } from "./src/rpc/workspace-mount-actions.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
-import { registerProjectRpcs } from "./src/rpc/projects.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { installSurfaceRpcs } from "./src/rpc/surface.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
+import { sessionIndexReassignProject } from "./src/session-index.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerDebugRpcs } from "./src/rpc/debug.js";
@@ -139,7 +139,7 @@ import { loadSecretStoreCache } from "./src/dynamic-tools/secret-store.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
-import { reconcileOrphanProjectLinks } from "./src/projects.js";
+import { onProjectsChanged, reconcileOrphanProjectLinks } from "./src/projects.js";
 import { getBuildInfo } from "./src/build-info.js";
 import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
 // Backup / Restore — selective export/import. Static imports so the gateway
@@ -267,7 +267,7 @@ const teamOrchestration = {
     // (main, guest lists, team rosters, etc.) that own contacts. Lives
     // alongside contacts_manage so the LLM can create a list and then
     // populate it in two tool calls.
-    api.registerTool((_ctx: any) => createContactListsManageToolV4("default"));
+    api.registerTool((ctx: any) => createContactListsManageToolV4("default", ctx?.sessionKey));
 
     // TEMPORARY-#74-RECOVERY-TOOLS -- session-recovery tools wrapping the
     // new sessions.repoint / sessions.reload / sessions.cache_status
@@ -331,7 +331,7 @@ const teamOrchestration = {
     // into flowdown-compiler-node/SKILL.md the hard way after several worker
     // sessions reinvented it). Exposing it as a plugin tool here means the
     // worker just calls it like flow_runs_start. See flowBuildTool.ts.
-    api.registerTool((_ctx: any) => createFlowBuildToolV4());
+    api.registerTool((ctx: any) => createFlowBuildToolV4(ctx?.sessionKey));
 
     // flow_patch: the cheap-patch path for the review loop — edit bindings + re-
     // accept the existing artifact in seconds instead of a full recompile. See
@@ -519,7 +519,14 @@ const teamOrchestration = {
     bootTimeSync("rpc-registration", () => {
     registerJobRpcs(api);
     reconcileOrphanProjectLinks();
-    registerProjectRpcs(api);
+    if (!(globalThis as any).__easyProjectSessionMirrorInstalled) {
+      (globalThis as any).__easyProjectSessionMirrorInstalled = true;
+      onProjectsChanged((event) => {
+        if (event.action === "delete" && event.projectId) {
+          sessionIndexReassignProject(event.projectId);
+        }
+      });
+    }
     registerWorkspaceRpcs(api);
     registerWorkspaceMountActionRpcs(api);
 

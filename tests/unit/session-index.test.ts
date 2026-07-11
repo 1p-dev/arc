@@ -3,7 +3,9 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { closeDb, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { closeDb, DEFAULT_PROJECT_ID, getDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { createProject } from "../../plugin/src/projects.js";
+import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
 import {
   sessionIndexCount,
   sessionIndexDelete,
@@ -32,17 +34,19 @@ function insertRow(params: {
   agentId?: string;
   title?: string;
   messageCount?: number;
+  projectId?: string;
   updatedAt?: string;
   lastTextAt?: string;
 }) {
   getDb().prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, title, messageCount, createdAt, updatedAt, lastTextAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+       (sessionKey, sessionId, agentId, projectId, title, messageCount, createdAt, updatedAt, lastTextAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     params.sessionKey,
     params.sessionId ?? "",
     params.agentId ?? "main",
+    params.projectId ?? DEFAULT_PROJECT_ID,
     params.title ?? null,
     params.messageCount ?? 1,
     "2026-05-01T00:00:00.000Z",
@@ -52,6 +56,22 @@ function insertRow(params: {
 }
 
 describe("sessionIndexList", () => {
+  it("defaults legacy inserts to Default and keeps project filtering aligned with count", () => {
+    const project = createProject({ name: "Session scope" });
+    insertRow({ sessionKey: "agent:main:aa:default" });
+    insertRow({ sessionKey: "agent:main:aa:scoped", projectId: project.id });
+    insertRow({ sessionKey: "agent:other:aa:scoped", agentId: "other", projectId: project.id });
+
+    expect(sessionIndexList({ projectId: DEFAULT_PROJECT_ID }).map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:default",
+    ]);
+    const scoped = { projectId: project.id, agentId: "main" };
+    expect(sessionIndexList(scoped).map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:scoped",
+    ]);
+    expect(sessionIndexCount(scoped)).toBe(1);
+  });
+
   it("filters hidden agents and key fragments before applying the limit", () => {
     insertRow({
       sessionKey: "agent:passthrough:openai:1",
@@ -145,6 +165,46 @@ describe("sessionIndexList", () => {
 
     expect(rows.map((row) => row.sessionKey).sort()).toEqual([pairKey, workerKey].sort());
     expect(rows.every((row) => row.agentId === "general")).toBe(true);
+  });
+});
+
+describe("session_index.setProject RPC", () => {
+  it("stamps new rows and returns stable validation errors", async () => {
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+    const call = async (params: Record<string, unknown>) => {
+      let response: { ok: boolean; payload: any } | undefined;
+      await methods.get("session_index.setProject")!({
+        params,
+        respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+      });
+      return response!;
+    };
+    const project = createProject({ name: "RPC scope" });
+
+    expect(await call({ sessionKey: " ", projectId: project.id })).toEqual({
+      ok: false,
+      payload: { error: "session_key_required" },
+    });
+    expect(await call({ sessionKey: "agent:main:aa:rpc", projectId: " " })).toEqual({
+      ok: false,
+      payload: { error: "project_id_required" },
+    });
+    expect(await call({ sessionKey: "agent:main:aa:rpc", projectId: "missing" })).toMatchObject({
+      ok: false,
+      payload: { error: "project_not_found" },
+    });
+    expect(await call({ sessionKey: "agent:main:aa:rpc", projectId: project.id })).toEqual({
+      ok: true,
+      payload: { ok: true },
+    });
+    expect(sessionIndexList({ projectId: project.id }).map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:rpc",
+    ]);
   });
 });
 

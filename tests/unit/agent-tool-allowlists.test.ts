@@ -22,6 +22,7 @@ import { describe, it, expect } from "vitest";
 
 import {
   TOOLS_COMMUNICATION,
+  TOOLS_ANY_ACTIVE,
   TOOLS_ORCHESTRATION,
   TOOLS_COORDINATOR_ONLY,
   TOOLS_SESSIONS,
@@ -77,6 +78,17 @@ const OPERATOR_LIFECYCLE = [
 ] as const;
 
 describe("agent tool allowlists", () => {
+  describe("project discovery", () => {
+    it("is available to every active internal role but never support or sandbox", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("project_list");
+      expect(MAIN_EXTRA_TOOLS).toContain("project_list");
+      expect(COORDINATOR_TOOLS).toContain("project_list");
+      expect(WORKER_TOOLS).toContain("project_list");
+      expect(SUPPORT_TOOLS).not.toContain("project_list");
+      expect(SANDBOX_BUILTINS).not.toContain("project_list");
+    });
+  });
+
   describe("typed team chat", () => {
     it("is available to every active internal role but not support", () => {
       expect(TOOLS_COMMUNICATION).toContain("oc_agent_chat");

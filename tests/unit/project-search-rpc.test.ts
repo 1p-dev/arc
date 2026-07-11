@@ -1,0 +1,116 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const querySearchIndex = vi.hoisted(() => vi.fn());
+vi.mock("../../plugin/src/events/search-indexer.js", () => ({
+  querySearchIndex,
+  getSearchIndexerStatus: vi.fn(),
+  triggerSearchIndexerFullReindex: vi.fn(),
+}));
+
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { createProject, linkEntity } from "../../plugin/src/projects.js";
+import { registerSearchAndEventsRpcs } from "../../plugin/src/rpc/search-events.js";
+import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
+
+let directory: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "easy-project-search-rpc-"));
+  setDbPathForTests(join(directory, "test.db"));
+  querySearchIndex.mockReset();
+});
+
+afterEach(() => {
+  closeDb();
+  setDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function searchHandler(): (request: any) => Promise<void> {
+  const methods = new Map<string, (request: any) => Promise<void>>();
+  registerSearchAndEventsRpcs({
+    registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+      methods.set(name, handler);
+    },
+  } as any);
+  return methods.get("search.query")!;
+}
+
+describe("project-scoped search.query RPC", () => {
+  it("over-fetches, filters all memberships, preserves global skills, and trims to the requested limit", async () => {
+    const project = createProject({ name: "Search scope" });
+    linkEntity("agent", "agent-1", project.id);
+    linkEntity("workspace", "workspace-1", project.id);
+    linkEntity("job", "job-1", project.id);
+    sessionIndexSetProjectId("agent:main:aa:search", project.id);
+    const hits = [
+      { type: "job", job_id: "job-1", title: "job" },
+      { type: "workspace_file", workspace_id: "workspace-1", title: "workspace" },
+      { type: "agent", agent_id: "agent-1", title: "agent" },
+      { type: "session_message", session_key: "agent:main:aa:search", title: "session" },
+      { type: "skill", source_id: "global", title: "skill" },
+      { type: "job", job_id: "other", title: "leak" },
+    ];
+    querySearchIndex.mockResolvedValue({ hits, total: hits.length, limit: 6, offset: 0 });
+    let response: { ok: boolean; payload: any } | undefined;
+
+    await searchHandler()({
+      params: { q: "needle", projectId: project.id, limit: 2, offset: 3, sort: "recent" },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+
+    expect(querySearchIndex).toHaveBeenCalledWith(
+      { q: "needle", type: undefined, filter: undefined, limit: 6, offset: 3, sort: "recent" },
+      { admitWithinMs: 4_000 },
+    );
+    expect(response).toEqual({
+      ok: true,
+      payload: { hits: hits.slice(0, 2), total: hits.length, limit: 2, offset: 0 },
+    });
+  });
+
+  it("leaves unscoped results unchanged and clamps scoped limits to the service maximum", async () => {
+    const raw = { hits: [{ type: "unknown" }], total: 1, limit: 999, offset: 0 };
+    querySearchIndex.mockResolvedValue(raw);
+    let response: { ok: boolean; payload: any } | undefined;
+    const handler = searchHandler();
+
+    await handler({
+      params: { q: "all", limit: 999 },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(response).toEqual({ ok: true, payload: raw });
+    expect(querySearchIndex).toHaveBeenLastCalledWith(
+      { q: "all", type: undefined, filter: undefined, limit: 999, offset: undefined, sort: undefined },
+      { admitWithinMs: 4_000 },
+    );
+
+    const project = createProject({ name: "Clamp" });
+    await handler({
+      params: { q: "all", projectId: project.id, limit: 999 },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(querySearchIndex).toHaveBeenLastCalledWith(
+      expect.objectContaining({ limit: 200 }),
+      { admitWithinMs: 4_000 },
+    );
+    expect(response?.payload.limit).toBe(200);
+  });
+
+  it("returns the stable search_query_failed envelope", async () => {
+    querySearchIndex.mockRejectedValue(new Error("index offline"));
+    let response: { ok: boolean; payload: any } | undefined;
+    await searchHandler()({
+      params: { q: "needle" },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+    expect(response).toEqual({
+      ok: false,
+      payload: { error: "search_query_failed", message: "index offline" },
+    });
+  });
+});

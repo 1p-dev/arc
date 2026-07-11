@@ -81,6 +81,21 @@ describe("method scope resolution", () => {
       missingScope: "operator.write",
     });
   });
+
+  it.each([
+    "project.create",
+    "project.update",
+    "project.delete",
+    "project.link",
+    "project.unlink",
+    "session_index.setProject",
+  ])("keeps project mutation %s behind operator.write", (method) => {
+    expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+    expect(authorizeOperatorScopesForMethod(method, ["operator.write"])).toEqual({ allowed: true });
+  });
 });
 
 describe("operator scope authorization", () => {

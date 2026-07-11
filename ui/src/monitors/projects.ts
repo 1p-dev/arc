@@ -1,16 +1,25 @@
 import type { GatewayClient } from "../gateway/client";
-import { getOrchestrationEventStream } from "../gateway/orchestrationEvents";
 import { ResourceMonitor } from "./resource-monitor";
 
 export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 
-export type ProjectEntityType = "agent" | "workspace" | "memory" | "job";
+export type ProjectEntityType =
+  | "agent"
+  | "workspace"
+  | "memory"
+  | "job"
+  | "flow"
+  | "scheduled_task"
+  | "contact_list";
 
 export interface ProjectCounts {
   agent: number;
   workspace: number;
   memory: number;
   job: number;
+  flow: number;
+  scheduled_task: number;
+  contact_list: number;
 }
 
 export interface Project {
@@ -40,9 +49,7 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
   override start(gateway: GatewayClient): void {
     super.start(gateway);
     this.orchestrationUnsub?.();
-    this.orchestrationUnsub = getOrchestrationEventStream(gateway).subscribe((event) => {
-      if (event.type === "projects.updated") this.debouncedRefresh();
-    });
+    this.orchestrationUnsub = gateway.on("projects.updated", () => this.debouncedRefresh());
   }
 
   override stop(): void {
@@ -107,6 +114,35 @@ export async function listProjectLinks(gw: GatewayClient, projectId: string, ent
 
 export async function bulkProjectLinks(gw: GatewayClient, entityType: ProjectEntityType): Promise<Record<string, string[]>> {
   return (await projectRequest<{ links: Record<string, string[]> }>(gw, "project.links.bulk", { entityType })).links;
+}
+
+export async function registerProjectEntityCreated(
+  gw: GatewayClient,
+  entityType: ProjectEntityType,
+  entityId: string,
+  projectIds?: string[],
+): Promise<void> {
+  await projectRequest<{ ok: true }>(gw, "project.entity.created", {
+    entityType,
+    entityId,
+    projectIds,
+  });
+}
+
+export async function registerProjectEntityDeleted(
+  gw: GatewayClient,
+  entityType: ProjectEntityType,
+  entityId: string,
+): Promise<void> {
+  await projectRequest<{ ok: true }>(gw, "project.entity.deleted", { entityType, entityId });
+}
+
+export async function reconcileProjectEntities(
+  gw: GatewayClient,
+  entityType: ProjectEntityType,
+  entityIds: string[],
+): Promise<void> {
+  await projectRequest<{ ok: true }>(gw, "project.entities.reconcile", { entityType, entityIds });
 }
 
 export async function stampSessionProject(gw: GatewayClient, sessionKey: string, projectId: string): Promise<void> {

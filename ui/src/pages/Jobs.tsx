@@ -23,6 +23,8 @@ import { useSetPageSubtitle } from "@/contexts/PageSubtitleContext";
 import { JobStateBadge } from "@/components/JobStateBadge";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
+import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { useProject } from "@/contexts/ProjectContext";
 
 // Module-level stable reference: passing a fresh `[remarkGfm]` array
 // literal to ReactMarkdown every render defeats its internal memoisation
@@ -32,7 +34,7 @@ import type { AgentEntry } from "@/monitors/agents";
 // top every few seconds" bug.
 const REACT_MARKDOWN_PLUGINS = [remarkGfm];
 
-const tabs = ["Team", "Tasks", "Plan", "Files", "Messages", "Activity"] as const;
+const tabs = ["Team", "Tasks", "Plan", "Files", "Messages", "Activity", "Projects"] as const;
 type Tab = (typeof tabs)[number];
 
 /** URL slug per tab. Lowercase, web convention. Team is the implicit default. */
@@ -43,6 +45,7 @@ const TAB_SLUG: Record<Tab, string> = {
   Files: "files",
   Messages: "messages",
   Activity: "activity",
+  Projects: "projects",
 };
 const SLUG_TO_TAB: Record<string, Tab> = Object.fromEntries(
   (Object.entries(TAB_SLUG) as [Tab, string][]).map(([tab, slug]) => [slug, tab]),
@@ -101,6 +104,7 @@ export default function Jobs() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const api = useJobsApi();
+  const { enabled: projectsEnabled } = useProject();
 
   // Tab + optional Team-task deep-link come from the path:
   //   /jobs/<jobId>            -> Team (default)
@@ -550,9 +554,11 @@ export default function Jobs() {
   };
 
   const visibleTabs = useMemo(() => {
-    if (!job) return [...tabs];
-    return tabs.filter((tab) => tab !== "Plan" || Boolean(job.planUpdatedAt));
-  }, [job]);
+    return tabs.filter((tab) =>
+      (tab !== "Plan" || !job || Boolean(job.planUpdatedAt)) &&
+      (tab !== "Projects" || projectsEnabled),
+    );
+  }, [job, projectsEnabled]);
 
   if (!job) {
     return (
@@ -965,6 +971,10 @@ export default function Jobs() {
         <div className="rounded-lg border border-border bg-card p-4">
           <ActivityTimeline activities={activities} showTaskId scrollElement={pageScrollRef.current} />
         </div>
+      )}
+
+      {activeTab === "Projects" && (
+        <EntityProjectsTab entityType="job" entityId={job.id} entityLabel="this job" />
       )}
       </div>
 

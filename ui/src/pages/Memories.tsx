@@ -46,6 +46,7 @@ import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import {
   deleteMemorySystem,
   getMemorySystem,
@@ -1055,6 +1056,7 @@ function MemoryDetailContent({
   onDeleted: () => void;
 }) {
   const gw = useContext(GatewayContext);
+  const { enabled: projectsEnabled } = useProject();
   const api = useJobsApi();
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeFiles, setRemoveFiles] = useState(false);
@@ -1271,7 +1273,7 @@ function MemoryDetailContent({
       </Dialog>
 
       <Tabs defaultValue="readme">
-        <TabsList>
+        <TabsList className="max-w-full justify-start overflow-x-auto">
           <TabsTrigger value="readme"><FileText className="w-3.5 h-3.5 mr-1.5" />Readme</TabsTrigger>
           <TabsTrigger value="read"><Eye className="w-3.5 h-3.5 mr-1.5" />Read</TabsTrigger>
           <TabsTrigger value="write"><FileText className="w-3.5 h-3.5 mr-1.5" />Write</TabsTrigger>
@@ -1279,6 +1281,7 @@ function MemoryDetailContent({
           <TabsTrigger value="search"><SearchIcon className="w-3.5 h-3.5 mr-1.5" />Search</TabsTrigger>
           <TabsTrigger value="access"><Lock className="w-3.5 h-3.5 mr-1.5" />Access</TabsTrigger>
           <TabsTrigger value="sleep"><RefreshCw className="w-3.5 h-3.5 mr-1.5" />Sleep</TabsTrigger>
+          {projectsEnabled ? <TabsTrigger value="projects"><FolderOpen className="w-3.5 h-3.5 mr-1.5" />Projects</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="readme">
           <MarkdownCard label="Readme" lastEdit={detail.updated_at} text={detail.readme_md} placeholder="README.md missing" onSave={contractSaver("README.md")} />
@@ -1307,6 +1310,11 @@ function MemoryDetailContent({
             lastSleepAt={detail.last_sleep_at}
           />
         </TabsContent>
+        {projectsEnabled ? (
+          <TabsContent value="projects">
+            <EntityProjectsTab entityType="memory" entityId={detail.slug} entityLabel="this memory" />
+          </TabsContent>
+        ) : null}
       </Tabs>
     </>
   );

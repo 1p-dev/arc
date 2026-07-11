@@ -1,0 +1,108 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { DEFAULT_PROJECT_ID, setSessionProjectId } from "../../projects/store.js";
+import { projectsHandlers } from "./projects.js";
+
+let directory = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "easy-project-rpc-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+});
+
+afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+async function call(method: string, params: Record<string, unknown> = {}) {
+  let result: { ok: boolean; payload?: unknown; error?: { message?: string } } | undefined;
+  await projectsHandlers[method]!({
+    params,
+    respond: (ok: boolean, payload?: unknown, error?: { message?: string }) => {
+      result = { ok, payload, error };
+    },
+  } as never);
+  return result!;
+}
+
+describe("project gateway handlers", () => {
+  it("exposes the complete core RPC surface", () => {
+    expect(Object.keys(projectsHandlers)).toEqual([
+      "project.list",
+      "project.get",
+      "project.create",
+      "project.update",
+      "project.delete",
+      "project.link",
+      "project.unlink",
+      "project.links.list",
+      "project.links.bulk",
+      "project.entity.created",
+      "project.entity.deleted",
+      "project.entities.reconcile",
+    ]);
+  });
+
+  it("round-trips CRUD and membership envelopes", async () => {
+    const created = await call("project.create", { name: "RPC" });
+    expect(created).toMatchObject({ ok: true, payload: { project: { name: "RPC" } } });
+    const projectId = (created.payload as { project: { id: string } }).project.id;
+    expect(await call("project.link", {
+      projectId,
+      entityType: "flow",
+      entityId: "workspace::flow",
+    })).toMatchObject({ ok: true, payload: { ok: true } });
+    expect(await call("project.links.bulk", { entityType: "flow" })).toEqual({
+      ok: true,
+      payload: { links: { "workspace::flow": [projectId] } },
+      error: undefined,
+    });
+    expect(await call("project.unlink", {
+      projectId,
+      entityType: "flow",
+      entityId: "workspace::flow",
+    })).toMatchObject({ ok: true });
+    expect(await call("project.delete", { projectId })).toMatchObject({ ok: true });
+  });
+
+  it("resolves creation from a chat and reconciles external entities", async () => {
+    const created = await call("project.create", { name: "Inherited" });
+    const projectId = (created.payload as { project: { id: string } }).project.id;
+    setSessionProjectId("agent:main:chat", projectId);
+    expect(await call("project.entity.created", {
+      entityType: "scheduled_task",
+      entityId: "cron-1",
+      sessionKey: "agent:main:chat",
+    })).toMatchObject({ ok: true, payload: { projectIds: [projectId] } });
+    expect(await call("project.entities.reconcile", {
+      entityType: "contact_list",
+      entityIds: ["list-1", "list-2"],
+    })).toMatchObject({ ok: true, payload: { linked: 2 } });
+    expect(await call("project.entity.deleted", {
+      entityType: "scheduled_task",
+      entityId: "cron-1",
+    })).toMatchObject({ ok: true, payload: { deleted: 1 } });
+  });
+
+  it("returns stable validation errors and protects Default", async () => {
+    expect(await call("project.get", {})).toMatchObject({
+      ok: false,
+      error: { message: "project_id_required" },
+    });
+    expect(await call("project.link", {
+      projectId: DEFAULT_PROJECT_ID,
+      entityType: "contact",
+      entityId: "contact-1",
+    })).toMatchObject({ ok: false, error: { message: "invalid_project_entity_type" } });
+    expect(await call("project.delete", { projectId: DEFAULT_PROJECT_ID })).toMatchObject({
+      ok: false,
+      error: { message: "cannot_delete_default_project" },
+    });
+  });
+});

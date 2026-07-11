@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Bot, Briefcase, FolderKanban, HardDrive, Pencil, Plus, Trash2, Brain, X } from "lucide-react";
+import { Bot, Briefcase, CalendarClock, Contact2, FolderKanban, HardDrive, Pencil, Plus, Trash2, Brain, Workflow, X } from "lucide-react";
 import { toast } from "sonner";
 import PageShell from "@/components/PageShell";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
@@ -19,12 +19,13 @@ import {
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { useJobList, useJobsApi, type NamedWorkspace } from "@/gateway/jobsApi";
-import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useAgentList, useMemorySystemList } from "@/monitors/hooks";
+import { useCronJobs } from "@/hooks/useCronJobs";
+import { useFlows } from "@/hooks/useFlows";
 import { projectsMonitor } from "@/monitors/instances";
 import {
   DEFAULT_PROJECT_ID, createProject, deleteProject, linkEntity, listProjectLinks,
-  unlinkEntity, updateProject, type Project, type ProjectEntityType,
+  reconcileProjectEntities, unlinkEntity, updateProject, type Project, type ProjectEntityType,
 } from "@/monitors/projects";
 
 type EntityItem = { id: string; name: string };
@@ -34,7 +35,17 @@ const SECTIONS: Array<{ type: ProjectEntityType; label: string; icon: typeof Bot
   { type: "workspace", label: "Workspaces", icon: HardDrive },
   { type: "memory", label: "Memories", icon: Brain },
   { type: "job", label: "Jobs", icon: Briefcase },
+  { type: "flow", label: "Flows", icon: Workflow },
+  { type: "scheduled_task", label: "Scheduled tasks", icon: CalendarClock },
+  { type: "contact_list", label: "Contact lists", icon: Contact2 },
 ];
+
+function emptyEntityLinks(): Record<ProjectEntityType, Set<string>> {
+  return {
+    agent: new Set(), workspace: new Set(), memory: new Set(), job: new Set(),
+    flow: new Set(), scheduled_task: new Set(), contact_list: new Set(),
+  };
+}
 
 export default function Projects() {
   const { projectId } = useParams<{ projectId: string }>();
@@ -71,7 +82,7 @@ function ProjectList() {
         <div className="flex items-start justify-between gap-4">
           <div>
             <h1 className="text-xl font-semibold">Projects</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Group agents, workspaces, memories, jobs and chats.</p>
+            <p className="mt-1 text-sm text-muted-foreground">Group the people, resources and automations that belong to the same work.</p>
           </div>
           <Button size="sm" onClick={() => setEditor("new")}><Plus className="h-4 w-4" />New project</Button>
         </div>
@@ -91,7 +102,7 @@ function ProjectList() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2"><h2 className="truncate text-sm font-semibold">{project.name}</h2>{project.id === DEFAULT_PROJECT_ID ? <Badge variant="secondary">Default</Badge> : null}</div>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">{project.description || "No description"}</p>
-                  <p className="mt-2 text-xs text-muted-foreground">{project.counts.agent} agents · {project.counts.workspace} workspaces · {project.counts.memory} memories · {project.counts.job} jobs</p>
+                  <p className="mt-2 text-xs text-muted-foreground">{project.counts.agent} agents · {project.counts.workspace} workspaces · {project.counts.memory} memories · {project.counts.job} jobs · {project.counts.flow} flows · {project.counts.scheduled_task} schedules · {project.counts.contact_list} contact lists</p>
                 </div>
                 <RowActionsDropdown items={actions} />
               </Card>
@@ -160,14 +171,17 @@ function ProjectDetail({ projectId }: { projectId: string }) {
   const agents = useAgentList();
   const memories = useMemorySystemList();
   const { jobs } = useJobList({ limit: 1000 });
+  const { jobs: scheduledTasks } = useCronJobs();
+  const { flows } = useFlows();
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
-  const [links, setLinks] = useState<Record<ProjectEntityType, Set<string>>>(() => ({ agent: new Set(), workspace: new Set(), memory: new Set(), job: new Set() }));
+  const [contactLists, setContactLists] = useState<EntityItem[]>([]);
+  const [links, setLinks] = useState<Record<ProjectEntityType, Set<string>>>(emptyEntityLinks);
   const [picker, setPicker] = useState<ProjectEntityType | null>(null);
 
   const refreshLinks = useCallback(async () => {
     try {
       const rows = await listProjectLinks(gateway, projectId);
-      const next: Record<ProjectEntityType, Set<string>> = { agent: new Set(), workspace: new Set(), memory: new Set(), job: new Set() };
+      const next = emptyEntityLinks();
       for (const row of rows) next[row.entityType].add(row.entityId);
       setLinks(next);
     } catch (error) {
@@ -177,14 +191,32 @@ function ProjectDetail({ projectId }: { projectId: string }) {
 
   useEffect(() => { void refreshLinks(); }, [refreshLinks]);
   useEffect(() => { void api.listNamedWorkspaces().then(setWorkspaces).catch(() => setWorkspaces([])); }, [api]);
-  useOrchestrationEvents(useCallback((event) => { if (event.type === "projects.updated") void refreshLinks(); }, [refreshLinks]));
+  useEffect(() => {
+    void gateway.request("contacts.lists.list", {}).then((response) => {
+      const rows = response.ok
+        ? ((response.payload as { lists?: Array<{ id: string; name: string }> } | undefined)?.lists ?? [])
+        : [];
+      setContactLists(rows.map((list) => ({ id: list.id, name: list.name })));
+    }).catch(() => setContactLists([]));
+  }, [gateway]);
+  useEffect(() => {
+    if (gateway.status !== "connected") return;
+    void Promise.all([
+      reconcileProjectEntities(gateway, "flow", flows.map((flow) => `${flow.workspaceId}::${flow.name}`)),
+      reconcileProjectEntities(gateway, "scheduled_task", scheduledTasks.map((task) => task.id)),
+    ]).then(refreshLinks).catch(() => undefined);
+  }, [flows, gateway, refreshLinks, scheduledTasks]);
+  useEffect(() => gateway.on("projects.updated", () => { void refreshLinks(); }), [gateway, refreshLinks]);
 
   const entities = useMemo<Record<ProjectEntityType, EntityItem[]>>(() => ({
     agent: agents.map((agent) => ({ id: agent.id, name: agent.name || agent.identity?.name || agent.id })),
     workspace: workspaces.map((workspace) => ({ id: workspace.id, name: workspace.name })),
     memory: memories.map((memory) => ({ id: memory.slug, name: memory.title || memory.slug })),
     job: jobs.map((job) => ({ id: job.id, name: job.title || job.id })),
-  }), [agents, jobs, memories, workspaces]);
+    flow: flows.map((flow) => ({ id: `${flow.workspaceId}::${flow.name}`, name: flow.name })),
+    scheduled_task: scheduledTasks.map((task) => ({ id: task.id, name: task.name || task.id })),
+    contact_list: contactLists,
+  }), [agents, contactLists, flows, jobs, memories, scheduledTasks, workspaces]);
 
   const mutate = async (type: ProjectEntityType, entityId: string, action: "link" | "unlink") => {
     try {

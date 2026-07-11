@@ -1,0 +1,422 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+
+import { getEasyDb } from "../easy-db/database.js";
+import { emitProjectsChanged } from "./events.js";
+import {
+  DEFAULT_PROJECT_ID,
+  PROJECT_ENTITY_TYPES,
+  type Project,
+  type ProjectEntityType,
+  type ProjectLink,
+} from "./types.js";
+
+export { DEFAULT_PROJECT_ID, PROJECT_ENTITY_TYPES } from "./types.js";
+export type { Project, ProjectEntityType, ProjectLink, ProjectLinkCounts } from "./types.js";
+
+type ProjectRow = {
+  id: string;
+  name: string;
+  description: string | null;
+  created_at: string;
+  updated_at: string;
+  agent_count: number;
+  workspace_count: number;
+  memory_count: number;
+  job_count: number;
+  flow_count: number;
+  scheduled_task_count: number;
+  contact_list_count: number;
+};
+
+function nonEmpty(value: unknown, error: string): string {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) throw new Error(error);
+  return text;
+}
+
+export function assertProjectEntityType(value: unknown): ProjectEntityType {
+  if (typeof value === "string" && PROJECT_ENTITY_TYPES.includes(value as ProjectEntityType)) {
+    return value as ProjectEntityType;
+  }
+  throw new Error("invalid_project_entity_type");
+}
+
+function selectProjectsSql(where = ""): string {
+  return `SELECT p.*,
+      SUM(CASE WHEN l.entity_type = 'agent' THEN 1 ELSE 0 END) AS agent_count,
+      SUM(CASE WHEN l.entity_type = 'workspace' THEN 1 ELSE 0 END) AS workspace_count,
+      SUM(CASE WHEN l.entity_type = 'memory' THEN 1 ELSE 0 END) AS memory_count,
+      SUM(CASE WHEN l.entity_type = 'job' THEN 1 ELSE 0 END) AS job_count,
+      SUM(CASE WHEN l.entity_type = 'flow' THEN 1 ELSE 0 END) AS flow_count,
+      SUM(CASE WHEN l.entity_type = 'scheduled_task' THEN 1 ELSE 0 END) AS scheduled_task_count,
+      SUM(CASE WHEN l.entity_type = 'contact_list' THEN 1 ELSE 0 END) AS contact_list_count
+    FROM projects p
+    LEFT JOIN project_links l ON l.project_id = p.id
+    ${where}
+    GROUP BY p.id`;
+}
+
+function rowToProject(row: ProjectRow): Project {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    counts: {
+      agent: Number(row.agent_count ?? 0),
+      workspace: Number(row.workspace_count ?? 0),
+      memory: Number(row.memory_count ?? 0),
+      job: Number(row.job_count ?? 0),
+      flow: Number(row.flow_count ?? 0),
+      scheduled_task: Number(row.scheduled_task_count ?? 0),
+      contact_list: Number(row.contact_list_count ?? 0),
+    },
+  };
+}
+
+function requireProject(db: DatabaseSync, projectId: string): void {
+  if (!db.prepare("SELECT 1 FROM projects WHERE id = ?").get(projectId)) {
+    throw new Error("project_not_found");
+  }
+}
+
+function normalizeProjectIds(projectIds: string[]): string[] {
+  return [...new Set(projectIds.map((id) => id.trim()).filter(Boolean))];
+}
+
+function insertLinks(
+  db: DatabaseSync,
+  entityType: ProjectEntityType,
+  entityId: string,
+  projectIds: string[],
+  createdAt: string,
+): number {
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO project_links (project_id, entity_type, entity_id, created_at)
+     VALUES (?, ?, ?, ?)`,
+  );
+  let changed = 0;
+  for (const projectId of projectIds) {
+    requireProject(db, projectId);
+    changed += Number(insert.run(projectId, entityType, entityId, createdAt).changes ?? 0);
+  }
+  return changed;
+}
+
+export function listProjects(): Project[] {
+  const rows = getEasyDb().prepare(
+    `${selectProjectsSql()} ORDER BY CASE WHEN p.id = ? THEN 0 ELSE 1 END, p.name COLLATE NOCASE, p.id`,
+  ).all(DEFAULT_PROJECT_ID) as unknown as ProjectRow[];
+  return rows.map(rowToProject);
+}
+
+export function getProject(projectIdValue: string): Project | null {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const row = getEasyDb().prepare(selectProjectsSql("WHERE p.id = ?")).get(projectId) as
+    | ProjectRow
+    | undefined;
+  return row ? rowToProject(row) : null;
+}
+
+export function resolveProjectIdByIdOrName(value: string): string {
+  const query = nonEmpty(value, "project_id_required");
+  const db = getEasyDb();
+  const byId = db.prepare("SELECT id FROM projects WHERE id = ?").get(query) as
+    | { id: string }
+    | undefined;
+  if (byId) return byId.id;
+  const byName = db.prepare(
+    "SELECT id FROM projects WHERE name = ? COLLATE NOCASE ORDER BY created_at, id LIMIT 2",
+  ).all(query) as Array<{ id: string }>;
+  if (byName.length === 0) throw new Error("project_not_found");
+  if (byName.length > 1) throw new Error("project_name_ambiguous");
+  return byName[0]!.id;
+}
+
+export function createProject(input: { name: string; description?: string | null }): Project {
+  const name = nonEmpty(input.name, "project_name_required");
+  const description = input.description?.trim() || null;
+  const id = randomUUID();
+  const now = new Date().toISOString();
+  getEasyDb().prepare(
+    `INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+  ).run(id, name, description, now, now);
+  emitProjectsChanged({ action: "create", projectId: id });
+  return getProject(id)!;
+}
+
+export function updateProject(
+  projectIdValue: string,
+  input: { name?: string; description?: string | null },
+): Project {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const current = getProject(projectId);
+  if (!current) throw new Error("project_not_found");
+  const name = input.name === undefined ? current.name : nonEmpty(input.name, "project_name_required");
+  const description = input.description === undefined
+    ? current.description
+    : input.description?.trim() || null;
+  const now = new Date().toISOString();
+  getEasyDb().prepare(
+    "UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?",
+  ).run(name, description, now, projectId);
+  emitProjectsChanged({ action: "update", projectId });
+  return getProject(projectId)!;
+}
+
+export function deleteProject(projectIdValue: string): void {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  if (projectId === DEFAULT_PROJECT_ID) throw new Error("cannot_delete_default_project");
+  const db = getEasyDb();
+  requireProject(db, projectId);
+  const affected = db.prepare(
+    "SELECT entity_type, entity_id FROM project_links WHERE project_id = ?",
+  ).all(projectId) as Array<{ entity_type: string; entity_id: string }>;
+  const now = new Date().toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("UPDATE session_projects SET project_id = ?, updated_at = ? WHERE project_id = ?")
+      .run(DEFAULT_PROJECT_ID, now, projectId);
+    db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
+    const hasLink = db.prepare(
+      "SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1",
+    );
+    for (const link of affected) {
+      const entityType = assertProjectEntityType(link.entity_type);
+      if (!hasLink.get(entityType, link.entity_id)) {
+        insertLinks(db, entityType, link.entity_id, [DEFAULT_PROJECT_ID], now);
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  emitProjectsChanged({ action: "delete", projectId });
+}
+
+export function linkEntity(
+  entityTypeValue: ProjectEntityType,
+  entityIdValue: string,
+  projectIdValues: string | string[],
+): void {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
+  const projectIds = normalizeProjectIds(Array.isArray(projectIdValues) ? projectIdValues : [projectIdValues]);
+  if (projectIds.length === 0) throw new Error("project_id_required");
+  const changed = insertLinks(getEasyDb(), entityType, entityId, projectIds, new Date().toISOString());
+  if (changed > 0) emitProjectsChanged({ action: "link", entityType, entityId, projectIds });
+}
+
+export function unlinkEntity(
+  entityTypeValue: ProjectEntityType,
+  entityIdValue: string,
+  projectIdValue: string,
+): void {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const db = getEasyDb();
+  requireProject(db, projectId);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      "DELETE FROM project_links WHERE project_id = ? AND entity_type = ? AND entity_id = ?",
+    ).run(projectId, entityType, entityId);
+    if (!db.prepare(
+      "SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1",
+    ).get(entityType, entityId)) {
+      insertLinks(db, entityType, entityId, [DEFAULT_PROJECT_ID], new Date().toISOString());
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  emitProjectsChanged({ action: "unlink", projectId, entityType, entityId });
+}
+
+export function setEntityProjects(
+  entityTypeValue: ProjectEntityType,
+  entityIdValue: string,
+  projectIdValues: string[],
+): void {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
+  const requested = normalizeProjectIds(projectIdValues);
+  const projectIds = requested.length > 0 ? requested : [DEFAULT_PROJECT_ID];
+  const db = getEasyDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare("DELETE FROM project_links WHERE entity_type = ? AND entity_id = ?")
+      .run(entityType, entityId);
+    insertLinks(db, entityType, entityId, projectIds, new Date().toISOString());
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  emitProjectsChanged({ action: "set", entityType, entityId, projectIds });
+}
+
+export function ensureEntityLinked(
+  entityTypeValue: ProjectEntityType,
+  entityIdValue: string,
+  projectIdValues?: string[],
+): void {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
+  const db = getEasyDb();
+  if (projectIdValues === undefined && db.prepare(
+    "SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1",
+  ).get(entityType, entityId)) return;
+  const requested = normalizeProjectIds(projectIdValues ?? []);
+  const projectIds = requested.length > 0 ? requested : [DEFAULT_PROJECT_ID];
+  const changed = insertLinks(db, entityType, entityId, projectIds, new Date().toISOString());
+  if (changed > 0) emitProjectsChanged({ action: "link", entityType, entityId, projectIds });
+}
+
+export function deleteLinksForEntity(
+  entityTypeValue: ProjectEntityType,
+  entityIdValue: string,
+): number {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
+  const changed = Number(getEasyDb().prepare(
+    "DELETE FROM project_links WHERE entity_type = ? AND entity_id = ?",
+  ).run(entityType, entityId).changes ?? 0);
+  if (changed > 0) emitProjectsChanged({ action: "delete_links", entityType, entityId });
+  return changed;
+}
+
+export function listProjectsForEntity(
+  entityTypeValue: ProjectEntityType,
+  entityIdValue: string,
+): Project[] {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const entityId = nonEmpty(entityIdValue, "project_entity_id_required");
+  const rows = getEasyDb().prepare(
+    `${selectProjectsSql(`WHERE EXISTS (
+      SELECT 1 FROM project_links member
+      WHERE member.project_id = p.id AND member.entity_type = ? AND member.entity_id = ?
+    )`)} ORDER BY CASE WHEN p.id = ? THEN 0 ELSE 1 END, p.name COLLATE NOCASE, p.id`,
+  ).all(entityType, entityId, DEFAULT_PROJECT_ID) as unknown as ProjectRow[];
+  return rows.map(rowToProject);
+}
+
+export function listLinksForProject(
+  projectIdValue: string,
+  entityTypeValue?: ProjectEntityType,
+): ProjectLink[] {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const db = getEasyDb();
+  requireProject(db, projectId);
+  const entityType = entityTypeValue === undefined ? undefined : assertProjectEntityType(entityTypeValue);
+  const rows = (entityType
+    ? db.prepare(
+        `SELECT project_id, entity_type, entity_id, created_at FROM project_links
+         WHERE project_id = ? AND entity_type = ? ORDER BY created_at, entity_id`,
+      ).all(projectId, entityType)
+    : db.prepare(
+        `SELECT project_id, entity_type, entity_id, created_at FROM project_links
+         WHERE project_id = ? ORDER BY entity_type, created_at, entity_id`,
+      ).all(projectId)) as Array<Record<string, unknown>>;
+  return rows.map((row) => ({
+    projectId: String(row.project_id),
+    entityType: assertProjectEntityType(row.entity_type),
+    entityId: String(row.entity_id),
+    createdAt: String(row.created_at),
+  }));
+}
+
+export function bulkMembership(entityTypeValue: ProjectEntityType): Record<string, string[]> {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const rows = getEasyDb().prepare(
+    `SELECT entity_id, project_id FROM project_links
+     WHERE entity_type = ? ORDER BY entity_id, created_at, project_id`,
+  ).all(entityType) as Array<{ entity_id: string; project_id: string }>;
+  const result: Record<string, string[]> = {};
+  for (const row of rows) (result[row.entity_id] ??= []).push(row.project_id);
+  return result;
+}
+
+export function projectMembershipSet(
+  projectIdValue: string,
+  entityTypeValue: ProjectEntityType,
+): Set<string> {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const rows = getEasyDb().prepare(
+    "SELECT entity_id FROM project_links WHERE project_id = ? AND entity_type = ?",
+  ).all(projectId, entityType) as Array<{ entity_id: string }>;
+  return new Set(rows.map((row) => row.entity_id));
+}
+
+export function reconcileProjectEntityIds(
+  entityTypeValue: ProjectEntityType,
+  entityIds: string[],
+): number {
+  const entityType = assertProjectEntityType(entityTypeValue);
+  const cleanIds = [...new Set(entityIds.map((id) => id.trim()).filter(Boolean))];
+  const db = getEasyDb();
+  const hasLink = db.prepare(
+    "SELECT 1 FROM project_links WHERE entity_type = ? AND entity_id = ? LIMIT 1",
+  );
+  let changed = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const entityId of cleanIds) {
+      if (!hasLink.get(entityType, entityId)) {
+        changed += insertLinks(db, entityType, entityId, [DEFAULT_PROJECT_ID], new Date().toISOString());
+      }
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  if (changed > 0) emitProjectsChanged({ action: "reconcile", entityType });
+  return changed;
+}
+
+export function setSessionProjectId(sessionKeyValue: string, projectIdValue: string): void {
+  const sessionKey = nonEmpty(sessionKeyValue, "session_key_required");
+  const projectId = resolveProjectIdByIdOrName(projectIdValue);
+  getEasyDb().prepare(
+    `INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(session_key) DO UPDATE SET project_id = excluded.project_id, updated_at = excluded.updated_at`,
+  ).run(sessionKey, projectId, new Date().toISOString());
+  emitProjectsChanged({ action: "session_set", projectId });
+}
+
+export function getSessionProjectId(sessionKeyValue: string): string {
+  const sessionKey = sessionKeyValue.trim();
+  if (!sessionKey) return DEFAULT_PROJECT_ID;
+  const row = getEasyDb().prepare(
+    "SELECT project_id FROM session_projects WHERE session_key = ?",
+  ).get(sessionKey) as { project_id: string } | undefined;
+  return row?.project_id ?? DEFAULT_PROJECT_ID;
+}
+
+export function resolveCreationProjectIds(params: {
+  projectId?: unknown;
+  projectIds?: unknown[];
+  sessionKey?: string;
+}): string[] {
+  if (typeof params.projectId === "string" && params.projectId.trim()) {
+    return [resolveProjectIdByIdOrName(params.projectId)];
+  }
+  if (Array.isArray(params.projectIds) && params.projectIds.length > 0) {
+    return [...new Set(params.projectIds.map((value) => {
+      if (typeof value !== "string") throw new Error("project_id_required");
+      return resolveProjectIdByIdOrName(value);
+    }))];
+  }
+  return [params.sessionKey ? getSessionProjectId(params.sessionKey) : DEFAULT_PROJECT_ID];
+}
+
+export function flowProjectEntityId(workspaceId: string, flowName: string): string {
+  return `${workspaceId.trim()}::${flowName.trim()}`;
+}

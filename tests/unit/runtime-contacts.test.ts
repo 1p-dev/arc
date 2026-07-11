@@ -19,16 +19,21 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { bulkMembership } from "../../easyclaw/src/projects/store.js";
 import {
   DEFAULT_CONTACTS_WORKSPACE_ID,
   addChannel,
   countContacts,
   createContact,
+  createContactList,
   deleteChannel,
   deleteContact,
+  deleteContactList,
   findChannelByAddress,
   getChannel,
   getContact,
+  getContactList,
   getPrimaryContact,
   listAllContacts,
   listContactRefs,
@@ -43,9 +48,12 @@ beforeEach(() => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "v4-contacts-"));
   tmpDb = nodePath.join(dir, "test.db");
   setDbPathForTests(tmpDb);
+  setEasyDbPathForTests(nodePath.join(dir, "easy.db"));
 });
 
 afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
   closeDb();
   setDbPathForTests(null);
   try { nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true }); } catch { /* best effort */ }
@@ -118,6 +126,43 @@ describe("runtime contacts: directory CRUD", () => {
 
   it("deleteContact returns false for unknown id", () => {
     expect(deleteContact("contact_missing")).toBe(false);
+  });
+});
+
+describe("runtime contacts: project-linked lists", () => {
+  it("assigns a new contact list to the requested projects", () => {
+    const created = createContactList({
+      id: "list_project",
+      name: "Project contacts",
+      projectIds: ["00000000-0000-0000-0000-000000000000"],
+    });
+
+    expect(getContactList(created.id)).toEqual(created);
+    expect(bulkMembership("contact_list")[created.id]).toEqual([
+      "00000000-0000-0000-0000-000000000000",
+    ]);
+  });
+
+  it("removes contact-list memberships when the list is deleted", () => {
+    const created = createContactList({ id: "list_disposable", name: "Disposable" });
+    expect(bulkMembership("contact_list")[created.id]).toBeDefined();
+
+    expect(deleteContactList(created.id)).toBe(true);
+    expect(getContactList(created.id)).toBeNull();
+    expect(bulkMembership("contact_list")[created.id]).toBeUndefined();
+  });
+
+  it("does not link individual contacts", () => {
+    createContactList({ id: "list_people", name: "People" });
+    const contact = createContact({
+      id: "contact_project_boundary",
+      listId: "list_people",
+      displayName: "Project member",
+      kind: "team",
+    });
+
+    expect(bulkMembership("contact_list")["list_people"]).toBeDefined();
+    expect(bulkMembership("contact_list")[contact.id]).toBeUndefined();
   });
 });
 

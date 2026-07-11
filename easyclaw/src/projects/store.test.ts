@@ -1,0 +1,191 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  closeEasyDb,
+  resolveEasyDbPath,
+  setEasyDbPathForTests,
+} from "../easy-db/database.js";
+import { onProjectsChanged } from "./events.js";
+import {
+  DEFAULT_PROJECT_ID,
+  PROJECT_ENTITY_TYPES,
+  assertProjectEntityType,
+  bulkMembership,
+  createProject,
+  deleteLinksForEntity,
+  deleteProject,
+  ensureEntityLinked,
+  flowProjectEntityId,
+  getProject,
+  getSessionProjectId,
+  linkEntity,
+  listLinksForProject,
+  listProjects,
+  listProjectsForEntity,
+  projectMembershipSet,
+  reconcileProjectEntityIds,
+  resolveCreationProjectIds,
+  resolveProjectIdByIdOrName,
+  setEntityProjects,
+  setSessionProjectId,
+  unlinkEntity,
+  updateProject,
+} from "./store.js";
+
+let directory = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "easy-db-projects-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+});
+
+afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("easy.db Projects store", () => {
+  it("uses easy.db, seeds Default once, and survives a reopen", () => {
+    expect(resolveEasyDbPath()).toBe(join(directory, "easy.db"));
+    expect(listProjects()).toEqual([
+      expect.objectContaining({ id: DEFAULT_PROJECT_ID, name: "Default" }),
+    ]);
+    createProject({ name: "Persistent" });
+    closeEasyDb();
+    expect(listProjects().map((project) => project.name)).toEqual(["Default", "Persistent"]);
+  });
+
+  it("supports CRUD, normalisation, ordering, and the Default deletion guard", () => {
+    expect(() => createProject({ name: "   " })).toThrow("project_name_required");
+    const zebra = createProject({ name: " zebra ", description: " later " });
+    const alpha = createProject({ name: "Alpha" });
+    expect(listProjects().map((project) => project.id)).toEqual([
+      DEFAULT_PROJECT_ID,
+      alpha.id,
+      zebra.id,
+    ]);
+    expect(updateProject(zebra.id, { name: "Release", description: " " })).toMatchObject({
+      name: "Release",
+      description: null,
+    });
+    expect(() => updateProject("missing", { name: "No" })).toThrow("project_not_found");
+    expect(() => deleteProject(DEFAULT_PROJECT_ID)).toThrow("cannot_delete_default_project");
+    deleteProject(alpha.id);
+    expect(getProject(alpha.id)).toBeNull();
+  });
+
+  it("resolves ids and case-insensitive names while rejecting ambiguity", () => {
+    const project = createProject({ name: "Launch" });
+    expect(resolveProjectIdByIdOrName(project.id)).toBe(project.id);
+    expect(resolveProjectIdByIdOrName("launch")).toBe(project.id);
+    expect(() => resolveProjectIdByIdOrName("missing")).toThrow("project_not_found");
+    createProject({ name: "LAUNCH" });
+    expect(() => resolveProjectIdByIdOrName("Launch")).toThrow("project_name_ambiguous");
+  });
+
+  it("counts and accepts every durable project entity type", () => {
+    const project = createProject({ name: "Everything" });
+    for (const entityType of PROJECT_ENTITY_TYPES) linkEntity(entityType, `${entityType}-1`, project.id);
+    expect(getProject(project.id)?.counts).toEqual({
+      agent: 1,
+      workspace: 1,
+      memory: 1,
+      job: 1,
+      flow: 1,
+      scheduled_task: 1,
+      contact_list: 1,
+    });
+    expect(() => assertProjectEntityType("contact")).toThrow("invalid_project_entity_type");
+  });
+
+  it("links, replaces, lists, and restores Default after the final unlink", () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    linkEntity("agent", "agent-1", [one.id, two.id]);
+    expect(bulkMembership("agent")["agent-1"]?.sort()).toEqual([one.id, two.id].sort());
+    expect(listProjectsForEntity("agent", "agent-1").map((project) => project.id).sort())
+      .toEqual([one.id, two.id].sort());
+    expect(projectMembershipSet(one.id, "agent")).toEqual(new Set(["agent-1"]));
+    expect(listLinksForProject(one.id, "agent")).toEqual([
+      expect.objectContaining({ entityId: "agent-1", entityType: "agent", projectId: one.id }),
+    ]);
+
+    unlinkEntity("agent", "agent-1", one.id);
+    expect(bulkMembership("agent")["agent-1"]).toEqual([two.id]);
+    unlinkEntity("agent", "agent-1", two.id);
+    expect(bulkMembership("agent")["agent-1"]).toEqual([DEFAULT_PROJECT_ID]);
+
+    setEntityProjects("agent", "agent-1", [one.id, one.id]);
+    expect(bulkMembership("agent")["agent-1"]).toEqual([one.id]);
+    setEntityProjects("agent", "agent-1", []);
+    expect(bulkMembership("agent")["agent-1"]).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("validates all replacement targets before changing membership", () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    setEntityProjects("workspace", "workspace-1", [one.id, two.id]);
+    expect(() => setEntityProjects("workspace", "workspace-1", [one.id, "missing"]))
+      .toThrow("project_not_found");
+    expect(bulkMembership("workspace")["workspace-1"]?.sort()).toEqual([one.id, two.id].sort());
+  });
+
+  it("reconciles external ids idempotently and deletes all links for an entity", () => {
+    expect(reconcileProjectEntityIds("flow", [" ws::flow ", "ws::flow", ""])).toBe(1);
+    expect(reconcileProjectEntityIds("flow", ["ws::flow"])).toBe(0);
+    expect(bulkMembership("flow")).toEqual({ "ws::flow": [DEFAULT_PROJECT_ID] });
+    expect(deleteLinksForEntity("flow", "ws::flow")).toBe(1);
+    expect(deleteLinksForEntity("flow", "ws::flow")).toBe(0);
+  });
+
+  it("keeps other memberships and defaults true orphans when deleting a project", () => {
+    const remove = createProject({ name: "Remove" });
+    const keep = createProject({ name: "Keep" });
+    linkEntity("job", "multi", [remove.id, keep.id]);
+    linkEntity("job", "orphan", remove.id);
+    setSessionProjectId("agent:main:chat", remove.id);
+
+    deleteProject(remove.id);
+
+    expect(bulkMembership("job")["multi"]).toEqual([keep.id]);
+    expect(bulkMembership("job")["orphan"]).toEqual([DEFAULT_PROJECT_ID]);
+    expect(getSessionProjectId("agent:main:chat")).toBe(DEFAULT_PROJECT_ID);
+  });
+
+  it("inherits creation from session scope with explicit id/name precedence", () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    setSessionProjectId("agent:main:chat", one.id);
+    expect(resolveCreationProjectIds({ sessionKey: "agent:main:chat" })).toEqual([one.id]);
+    expect(resolveCreationProjectIds({ projectId: "two", sessionKey: "agent:main:chat" }))
+      .toEqual([two.id]);
+    expect(resolveCreationProjectIds({ projectIds: [one.id, "One", two.id] }))
+      .toEqual([one.id, two.id]);
+    expect(resolveCreationProjectIds({ sessionKey: "missing" })).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("emits changes for direct plugin-facing mutations", () => {
+    const listener = vi.fn();
+    const unsubscribe = onProjectsChanged(listener);
+    const project = createProject({ name: "Events" });
+    ensureEntityLinked("memory", "memory-1", [project.id]);
+    deleteLinksForEntity("memory", "memory-1");
+    unsubscribe();
+    createProject({ name: "Ignored" });
+    expect(listener.mock.calls.map(([event]) => event.action)).toEqual([
+      "create",
+      "link",
+      "delete_links",
+    ]);
+  });
+
+  it("uses the canonical composite flow identity", () => {
+    expect(flowProjectEntityId(" workspace-1 ", " Daily brief ")).toBe(
+      "workspace-1::Daily brief",
+    );
+  });
+});

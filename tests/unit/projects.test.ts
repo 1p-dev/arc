@@ -3,6 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  closeEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
 
 import {
   DEFAULT_PROJECT_ID,
@@ -11,13 +15,21 @@ import {
   setDbPathForTests,
 } from "../../plugin/src/db.js";
 import {
+  assertEntityType,
   bulkMembership,
   createProject,
+  deleteLinksForEntity,
   deleteProject,
+  ensureEntityLinked,
   getProject,
   linkEntity,
+  listLinksForProject,
   listProjects,
   listProjectsForEntity,
+  projectMembershipSet,
+  reconcileAgentProjectLinks,
+  reconcileOrphanProjectLinks,
+  resolveProjectIdByIdOrName,
   setEntityProjects,
   unlinkEntity,
   updateProject,
@@ -27,11 +39,13 @@ import {
   sessionIndexCount,
   sessionIndexGetProjectId,
   sessionIndexList,
+  sessionIndexProjectMembershipSet,
   sessionIndexSetProjectId,
 } from "../../plugin/src/session-index.js";
 import { clearJobs, deleteJob, listJobsPaged, listJobsView } from "../../plugin/src/registry.js";
 import { filterSearchHitsForProject } from "../../plugin/src/rpc/search-events.js";
-import { registerProjectRpcs } from "../../plugin/src/rpc/projects.js";
+import { resolveCreationProjectIds } from "../../plugin/src/tools/project-context.js";
+import { createProjectListTool } from "../../plugin/src/tools/project-list.js";
 
 let directory: string;
 let databasePath: string;
@@ -40,11 +54,14 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "easy-projects-"));
   databasePath = join(directory, "test.db");
   setDbPathForTests(databasePath);
+  setEasyDbPathForTests(join(directory, "easy.db"));
 });
 
 afterEach(() => {
   closeDb();
+  closeEasyDb();
   setDbPathForTests(null);
+  setEasyDbPathForTests(null);
   try { rmSync(directory, { recursive: true, force: true }); } catch {}
 });
 
@@ -58,7 +75,7 @@ function insertJob(id: string, status = "active"): void {
 }
 
 describe("project schema and data layer", () => {
-  it("seeds the Default project and idempotently backfills existing entities", () => {
+  it("seeds Default in easy.db and idempotently reconciles plugin entities", () => {
     const db = getDb();
     expect(listProjects().map((project) => project.id)).toEqual([DEFAULT_PROJECT_ID]);
 
@@ -73,60 +90,12 @@ describe("project schema and data layer", () => {
        VALUES ('memory-1', '/tmp/workspace', '/tmp/memory', ?, ?)`,
     ).run(timestamp, timestamp);
     insertJob("job-1");
-    db.prepare("DELETE FROM meta WHERE key = 'projects_backfill_v1'").run();
-
-    closeDb();
-    getDb();
+    expect(reconcileOrphanProjectLinks()).toBe(4);
     expect(bulkMembership("workspace")).toEqual({ "workspace-1": [DEFAULT_PROJECT_ID] });
     expect(bulkMembership("memory")).toEqual({ "memory-1": [DEFAULT_PROJECT_ID] });
     expect(bulkMembership("job")).toEqual({ "job-1": [DEFAULT_PROJECT_ID] });
-
-    closeDb();
-    getDb();
-    const count = getDb().prepare("SELECT COUNT(*) AS count FROM project_links").get() as {
-      count: number;
-    };
-    expect(count.count).toBe(3);
-  });
-
-  it("registers the complete project RPC surface and returns stable wire envelopes", async () => {
-    const methods = new Map<string, (request: any) => Promise<void>>();
-    registerProjectRpcs({
-      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
-        methods.set(name, handler);
-      },
-    } as any);
-    expect([...methods.keys()]).toEqual([
-      "project.list",
-      "project.get",
-      "project.create",
-      "project.update",
-      "project.delete",
-      "project.link",
-      "project.unlink",
-      "project.links.list",
-      "project.links.bulk",
-    ]);
-
-    let response: { ok: boolean; payload: any } | undefined;
-    await methods.get("project.create")!({
-      params: { name: "RPC Project" },
-      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
-    });
-    expect(response?.ok).toBe(true);
-    expect(response?.payload.project).toMatchObject({ name: "RPC Project" });
-
-    await methods.get("project.list")!({
-      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
-    });
-    expect(response?.ok).toBe(true);
-    expect(response?.payload.projects).toHaveLength(2);
-
-    await methods.get("project.get")!({
-      params: { projectId: "missing" },
-      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
-    });
-    expect(response).toEqual({ ok: false, payload: { error: "project_not_found" } });
+    expect(bulkMembership("contact_list")).toEqual({ list_main: [DEFAULT_PROJECT_ID] });
+    expect(reconcileOrphanProjectLinks()).toBe(0);
   });
 
   it("validates CRUD and protects the Default project", () => {
@@ -134,7 +103,10 @@ describe("project schema and data layer", () => {
     const created = createProject({ name: "  Launch  ", description: "  First release  " });
     expect(created.name).toBe("Launch");
     expect(created.description).toBe("First release");
-    expect(getProject(created.id)?.counts).toEqual({ agent: 0, workspace: 0, memory: 0, job: 0 });
+    expect(getProject(created.id)?.counts).toEqual({
+      agent: 0, workspace: 0, memory: 0, job: 0,
+      flow: 0, scheduled_task: 0, contact_list: 0,
+    });
 
     expect(updateProject(created.id, { name: " Release ", description: " " })).toMatchObject({
       name: "Release",
@@ -146,6 +118,100 @@ describe("project schema and data layer", () => {
 
     deleteProject(created.id);
     expect(getProject(created.id)).toBeNull();
+  });
+
+  it("keeps Default first, sorts names case-insensitively, and reports all entity counts", () => {
+    const zebra = createProject({ name: "zebra" });
+    const alpha = createProject({ name: "Alpha" });
+    linkEntity("agent", "agent-a", alpha.id);
+    linkEntity("workspace", "workspace-a", alpha.id);
+    linkEntity("memory", "memory-a", alpha.id);
+    linkEntity("job", "job-a", alpha.id);
+    linkEntity("flow", "workspace-a::flow-a", alpha.id);
+    linkEntity("scheduled_task", "schedule-a", alpha.id);
+    linkEntity("contact_list", "list-a", alpha.id);
+    linkEntity("job", "job-z", zebra.id);
+
+    expect(listProjects().map((project) => project.id)).toEqual([
+      DEFAULT_PROJECT_ID,
+      alpha.id,
+      zebra.id,
+    ]);
+    expect(getProject(alpha.id)?.counts).toEqual({
+      agent: 1, workspace: 1, memory: 1, job: 1,
+      flow: 1, scheduled_task: 1, contact_list: 1,
+    });
+    expect(getProject(zebra.id)?.counts.job).toBe(1);
+  });
+
+  it("resolves ids and exact case-insensitive names and rejects missing or ambiguous names", () => {
+    const one = createProject({ name: "Launch" });
+    expect(resolveProjectIdByIdOrName(one.id)).toBe(one.id);
+    expect(resolveProjectIdByIdOrName("launch")).toBe(one.id);
+    expect(() => resolveProjectIdByIdOrName("missing")).toThrow("project_not_found");
+    createProject({ name: "LAUNCH" });
+    expect(() => resolveProjectIdByIdOrName("Launch")).toThrow("project_name_ambiguous");
+    expect(() => resolveProjectIdByIdOrName("  ")).toThrow("project_id_required");
+  });
+
+  it("validates membership input before replacement and normalises duplicate ids", () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    setEntityProjects("workspace", "workspace-1", [one.id, one.id, ` ${two.id} `]);
+    expect(bulkMembership("workspace")["workspace-1"]?.sort()).toEqual([one.id, two.id].sort());
+
+    expect(() => setEntityProjects("workspace", "workspace-1", [one.id, "missing"])).toThrow(
+      "project_not_found",
+    );
+    expect(bulkMembership("workspace")["workspace-1"]?.sort()).toEqual([one.id, two.id].sort());
+    setEntityProjects("workspace", "workspace-1", []);
+    expect(bulkMembership("workspace")["workspace-1"]).toEqual([DEFAULT_PROJECT_ID]);
+
+    expect(() => linkEntity("agent", " ", one.id)).toThrow("project_entity_id_required");
+    expect(() => linkEntity("agent", "agent-1", [])).toThrow("project_id_required");
+    expect(() => assertEntityType(undefined)).toThrow("invalid_project_entity_type");
+  });
+
+  it("supports idempotent ensure, link listing, membership sets, and link deletion", () => {
+    const project = createProject({ name: "Membership" });
+    ensureEntityLinked("agent", "agent-1", [project.id, project.id]);
+    ensureEntityLinked("agent", "agent-1");
+    ensureEntityLinked("agent", "agent-2");
+    linkEntity("workspace", "workspace-1", project.id);
+
+    expect(listLinksForProject(project.id).map(({ entityType, entityId }) => [entityType, entityId])).toEqual([
+      ["agent", "agent-1"],
+      ["workspace", "workspace-1"],
+    ]);
+    expect(listLinksForProject(project.id, "agent").map((link) => link.entityId)).toEqual(["agent-1"]);
+    expect(projectMembershipSet(project.id, "agent")).toEqual(new Set(["agent-1"]));
+    expect(deleteLinksForEntity("agent", "agent-1")).toBe(1);
+    expect(deleteLinksForEntity("agent", "agent-1")).toBe(0);
+    expect(() => listLinksForProject("missing")).toThrow("project_not_found");
+  });
+
+  it("reconciles orphan workspaces, memories, jobs, and agents exactly once", () => {
+    const db = getDb();
+    const timestamp = "2026-07-10T10:00:00.000Z";
+    db.prepare(
+      `INSERT INTO workspaces (id, slug, name, createdAt, updatedAt)
+       VALUES ('workspace-orphan', 'workspace-orphan', 'Workspace', ?, ?)`,
+    ).run(timestamp, timestamp);
+    db.prepare(
+      `INSERT INTO memory_systems (slug, workspace_path, system_root, created_at, updated_at)
+       VALUES ('memory-orphan', '/tmp/workspace', '/tmp/memory', ?, ?)`,
+    ).run(timestamp, timestamp);
+    insertJob("job-orphan");
+
+    expect(reconcileOrphanProjectLinks()).toBe(4);
+    expect(reconcileOrphanProjectLinks()).toBe(0);
+    expect(reconcileAgentProjectLinks([" agent-1 ", "agent-1", "", "agent-2"])).toBe(2);
+    expect(reconcileAgentProjectLinks(["agent-1", "agent-2"])).toBe(0);
+    expect(reconcileAgentProjectLinks([])).toBe(0);
+    expect(bulkMembership("agent")).toEqual({
+      "agent-1": [DEFAULT_PROJECT_ID],
+      "agent-2": [DEFAULT_PROJECT_ID],
+    });
   });
 
   it("links, replaces membership, and auto-relinks Default on the last unlink", () => {
@@ -169,6 +235,20 @@ describe("project schema and data layer", () => {
     deleteProject(one.id);
     expect(bulkMembership("agent")["agent-1"]).toEqual([DEFAULT_PROJECT_ID]);
     expect(sessionIndexGetProjectId("agent:main:aa:deleted-project")).toBe(DEFAULT_PROJECT_ID);
+  });
+
+  it("deleting one project preserves other memberships and only defaults true orphans", () => {
+    const one = createProject({ name: "Delete Me" });
+    const two = createProject({ name: "Keep Me" });
+    linkEntity("agent", "multi", [one.id, two.id]);
+    linkEntity("agent", "orphan", one.id);
+    sessionIndexSetProjectId("agent:main:aa:deleted", one.id);
+
+    deleteProject(one.id);
+
+    expect(bulkMembership("agent")["multi"]).toEqual([two.id]);
+    expect(bulkMembership("agent")["orphan"]).toEqual([DEFAULT_PROJECT_ID]);
+    expect(sessionIndexGetProjectId("agent:main:aa:deleted")).toBe(DEFAULT_PROJECT_ID);
   });
 });
 
@@ -194,6 +274,60 @@ describe("project-scoped sessions", () => {
     }]);
     expect(sessionIndexGetProjectId("agent:main:aa:one")).toBe(project.id);
     expect(sessionIndexGetProjectId("agent:main:aa:missing")).toBe(DEFAULT_PROJECT_ID);
+  });
+
+  it("combines project, agent, pinned, deleted, and search filters without count drift", () => {
+    const project = createProject({ name: "Combined" });
+    const db = getDb();
+    const now = "2026-07-10T10:00:00.000Z";
+    for (const [key, agentId, pinned, deletedAt, title] of [
+      ["agent:main:aa:keep", "main", 1, null, "Project needle"],
+      ["agent:main:aa:unpinned", "main", 0, null, "Project needle"],
+      ["agent:other:aa:other", "other", 1, null, "Project needle"],
+      ["agent:main:aa:deleted", "main", 1, now, "Project needle"],
+    ] as const) {
+      db.prepare(
+        `INSERT INTO session_index
+           (sessionKey, sessionId, agentId, projectId, title, isPinned, createdAt, updatedAt, deletedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(key, key, agentId, project.id, title, pinned, now, now, deletedAt);
+    }
+
+    const filters = { projectId: project.id, agentId: "main", isPinned: true };
+    expect(sessionIndexList(filters).map((row) => row.sessionKey)).toEqual(["agent:main:aa:keep"]);
+    expect(sessionIndexCount(filters)).toBe(1);
+    expect(sessionIndexCount({ ...filters, includeDeleted: true })).toBe(2);
+    expect(sessionIndexProjectMembershipSet(project.id)).toEqual(new Set([
+      "agent:main:aa:keep",
+      "agent:main:aa:unpinned",
+      "agent:other:aa:other",
+    ]));
+  });
+});
+
+describe("project-aware creation", () => {
+  it("uses explicit id/name first, dedupes projectIds, inherits chat scope, and falls back safely", () => {
+    const one = createProject({ name: "Creation One" });
+    const two = createProject({ name: "Creation Two" });
+    sessionIndexSetProjectId("agent:main:aa:creation", one.id);
+
+    expect(resolveCreationProjectIds({ projectId: "creation two", sessionKey: "agent:main:aa:creation" })).toEqual([two.id]);
+    expect(resolveCreationProjectIds({ projectIds: [one.id, "Creation One", two.id] })).toEqual([one.id, two.id]);
+    expect(resolveCreationProjectIds({ sessionKey: "agent:main:aa:creation" })).toEqual([one.id]);
+    expect(resolveCreationProjectIds({ sessionKey: "agent:main:aa:missing" })).toEqual([DEFAULT_PROJECT_ID]);
+    expect(() => resolveCreationProjectIds({ projectId: "missing" })).toThrow("project_not_found");
+
+    deleteProject(one.id);
+    expect(resolveCreationProjectIds({ sessionKey: "agent:main:aa:creation" })).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("returns project counts through the agent-facing project_list tool", async () => {
+    const project = createProject({ name: "Tool Project" });
+    linkEntity("workspace", "workspace-tool", project.id);
+    const result = await createProjectListTool().execute();
+    const body = JSON.parse(result.content[0]!.text) as { projects: Array<{ id: string; counts: { workspace: number } }> };
+    expect(body.projects[0]?.id).toBe(DEFAULT_PROJECT_ID);
+    expect(body.projects.find((item) => item.id === project.id)?.counts.workspace).toBe(1);
   });
 });
 
@@ -241,5 +375,27 @@ describe("project-scoped search", () => {
       jobs: new Set(["job-1"]),
       sessions: new Set(["session-1"]),
     })).toEqual([hits[0], hits[2], hits[3], hits[4], hits[5]]);
+  });
+
+  it("covers every supported document type, agent id precedence, empty ids, and unknown types", () => {
+    const hits = [
+      { type: "job", job_id: "job-1" },
+      { type: "task", job_id: "job-1" },
+      { type: "workspace_file", workspace_id: "workspace-1" },
+      { type: "agent", agent_id: "agent-1", source_id: "wrong-source" },
+      { type: "agent", source_id: "agent-2" },
+      { type: "session", session_key: "session-1" },
+      { type: "session_message", session_key: "session-1" },
+      { type: "skill", source_id: "global" },
+      { type: "job", job_id: "" },
+      { type: "agent", agent_id: "wrong", source_id: "agent-1" },
+      { type: "mystery", source_id: "agent-1" },
+    ];
+    expect(filterSearchHitsForProject(hits, {
+      agents: new Set(["agent-1", "agent-2"]),
+      workspaces: new Set(["workspace-1"]),
+      jobs: new Set(["job-1"]),
+      sessions: new Set(["session-1"]),
+    })).toEqual(hits.slice(0, 8));
   });
 });

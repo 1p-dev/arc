@@ -1,0 +1,181 @@
+import {
+  assertProjectEntityType,
+  bulkMembership,
+  createProject,
+  deleteLinksForEntity,
+  deleteProject,
+  ensureEntityLinked,
+  getProject,
+  linkEntity,
+  listLinksForProject,
+  listProjects,
+  reconcileProjectEntityIds,
+  resolveCreationProjectIds,
+  unlinkEntity,
+  updateProject,
+} from "../../projects/store.js";
+import { ErrorCodes, errorShape } from "../protocol/index.js";
+import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+function fail(respond: RespondFn, error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error);
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, message));
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+export const projectsHandlers: GatewayRequestHandlers = {
+  "project.list": ({ respond }) => {
+    try {
+      respond(true, { projects: listProjects() });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.get": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
+    try {
+      const project = getProject(projectId);
+      if (!project) return fail(respond, new Error("project_not_found"));
+      respond(true, { project });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.create": ({ params, respond }) => {
+    try {
+      respond(true, {
+        project: createProject({
+          name: text(params.name),
+          description: typeof params.description === "string" ? params.description : null,
+        }),
+      });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.update": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
+    try {
+      respond(true, {
+        project: updateProject(projectId, {
+          name: typeof params.name === "string" ? params.name : undefined,
+          description:
+            params.description === null || typeof params.description === "string"
+              ? params.description
+              : undefined,
+        }),
+      });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.delete": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
+    try {
+      deleteProject(projectId);
+      respond(true, { ok: true });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.link": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    const entityId = text(params.entityId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    try {
+      linkEntity(assertProjectEntityType(params.entityType), entityId, projectId);
+      respond(true, { ok: true });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.unlink": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    const entityId = text(params.entityId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    try {
+      unlinkEntity(assertProjectEntityType(params.entityType), entityId, projectId);
+      respond(true, { ok: true });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.links.list": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
+    try {
+      const entityType = params.entityType === undefined
+        ? undefined
+        : assertProjectEntityType(params.entityType);
+      respond(true, { links: listLinksForProject(projectId, entityType) });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.links.bulk": ({ params, respond }) => {
+    try {
+      respond(true, { links: bulkMembership(assertProjectEntityType(params.entityType)) });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.entity.created": ({ params, respond }) => {
+    const entityId = text(params.entityId);
+    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    try {
+      const entityType = assertProjectEntityType(params.entityType);
+      const projectIds = resolveCreationProjectIds({
+        projectId: params.projectId,
+        projectIds: Array.isArray(params.projectIds) ? params.projectIds : undefined,
+        sessionKey: text(params.sessionKey) || undefined,
+      });
+      ensureEntityLinked(entityType, entityId, projectIds);
+      respond(true, { ok: true, projectIds });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.entity.deleted": ({ params, respond }) => {
+    const entityId = text(params.entityId);
+    if (!entityId) return fail(respond, new Error("project_entity_id_required"));
+    try {
+      const deleted = deleteLinksForEntity(assertProjectEntityType(params.entityType), entityId);
+      respond(true, { ok: true, deleted });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.entities.reconcile": ({ params, respond }) => {
+    try {
+      const entityIds = Array.isArray(params.entityIds)
+        ? params.entityIds.filter((value): value is string => typeof value === "string")
+        : [];
+      const linked = reconcileProjectEntityIds(
+        assertProjectEntityType(params.entityType),
+        entityIds,
+      );
+      respond(true, { ok: true, linked });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+};

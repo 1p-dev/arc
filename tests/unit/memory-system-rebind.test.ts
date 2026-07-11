@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeDb } from "../../plugin/src/db.js";
+import { closeDb, DEFAULT_PROJECT_ID } from "../../plugin/src/db.js";
+import { bulkMembership } from "../../plugin/src/projects.js";
 
 // The easy-support-kb incident (2026-07-03, ai.host.example.com): a memory system
 // created once before its owner agent existed (→ shared home) and once after
@@ -120,6 +121,7 @@ describe("memory_system_create re-create semantics", () => {
     expect(created.status).toBe("ok");
     const row = getMemorySystem("kb-titled") as any;
     expect(row?.title).toBe("Acme Support KB");
+    expect(bulkMembership("memory")["kb-titled"]).toEqual([DEFAULT_PROJECT_ID]);
   });
 
   it("re-create preserves an existing Fold binding and never re-derives the home", async () => {

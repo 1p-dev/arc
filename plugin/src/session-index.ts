@@ -1,5 +1,5 @@
 import { DEFAULT_PROJECT_ID, getDb, sqlParams } from "./db.js";
-import { getProject } from "./projects.js";
+import { getProject, getSessionProjectId, setSessionProjectId } from "./projects.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -491,6 +491,7 @@ export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue
   if (!sessionKey) throw new Error("session_key_required");
   if (!projectId) throw new Error("project_id_required");
   if (!getProject(projectId)) throw new Error("project_not_found");
+  setSessionProjectId(sessionKey, projectId);
   const db = getDb();
   const timestamp = now();
   const agentId = deriveAgentId(sessionKey);
@@ -508,10 +509,15 @@ export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue
 export function sessionIndexGetProjectId(sessionKeyValue: string): string {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) return DEFAULT_PROJECT_ID;
-  const row = getDb().prepare(
-    "SELECT projectId FROM session_index WHERE sessionKey = ?",
-  ).get(sessionKey) as { projectId?: string | null } | undefined;
-  return row?.projectId?.trim() || DEFAULT_PROJECT_ID;
+  return getSessionProjectId(sessionKey);
+}
+
+export function sessionIndexReassignProject(projectIdValue: string): number {
+  const projectId = projectIdValue.trim();
+  if (!projectId || projectId === DEFAULT_PROJECT_ID) return 0;
+  return Number(getDb().prepare(
+    "UPDATE session_index SET projectId = ? WHERE projectId = ?",
+  ).run(DEFAULT_PROJECT_ID, projectId).changes ?? 0);
 }
 
 export function sessionIndexProjectMembershipSet(projectIdValue: string): Set<string> {

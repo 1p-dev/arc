@@ -1,0 +1,146 @@
+/** @vitest-environment jsdom */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  ProjectsMonitor,
+  bulkProjectLinks,
+  createProject,
+  deleteProject,
+  getProject,
+  linkEntity,
+  listProjectLinks,
+  stampSessionProject,
+  unlinkEntity,
+  updateProject,
+  type Project,
+} from "@/monitors/projects";
+
+const PROJECT: Project = {
+  id: "project-1",
+  name: "Project One",
+  description: null,
+  createdAt: "2026-07-11T00:00:00.000Z",
+  updatedAt: "2026-07-11T00:00:00.000Z",
+  counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 },
+};
+
+class MockGateway {
+  status = "connected";
+  requests: Array<[string, Record<string, unknown>]> = [];
+  listPayload: Project[] = [PROJECT];
+  failMessage: string | null = null;
+  private statusHandlers = new Set<(status: string) => void>();
+  private eventHandlers = new Map<string, Set<(event: unknown) => void>>();
+  readonly eventUnsubscribe = vi.fn();
+
+  async request(method: string, params: Record<string, unknown> = {}) {
+    this.requests.push([method, params]);
+    if (this.failMessage) return { ok: false, error: { message: this.failMessage } };
+    if (method === "project.list") return { ok: true, payload: { projects: this.listPayload } };
+    if (method === "project.get" || method === "project.create" || method === "project.update") {
+      return { ok: true, payload: { project: PROJECT } };
+    }
+    if (method === "project.links.list") return { ok: true, payload: { links: [{ projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }] } };
+    if (method === "project.links.bulk") return { ok: true, payload: { links: { "agent-1": [PROJECT.id] } } };
+    return { ok: true, payload: { ok: true } };
+  }
+
+  onStatus(handler: (status: string) => void) {
+    this.statusHandlers.add(handler);
+    return () => this.statusHandlers.delete(handler);
+  }
+
+  on(name: string, handler: (event: unknown) => void) {
+    const handlers = this.eventHandlers.get(name) ?? new Set();
+    handlers.add(handler);
+    this.eventHandlers.set(name, handlers);
+    return () => {
+      handlers.delete(handler);
+      this.eventUnsubscribe(name);
+    };
+  }
+
+  emit(name: string, event: unknown = {}) {
+    for (const handler of this.eventHandlers.get(name) ?? []) handler(event);
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("ProjectsMonitor", () => {
+  it("loads project.list and exposes the payload", async () => {
+    const gateway = new MockGateway();
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+
+    await vi.waitFor(() => expect(monitor.data?.projects).toEqual([PROJECT]));
+    expect(gateway.requests[0]).toEqual(["project.list", {}]);
+    monitor.stop();
+    expect(gateway.eventUnsubscribe).toHaveBeenCalledWith("projects.updated");
+  });
+
+  it("coalesces projects.updated events into one delayed refresh and ignores other events", async () => {
+    vi.useFakeTimers();
+    const gateway = new MockGateway();
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+    await vi.runAllTicks();
+    await Promise.resolve();
+    expect(gateway.requests.filter(([method]) => method === "project.list")).toHaveLength(1);
+
+    gateway.emit("job.updated");
+    gateway.emit("projects.updated");
+    gateway.emit("projects.updated");
+    await vi.advanceTimersByTimeAsync(299);
+    expect(gateway.requests.filter(([method]) => method === "project.list")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(gateway.requests.filter(([method]) => method === "project.list")).toHaveLength(2);
+    monitor.stop();
+  });
+
+  it("surfaces gateway errors", async () => {
+    const gateway = new MockGateway();
+    gateway.failMessage = "projects unavailable";
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.error).toBe("projects unavailable"));
+    expect(monitor.data).toBeNull();
+    monitor.stop();
+  });
+});
+
+describe("project RPC helpers", () => {
+  it("sends exact method names and wire parameters", async () => {
+    const gateway = new MockGateway();
+    expect(await getProject(gateway as never, PROJECT.id)).toEqual(PROJECT);
+    expect(await createProject(gateway as never, { name: "One", description: "Scope" })).toEqual(PROJECT);
+    expect(await updateProject(gateway as never, PROJECT.id, { name: "Renamed" })).toEqual(PROJECT);
+    await deleteProject(gateway as never, PROJECT.id);
+    await linkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
+    await unlinkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
+    expect(await listProjectLinks(gateway as never, PROJECT.id, "agent")).toHaveLength(1);
+    expect(await bulkProjectLinks(gateway as never, "agent")).toEqual({ "agent-1": [PROJECT.id] });
+    await stampSessionProject(gateway as never, "agent:main:aa:one", PROJECT.id);
+
+    expect(gateway.requests).toEqual([
+      ["project.get", { projectId: PROJECT.id }],
+      ["project.create", { name: "One", description: "Scope" }],
+      ["project.update", { projectId: PROJECT.id, name: "Renamed" }],
+      ["project.delete", { projectId: PROJECT.id }],
+      ["project.link", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],
+      ["project.unlink", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],
+      ["project.links.list", { projectId: PROJECT.id, entityType: "agent" }],
+      ["project.links.bulk", { entityType: "agent" }],
+      ["session_index.setProject", { sessionKey: "agent:main:aa:one", projectId: PROJECT.id }],
+    ]);
+  });
+
+  it("throws the server message for failed helper requests", async () => {
+    const gateway = new MockGateway();
+    gateway.failMessage = "not allowed";
+    await expect(getProject(gateway as never, PROJECT.id)).rejects.toThrow("not allowed");
+  });
+});

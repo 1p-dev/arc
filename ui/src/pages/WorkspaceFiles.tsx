@@ -21,17 +21,20 @@ import CloudMountsPanel from "@/components/workspace/CloudMountsPanel";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { useProject } from "@/contexts/ProjectContext";
 
-type WorkspaceTab = "files" | "cloud" | "knowledge";
+type WorkspaceTab = "files" | "cloud" | "knowledge" | "projects";
 
 const WORKSPACE_TABS: Array<{ key: WorkspaceTab; label: string }> = [
   { key: "files", label: "Files" },
   { key: "cloud", label: "Cloud sync" },
   { key: "knowledge", label: "Knowledge" },
+  { key: "projects", label: "Projects" },
 ];
 
 function isWorkspaceTab(v: string | null): v is WorkspaceTab {
-  return v === "files" || v === "cloud" || v === "knowledge";
+  return v === "files" || v === "cloud" || v === "knowledge" || v === "projects";
 }
 
 const WORKSPACE_FILES_ASSIST_DEF = defineAssist({
@@ -94,6 +97,7 @@ export default function WorkspaceFiles() {
   };
   const initialFileOpenedRef = useRef(false);
   const api = useJobsApi();
+  const { enabled: projectsEnabled } = useProject();
   const { status } = useGatewayStatus();
   const { query: searchQuery, setQuery: setSearchQuery } = useHeaderSearch();
   const explorerRef = useRef<WorkspaceExplorerHandle>(null);
@@ -288,7 +292,7 @@ export default function WorkspaceFiles() {
 
         {/* Tabs — same underline style as the Automations hub */}
         <div className="flex items-center border-b border-border overflow-x-auto scrollbar-none">
-          {WORKSPACE_TABS.map((t) => {
+          {WORKSPACE_TABS.filter((t) => projectsEnabled || t.key !== "projects").map((t) => {
             const isActive = tab === t.key;
             const badge =
               t.key === "cloud" && failingMounts > 0
@@ -430,6 +434,10 @@ export default function WorkspaceFiles() {
               defaultExpanded
             />
           </div>
+        )}
+
+        {tab === "projects" && workspaceId && (
+          <EntityProjectsTab entityType="workspace" entityId={workspaceId} entityLabel="this workspace" />
         )}
 
         {workspaceId && (

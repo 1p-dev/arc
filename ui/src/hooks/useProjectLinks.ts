@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
-import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
 import { bulkProjectLinks, DEFAULT_PROJECT_ID, type ProjectEntityType } from "@/monitors/projects";
 
 export type ProjectMembership = Record<string, string[]>;
@@ -33,11 +32,9 @@ export function useProjectLinks(entityType: ProjectEntityType): ProjectMembershi
     const statusUnsub = gateway.onStatus((status) => {
       if (status === "connected") void refresh();
     });
-    const eventUnsub = getOrchestrationEventStream(gateway).subscribe((event) => {
-      if (event.type === "projects.updated") {
-        MEMBERSHIP_CACHE.delete(entityType);
-        void refresh();
-      }
+    const eventUnsub = gateway.on("projects.updated", () => {
+      MEMBERSHIP_CACHE.delete(entityType);
+      void refresh();
     });
     return () => { statusUnsub(); eventUnsub(); };
   }, [enabled, entityType, gateway, refresh]);

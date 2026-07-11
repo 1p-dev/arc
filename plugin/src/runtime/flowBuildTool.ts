@@ -27,6 +27,8 @@
 // from a single tool surface.
 
 import { runFlowBuild } from "../flowRuntimeGateway.js";
+import { ensureEntityLinked, flowProjectEntityId } from "../projects.js";
+import { resolveCreationProjectIds } from "../tools/project-context.js";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -40,7 +42,7 @@ function err(code: string, message: string): ToolResult {
   return { status: "error", error: code, message };
 }
 
-export function createFlowBuildTool() {
+export function createFlowBuildTool(sessionKey?: string) {
   return {
     name: "flow_build",
     label: "Build Flow",
@@ -130,6 +132,10 @@ export function createFlowBuildTool() {
           type: "string",
           description: "Override for trigger state on acceptance: 'active' (default) or 'disabled'.",
         },
+        project_id: {
+          type: "string",
+          description: "Optional project id or name. Defaults to the current chat's project.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -169,7 +175,12 @@ export function createFlowBuildTool() {
       }
 
       try {
+        const projectIds = resolveCreationProjectIds({
+          projectId: params.project_id,
+          sessionKey,
+        });
         const result = await runFlowBuild(params);
+        ensureEntityLinked("flow", flowProjectEntityId(ws, flowName), projectIds);
         return ok({
           build: result.build,
           acceptance: result.acceptance,

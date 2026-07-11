@@ -36,6 +36,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
+import { useProject } from "@/contexts/ProjectContext";
+import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { reconcileProjectEntities } from "@/monitors/projects";
 
 // ---------------------------------------------------------------------------
 // Types matching plugin/src/runtime/types.ts
@@ -159,6 +163,8 @@ const CONTACTS_ASSIST_DEF = defineAssist({
 export default function Contacts() {
   useAssistDefinition(CONTACTS_ASSIST_DEF, "page");
   const gw = useGateway();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectLinks = useProjectLinks("contact_list");
 
   const [lists, setLists] = useState<ContactList[]>([]);
   const [activeListId, setActiveListId] = useState<string>("list_main");
@@ -167,6 +173,7 @@ export default function Contacts() {
   const [search, setSearch] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [listTab, setListTab] = useState<"contacts" | "projects">("contacts");
 
   const [showNewList, setShowNewList] = useState(false);
   const [showNewContact, setShowNewContact] = useState(false);
@@ -183,6 +190,10 @@ export default function Contacts() {
   }, [gw]);
 
   const refreshContacts = useCallback(async () => {
+    if (!activeListId) {
+      setContacts([]);
+      return;
+    }
     setLoading(true);
     try {
       const tags = filterTags.split(",").map((t) => t.trim()).filter(Boolean);
@@ -205,9 +216,28 @@ export default function Contacts() {
   useEffect(() => { refreshLists(); }, [refreshLists]);
   useEffect(() => { refreshContacts(); }, [refreshContacts]);
 
+  useEffect(() => {
+    if (!projectsEnabled || gw.status !== "connected" || lists.length === 0) return;
+    void reconcileProjectEntities(gw, "contact_list", lists.map((list) => list.id)).catch(() => undefined);
+  }, [gw, lists, projectsEnabled]);
+
+  const projectLists = useMemo(
+    () => projectsEnabled
+      ? lists.filter((list) => isEntityInProject(projectLinks, list.id, selectedProjectId))
+      : lists,
+    [lists, projectLinks, projectsEnabled, selectedProjectId],
+  );
+
+  useEffect(() => {
+    if (projectLists.some((list) => list.id === activeListId)) return;
+    setActiveListId(projectLists[0]?.id ?? "");
+  }, [activeListId, projectLists]);
+
+  useEffect(() => { setListTab("contacts"); }, [activeListId]);
+
   const activeList = useMemo(
-    () => (Array.isArray(lists) ? lists.find((l) => l.id === activeListId) : undefined) ?? null,
-    [lists, activeListId],
+    () => projectLists.find((list) => list.id === activeListId) ?? null,
+    [projectLists, activeListId],
   );
 
   const editingContact = useMemo(
@@ -251,7 +281,7 @@ export default function Contacts() {
         {/* Lists row: list tabs + New list + Add contact all share the same
             rounded-full pill geometry so the row reads as one toolbar. */}
         <div className="flex items-center gap-2 overflow-x-auto pb-1">
-          {lists.map((l) => (
+          {projectLists.map((l) => (
             <button
               key={l.id}
               onClick={() => setActiveListId(l.id)}
@@ -313,6 +343,15 @@ export default function Contacts() {
           </div>
         )}
 
+        {activeList && (
+          <div className="flex gap-1 border-b border-border pb-2">
+            <Button size="sm" variant={listTab === "contacts" ? "secondary" : "ghost"} onClick={() => setListTab("contacts")}>Contacts</Button>
+            <Button size="sm" variant={listTab === "projects" ? "secondary" : "ghost"} onClick={() => setListTab("projects")}>Projects</Button>
+          </div>
+        )}
+
+        {activeList && listTab === "contacts" ? (
+          <>
         {/* Filters — stack vertically on mobile so the "Filter tags (comma
             separated)…" placeholder isn't clipped to "Filter tags (comma sep". */}
         <div className="flex flex-col sm:flex-row gap-2">
@@ -350,6 +389,14 @@ export default function Contacts() {
             ))}
           </div>
         )}
+          </>
+        ) : activeList && listTab === "projects" ? (
+          <EntityProjectsTab
+            entityType="contact_list"
+            entityId={activeList.id}
+            entityLabel={`contact list '${activeList.name}'`}
+          />
+        ) : null}
       </div>
 
       {/* Editor sheet */}
@@ -395,6 +442,7 @@ export default function Contacts() {
         <DialogContent>
           <NewListDialog
             gw={gw}
+            projectIds={projectsEnabled ? [selectedProjectId] : undefined}
             onClose={() => setShowNewList(false)}
             onCreated={(id) => { setShowNewList(false); refreshLists().then(() => setActiveListId(id)); }}
           />
@@ -1075,10 +1123,12 @@ function NewContactDialog({
 
 function NewListDialog({
   gw,
+  projectIds,
   onClose,
   onCreated,
 }: {
   gw: GwClient;
+  projectIds?: string[];
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
@@ -1093,6 +1143,7 @@ function NewListDialog({
       const data = await gwCall<{ list: ContactList }>(gw, "contacts.lists.create", {
         name: name.trim(),
         description: description.trim() || null,
+        projectIds,
       });
       onCreated(data.list.id);
     } catch (e) {

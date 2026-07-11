@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+
+import { AgentCreateInput, AgentForgeInput, JobCreateInput } from "../../plugin/src/tool-schemas.js";
+import { createMemorySystemCreateTool } from "../../plugin/src/tools/memory-system-create.js";
+import { createWorkspaceCreateTool } from "../../plugin/src/tools/workspace-create.js";
+
+function expectProjectSelector(schema: { properties?: Record<string, unknown> }): void {
+  expect(schema.properties).toHaveProperty("project_id");
+  expect(schema.properties?.project_id).toMatchObject({ type: "string" });
+  expect(JSON.stringify(schema.properties?.project_id)).toContain("current chat's project");
+  expect(JSON.stringify(schema.properties?.project_id)).toContain("project_list");
+}
+
+describe("project-aware creation tool schemas", () => {
+  it("exposes the same optional project selector on jobs, agents, forge, workspaces, and memories", () => {
+    expectProjectSelector(JobCreateInput);
+    expectProjectSelector(AgentCreateInput);
+    expectProjectSelector(AgentForgeInput);
+    expectProjectSelector(createWorkspaceCreateTool().parameters);
+    expectProjectSelector(createMemorySystemCreateTool().parameters);
+  });
+
+  it("does not accidentally make project_id required", () => {
+    for (const schema of [
+      JobCreateInput,
+      AgentCreateInput,
+      AgentForgeInput,
+      createWorkspaceCreateTool().parameters,
+      createMemorySystemCreateTool().parameters,
+    ]) {
+      expect(schema.required ?? []).not.toContain("project_id");
+    }
+  });
+});

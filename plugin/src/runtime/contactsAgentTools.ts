@@ -43,6 +43,7 @@ import {
   updateContactList,
 } from "./contacts.js";
 import type { ContactKind } from "./types.js";
+import { resolveCreationProjectIds } from "../tools/project-context.js";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -176,7 +177,10 @@ export function createContactsManageTool(workspaceId: string | undefined) {
 // Contact lists tool — separate surface for list CRUD
 // ---------------------------------------------------------------------------
 
-export function createContactListsManageTool(_workspaceId: string | undefined) {
+export function createContactListsManageTool(
+  _workspaceId: string | undefined,
+  sessionKey?: string,
+) {
   return {
     name: "contact_lists_manage",
     label: "Contact Lists",
@@ -197,6 +201,7 @@ export function createContactListsManageTool(_workspaceId: string | undefined) {
         id: { type: "string", description: "List id. Required for update/delete/get. Optional for create (auto-generated when omitted)." },
         name: { type: "string", description: "Human-readable list name (e.g. 'Conference 2026 attendees'). Required for create. Unique across lists." },
         description: { type: "string", description: "Optional free-text description of what the list is for." },
+        project_id: { type: "string", description: "Optional project id or name. Defaults to the current chat's project." },
       },
     },
     async execute(_id: string, params: Record<string, unknown>): Promise<ToolResult> {
@@ -206,10 +211,15 @@ export function createContactListsManageTool(_workspaceId: string | undefined) {
           case "create": {
             const name = optString(params.name);
             if (!name) return err("missing_field", "name is required");
+            const projectIds = resolveCreationProjectIds({
+              projectId: params.project_id,
+              sessionKey,
+            });
             const list = createContactList({
               id: optString(params.id) || undefined,
               name,
               description: typeof params.description === "string" ? params.description : null,
+              projectIds,
             });
             return ok({ list });
           }

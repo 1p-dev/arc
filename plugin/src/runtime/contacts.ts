@@ -23,6 +23,7 @@
 
 import { randomUUID } from "node:crypto";
 import { getDb, sqlParams } from "../db.js";
+import { deleteLinksForEntity, ensureEntityLinked } from "../projects.js";
 import type { Contact, ContactChannel, ContactKind, ContactList, ContactRef } from "./types.js";
 
 /**
@@ -587,6 +588,7 @@ export interface CreateContactListInput {
   id?: string;
   name: string;
   description?: string | null;
+  projectIds?: string[];
 }
 
 export function createContactList(input: CreateContactListInput): ContactList {
@@ -607,6 +609,7 @@ export function createContactList(input: CreateContactListInput): ContactList {
   }
   const created = getContactList(id);
   if (!created) throw new Error(`createContactList: row ${id} not visible after insert`);
+  ensureEntityLinked("contact_list", id, input.projectIds);
   return created;
 }
 
@@ -652,7 +655,9 @@ export function deleteContactList(id: string): boolean {
     );
   }
   const result = getDb().prepare("DELETE FROM contact_lists WHERE id = ?").run(id);
-  return Number(result.changes) > 0;
+  const deleted = Number(result.changes) > 0;
+  if (deleted) deleteLinksForEntity("contact_list", id);
+  return deleted;
 }
 
 export function getContactList(id: string): ContactList | null {
