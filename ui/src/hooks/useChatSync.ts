@@ -1342,6 +1342,12 @@ export function useChatSync(
   // Injected (client-only) error bubbles. Cleared on the next user send, but only after
   // they've been visible for at least ERROR_STICKY_MS so a rapid retry still sees the cause.
   const injectedErrorRef = useRef<Map<string, number>>(new Map());
+  // Run-failure prefixes ever injected this mount. The 15s stale-prune removes a
+  // float AND its injectedErrorRef entry, so without this guard a session stuck
+  // in `failed` status would re-inject a fresh (un-dismissed) float on every poll
+  // -- the "keeps floating / dismiss won't stick" loop. Not cleared by the prune;
+  // reset naturally on the per-session remount.
+  const everInjectedRunFailureRef = useRef<Set<string>>(new Set());
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
   const lastRunClearedAtRef = useRef(0);  // when we last cleared isRunning (prevents fetch bounce)
   const runAdoptedAtRef = useRef(0);  // when isRunning became true (for stale-run detection)
@@ -1378,6 +1384,12 @@ export function useChatSync(
     const runId = params.runId?.trim() || `status:${sessionKeyRef.current ?? "session"}`;
     const errorPrefix = `error:${runId}`;
     const errText = stringifyRunError(params.error, params.fallback);
+    // Show a given run failure at most once per mount. Re-injecting after the
+    // stale-prune removed it is what made the detail-less card float back and
+    // ignore dismissal on a stuck-`failed` session.
+    if (everInjectedRunFailureRef.current.has(errorPrefix)) {
+      return errText;
+    }
     if (
       Array.from(injectedErrorRef.current.keys()).some((id) => id.startsWith(errorPrefix)) ||
       serverMessagesRef.current.some((msg) => msg.messageId?.startsWith(errorPrefix))
@@ -1385,6 +1397,7 @@ export function useChatSync(
       return errText;
     }
     const errorMsg = buildRunErrorMessage(errorPrefix, errText, runModelRef.current);
+    everInjectedRunFailureRef.current.add(errorPrefix);
     injectedErrorRef.current.set(errorPrefix, Date.now());
     chatDebug.log("state", "error-injected", { sessionKey: sessionKeyRef.current ?? undefined, runId: params.runId ?? undefined }, errText.slice(0, 100));
     setServerMessages((prev) => (
