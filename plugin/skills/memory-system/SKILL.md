@@ -71,6 +71,8 @@ Based on what you've heard, identify the closest 1-2 styles from the catalogue b
 
 When they say yes / "looks good" / "go ahead", call `memory_system_create` with the fully-drafted README/READ/WRITE bodies, the required `title`, the chosen categories, the audience, and optional extras. The tool handles file IO + registration, attaches the Fold search index, and verifies who can actually search it.
 
+The new memory system inherits this chat's project. If the operator names another project, call `project_list` and pass its id or exact name as `project_id`.
+
 A few things the bodies and call should carry:
 
 - **The README's first heading is the name the UI shows** (e.g. `# Acme Support KB`), and a one-line **`## Summary`** near the top (e.g. "Public answers for the support bot.") is what appears beside this memory in other agents' search results — keep it to one short line.
@@ -231,7 +233,7 @@ Everything you need is already wrapped — never `exec` your way around the regi
 
 | Tool | When to use |
 |---|---|
-| `memory_system_create` | New memory system. Pass slug + **required `title`** (the display name — becomes the README's `# ` heading) + audience + full README/READ/WRITE bodies + categories + optional settings. Pass `owner_agent` when the memory belongs to one agent (read + write + auto-search), and `style_skill: "memory-style-<x>"` when a catalogue style is the writer protocol (WRITE.md then carries only local deltas). Writes the four contract files, scaffolds folders, registers, attaches Fold. |
+| `memory_system_create` | New memory system in the current chat's project. Pass slug + **required `title`** (the display name — becomes the README's `# ` heading) + audience + full README/READ/WRITE bodies + categories + optional settings. Pass `project_id` only to target another project, `owner_agent` when the memory belongs to one agent (read + write + auto-search), and `style_skill: "memory-style-<x>"` when a catalogue style is the writer protocol (WRITE.md then carries only local deltas). Writes the four contract files, scaffolds folders, registers, attaches Fold. |
 | `memory_system_list` | "What memory systems do I have?" Returns every registered system with slug, audience, purpose, inbox count, sleep state, categories. |
 | `memory_system_get` | Detail on one system — full README/READ/WRITE bodies + access.json + settings + inbox count + current sleep state. Read this before changes. |
 | `memory_system_delete` | Operator explicitly asked to remove a system. Default mode unregisters only; `trash: true` also moves files to `.trash/`. Never hard-deletes. Always confirm first. |

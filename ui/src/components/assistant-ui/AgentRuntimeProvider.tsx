@@ -42,6 +42,8 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { useWakeLock } from "@/hooks/useWakeLock";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
+import { useProject } from "@/contexts/ProjectContext";
+import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
 
@@ -247,6 +249,7 @@ export function AgentRuntimeProvider({
 }) {
   const { setChatActive } = useSession();
   const gateway = useGateway();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const chatActiveFiredRef = useRef(false);
   const onChatStartedRef = useRef(onChatStarted);
   onChatStartedRef.current = onChatStarted;
@@ -260,6 +263,11 @@ export function AgentRuntimeProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sessionKey],
   );
+  const stampNewChatProject = useCallback(() => {
+    if (!sessionKey && projectsEnabled && selectedProjectId !== DEFAULT_PROJECT_ID) {
+      void stampSessionProject(gateway, effectiveKey, selectedProjectId).catch(() => {});
+    }
+  }, [effectiveKey, gateway, projectsEnabled, selectedProjectId, sessionKey]);
 
   // Tell the gateway a viewer of this kind has the session open (feeds the
   // agent's standing [Active surfaces: ...] prompt line).
@@ -581,6 +589,7 @@ export function AgentRuntimeProvider({
         // (ranks the selector / agents page / quick-switch row). Fires once
         // per chat thanks to the chatActiveFiredRef guard.
         recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
+        stampNewChatProject();
         // Brand-new chat (no explicit sessionKey): drain the picker's deferred
         // overrides into this first turn. After this the picker switches to
         // live mode (chatStartedRef), so subsequent picks send directives.
@@ -733,6 +742,7 @@ export function AgentRuntimeProvider({
       setChatActive(true);
       onChatStartedRef.current?.(effectiveKey);
       recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
+      stampNewChatProject();
       if (!sessionKey) {
         const drained = consumePendingSessionSettings();
         if (Object.keys(drained).length > 0) firstTurnOverrides = drained;
@@ -795,7 +805,7 @@ export function AgentRuntimeProvider({
       uploadAbortRef.current = null;
       setUploadProgress(idleUploadProgress);
     }
-  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive, sessionKey, consumePendingSessionSettings, chatStartedRef]);
+  }, [agentName, effectiveKey, gateway, sendMessage, setChatActive, sessionKey, consumePendingSessionSettings, chatStartedRef, stampNewChatProject]);
 
   // Streaming audio chunk: upload + append to the session transcript without
   // starting a new turn. Skip the global upload-progress UI churn because one
@@ -806,6 +816,7 @@ export function AgentRuntimeProvider({
       setChatActive(true);
       onChatStartedRef.current?.(effectiveKey);
       recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
+      stampNewChatProject();
       // Streaming voice has its own model config; just leave defer-mode so the
       // picker switches to live switching once the session is active.
       chatStartedRef.current = true;
@@ -840,7 +851,7 @@ export function AgentRuntimeProvider({
     const next = audioChunkSendChainRef.current.then(appendChunk, appendChunk);
     audioChunkSendChainRef.current = next.catch(() => {});
     return next;
-  }, [agentName, effectiveKey, gateway, setChatActive, chatStartedRef]);
+  }, [agentName, effectiveKey, gateway, setChatActive, chatStartedRef, stampNewChatProject]);
 
   const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
     sessionKey: effectiveKey,

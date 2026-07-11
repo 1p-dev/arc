@@ -168,10 +168,11 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("job.list", async ({ params, respond }: any) => {
     try {
-      const { search, status, view, offset, limit, summary } = (params ?? {}) as {
+      const { search, status, view, projectId, offset, limit, summary } = (params ?? {}) as {
         search?: string;
         status?: string;
         view?: JobView;
+        projectId?: string;
         offset?: number;
         limit?: number;
         summary?: boolean;
@@ -181,7 +182,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       // and carries `counts` for every tab, so the UI never pulls the whole list
       // to derive them client-side.
       if (view) {
-        const result = await listJobsView({ view, search, offset, limit });
+        const result = await listJobsView({ view, search, projectId, offset, limit });
         respond(true, result);
         return;
       }
@@ -189,8 +190,8 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       // plan) so list/dashboard views aren't shipped hundreds of KB on every
       // refresh. Default stays full-fat for backward compatibility.
       // If any filter/pagination params are provided, use paged query
-      if (search || status || typeof offset === "number" || typeof limit === "number") {
-        const result = await listJobsPaged({ search, status: status as any, offset, limit });
+      if (search || status || projectId || typeof offset === "number" || typeof limit === "number") {
+        const result = await listJobsPaged({ search, status: status as any, projectId, offset, limit });
         respond(true, summary ? { ...result, jobs: result.jobs.map(toJobSummary) } : result);
       } else {
         // Backward compat: return plain array when no params

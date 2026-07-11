@@ -45,6 +45,8 @@ export type CreateAgentOutcome = CreateAgentSuccess | CreateAgentFailure;
 
 export interface CreateAgentFromSpecCtx {
   logger: ForgeLogger;
+  /** Project memberships for the agent and its workspace. */
+  projectIds?: string[];
   /**
    * The `action` label put on the `emitAgentsUpdated` UI nudge fired once
    * every side-effect has settled. Defaults to `agent_created`; the forge
@@ -220,7 +222,7 @@ export async function createAgentFromSpec(
   //    force-loaded and hinted skills into the agent-entry allow-list so the
   //    pack's real skill set reaches openclaw.json (without this, agent_create
   //    falls back to ["job-worker", "job-worker-<domain>"]).
-  const tool = createAgentCreateTool();
+  const tool = createAgentCreateTool({ projectIds: ctx.projectIds });
   const draftForceLoaded = Array.isArray(spec.skills?.forceLoaded)
     ? (spec.skills!.forceLoaded as string[]).map(String).filter(Boolean)
     : [];

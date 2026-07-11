@@ -76,6 +76,8 @@ A memory system is a folder of structured knowledge with a defined contract. Eng
 
 Systems are created via a plain-English chat (no folder pickers): the operator says what they want to remember and who reads it; the LLM drafts the contract and confirms before building. See `memory-system`.
 
+A new system inherits the current chat's project. To place it elsewhere, call `project_list`, then pass that project's id or exact name as `project_id` to `memory_system_create`.
+
 ## Which memories you search — and how to change it
 
 You don't auto-search every memory system. Your `context_search` fan-out includes a system only when:

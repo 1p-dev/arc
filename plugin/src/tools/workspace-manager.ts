@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { getDb, sqlParams } from "../db.js";
+import { deleteLinksForEntity, ensureEntityLinked, resolveProjectIdByIdOrName } from "../projects.js";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
@@ -93,7 +94,11 @@ function rowToMountPoint(row: Record<string, unknown>): WorkspaceMountPoint {
 export async function ensureDefaultWorkspace(): Promise<Workspace> {
   const db = getDb();
   const existing = db.prepare("SELECT * FROM workspaces WHERE isDefault = 1").get() as Record<string, unknown> | undefined;
-  if (existing) return rowToWorkspace(existing);
+  if (existing) {
+    const workspace = rowToWorkspace(existing);
+    ensureEntityLinked("workspace", workspace.id);
+    return workspace;
+  }
 
   const base = resolveWorkspaceBase();
   const slug = "default";
@@ -106,6 +111,7 @@ export async function ensureDefaultWorkspace(): Promise<Workspace> {
     `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, isPinned, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, 1, 0, 1, ?, ?)`,
   ).run(id, slug, "Default", "Default workspace for all jobs", localPath, now, now);
+  ensureEntityLinked("workspace", id);
 
   return { id, slug, name: "Default", description: "Default workspace for all jobs", localPath, isDefault: true, isManual: false, isPinned: true, createdAt: now, updatedAt: now };
 }
@@ -164,6 +170,7 @@ export async function ensureAgentWorkspaces(
       const keeper = dupes[0];
       const rest = dupes.slice(1).map((r) => r.id);
       const placeholders = rest.map(() => "?").join(",");
+      for (const id of rest) deleteLinksForEntity("workspace", id);
       db.prepare(`DELETE FROM workspaces WHERE id IN (${placeholders})`).run(...rest);
       cleanedUp += rest.length;
       skipped++;
@@ -207,6 +214,7 @@ export async function ensureAgentWorkspaces(
             "SELECT id FROM workspaces WHERE agentId = ? AND kind = 'agent'",
           ).get(agent.id) as { id: string } | undefined;
           if (winnerNow && winnerNow.id !== ws.id) {
+            deleteLinksForEntity("workspace", ws.id);
             db.prepare("DELETE FROM workspaces WHERE id = ?").run(ws.id);
             cleanedUp++;
             skipped++;
@@ -358,9 +366,11 @@ export async function workspaceCreate(params: {
   isDefault?: boolean;
   isManual?: boolean;
   localPath?: string;
+  projectIds?: string[];
 }): Promise<Workspace> {
   const name = params.name.trim();
   if (!name) throw new Error("workspace_name_required");
+  const projectIds = params.projectIds?.map((projectId) => resolveProjectIdByIdOrName(projectId));
 
   const db = getDb();
   const base = resolveWorkspaceBase();
@@ -385,6 +395,7 @@ export async function workspaceCreate(params: {
     `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, isManual, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(id, slug, name, params.description?.trim() || null, localPath, isDefault ? 1 : 0, isManual ? 1 : 0, now, now);
+  ensureEntityLinked("workspace", id, projectIds);
 
   emitWorkspaceUpdated(id);
   emitWorkspaceFilesUpdated(id);
@@ -409,14 +420,19 @@ export async function ensureNamedWorkspaceForLocalPath(params: {
   name: string;
   description?: string;
   isManual?: boolean;
+  projectIds?: string[];
 }): Promise<Workspace> {
   const existing = await workspaceFindByLocalPath(params.localPath);
-  if (existing) return existing;
+  if (existing) {
+    ensureEntityLinked("workspace", existing.id, params.projectIds);
+    return existing;
+  }
   return workspaceCreate({
     name: params.name,
     description: params.description,
     isManual: params.isManual,
     localPath: params.localPath,
+    projectIds: params.projectIds,
   });
 }
 
@@ -563,6 +579,7 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
 
   db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(id);
   db.prepare("DELETE FROM workspaces WHERE id = ?").run(id);
+  deleteLinksForEntity("workspace", id);
 
   emitWorkspaceDeleted(id);
   return { deleted: true, id };

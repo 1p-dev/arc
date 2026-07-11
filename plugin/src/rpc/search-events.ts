@@ -9,6 +9,43 @@ import {
 } from "../events/search-indexer.js";
 import { getLatestDomainEventSeq, listDomainEventsSince } from "../events/store.js";
 import type { DomainEventType } from "../events/types.js";
+import { projectMembershipSet } from "../projects.js";
+import { sessionIndexProjectMembershipSet } from "../session-index.js";
+
+export type ProjectSearchMembership = {
+  agents: Set<string>;
+  workspaces: Set<string>;
+  jobs: Set<string>;
+  sessions: Set<string>;
+};
+
+function hitString(hit: Record<string, unknown>, key: string): string {
+  return typeof hit[key] === "string" ? hit[key] as string : "";
+}
+
+export function filterSearchHitsForProject(
+  hits: Array<Record<string, unknown>>,
+  membership: ProjectSearchMembership,
+): Array<Record<string, unknown>> {
+  return hits.filter((hit) => {
+    switch (hitString(hit, "type")) {
+      case "job":
+      case "task":
+        return membership.jobs.has(hitString(hit, "job_id"));
+      case "workspace_file":
+        return membership.workspaces.has(hitString(hit, "workspace_id"));
+      case "agent":
+        return membership.agents.has(hitString(hit, "agent_id") || hitString(hit, "source_id"));
+      case "session":
+      case "session_message":
+        return membership.sessions.has(hitString(hit, "session_key"));
+      case "skill":
+        return true;
+      default:
+        return false;
+    }
+  });
+}
 
 /**
  * Register the two small but related RPC groups that share the
@@ -74,14 +111,30 @@ export function registerSearchAndEventsRpcs(api: OpenClawPluginApi): void {
 
   api.registerGatewayMethod("search.query", async ({ params, respond }: any) => {
     try {
-      const { q, type, filter, limit, offset, sort } = (params ?? {}) as SearchQueryParams;
+      const { q, type, filter, limit, offset, sort, projectId } = (params ?? {}) as SearchQueryParams;
+      const requestedLimit = Math.min(Math.max(1, Math.trunc(limit ?? 20)), 200);
+      const indexLimit = projectId ? Math.min(requestedLimit * 3, 200) : limit;
       // Interactive UI path: shed fast when the shared indexer gate is
       // saturated rather than parking the user's request behind agent traffic.
       const result = await querySearchIndex(
-        { q: q || "", type, filter, limit, offset, sort },
+        { q: q || "", type, filter, limit: indexLimit, offset, sort },
         { admitWithinMs: 4_000 },
       );
-      respond(true, result);
+      if (!projectId) {
+        respond(true, result);
+        return;
+      }
+      const membership: ProjectSearchMembership = {
+        agents: projectMembershipSet(projectId, "agent"),
+        workspaces: projectMembershipSet(projectId, "workspace"),
+        jobs: projectMembershipSet(projectId, "job"),
+        sessions: sessionIndexProjectMembershipSet(projectId),
+      };
+      respond(true, {
+        ...result,
+        hits: filterSearchHitsForProject(result.hits, membership).slice(0, requestedLimit),
+        limit: requestedLimit,
+      });
     } catch (error) {
       respond(false, { error: "search_query_failed", message: error instanceof Error ? error.message : String(error) });
     }

@@ -22,6 +22,7 @@ import { DevModeProvider } from "./contexts/DevModeContext";
 import { DevelopmentModeProvider } from "./contexts/DevelopmentModeContext";
 import { HeaderSearchProvider } from "./contexts/HeaderSearchContext";
 import { SiteSettingsProvider } from "./contexts/SiteSettingsContext";
+import { ProjectProvider } from "./contexts/ProjectContext";
 import { SubagentInlineProvider } from "./contexts/SubagentInlineContext";
 import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
@@ -68,6 +69,7 @@ const Observe = lazyWithRetry(() => import("./pages/Observe"));
 // Carries recharts -- must stay lazy so the chart library never lands in the
 // initial bundle (the topbar chip uses a hand-rolled SVG sparkline instead).
 const SystemResources = lazyWithRetry(() => import("./pages/SystemResources"));
+const Projects = lazyWithRetry(() => import("./pages/Projects"));
 
 const queryClient = new QueryClient();
 
@@ -80,6 +82,7 @@ const App = () => (
     <TooltipProvider>
       <GatewayProvider>
         <SiteSettingsProvider>
+        <ProjectProvider>
         <PageSubtitleProvider>
         <SiteAssistProvider>
         <ReadinessProvider>
@@ -130,6 +133,8 @@ const App = () => (
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
+                    <Route path="/projects" element={<Projects />} />
+                    <Route path="/projects/:projectId" element={<Projects />} />
                     <Route path="/cron" element={<CronJobs />} />
                     <Route path="/cron/:jobId" element={<CronJobs />} />
                     <Route path="/cron/:jobId/:runTs" element={<CronJobs />} />
@@ -176,6 +181,7 @@ const App = () => (
         </ReadinessProvider>
         </SiteAssistProvider>
         </PageSubtitleProvider>
+        </ProjectProvider>
         </SiteSettingsProvider>
       </GatewayProvider>
     </TooltipProvider>

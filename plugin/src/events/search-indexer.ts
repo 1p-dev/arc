@@ -73,6 +73,7 @@ export type SearchQueryParams = {
   q: string;
   type?: string;
   filter?: string;
+  projectId?: string;
   limit?: number;
   offset?: number;
   sort?: string[];

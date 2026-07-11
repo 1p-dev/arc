@@ -43,6 +43,9 @@ import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useMemorySystemList, useMemorySystemsMonitor } from "@/monitors/hooks";
+import { useProject } from "@/contexts/ProjectContext";
+import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import {
   deleteMemorySystem,
   getMemorySystem,
@@ -109,6 +112,14 @@ export default function Memories() {
   const navigate = useNavigate();
   const { resetChat } = useSession();
   const systems = useMemorySystemList();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectLinks = useProjectLinks("memory");
+  const projectSystems = useMemo(
+    () => projectsEnabled
+      ? systems.filter((system) => isEntityInProject(projectLinks, system.slug, selectedProjectId))
+      : systems,
+    [projectLinks, projectsEnabled, selectedProjectId, systems],
+  );
   const { loading } = useMemorySystemsMonitor();
   // Selected system is driven by the URL (/manage/memories/:slug) so an agent
   // can deep-link an operator straight to their memory system.
@@ -123,7 +134,7 @@ export default function Memories() {
   // operator drills into a memory.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return systems.filter((s) => {
+    return projectSystems.filter((s) => {
       if (filter !== "all" && s.audience !== filter) return false;
       if (!q) return true;
       return (
@@ -133,7 +144,7 @@ export default function Memories() {
         (s.purpose ?? "").toLowerCase().includes(q)
       );
     });
-  }, [systems, search, filter]);
+  }, [filter, projectSystems, search]);
 
   async function openCreateChat() {
     // Reset to a fresh main chat. Until the create-skill ships with a proper
@@ -177,9 +188,9 @@ export default function Memories() {
     return <TrashView onBack={() => setTrashOpen(false)} />;
   }
 
-  const totalCount = systems.length;
-  const internalCount = systems.filter((s) => s.audience === "internal").length;
-  const publicCount = systems.filter((s) => s.audience === "public").length;
+  const totalCount = projectSystems.length;
+  const internalCount = projectSystems.filter((s) => s.audience === "internal").length;
+  const publicCount = projectSystems.filter((s) => s.audience === "public").length;
 
   return (
     <PageShell maxWidth="full">
@@ -246,8 +257,11 @@ export default function Memories() {
         </div>
 
         {/* States */}
-        {systems.length === 0 && !loading && <EmptyState />}
-        {systems.length > 0 && filtered.length === 0 && (
+        {projectSystems.length === 0 && !loading && projectsEnabled && (
+          <ProjectScopedEmptyState icon={Brain} noun="memories" />
+        )}
+        {projectSystems.length === 0 && !loading && !projectsEnabled && <EmptyState />}
+        {projectSystems.length > 0 && filtered.length === 0 && (
           <div className="rounded-2xl border border-dashed border-border bg-card/40 px-6 py-10 text-center">
             <p className="text-sm font-medium">No memories match this filter</p>
             <p className="text-xs text-muted-foreground mt-1">Try a different tab or clear the search.</p>

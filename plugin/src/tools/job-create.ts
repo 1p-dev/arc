@@ -6,6 +6,8 @@ import { initLocalWorkspace, jobDirInWorkspace } from "../workspace.js";
 import { ensureDefaultWorkspace } from "./workspace-manager.js";
 import { resolveWorkspaceIdForLocalPathSync } from "../coordination-context.js";
 import type { Job, Run, Task, SandboxConfig, WorkspaceRef } from "../types.js";
+import { linkEntity } from "../projects.js";
+import { resolveCreationProjectIds } from "./project-context.js";
 
 function normalizeWhitespace(value: string): string {
   return value.replace(/\s+/g, " ").trim();
@@ -99,8 +101,17 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
         workspaces?: WorkspaceRef[];
         autoRun?: boolean;
         strategy?: string;
+        project_id?: string;
       };
       const metadata = buildJobMetadata(input);
+      let projectIds: string[];
+      try {
+        projectIds = resolveCreationProjectIds({ projectId: input.project_id, sessionKey: callerSessionKey });
+      } catch (error) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) }],
+        };
+      }
 
       const existing = await listJobs();
       if (existing.some((j) => (j.slug ?? toSlug(j.title)) === metadata.slug)) {
@@ -217,6 +228,7 @@ export function createJobCreateTool(callerAgentId?: string, callerSessionKey?: s
       };
 
       await saveJob(job);
+      linkEntity("job", id, projectIds);
 
       const autoRun = input.autoRun !== false;
 

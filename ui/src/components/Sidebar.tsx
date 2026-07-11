@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileText, FlaskConical, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileText, FlaskConical, FolderOpen, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
@@ -26,6 +26,8 @@ import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { ProjectSelector } from "@/components/ProjectSelector";
+import { useProject } from "@/contexts/ProjectContext";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -127,9 +129,9 @@ const SIDEBAR_PAGE = 40;
 type SidebarScopeCache = { sessions: SidebarSession[]; pinned: SidebarSession[]; hasMore: boolean };
 const SIDEBAR_SCOPE_CACHE = new Map<string, SidebarScopeCache>();
 
-function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | null) {
+function useSidebarSessions(agents: { id: string }[], filterAgentId: string | null | undefined, projectId?: string) {
   const gw = useContext(GatewayContext);
-  const scopeKey = filterAgentId ?? "";
+  const scopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}`;
   const [sessions, setSessions] = useState<SidebarSession[]>(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.sessions ?? []);
   const [pinned, setPinned] = useState<SidebarSession[]>(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.pinned ?? []);
   const [loading, setLoading] = useState(true);
@@ -186,9 +188,11 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
     // pinned queries to that agent so the sidebar mirrors who you're talking
     // to. Null (no selection / off the chat surface) keeps the all-agents view.
     const agentScope = filterAgentId ? { agentId: filterAgentId } : {};
+    const projectScope = projectId ? { projectId } : {};
     Promise.all([
       gw.request("session_index.list", {
         ...agentScope,
+        ...projectScope,
         limit: recentLimit, // paged: one page on load, grows on scroll (loadMore)
         orderBy: "lastTextAt",
         order: "desc",
@@ -203,6 +207,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
       }),
       gw.request("session_index.list", {
         ...agentScope,
+        ...projectScope,
         isPinned: true,
         limit: PINNED_FETCH_LIMIT,
         orderBy: "updatedAt",
@@ -258,7 +263,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
       // Run the single queued trailing refresh, if one was coalesced.
       if (pendingRef.current) { pendingRef.current = false; doFetch(); }
     });
-  }, [gw, hasAgents, filterAgentId, scopeKey, recentLimit]);
+  }, [gw, hasAgents, filterAgentId, projectId, scopeKey, recentLimit]);
 
   // Grow the recent window by one page (the recentLimit change re-runs doFetch).
   const loadMore = useCallback(() => {
@@ -269,7 +274,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId?: string | n
   // scope switch doesn't carry a deep scroll position into a different list.
   useEffect(() => {
     setRecentLimit(SIDEBAR_PAGE);
-  }, [filterAgentId]);
+  }, [filterAgentId, projectId]);
 
   // Initial fetch + refetch on gateway reconnect
   useEffect(() => {
@@ -332,7 +337,12 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
   const onChatSurface = location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/");
   const activeKey = onChatSurface ? activeSession?.key.toLowerCase() : undefined;
 
-  const { sessions, pinned, loading, initialLoading, hasMore, loadMore, refetch } = useSidebarSessions(agents, selectedAgentId);
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const { sessions, pinned, loading, initialLoading, hasMore, loadMore, refetch } = useSidebarSessions(
+    agents,
+    selectedAgentId,
+    projectsEnabled ? selectedProjectId : undefined,
+  );
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
   // chat surface (selectedAgentId null) we drop the suffix entirely.
@@ -868,6 +878,7 @@ const navItems: NavGroup[] = [
 const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
 
 const manageNavItems: NavItem[] = [
+  { to: "/projects", label: "Projects", icon: FolderOpen },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
@@ -1008,6 +1019,7 @@ export default function Sidebar() {
   const { developmentMode } = useDevelopmentMode();
   const showDevelopmentMenu = DEVELOPMENT_ENABLED && developmentMode;
   const { resetChat, selectedAgentId } = useSession();
+  const { enabled: projectsEnabled } = useProject();
   // "New chat" composes for the scoped agent (set via the agent picker in the
   // chat list below); main is the default and stays undecorated. The name is
   // shown as a truncated suffix on the nav label.
@@ -1241,7 +1253,7 @@ export default function Sidebar() {
         </button>
         {manageMenuOpen && (!collapsed || mobileOpen) && (
           <>
-            {manageNavItems.map((item) => {
+            {manageNavItems.filter((item) => item.to !== "/projects" || projectsEnabled).map((item) => {
               const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
               return (
                 <NavLink
@@ -1298,7 +1310,7 @@ export default function Sidebar() {
   // scrolled. Same behaviour as the old in-nav row: fresh chat for the scoped
   // agent, bare "/" for main.
   const newChatRow = (
-    <div className="pt-2 pl-3 shrink-0">
+    <div className="shrink-0">
       <NavLink
         to="/"
         onClick={(e) => {
@@ -1331,7 +1343,17 @@ export default function Sidebar() {
           below is hidden). Expanded: New chat pins above the scroller and the
           rest of the nav rides inside SidebarRecentChats' scroller as
           topContent, so exactly one copy of each exists. */}
-      {collapsed && !mobileOpen ? navSection : newChatRow}
+      {collapsed && !mobileOpen ? (
+        <div className="pt-2 shrink-0">
+          <ProjectSelector collapsed />
+          {navSection}
+        </div>
+      ) : (
+        <div className="pt-2 pl-3 shrink-0 space-y-1">
+          <ProjectSelector />
+          {newChatRow}
+        </div>
+      )}
 
       {/* Recent chats -- fills remaining space. Kept mounted and merely
           hidden when collapsed (display:none via `hidden`, layout-

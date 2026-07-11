@@ -30,7 +30,7 @@ Status flows: `planned → active → done` (or `failed` / `cancelled`). Tasks a
 
 ## How a job runs
 
-1. **Create.** Main calls `job_create` with a title, description, and initial team.
+1. **Create.** Main calls `job_create` with a title, description, and initial team. The job inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
 2. **Plan.** The coordinator breaks the job into runs and tasks using rolling-wave planning — next phase in detail, later phases sketched.
 3. **Approve (optional).** Irreversible or sensitive phases can be gated with `task_approve_plan` / `task_reject_plan` so the operator has the final say.
 4. **Delegate.** The coordinator picks an agent based on their **strengths** text (positive matching only; no anti-patterns), then calls `task_spawn_worker` so claim + spawn are recorded atomically.
@@ -80,7 +80,7 @@ Tools agents invoke to participate in orchestration:
 
 | Tool | Who uses it | What it does |
 |------|-------------|--------------|
-| `job_create` | Main | Creates a new job and starts the coordinator |
+| `job_create` | Main | Creates a new job in the current chat's project and starts the coordinator. Accepts `project_id` for another project. |
 | `job_status` | Any | Summary of a job plus task states |
 | `job_cancel` | Main / coordinator | Cancels a live job and sends cooperative stop messages to known workers |
 | `job_resume` | Main / coordinator | Requests a coordinator resume for an active job |

@@ -20,6 +20,7 @@ import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { sessionTitle, formatAge } from "@/components/session-helpers";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
+import { useProject } from "@/contexts/ProjectContext";
 
 const AGENT_COLOURS = [
   { bg: "bg-sky-100 dark:bg-sky-900/40", text: "text-[hsl(var(--status-running))] dark:text-[hsl(var(--status-running))]", border: "border-t-sky-400" },
@@ -351,6 +352,7 @@ export default function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { continueSession } = useSession();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const queryRaw = searchParams.get("q") ?? "";
   const q = queryRaw.trim();
   const scope = (searchParams.get("scope") || "all") as Scope;
@@ -378,7 +380,7 @@ export default function SearchPage() {
 
   // Recent data for placeholder state
   const agents = useAgentList();
-  const { jobs } = useJobList({ limit: 50 });
+  const { jobs } = useJobList({ limit: 50, projectId: projectsEnabled ? selectedProjectId : undefined });
   const { messages } = useOperatorInbox({ limit: 20, includeRead: true, onlyInputNeeded: false, toOperatorOnly: false, poll: false });
 
   // Default agent to the default (main) agent when no ?agent= param.
@@ -428,6 +430,7 @@ export default function SearchPage() {
     filter: meiliFilter,
     sort: searchSort,
     limit: chatSerpMode ? 80 : 40,
+    projectId: projectsEnabled ? selectedProjectId : undefined,
   });
 
   // SERP grouping for chat scope

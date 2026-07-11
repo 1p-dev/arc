@@ -34,7 +34,7 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 - `workspace_search(id, query, path?)` — search names + contents.
 
 **Management**
-- `workspace_create(name, description?)` — new workspace.
+- `workspace_create(name, description?, project_id?)` — new workspace. It inherits the current chat's project; use `project_list` and pass `project_id` only to target another.
 - `workspace_delete(id)` — remove (cannot delete default or agent workspaces).
 - `job_workspace_repair(jobId)` — fix broken workspace links on a job.
 

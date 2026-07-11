@@ -130,6 +130,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.export.list",
     "backup.import.status",
     "backup.audit.list",
+    // Project catalogue and membership reads are plugin-registered. Classify
+    // them explicitly so read-only operator clients can use project-scoped UI.
+    "project.list",
+    "project.get",
+    "project.links.list",
+    "project.links.bulk",
   ],
   [WRITE_SCOPE]: [
     "send",

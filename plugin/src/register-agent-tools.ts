@@ -76,6 +76,7 @@ import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "./tools/save-memory.js";
 import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
+import { createProjectListTool } from "./tools/project-list.js";
 import {
   createMemorySystemDeleteTool,
   createMemorySystemListTool,
@@ -260,10 +261,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createJobProvideInputTool(subagentRunForWake));
 
   // --- Agent provisioning ---
-  api.registerTool((_ctx: any) => createAgentCreateTool());
+  api.registerTool((ctx: any) => createAgentCreateTool({ sessionKey: ctx.sessionKey }));
   api.registerTool((_ctx: any) => createAgentDeleteTool());
   api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
-  api.registerTool((_ctx: any) => createAgentForgeTool());
+  api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey));
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   api.registerTool(() => createAgentInspectTool());
   // Avatar self-serve: the caller's agentId makes avatar_set default to
@@ -325,7 +326,8 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createWhatsAppConnectTool(ctx.sessionKey));
 
   // --- Workspace management (agent tools) ---
-  api.registerTool((_ctx: any) => createWorkspaceCreateTool());
+  api.registerTool((ctx: any) => createWorkspaceCreateTool(ctx.sessionKey));
+  api.registerTool(() => createProjectListTool());
   api.registerTool((_ctx: any) => createWorkspaceListTool());
   api.registerTool((_ctx: any) => createWorkspaceGetTool());
   api.registerTool((_ctx: any) => createWorkspaceDeleteTool());
@@ -423,7 +425,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
 
   // --- Save memory (step 3 low-friction save) ---
   api.registerTool((ctx: any) => createSaveMemoryTool(ctx.workspaceDir, ctx.sessionKey, ctx.agentId));
-  api.registerTool((ctx: any) => createMemorySystemCreateTool(ctx.workspaceDir));
+  api.registerTool((ctx: any) => createMemorySystemCreateTool(ctx.workspaceDir, ctx.sessionKey));
   api.registerTool(() => createMemorySystemListTool());
   api.registerTool(() => createMemorySystemGetTool());
   api.registerTool(() => createMemorySystemSettingsGetTool());

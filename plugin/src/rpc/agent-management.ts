@@ -244,13 +244,14 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
   });
 
   api.registerGatewayMethod("agent.createFromTemplate", async ({ params, respond }: any) => {
-    const { templateId, agentId, name, description, domain: domainOverride, body: bodyOverride } = (params ?? {}) as {
+    const { templateId, agentId, name, description, domain: domainOverride, body: bodyOverride, projectIds } = (params ?? {}) as {
       templateId?: string;
       agentId?: string;
       name?: string;
       description?: string;
       domain?: string;
       body?: string;
+      projectIds?: string[];
     };
     if (!agentId) { respond(false, { error: "missing agentId" }); return; }
     if (!name) { respond(false, { error: "missing name" }); return; }
@@ -287,6 +288,7 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
         logger: api.logger,
         preferredId: agentId,
         emitAction: "create_from_template",
+        projectIds,
       });
       if (!outcome.ok) {
         // `create_failed` relays the raw agent_create payload verbatim, so the
@@ -431,7 +433,14 @@ export function registerAgentManagementRpcs(api: OpenClawPluginApi): void {
     // mint, pack resolve, layering, UI nudge) lives in createAgentFromSpec so
     // the conversational `agent_forge` tool and live synthesis run the same path.
     try {
-      const outcome = await createAgentFromSpec(draft, { logger: api.logger, emitAction: "forge_commit" });
+      const projectIds = Array.isArray(params?.projectIds)
+        ? params.projectIds.filter((value: unknown): value is string => typeof value === "string")
+        : undefined;
+      const outcome = await createAgentFromSpec(draft, {
+        logger: api.logger,
+        emitAction: "forge_commit",
+        projectIds,
+      });
       if (!outcome.ok) {
         // Log the full rejection body server-side BEFORE responding: a failed
         // forge otherwise leaves no trace in the gateway logs (the payload

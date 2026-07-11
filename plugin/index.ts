@@ -26,6 +26,7 @@ import { installWorkerLedgerHooks } from "./src/hooks/worker-ledger.js";
 import { registerWorkspaceRpcs } from "./src/rpc/workspace.js";
 import { registerWorkspaceMountActionRpcs } from "./src/rpc/workspace-mount-actions.js";
 import { registerJobRpcs } from "./src/rpc/job.js";
+import { registerProjectRpcs } from "./src/rpc/projects.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { installSurfaceRpcs } from "./src/rpc/surface.js";
@@ -138,6 +139,7 @@ import { loadSecretStoreCache } from "./src/dynamic-tools/secret-store.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "./src/dynamic-tools/registrar.js";
 import { registerSiteSettingsRpc } from "./src/site-settings.js";
 import { registerAgentUsageRpc } from "./src/rpc/agent-usage.js";
+import { reconcileOrphanProjectLinks } from "./src/projects.js";
 import { getBuildInfo } from "./src/build-info.js";
 import { bootTime, bootTimeSync, bootRun } from "./src/boot/boot-profiler.js";
 // Backup / Restore — selective export/import. Static imports so the gateway
@@ -516,6 +518,8 @@ const teamOrchestration = {
     // probes fire here too, so this captures the real registration cost.
     bootTimeSync("rpc-registration", () => {
     registerJobRpcs(api);
+    reconcileOrphanProjectLinks();
+    registerProjectRpcs(api);
     registerWorkspaceRpcs(api);
     registerWorkspaceMountActionRpcs(api);
 

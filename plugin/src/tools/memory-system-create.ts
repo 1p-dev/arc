@@ -39,6 +39,8 @@ import {
 } from "../memory-systems.js";
 import { emitMemorySystemsUpdated } from "../events/publishers.js";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "./workspace-manager.js";
+import { setEntityProjects } from "../projects.js";
+import { resolveCreationProjectIds } from "./project-context.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -77,7 +79,7 @@ function withTitleHeading(readme: string, title: string): string {
   return fm + body;
 }
 
-export function createMemorySystemCreateTool(workspaceDir?: string) {
+export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?: string) {
   return {
     name: "memory_system_create",
     label: "Create Memory System",
@@ -167,6 +169,11 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           description:
             "Optional. The single agent that owns this memory system — gets read + write + search-default (s:true), becomes the only entry in `owners`. ALL OTHERS (including `*` and `main`) get no access by default. **Pass this when creating a memory FOR a specific agent (the common case during agent creation).** Omit this when creating a memory the operator/main owns (e.g. a personal notebook, the operator-side knowledge base) — then the default falls back to main-owns-all + `*` fallback per audience.",
         },
+        project_id: {
+          type: "string",
+          description:
+            "Project id or exact name. Defaults to the current chat's project. Use project_list to choose another.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
@@ -175,6 +182,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
         if (!SLUG_RE.test(slug)) {
           return err("invalid_slug", `slug must match ${SLUG_RE} (got "${slug}")`);
         }
+        const projectIds = resolveCreationProjectIds({ projectId: params.project_id, sessionKey });
 
         const audience = params.audience === "public" ? "public" : "internal";
         const title = typeof params.title === "string" ? params.title.trim() : "";
@@ -413,6 +421,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string) {
           ...(foldProject ? { fold_project: foldProject } : {}),
           is_legacy_engram: false,
         });
+        setEntityProjects("memory", slug, projectIds);
         // Sync settings.json values into the row (thresholds, sleep_enabled)
         applySettingsToRow(slug);
         log("create", {

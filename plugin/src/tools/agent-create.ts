@@ -98,6 +98,8 @@ import { registerAgent } from "../agent-registry.js";
 import { persistPreloadSkills, persistAgentProfile } from "./debug-utils.js";
 import { ensureDefaultGroup, assignAgentToGroup, linkCredentials } from "../security-groups.js";
 import { setAgentOwner } from "../agent-ownership.js";
+import { ensureEntityLinked } from "../projects.js";
+import { resolveCreationProjectIds } from "./project-context.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -160,7 +162,7 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
   return list.find((a: any) => a.id === agentId) ?? null;
 }
 
-export function createAgentCreateTool() {
+export function createAgentCreateTool(options: { sessionKey?: string; projectIds?: string[] } = {}) {
   return {
     name: "agent_create",
     label: "Create Agent",
@@ -182,6 +184,7 @@ export function createAgentCreateTool() {
         admin,
         emoji: emojiOverride,
         ownerAgentId,
+        project_id,
       } = params as {
         agentId: string;
         name: string;
@@ -196,7 +199,21 @@ export function createAgentCreateTool() {
         admin?: boolean;
         emoji?: string;
         ownerAgentId?: string;
+        project_id?: string;
       };
+
+      let projectIds: string[];
+      try {
+        projectIds = resolveCreationProjectIds({
+          projectId: project_id,
+          sessionKey: options.sessionKey,
+          projectIds: options.projectIds,
+        });
+      } catch (error) {
+        return {
+          content: [{ type: "text", text: JSON.stringify({ error: "project_not_found", message: (error as Error).message }) }],
+        };
+      }
 
       if (admin && !sandbox) {
         return {
@@ -410,6 +427,7 @@ export function createAgentCreateTool() {
           localPath: workspace,
           name,
           description: `Workspace for the ${name} agent`,
+          projectIds,
         });
         if (preExistingRow && preExistingRow.id === ws.id) {
           adoptedWorkspaceRowId = ws.id as string;
@@ -602,6 +620,7 @@ export function createAgentCreateTool() {
           }],
         };
       }
+      ensureEntityLinked("agent", normalised, projectIds);
 
       return {
         content: [{

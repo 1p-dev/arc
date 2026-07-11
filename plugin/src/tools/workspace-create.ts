@@ -1,6 +1,7 @@
 import { workspaceCreate } from "./workspace-manager.js";
+import { resolveCreationProjectIds } from "./project-context.js";
 
-export function createWorkspaceCreateTool() {
+export function createWorkspaceCreateTool(sessionKey?: string) {
   return {
     name: "workspace_create",
     label: "Create Workspace",
@@ -17,12 +18,18 @@ export function createWorkspaceCreateTool() {
           type: "string",
           description: "Optional short description of the workspace.",
         },
+        project_id: {
+          type: "string",
+          description:
+            "Project id or exact name. Defaults to the current chat's project. Use project_list to choose another.",
+        },
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
-      const { name, description } = params as { name: string; description?: string };
+      const { name, description, project_id } = params as { name: string; description?: string; project_id?: string };
       try {
-        const ws = await workspaceCreate({ name, description, isManual: false });
+        const projectIds = resolveCreationProjectIds({ projectId: project_id, sessionKey });
+        const ws = await workspaceCreate({ name, description, isManual: false, projectIds });
         return {
           content: [{
             type: "text",

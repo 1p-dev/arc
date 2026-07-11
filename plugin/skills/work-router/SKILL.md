@@ -226,7 +226,7 @@ The work has multiple distinct parts, benefits from planning, or needs more than
 - Run a campaign with multiple content pieces
 
 **Action:**
-1. Call `job_create` with a clear title and description. Leave `members: []` -- the coordinator assigns agents.
+1. Call `job_create` with a clear title and description. Leave `members: []` -- the coordinator assigns agents. It inherits this chat's project; if the operator names another project, call `project_list` and pass its id or exact name as `project_id`.
 2. If the operator asked to plan together, set `config.requirePlanning: true`.
 3. Pass the response to `sessions_spawn` to start the coordinator.
 4. You are done -- the coordinator takes over. Read the `job-coordinator` skill if you need to understand what happens next.

@@ -11,6 +11,7 @@ import { GatewayContext } from "@/gateway/store";
 import { agentsMonitor } from "@/monitors/instances";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { toast } from "sonner";
+import { useProject } from "@/contexts/ProjectContext";
 
 // ---------------------------------------------------------------------------
 // Types (mirrors plugin template-registry.ts)
@@ -129,6 +130,7 @@ export function CreateAgentModal({
   onCreated?: (agentId: string) => void;
 }) {
   const gw = useContext(GatewayContext);
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
 
   const [step, setStep] = useState<Step>("pick");
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
@@ -221,6 +223,7 @@ export function CreateAgentModal({
         agentId: agentId.trim().toLowerCase().replace(/[^a-z0-9-]/g, "-"),
         name: agentName.trim(),
         description: description.trim() || undefined,
+        projectIds: projectsEnabled ? [selectedProjectId] : undefined,
       });
 
       if (res.ok && res.payload) {
@@ -246,7 +249,7 @@ export function CreateAgentModal({
     } finally {
       setCreating(false);
     }
-  }, [gw, agentId, agentName, description, selectedTemplate, onCreated, onOpenChange]);
+  }, [gw, agentId, agentName, description, selectedTemplate, onCreated, onOpenChange, projectsEnabled, selectedProjectId]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

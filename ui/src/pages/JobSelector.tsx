@@ -10,6 +10,8 @@ import { Card } from "@/components/ui/card";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { deriveJobState, isActiveJobStateKey, isActuallyRunning } from "@/lib/jobState";
 import { JobStateBadge } from "@/components/JobStateBadge";
+import { useProject } from "@/contexts/ProjectContext";
+import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 
 /*
  * Jobs list — Figma `Desktop JOBS / All-jobs` frame.
@@ -223,6 +225,7 @@ export default function JobSelector() {
   const navigate = useNavigate();
   const { query: search } = useHeaderSearch();
   const { data: agentsData } = useAgentsMonitor();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const agentMap = useMemo(() => {
     const map = new Map<string, AgentEntry>();
     for (const agent of agentsData?.agents ?? []) map.set(agent.id, agent);
@@ -240,6 +243,7 @@ export default function JobSelector() {
       setPage(0);
     }
   }, [search]);
+  useEffect(() => setPage(0), [selectedProjectId]);
 
   // "Has user narrowed from the default landing view?" -- used to choose
   // between the no-jobs empty state and the no-results-for-this-filter
@@ -256,8 +260,9 @@ export default function JobSelector() {
       search: search || undefined,
       offset: page * PAGE_SIZE,
       limit: PAGE_SIZE,
+      projectId: projectsEnabled ? selectedProjectId : undefined,
     }),
-    [search, filter, page],
+    [filter, page, projectsEnabled, search, selectedProjectId],
   );
   const { jobs, total, counts, loading } = useJobList(listParams);
 
@@ -308,6 +313,9 @@ export default function JobSelector() {
   // a truly fresh install but lets the tabbed view render whenever
   // there's anything in the database.
   if (!loading && tabCounts.all === 0 && !search) {
+    if (projectsEnabled) {
+      return <PageShell maxWidth="full"><ProjectScopedEmptyState icon={Briefcase} noun="jobs" /></PageShell>;
+    }
     return (
       <PageShell maxWidth="full">
         <div className="flex items-center justify-center" style={{ minHeight: "calc(100vh - 12rem)" }}>

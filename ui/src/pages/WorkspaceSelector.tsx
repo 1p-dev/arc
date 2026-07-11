@@ -44,6 +44,9 @@ import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMe
 import { providerLabel } from "@/components/workspace/WorkspaceActionsMenu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
+import { useProject } from "@/contexts/ProjectContext";
+import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { defineAssist } from "@/site-assist/schema";
@@ -84,6 +87,7 @@ interface CreateWorkspaceDialogProps {
 
 function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }: CreateWorkspaceDialogProps) {
   const api = useJobsApi();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
@@ -105,7 +109,11 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
     }
     setSaving(true);
     try {
-      const ws = await api.createNamedWorkspace(trimmed, description.trim() || undefined);
+      const ws = await api.createNamedWorkspace(
+        trimmed,
+        description.trim() || undefined,
+        projectsEnabled ? [selectedProjectId] : undefined,
+      );
       toast.success(`Created "${trimmed}".`);
       reset();
       onCreated(ws);
@@ -286,6 +294,8 @@ export default function WorkspaceSelector() {
   }, [agentsData]);
 
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectLinks = useProjectLinks("workspace");
   const [details, setDetails] = useState<Map<string, NamedWorkspaceDetail>>(new Map());
   const [remotes, setRemotes] = useState<WorkspaceRemote[]>([]);
   const [foldStatus, setFoldStatus] = useState<FoldStatus | null>(null);
@@ -309,6 +319,8 @@ export default function WorkspaceSelector() {
       setPage(0);
     }
   }, [search]);
+
+  useEffect(() => setPage(0), [selectedProjectId]);
 
   // ── Data loading ──
 
@@ -378,7 +390,9 @@ export default function WorkspaceSelector() {
   // ── Filtering ──
 
   const filteredWorkspaces = useMemo(() => {
-    let result = workspaces;
+    let result = projectsEnabled
+      ? workspaces.filter((workspace) => isEntityInProject(projectLinks, workspace.id, selectedProjectId))
+      : workspaces;
 
     // Type filter
     if (typeFilter === "manual") {
@@ -400,7 +414,7 @@ export default function WorkspaceSelector() {
     }
 
     return result;
-  }, [workspaces, search, typeFilter]);
+  }, [projectLinks, projectsEnabled, search, selectedProjectId, typeFilter, workspaces]);
 
   const hasFilters = !!(search || typeFilter !== "all");
 
@@ -698,6 +712,10 @@ export default function WorkspaceSelector() {
           <div className="rounded-lg border border-dashed border-border px-6 py-10 text-center text-sm text-muted-foreground">
             No workspaces match your filters.
           </div>
+        )}
+
+        {filteredWorkspaces.length === 0 && !loading && !hasFilters && projectsEnabled && (
+          <ProjectScopedEmptyState icon={FolderOpen} noun="workspaces" />
         )}
 
         {/* Fold overview — kept as a small banner above the grid for surfaces with Fold configured. */}

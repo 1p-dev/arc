@@ -684,6 +684,7 @@ export type ListJobsParams = {
   view?: JobView;
   offset?: number;
   limit?: number;
+  projectId?: string;
 };
 
 export type ListJobsResult = {
@@ -713,7 +714,8 @@ export type OrchestrationEventType =
   | "activity.updated"
   | "workspace.updated"
   | "workspace.deleted"
-  | "workspace.files.updated";
+  | "workspace.files.updated"
+  | "projects.updated";
 
 export type OrchestrationEvent = {
   seq: number;
@@ -818,6 +820,7 @@ export type SessionIndexRow = {
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+  projectId?: string;
   /** JSON `{url, mode, workspaceId}` of the wide preview this session last had
    *  open, or null. Drives the re-open-on-load toast. */
   currentPreview?: string | null;
@@ -833,6 +836,7 @@ export type SessionIndexListParams = {
   offset?: number;
   orderBy?: "updatedAt" | "createdAt" | "lastTextAt";
   order?: "asc" | "desc";
+  projectId?: string;
 };
 
 export type SessionIndexListResult = {
@@ -869,6 +873,7 @@ export type SearchQueryParams = {
   limit?: number;
   offset?: number;
   sort?: string[];
+  projectId?: string;
 };
 
 export type SearchHit = {
@@ -1009,7 +1014,7 @@ export function useJobsApi() {
 
     // Derived-state view: server filters by the view, paginates, and returns
     // per-tab counts in one round-trip (the dashboard path).
-    listJobsView: (params: { view: JobView; search?: string; offset?: number; limit?: number }): Promise<JobListPage> =>
+    listJobsView: (params: { view: JobView; search?: string; offset?: number; limit?: number; projectId?: string }): Promise<JobListPage> =>
       gw.request("job.list", { ...params, summary: true }).then((r) => {
         const fallback: JobListPage = { jobs: [], total: 0, offset: params.offset ?? 0, limit: params.limit ?? 20 };
         if (!r.ok || !r.payload) return fallback;
@@ -1314,8 +1319,8 @@ export function useJobsApi() {
       return res.payload as WorkspaceRemote;
     },
 
-    createNamedWorkspace: async (name: string, description?: string) => {
-      const res = await gw.request("workspace.create", { name, description });
+    createNamedWorkspace: async (name: string, description?: string, projectIds?: string[]) => {
+      const res = await gw.request("workspace.create", { name, description, projectIds });
       if (!res.ok) {
         const payload = res.payload as { message?: string } | undefined;
         throw new Error(payload?.message || res.error?.message || "Failed to create workspace.");
@@ -1965,15 +1970,15 @@ export function useJobList(params?: ListJobsParams) {
   // per-tab counts. `view` => derived-state path with counts; otherwise the
   // raw-status paged path. Either way only one page crosses the wire, not the
   // whole list.
-  const { view, search, status: statusFilter, offset = 0, limit = 20 } = params ?? {};
+  const { view, search, status: statusFilter, offset = 0, limit = 20, projectId } = params ?? {};
 
   const refresh = useCallback(() => {
     if (!connected) return;
     // listJobsPaged returns a ListJobsResult (no counts) which widens to
     // JobListPage since counts is optional; the view path fills it in.
     const req: Promise<JobListPage> = view
-      ? api.listJobsView({ view, search, offset, limit })
-      : api.listJobsPaged({ status: statusFilter, search, offset, limit });
+      ? api.listJobsView({ view, search, offset, limit, projectId })
+      : api.listJobsPaged({ status: statusFilter, search, offset, limit, projectId });
     req
       .then((res) => {
         setJobs(res.jobs ?? []);
@@ -1982,7 +1987,7 @@ export function useJobList(params?: ListJobsParams) {
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [api, connected, view, search, statusFilter, offset, limit]);
+  }, [api, connected, view, search, statusFilter, offset, limit, projectId]);
 
   useEffect(() => {
     refresh();
@@ -2845,9 +2850,10 @@ export function useSearch(params: {
   sort?: string[];
   limit?: number;
   debounceMs?: number;
+  projectId?: string;
 }) {
   const api = useJobsApi();
-  const { query, type, filter, sort, limit = 25, debounceMs = 200 } = params;
+  const { query, type, filter, sort, limit = 25, debounceMs = 200, projectId } = params;
   const [results, setResults] = useState<SearchQueryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2872,7 +2878,7 @@ export function useSearch(params: {
     const seq = ++seqRef.current;
     const timer = setTimeout(() => {
       api
-        .searchQuery({ q: trimmed, type, filter, sort: sortArr, limit })
+        .searchQuery({ q: trimmed, type, filter, sort: sortArr, limit, projectId })
         .then((r) => {
           if (seqRef.current === seq) {
             setResults(r);
@@ -2889,7 +2895,7 @@ export function useSearch(params: {
     }, debounceMs);
 
     return () => clearTimeout(timer);
-  }, [api, query, type, filter, sortKey, limit, debounceMs]);
+  }, [api, query, type, filter, sortKey, limit, debounceMs, projectId]);
 
   return { results, loading, error };
 }

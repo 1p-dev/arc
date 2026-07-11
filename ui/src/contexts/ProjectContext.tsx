@@ -1,0 +1,68 @@
+/* eslint-disable react-refresh/only-export-components */
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useFeatures, useGateway } from "@/gateway/hooks";
+import { useMonitor } from "@/monitors/hooks";
+import { projectsMonitor } from "@/monitors/instances";
+import { DEFAULT_PROJECT_ID, type Project } from "@/monitors/projects";
+
+const STORAGE_KEY = "aa:selectedProjectId";
+
+function initialProjectId(): string {
+  try { return localStorage.getItem(STORAGE_KEY) || DEFAULT_PROJECT_ID; }
+  catch { return DEFAULT_PROJECT_ID; }
+}
+
+interface ProjectContextValue {
+  enabled: boolean;
+  selectedProjectId: string;
+  setSelectedProjectId: (id: string) => void;
+  selectedProject: Project | null;
+  projects: Project[];
+  loading: boolean;
+}
+
+const ProjectContext = createContext<ProjectContextValue | null>(null);
+
+export function ProjectProvider({ children }: { children: ReactNode }) {
+  const gateway = useGateway();
+  const features = useFeatures();
+  const enabled = features?.methods.includes("project.list") === true;
+  const snapshot = useMonitor(projectsMonitor);
+  const [selectedProjectId, setSelectedProjectIdState] = useState(initialProjectId);
+  const projects = useMemo(() => enabled ? snapshot.data?.projects ?? [] : [], [enabled, snapshot.data?.projects]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    projectsMonitor.start(gateway);
+    return () => projectsMonitor.stop();
+  }, [enabled, gateway]);
+
+  const setSelectedProjectId = useCallback((id: string) => {
+    setSelectedProjectIdState(id);
+    try { localStorage.setItem(STORAGE_KEY, id); } catch { /* storage unavailable */ }
+  }, []);
+
+  useEffect(() => {
+    if (!enabled || snapshot.data === null) return;
+    if (!projects.some((project) => project.id === selectedProjectId)) {
+      setSelectedProjectId(DEFAULT_PROJECT_ID);
+    }
+  }, [enabled, projects, selectedProjectId, setSelectedProjectId, snapshot.data]);
+
+  const value = useMemo<ProjectContextValue>(() => ({
+    enabled,
+    selectedProjectId,
+    setSelectedProjectId,
+    selectedProject: projects.find((project) => project.id === selectedProjectId) ?? null,
+    projects,
+    loading: enabled && snapshot.loading,
+  }), [enabled, projects, selectedProjectId, setSelectedProjectId, snapshot.loading]);
+
+  return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
+}
+
+export function useProject(): ProjectContextValue {
+  const value = useContext(ProjectContext);
+  if (!value) throw new Error("useProject must be used within ProjectProvider");
+  return value;
+}

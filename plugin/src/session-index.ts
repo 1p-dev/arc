@@ -1,4 +1,5 @@
-import { getDb, sqlParams } from "./db.js";
+import { DEFAULT_PROJECT_ID, getDb, sqlParams } from "./db.js";
+import { getProject } from "./projects.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -8,6 +9,7 @@ export type SessionIndexRow = {
   sessionKey: string;
   sessionId: string;
   agentId: string;
+  projectId: string;
   title: string | null;
   isPinned: boolean;
   pinLabel: string | null;
@@ -49,6 +51,7 @@ export type SessionIndexRow = {
 
 export type SessionIndexListOptions = {
   agentId?: string;
+  projectId?: string;
   excludeAgentIds?: string[];
   excludeSessionKeyContains?: string[];
   /** Keep matching keys even when they also match an excluded fragment. */
@@ -73,7 +76,7 @@ export type SessionIndexListOptions = {
 };
 
 const SLIM_COLUMNS = [
-  "sessionKey", "sessionId", "agentId", "title", "isPinned", "pinLabel",
+  "sessionKey", "sessionId", "agentId", "projectId", "title", "isPinned", "pinLabel",
   "kind", "model", "lastText", "lastTextAt", "updatedAt", "createdAt",
 ] as const;
 
@@ -81,7 +84,7 @@ const SLIM_COLUMNS = [
 // title/pinLabel/key -- never the preview) plus the pin marker, and groups by
 // lastTextAt/updatedAt. So it needs none of lastText/model/createdAt/sessionId.
 export const MICRO_COLUMNS = [
-  "sessionKey", "agentId", "title", "isPinned", "pinLabel",
+  "sessionKey", "agentId", "projectId", "title", "isPinned", "pinLabel",
   "kind", "lastTextAt", "updatedAt",
 ] as const;
 
@@ -264,6 +267,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     sessionKey: String(row.sessionKey ?? ""),
     sessionId: row.sessionId != null ? String(row.sessionId) : "",
     agentId: row.agentId != null ? String(row.agentId) : "main",
+    projectId: row.projectId != null ? String(row.projectId) : DEFAULT_PROJECT_ID,
     title: row.title != null ? String(row.title) : null,
     isPinned: row.isPinned === 1 || row.isPinned === true,
     pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
@@ -479,6 +483,44 @@ export function sessionIndexSetPinned(
   db.prepare(
     `UPDATE session_index SET isPinned = ?, pinLabel = ? WHERE sessionKey = ?`,
   ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, sessionKey));
+}
+
+export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue: string): void {
+  const sessionKey = sessionKeyValue.trim();
+  const projectId = projectIdValue.trim();
+  if (!sessionKey) throw new Error("session_key_required");
+  if (!projectId) throw new Error("project_id_required");
+  if (!getProject(projectId)) throw new Error("project_not_found");
+  const db = getDb();
+  const timestamp = now();
+  const agentId = deriveAgentId(sessionKey);
+
+  db.prepare(
+    `INSERT INTO session_index (sessionKey, agentId, projectId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(sessionKey) DO UPDATE SET
+       agentId = COALESCE(session_index.agentId, excluded.agentId),
+       projectId = excluded.projectId,
+       deletedAt = NULL`,
+  ).run(...sqlParams(sessionKey, agentId, projectId, timestamp, timestamp));
+}
+
+export function sessionIndexGetProjectId(sessionKeyValue: string): string {
+  const sessionKey = sessionKeyValue.trim();
+  if (!sessionKey) return DEFAULT_PROJECT_ID;
+  const row = getDb().prepare(
+    "SELECT projectId FROM session_index WHERE sessionKey = ?",
+  ).get(sessionKey) as { projectId?: string | null } | undefined;
+  return row?.projectId?.trim() || DEFAULT_PROJECT_ID;
+}
+
+export function sessionIndexProjectMembershipSet(projectIdValue: string): Set<string> {
+  const projectId = projectIdValue.trim();
+  if (!projectId) throw new Error("project_id_required");
+  const rows = getDb().prepare(
+    "SELECT sessionKey FROM session_index WHERE projectId = ? AND deletedAt IS NULL",
+  ).all(projectId) as Array<{ sessionKey: string }>;
+  return new Set(rows.map((row) => row.sessionKey));
 }
 
 /** Soft-delete a session. */
@@ -821,6 +863,10 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
   }
+  if (opts?.projectId) {
+    conditions.push("projectId = ?");
+    bindings.push(opts.projectId);
+  }
   const excludeAgentIds = (opts?.excludeAgentIds ?? [])
     .map((v) => v.trim())
     .filter(Boolean);
@@ -889,7 +935,7 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "includeDeleted">): number {
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "includeDeleted">): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
@@ -900,6 +946,10 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
   if (opts?.agentId) {
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
+  }
+  if (opts?.projectId) {
+    conditions.push("projectId = ?");
+    bindings.push(opts.projectId);
   }
   const excludeAgentIds = (opts?.excludeAgentIds ?? [])
     .map((v) => v.trim())
@@ -1309,6 +1359,10 @@ export function sessionIndexSearch(query: string, opts?: SessionIndexListOptions
   if (opts?.agentId) {
     conditions.push("agentId = ?");
     bindings.push(opts.agentId);
+  }
+  if (opts?.projectId) {
+    conditions.push("projectId = ?");
+    bindings.push(opts.projectId);
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

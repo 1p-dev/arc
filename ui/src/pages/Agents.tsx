@@ -18,6 +18,9 @@ import PageShell from "@/components/PageShell";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useProject } from "@/contexts/ProjectContext";
+import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -185,6 +188,8 @@ export default function Agents() {
   const gw = useContext(GatewayContext);
   const { resetChat, setSelectedAgentId } = useSession();
   const { data, loading, error } = useAgentsMonitor();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectLinks = useProjectLinks("agent");
   const allAgents = useMemo(() => data?.agents ?? [], [data?.agents]);
   const { query } = useHeaderSearch();
   const { tags: allTags, refetch: refetchTags } = useAllTags();
@@ -200,8 +205,9 @@ export default function Agents() {
   // operator sees the same "who I actually work with" ordering everywhere.
   const { usage } = useAgentUsage();
   const sorted = useMemo(
-    () => rankAgentsByUsage(allAgents, usage, ["main", "general", "passthrough"]),
-    [allAgents, usage],
+    () => rankAgentsByUsage(allAgents, usage, ["main", "general", "passthrough"])
+      .filter((agent) => !projectsEnabled || isEntityInProject(projectLinks, agent.id, selectedProjectId)),
+    [allAgents, projectLinks, projectsEnabled, selectedProjectId, usage],
   );
 
   // Count of untagged agents
@@ -230,13 +236,13 @@ export default function Agents() {
       { key: "All", label: "All", count: sorted.length },
     ];
     for (const t of allTags) {
-      items.push({ key: t.tag, label: t.tag, count: tagCountFromAgents.get(t.tag) ?? t.agentCount });
+      items.push({ key: t.tag, label: t.tag, count: tagCountFromAgents.get(t.tag) ?? (projectsEnabled ? 0 : t.agentCount) });
     }
     if (untaggedCount > 0) {
       items.push({ key: "Untagged", label: "Untagged", count: untaggedCount });
     }
     return items;
-  }, [sorted.length, allTags, untaggedCount, tagCountFromAgents]);
+  }, [sorted.length, allTags, untaggedCount, tagCountFromAgents, projectsEnabled]);
 
   // Filter by active tab
   const visible = useMemo(() => {
@@ -260,7 +266,7 @@ export default function Agents() {
   );
 
   // Reset page when tab or query changes
-  useEffect(() => setPage(0), [activeTab, query]);
+  useEffect(() => setPage(0), [activeTab, query, selectedProjectId]);
 
   // If active tab no longer exists, fall back to All
   useEffect(() => {
@@ -426,6 +432,10 @@ export default function Agents() {
           title={<>No agents in &ldquo;{activeTab}&rdquo;</>}
           description={<>Tag an agent with &ldquo;{activeTab}&rdquo; or pick a different tab.</>}
         />
+      )}
+
+      {!loading && !error && agents.length === 0 && !query && activeTab === "All" && projectsEnabled && (
+        <ProjectScopedEmptyState icon={Users} noun="agents" />
       )}
 
       {/*

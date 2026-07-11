@@ -47,6 +47,8 @@ New agents can be created at runtime with the `agent_create` tool (the Agent For
 
 Main and the coordinator can forge agents. Use this when the user asks for a focused assistant ("make me a customer-support agent that knows our refund policy", "spin up a daily briefing agent") rather than stretching an existing agent outside its strengths.
 
+The new agent and its workspace inherit the current chat's project. To place them elsewhere, call `project_list`, then pass that project's id or exact name as `project_id` to `agent_forge` or `agent_create`.
+
 ## Tool profiles (what an agent can touch)
 
 Every agent starts from a base profile and gets additional tools added on top:

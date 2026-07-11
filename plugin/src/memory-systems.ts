@@ -21,6 +21,7 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdirSync, appendFileSync } from "fs";
 import { join, basename, dirname } from "path";
 import { getDb, sqlParams } from "./db.js";
+import { deleteLinksForEntity, ensureEntityLinked } from "./projects.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -527,6 +528,7 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     now,
     now,
   ));
+  ensureEntityLinked("memory", slug);
 
   return getMemorySystem(slug)!;
 }
@@ -535,7 +537,9 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
 export function deleteMemorySystem(slug: string): boolean {
   const db = getDb();
   const res = db.prepare("DELETE FROM memory_systems WHERE slug = ?").run(...sqlParams(slug));
-  return (res.changes ?? 0) > 0;
+  const deleted = (res.changes ?? 0) > 0;
+  if (deleted) deleteLinksForEntity("memory", slug);
+  return deleted;
 }
 
 /**

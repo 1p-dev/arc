@@ -21,6 +21,7 @@ import * as fsSync from "node:fs";
 import * as nodePath from "path";
 import { getWorkspacesDir, statePath } from "./openclaw-paths.js";
 import { mutateConfigFile, SKIP_WRITE } from "./config-write.js";
+import { deleteLinksForEntity } from "./projects.js";
 
 export interface TeardownLogger {
   info?: (msg: string) => void;
@@ -171,10 +172,12 @@ export async function teardownAgentRegistration(params: {
     const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
     for (const ws of wsRows) {
       db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
+      deleteLinksForEntity("workspace", ws.id);
     }
     db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);
     db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
     db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
+    deleteLinksForEntity("agent", agentId);
     record("plugin_db_rows", true);
   } catch (err) {
     record("plugin_db_rows", false, String(err));

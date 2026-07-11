@@ -1,6 +1,7 @@
 import { AgentForgeInput } from "../tool-schemas.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
+import { resolveCreationProjectIds } from "./project-context.js";
 
 const logger = {
   info: (m: string) => console.log(m),
@@ -29,7 +30,7 @@ function toolText(obj: unknown) {
  *            the `synthesise-peks` skill) fills the spec like PICK; its untrusted
  *            skills run the fail-closed security gate before install.
  */
-export function createAgentForgeTool() {
+export function createAgentForgeTool(sessionKey?: string) {
   return {
     name: "agent_forge",
     label: "Forge Agent",
@@ -46,10 +47,17 @@ export function createAgentForgeTool() {
         ownerProfile?: AgentSpec["ownerProfile"];
         examplePrompts?: string[];
         synthesisedDir?: string;
+        project_id?: string;
       };
       const name = (p.name ?? "").trim();
       if (!name) {
         return toolText({ created: false, error: "missing_name", message: "agent_forge requires a `name`." });
+      }
+      let projectIds: string[];
+      try {
+        projectIds = resolveCreationProjectIds({ projectId: p.project_id, sessionKey });
+      } catch (error) {
+        return toolText({ created: false, error: "project_not_found", message: (error as Error).message });
       }
 
       const spec: AgentSpec = {
@@ -121,6 +129,7 @@ export function createAgentForgeTool() {
         logger,
         preferredId: spec.id,
         emitAction: "agent_forge",
+        projectIds,
       });
       if (!outcome.ok) {
         return toolText({
