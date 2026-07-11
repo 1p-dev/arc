@@ -1,0 +1,152 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The hook resolves the workspace id via SQLite; pin it to a constant instead.
+vi.mock("../../plugin/src/coordination-context.js", () => ({
+  resolveWorkspaceIdForLocalPathSync: () => "ws-test",
+}));
+
+import { installAssistantImagesHook } from "../../plugin/src/hooks/assistant-images.js";
+
+type Handler = (event: any, ctx: any) => any;
+
+const SESSION = "agent:main:aa:test-session";
+
+let handlers: Record<string, Handler>;
+let warns: string[];
+let stagingDir: string;
+let workspaceDir: string;
+let destDir: string;
+let ctx: any;
+
+const toolResultMsg = (mediaPaths: string[]) => ({
+  role: "toolResult",
+  toolName: "image_generate",
+  isError: false,
+  content: [{ type: "text", text: "Generated 1 image" }],
+  details: { media: { mediaUrls: mediaPaths } },
+});
+
+const assistantMsg = (text: string) => ({
+  role: "assistant",
+  content: [{ type: "text", text }],
+});
+
+const stageFile = (name: string): string => {
+  const p = path.join(stagingDir, name);
+  fs.writeFileSync(p, `jpeg-bytes-${name}`);
+  return p;
+};
+
+const deadManifest = (file: string) =>
+  `<chat-attachments>[{"workspaceId":"ws-test","path":"media/generated/${file}","fileName":"${file}","mimeType":"image/jpeg","size":278581}]</chat-attachments>`;
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  // The caches live on globalThis (dual-eval survival); reset between tests.
+  delete (globalThis as any).__assistantImageCache;
+  delete (globalThis as any).__toolMediaCache;
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "assistant-images-"));
+  stagingDir = path.join(tmp, "staging");
+  workspaceDir = path.join(tmp, "workspace");
+  destDir = path.join(workspaceDir, "media", "generated");
+  fs.mkdirSync(stagingDir, { recursive: true });
+  fs.mkdirSync(destDir, { recursive: true });
+
+  handlers = {};
+  warns = [];
+  installAssistantImagesHook({
+    logger: {
+      info: vi.fn(),
+      warn: (m: string) => {
+        warns.push(m);
+      },
+    },
+    on: (event: string, fn: Handler) => {
+      handlers[event] = fn;
+    },
+  } as any);
+
+  ctx = {
+    sessionKey: SESSION,
+    agentId: "main",
+    config: { agents: { list: [{ id: "main", workspace: workspaceDir }] } },
+  };
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const write = (message: any) => handlers.before_message_write({ message }, ctx);
+
+describe("assistant-images before_message_write", () => {
+  it("moves tool media into the workspace and stamps a verified manifest", () => {
+    const staged = stageFile("image-1---aaa.jpg");
+    write(toolResultMsg([staged]));
+
+    const res = write(assistantMsg("Here's your image."));
+    const text = res.message.content[0].text;
+    expect(text).toContain('"path":"media/generated/image-1---aaa.jpg"');
+    expect(fs.existsSync(path.join(destDir, "image-1---aaa.jpg"))).toBe(true);
+    expect(fs.existsSync(staged)).toBe(false); // moved, not copied
+  });
+
+  it("pending media survives an earlier stash's expiry window (stale-timer regression)", () => {
+    // The 2026-07-10 mai incident: a timer armed by image N's toolResult fired
+    // between image N+1's caching and its assistant message, deleting the whole
+    // session entry. Re-stashing must cancel the previous timer.
+    const stagedA = stageFile("image-1---aaa.jpg");
+    write(toolResultMsg([stagedA]));
+
+    vi.advanceTimersByTime(4 * 60_000); // inside A's TTL
+    const stagedB = stageFile("image-2---bbb.jpg");
+    write(toolResultMsg([stagedB]));
+
+    vi.advanceTimersByTime(2 * 60_000); // now past A's original expiry
+    const res = write(assistantMsg("Both images done."));
+    const text = res.message.content[0].text;
+    expect(text).toContain("image-1---aaa.jpg");
+    expect(text).toContain("image-2---bbb.jpg");
+    expect(warns).toEqual([]);
+  });
+
+  it("warns when pending media expires undelivered", () => {
+    const staged = stageFile("image-1---ccc.jpg");
+    write(toolResultMsg([staged]));
+
+    vi.advanceTimersByTime(5 * 60_000 + 1);
+    expect(warns.some((w) => w.includes("expired undelivered") && w.includes("image-1---ccc.jpg"))).toBe(
+      true,
+    );
+    // Nothing left to deliver: a later assistant message is untouched.
+    expect(write(assistantMsg("hello"))).toBeUndefined();
+  });
+
+  it("strips a model-parroted manifest whose file does not exist", () => {
+    const res = write(assistantMsg(`Here it is.\n${deadManifest("image-1---ghost.jpg")}`));
+    const text = res.message.content[0].text;
+    expect(text).toBe("Here it is.");
+  });
+
+  it("keeps a manifest whose files exist on disk (dual-eval second pass)", () => {
+    fs.writeFileSync(path.join(destDir, "real.jpg"), "bytes");
+    const msg = assistantMsg(`Done.\n${deadManifest("real.jpg")}`);
+    expect(write(msg)).toBeUndefined(); // no mutation — manifest survives
+  });
+
+  it("still strips a dead manifest when the pending move fails", () => {
+    // Staged path never written to disk: the move throws, nothing is stamped,
+    // but the parroted manifest must not reach the UI either.
+    write(toolResultMsg([path.join(stagingDir, "image-1---missing.jpg")]));
+
+    const res = write(assistantMsg(`Here you go.\n${deadManifest("image-1---fake.jpg")}`));
+    const text = res.message.content[0].text;
+    expect(text).toBe("Here you go.");
+    expect(text).not.toContain("chat-attachments");
+    expect(warns.some((w) => w.includes("Failed to move"))).toBe(true);
+  });
+});

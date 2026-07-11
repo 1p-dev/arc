@@ -1,3 +1,4 @@
+import * as fs from "fs";
 import * as nodePath from "path";
 import * as os from "os";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
@@ -49,7 +50,7 @@ function extractToolResultText(content: unknown, error: unknown): string {
  *     under `<workspace>/media/generated/`, and stash the saved metadata
  *     in `globalThis.__assistantImageCache` keyed by sessionKey. The sync
  *     `before_message_write` below looks this up.
- *   - `before_message_write` — three concerns:
+ *   - `before_message_write` — four concerns:
  *
  *       1. For `toolResult` messages, gather any `mediaUrls` from
  *          `details.media` into `globalThis.__toolMediaCache` so the next
@@ -62,23 +63,88 @@ function extractToolResultText(content: unknown, error: unknown): string {
  *          the last text block. Files are moved into the workspace's
  *          `media/generated/` dir so they end up under workspace control
  *          (and Fold indexes them on the next sync).
- *       3. Image-only assistant responses get a synthetic text block so
+ *       3. Strip any `<chat-attachments>` block whose entries do not exist
+ *          on disk. Models parrot manifests they see in the transcript,
+ *          inventing file names and sizes; disk existence is the one thing
+ *          they cannot fake, so it is the strip criterion (a static marker
+ *          would just get parroted too). The hook's own manifests always
+ *          pass — their files were verified moments earlier.
+ *       4. Image-only assistant responses get a synthetic text block so
  *          the UI has something to render under the attachments.
  *
  * Both caches live on `globalThis.__*` to survive EasyClaw's double-eval
  * of the plugin module (hook context vs gateway context, separate
- * closures).
+ * closures). Each cache entry carries its own expiry timer; re-stashing
+ * cancels the previous timer (a stale timer must never delete a newer
+ * entry — that exact race silently dropped image deliveries when image
+ * turns landed ~60s apart), and an expiry that still holds undelivered
+ * items logs a warning instead of vanishing silently.
  */
+
+/**
+ * How long cached media may wait for the assistant text message that
+ * delivers it. A turn can run many tool calls (minutes) between generating
+ * media and writing its final text, so this must comfortably outlive a busy
+ * turn. Entries are dropped early on delivery; the TTL only bounds leakage
+ * when a run dies before its final message.
+ */
+const PENDING_MEDIA_TTL_MS = 5 * 60_000;
+
+type PendingEntry<T> = { items: T[]; timer: ReturnType<typeof setTimeout> };
 export function installAssistantImagesHook(api: OpenClawPluginApi): void {
   // Cache of recently saved images keyed by sessionKey, so the sync
   // before_message_write hook can look up what the async llm_output saved.
   // Use globalThis to share across dual-eval contexts (EasyClaw evaluates
   // the plugin twice -- hooks vs gateway methods -- with separate closures).
   const G = globalThis as any;
-  if (!G.__assistantImageCache) G.__assistantImageCache = new Map<string, SavedAssistantImage[]>();
-  if (!G.__toolMediaCache) G.__toolMediaCache = new Map<string, string[]>();
-  const assistantImageCache: Map<string, SavedAssistantImage[]> = G.__assistantImageCache;
-  const toolMediaCache: Map<string, string[]> = G.__toolMediaCache;
+  if (!G.__assistantImageCache)
+    G.__assistantImageCache = new Map<string, PendingEntry<SavedAssistantImage>>();
+  if (!G.__toolMediaCache) G.__toolMediaCache = new Map<string, PendingEntry<string>>();
+  const assistantImageCache: Map<string, PendingEntry<SavedAssistantImage>> =
+    G.__assistantImageCache;
+  const toolMediaCache: Map<string, PendingEntry<string>> = G.__toolMediaCache;
+
+  /**
+   * Merge items into a session's pending entry, cancelling any previous expiry
+   * timer first. One timer per entry: a stale timer from an earlier stash must
+   * never delete items stashed later. If the timer does fire with items still
+   * pending, the delivery was genuinely dropped — say so in the log.
+   */
+  function stashPending<T>(
+    cache: Map<string, PendingEntry<T>>,
+    sessionKey: string,
+    items: T[],
+    describe: (item: T) => string,
+  ): void {
+    const existing = cache.get(sessionKey);
+    if (existing) clearTimeout(existing.timer);
+    const merged = existing ? [...existing.items, ...items] : [...items];
+    const timer = setTimeout(() => {
+      const entry = cache.get(sessionKey);
+      cache.delete(sessionKey);
+      if (entry && entry.items.length > 0) {
+        api.logger.warn(
+          `[image] pending media expired undelivered after ${PENDING_MEDIA_TTL_MS}ms for ${sessionKey}: ${entry.items
+            .map(describe)
+            .join(", ")}`,
+        );
+      }
+    }, PENDING_MEDIA_TTL_MS);
+    (timer as any).unref?.();
+    cache.set(sessionKey, { items: merged, timer });
+  }
+
+  /** Drain a session's pending entry, cancelling its expiry timer. */
+  function takePending<T>(
+    cache: Map<string, PendingEntry<T>>,
+    sessionKey: string,
+  ): T[] | undefined {
+    const entry = cache.get(sessionKey);
+    if (!entry) return undefined;
+    clearTimeout(entry.timer);
+    cache.delete(sessionKey);
+    return entry.items;
+  }
 
   api.on("llm_output", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
@@ -107,12 +173,12 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
         logger: api.logger,
       });
       if (saved.length > 0) {
-        assistantImageCache.set(sessionKey, saved);
+        stashPending(assistantImageCache, sessionKey, saved, (img) =>
+          nodePath.basename(img.localPath),
+        );
         api.logger.info(
           `assistant-images: saved ${saved.length} image(s) from ${_event.model ?? "unknown"} to ${mediaDir}`,
         );
-        // Expire from cache after 30s (before_message_write should fire well within that)
-        setTimeout(() => assistantImageCache.delete(sessionKey), 30_000);
       }
     } catch (err) {
       api.logger.warn(`assistant-images: llm_output image save failed: ${err}`);
@@ -138,12 +204,10 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
       const media = details?.media as Record<string, unknown> | undefined;
       const urls = media?.mediaUrls;
       if (Array.isArray(urls) && urls.length > 0) {
-        const existing = toolMediaCache.get(sessionKey) ?? [];
-        for (const u of urls) {
-          if (typeof u === "string" && u.length > 0) existing.push(u);
+        const cleaned = urls.filter((u): u is string => typeof u === "string" && u.length > 0);
+        if (cleaned.length > 0) {
+          stashPending(toolMediaCache, sessionKey, cleaned, (u) => nodePath.basename(u));
         }
-        toolMediaCache.set(sessionKey, existing);
-        setTimeout(() => toolMediaCache.delete(sessionKey), 60_000);
       }
 
       // Prepend a leading hint to tool results when relevant. Frontier
@@ -254,25 +318,20 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
     const content = msg.content;
     if (!Array.isArray(content)) return;
 
-    // This hook is the SOLE authority for <chat-attachments> manifests. Models
-    // sometimes parrot one into their OWN text (they see prior manifests in the
-    // transcript) pointing at a stale/renamed path that no longer exists on disk
-    // -- the UI then renders it as a broken placeholder beside the real image.
-    // Strip any model-written manifest before stamping the verified one below.
-    // NOTE: only strip in the media path (where we re-append the verified
-    // manifest). Stripping when there is no media is unsafe under the plugin's
-    // dual-eval -- a second pass would see THIS hook's own manifest and remove it.
-    const MANIFEST_RE = /\s*<chat-attachments>[\s\S]*?<\/chat-attachments>/g;
-    const stripManifest = (t: string): string => t.replace(MANIFEST_RE, "");
-
     // Collect all image attachments from both sources into one manifest.
     // Native images (llm_output cache) and tool images (toolMediaCache)
     // are unified so the UI gets a single <chat-attachments> block.
-    const saved = assistantImageCache.get(sessionKey);
-    const pendingMedia = toolMediaCache.get(sessionKey);
-    const hasSaved = saved && saved.length > 0;
-    const hasPending = pendingMedia && pendingMedia.length > 0;
-    if (!hasSaved && !hasPending) return;
+    // Peek only — drain (which cancels the expiry timer) happens at the
+    // points where the items are actually consumed below.
+    const saved = assistantImageCache.get(sessionKey)?.items;
+    const pendingMedia = toolMediaCache.get(sessionKey)?.items;
+    const hasSaved = !!(saved && saved.length > 0);
+    const hasPending = !!(pendingMedia && pendingMedia.length > 0);
+    const textHasManifest = content.some(
+      (b: any) =>
+        b.type === "text" && typeof b.text === "string" && b.text.includes("<chat-attachments>"),
+    );
+    if (!hasSaved && !hasPending && !textHasManifest) return;
 
     // For tool images, wait until there is actual text content
     if (hasPending && !hasSaved) {
@@ -291,16 +350,47 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
       api.logger.warn(`[image] No workspace id found for ${workspaceDir}`);
       return;
     }
-    const fs = require("fs");
     const destDir = nodePath.join(workspaceDir, "media", "generated");
     try { fs.mkdirSync(destDir, { recursive: true }); } catch {}
+
+    // This hook is the SOLE authority for <chat-attachments> manifests. Models
+    // parrot manifests they see in the transcript into their OWN text, with
+    // invented file names and sizes — the UI then renders a broken placeholder
+    // for a file that never existed. A manifest block only survives if every
+    // entry it references exists on disk: the hook's own manifests always pass
+    // (files verified just before stamping, including on the dual-eval second
+    // pass), while a fabricated one cannot — disk existence is the one thing
+    // the model can't parrot. Entries for OTHER workspaces can't be cheaply
+    // verified, so they are conservatively kept.
+    const MANIFEST_RE = /\s*<chat-attachments>([\s\S]*?)<\/chat-attachments>/g;
+    const manifestEntriesExist = (payload: string): boolean => {
+      let entries: unknown;
+      try {
+        entries = JSON.parse(payload);
+      } catch {
+        return false;
+      }
+      if (!Array.isArray(entries) || entries.length === 0) return false;
+      for (const e of entries as any[]) {
+        if (!e || typeof e !== "object" || typeof e.path !== "string") return false;
+        if (typeof e.workspaceId === "string" && e.workspaceId !== wsId) continue;
+        try {
+          fs.statSync(nodePath.join(workspaceDir, e.path));
+        } catch {
+          return false;
+        }
+      }
+      return true;
+    };
+    const stripDeadManifests = (t: string): string =>
+      t.replace(MANIFEST_RE, (block, payload) => (manifestEntriesExist(payload) ? block : ""));
 
     const attachments: any[] = [];
 
     // Native image output: files already saved by llm_output, just build refs
     if (hasSaved) {
-      assistantImageCache.delete(sessionKey);
-      for (const img of saved) {
+      takePending(assistantImageCache, sessionKey);
+      for (const img of saved!) {
         try {
           const filename = nodePath.basename(img.localPath);
           const destPath = nodePath.join(destDir, filename);
@@ -327,8 +417,8 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
 
     // Tool-generated images: move from media dir to workspace
     if (hasPending) {
-      toolMediaCache.delete(sessionKey);
-      for (const mediaPath of pendingMedia) {
+      takePending(toolMediaCache, sessionKey);
+      for (const mediaPath of pendingMedia!) {
         try {
           const filename = nodePath.basename(mediaPath);
           const destPath = nodePath.join(destDir, filename);
@@ -360,7 +450,6 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
       try { fs.statSync(nodePath.join(destDir, nodePath.basename(a.path))); return true; }
       catch { return false; }
     });
-    if (verified.length === 0) return;
 
     // Dedupe verified attachments by path (defensive: the same file could arrive
     // via both caches in a dual-eval race).
@@ -371,25 +460,38 @@ export function installAssistantImagesHook(api: OpenClawPluginApi): void {
       return true;
     });
 
-    // Build a single manifest and strip native image blocks from content
-    const manifest = `\n<chat-attachments>${JSON.stringify(deduped)}</chat-attachments>`;
-    const savedIndices = new Set(hasSaved ? saved.map((s: any) => s.blockIndex) : []);
+    // Build a single manifest, strip native image blocks and dead manifests
+    // from content. Even with nothing to stamp (deduped empty), a dead
+    // parroted manifest must still come out — otherwise it reaches the UI as
+    // a broken placeholder.
+    const stampManifest = deduped.length > 0;
+    const manifest = stampManifest
+      ? `\n<chat-attachments>${JSON.stringify(deduped)}</chat-attachments>`
+      : "";
+    const savedIndices = new Set(
+      stampManifest && hasSaved ? saved!.map((s: any) => s.blockIndex) : [],
+    );
+    let mutated = savedIndices.size > 0;
     const newContent = content
       .filter((_b: any, i: number) => !savedIndices.has(i)) // Remove native image blocks
       .map((b: any, i: number, arr: any[]) => {
         if (b.type === "text" && typeof b.text === "string") {
-          // Strip any model-parroted manifest first, then stamp the one verified
-          // manifest onto the last text block.
-          const cleaned = stripManifest(b.text);
+          const cleaned = stripDeadManifests(b.text);
           const isLast = !arr.slice(i + 1).some((c: any) => c.type === "text");
-          return { ...b, text: isLast ? cleaned + manifest : cleaned };
+          const text = stampManifest && isLast ? cleaned + manifest : cleaned;
+          if (text !== b.text) {
+            mutated = true;
+            return { ...b, text };
+          }
         }
         return b;
       });
     // If no text block exists (e.g. image-only response), add one
-    if (!newContent.some((b: any) => b.type === "text")) {
+    if (stampManifest && !newContent.some((b: any) => b.type === "text")) {
       newContent.push({ type: "text", text: manifest.trim() });
+      mutated = true;
     }
+    if (!mutated) return;
     return { message: { ...msg, content: newContent } };
   });
 }
