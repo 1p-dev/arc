@@ -74,6 +74,7 @@ describe("cron protocol validators", () => {
         enabled: "all",
         sortBy: "nextRunAtMs",
         sortDir: "asc",
+        projectId: "project-1",
       }),
     ).toBe(true);
     expect(validateCronListParams({ offset: -1 })).toBe(false);
@@ -102,6 +103,7 @@ describe("cron protocol validators", () => {
         status: "error",
         query: "timeout",
         sortDir: "desc",
+        projectId: "project-1",
       }),
     ).toBe(true);
     expect(validateCronRunsParams({ id: "job-1", offset: -1 })).toBe(false);

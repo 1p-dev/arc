@@ -8,6 +8,7 @@ import {
   DEFAULT_CRON_RUN_LOG_MAX_BYTES,
   getPendingCronRunLogWriteCountForTests,
   readCronRunLogEntries,
+  readCronRunLogEntriesPageAll,
   resolveCronRunLogPruneOptions,
   resolveCronRunLogPath,
 } from "./run-log.js";
@@ -189,6 +190,33 @@ describe("cron run log", () => {
         jobId: "b",
       });
       expect(wrongFilter).toEqual([]);
+    });
+  });
+
+  it("filters aggregate run history by allowed project job ids before paging", async () => {
+    await withRunLogDir("openclaw-cron-log-project-", async (dir) => {
+      const storePath = path.join(dir, "jobs.json");
+      await appendCronRunLog(path.join(dir, "runs", "project-job.jsonl"), {
+        ts: 1,
+        jobId: "project-job",
+        action: "finished",
+        status: "ok",
+      });
+      await appendCronRunLog(path.join(dir, "runs", "other-job.jsonl"), {
+        ts: 2,
+        jobId: "other-job",
+        action: "finished",
+        status: "ok",
+      });
+
+      const page = await readCronRunLogEntriesPageAll({
+        storePath,
+        jobIds: new Set(["project-job"]),
+        limit: 1,
+      });
+      expect(page.entries.map((entry) => entry.jobId)).toEqual(["project-job"]);
+      expect(page.total).toBe(1);
+      expect(page.hasMore).toBe(false);
     });
   });
 

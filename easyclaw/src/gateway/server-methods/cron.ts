@@ -5,6 +5,7 @@ import {
   resolveCronRunLogPath,
 } from "../../cron/run-log.js";
 import type { CronJobCreate, CronJobPatch } from "../../cron/types.js";
+import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import {
   ErrorCodes,
@@ -54,6 +55,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     const p = params as {
+      projectId?: string;
       includeDisabled?: boolean;
       limit?: number;
       offset?: number;
@@ -62,6 +64,12 @@ export const cronHandlers: GatewayRequestHandlers = {
       sortBy?: "nextRunAtMs" | "updatedAtMs" | "name";
       sortDir?: "asc" | "desc";
     };
+    let projectJobIds: Set<string> | undefined;
+    if (p.projectId) {
+      const allJobs = await context.cron.list({ includeDisabled: true });
+      reconcileProjectEntityIds("scheduled_task", allJobs.map((job) => job.id));
+      projectJobIds = projectMembershipSet(p.projectId, "scheduled_task");
+    }
     const page = await context.cron.listPage({
       includeDisabled: p.includeDisabled,
       limit: p.limit,
@@ -70,6 +78,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       enabled: p.enabled,
       sortBy: p.sortBy,
       sortDir: p.sortDir,
+      ids: projectJobIds,
     });
     respond(true, page, undefined);
   },
@@ -279,6 +288,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     const p = params as {
+      projectId?: string;
       scope?: "job" | "all";
       id?: string;
       jobId?: string;
@@ -302,8 +312,16 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    let projectJobIds: Set<string> | undefined;
+    let allJobs: Awaited<ReturnType<typeof context.cron.list>> | undefined;
+    if (p.projectId) {
+      allJobs = await context.cron.list({ includeDisabled: true });
+      reconcileProjectEntityIds("scheduled_task", allJobs.map((job) => job.id));
+      projectJobIds = projectMembershipSet(p.projectId, "scheduled_task");
+    }
     if (scope === "all") {
-      const jobs = await context.cron.list({ includeDisabled: true });
+      const jobs = (allJobs ?? await context.cron.list({ includeDisabled: true }))
+        .filter((job) => !projectJobIds || projectJobIds.has(job.id));
       const jobNameById = Object.fromEntries(
         jobs
           .filter((job) => typeof job.id === "string" && typeof job.name === "string")
@@ -320,8 +338,20 @@ export const cronHandlers: GatewayRequestHandlers = {
         query: p.query,
         sortDir: p.sortDir,
         jobNameById,
+        jobIds: projectJobIds,
       });
       respond(true, page, undefined);
+      return;
+    }
+    if (projectJobIds && !projectJobIds.has(jobId as string)) {
+      respond(true, {
+        entries: [],
+        total: 0,
+        offset: 0,
+        limit: p.limit ?? 50,
+        hasMore: false,
+        nextOffset: null,
+      }, undefined);
       return;
     }
     let logPath: string;

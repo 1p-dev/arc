@@ -10,6 +10,7 @@
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ContextType } from "react";
 import { GatewayContext } from "@/gateway/store";
+import { useProject } from "@/contexts/ProjectContext";
 import { getOrchestrationEventStream, type OrchestrationEvent } from "@/gateway/orchestrationEvents";
 import type { JobSummary, JobView } from "@/gateway/jobsApi";
 import type { FlowRun, FlowRunStatus } from "@flowdown/types.js";
@@ -81,10 +82,10 @@ const showsRunningCron = (tab: AutomationTab) => tab === "overview" || tab === "
 
 type Gw = ContextType<typeof GatewayContext>;
 
-async function fetchJobs(gw: Gw, views: JobView[], offset: number): Promise<SourceState> {
+async function fetchJobs(gw: Gw, views: JobView[], offset: number, projectId?: string): Promise<SourceState> {
   // Fetch each view at the same offset and merge -- one logical "jobs" page.
   const results = await Promise.all(views.map(async (view) => {
-    const res = await gw.request("job.list", { view, offset, limit: PAGE });
+    const res = await gw.request("job.list", { view, offset, limit: PAGE, projectId });
     if (!res.ok || !res.payload) return { rows: [] as JobSummary[], total: 0 };
     const p = res.payload as { jobs?: JobSummary[]; total?: number };
     const rows = p.jobs ?? [];
@@ -95,13 +96,14 @@ async function fetchJobs(gw: Gw, views: JobView[], offset: number): Promise<Sour
   return { cards, offset: offset + PAGE, hasMore };
 }
 
-async function fetchFlows(gw: Gw, tab: AutomationTab, offset: number): Promise<SourceState> {
+async function fetchFlows(gw: Gw, tab: AutomationTab, offset: number, projectId?: string): Promise<SourceState> {
   const { status, order } = flowParamsFor(tab);
   const res = await gw.request("flow.runs.list", {
     ...(status ? { status } : {}),
     ...(order ? { order } : {}),
     offset,
     limit: PAGE,
+    projectId,
   });
   if (!res.ok || !res.payload) return { ...EMPTY_SOURCE, offset };
   const p = res.payload as { runs?: FlowRun[]; total?: number };
@@ -110,7 +112,7 @@ async function fetchFlows(gw: Gw, tab: AutomationTab, offset: number): Promise<S
   return { cards, offset: offset + rows.length, hasMore: offset + rows.length < (p.total ?? rows.length) };
 }
 
-async function fetchCronRuns(gw: Gw, tab: AutomationTab, offset: number): Promise<SourceState> {
+async function fetchCronRuns(gw: Gw, tab: AutomationTab, offset: number, projectId?: string): Promise<SourceState> {
   const cfg = cronRunsFor(tab);
   if (!cfg.include) return EMPTY_SOURCE;
   const res = await gw.request("cron.runs", {
@@ -119,6 +121,7 @@ async function fetchCronRuns(gw: Gw, tab: AutomationTab, offset: number): Promis
     offset,
     limit: PAGE,
     ...(cfg.status ? { status: cfg.status } : {}),
+    projectId,
   });
   if (!res.ok || !res.payload) return { ...EMPTY_SOURCE, offset };
   const p = res.payload as { entries?: CronRunLogEntry[]; total?: number; hasMore?: boolean };
@@ -131,8 +134,8 @@ async function fetchCronRuns(gw: Gw, tab: AutomationTab, offset: number): Promis
 }
 
 /** Currently-running cron jobs (pinned, not paged) + count of armed (enabled) jobs. */
-async function fetchRunningCron(gw: Gw): Promise<{ running: AutomationCard[]; armed: number }> {
-  const res = await gw.request("cron.list", { includeDisabled: true, limit: 200 });
+async function fetchRunningCron(gw: Gw, projectId?: string): Promise<{ running: AutomationCard[]; armed: number }> {
+  const res = await gw.request("cron.list", { includeDisabled: true, limit: 200, projectId });
   if (!res.ok || !res.payload) return { running: [], armed: 0 };
   const payload = res.payload as { jobs?: CronJob[] } | CronJob[];
   const jobs = Array.isArray(payload) ? payload : payload.jobs ?? [];
@@ -152,12 +155,16 @@ export interface AutomationsFeed {
 
 export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
   const gw = useContext(GatewayContext);
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectId = projectsEnabled ? selectedProjectId : undefined;
+  const scopeKey = `${tab}\u0000${projectId ?? ""}`;
   const [jobs, setJobs] = useState<SourceState>(EMPTY_SOURCE);
   const [flows, setFlows] = useState<SourceState>(EMPTY_SOURCE);
   const [cronRuns, setCronRuns] = useState<SourceState>(EMPTY_SOURCE);
   const [pinned, setPinned] = useState<AutomationCard[]>([]);
   const [armedCronCount, setArmedCronCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadedScopeKey, setLoadedScopeKey] = useState(scopeKey);
   const reqId = useRef(0);
   const loadingMore = useRef(false);
   // True once the operator has paged past the first page. While paged, we don't
@@ -172,10 +179,10 @@ export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
     pagedRef.current = false;
     setLoading(true);
     const [j, f, c, running] = await Promise.all([
-      fetchJobs(gw, jobsViewsFor(tab), 0),
-      fetchFlows(gw, tab, 0),
-      fetchCronRuns(gw, tab, 0),
-      showsRunningCron(tab) ? fetchRunningCron(gw) : Promise.resolve({ running: [], armed: 0 }),
+      fetchJobs(gw, jobsViewsFor(tab), 0, projectId),
+      fetchFlows(gw, tab, 0, projectId),
+      fetchCronRuns(gw, tab, 0, projectId),
+      showsRunningCron(tab) ? fetchRunningCron(gw, projectId) : Promise.resolve({ running: [], armed: 0 }),
     ]);
     if (reqId.current !== id) return; // a newer load superseded us
     setJobs(j);
@@ -183,8 +190,9 @@ export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
     setCronRuns(c);
     setPinned(running.running);
     setArmedCronCount(running.armed);
+    setLoadedScopeKey(scopeKey);
     setLoading(false);
-  }, [gw, tab]);
+  }, [gw, projectId, scopeKey, tab]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore.current) return;
@@ -193,9 +201,9 @@ export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
     loadingMore.current = true;
     const id = reqId.current;
     const [j, f, c] = await Promise.all([
-      jobs.hasMore ? fetchJobs(gw, jobsViewsFor(tab), jobs.offset) : Promise.resolve(null),
-      flows.hasMore ? fetchFlows(gw, tab, flows.offset) : Promise.resolve(null),
-      cronRuns.hasMore ? fetchCronRuns(gw, tab, cronRuns.offset) : Promise.resolve(null),
+      jobs.hasMore ? fetchJobs(gw, jobsViewsFor(tab), jobs.offset, projectId) : Promise.resolve(null),
+      flows.hasMore ? fetchFlows(gw, tab, flows.offset, projectId) : Promise.resolve(null),
+      cronRuns.hasMore ? fetchCronRuns(gw, tab, cronRuns.offset, projectId) : Promise.resolve(null),
     ]);
     loadingMore.current = false;
     if (reqId.current !== id) return; // a reset happened mid-flight; drop this page
@@ -203,7 +211,7 @@ export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
     if (j) setJobs((prev) => ({ cards: [...prev.cards, ...j.cards], offset: j.offset, hasMore: j.hasMore }));
     if (f) setFlows((prev) => ({ cards: [...prev.cards, ...f.cards], offset: f.offset, hasMore: f.hasMore }));
     if (c) setCronRuns((prev) => ({ cards: [...prev.cards, ...c.cards], offset: c.offset, hasMore: c.hasMore }));
-  }, [gw, tab, jobs, flows, cronRuns]);
+  }, [gw, projectId, tab, jobs, flows, cronRuns]);
 
   // Load on tab change / mount.
   useEffect(() => { void reset(); }, [reset]);
@@ -251,11 +259,12 @@ export function useAutomationsFeed(tab: AutomationTab): AutomationsFeed {
   loadMoreRef.current = loadMore;
   const stableLoadMore = useCallback(() => void loadMoreRef.current(), []);
 
+  const scopeReady = loadedScopeKey === scopeKey;
   return {
-    cards,
-    loading,
-    hasMore: jobs.hasMore || flows.hasMore || cronRuns.hasMore,
+    cards: scopeReady ? cards : [],
+    loading: loading || !scopeReady,
+    hasMore: scopeReady && (jobs.hasMore || flows.hasMore || cronRuns.hasMore),
     loadMore: stableLoadMore,
-    armedCronCount,
+    armedCronCount: scopeReady ? armedCronCount : 0,
   };
 }

@@ -37,6 +37,7 @@ export type CronListPageOptions = {
   enabled?: CronJobsEnabledFilter;
   sortBy?: CronJobsSortBy;
   sortDir?: CronSortDir;
+  ids?: ReadonlySet<string>;
 };
 
 export type CronListPageResult = {
@@ -233,6 +234,9 @@ export async function listPage(state: CronServiceState, opts?: CronListPageOptio
     const sortDir = opts?.sortDir ?? "asc";
     const source = state.store?.jobs ?? [];
     const filtered = source.filter((job) => {
+      if (opts?.ids && !opts.ids.has(job.id)) {
+        return false;
+      }
       if (enabledFilter === "enabled" && !job.enabled) {
         return false;
       }

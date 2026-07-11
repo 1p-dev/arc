@@ -3,6 +3,8 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb, getDb } from "../../plugin/src/db.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { createProject, linkEntity } from "../../plugin/src/projects.js";
 import {
   createRun,
   getRun,
@@ -20,11 +22,14 @@ beforeEach(() => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-runtime-gateway-"));
   tmpDb = nodePath.join(dir, "test.db");
   setDbPathForTests(tmpDb);
+  setEasyDbPathForTests(nodePath.join(dir, "easy.db"));
 });
 
 afterEach(() => {
   closeDb();
+  closeEasyDb();
   setDbPathForTests(null);
+  setEasyDbPathForTests(null);
   try {
     nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
   } catch {
@@ -95,6 +100,31 @@ function makeApi(options: { assistantText?: string } = {}) {
 }
 
 describe("flow runtime gateway", () => {
+  it("filters run pages and totals by project membership", async () => {
+    const project = createProject({ name: "Launch" });
+    const included = createTestRun();
+    createRun({
+      flowName: "other-flow",
+      flowPath: "/tmp/other-flow/FLOW.md",
+      inputs: {},
+      triggeredBy: { kind: "manual", ref: "test" },
+      agentId: "main",
+      sessionId: "other-project-session",
+      workspaceId: "other-workspace",
+    });
+    linkEntity("flow", `${included.workspaceId}::${included.flowName}`, project.id);
+    const api = makeApi();
+
+    const response = await api.call("flow.runs.list", { projectId: project.id, limit: 1 });
+    expect(response).toMatchObject({
+      ok: true,
+      payload: {
+        runs: [{ id: included.id }],
+        total: 1,
+      },
+    });
+  });
+
   it("records logs, status, progress, and latest result", async () => {
     const run = createTestRun();
     const api = makeApi();

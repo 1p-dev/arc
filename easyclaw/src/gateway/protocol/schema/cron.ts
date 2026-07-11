@@ -275,6 +275,7 @@ export const CronJobSchema = Type.Object(
 
 export const CronListParamsSchema = Type.Object(
   {
+    projectId: Type.Optional(NonEmptyString),
     includeDisabled: Type.Optional(Type.Boolean()),
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 200 })),
     offset: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -329,6 +330,7 @@ export const CronRunParamsSchema = cronIdOrJobIdParams({
 
 export const CronRunsParamsSchema = Type.Object(
   {
+    projectId: Type.Optional(NonEmptyString),
     scope: Type.Optional(Type.Union([Type.Literal("job"), Type.Literal("all")])),
     id: Type.Optional(CronRunLogJobIdSchema),
     jobId: Type.Optional(CronRunLogJobIdSchema),

@@ -46,6 +46,7 @@ import {
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
+import { projectMembershipSet } from "./projects.js";
 import {
   registerFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
@@ -239,10 +240,14 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
   });
 
   handlers.set("flow.runs.list", async (params) => {
+    const projectEntityIds = typeof params.projectId === "string"
+      ? [...projectMembershipSet(params.projectId, "flow")]
+      : undefined;
     const filter = {
       workspaceId: typeof params.workspaceId === "string" ? params.workspaceId : undefined,
       flowName: typeof params.flowName === "string" ? params.flowName : undefined,
       status: parseRunStatusFilter(params.status),
+      projectEntityIds,
     };
     return {
       runs: listRuns({

@@ -48,6 +48,7 @@ export type CronRunLogPageResult = {
 type ReadCronRunLogAllPageOptions = Omit<ReadCronRunLogPageOptions, "jobId"> & {
   storePath: string;
   jobNameById?: Record<string, string>;
+  jobIds?: ReadonlySet<string>;
 };
 
 function assertSafeCronRunLogJobId(jobId: string): string {
@@ -474,7 +475,9 @@ export async function readCronRunLogEntriesPageAll(
       return parseAllRunLogEntries(raw);
     }),
   );
-  const all = chunks.flat();
+  const all = opts.jobIds
+    ? chunks.flat().filter((entry) => opts.jobIds!.has(entry.jobId))
+    : chunks.flat();
   const filtered = filterRunLogEntries(all, {
     statuses,
     deliveryStatuses,

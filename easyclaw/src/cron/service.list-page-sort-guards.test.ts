@@ -50,4 +50,18 @@ describe("cron listPage sort guards", () => {
     const page = await listPage(state, { sortBy: "nextRunAtMs", sortDir: "asc" });
     expect(page.jobs).toHaveLength(2);
   });
+
+  it("filters by allowed project job ids before paging", async () => {
+    const state = createMockCronStateForJobs({
+      jobs: [
+        createBaseJob({ id: "project-job", name: "Project job" }),
+        createBaseJob({ id: "other-job", name: "Other job" }),
+      ],
+    });
+
+    const page = await listPage(state, { ids: new Set(["project-job"]), limit: 1 });
+    expect(page.jobs.map((job) => job.id)).toEqual(["project-job"]);
+    expect(page.total).toBe(1);
+    expect(page.hasMore).toBe(false);
+  });
 });

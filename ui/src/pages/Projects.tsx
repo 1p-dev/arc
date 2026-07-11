@@ -60,7 +60,7 @@ export default function Projects() {
 function ProjectList() {
   const gateway = useGateway();
   const navigate = useNavigate();
-  const { projects, loading } = useProject();
+  const { projects, loading, setSelectedProjectId } = useProject();
   const [editor, setEditor] = useState<Project | "new" | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
 
@@ -112,7 +112,15 @@ function ProjectList() {
         </div>
       </div>
 
-      <ProjectEditor open={editor !== null} project={editor === "new" ? null : editor} onOpenChange={(open) => { if (!open) setEditor(null); }} />
+      <ProjectEditor
+        open={editor !== null}
+        project={editor === "new" ? null : editor}
+        onOpenChange={(open) => { if (!open) setEditor(null); }}
+        onCreated={(created) => {
+          setSelectedProjectId(created.id);
+          navigate(`/projects/${created.id}`);
+        }}
+      />
       <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader><AlertDialogTitle>Delete project</AlertDialogTitle><AlertDialogDescription>This removes the project and its memberships. The linked items are not deleted.</AlertDialogDescription></AlertDialogHeader>
@@ -123,7 +131,17 @@ function ProjectList() {
   );
 }
 
-function ProjectEditor({ open, project, onOpenChange }: { open: boolean; project: Project | null; onOpenChange: (open: boolean) => void }) {
+function ProjectEditor({
+  open,
+  project,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  project: Project | null;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (project: Project) => void;
+}) {
   const gateway = useGateway();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -139,11 +157,16 @@ function ProjectEditor({ open, project, onOpenChange }: { open: boolean; project
     if (!name.trim()) return;
     setSaving(true);
     try {
-      if (project) await updateProject(gateway, project.id, { name: name.trim(), description: description.trim() });
-      else await createProject(gateway, { name: name.trim(), description: description.trim() || undefined });
+      const created = project
+        ? null
+        : await createProject(gateway, { name: name.trim(), description: description.trim() || undefined });
+      if (project) {
+        await updateProject(gateway, project.id, { name: name.trim(), description: description.trim() });
+      }
       await projectsMonitor.refresh();
       toast.success(project ? "Project updated." : "Project created.");
       onOpenChange(false);
+      if (created) onCreated(created);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to save project.");
     } finally { setSaving(false); }

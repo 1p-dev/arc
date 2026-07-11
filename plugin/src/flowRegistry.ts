@@ -204,6 +204,8 @@ export interface ListRunsParams {
    * long-running run can never be paged below freshly-started terminal runs.
    */
   order?: "active-order";
+  /** Canonical `<workspaceId>::<flowName>` identities allowed by project scope. */
+  projectEntityIds?: readonly string[];
 }
 
 function buildListRunsWhere(params: ListRunsParams): { where: string; args: SQLInputValue[] } {
@@ -220,6 +222,15 @@ function buildListRunsWhere(params: ListRunsParams): { where: string; args: SQLI
       const placeholders = statuses.map(() => "?").join(",");
       clauses.push(`status IN (${placeholders})`);
       args.push(...statuses);
+    }
+  }
+  if (params.projectEntityIds) {
+    if (params.projectEntityIds.length === 0) {
+      clauses.push("1 = 0");
+    } else {
+      const placeholders = params.projectEntityIds.map(() => "?").join(",");
+      clauses.push(`(workspaceId || '::' || flowName) IN (${placeholders})`);
+      args.push(...params.projectEntityIds);
     }
   }
   return { where: clauses.length ? `WHERE ${clauses.join(" AND ")}` : "", args };

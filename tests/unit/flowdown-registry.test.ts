@@ -15,6 +15,7 @@ import * as nodeOs from "node:os";
 import { setDbPathForTests, closeDb } from "../../plugin/src/db.js";
 import {
   createRun,
+  countRuns,
   applyTransition,
   getRun,
   listEvents,
@@ -217,6 +218,24 @@ describe("listRuns / getActiveRuns / getChildRunIds", () => {
     // Sanity: other workspace still present
     const ws2Runs = listRuns({ workspaceId: "ws2" });
     expect(ws2Runs.map((r) => r.id)).toEqual([b.id]);
+  });
+
+  it("filters and counts runs by canonical project entity identity", () => {
+    const included = createTestRun({
+      sessionId: "project-included",
+      workspaceId: "workspace-a",
+      flowName: "Daily brief",
+    });
+    createTestRun({
+      sessionId: "project-excluded",
+      workspaceId: "workspace-b",
+      flowName: "Other flow",
+    });
+
+    expect(listRuns({ projectEntityIds: ["workspace-a::Daily brief"] }).map((run) => run.id))
+      .toEqual([included.id]);
+    expect(countRuns({ projectEntityIds: ["workspace-a::Daily brief"] })).toBe(1);
+    expect(countRuns({ projectEntityIds: [] })).toBe(0);
   });
 
   it("returns child run ids for a parent", () => {
