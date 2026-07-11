@@ -5,8 +5,21 @@ import {
 } from "../../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
+// A hidden mid-run injection. It reaches the LLM (pi converts role "custom" to
+// a user message) but is written to the transcript as a `custom_message`
+// record, which the chat.history parser skips -- so it never renders as a
+// duplicate/enveloped bubble. The user's own message is shown via the normal
+// inbound-turn persistence.
+export type EmbeddedSteerCustomMessage = {
+  customType: string;
+  content: string;
+  display?: boolean;
+  details?: Record<string, unknown>;
+};
+
 type EmbeddedPiQueueHandle = {
   queueMessage: (text: string) => Promise<void>;
+  steerCustom: (message: EmbeddedSteerCustomMessage) => void;
   isStreaming: () => boolean;
   isCompacting: () => boolean;
   abort: () => void;
@@ -54,6 +67,34 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
   }
   logMessageQueued({ sessionId, source: "pi-embedded-runner" });
   void handle.queueMessage(text);
+  return true;
+}
+
+/**
+ * Inject a hidden mid-run message into the active run. Same streaming gate as
+ * queueEmbeddedPiMessage, but delivered as a `custom_message` so it never
+ * renders in the human transcript. Returns false when there is no streaming,
+ * non-compacting run (callers keep their own fallback).
+ */
+export function steerCustomEmbeddedPiMessage(
+  sessionId: string,
+  message: EmbeddedSteerCustomMessage,
+): boolean {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  if (!handle) {
+    diag.debug(`steer custom failed: sessionId=${sessionId} reason=no_active_run`);
+    return false;
+  }
+  if (!handle.isStreaming()) {
+    diag.debug(`steer custom failed: sessionId=${sessionId} reason=not_streaming`);
+    return false;
+  }
+  if (handle.isCompacting()) {
+    diag.debug(`steer custom failed: sessionId=${sessionId} reason=compacting`);
+    return false;
+  }
+  logMessageQueued({ sessionId, source: "pi-embedded-runner" });
+  handle.steerCustom(message);
   return true;
 }
 

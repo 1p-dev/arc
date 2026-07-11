@@ -18,6 +18,7 @@ function createRunHandle(
   const abort = overrides.abort ?? (() => {});
   return {
     queueMessage: async () => {},
+    steerCustom: () => {},
     isStreaming: () => true,
     isCompacting: () => overrides.isCompacting ?? false,
     abort,

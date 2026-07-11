@@ -4,8 +4,13 @@ import { normalizeQueueDropPolicy, normalizeQueueMode } from "./normalize.js";
 import { DEFAULT_QUEUE_CAP, DEFAULT_QUEUE_DEBOUNCE_MS, DEFAULT_QUEUE_DROP } from "./state.js";
 import type { QueueMode, QueueSettings, ResolveQueueSettingsParams } from "./types.js";
 
-function defaultQueueModeForChannel(_channel?: string): QueueMode {
-  return "collect";
+function defaultQueueModeForChannel(channel?: string): QueueMode {
+  // Claude Code-style mid-turn injection is the default only for webchat (a
+  // single-origin surface, so no cross-channel reply-routing hazard). External
+  // channels stay "collect" until steer's cross-channel routing is addressed;
+  // they can opt in per-channel/session/message. Internal inter-session sends
+  // also use the "webchat" channel and are single-origin, so they inherit it.
+  return channel === "webchat" ? "steer" : "collect";
 }
 
 /** Resolve per-channel debounce override from debounceMsByChannel map. */

@@ -90,6 +90,7 @@ import {
   resolveSessionLockMaxHoldFromTimeout,
 } from "../../session-write-lock.js";
 import { detectRuntimeShell } from "../../shell-utils.js";
+import { buildMidTurnSteeringPromptSection } from "../../steering.js";
 import {
   applySkillEnvOverrides,
   applySkillEnvOverridesFromSnapshot,
@@ -2866,6 +2867,19 @@ export async function runEmbeddedAttempt(
         queueMessage: async (text: string) => {
           await activeSession.steer(text);
         },
+        // Hidden mid-run injection: reaches the LLM (pi converts custom -> user)
+        // but persists as a custom_message the transcript parser skips, so no
+        // duplicate/enveloped bubble surfaces. Mirrors the sessions_yield steer.
+        steerCustom: (message) => {
+          activeSession.agent.steer({
+            role: "custom",
+            customType: message.customType,
+            content: message.content,
+            display: message.display ?? false,
+            details: message.details,
+            timestamp: Date.now(),
+          });
+        },
         isStreaming: () => activeSession.isStreaming,
         isCompacting: () => subscription.isCompacting(),
         abort: abortRun,
@@ -3023,6 +3037,16 @@ export async function runEmbeddedAttempt(
             log.debug(
               `hooks: applied prependSystemContext/appendSystemContext (${prependSystemLen}+${appendSystemLen} chars)`,
             );
+          }
+          // Standing mid-turn steering guidance must survive plugin
+          // systemPrompt replacement, so it is appended after the hook
+          // composition — the last prompt mutation before the run. Skip
+          // suppressed/passthrough prompts (empty or "."), which are kept
+          // deliberately minimal.
+          const trimmedSystemPrompt = systemPromptText.trim();
+          if (trimmedSystemPrompt && trimmedSystemPrompt !== ".") {
+            systemPromptText = `${systemPromptText}\n\n${buildMidTurnSteeringPromptSection().join("\n")}`;
+            applySystemPromptOverrideToSession(activeSession, systemPromptText);
           }
         }
 

@@ -16,7 +16,9 @@ import * as hookRunnerGlobal from "../plugins/hook-runner-global.js";
 import type { HookRunner } from "../plugins/hooks.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
 import { createTestRegistry } from "../test-utils/channel-plugins.js";
+import * as piEmbeddedRuns from "./pi-embedded-runner/runs.js";
 import * as piEmbedded from "./pi-embedded.js";
+import { MID_TURN_RUNTIME_HEADER } from "./steering.js";
 import * as agentStep from "./tools/agent-step.js";
 
 type AgentCallRequest = { method?: string; params?: Record<string, unknown> };
@@ -64,7 +66,10 @@ const getGlobalHookRunnerSpy = vi.spyOn(hookRunnerGlobal, "getGlobalHookRunner")
 const readLatestAssistantReplySpy = vi.spyOn(agentStep, "readLatestAssistantReply");
 const isEmbeddedPiRunActiveSpy = vi.spyOn(piEmbedded, "isEmbeddedPiRunActive");
 const isEmbeddedPiRunStreamingSpy = vi.spyOn(piEmbedded, "isEmbeddedPiRunStreaming");
-const queueEmbeddedPiMessageSpy = vi.spyOn(piEmbedded, "queueEmbeddedPiMessage");
+// The runtime announce steers via steering.ts -> steerCustomEmbeddedPiMessage
+// (the leaf runs.js module, not the pi-embedded barrel), delivering a hidden
+// custom_message rather than a plain user-role steer.
+const steerCustomEmbeddedPiMessageSpy = vi.spyOn(piEmbeddedRuns, "steerCustomEmbeddedPiMessage");
 const waitForEmbeddedPiRunEndSpy = vi.spyOn(piEmbedded, "waitForEmbeddedPiRunEnd");
 const readLatestAssistantReplyMock = vi.fn(
   async (_sessionKey?: string): Promise<string | undefined> => "raw subagent reply",
@@ -75,8 +80,8 @@ const embeddedPiRunActiveMock = vi.fn<typeof piEmbedded.isEmbeddedPiRunActive>(
 const embeddedPiRunStreamingMock = vi.fn<typeof piEmbedded.isEmbeddedPiRunStreaming>(
   (_sessionId: string) => false,
 );
-const queueEmbeddedPiMessageMock = vi.fn<typeof piEmbedded.queueEmbeddedPiMessage>(
-  (_sessionId: string, _text: string) => false,
+const steerCustomEmbeddedPiMessageMock = vi.fn<typeof piEmbeddedRuns.steerCustomEmbeddedPiMessage>(
+  (_sessionId, _message) => false,
 );
 const waitForEmbeddedPiRunEndMock = vi.fn<typeof piEmbedded.waitForEmbeddedPiRunEnd>(
   async (_sessionId: string, _timeoutMs?: number) => true,
@@ -84,7 +89,7 @@ const waitForEmbeddedPiRunEndMock = vi.fn<typeof piEmbedded.waitForEmbeddedPiRun
 const embeddedRunMock = {
   isEmbeddedPiRunActive: embeddedPiRunActiveMock,
   isEmbeddedPiRunStreaming: embeddedPiRunStreamingMock,
-  queueEmbeddedPiMessage: queueEmbeddedPiMessageMock,
+  steerCustomEmbeddedPiMessage: steerCustomEmbeddedPiMessageMock,
   waitForEmbeddedPiRunEnd: waitForEmbeddedPiRunEndMock,
 };
 const { subagentRegistryMock } = vi.hoisted(() => ({
@@ -260,10 +265,10 @@ describe("subagent announce formatting", () => {
     isEmbeddedPiRunStreamingSpy
       .mockReset()
       .mockImplementation((sessionId) => embeddedRunMock.isEmbeddedPiRunStreaming(sessionId));
-    queueEmbeddedPiMessageSpy
+    steerCustomEmbeddedPiMessageSpy
       .mockReset()
-      .mockImplementation((sessionId, text) =>
-        embeddedRunMock.queueEmbeddedPiMessage(sessionId, text),
+      .mockImplementation((sessionId, message) =>
+        embeddedRunMock.steerCustomEmbeddedPiMessage(sessionId, message),
       );
     waitForEmbeddedPiRunEndSpy
       .mockReset()
@@ -273,7 +278,7 @@ describe("subagent announce formatting", () => {
       );
     embeddedRunMock.isEmbeddedPiRunActive.mockClear().mockReturnValue(false);
     embeddedRunMock.isEmbeddedPiRunStreaming.mockClear().mockReturnValue(false);
-    embeddedRunMock.queueEmbeddedPiMessage.mockClear().mockReturnValue(false);
+    embeddedRunMock.steerCustomEmbeddedPiMessage.mockClear().mockReturnValue(false);
     embeddedRunMock.waitForEmbeddedPiRunEnd.mockClear().mockResolvedValue(true);
     subagentRegistryMock.isSubagentSessionRunActive.mockClear().mockReturnValue(true);
     subagentRegistryMock.shouldIgnorePostCompletionAnnounceForSession
@@ -1388,7 +1393,7 @@ describe("subagent announce formatting", () => {
   it("steers announcements into an active run when queue mode is steer", async () => {
     embeddedRunMock.isEmbeddedPiRunActive.mockReturnValue(true);
     embeddedRunMock.isEmbeddedPiRunStreaming.mockReturnValue(true);
-    embeddedRunMock.queueEmbeddedPiMessage.mockReturnValue(true);
+    embeddedRunMock.steerCustomEmbeddedPiMessage.mockReturnValue(true);
     sessionStore = {
       "agent:main:main": {
         sessionId: "session-123",
@@ -1407,9 +1412,17 @@ describe("subagent announce formatting", () => {
     });
 
     expect(didAnnounce).toBe(true);
-    expect(embeddedRunMock.queueEmbeddedPiMessage).toHaveBeenCalledWith(
+    // Delivered as a hidden custom_message (steerCustom), carrying both the
+    // runtime mid-turn marker and the internal completion event.
+    expect(embeddedRunMock.steerCustomEmbeddedPiMessage).toHaveBeenCalledWith(
       "session-123",
-      expect.stringContaining("[Internal task completion event]"),
+      expect.objectContaining({
+        content: expect.stringContaining("[Internal task completion event]"),
+      }),
+    );
+    expect(embeddedRunMock.steerCustomEmbeddedPiMessage).toHaveBeenCalledWith(
+      "session-123",
+      expect.objectContaining({ content: expect.stringContaining(MID_TURN_RUNTIME_HEADER) }),
     );
     expect(agentSpy).not.toHaveBeenCalled();
   });
