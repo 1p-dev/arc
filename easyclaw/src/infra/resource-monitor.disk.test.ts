@@ -52,7 +52,13 @@ afterEach(async () => {
   running = null;
   resetResourceMonitorForTests();
   setResourceDbPathForTests(null);
-  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  // Windows: teardown can race the monitor's fire-and-forget marker write; let
+  // fs.rm retry natively on the transient ENOTEMPTY/EBUSY instead of throwing.
+  await Promise.all(
+    tempDirs
+      .splice(0)
+      .map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 })),
+  );
 });
 
 function statfsAt(fraction: number): StatfsFn {

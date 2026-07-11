@@ -67,7 +67,12 @@ describe("runCronIsolatedAgentTurn auth profile propagation (#20624)", () => {
       const res = await runCronIsolatedAgentTurn({
         cfg,
         deps: createCliDeps(),
-        job: makeJob({ kind: "agentTurn", message: "check status", deliver: false }),
+        job: makeJob({
+          kind: "agentTurn",
+          message: "check status",
+          deliver: false,
+          model: "openrouter/moonshotai/kimi-k2.5",
+        }),
         message: "check status",
         sessionKey: "cron:job-1",
         lane: "cron",

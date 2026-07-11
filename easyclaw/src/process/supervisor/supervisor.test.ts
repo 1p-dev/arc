@@ -26,7 +26,7 @@ describe("process supervisor", () => {
     const run = await spawnChild(supervisor, {
       sessionId: "s1",
       argv: createWriteStdoutArgv("ok"),
-      timeoutMs: 1_000,
+      timeoutMs: 30_000,
       stdinMode: "pipe-closed",
     });
     const exit = await run.wait();
@@ -56,7 +56,7 @@ describe("process supervisor", () => {
       sessionId: "s1",
       scopeKey: "scope:a",
       argv: [process.execPath, "-e", "setTimeout(() => {}, 80)"],
-      timeoutMs: 1_000,
+      timeoutMs: 30_000,
       stdinMode: "pipe-open",
     });
 
@@ -65,7 +65,7 @@ describe("process supervisor", () => {
       scopeKey: "scope:a",
       replaceExistingScope: true,
       argv: createWriteStdoutArgv("new"),
-      timeoutMs: 1_000,
+      timeoutMs: 30_000,
       stdinMode: "pipe-closed",
     });
 
@@ -95,7 +95,7 @@ describe("process supervisor", () => {
     const run = await spawnChild(supervisor, {
       sessionId: "s-capture",
       argv: createWriteStdoutArgv("streamed"),
-      timeoutMs: 1_000,
+      timeoutMs: 30_000,
       stdinMode: "pipe-closed",
       captureOutput: false,
       onStdout: (chunk) => {

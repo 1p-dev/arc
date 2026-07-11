@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { closeDb } from "../../plugin/src/db.js";
 
 // The RC-D indexing gap (2026-07-03): fold-backed memory systems never index
 // on k8s tenants — local fold projects get no initial scan, the tenant fold
@@ -40,6 +41,8 @@ afterAll(() => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
+  // Windows: release the SQLite handle before unlinking the temp state dir.
+  closeDb();
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

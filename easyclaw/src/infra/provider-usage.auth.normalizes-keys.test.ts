@@ -8,6 +8,14 @@ import { NON_ENV_SECRETREF_MARKER } from "../agents/model-auth-markers.js";
 import { clearConfigCache, type OpenClawConfig } from "../config/config.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 
+// Disable the HOME-canonical single-store collapse so resolveAuthStorePath honours
+// the per-test temp agentDir (otherwise, on a machine where the real
+// ~/.openclaw/agents/default/agent/auth-profiles.json exists, single-store
+// auto-detects ON and every file-based read hits the real store instead of the
+// test's temp dir — the profiles never resolve and every case returns []).
+// Set before the first path resolution; the decision is cached per-process.
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
 const resolveProviderUsageAuthWithPluginMock = vi.fn(async (..._args: unknown[]) => null);
 
 vi.mock("../plugins/provider-runtime.js", () => ({
@@ -300,7 +308,13 @@ describe("resolveProviderAuths key normalization", () => {
           },
         });
       },
-      expected: [{ provider: "google-gemini-cli", token: expectedToken }],
+      expected: [
+        {
+          provider: "google-gemini-cli",
+          token: expectedToken, // secret-scan-ok (test fixture)
+          profileId: "google-gemini-cli:default",
+        },
+      ],
     });
   });
 
@@ -428,7 +442,9 @@ describe("resolveProviderAuths key normalization", () => {
         config: {},
         env: buildSuiteEnv(home),
       });
-      expect(auths).toEqual([{ provider: "anthropic", token: "anthropic-token" }]);
+      expect(auths).toEqual([
+        { provider: "anthropic", token: "anthropic-token", profileId: "anthropic:valid" }, // secret-scan-ok (test fixture)
+      ]);
     });
   });
 
@@ -446,7 +462,9 @@ describe("resolveProviderAuths key normalization", () => {
         config: {},
         env: buildSuiteEnv(home),
       });
-      expect(auths).toEqual([{ provider: "anthropic", token: "token-1" }]);
+      expect(auths).toEqual([
+        { provider: "anthropic", token: "token-1", profileId: "anthropic:token" },
+      ]);
     });
   });
 

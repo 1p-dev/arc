@@ -228,6 +228,15 @@ describe("media store", () => {
         "text/plain",
         path.join("remote-cache", "session-prune", "images"),
       );
+      // A fresh (un-aged) sibling under remote-cache keeps that namespace dir
+      // legitimately non-empty, so the recursive prune removes the aged
+      // session-prune chain but stops at remote-cache. Without it the test relied
+      // on a prior test's file surviving a 1s TTL, which flakes under slow Windows.
+      await store.saveMediaBuffer(
+        Buffer.from("keep alive"),
+        "text/plain",
+        path.join("remote-cache", "session-keep", "docs"),
+      );
       const mediaDir = await store.ensureMediaDir();
       const sessionDir = path.dirname(path.dirname(nested.path));
       const remoteCacheDir = path.dirname(sessionDir);

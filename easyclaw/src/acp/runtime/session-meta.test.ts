@@ -3,10 +3,10 @@ import type { OpenClawConfig } from "../../config/config.js";
 
 const hoisted = vi.hoisted(() => {
   const resolveAllAgentSessionStoreTargetsMock = vi.fn();
-  const loadSessionStoreMock = vi.fn();
+  const forEachMock = vi.fn();
   return {
     resolveAllAgentSessionStoreTargetsMock,
-    loadSessionStoreMock,
+    forEachMock,
   };
 });
 
@@ -18,7 +18,11 @@ vi.mock("../../config/sessions.js", async () => {
     ...actual,
     resolveAllAgentSessionStoreTargets: (cfg: OpenClawConfig, opts: unknown) =>
       hoisted.resolveAllAgentSessionStoreTargetsMock(cfg, opts),
-    loadSessionStore: (storePath: string) => hoisted.loadSessionStoreMock(storePath),
+    SessionStore: {
+      ...actual.SessionStore,
+      forEach: (storePath: string, fn: (row: { sessionKey: string; entry: unknown }) => void) =>
+        hoisted.forEachMock(storePath, fn),
+    },
   };
 });
 
@@ -43,22 +47,30 @@ describe("listAcpSessionEntries", () => {
         storePath: "/custom/sessions/ops.json",
       },
     ]);
-    hoisted.loadSessionStoreMock.mockReturnValue({
-      "agent:ops:acp:s1": {
-        updatedAt: 123,
-        acp: {
-          backend: "acpx",
-          agent: "ops",
-          mode: "persistent",
-          state: "idle",
-        },
+    hoisted.forEachMock.mockImplementation(
+      (_storePath: string, fn: (row: { sessionKey: string; entry: unknown }) => void) => {
+        fn({
+          sessionKey: "agent:ops:acp:s1",
+          entry: {
+            updatedAt: 123,
+            acp: {
+              backend: "acpx",
+              agent: "ops",
+              mode: "persistent",
+              state: "idle",
+            },
+          },
+        });
       },
-    });
+    );
 
     const entries = await listAcpSessionEntries({ cfg });
 
     expect(hoisted.resolveAllAgentSessionStoreTargetsMock).toHaveBeenCalledWith(cfg, undefined);
-    expect(hoisted.loadSessionStoreMock).toHaveBeenCalledWith("/custom/sessions/ops.json");
+    expect(hoisted.forEachMock).toHaveBeenCalledWith(
+      "/custom/sessions/ops.json",
+      expect.any(Function),
+    );
     expect(entries).toEqual([
       expect.objectContaining({
         cfg,

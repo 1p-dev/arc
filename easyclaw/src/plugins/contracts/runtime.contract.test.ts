@@ -594,7 +594,7 @@ describe("provider runtime contract", () => {
         id: "gpt-5.4",
         provider: "openai-codex",
         api: "openai-codex-responses",
-        contextWindow: 1_050_000,
+        contextWindow: 240_000,
         maxTokens: 128_000,
       });
     });

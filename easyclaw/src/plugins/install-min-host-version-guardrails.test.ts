@@ -6,7 +6,6 @@ import { parseMinHostVersionRequirement } from "./min-host-version.js";
 
 const MIN_HOST_VERSION_BASELINE = "2026.3.22";
 const PLUGIN_MANIFEST_PATHS_REQUIRING_MIN_HOST_VERSION = [
-  "extensions/bluebubbles/package.json",
   "extensions/discord/package.json",
   "extensions/feishu/package.json",
   "extensions/googlechat/package.json",

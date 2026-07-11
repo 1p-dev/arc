@@ -6,6 +6,13 @@ import { runSecretsApply } from "./apply.js";
 import type { SecretsApplyPlan } from "./plan.js";
 import { clearSecretsRuntimeSnapshot } from "./runtime.js";
 
+// The auth single-store resolver auto-detects ON from the dev machine's real
+// ~/.openclaw state and redirects every auth-profiles read/write to the canonical
+// store instead of this test's temp fixture. Force per-agent resolution before the
+// first path resolution (the decision is cached per-process). Mirrors
+// src/infra/provider-usage.auth.normalizes-keys.test.ts.
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
 const OPENAI_API_KEY_ENV_REF = {
   source: "env",
   provider: "default",

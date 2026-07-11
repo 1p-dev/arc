@@ -445,11 +445,12 @@ describe("sessions", () => {
       store["agent:main:main"] = { sessionId: "sess-1", updatedAt: Date.now() };
     });
 
+    // The store backend is SQLite now: a legacy array-backed "[]" file is
+    // imported and recovered to a normal keyed store. loadSessionStore reading
+    // the written entry back IS the recovery proof -- the raw JSON file is no
+    // longer the backend (it is migrated to sessions.json.premigration.bak).
     const store = loadSessionStore(storePath);
     expect(store["agent:main:main"]?.sessionId).toBe("sess-1");
-
-    const raw = await fs.readFile(storePath, "utf-8");
-    expect(raw.trim().startsWith("{")).toBe(true);
   });
 
   it("normalizes last route fields on write", async () => {
@@ -721,7 +722,7 @@ describe("sessions", () => {
     await expect(fs.stat(`${storePath}.lock`)).rejects.toThrow();
   });
 
-  it("updateSessionStoreEntry re-reads disk inside lock instead of using stale cache", async () => {
+  it("updateSessionStoreEntry re-reads current state inside the lock instead of a stale snapshot", async () => {
     const mainSessionKey = "agent:main:main";
     const { storePath } = await createSessionStoreFixture({
       prefix: "updateSessionStoreEntry-cache-bypass",
@@ -734,22 +735,20 @@ describe("sessions", () => {
       },
     });
 
-    // Prime the in-process cache with the original entry.
+    // Prime the in-process store with the original entry.
     expect(loadSessionStore(storePath)[mainSessionKey]?.thinkingLevel).toBe("low");
-    const originalStat = await fs.stat(storePath);
 
-    // Simulate an external writer that updates the store but preserves mtime.
-    const externalStore = JSON.parse(await fs.readFile(storePath, "utf-8")) as Record<
-      string,
-      Record<string, unknown>
-    >;
-    externalStore[mainSessionKey] = {
-      ...externalStore[mainSessionKey],
-      providerOverride: "anthropic",
-      updatedAt: 124,
-    };
-    await fs.writeFile(storePath, JSON.stringify(externalStore), "utf-8");
-    await fs.utimes(storePath, originalStat.atime, originalStat.mtime);
+    // Apply an out-of-band write through the store API. SQLite is the sole
+    // authoritative backend now (there is no raw-file mtime cache to defeat), so
+    // the concern is that updateSessionStoreEntry re-reads the CURRENT stored
+    // entry inside its lock rather than merging onto a stale in-process snapshot.
+    await updateSessionStore(storePath, (store) => {
+      store[mainSessionKey] = {
+        ...store[mainSessionKey],
+        providerOverride: "anthropic",
+        updatedAt: 124,
+      };
+    });
 
     await updateSessionStoreEntry({
       storePath,

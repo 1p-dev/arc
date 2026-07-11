@@ -60,7 +60,7 @@ describe("runCronIsolatedAgentTurn owner auth", () => {
     expect(senderIsOwner).toBe(true);
 
     const toolNames = createOpenClawCodingTools({ senderIsOwner }).map((tool) => tool.name);
-    expect(toolNames).toContain("cron");
+    expect(toolNames).toContain("oc_cron");
     expect(toolNames).toContain("gateway");
   });
 });

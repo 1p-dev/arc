@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -40,6 +41,12 @@ async function makeFakeGitRepo(
 
 describe("git commit resolution", () => {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+  // resolveCommitHash intentionally caps its git-dir walk at the package boundary
+  // (covered by "does not walk out of the openclaw package into a host repo"). The
+  // "live git HEAD" cases therefore only resolve when THIS package root is its own
+  // git top-level -- true on the standalone upstream repo, false in the vendored
+  // monorepo (the only .git is a level above). Skip those cases when it isn't.
+  const packageIsGitRoot = existsSync(path.join(repoRoot, ".git"));
   let resolveCommitHash: (typeof import("./git-commit.js"))["resolveCommitHash"];
   let __testing: (typeof import("./git-commit.js"))["__testing"];
 
@@ -60,59 +67,65 @@ describe("git commit resolution", () => {
     vi.resetModules();
   });
 
-  it("resolves commit metadata from the caller module root instead of the caller cwd", async () => {
-    const repoHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
-      cwd: repoRoot,
-      encoding: "utf-8",
-    })
-      .trim()
-      .slice(0, 7);
+  it.skipIf(!packageIsGitRoot)(
+    "resolves commit metadata from the caller module root instead of the caller cwd",
+    async () => {
+      const repoHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+        cwd: repoRoot,
+        encoding: "utf-8",
+      })
+        .trim()
+        .slice(0, 7);
 
-    const temp = await makeTempDir("git-commit-cwd");
-    const otherRepo = path.join(temp, "other");
-    await fs.mkdir(otherRepo, { recursive: true });
-    execFileSync("git", ["init", "-q"], { cwd: otherRepo });
-    await fs.writeFile(path.join(otherRepo, "note.txt"), "x\n", "utf-8");
-    execFileSync("git", ["add", "note.txt"], { cwd: otherRepo });
-    execFileSync(
-      "git",
-      ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"],
-      { cwd: otherRepo },
-    );
-    const otherHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
-      cwd: otherRepo,
-      encoding: "utf-8",
-    })
-      .trim()
-      .slice(0, 7);
+      const temp = await makeTempDir("git-commit-cwd");
+      const otherRepo = path.join(temp, "other");
+      await fs.mkdir(otherRepo, { recursive: true });
+      execFileSync("git", ["init", "-q"], { cwd: otherRepo });
+      await fs.writeFile(path.join(otherRepo, "note.txt"), "x\n", "utf-8");
+      execFileSync("git", ["add", "note.txt"], { cwd: otherRepo });
+      execFileSync(
+        "git",
+        ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"],
+        { cwd: otherRepo },
+      );
+      const otherHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+        cwd: otherRepo,
+        encoding: "utf-8",
+      })
+        .trim()
+        .slice(0, 7);
 
-    const entryModuleUrl = pathToFileURL(path.join(repoRoot, "src", "entry.ts")).href;
-    vi.spyOn(process, "cwd").mockReturnValue(otherRepo);
+      const entryModuleUrl = pathToFileURL(path.join(repoRoot, "src", "entry.ts")).href;
+      vi.spyOn(process, "cwd").mockReturnValue(otherRepo);
 
-    expect(resolveCommitHash({ moduleUrl: entryModuleUrl })).toBe(repoHead);
-    expect(resolveCommitHash({ moduleUrl: entryModuleUrl })).not.toBe(otherHead);
-  });
+      expect(resolveCommitHash({ moduleUrl: entryModuleUrl })).toBe(repoHead);
+      expect(resolveCommitHash({ moduleUrl: entryModuleUrl })).not.toBe(otherHead);
+    },
+  );
 
-  it("prefers live git metadata over stale build info in a real checkout", async () => {
-    const repoHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
-      cwd: repoRoot,
-      encoding: "utf-8",
-    })
-      .trim()
-      .slice(0, 7);
+  it.skipIf(!packageIsGitRoot)(
+    "prefers live git metadata over stale build info in a real checkout",
+    async () => {
+      const repoHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+        cwd: repoRoot,
+        encoding: "utf-8",
+      })
+        .trim()
+        .slice(0, 7);
 
-    const entryModuleUrl = pathToFileURL(path.join(repoRoot, "src", "entry.ts")).href;
+      const entryModuleUrl = pathToFileURL(path.join(repoRoot, "src", "entry.ts")).href;
 
-    expect(
-      resolveCommitHash({
-        moduleUrl: entryModuleUrl,
-        env: {},
-        readers: {
-          readBuildInfoCommit: () => "deadbee",
-        },
-      }),
-    ).toBe(repoHead);
-  });
+      expect(
+        resolveCommitHash({
+          moduleUrl: entryModuleUrl,
+          env: {},
+          readers: {
+            readBuildInfoCommit: () => "deadbee",
+          },
+        }),
+      ).toBe(repoHead);
+    },
+  );
 
   it("caches build-info fallback results per resolved search directory", async () => {
     const temp = await makeTempDir("git-commit-build-info-cache");
@@ -158,21 +171,24 @@ describe("git commit resolution", () => {
     expect(readPackageJsonCommit.mock.calls.length).toBe(firstCallRequires);
   });
 
-  it("treats invalid moduleUrl inputs as a fallback hint instead of throwing", async () => {
-    const repoHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
-      cwd: repoRoot,
-      encoding: "utf-8",
-    })
-      .trim()
-      .slice(0, 7);
+  it.skipIf(!packageIsGitRoot)(
+    "treats invalid moduleUrl inputs as a fallback hint instead of throwing",
+    async () => {
+      const repoHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+        cwd: repoRoot,
+        encoding: "utf-8",
+      })
+        .trim()
+        .slice(0, 7);
 
-    expect(() =>
-      resolveCommitHash({ moduleUrl: "not-a-file-url", cwd: repoRoot, env: {} }),
-    ).not.toThrow();
-    expect(resolveCommitHash({ moduleUrl: "not-a-file-url", cwd: repoRoot, env: {} })).toBe(
-      repoHead,
-    );
-  });
+      expect(() =>
+        resolveCommitHash({ moduleUrl: "not-a-file-url", cwd: repoRoot, env: {} }),
+      ).not.toThrow();
+      expect(resolveCommitHash({ moduleUrl: "not-a-file-url", cwd: repoRoot, env: {} })).toBe(
+        repoHead,
+      );
+    },
+  );
 
   it("does not walk out of the openclaw package into a host repo", async () => {
     const temp = await makeTempDir("git-commit-package-boundary");

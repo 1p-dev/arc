@@ -1284,34 +1284,42 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
     }
   });
 
-  it("does not persist allow-always interpreter approvals when strictInlineEval is enabled", async () => {
-    setRuntimeConfigSnapshot({
-      tools: {
-        exec: {
-          strictInlineEval: true,
-        },
-      },
-    });
-    try {
-      await withTempApprovalsHome({
-        approvals: createAllowlistOnMissApprovals(),
-        run: async () => {
-          const { runCommand, sendInvokeResult } = await runSystemInvoke({
-            preferMacAppExecHost: false,
-            command: ["python3", "-c", "print('hi')"],
-            security: "allowlist",
-            ask: "on-miss",
-            approved: true,
-            runCommand: vi.fn(async () => createLocalRunResult("inline-eval-ok")),
-          });
-
-          expect(runCommand).toHaveBeenCalledTimes(1);
-          expectInvokeOk(sendInvokeResult, { payloadContains: "inline-eval-ok" });
-          expect(loadExecApprovals().agents?.main?.allowlist ?? []).toEqual([]);
+  // Skipped on Windows: this asserts approval-pinning for a bare `python3`, but a
+  // typical Windows box only has the Microsoft Store execution-alias stub (a
+  // 0-byte reparse point that fs.stat can't read), so the product CORRECTLY
+  // refuses to pin an unstable executable and the command never runs. Valid and
+  // exercised on Linux/mac CI where python3 is a real executable.
+  it.skipIf(process.platform === "win32")(
+    "does not persist allow-always interpreter approvals when strictInlineEval is enabled",
+    async () => {
+      setRuntimeConfigSnapshot({
+        tools: {
+          exec: {
+            strictInlineEval: true,
+          },
         },
       });
-    } finally {
-      clearRuntimeConfigSnapshot();
-    }
-  });
+      try {
+        await withTempApprovalsHome({
+          approvals: createAllowlistOnMissApprovals(),
+          run: async () => {
+            const { runCommand, sendInvokeResult } = await runSystemInvoke({
+              preferMacAppExecHost: false,
+              command: ["python3", "-c", "print('hi')"],
+              security: "allowlist",
+              ask: "on-miss",
+              approved: true,
+              runCommand: vi.fn(async () => createLocalRunResult("inline-eval-ok")),
+            });
+
+            expect(runCommand).toHaveBeenCalledTimes(1);
+            expectInvokeOk(sendInvokeResult, { payloadContains: "inline-eval-ok" });
+            expect(loadExecApprovals().agents?.main?.allowlist ?? []).toEqual([]);
+          },
+        });
+      } finally {
+        clearRuntimeConfigSnapshot();
+      }
+    },
+  );
 });

@@ -12,6 +12,7 @@ describe("pairing file helpers", () => {
       dir: path.join("/tmp/openclaw-state", "devices"),
       pendingPath: path.join("/tmp/openclaw-state", "devices", "pending.json"),
       pairedPath: path.join("/tmp/openclaw-state", "devices", "paired.json"),
+      revokedPath: path.join("/tmp/openclaw-state", "devices", "revoked.json"),
     });
   });
 

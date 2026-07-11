@@ -250,7 +250,10 @@ describe("gateway lock", () => {
     const connectSpy = createPortProbeConnectionSpy("refused");
 
     const lock = await acquireForTest(env, {
-      timeoutMs: 80,
+      // Real timers: the single async port probe can exceed a tight 80ms budget
+      // when the non-isolated parallel sweep starves the event loop on Windows.
+      // 2000ms leaves headroom for probe -> dead -> re-acquire while still bounded.
+      timeoutMs: 2_000,
       pollIntervalMs: 5,
       staleMs: 10_000,
       platform: "darwin",

@@ -57,6 +57,9 @@ vi.mock("../../process/command-queue.js", () => ({
   markGatewayDraining: () => markGatewayDraining(),
   waitForActiveTasks: (timeoutMs: number) => waitForActiveTasks(timeoutMs),
   resetAllLanes: () => resetAllLanes(),
+  // Pulled in transitively (auto-reply queue cleanup); not exercised by these
+  // loop tests, so a no-op keeps the whole-module mock complete.
+  clearCommandLane: () => {},
 }));
 
 vi.mock("../../agents/pi-embedded-runner/runs.js", () => ({
@@ -67,7 +70,7 @@ vi.mock("../../agents/pi-embedded-runner/runs.js", () => ({
 }));
 
 vi.mock("../../logging/subsystem.js", () => ({
-  createSubsystemLogger: () => gatewayLog,
+  createSubsystemLogger: () => ({ ...gatewayLog, child: () => gatewayLog }),
 }));
 
 const LOOP_SIGNALS = ["SIGTERM", "SIGINT", "SIGUSR1"] as const;

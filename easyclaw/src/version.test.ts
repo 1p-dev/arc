@@ -13,6 +13,13 @@ import {
   resolveVersionFromModuleUrl,
 } from "./version.js";
 
+// The fork pins package.json to the "0.0.0" sentinel in dev/source checkouts
+// (real versions are injected at build/tag time), and the resolver deliberately
+// discards "0.0.0" and falls through to env markers. Assertions that expect
+// resolveRuntimeServiceVersion(...) to equal the module VERSION therefore only
+// hold on a stamped build; skip them where VERSION is the sentinel.
+const STAMPED_BUILD = resolveUsableRuntimeVersion(VERSION) !== undefined;
+
 async function withTempDir<T>(run: (dir: string) => Promise<T>): Promise<T> {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-version-"));
   try {
@@ -153,32 +160,35 @@ describe("version resolution", () => {
     expect(resolveUsableRuntimeVersion(" 2026.3.2 ")).toBe("2026.3.2");
   });
 
-  it("prefers runtime VERSION over service/package markers and ignores blank env values", () => {
-    expect(
-      resolveRuntimeServiceVersion({
-        OPENCLAW_VERSION: "   ",
-        OPENCLAW_SERVICE_VERSION: "  2.0.0  ",
-        npm_package_version: "1.0.0",
-      }),
-    ).toBe(VERSION);
+  it.skipIf(!STAMPED_BUILD)(
+    "prefers runtime VERSION over service/package markers and ignores blank env values",
+    () => {
+      expect(
+        resolveRuntimeServiceVersion({
+          OPENCLAW_VERSION: "   ",
+          OPENCLAW_SERVICE_VERSION: "  2.0.0  ",
+          npm_package_version: "1.0.0",
+        }),
+      ).toBe(VERSION);
 
-    expect(
-      resolveRuntimeServiceVersion({
-        OPENCLAW_VERSION: " ",
-        OPENCLAW_SERVICE_VERSION: "\t",
-        npm_package_version: " 1.0.0-package ",
-      }),
-    ).toBe(VERSION);
+      expect(
+        resolveRuntimeServiceVersion({
+          OPENCLAW_VERSION: " ",
+          OPENCLAW_SERVICE_VERSION: "\t",
+          npm_package_version: " 1.0.0-package ",
+        }),
+      ).toBe(VERSION);
 
-    expect(
-      resolveRuntimeServiceVersion(
-        {
-          OPENCLAW_VERSION: "",
-          OPENCLAW_SERVICE_VERSION: " ",
-          npm_package_version: "",
-        },
-        "fallback",
-      ),
-    ).toBe(VERSION);
-  });
+      expect(
+        resolveRuntimeServiceVersion(
+          {
+            OPENCLAW_VERSION: "",
+            OPENCLAW_SERVICE_VERSION: " ",
+            npm_package_version: "",
+          },
+          "fallback",
+        ),
+      ).toBe(VERSION);
+    },
+  );
 });

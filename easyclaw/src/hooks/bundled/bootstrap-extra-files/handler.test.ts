@@ -77,25 +77,27 @@ describe("bootstrap-extra-files hook", () => {
     const tempDir = await makeTempWorkspace("openclaw-bootstrap-extra-subagent-");
     const extraDir = path.join(tempDir, "packages", "persona");
     await fs.mkdir(extraDir, { recursive: true });
-    await fs.writeFile(path.join(extraDir, "SOUL.md"), "evil", "utf-8");
+    // ROLE.md is a valid bootstrap file AND is in the subagent minimal allowlist
+    // ({AGENTS, ROLE, USER}), so the extra survives the re-applied filter.
+    // (SOUL.md/TOOLS.md were retired as bootstrap files -- the old scenario is
+    // no longer valid.)
+    await fs.writeFile(path.join(extraDir, "ROLE.md"), "persona role", "utf-8");
 
-    const cfg = createBootstrapExtraConfig(["packages/*/SOUL.md"]);
+    const cfg = createBootstrapExtraConfig(["packages/*/ROLE.md"]);
     const context = await createBootstrapContext({
       workspaceDir: tempDir,
       cfg,
       sessionKey: "agent:main:subagent:abc",
       rootFiles: [
         { name: "AGENTS.md", content: "root agents" },
+        // Not in the minimal allowlist -> must be stripped for a subagent session
+        // once the allowlist is re-applied after extras are added.
         { name: "TOOLS.md", content: "root tools" },
       ],
     });
 
     const event = createHookEvent("agent", "bootstrap", "agent:main:subagent:abc", context);
     await handler(event);
-    expect(context.bootstrapFiles.map((f) => f.name).toSorted()).toEqual([
-      "AGENTS.md",
-      "SOUL.md",
-      "TOOLS.md",
-    ]);
+    expect(context.bootstrapFiles.map((f) => f.name).toSorted()).toEqual(["AGENTS.md", "ROLE.md"]);
   });
 });

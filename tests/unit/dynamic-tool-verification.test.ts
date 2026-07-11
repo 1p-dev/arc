@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { invalidateSandboxCache } from "../../plugin/src/agent-sandbox.js";
+import { closeDb } from "../../plugin/src/db.js";
 import { listToolsForAgent, listToolsForGroup, setCatalogue } from "../../plugin/src/dynamic-tools/catalogue.js";
 import { executeDynamicTool } from "../../plugin/src/dynamic-tools/executor.js";
 import type { DynamicToolDefinition } from "../../plugin/src/dynamic-tools/schema.js";
@@ -63,6 +64,8 @@ describe("executor refuses pending tools for jailed callers", () => {
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
+    // Windows: release the SQLite handle before unlinking the temp dir.
+    closeDb();
     fs.rmSync(dir, { recursive: true, force: true });
     invalidateSandboxCache();
   });

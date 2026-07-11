@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { loadSessionStore } from "../config/sessions.js";
 import {
   createNoopLogger,
   createCronStoreHarness,
@@ -164,9 +165,10 @@ describe("CronService - session reaper runs in finally block (#31946)", () => {
     await withCronServiceStateForTest(state, async () => {
       await expect(onTimer(state)).rejects.toThrow("Failed to parse cron store");
 
-      const updatedSessionStore = JSON.parse(
-        await fs.readFile(sessionStorePath, "utf-8"),
-      ) as Record<string, unknown>;
+      // The store backend is SQLite now (the seeded sessions.json is migrated and
+      // renamed to .premigration.bak on first access), so read via the store API
+      // rather than the dead raw JSON file.
+      const updatedSessionStore = loadSessionStore(sessionStorePath);
       expect(updatedSessionStore).toEqual({});
       expect(state.running).toBe(false);
     });

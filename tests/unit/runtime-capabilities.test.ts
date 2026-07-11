@@ -61,7 +61,8 @@ describe("runtime capabilities", () => {
       const caps = getRuntimeCapabilities();
       expect(caps.webhooks.available).toBe(false);
       expect(caps.webhooks.reason).toMatch(/OPENCLAW_PUBLIC_URL/);
-      expect(caps.webhooks.reason).toMatch(/OPERATIONS\.md/);
+      // Remediation doc moved from OPERATIONS.md into the dev-skills tree.
+      expect(caps.webhooks.reason).toMatch(/dev-skills\/operations\/SKILL\.md/);
     });
 
     it("reports webhooks available with no reason when env set", () => {

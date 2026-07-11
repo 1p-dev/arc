@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { closeDb } from "../../plugin/src/db.js";
 
 // agent_delete — the safe, CONFIRM-LOCKED delete path (there was none: the
 // admin TOOL surface had create/update/inspect only, and hand-editing
@@ -45,6 +46,9 @@ afterAll(() => {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
+  // Release the SQLite handle before removing the temp dir; on Windows an open
+  // orchestration.db can't be unlinked (EBUSY) and the cleanup would throw.
+  closeDb();
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 

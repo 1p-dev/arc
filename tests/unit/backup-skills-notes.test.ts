@@ -113,10 +113,12 @@ describe("shared-skill + system-note backup", () => {
     expect(nodeFs.readFileSync(nodePath.join(customApplyDir, "my-skill", "SKILL.md"), "utf-8")).toContain(
       "shared body",
     );
-    // System note attached onto the existing system skill (skill body untouched).
-    expect(nodeFs.readFileSync(nodePath.join(sysApplyDir, "sys-skill", "NOTES.md"), "utf-8")).toContain(
-      "operator refinement",
-    );
+    // System note restored into the SHARED notes home (custom-skills apply root),
+    // NOT the deploy-managed system skill dir (skills-sync would overwrite that).
+    expect(
+      nodeFs.readFileSync(nodePath.join(customApplyDir, "sys-skill", "NOTES.md"), "utf-8"),
+    ).toContain("operator refinement");
+    // The bundled system skill body stays untouched in the system apply root.
     expect(nodeFs.readFileSync(nodePath.join(sysApplyDir, "sys-skill", "SKILL.md"), "utf-8")).toContain(
       "bundled body",
     );
