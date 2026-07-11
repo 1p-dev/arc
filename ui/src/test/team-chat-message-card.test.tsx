@@ -30,6 +30,10 @@ vi.mock("@/monitors/hooks", () => ({
   ],
 }));
 
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
+  useChatComposer: () => ({ agentName: "main" }),
+}));
+
 vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
   MessageCopyButton: ({ text }: { text: string }) => (
     <button type="button" data-copy-text={text}>Copy</button>
@@ -74,10 +78,14 @@ describe("TeamChatMessageCard", () => {
     const messageBody = screen.getByText("Could you check the launch copy?");
     expect(sourceAvatar.getAttribute("src")).toBe("/eira.png");
     expect(destinationAvatar.getAttribute("src")).toBe("/yuna.png");
-    expect(sourceAvatar).toHaveClass("h-8", "w-8", "mt-3");
+    expect(sourceAvatar).toHaveClass("h-8", "w-8");
+    // The avatar is wrapped in an agent-page link; the button carries the
+    // layout offset the bare img used to have.
+    const sourceAvatarButton = sourceAvatar.closest("button");
+    expect(sourceAvatarButton).toHaveClass("mt-3", "shrink-0");
     expect(destinationAvatar).toHaveClass("h-8", "w-8");
-    expect(sourceAvatar.nextElementSibling).toContainElement(destinationAvatar);
-    expect(sourceAvatar.nextElementSibling).toContainElement(messageBody);
+    expect(sourceAvatarButton?.nextElementSibling).toContainElement(destinationAvatar);
+    expect(sourceAvatarButton?.nextElementSibling).toContainElement(messageBody);
     expect(screen.getByText("Eira").parentElement?.nextElementSibling).toContainElement(
       messageBody,
     );
@@ -88,13 +96,24 @@ describe("TeamChatMessageCard", () => {
     expect(screen.getByText("Could you check the launch copy?")).toBeInTheDocument();
   });
 
-  it("opens the target session from the outgoing target avatar", () => {
+  it("opens the agent page from the outgoing target avatar", () => {
     renderCard(outgoing, "Could you check the launch copy?");
 
-    const targetAvatarButton = screen.getByRole("button", { name: "Open Yuna's session" });
+    // Both the avatar (aria-label) and the name (title) advertise the agent
+    // page; pick the avatar button.
+    const targetAvatarButton = screen
+      .getAllByRole("button", { name: "Open Yuna's page" })
+      .find((el) => el.getAttribute("aria-label") === "Open Yuna's page")!;
     expect(targetAvatarButton).toHaveClass("relative", "shrink-0");
     expect(targetAvatarButton.querySelector("span")).toHaveClass("absolute", "-inset-1.5");
     fireEvent.click(targetAvatarButton);
+    expect(screen.getByTestId("current-route")).toHaveTextContent("/agents/yuna");
+  });
+
+  it("routes to the target session from the footer link", () => {
+    renderCard(outgoing, "Could you check the launch copy?");
+
+    fireEvent.click(screen.getByRole("button", { name: "to conversation" }));
     expect(screen.getByTestId("current-route")).toHaveTextContent(
       "/chat/agent/yuna/subagent/target",
     );
@@ -117,8 +136,9 @@ describe("TeamChatMessageCard", () => {
     const messageBody = screen.getByText("Hi Eira — Yuna here.");
     expect(screen.queryByText(/\[Team Chat Message\]/i)).not.toBeInTheDocument();
     expect(messageBody).toBeInTheDocument();
-    expect(sourceAvatar).toHaveClass("h-8", "w-8", "mt-3");
-    expect(sourceAvatar.nextElementSibling).toContainElement(messageBody);
+    expect(sourceAvatar).toHaveClass("h-8", "w-8");
+    expect(sourceAvatar.closest("button")).toHaveClass("mt-3", "shrink-0");
+    expect(sourceAvatar.closest("button")?.nextElementSibling).toContainElement(messageBody);
     expect(messageBody.parentElement).toHaveClass("bg-muted/60");
     expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute(
       "data-copy-text",

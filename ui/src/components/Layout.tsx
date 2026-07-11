@@ -55,7 +55,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
   "/manage/system": { title: "System", subtitle: "CPU, memory, and gateway resource usage" },
   "/backups": { title: "Backups", subtitle: "Export and restore platform state" },
-  "/debug/sessions": { title: "Sessions", subtitle: "Session inspector" },
+  "/debug/sessions": { title: "Conversations", subtitle: "Conversation inspector" },
   "/debug/logs": { title: "System Logs", subtitle: "Gateway and plugin logs" },
   "/voice": { title: "Voice", subtitle: "Voice bot test harness" },
 };

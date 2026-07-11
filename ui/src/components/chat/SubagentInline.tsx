@@ -1,4 +1,5 @@
 import { Fragment, useContext, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Check, ChevronDown, ChevronRight, Loader2, Wrench } from "lucide-react";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -43,8 +44,8 @@ const SUBAGENT_TOOL_NAMES: Record<string, string> = {
   oc_sessions_spawn: "Spawn agent",
   oc_sessions_yield: "Yield",
   oc_sessions_send: "Send to agent",
-  oc_sessions_list: "List sessions",
-  oc_sessions_history: "Session history",
+  oc_sessions_list: "List conversations",
+  oc_sessions_history: "Conversation history",
   oc_agents_list: "List agents",
   oc_subagents: "Subagents",
   oc_message: "Send message",
@@ -311,6 +312,47 @@ export function SubagentInlineTranscript({
   const agent = agents.find((a) => a.id === resolvedAgentId);
   const displayName = agent?.identity?.name || agent?.name || initialLabel || resolvedAgentId || "subagent";
   const avatarUrl = getAgentAvatarUrl(agent ?? { id: resolvedAgentId });
+  const navigate = useNavigate();
+
+  // One avatar for all three bubble shapes below; clicking it opens the
+  // agent's page (team-chat cards carry their own avatar actions instead).
+  const avatarButton = (popClass: string) => {
+    const img = (
+      <img
+        src={avatarUrl}
+        alt={displayName}
+        onError={handleAvatarError(agent ?? { name: displayName })}
+        className={`w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition ${popClass}`}
+        draggable={false}
+      />
+    );
+    if (!resolvedAgentId) return <span className="shrink-0 mt-3">{img}</span>;
+    return (
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); navigate(`/agents/${resolvedAgentId}`); }}
+        className="group shrink-0 mt-3 rounded-full cursor-pointer"
+        title={`Open ${displayName}'s page`}
+        aria-label={`Open ${displayName}'s page`}
+      >
+        {img}
+      </button>
+    );
+  };
+
+  // The name next to the avatar links to the same page.
+  const nameLink = resolvedAgentId ? (
+    <button
+      type="button"
+      onClick={(e) => { e.stopPropagation(); navigate(`/agents/${resolvedAgentId}`); }}
+      className="text-[11px] font-bold text-foreground leading-tight cursor-pointer hover:underline"
+      title={`Open ${displayName}'s page`}
+    >
+      {displayName}
+    </button>
+  ) : (
+    <span className="text-[11px] font-bold text-foreground leading-tight">{displayName}</span>
+  );
 
   const [messages, setMessages] = useState<TranscriptMessage[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -470,16 +512,10 @@ export function SubagentInlineTranscript({
       <div className="flex items-start gap-3 mt-2">
         {/* Pop only while live (a spawn warming up); re-expanding a finished
             subagent's empty transcript stays still. */}
-        <img
-          src={avatarUrl}
-          alt={displayName}
-          onError={handleAvatarError(agent ?? { name: displayName })}
-          className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${isRunning ? "animate-avatar-pop" : ""}`}
-          draggable={false}
-        />
+        {avatarButton(isRunning ? "animate-avatar-pop" : "")}
         <div className="flex-1 min-w-0 pt-3">
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-bold text-foreground leading-tight">{displayName}</span>
+            {nameLink}
             {isRunning && (
               <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
             )}
@@ -511,16 +547,10 @@ export function SubagentInlineTranscript({
         const hasTextSegment = segments.some((s) => s.kind === "text");
         const turnHeader = !hasTextSegment ? (
           <div key={`m${msgIdx}-header`} className="relative flex items-start gap-3 before:content-[''] before:absolute before:-left-4 before:top-6 before:w-2 before:h-2 before:rounded-full before:bg-muted-foreground/40 before:ring-[9px] before:ring-background">
-            <img
-              src={avatarUrl}
-              alt={displayName}
-              onError={handleAvatarError(agent ?? { name: displayName })}
-              className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${avatarPopClass(message.timestamp)}`}
-              draggable={false}
-            />
+            {avatarButton(avatarPopClass(message.timestamp))}
             <div className="flex-1 min-w-0 pt-3">
               <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-foreground leading-tight">{displayName}</span>
+                {nameLink}
                 {isRunning && isLiveTurn && (
                   <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
                 )}
@@ -534,16 +564,10 @@ export function SubagentInlineTranscript({
           if (seg.kind === "text") {
             return (
               <div key={`m${msgIdx}-s${segIdx}`} className="relative flex items-start gap-3 before:content-[''] before:absolute before:-left-4 before:top-6 before:w-2 before:h-2 before:rounded-full before:bg-muted-foreground/40 before:ring-[9px] before:ring-background">
-                <img
-                  src={avatarUrl}
-                  alt={displayName}
-                  onError={handleAvatarError(agent ?? { name: displayName })}
-                  className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${avatarPopClass(message.timestamp)}`}
-                  draggable={false}
-                />
+                {avatarButton(avatarPopClass(message.timestamp))}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 pt-3">
-                    <span className="text-[11px] font-bold text-foreground leading-tight">{displayName}</span>
+                    {nameLink}
                     {isRunning && isLastOverall && (
                       <span className="inline-flex w-1.5 h-1.5 rounded-full bg-brand-icon animate-pulse" aria-label="working" />
                     )}

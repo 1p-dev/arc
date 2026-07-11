@@ -25,8 +25,8 @@ export default function DebugSessions() {
         {!selected && (
           <PageHeader
             icon={Boxes}
-            title="Sessions"
-            description="Every agent session the gateway has loaded. Click a row to inspect its transcript, model, and tool calls."
+            title="Conversations"
+            description="Every agent conversation the gateway has loaded. Click a row to inspect its transcript, model, and tool calls."
           />
         )}
         <div className="flex-1 min-h-0">

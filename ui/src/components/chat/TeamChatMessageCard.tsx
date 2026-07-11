@@ -3,13 +3,15 @@
 // but it is NOT operator content. Renders exactly like a normal assistant
 // reply -- the sending agent's avatar, name, and layout -- with a tinted body
 // so it reads as a teammate speaking rather than this session's own agent,
-// and a "via session" footer link (in the model-name slot, before the copy
-// button) to the sender's session. Routed here by UserMessage via
+// and a "from conversation" footer link (in the model-name slot, before the copy
+// button) to the sender's session. Avatars and names open the AGENT's page;
+// only the footer link routes to the session. Routed here by UserMessage via
 // `metadata.custom.interSession` (gateway `provenance.kind === "inter_session"`).
 import { memo, useContext, useMemo } from "react";
 import { ArrowRight } from "lucide-react";
 import { MessagePrimitive } from "@assistant-ui/react";
 import { useNavigate } from "react-router-dom";
+import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
@@ -30,7 +32,7 @@ export interface TeamChatMessageCardProps {
   sourceSessionKey?: string;
   text: string;
   createdAt?: Date;
-  /** Small coloured note in the footer (before "via session"), e.g. a
+  /** Small coloured note in the footer (before "from conversation"), e.g. a
    *  subagent task outcome: "Task completed — Team chat test". */
   statusNote?: TeamChatStatusNote;
   /** First-class thread metadata. Legacy callers may still pass only
@@ -113,13 +115,19 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const navigate = useNavigate();
   const squeezed = useContext(CompactLayoutContext);
   const agents = useAgentList();
+  // Marker-parsed records (CLI transcripts, see parseTeamChatModelText in
+  // message-converter) name only the OTHER end -- the blank side is this
+  // chat's own agent. `||` (not `??`) so empty-string ids fall through.
+  const { agentName: currentAgentId } = useChatComposer();
   const isOutgoing = teamChat?.direction === "outgoing";
-  const sourceSessionKey = teamChat?.fromSessionKey ?? legacySourceSessionKey;
+  const sourceSessionKey = teamChat?.fromSessionKey || legacySourceSessionKey;
   const destinationSessionKey = teamChat?.toSessionKey;
   const parsedSourceSession = parseSourceSession(sourceSessionKey);
   const parsedDestinationSession = parseSourceSession(destinationSessionKey);
-  const sourceAgentId = teamChat?.fromAgentId ?? parsedSourceSession.agentId;
-  const destinationAgentId = teamChat?.toAgentId ?? parsedDestinationSession.agentId;
+  const sourceAgentId =
+    teamChat?.fromAgentId || parsedSourceSession.agentId || (isOutgoing ? currentAgentId || null : null);
+  const destinationAgentId =
+    teamChat?.toAgentId || parsedDestinationSession.agentId || (isOutgoing ? null : currentAgentId || null);
   const agentsById = useMemo(
     () => new Map(agents.map((agent) => [agent.id, agent])),
     [agents],
@@ -150,13 +158,13 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       : teamChat?.notice === "thread_closed"
         ? { label: "Thread closed", tone: "warn" }
         : statusNote;
-  const routeLabel = isOutgoing ? "to session" : "via session";
+  const routeLabel = isOutgoing ? "to conversation" : "from conversation";
   const destinationAvatar = (
     <img
       src={destinationAvatarUrl}
       alt={`${destinationDisplayName} avatar`}
       onError={handleAvatarError(destinationAgent)}
-      className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
+      className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
       draggable={false}
     />
   );
@@ -168,16 +176,29 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
           "Team chat"
         ) : isOutgoing ? (
           <>
-            <span className="truncate">{senderDisplayName}</span>
-            <span className="sr-only">to</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-            {path ? (
+            {sourceAgentId ? (
               <button
                 type="button"
-                onClick={() => navigate(path)}
-                aria-label={`Open ${destinationDisplayName}'s session`}
-                title={`Open ${destinationDisplayName}'s session`}
-                className="relative shrink-0 rounded-full transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                onClick={() => navigate(`/agents/${sourceAgentId}`)}
+                className="truncate cursor-pointer hover:underline"
+                title={`Open ${senderDisplayName}'s page`}
+              >
+                {senderDisplayName}
+              </button>
+            ) : (
+              <span className="truncate">{senderDisplayName}</span>
+            )}
+            <span className="sr-only">to</span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {/* Avatar and name open the AGENT's page like every other avatar;
+                the footer's "to conversation" link carries the session redirect. */}
+            {destinationAgentId ? (
+              <button
+                type="button"
+                onClick={() => navigate(`/agents/${destinationAgentId}`)}
+                aria-label={`Open ${destinationDisplayName}'s page`}
+                title={`Open ${destinationDisplayName}'s page`}
+                className="group relative shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 <span aria-hidden="true" className="absolute -inset-1.5 rounded-full" />
                 {destinationAvatar}
@@ -185,8 +206,30 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
             ) : (
               destinationAvatar
             )}
-            <span className="truncate">{destinationDisplayName}</span>
+            {/* ml-1.5 tops up the row's gap-1.5 so avatar→name reads as the
+                same 12px rhythm as the main avatar→name pairing. */}
+            {destinationAgentId ? (
+              <button
+                type="button"
+                onClick={() => navigate(`/agents/${destinationAgentId}`)}
+                className="ml-1.5 truncate cursor-pointer hover:underline"
+                title={`Open ${destinationDisplayName}'s page`}
+              >
+                {destinationDisplayName}
+              </button>
+            ) : (
+              <span className="ml-1.5 truncate">{destinationDisplayName}</span>
+            )}
           </>
+        ) : sourceAgentId ? (
+          <button
+            type="button"
+            onClick={() => navigate(`/agents/${sourceAgentId}`)}
+            className="truncate cursor-pointer hover:underline"
+            title={`Open ${senderDisplayName}'s page`}
+          >
+            {senderDisplayName}
+          </button>
         ) : (
           senderDisplayName
         )}
@@ -235,13 +278,31 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   return (
     <div className="flex items-start gap-3">
       {!squeezed && (
-        <img
-          src={senderAvatarUrl}
-          alt={senderDisplayName}
-          onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-          className="mt-3 h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
-          draggable={false}
-        />
+        sourceAgentId ? (
+          <button
+            type="button"
+            onClick={() => navigate(`/agents/${sourceAgentId}`)}
+            className="group mt-3 shrink-0 rounded-full cursor-pointer"
+            title={`Open ${senderDisplayName}'s page`}
+            aria-label={`Open ${senderDisplayName}'s page`}
+          >
+            <img
+              src={senderAvatarUrl}
+              alt={senderDisplayName}
+              onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
+              className="h-8 w-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
+              draggable={false}
+            />
+          </button>
+        ) : (
+          <img
+            src={senderAvatarUrl}
+            alt={senderDisplayName}
+            onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
+            className="mt-3 h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
+            draggable={false}
+          />
+        )
       )}
       {embedded ? (
         <div className="group flex-1 min-w-0">{inner}</div>

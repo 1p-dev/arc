@@ -30,7 +30,7 @@ const COMMANDS: SlashCommand[] = [
   { command: "/usage", description: "Show token usage (off/tokens/full/cost)", category: "tools" },
 
   // Info
-  { command: "/status", description: "Show current session status", category: "info", standalone: true },
+  { command: "/status", description: "Show current conversation status", category: "info", standalone: true },
   { command: "/commands", description: "List all commands", category: "info", standalone: true },
   { command: "/context", description: "Show context usage", category: "info", standalone: true },
   { command: "/whoami", description: "Show your sender identity", category: "info", standalone: true },
@@ -38,7 +38,7 @@ const COMMANDS: SlashCommand[] = [
 ];
 
 const CATEGORY_LABELS: Record<string, string> = {
-  session: "Session",
+  session: "Conversation",
   model: "Model",
   tools: "Tools",
   info: "Info",

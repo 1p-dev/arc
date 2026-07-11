@@ -2,6 +2,7 @@
 // tool-call segments and renders each, with thinking + artifact indicators.
 
 import { Fragment, memo, useContext, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import {
   TeamChatMessageCard,
@@ -148,6 +149,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
     return agents.find((a) => a.id === aid) ?? { id: aid ?? "main" };
   }, [agents, agentName, message.metadata]);
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
+  const navigate = useNavigate();
   const senderDisplayName = (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name
     ?? (senderAgent as { name?: string }).name
     ?? (senderAgent as { id?: string }).id
@@ -207,17 +209,32 @@ export const AssistantMessage = memo(function AssistantMessage() {
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
           the name -- the narrow column has no room for it. */}
       {!squeezed && (
-        <img
-          src={senderAvatarUrl}
-          alt={senderDisplayName}
-          onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-          className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`}
-          draggable={false}
-        />
+        <button
+          type="button"
+          onClick={() => navigate(`/agents/${senderAgent.id}`)}
+          className="group shrink-0 mt-3 rounded-full cursor-pointer"
+          title={`Open ${senderDisplayName}'s page`}
+          aria-label={`Open ${senderDisplayName}'s page`}
+        >
+          <img
+            src={senderAvatarUrl}
+            alt={senderDisplayName}
+            onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
+            className={`w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition ${avatarPopClass(message.createdAt)}`}
+            draggable={false}
+          />
+        </button>
       )}
       <MessagePrimitive.Root className="group flex-1 min-w-0">
         <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
-          {senderDisplayName}
+          <button
+            type="button"
+            onClick={() => navigate(`/agents/${senderAgent.id}`)}
+            className="cursor-pointer hover:underline"
+            title={`Open ${senderDisplayName}'s page`}
+          >
+            {senderDisplayName}
+          </button>
         </div>
         <div className="text-foreground pb-3 text-base">
           {isCompacting ? (

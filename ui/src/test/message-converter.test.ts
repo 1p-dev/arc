@@ -297,6 +297,53 @@ describe("message-converter typed team chat", () => {
     expect(converted[0].role).toBe("assistant");
     expect(converted[0].metadata?.custom).toMatchObject({ teamChat: outgoing });
   });
+
+  it("parses the CLI model-text marker block into a record and strips it from display", () => {
+    // CLI-provider transcripts persist buildTeamChatModelText output verbatim,
+    // with no structured teamChat record attached.
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content:
+          '[Team chat: you sent this to agent "main"]\n[thread=thread-9 run=run-9 state=paused]\n\nPing from the aa channel',
+        __openclaw: { seq: 50 },
+      },
+      {
+        role: "user",
+        content:
+          '[Team chat: message from agent "researcher", not the operator]\n[thread=thread-9]\n\nPong back',
+        __openclaw: { seq: 51 },
+      },
+    ]);
+    expect(mapped[0].content).toBe("Ping from the aa channel");
+    expect(mapped[0].teamChat).toMatchObject({
+      direction: "outgoing",
+      toAgentId: "main",
+      threadId: "thread-9",
+      runId: "run-9",
+      paused: true,
+    });
+    expect(mapped[1].content).toBe("Pong back");
+    expect(mapped[1].teamChat).toMatchObject({
+      direction: "incoming",
+      fromAgentId: "researcher",
+      threadId: "thread-9",
+    });
+  });
+
+  it("prefers an attached record over marker parsing but still strips the block", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content:
+          '[Team chat: message from agent "researcher", not the operator]\n[thread=thread-1 run=run-1]\n\nExact answer',
+        teamChat: incoming,
+        __openclaw: { seq: 52 },
+      },
+    ]);
+    expect(mapped[0].content).toBe("Exact answer");
+    expect(mapped[0].teamChat).toEqual(incoming);
+  });
 });
 
 describe("message-converter user command display cleaning", () => {

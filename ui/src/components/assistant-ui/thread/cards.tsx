@@ -3,7 +3,7 @@
 // system-event badges (sentry, reminder, job completion, cron, abort).
 
 import { useContext, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
   Bell,
@@ -134,6 +134,7 @@ export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) =
  *  toggle, the event bubbles expand on click (and each event keeps its own
  *  preview/full-result expansion inside). */
 export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => {
+  const navigate = useNavigate();
   const storeKey = `internal-${data.events.map((e) => e.task).join(",")}`;
   const [expandedIdx, setExpandedIdx] = useCardExpanded(storeKey);
   const [open, setOpen] = useState(false);
@@ -193,19 +194,41 @@ export const InternalEventCard = ({ data }: { data: ParsedInternalContext }) => 
                 }}
               >
                 {agentAvatar ? (
-                  <img
-                    src={agentAvatar}
-                    alt={agentDisplayName ?? ""}
-                    className="w-8 h-8 rounded-full object-cover shrink-0 ring-2 ring-card shadow-sm"
-                    draggable={false}
-                  />
+                  // Avatar and name open the agent's page like every other
+                  // chat avatar; stopPropagation keeps the row's own
+                  // expand-result click out of the way.
+                  <button
+                    type="button"
+                    onClick={(e) => { e.stopPropagation(); navigate(`/agents/${ev.agentId}`); }}
+                    className="group shrink-0 rounded-full cursor-pointer"
+                    title={`Open ${agentDisplayName}'s page`}
+                    aria-label={`Open ${agentDisplayName}'s page`}
+                  >
+                    <img
+                      src={agentAvatar}
+                      alt={agentDisplayName ?? ""}
+                      className="w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
+                      draggable={false}
+                    />
+                  </button>
                 ) : (
                   <div className="w-8 h-8 rounded-full bg-muted shrink-0" />
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     {agentDisplayName && (
-                      <span className="text-[11px] font-bold text-foreground leading-tight">{agentDisplayName}</span>
+                      ev.agentId ? (
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); navigate(`/agents/${ev.agentId}`); }}
+                          className="text-[11px] font-bold text-foreground leading-tight cursor-pointer hover:underline"
+                          title={`Open ${agentDisplayName}'s page`}
+                        >
+                          {agentDisplayName}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-bold text-foreground leading-tight">{agentDisplayName}</span>
+                      )
                     )}
                     <span className="text-[11px] text-muted-foreground truncate max-w-[260px]">{ev.task}</span>
                     <span className={`ml-auto shrink-0 px-1.5 py-0.5 rounded text-[11px] font-medium ${style.bg} ${style.text}`}>

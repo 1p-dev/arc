@@ -154,12 +154,12 @@ const OBSERVE_ASSIST_DEF = defineAssist({
   summary:
     "The Observe page has two tabs. Trace is a viewer over captured agent turns — provider and model, the exact " +
     "system prompt, the last user turn, the full set of tools the agent had (name, description, and schema), and " +
-    "input/output token counts. Sessions is the full raw-transcript inspector over every gateway session: each " +
+    "input/output token counts. Conversations is the full raw-transcript inspector over every gateway conversation: each " +
     "message with its raw per-message metadata (real provider usage, model, stop reason, provenance, system-entry " +
     "data, tool calls), with endless scroll. It is a diagnostic for seeing what an agent actually received and did.",
   context:
     "This is a developer-facing diagnostic (shown only when development mode is on). Trace captures appear " +
-    "automatically after any agent answers a prompt — there is nothing to configure. Sessions lists every session " +
+    "automatically after any agent answers a prompt — there is nothing to configure. Conversations lists every conversation " +
     "the gateway has loaded; click a row to read its full transcript. Use it to answer 'what did this agent get " +
     "sent and what did it do' questions. If it says the gateway plugin is not loaded, the capture/session backend " +
     "is unavailable until the plugin is rebuilt and the gateway restarted. For token spend across the platform, " +
@@ -313,7 +313,7 @@ export default function Observe() {
               Trace
             </TabsTrigger>
             <TabsTrigger variant="underline" value="sessions">
-              Sessions
+              Conversations
             </TabsTrigger>
           </TabsList>
 
@@ -479,10 +479,10 @@ export default function Observe() {
                       </Card>
                     ) : (
                       <>
-                        {/* Session metadata card */}
+                        {/* Conversation metadata card */}
                         <Card>
                           <CardHeader>
-                            <CardTitle>Session</CardTitle>
+                            <CardTitle>Conversation</CardTitle>
                             <CardDescription>
                               <span className="font-mono break-all">
                                 {capture.sessionKey ?? "(no sessionKey)"}

@@ -408,7 +408,7 @@ export function SessionList({
           <Input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Filter loaded sessions..."
+            placeholder="Filter loaded conversations..."
             className="pl-9 h-9"
           />
           {filter && (
@@ -954,7 +954,7 @@ export function SessionDetailView({
           <ArrowLeft className="w-4 h-4 mr-2" />
           Back
         </Button>
-        <p className="text-muted-foreground">Failed to load session.</p>
+        <p className="text-muted-foreground">Failed to load conversation.</p>
       </div>
     );
   }

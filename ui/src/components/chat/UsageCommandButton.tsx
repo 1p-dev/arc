@@ -24,14 +24,14 @@ const COMMANDS: SlashCommand[] = [
   { command: "/elevated", description: "Toggle elevated mode", category: "tools" },
   { command: "/usage", description: "Show token usage", category: "tools" },
   { command: "/skill", description: "Run a skill by name", category: "tools" },
-  { command: "/status", description: "Show session status", category: "info" },
+  { command: "/status", description: "Show conversation status", category: "info" },
   { command: "/commands", description: "List all commands", category: "info" },
   { command: "/context", description: "Show context usage", category: "info" },
   { command: "/whoami", description: "Show your sender identity", category: "info" },
 ];
 
 const CATEGORY_LABELS: Record<string, string> = {
-  session: "Session",
+  session: "Conversation",
   model: "Model",
   tools: "Tools",
   info: "Info",

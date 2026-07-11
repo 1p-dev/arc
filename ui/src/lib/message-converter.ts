@@ -277,6 +277,50 @@ function stripHiddenMarkers(text: string): string {
 }
 
 /**
+ * Model-facing team-chat delivery block, as composed by the gateway's
+ * buildTeamChatModelText:
+ *
+ *   [Team chat: you sent this to agent "X"]      (or "message from agent
+ *   [thread=<id> run=<id> state=paused]           ...", or "notice")
+ *
+ *   <message>
+ *
+ * Embedded-runner sessions compose this at request time and store the plain
+ * message with a structured `teamChat` record. CLI-provider sessions hand the
+ * composed text to the CLI as the prompt itself, so their transcripts persist
+ * the marker block verbatim with NO record attached -- rendered raw, it leaks
+ * model-facing plumbing into the chat. Parse it back into a record so those
+ * transcripts render the same team-chat card, and strip the block from display.
+ */
+const TEAM_CHAT_MODEL_TEXT_RE =
+  /^\[Team chat(?:: you sent this to agent "([^"]+)"|: message from agent "([^"]+)", not the operator| notice)\]\n\[thread=([^\s\]]+)([^\]]*)\]\n*/;
+
+function parseTeamChatModelText(
+  text: string,
+): { text: string; record: UiTeamChatRecord } | null {
+  const m = text.match(TEAM_CHAT_MODEL_TEXT_RE);
+  if (!m) return null;
+  const [, toAgent, fromAgent, threadId, metaRest] = m;
+  const runId = metaRest.match(/\brun=(\S+)/)?.[1];
+  const paused = /\bstate=paused\b/.test(metaRest);
+  return {
+    text: text.slice(m[0].length),
+    record: {
+      threadId,
+      // The marker names only the OTHER end; TeamChatMessageCard fills the
+      // blank side from the current chat's agent.
+      fromAgentId: fromAgent ?? "",
+      fromSessionKey: "",
+      toAgentId: toAgent ?? "",
+      deliveryMode: "next-turn",
+      direction: toAgent ? "outgoing" : fromAgent ? "incoming" : "notice",
+      runId,
+      ...(paused ? { paused: true } : {}),
+    },
+  };
+}
+
+/**
  * Canonical mapper: raw gateway history records (from `chat.history` or
  * `chat.history.page`, which share a shape) → `RawChatMessage[]`. Strips
  * clientId and site-context markers, preserves model/usage, toolResult
@@ -436,6 +480,17 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
 
     const teamChat = readTeamChatRecord((msg as Record<string, unknown>).teamChat);
     if (teamChat) entry.teamChat = teamChat;
+
+    // CLI-provider transcripts persist the model-facing marker block as the
+    // user message text (see parseTeamChatModelText). Strip it from display
+    // always; synthesize the record only when none is attached.
+    if (role === "user" && typeof entry.content === "string") {
+      const parsedModelText = parseTeamChatModelText(entry.content);
+      if (parsedModelText) {
+        entry.content = parsedModelText.text;
+        if (!entry.teamChat) entry.teamChat = parsedModelText.record;
+      }
+    }
 
     // Team chat (inter-session) provenance travels on the raw stored message
     // (like `openclawSystem` above), so it survives every wire path -- core
