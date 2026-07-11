@@ -7,8 +7,12 @@
 // agents.defaults.model.*, agents.list[*].*, channels.modelByChannel.*,
 // compaction.model, heartbeat.model, etc. that references a curated
 // provider but a model id not in that provider's CURATED_* list is
-// considered stale and gets rewritten to the provider's flagship (first
-// entry in CURATED_*_MODELS).
+// considered stale and gets rewritten to the provider's flagship -- its
+// `recommended: true` row via recommendedModelForProvider, NOT the first entry
+// in CURATED_*_MODELS. Those arrays are presentation-ordered (Anthropic leads
+// with Fable 5 for capability-first display), so array[0] is not the routing
+// default; rewriting to it would silently escalate a stale Anthropic pin from
+// the recommended Opus 4.8 to Fable 5 at 2x the price.
 //
 // Why this exists: when Anthropic deprecates 4.6 or OpenAI retires gpt-5,
 // any agent or channel pinned to that id would fail at request time. Auto-
@@ -45,6 +49,7 @@ import {
   CURATED_ANTHROPIC_MODELS,
   CURATED_CODEX_MODELS,
   CURATED_OPENAI_MODELS,
+  recommendedModelForProvider,
 } from "openclaw/plugin-sdk/curated-models";
 import { isRemovedModel } from "./removed-models.js";
 
@@ -58,15 +63,17 @@ interface ProviderInfo {
 const PROVIDERS: Record<string, ProviderInfo> = {
   anthropic: {
     curated: new Set(CURATED_ANTHROPIC_MODELS),
-    flagship: [...CURATED_ANTHROPIC_MODELS][0] ?? null,
+    flagship: recommendedModelForProvider("anthropic"),
   },
   openai: {
     curated: new Set(CURATED_OPENAI_MODELS),
-    flagship: CURATED_OPENAI_MODELS[0] ?? null,
+    flagship: recommendedModelForProvider("openai"),
   },
   "openai-codex": {
+    // CURATED keys the codex provider as "codex" (the config/provider id is
+    // "openai-codex").
     curated: new Set(CURATED_CODEX_MODELS),
-    flagship: CURATED_CODEX_MODELS[0] ?? null,
+    flagship: recommendedModelForProvider("codex"),
   },
 };
 

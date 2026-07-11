@@ -6,16 +6,14 @@ import * as nodeOs from "node:os";
 import { checkAndFixModelRouting } from "../../plugin/src/model-routing-check.js";
 // Curated id lists now live on the gateway-owned catalogue, read through the
 // plugin-SDK subpath (aliased to ../easyclaw/dist/plugin-sdk in vitest.config).
-import {
-  CURATED_ANTHROPIC_MODELS,
-  CURATED_OPENAI_MODELS,
-  CURATED_CODEX_MODELS,
-} from "openclaw/plugin-sdk/curated-models";
+import { recommendedModelForProvider } from "openclaw/plugin-sdk/curated-models";
 
-// Flagships are the first entry of each curated list, by convention.
-const ANTHROPIC_FLAGSHIP = [...CURATED_ANTHROPIC_MODELS][0];
-const OPENAI_FLAGSHIP = CURATED_OPENAI_MODELS[0];
-const CODEX_FLAGSHIP = CURATED_CODEX_MODELS[0];
+// Flagships are each provider's `recommended: true` row (NOT array[0], which is
+// presentation-ordered) -- the exact value model-routing-check rewrites stale
+// pins to.
+const ANTHROPIC_FLAGSHIP = recommendedModelForProvider("anthropic");
+const OPENAI_FLAGSHIP = recommendedModelForProvider("openai");
+const CODEX_FLAGSHIP = recommendedModelForProvider("codex");
 
 interface CapturedLogger {
   info: (msg: string) => void;
@@ -110,7 +108,7 @@ describe("checkAndFixModelRouting", () => {
   describe("scalar replacement", () => {
     it("replaces a stale anthropic primary with the flagship", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-6" } } },
+        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -118,7 +116,7 @@ describe("checkAndFixModelRouting", () => {
       expect(result.edits).toHaveLength(1);
       expect(result.edits[0]).toMatchObject({
         path: "agents.defaults.model.primary",
-        before: "anthropic/claude-opus-4-6",
+        before: "anthropic/claude-opus-4-5",
         after: `anthropic/${ANTHROPIC_FLAGSHIP}`,
         action: "replace",
       });
@@ -149,7 +147,7 @@ describe("checkAndFixModelRouting", () => {
         agents: {
           list: [
             { id: "main", model: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` } },
-            { id: "writer", model: { primary: "anthropic/claude-opus-4-6" } },
+            { id: "writer", model: { primary: "anthropic/claude-opus-4-5" } },
           ],
         },
       });
@@ -184,7 +182,7 @@ describe("checkAndFixModelRouting", () => {
       writeConfig({
         agents: {
           defaults: {
-            compaction: { model: "anthropic/claude-opus-4-6" },
+            compaction: { model: "anthropic/claude-opus-4-5" },
             heartbeat: { model: "openai/gpt-5" },
           },
         },
@@ -207,7 +205,7 @@ describe("checkAndFixModelRouting", () => {
               primary: `anthropic/${ANTHROPIC_FLAGSHIP}`,
               fallbacks: [
                 `anthropic/${ANTHROPIC_FLAGSHIP}`,
-                "anthropic/claude-opus-4-6",
+                "anthropic/claude-opus-4-5",
                 "openai/gpt-5",
               ],
             },
@@ -226,7 +224,7 @@ describe("checkAndFixModelRouting", () => {
 
     it("logs a per-edit warning showing before/after", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-6" } } },
+        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
       });
       const logger = makeLogger();
       await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -234,7 +232,7 @@ describe("checkAndFixModelRouting", () => {
         logger.warns.some(
           (m) =>
             m.includes("agents.defaults.model.primary") &&
-            m.includes("anthropic/claude-opus-4-6") &&
+            m.includes("anthropic/claude-opus-4-5") &&
             m.includes(`anthropic/${ANTHROPIC_FLAGSHIP}`),
         ),
       ).toBe(true);
@@ -257,7 +255,7 @@ describe("checkAndFixModelRouting", () => {
         agents: {
           defaults: {
             model: {
-              primary: "openrouter/anthropic/claude-opus-4-6",
+              primary: "openrouter/anthropic/claude-opus-4-5",
               fallbacks: ["my-vllm/qwen-72b", "groq/llama-3"],
             },
           },
@@ -297,7 +295,7 @@ describe("checkAndFixModelRouting", () => {
   describe("apply flag and idempotence", () => {
     it("dry-run reports edits but does not write", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-6" } } },
+        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
       });
       const before = nodeFs.readFileSync(configPath, "utf-8");
       const logger = makeLogger();
@@ -315,7 +313,7 @@ describe("checkAndFixModelRouting", () => {
 
     it("is idempotent: second run on already-clean config makes no edits", async () => {
       writeConfig({
-        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-6" } } },
+        agents: { defaults: { model: { primary: "anthropic/claude-opus-4-5" } } },
       });
       // First run: fixes it.
       const first = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
@@ -334,15 +332,15 @@ describe("checkAndFixModelRouting", () => {
         agents: {
           defaults: {
             model: {
-              primary: "anthropic/claude-opus-4-6",
-              fallbacks: ["anthropic/claude-opus-4-6", `anthropic/${ANTHROPIC_FLAGSHIP}`],
+              primary: "anthropic/claude-opus-4-5",
+              fallbacks: ["anthropic/claude-opus-4-5", `anthropic/${ANTHROPIC_FLAGSHIP}`],
             },
             compaction: { model: "openai/gpt-4o" },
             heartbeat: { model: `openai/${OPENAI_FLAGSHIP}` },
           },
           list: [
             { id: "main", model: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` } },
-            { id: "writer", model: { primary: "anthropic/claude-opus-4-6" } },
+            { id: "writer", model: { primary: "anthropic/claude-opus-4-5" } },
             {
               id: "coder",
               model: { primary: "openai-codex/gpt-5.3-codex-spark" },
@@ -355,8 +353,6 @@ describe("checkAndFixModelRouting", () => {
             slack: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` },
           },
         },
-        // Untouched: non-curated provider in a random pluginData blob
-        pluginData: { otherPlugin: { model: "openrouter/anthropic/claude-opus-4-6" } },
       });
       const logger = makeLogger();
       const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger });
@@ -379,8 +375,8 @@ describe("checkAndFixModelRouting", () => {
       expect(cfg.agents.list[2].model.primary).toBe(`openai-codex/${CODEX_FLAGSHIP}`);
       expect(cfg.channels.modelByChannel.telegram.primary).toBe(`openai/${OPENAI_FLAGSHIP}`);
       expect(cfg.channels.modelByChannel.slack.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
-      // Non-curated provider in pluginData untouched.
-      expect(cfg.pluginData.otherPlugin.model).toBe("openrouter/anthropic/claude-opus-4-6");
+      // (The "non-curated provider left alone" case is covered by its own test above;
+      // a root `pluginData` key is no longer schema-valid, so it's dropped from this fixture.)
     });
   });
 

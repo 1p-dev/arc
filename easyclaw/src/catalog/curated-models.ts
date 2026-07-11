@@ -1950,6 +1950,26 @@ export const CURATED_CODEX_MODELS: readonly string[] = CURATED.codex.map((m) => 
 export const CURATED_CLOUD_OLLAMA_MODELS: readonly string[] = CURATED.cloudOllama.map((m) => m.id);
 export const CURATED_ZAI_MODELS: readonly string[] = CURATED.zai.map((m) => m.id);
 
+/**
+ * A provider's ROUTING flagship: the id of its `recommended: true` row (the
+ * catalogue sets exactly one per provider), falling back to array order only
+ * when no row is recommended. This -- NOT `CURATED_*_MODELS[0]` -- is the id a
+ * stale routing pin should be rewritten to. The curated arrays are PRESENTATION-
+ * ordered (Anthropic deliberately leads with Fable 5 for capability-first
+ * display), so array[0] is NOT the routing default: rewriting a stale Anthropic
+ * pin to array[0] would silently swap the recommended Opus 4.8 for Fable 5 at 2x
+ * the price. Mirrors the recommended-row preference of flagshipForProvider,
+ * firstModelByProvider and curatedModelsForRole.
+ */
+export function recommendedModelForProvider(provider: keyof typeof CURATED): string | null {
+  const rows = CURATED[provider];
+  if (!rows || rows.length === 0) {
+    return null;
+  }
+  const recommended = rows.find((m) => m.recommended === true);
+  return (recommended ?? rows[0])?.id ?? null;
+}
+
 // ── Capability lookups ──────────────────────────────────────────────────────
 
 /** Find a curated row by canonical provider id + model id (exact match). */
