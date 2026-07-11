@@ -222,6 +222,13 @@ export function createOpenClawTools(
     createSessionsSendTool({
       agentSessionKey: options?.agentSessionKey,
       agentChannel: options?.agentChannel,
+      agentAccountId: options?.agentAccountId,
+      agentTo: options?.agentTo,
+      agentThreadId: options?.agentThreadId,
+      agentGroupId: options?.agentGroupId,
+      agentGroupChannel: options?.agentGroupChannel,
+      agentGroupSpace: options?.agentGroupSpace,
+      workspaceDir: spawnWorkspaceDir,
       sandboxed: options?.sandboxed,
       config: resolvedConfig,
       loadConfig: loadTeamChatConfig,

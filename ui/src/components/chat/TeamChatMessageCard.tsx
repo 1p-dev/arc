@@ -36,16 +36,16 @@ export interface TeamChatMessageCardProps {
   /** First-class thread metadata. Legacy callers may still pass only
    *  sourceSessionKey while old provenance records remain in history. */
   teamChat?: UiTeamChatRecord;
-  /** Rendered inside another message (e.g. a teammate's waited reply under a
-   *  sessions_send tool pill in an assistant message). Uses a plain div
+  /** Rendered inside another message (for example, a historical waited reply
+   *  under a sessions_send tool pill). Uses a plain div
    *  instead of a second MessagePrimitive.Root, and drops the overflow menu
    *  (it would act on the ENCLOSING message, not this reply). */
   embedded?: boolean;
 }
 
 /** Render historical `sessions_send` replies which lived only inside the tool
- *  result. Current results carry `teamChatReplyPersisted`, because their typed
- *  adjacent transcript record is the single operator-facing card. */
+ *  result. Current acceptance-only results have no reply; typed callback turns
+ *  are the single operator-facing card. */
 export function extractTeammateReplyFromToolResult(
   toolName: string | undefined,
   result: unknown,
@@ -59,8 +59,8 @@ export function extractTeammateReplyFromToolResult(
       sessionKey?: string;
       teamChatReplyPersisted?: boolean;
     };
-    // New sessions_send results persist an adjacent typed team-chat record.
-    // Keep this extractor only for historical results which lack that record.
+    // This marker existed during the historical waited-result transition.
+    // Keep it so those transcripts do not render the same reply twice.
     if (data?.teamChatReplyPersisted === true) return null;
     if (typeof data?.reply === "string" && data.reply.trim()) {
       return {

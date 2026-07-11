@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { BARE_SESSION_RESET_PROMPT } from "../../auto-reply/reply/session-reset-prompt.js";
+import {
+  applyTeamChatToPersistedMessage,
+  type TeamChatRunContext,
+} from "../../sessions/team-chat.js";
 import { agentHandlers } from "./agent.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -302,6 +306,111 @@ async function invokeAgentIdentityGet(
 }
 
 describe("gateway agent handler", () => {
+  it("registers canonical private team-chat reply context for transcript delivery", async () => {
+    primeMainAgentRun();
+    mocks.registerAgentRunContext.mockClear();
+
+    await invokeAgent({
+      message: "Review this",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "team-chat-run-1",
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "researcher",
+          fromSessionKey: "agent:researcher:main",
+          toAgentId: "main",
+          toSessionKey: "agent:main:main",
+          deliveryMode: "wake",
+          direction: "incoming",
+          runId: "provisional-run",
+        },
+        captureReply: true,
+        replyRoute: {
+          deliver: true,
+          channel: "telegram",
+          accountId: "primary",
+          to: "operator-chat",
+          threadId: "42",
+        },
+      },
+    });
+
+    expect(mocks.registerAgentRunContext).toHaveBeenCalledWith("team-chat-run-1", {
+      sessionKey: "agent:main:main",
+      teamChat: expect.objectContaining({
+        captureReply: true,
+        runId: "team-chat-run-1",
+        sessionKey: "agent:main:main",
+        replyRoute: {
+          deliver: true,
+          channel: "telegram",
+          accountId: "primary",
+          to: "operator-chat",
+          threadId: "42",
+        },
+      }),
+    });
+  });
+
+  it("preserves the target run correlation on a queued team-chat callback", async () => {
+    primeMainAgentRun();
+    mocks.agentCommand.mockClear();
+    mocks.registerAgentRunContext.mockClear();
+
+    await invokeAgent({
+      message: "Finished answer",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "team-chat-wake:target-run-1",
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "researcher",
+          fromSessionKey: "agent:researcher:main",
+          toAgentId: "main",
+          toSessionKey: "agent:main:main",
+          deliveryMode: "wake",
+          direction: "incoming",
+          runId: "target-run-1",
+        },
+        captureReply: false,
+        runId: "target-run-1",
+      },
+    });
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        runId: "team-chat-wake:target-run-1",
+        teamChat: expect.objectContaining({
+          captureReply: false,
+          runId: "target-run-1",
+        }),
+      }),
+    );
+
+    expect(mocks.registerAgentRunContext).toHaveBeenCalledWith("team-chat-wake:target-run-1", {
+      sessionKey: "agent:main:main",
+      teamChat: expect.objectContaining({
+        captureReply: false,
+        runId: "target-run-1",
+        sessionKey: "agent:main:main",
+        record: expect.objectContaining({ runId: "target-run-1" }),
+      }),
+    });
+
+    const registered = mocks.registerAgentRunContext.mock.calls.find(
+      ([registeredRunId]) => registeredRunId === "team-chat-wake:target-run-1",
+    )?.[1] as { teamChat?: TeamChatRunContext } | undefined;
+    const persisted = applyTeamChatToPersistedMessage(
+      { role: "user", content: "Finished answer", timestamp: 1 },
+      registered?.teamChat,
+    ) as unknown as { teamChat?: { runId?: string } };
+    expect(persisted.teamChat?.runId).toBe("target-run-1");
+  });
+
   it("preserves ACP metadata from the current stored session entry", async () => {
     const existingAcpMeta = {
       backend: "acpx",

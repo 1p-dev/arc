@@ -93,7 +93,7 @@ describe("sessions tools", () => {
       expect(schema.oneOf).toBeUndefined();
 
       const properties = schema.properties ?? {};
-      const value = properties[prop] as { type?: unknown } | undefined;
+      const value = properties[prop] as { type?: unknown; maximum?: unknown } | undefined;
       expect(value).toBeDefined();
       if (!value) {
         throw new Error(`missing ${toolName} schema prop: ${prop}`);
@@ -108,6 +108,8 @@ describe("sessions tools", () => {
     expect(schemaProp("sessions_list", "activeMinutes").type).toBe("number");
     expect(schemaProp("sessions_list", "messageLimit").type).toBe("number");
     expect(schemaProp("sessions_send", "timeoutSeconds").type).toBe("number");
+    expect(schemaProp("sessions_send", "timeoutSeconds").maximum).toBeUndefined();
+    expect(schemaProp("agent_chat", "timeoutSeconds").maximum).toBeUndefined();
     expect(schemaProp("sessions_spawn", "thinking").type).toBe("string");
     expect(schemaProp("sessions_spawn", "runTimeoutSeconds").type).toBe("number");
     expect(schemaProp("sessions_spawn", "thread").type).toBe("boolean");
@@ -564,46 +566,20 @@ describe("sessions tools", () => {
     expect(details.error).toMatch(/Session not found|No session found/);
   });
 
-  it("sessions_send maps timeoutSeconds onto unified fire-and-forget and wait behavior", async () => {
+  it("sessions_send accepts legacy timeouts without blocking or polling", async () => {
     const calls: Array<{ method?: string; params?: Record<string, unknown> }> = [];
     const requesterKey = "agent:main:main";
     const targetKey = "agent:researcher:subagent:sessions-send-modes";
-    let lastWaitedRunId: string | undefined;
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string; params?: Record<string, unknown> };
       calls.push(request);
       if (request.method === "agent") {
-        const runId = request.params?.message === "background" ? "run-background" : "run-wait";
+        const runId = request.params?.message === "zero" ? "run-zero" : "run-legacy-300";
         return { runId, status: "accepted", acceptedAt: 1234 };
       }
-      if (request.method === "agent.wait") {
-        const runId = typeof request.params?.runId === "string" ? request.params.runId : "";
-        lastWaitedRunId = runId;
-        return runId === "run-background"
-          ? { runId, status: "timeout", endedAt: 1235 }
-          : { runId, status: "ok" };
+      if (request.method === "sessions.list") {
+        return { sessions: [] };
       }
-      if (request.method === "chat.history") {
-        return {
-          messages: [
-            {
-              role: "assistant",
-              content: [{ type: "text", text: "waited answer" }],
-              teamChat: {
-                threadId: "thread-send-modes",
-                fromAgentId: "researcher",
-                fromSessionKey: targetKey,
-                toAgentId: "main",
-                toSessionKey: requesterKey,
-                deliveryMode: "wake",
-                direction: "outgoing",
-                runId: lastWaitedRunId,
-              },
-            },
-          ],
-        };
-      }
-      if (request.method === "sessions.list") return { sessions: [] };
       throw new Error(`unexpected gateway method ${request.method}`);
     });
 
@@ -615,46 +591,42 @@ describe("sessions tools", () => {
       throw new Error("missing sessions_send tool");
     }
 
-    const fire = await tool.execute("call5", {
+    const zero = await tool.execute("call5", {
       sessionKey: targetKey,
-      message: "background",
+      message: "zero",
       timeoutSeconds: 0,
     });
-    expect(fire.details).toMatchObject({
+    expect(zero.details).toMatchObject({
       status: "accepted",
-      runId: "run-background",
+      runId: "run-zero",
       sessionKey: targetKey,
-      delivery: { status: "pending", mode: "announce" },
       teamChatMessages: [
-        { message: "background", teamChat: { direction: "outgoing", runId: "run-background" } },
+        { message: "zero", teamChat: { direction: "outgoing", runId: "run-zero" } },
       ],
     });
-    expect(fire.details).not.toHaveProperty("teamChatReplyPersisted");
-    await vi.waitFor(() => {
-      expect(
-        calls.some(
-          (call) => call.method === "agent.wait" && call.params?.runId === "run-background",
-        ),
-      ).toBe(true);
-    });
+    expect(zero.details).not.toHaveProperty("reply");
+    expect(zero.details).not.toHaveProperty("teamChatReplyPersisted");
+    expect(zero.details).not.toHaveProperty("delivery");
 
-    const waited = await tool.execute("call6", {
+    const legacy = await tool.execute("call6", {
       sessionKey: targetKey,
-      message: "wait",
-      timeoutSeconds: 1,
+      message: "legacy 300",
+      timeoutSeconds: 300,
     });
-    expect(waited.details).toMatchObject({
-      status: "ok",
-      reply: "waited answer",
-      runId: "run-wait",
+    expect(legacy.details).toMatchObject({
+      status: "accepted",
+      runId: "run-legacy-300",
       sessionKey: targetKey,
-      teamChatReplyPersisted: true,
-      delivery: { status: "pending", mode: "announce" },
       teamChatMessages: [
-        { message: "wait", teamChat: { direction: "outgoing", runId: "run-wait" } },
-        { message: "waited answer", teamChat: { direction: "incoming", runId: "run-wait" } },
+        {
+          message: "legacy 300",
+          teamChat: { direction: "outgoing", runId: "run-legacy-300" },
+        },
       ],
     });
+    expect(legacy.details).not.toHaveProperty("reply");
+    expect(legacy.details).not.toHaveProperty("teamChatReplyPersisted");
+    expect(legacy.details).not.toHaveProperty("delivery");
 
     const agentCalls = calls.filter((call) => call.method === "agent");
     expect(agentCalls).toHaveLength(2);
@@ -664,12 +636,16 @@ describe("sessions tools", () => {
         deliver: false,
         lane: "nested",
         inputProvenance: { kind: "inter_session", sourceTool: "oc_agent_chat" },
-        teamChat: { record: { direction: "incoming" }, captureReply: true },
+        teamChat: {
+          record: { direction: "incoming" },
+          captureReply: true,
+          replyRoute: { deliver: false, channel: "webchat" },
+        },
       });
       expect(call.params).not.toHaveProperty("extraSystemPrompt");
     }
-    expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(2);
-    expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(0);
+    expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(0);
     expect(calls.some((call) => call.method === "send")).toBe(false);
   });
 
@@ -686,12 +662,6 @@ describe("sessions tools", () => {
       }
       if (request.method === "agent") {
         return { runId: "run-1", acceptedAt: 123 };
-      }
-      if (request.method === "agent.wait") {
-        return { status: "ok" };
-      }
-      if (request.method === "chat.history") {
-        return { messages: [] };
       }
       return {};
     });
@@ -721,100 +691,78 @@ describe("sessions tools", () => {
     });
   });
 
-  it("sessions_send reports the typed outgoing card while waiting for the exact reply", async () => {
+  it("sessions_send returns the typed outgoing card immediately without polling", async () => {
     const calls: Array<{ method?: string; params?: Record<string, unknown> }> = [];
     const requesterKey = "agent:main:main";
     const targetKey = "agent:researcher:subagent:sessions-send-correlation";
-    let resolveWait: ((value: { status: string }) => void) | undefined;
-    const waitGate = new Promise<{ status: string }>((resolve) => {
-      resolveWait = resolve;
-    });
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string; params?: Record<string, unknown> };
       calls.push(request);
       if (request.method === "agent") {
         return { runId: "run-current", status: "accepted", acceptedAt: 2000 };
       }
-      if (request.method === "agent.wait") return await waitGate;
-      if (request.method === "chat.history") {
-        const record = (runId: string) => ({
-          threadId: "thread-correlation",
-          fromAgentId: "researcher",
-          fromSessionKey: targetKey,
-          toAgentId: "main",
-          toSessionKey: requesterKey,
-          deliveryMode: "wake",
-          direction: "outgoing",
-          runId,
-        });
-        return {
-          messages: [
-            {
-              role: "assistant",
-              content: [{ type: "text", text: "exact reply" }],
-              teamChat: record("run-current"),
-            },
-            {
-              role: "assistant",
-              content: [{ type: "text", text: "newer but unrelated" }],
-              teamChat: record("run-stale"),
-            },
-          ],
-        };
+      if (request.method === "sessions.list") {
+        return { sessions: [] };
       }
-      if (request.method === "sessions.list") return { sessions: [] };
       throw new Error(`unexpected gateway method ${request.method}`);
     });
 
-    const tool = createOpenClawTools({ agentSessionKey: requesterKey }).find(
-      (candidate) => candidate.name === "oc_sessions_send",
-    );
+    const tool = createOpenClawTools({
+      agentSessionKey: requesterKey,
+      agentChannel: "telegram",
+      agentAccountId: "ops",
+      agentTo: "operator-chat",
+      agentThreadId: 42,
+      agentGroupId: "group-1",
+      agentGroupChannel: "telegram",
+      agentGroupSpace: "space-1",
+    }).find((candidate) => candidate.name === "oc_sessions_send");
     expect(tool).toBeDefined();
     if (!tool) {
       throw new Error("missing sessions_send tool");
     }
     const onUpdate = vi.fn();
-    const pending = tool.execute(
+    const result = await tool.execute(
       "call7",
-      { sessionKey: targetKey, message: "find the exact reply" },
+      { sessionKey: targetKey, message: "return after acceptance", timeoutSeconds: 300 },
       undefined,
       onUpdate,
     );
 
-    await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(1));
-    expect(onUpdate.mock.calls[0]?.[0]?.details).toMatchObject({
+    expect(result.details).toMatchObject({
       status: "accepted",
       runId: "run-current",
       teamChatMessages: [
         {
-          message: "find the exact reply",
+          message: "return after acceptance",
           teamChat: { direction: "outgoing", runId: "run-current" },
         },
       ],
     });
-
-    resolveWait?.({ status: "ok" });
-    const result = await pending;
-    expect(result.details).toMatchObject({
-      status: "ok",
-      reply: "exact reply",
-      runId: "run-current",
-      teamChatReplyPersisted: true,
-      teamChatMessages: [
-        { teamChat: { direction: "outgoing", runId: "run-current" } },
-        {
-          message: "exact reply",
-          teamChat: { direction: "incoming", runId: "run-current" },
-        },
-      ],
-    });
+    expect(result.details).not.toHaveProperty("reply");
+    expect(result.details).not.toHaveProperty("teamChatReplyPersisted");
     expect(JSON.stringify(result.content)).not.toContain("teamChatMessages");
+    expect(onUpdate).not.toHaveBeenCalled();
 
     const agentCalls = calls.filter((call) => call.method === "agent");
     expect(agentCalls).toHaveLength(1);
+    expect(agentCalls[0]?.params).toMatchObject({
+      teamChat: {
+        replyRoute: {
+          deliver: true,
+          channel: "telegram",
+          accountId: "ops",
+          to: "operator-chat",
+          threadId: "42",
+          groupId: "group-1",
+          groupChannel: "telegram",
+          groupSpace: "space-1",
+        },
+      },
+    });
     expect(agentCalls[0]?.params).not.toHaveProperty("extraSystemPrompt");
-    expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(1);
-    expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(1);
+    expect(calls.filter((call) => call.method === "agent.wait")).toHaveLength(0);
+    expect(calls.filter((call) => call.method === "chat.history")).toHaveLength(0);
     expect(calls.some((call) => call.method === "send")).toBe(false);
     expect(JSON.stringify(calls)).not.toContain("Agent-to-agent reply step");
     expect(JSON.stringify(calls)).not.toContain("Agent-to-agent announce step");

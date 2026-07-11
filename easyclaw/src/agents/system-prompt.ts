@@ -125,6 +125,7 @@ function buildMessagingSection(params: {
     "## Messaging",
     "- Reply in current session → automatically routes to the source channel (Signal, Telegram, etc.)",
     "- Agent-to-agent messaging → use oc_agent_chat(action=send, agentId|sessionKey|threadId, message)",
+    "- oc_agent_chat send returns after acceptance; the teammate's reply queues back into this session. Use oc_subagents steer only for urgent interruption.",
     "- Sub-agent orchestration → use subagents(action=list|steer|kill)",
     `- Runtime-generated completion events may ask for a user update. Rewrite those in your normal assistant voice and send the update (do not forward raw internal metadata or default to ${SILENT_REPLY_TOKEN}).`,
     "- Never use exec/curl for provider messaging; OpenClaw handles all routing internally.",

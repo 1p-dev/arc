@@ -344,6 +344,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     let spawnedByValue: string | undefined;
     const inputProvenance = normalizeInputProvenance(request.inputProvenance);
     const teamChat = normalizeTeamChatRunContext(request.teamChat);
+    const teamChatRunId =
+      teamChat?.captureReply === false && teamChat.runId ? teamChat.runId : idem;
     const cached = context.dedupe.get(`agent:${idem}`);
     if (cached) {
       respond(cached.ok, cached.payload, cached.error, {
@@ -708,7 +710,18 @@ export const agentHandlers: GatewayRequestHandlers = {
           bestEffortDeliver = true;
         }
       }
-      registerAgentRunContext(idem, { sessionKey: canonicalSessionKey });
+      registerAgentRunContext(idem, {
+        sessionKey: canonicalSessionKey,
+        ...(teamChat
+          ? {
+              teamChat: {
+                ...teamChat,
+                runId: teamChatRunId,
+                sessionKey: canonicalSessionKey,
+              },
+            }
+          : {}),
+      });
     }
 
     const runId = idem;
@@ -912,7 +925,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         teamChat: teamChat
           ? {
               ...teamChat,
-              runId,
+              runId: teamChatRunId,
               sessionKey: resolvedSessionKey,
             }
           : undefined,

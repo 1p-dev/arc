@@ -1,9 +1,8 @@
 import crypto from "node:crypto";
 import type { callGateway } from "../../gateway/call.js";
-import { normalizeAgentId } from "../../routing/session-key.js";
 import type {
-  TeamChatMessageDescriptor,
   TeamChatRecord,
+  TeamChatReplyRoute,
   TeamChatRunContext,
 } from "../../sessions/team-chat.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
@@ -156,8 +155,11 @@ export async function resolveTeamChatThread(params: {
   return { ok: true, oriented, created: opened.created };
 }
 
-function buildRunContext(record: TeamChatRecord): TeamChatRunContext {
-  return { record, captureReply: true };
+function buildRunContext(
+  record: TeamChatRecord,
+  replyRoute: TeamChatReplyRoute,
+): TeamChatRunContext {
+  return { record, captureReply: true, replyRoute };
 }
 
 export async function startTeamChatExchange(params: {
@@ -166,6 +168,7 @@ export async function startTeamChatExchange(params: {
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
   deps: TeamChatRuntimeDeps;
+  replyRoute: TeamChatReplyRoute;
   jobId?: string;
   taskId?: string;
 }): Promise<
@@ -235,7 +238,7 @@ export async function startTeamChatExchange(params: {
             expectsCompletionMessage: false,
             suppressCompletionAnnounce: true,
             inputProvenance: provenance,
-            teamChat: buildRunContext(incoming),
+            teamChat: buildRunContext(incoming, params.replyRoute),
           },
           {
             agentSessionKey: oriented.senderSessionKey,
@@ -264,7 +267,7 @@ export async function startTeamChatExchange(params: {
             channel: INTERNAL_MESSAGE_CHANNEL,
             lane: AGENT_LANE_NESTED,
             inputProvenance: provenance,
-            teamChat: buildRunContext(incoming),
+            teamChat: buildRunContext(incoming, params.replyRoute),
           },
           timeoutMs: 10_000,
         });

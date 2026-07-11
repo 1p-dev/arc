@@ -36,26 +36,8 @@ describe("sessions_send compatibility alias", () => {
     recordTeamChatRun(thread.threadId, "first-contact-complete");
 
     const gateway = vi.fn(async (request: { method: string }) => {
-      if (request.method === "agent") return { runId: "run-2" };
-      if (request.method === "agent.wait") return { status: "ok" };
-      if (request.method === "chat.history") {
-        return {
-          messages: [
-            {
-              role: "assistant",
-              content: [{ type: "text", text: "Alias answer" }],
-              teamChat: {
-                threadId: thread.threadId,
-                fromAgentId: "researcher",
-                fromSessionKey: thread.targetSessionKey,
-                toAgentId: "main",
-                deliveryMode: "wake",
-                direction: "outgoing",
-                runId: "run-2",
-              },
-            },
-          ],
-        };
+      if (request.method === "agent") {
+        return { runId: "run-2" };
       }
       throw new Error(`unexpected method ${request.method}`);
     });
@@ -68,23 +50,25 @@ describe("sessions_send compatibility alias", () => {
     const result = await tool.execute("call-1", {
       agentId: "researcher",
       message: "Use the unified path",
-      timeoutSeconds: 5,
+      timeoutSeconds: 300,
     });
 
     expect(result.details).toMatchObject({
-      status: "ok",
-      reply: "Alias answer",
-      teamChatReplyPersisted: true,
+      status: "accepted",
       thread: { threadId: thread.threadId },
-      teamChatMessages: [
-        { message: "Use the unified path", teamChat: { direction: "outgoing" } },
-        { message: "Alias answer", teamChat: { direction: "incoming" } },
-      ],
+      teamChatMessages: [{ message: "Use the unified path", teamChat: { direction: "outgoing" } }],
     });
+    expect(result.details).not.toHaveProperty("reply");
+    expect(result.details).not.toHaveProperty("teamChatReplyPersisted");
+    expect(gateway).toHaveBeenCalledTimes(1);
     expect(gateway.mock.calls.find(([request]) => request.method === "agent")?.[0]).toMatchObject({
       params: {
         sessionKey: thread.targetSessionKey,
-        teamChat: { record: { threadId: thread.threadId, direction: "incoming" } },
+        teamChat: {
+          captureReply: true,
+          record: { threadId: thread.threadId, direction: "incoming" },
+          replyRoute: { deliver: false, channel: "webchat" },
+        },
       },
     });
   });

@@ -7,6 +7,7 @@ import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { deliverTeamChatTranscriptReply } from "../agents/team-chat/reply-delivery.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
@@ -1009,6 +1010,11 @@ export async function startGatewayServer(
   const transcriptUnsub = minimalTestGateway
     ? null
     : onSessionTranscriptUpdate((update) => {
+        if (update.message !== undefined) {
+          void deliverTeamChatTranscriptReply(update).catch((error) => {
+            log.warn(`team-chat reply delivery failed: ${String(error)}`);
+          });
+        }
         const sessionKey =
           update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
         if (!sessionKey || update.message === undefined) {

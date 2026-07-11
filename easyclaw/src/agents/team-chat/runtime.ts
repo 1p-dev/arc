@@ -1,25 +1,20 @@
 import type { AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
 import { callGateway } from "../../gateway/call.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import type { TeamChatMessageDescriptor, TeamChatRecord } from "../../sessions/team-chat.js";
-import { normalizeTeamChatRecord } from "../../sessions/team-chat.js";
+import { normalizeAgentId } from "../../routing/session-key.js";
+import type { TeamChatMessageDescriptor, TeamChatReplyRoute } from "../../sessions/team-chat.js";
+import { TEAM_CHAT_SYNC_WAIT_MAX_SECONDS } from "../../sessions/team-chat.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
   isDeliverableMessageChannel,
 } from "../../utils/message-channel.js";
-import { AGENT_LANE_NESTED } from "../lanes.js";
 import { spawnSubagentDirect } from "../subagent-spawn.js";
 import { jsonResult, textResult } from "../tools/common.js";
-import { extractAssistantText } from "../tools/sessions-helpers.js";
 import { resolvePingPongTurns } from "../tools/sessions-send-helpers.js";
-import { runSessionsSendA2AFlow } from "../tools/sessions-send-tool.a2a.js";
 import {
   queueTeamChatPost,
   resolveTeamChatThread,
   startTeamChatExchange,
   teamChatThreadStatus,
-  type StartedTeamChatExchange,
   type TeamChatRuntimeDeps,
 } from "./runtime-thread.js";
 import {
@@ -33,9 +28,26 @@ import {
   resumeTeamChatThread,
 } from "./thread-store.js";
 
-const log = createSubsystemLogger("agents/team-chat");
-const TEAM_CHAT_SILENT_REPLIES = new Set(["NO_REPLY", "REPLY_SKIP", "ANNOUNCE_SKIP"]);
-const TEAM_CHAT_BACKGROUND_WAIT_SLICES = 60;
+function buildReplyRoute(options: AgentChatRuntimeOptions): TeamChatReplyRoute {
+  const channel = options.agentChannel;
+  const to = options.agentTo?.trim();
+  const deliver = Boolean(channel && isDeliverableMessageChannel(channel) && to);
+  if (!deliver) {
+    return { deliver: false, channel: INTERNAL_MESSAGE_CHANNEL };
+  }
+  const threadId =
+    options.agentThreadId == null ? undefined : String(options.agentThreadId).trim() || undefined;
+  return {
+    deliver: true,
+    channel,
+    to,
+    accountId: options.agentAccountId?.trim() || undefined,
+    threadId,
+    groupId: options.agentGroupId?.trim() || undefined,
+    groupChannel: options.agentGroupChannel?.trim() || undefined,
+    groupSpace: options.agentGroupSpace?.trim() || undefined,
+  };
+}
 
 function publicResult(
   payload: Record<string, unknown>,
@@ -47,12 +59,11 @@ function publicResult(
   });
 }
 
-async function waitForReply(params: {
+async function waitForRunStatus(params: {
   deps: TeamChatRuntimeDeps;
   runId: string;
-  sessionKey: string;
   timeoutMs: number;
-}): Promise<{ status: string; error?: string; reply?: string; endedAt?: number }> {
+}): Promise<{ status: string; error?: string; endedAt?: number }> {
   try {
     const wait = await params.deps.callGateway<{
       status?: string;
@@ -63,154 +74,15 @@ async function waitForReply(params: {
       params: { runId: params.runId, timeoutMs: params.timeoutMs },
       timeoutMs: params.timeoutMs + 2_000,
     });
-    if (wait?.status !== "ok") {
-      return {
-        status: wait?.status ?? "error",
-        error: wait?.error,
-        endedAt: wait?.endedAt,
-      };
-    }
-    const history = await params.deps.callGateway<{ messages?: unknown[] }>({
-      method: "chat.history",
-      params: { sessionKey: params.sessionKey, limit: 100 },
-      timeoutMs: 10_000,
-    });
-    const messages = Array.isArray(history?.messages) ? history.messages : [];
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      const message = messages[index];
-      if (!message || typeof message !== "object") continue;
-      if ((message as { role?: unknown }).role !== "assistant") continue;
-      const record = normalizeTeamChatRecord((message as { teamChat?: unknown }).teamChat);
-      if (!record || record.runId !== params.runId) continue;
-      const reply = extractAssistantText(message)?.trim();
-      if (reply && !TEAM_CHAT_SILENT_REPLIES.has(reply)) return { status: "ok", reply };
-    }
-    return { status: "ok" };
+    return {
+      status: wait?.status ?? "error",
+      error: wait?.error,
+      endedAt: wait?.endedAt,
+    };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return { status: message.includes("gateway timeout") ? "timeout" : "error", error: message };
   }
-}
-
-async function waitForTerminalReply(params: {
-  deps: TeamChatRuntimeDeps;
-  runId: string;
-  sessionKey: string;
-}): Promise<{ status: string; error?: string; reply?: string; endedAt?: number }> {
-  let waited: { status: string; error?: string; reply?: string; endedAt?: number } = {
-    status: "timeout",
-  };
-  for (let attempt = 0; attempt < TEAM_CHAT_BACKGROUND_WAIT_SLICES; attempt += 1) {
-    waited = await waitForReply({ ...params, timeoutMs: 60_000 });
-    if (waited.status !== "timeout" || waited.endedAt != null) {
-      return waited;
-    }
-  }
-  return waited;
-}
-
-function replyRecord(exchange: StartedTeamChatExchange): TeamChatRecord {
-  return {
-    ...exchange.incoming,
-    fromAgentId: exchange.incoming.toAgentId,
-    fromSessionKey: exchange.incoming.toSessionKey ?? exchange.thread.targetSessionKey,
-    toAgentId: exchange.incoming.fromAgentId,
-    toSessionKey: exchange.incoming.fromSessionKey,
-    direction: "incoming",
-    paused: exchange.pausedAfter || undefined,
-  };
-}
-
-function announceExternal(params: {
-  exchange: StartedTeamChatExchange;
-  message: string;
-  reply: string;
-  options: AgentChatRuntimeOptions;
-}) {
-  void runSessionsSendA2AFlow({
-    targetSessionKey:
-      params.exchange.incoming.toSessionKey ?? params.exchange.thread.targetSessionKey,
-    displayKey: params.exchange.incoming.toSessionKey ?? params.exchange.thread.targetSessionKey,
-    message: params.message,
-    announceTimeoutMs: 30_000,
-    maxPingPongTurns: 0,
-    requesterSessionKey: params.exchange.incoming.fromSessionKey,
-    requesterChannel: params.options.agentChannel,
-    roundOneReply: params.reply,
-  });
-}
-
-async function wakeSender(params: {
-  deps: TeamChatRuntimeDeps;
-  exchange: StartedTeamChatExchange;
-  reply: string;
-  options: AgentChatRuntimeOptions;
-}) {
-  const record = replyRecord(params.exchange);
-  const channel = params.options.agentChannel;
-  const to = params.options.agentTo?.trim();
-  const external = channel && isDeliverableMessageChannel(channel) && to;
-  const accountId = params.options.agentAccountId?.trim();
-  const threadId =
-    params.options.agentThreadId == null ? undefined : String(params.options.agentThreadId).trim();
-  const groupId = params.options.agentGroupId?.trim();
-  const groupChannel = params.options.agentGroupChannel?.trim();
-  const groupSpace = params.options.agentGroupSpace?.trim();
-  await params.deps.callGateway({
-    method: "agent",
-    params: {
-      message: params.reply,
-      sessionKey: record.toSessionKey,
-      idempotencyKey: `team-chat-wake:${params.exchange.runId}`,
-      deliver: Boolean(external),
-      channel: external ? channel : INTERNAL_MESSAGE_CHANNEL,
-      ...(external ? { to } : {}),
-      ...(external && accountId ? { accountId } : {}),
-      ...(external && threadId ? { threadId } : {}),
-      ...(external && groupId ? { groupId } : {}),
-      ...(external && groupChannel ? { groupChannel } : {}),
-      ...(external && groupSpace ? { groupSpace } : {}),
-      lane: AGENT_LANE_NESTED,
-      inputProvenance: {
-        kind: "inter_session",
-        sourceSessionKey: record.fromSessionKey,
-        sourceTool: "oc_agent_chat",
-      },
-      teamChat: { record, captureReply: false },
-    },
-    timeoutMs: 10_000,
-  });
-}
-
-function attachLateReplyDelivery(params: {
-  deps: TeamChatRuntimeDeps;
-  exchange: StartedTeamChatExchange;
-  message: string;
-  options: AgentChatRuntimeOptions;
-}) {
-  void waitForTerminalReply({
-    deps: params.deps,
-    runId: params.exchange.runId,
-    sessionKey: params.exchange.incoming.toSessionKey ?? params.exchange.thread.targetSessionKey,
-  })
-    .then(async (waited) => {
-      if (!waited.reply) return;
-      announceExternal({
-        exchange: params.exchange,
-        message: params.message,
-        reply: waited.reply,
-        options: params.options,
-      });
-      await wakeSender({
-        deps: params.deps,
-        exchange: params.exchange,
-        reply: waited.reply,
-        options: params.options,
-      });
-    })
-    .catch((error) => {
-      log.warn(`team chat background delivery failed: ${String(error)}`);
-    });
 }
 
 export function createAgentChatRuntime(
@@ -221,7 +93,7 @@ export function createAgentChatRuntime(
     callGateway: overrides?.callGateway ?? options.callGateway ?? callGateway,
     spawnSubagent: overrides?.spawnSubagent ?? spawnSubagentDirect,
   };
-  return async (args: Record<string, unknown>, onUpdate?: AgentToolUpdateCallback<unknown>) => {
+  return async (args: Record<string, unknown>, _onUpdate?: AgentToolUpdateCallback<unknown>) => {
     // Tool instances live for the whole embedded attempt, but site_admin can
     // change A2A policy during that attempt. Resolve against the current
     // config for every execution so grants and revocations apply immediately.
@@ -252,7 +124,9 @@ export function createAgentChatRuntime(
       deps,
       turnBudget: requestedBudget,
     });
-    if (!resolved.ok) return resolved.result;
+    if (!resolved.ok) {
+      return resolved.result;
+    }
     const { oriented } = resolved;
 
     if (
@@ -300,7 +174,9 @@ export function createAgentChatRuntime(
     }
     if (action === "set-label") {
       const label = typeof args.newLabel === "string" ? args.newLabel.trim() : "";
-      if (!label) return jsonResult({ status: "error", error: "newLabel is required." });
+      if (!label) {
+        return jsonResult({ status: "error", error: "newLabel is required." });
+      }
       try {
         await deps.callGateway({
           method: "sessions.patch",
@@ -323,13 +199,16 @@ export function createAgentChatRuntime(
     if (action === "wait") {
       const runId =
         (typeof args.runId === "string" && args.runId.trim()) || oriented.thread.lastRunId;
-      if (!runId) return jsonResult({ status: "error", error: "Thread has no run to wait for." });
+      if (!runId) {
+        return jsonResult({ status: "error", error: "Thread has no run to wait for." });
+      }
       const timeoutSeconds =
-        typeof args.timeoutSeconds === "number" ? Math.max(0, args.timeoutSeconds) : 30;
-      const waited = await waitForReply({
+        typeof args.timeoutSeconds === "number" && Number.isFinite(args.timeoutSeconds)
+          ? Math.min(TEAM_CHAT_SYNC_WAIT_MAX_SECONDS, Math.max(0, args.timeoutSeconds))
+          : TEAM_CHAT_SYNC_WAIT_MAX_SECONDS;
+      const waited = await waitForRunStatus({
         deps,
         runId,
-        sessionKey: oriented.recipientSessionKey,
         timeoutMs: Math.floor(timeoutSeconds * 1_000),
       });
       return publicResult({
@@ -344,7 +223,9 @@ export function createAgentChatRuntime(
     }
 
     const message = typeof args.message === "string" ? args.message.trim() : "";
-    if (!message) return jsonResult({ status: "error", error: "message is required." });
+    if (!message) {
+      return jsonResult({ status: "error", error: "message is required." });
+    }
     if (action === "post") {
       const posted = await queueTeamChatPost({
         oriented,
@@ -354,7 +235,9 @@ export function createAgentChatRuntime(
         jobId: typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined,
         taskId: typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined,
       });
-      if (!posted.ok) return posted.result;
+      if (!posted.ok) {
+        return posted.result;
+      }
       return publicResult(
         {
           status: "posted",
@@ -383,16 +266,14 @@ export function createAgentChatRuntime(
       context,
       options,
       deps,
+      replyRoute: buildReplyRoute(options),
       jobId,
       taskId,
     });
-    if (!started.ok) return started.result;
+    if (!started.ok) {
+      return started.result;
+    }
     const exchange = started.exchange;
-    const shouldWait = args.wait === true;
-    const timeoutSeconds =
-      typeof args.timeoutSeconds === "number" && Number.isFinite(args.timeoutSeconds)
-        ? Math.max(0, args.timeoutSeconds)
-        : 30;
     const outgoingDescriptor: TeamChatMessageDescriptor = {
       message,
       teamChat: exchange.outgoing,
@@ -403,64 +284,14 @@ export function createAgentChatRuntime(
       },
     };
 
-    // A synchronous wait deliberately keeps the tool call open until the
-    // correlated reply arrives. Surface the accepted outgoing message through
-    // pi's existing tool-progress channel so an open chat can render it now;
-    // the durable copy still stays adjacent to the eventual tool result.
-    if (shouldWait && timeoutSeconds > 0) {
-      onUpdate?.(
-        publicResult(
-          {
-            status: "accepted",
-            runId: exchange.runId,
-            thread: teamChatThreadStatus(exchange.thread),
-            sessionKey: exchange.incoming.toSessionKey,
-          },
-          [outgoingDescriptor],
-        ),
-      );
-    }
-
-    if (!shouldWait || timeoutSeconds === 0) {
-      attachLateReplyDelivery({ deps, exchange, message, options });
-      return publicResult(
-        {
-          status: "accepted",
-          runId: exchange.runId,
-          thread: teamChatThreadStatus(exchange.thread),
-          sessionKey: exchange.incoming.toSessionKey,
-        },
-        [outgoingDescriptor],
-      );
-    }
-
-    const waited = await waitForReply({
-      deps,
-      runId: exchange.runId,
-      sessionKey: exchange.incoming.toSessionKey ?? exchange.thread.targetSessionKey,
-      timeoutMs: Math.floor(timeoutSeconds * 1_000),
-    });
-    const descriptors: TeamChatMessageDescriptor[] = [outgoingDescriptor];
-    if (waited.reply) {
-      descriptors.push({ message: waited.reply, teamChat: replyRecord(exchange) });
-      announceExternal({ exchange, message, reply: waited.reply, options });
-    } else if (waited.status === "timeout") {
-      attachLateReplyDelivery({ deps, exchange, message, options });
-    }
     return publicResult(
       {
-        status: waited.status,
-        error: waited.error,
-        reply: waited.reply,
+        status: "accepted",
         runId: exchange.runId,
         thread: teamChatThreadStatus(exchange.thread),
         sessionKey: exchange.incoming.toSessionKey,
       },
-      descriptors,
+      [outgoingDescriptor],
     );
   };
 }
-
-export const __testing = {
-  resolveAgentIdFromSessionKey,
-};

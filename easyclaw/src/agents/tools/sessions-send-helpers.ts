@@ -6,20 +6,9 @@ import { normalizeChannelId as normalizeChatChannelId } from "../../channels/reg
 import type { OpenClawConfig } from "../../config/config.js";
 
 const ANNOUNCE_SKIP_TOKEN = "ANNOUNCE_SKIP";
-const REPLY_SKIP_TOKEN = "REPLY_SKIP";
-// Default reply-back turns between two agents. Deliberately well below the
-// hard cap: at 15 two polite agents volley acknowledgements for ages, and the
-// operator watches the noise scroll by (real customer complaint, 2026-07-09).
+// The legacy config key now supplies the gateway-enforced thread turn budget.
 const DEFAULT_PING_PONG_TURNS = 7;
 const MAX_PING_PONG_TURNS = 15;
-
-// Team-chat framing shared by the A2A context builders. Models treat any
-// user-role input as "the human" unless told otherwise, so say it plainly.
-const TEAM_CHAT_NOTICE =
-  "This is team chat: the incoming message is from another agent (a team member), NOT from the operator/user.";
-const TEAM_CHAT_REPLY_DISCIPLINE =
-  "Reply only if it adds something the other agent needs (an answer, a correction, a blocker). " +
-  "Do not send acknowledgements, thanks, or sign-offs: agent-to-agent feedback loops waste tokens and flood the operator's chat.";
 
 export type AnnounceTarget = {
   channel: string;
@@ -77,102 +66,8 @@ export function resolveAnnounceTargetFromKey(sessionKey: string): AnnounceTarget
   };
 }
 
-/** Sender agent id from a canonical `agent:<id>:...` session key. */
-function readAgentIdFromKey(sessionKey?: string): string | undefined {
-  if (!sessionKey) {
-    return undefined;
-  }
-  const parts = sessionKey.split(":").filter(Boolean);
-  return parts[0] === "agent" && parts[1] ? parts[1] : undefined;
-}
-
-function buildAgentSessionLines(params: {
-  requesterSessionKey?: string;
-  requesterChannel?: string;
-  targetSessionKey: string;
-  targetChannel?: string;
-}): string[] {
-  const requesterAgentId = readAgentIdFromKey(params.requesterSessionKey);
-  return [
-    requesterAgentId ? `Agent 1 (requester) is agent "${requesterAgentId}".` : undefined,
-    params.requesterSessionKey
-      ? `Agent 1 (requester) session: ${params.requesterSessionKey}.`
-      : undefined,
-    params.requesterChannel
-      ? `Agent 1 (requester) channel: ${params.requesterChannel}.`
-      : undefined,
-    `Agent 2 (target) session: ${params.targetSessionKey}.`,
-    params.targetChannel ? `Agent 2 (target) channel: ${params.targetChannel}.` : undefined,
-  ].filter((line): line is string => Boolean(line));
-}
-
-export function buildAgentToAgentMessageContext(params: {
-  requesterSessionKey?: string;
-  requesterChannel?: string;
-  targetSessionKey: string;
-}) {
-  const lines = [
-    "Agent-to-agent message context:",
-    TEAM_CHAT_NOTICE,
-    ...buildAgentSessionLines(params),
-    TEAM_CHAT_REPLY_DISCIPLINE,
-  ].filter(Boolean);
-  return lines.join("\n");
-}
-
-export function buildAgentToAgentReplyContext(params: {
-  requesterSessionKey?: string;
-  requesterChannel?: string;
-  targetSessionKey: string;
-  targetChannel?: string;
-  currentRole: "requester" | "target";
-  turn: number;
-  maxTurns: number;
-}) {
-  const currentLabel =
-    params.currentRole === "requester" ? "Agent 1 (requester)" : "Agent 2 (target)";
-  const lines = [
-    "Agent-to-agent reply step:",
-    TEAM_CHAT_NOTICE,
-    `Current agent: ${currentLabel}.`,
-    `Turn ${params.turn} of ${params.maxTurns}.`,
-    ...buildAgentSessionLines(params),
-    TEAM_CHAT_REPLY_DISCIPLINE,
-    `Prefer stopping: if the work is done or your reply would only acknowledge, reply exactly "${REPLY_SKIP_TOKEN}" to end the exchange.`,
-  ].filter(Boolean);
-  return lines.join("\n");
-}
-
-export function buildAgentToAgentAnnounceContext(params: {
-  requesterSessionKey?: string;
-  requesterChannel?: string;
-  targetSessionKey: string;
-  targetChannel?: string;
-  originalMessage: string;
-  roundOneReply?: string;
-  latestReply?: string;
-}) {
-  const lines = [
-    "Agent-to-agent announce step:",
-    ...buildAgentSessionLines(params),
-    `Original request: ${params.originalMessage}`,
-    params.roundOneReply
-      ? `Round 1 reply: ${params.roundOneReply}`
-      : "Round 1 reply: (not available).",
-    params.latestReply ? `Latest reply: ${params.latestReply}` : "Latest reply: (not available).",
-    `If you want to remain silent, reply exactly "${ANNOUNCE_SKIP_TOKEN}".`,
-    "Any other reply will be posted to the target channel.",
-    "After this reply, the agent-to-agent conversation is over.",
-  ].filter(Boolean);
-  return lines.join("\n");
-}
-
 export function isAnnounceSkip(text?: string) {
   return (text ?? "").trim() === ANNOUNCE_SKIP_TOKEN;
-}
-
-export function isReplySkip(text?: string) {
-  return (text ?? "").trim() === REPLY_SKIP_TOKEN;
 }
 
 export function resolvePingPongTurns(cfg?: OpenClawConfig) {

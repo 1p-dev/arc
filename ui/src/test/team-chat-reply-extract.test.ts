@@ -10,7 +10,7 @@ const okResult = JSON.stringify({
 });
 
 describe("extractTeammateReplyFromToolResult", () => {
-  it("extracts the reply and session key from a waited sessions_send result", () => {
+  it("extracts the reply and session key from a historical waited result", () => {
     const parsed = extractTeammateReplyFromToolResult("oc_sessions_send", okResult);
     expect(parsed).not.toBeNull();
     expect(parsed!.reply).toMatch(/dry and mild/);
@@ -34,7 +34,7 @@ describe("extractTeammateReplyFromToolResult", () => {
     expect(extractTeammateReplyFromToolResult("web_fetch", okResult)).toBeNull();
   });
 
-  it("ignores fire-and-forget results with no reply", () => {
+  it("ignores current acceptance-only results with no reply", () => {
     const accepted = JSON.stringify({ runId: "x", status: "accepted", sessionKey: "agent:a:aa:1" });
     expect(extractTeammateReplyFromToolResult("oc_sessions_send", accepted)).toBeNull();
   });

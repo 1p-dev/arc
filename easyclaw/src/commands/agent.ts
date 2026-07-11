@@ -60,11 +60,12 @@ import {
   resolveModelRefFromString,
   resolveThinkingDefault,
 } from "../agents/model-selection.js";
-import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { resolveRoute } from "../agents/routing/router.js";
 import { prepareSessionManagerForRun } from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
+import { resolveRoute } from "../agents/routing/router.js";
+import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
@@ -117,6 +118,7 @@ import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
+import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { resolveMessageChannel } from "../utils/message-channel.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
@@ -290,7 +292,7 @@ function createAcpVisibleTextAccumulator() {
   };
 }
 
-const ACP_TRANSCRIPT_USAGE = {
+const EXTERNAL_TRANSCRIPT_USAGE = {
   input: 0,
   output: 0,
   cacheRead: 0,
@@ -305,7 +307,7 @@ const ACP_TRANSCRIPT_USAGE = {
   },
 } as const;
 
-async function persistAcpTurnTranscript(params: {
+async function persistExternalTurnTranscript(params: {
   body: string;
   finalText: string;
   sessionId: string;
@@ -316,6 +318,10 @@ async function persistAcpTurnTranscript(params: {
   sessionAgentId: string;
   threadId?: string | number;
   sessionCwd: string;
+  inputProvenance?: AgentCommandOpts["inputProvenance"];
+  teamChat?: AgentCommandOpts["teamChat"];
+  assistantProvider?: string;
+  assistantModel?: string;
 }): Promise<SessionEntry | undefined> {
   const promptText = params.body;
   const replyText = params.finalText;
@@ -336,7 +342,15 @@ async function persistAcpTurnTranscript(params: {
     .access(sessionFile)
     .then(() => true)
     .catch(() => false);
-  const sessionManager = SessionManager.open(sessionFile);
+  const rawSessionManager = SessionManager.open(sessionFile);
+  const sessionManager = params.teamChat
+    ? guardSessionManager(rawSessionManager, {
+        agentId: params.sessionAgentId,
+        sessionKey: params.sessionKey,
+        inputProvenance: params.inputProvenance,
+        teamChat: params.teamChat,
+      })
+    : rawSessionManager;
   await prepareSessionManagerForRun({
     sessionManager,
     sessionFile,
@@ -358,15 +372,17 @@ async function persistAcpTurnTranscript(params: {
       role: "assistant",
       content: [{ type: "text", text: replyText }],
       api: "openai-responses",
-      provider: "openclaw",
-      model: "acp-runtime",
-      usage: ACP_TRANSCRIPT_USAGE,
+      provider: params.assistantProvider ?? "openclaw",
+      model: params.assistantModel ?? "acp-runtime",
+      usage: EXTERNAL_TRANSCRIPT_USAGE,
       stopReason: "stop",
       timestamp: Date.now(),
     });
   }
 
-  emitSessionTranscriptUpdate(sessionFile);
+  if (!params.teamChat) {
+    emitSessionTranscriptUpdate(sessionFile);
+  }
   return sessionEntry;
 }
 
@@ -418,6 +434,9 @@ function runAgentAttempt(params: {
     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1];
   if (isCliProvider(params.providerOverride, params.cfg)) {
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
+    const cliPrompt = params.opts.teamChat
+      ? buildTeamChatModelText(effectivePrompt, params.opts.teamChat.record)
+      : effectivePrompt;
     const runCliWithSession = (nextCliSessionId: string | undefined) =>
       runCliAgent({
         sessionId: params.sessionId,
@@ -426,7 +445,7 @@ function runAgentAttempt(params: {
         sessionFile: params.sessionFile,
         workspaceDir: params.workspaceDir,
         config: params.cfg,
-        prompt: effectivePrompt,
+        prompt: cliPrompt,
         provider: params.providerOverride,
         model: params.modelOverride,
         thinkLevel: params.resolvedThinkLevel,
@@ -439,7 +458,7 @@ function runAgentAttempt(params: {
         images: params.retryPromptSwap ? undefined : params.opts.images,
         streamParams: params.opts.streamParams,
       });
-    return runCliWithSession(cliSessionId).catch(async (err) => {
+    const cliResult = runCliWithSession(cliSessionId).catch(async (err) => {
       // Handle CLI session expired error
       if (
         err instanceof FailoverError &&
@@ -510,6 +529,38 @@ function runAgentAttempt(params: {
         });
       }
       throw err;
+    });
+    return cliResult.then(async (result) => {
+      if (!params.opts.teamChat || !params.sessionKey) {
+        return result;
+      }
+      const replyText = (result.payloads ?? [])
+        .map((payload) => payload.text?.trim())
+        .filter((text): text is string => Boolean(text))
+        .join("\n\n");
+      try {
+        await persistExternalTurnTranscript({
+          body: params.body,
+          finalText: replyText,
+          sessionId: params.sessionId,
+          sessionKey: params.sessionKey,
+          sessionEntry: params.sessionEntry,
+          sessionStore: params.sessionStore,
+          storePath: params.storePath,
+          sessionAgentId: params.sessionAgentId,
+          threadId: params.opts.threadId,
+          sessionCwd: params.workspaceDir,
+          inputProvenance: params.opts.inputProvenance,
+          teamChat: params.opts.teamChat,
+          assistantProvider: params.providerOverride,
+          assistantModel: params.modelOverride,
+        });
+      } catch (error) {
+        log.warn(
+          `CLI transcript persistence failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+      return result;
     });
   }
 
@@ -933,7 +984,7 @@ async function agentCommandInternal(
         await acpManager.runTurn({
           cfg,
           sessionKey,
-          text: body,
+          text: opts.teamChat ? buildTeamChatModelText(body, opts.teamChat.record) : body,
           mode: "prompt",
           requestId: runId,
           signal: opts.abortSignal,
@@ -983,20 +1034,11 @@ async function agentCommandInternal(
         throw acpError;
       }
 
-      emitAgentEvent({
-        runId,
-        stream: "lifecycle",
-        data: {
-          phase: "end",
-          endedAt: Date.now(),
-        },
-      });
-
       const finalTextRaw = visibleTextAccumulator.finalizeRaw();
       const finalText = visibleTextAccumulator.finalize();
       try {
-        sessionEntry = await persistAcpTurnTranscript({
-          body,
+        sessionEntry = await persistExternalTurnTranscript({
+          body: opts.message ?? body,
           finalText: finalTextRaw,
           sessionId,
           sessionKey,
@@ -1006,12 +1048,23 @@ async function agentCommandInternal(
           sessionAgentId,
           threadId: opts.threadId,
           sessionCwd: resolveAcpSessionCwd(acpResolution.meta) ?? workspaceDir,
+          inputProvenance: opts.inputProvenance,
+          teamChat: opts.teamChat,
         });
       } catch (error) {
         log.warn(
           `ACP transcript persistence failed for ${sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
+
+      emitAgentEvent({
+        runId,
+        stream: "lifecycle",
+        data: {
+          phase: "end",
+          endedAt: Date.now(),
+        },
+      });
 
       const normalizedFinalPayload = normalizeReplyPayload({
         text: finalText,

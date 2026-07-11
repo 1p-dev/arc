@@ -11,17 +11,18 @@ import { resolveSession } from "../agents/command/session.js";
 import { FailoverError, MODEL_RESOLUTION_ERROR_CODE } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { FALLBACK_RETRY_PROMPT } from "../agents/model-fallback.js";
+import * as modelSelectionModule from "../agents/model-selection.js";
+import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import * as modelSelectionModule from "../agents/model-selection.js";
-import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { clearSessionStoreCacheForTest, loadSessionStore } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
+import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import {
   emitAgentEvent,
   onAgentEvent,
@@ -31,6 +32,7 @@ import {
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { agentCommand, agentCommandFromIngress } from "./agent.js";
 
@@ -391,10 +393,7 @@ describe("agentCommand", () => {
 
       await agentCommand({ message: "hello", to: "+1555" }, runtime);
 
-      const saved = loadSessionStore(store) as unknown as Record<
-        string,
-        { sessionId: string }
-      >;
+      const saved = loadSessionStore(store) as unknown as Record<string, { sessionId: string }>;
       const entry = Object.values(saved)[0];
       expect(entry.sessionId).toBeTruthy();
     });
@@ -1037,10 +1036,7 @@ describe("agentCommand", () => {
       const callArgs = vi.mocked(runEmbeddedPiAgent).mock.calls.at(-1)?.[0];
       expect(callArgs?.sessionKey).toBe("agent:main:subagent:abc");
 
-      const saved = loadSessionStore(store) as unknown as Record<
-        string,
-        { sessionId?: string }
-      >;
+      const saved = loadSessionStore(store) as unknown as Record<string, { sessionId?: string }>;
       expect(saved["agent:main:subagent:abc"]?.sessionId).toBe("sess-main");
     });
   });
@@ -1071,6 +1067,104 @@ describe("agentCommand", () => {
       expect(callArgs?.sessionKey).toBe("agent:ops:main");
       expect(callArgs?.sessionFile).toContain(`${path.sep}agents${path.sep}ops${path.sep}sessions`);
     });
+  });
+
+  it("persists typed CLI team-chat replies and emits the callback transcript event", async () => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
+      (provider) => provider.trim().toLowerCase() === "claude-cli",
+    );
+    try {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:subagent:cli-team-chat";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-cli-team",
+            updatedAt: Date.now(),
+            providerOverride: "claude-cli",
+            modelOverride: "opus",
+          },
+        });
+        mockConfig(home, store, {
+          model: { primary: "claude-cli/opus", fallbacks: [] },
+          models: { "claude-cli/opus": {} },
+        });
+        runCliAgentSpy.mockResolvedValue({
+          payloads: [{ text: "CLI team answer" }],
+          meta: { durationMs: 5 },
+        } as never);
+        const transcriptMessages: unknown[] = [];
+        const stop = onSessionTranscriptUpdate((update) => {
+          if (update.sessionKey === sessionKey && update.message) {
+            transcriptMessages.push(update.message);
+          }
+        });
+
+        try {
+          await agentCommand(
+            {
+              message: "Review this",
+              sessionKey,
+              runId: "cli-team-run",
+              teamChat: {
+                record: {
+                  threadId: "thread-cli",
+                  fromAgentId: "coordinator",
+                  fromSessionKey: "agent:coordinator:main",
+                  toAgentId: "main",
+                  toSessionKey: sessionKey,
+                  deliveryMode: "wake",
+                  direction: "incoming",
+                  runId: "provisional-run",
+                },
+                captureReply: true,
+                runId: "cli-team-run",
+                sessionKey,
+                replyRoute: { deliver: false, channel: "webchat" },
+              },
+            },
+            runtime,
+          );
+        } finally {
+          stop();
+        }
+
+        expect(runCliAgentSpy.mock.calls[0]?.[0]?.prompt).toContain(
+          'message from agent "coordinator", not the operator',
+        );
+        const persistedStore = loadSessionStore(store) as Record<string, { sessionFile?: string }>;
+        const sessionFile = persistedStore[sessionKey]?.sessionFile;
+        const messages = readSessionMessages("session-cli-team", store, sessionFile);
+        expect(messages).toMatchObject([
+          {
+            role: "user",
+            content: "Review this",
+            teamChat: { direction: "incoming", runId: "cli-team-run" },
+          },
+          {
+            role: "assistant",
+            content: [{ type: "text", text: "CLI team answer" }],
+            teamChat: {
+              direction: "outgoing",
+              runId: "cli-team-run",
+              fromAgentId: "main",
+              toAgentId: "coordinator",
+            },
+          },
+        ]);
+        expect(transcriptMessages).toContainEqual(
+          expect.objectContaining({
+            role: "assistant",
+            teamChat: expect.objectContaining({
+              direction: "outgoing",
+              runId: "cli-team-run",
+            }),
+          }),
+        );
+      });
+    } finally {
+      vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+    }
   });
 
   it("clears stale Claude CLI legacy session IDs before retrying after session expiration", async () => {

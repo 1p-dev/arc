@@ -383,7 +383,6 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
         action: "send",
         sessionKey: params.targetSessionKey,
         message: params.message,
-        wait: false,
         jobId: params.jobId,
         taskId: params.taskId,
       });

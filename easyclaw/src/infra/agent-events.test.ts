@@ -101,12 +101,38 @@ describe("agent-events sequencing", () => {
     registerAgentRunContext("run-ctx", {
       verboseLevel: "full",
       isSentry: true,
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "main",
+          fromSessionKey: "session-main",
+          toAgentId: "researcher",
+          toSessionKey: "session-researcher",
+          deliveryMode: "wake",
+          direction: "incoming",
+        },
+        captureReply: true,
+        replyRoute: { deliver: false, channel: "webchat" },
+      },
     });
 
     expect(getAgentRunContext("run-ctx")).toEqual({
       sessionKey: "session-main",
       verboseLevel: "full",
       isSentry: true,
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "main",
+          fromSessionKey: "session-main",
+          toAgentId: "researcher",
+          toSessionKey: "session-researcher",
+          deliveryMode: "wake",
+          direction: "incoming",
+        },
+        captureReply: true,
+        replyRoute: { deliver: false, channel: "webchat" },
+      },
       isControlUiVisible: true,
     });
   });

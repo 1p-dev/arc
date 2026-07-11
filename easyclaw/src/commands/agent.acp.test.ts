@@ -11,6 +11,7 @@ import { loadSessionStore } from "../config/sessions.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { onAgentEvent } from "../infra/agent-events.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { agentCommand } from "./agent.js";
 
 const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
@@ -290,6 +291,83 @@ describe("agentCommand ACP runtime routing", () => {
         userContent: "ping",
         assistantText: "ACP_OK",
       });
+    });
+  });
+
+  it("persists typed team-chat replies and emits the callback transcript event", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = createRunTurnFromTextDeltas(["ACP team answer"]);
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+      const transcriptMessages: unknown[] = [];
+      const stop = onSessionTranscriptUpdate((update) => {
+        if (update.sessionKey === "agent:codex:acp:test" && update.message) {
+          transcriptMessages.push(update.message);
+        }
+      });
+
+      try {
+        await agentCommand(
+          {
+            message: "Review this",
+            sessionKey: "agent:codex:acp:test",
+            runId: "acp-team-run",
+            teamChat: {
+              record: {
+                threadId: "thread-acp",
+                fromAgentId: "main",
+                fromSessionKey: "agent:main:main",
+                toAgentId: "codex",
+                toSessionKey: "agent:codex:acp:test",
+                deliveryMode: "wake",
+                direction: "incoming",
+                runId: "provisional-run",
+              },
+              captureReply: true,
+              runId: "acp-team-run",
+              sessionKey: "agent:codex:acp:test",
+              replyRoute: { deliver: false, channel: "webchat" },
+            },
+          },
+          runtime,
+        );
+      } finally {
+        stop();
+      }
+
+      expect(runTurn.mock.calls[0]?.[0]).toMatchObject({
+        text: expect.stringContaining('message from agent "main", not the operator'),
+      });
+      const persistedStore = loadSessionStore(storePath) as Record<
+        string,
+        { sessionFile?: string }
+      >;
+      const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
+      const messages = readSessionMessages("acp-session-1", storePath, sessionFile);
+      expect(messages).toMatchObject([
+        {
+          role: "user",
+          content: "Review this",
+          teamChat: { direction: "incoming", runId: "acp-team-run" },
+        },
+        {
+          role: "assistant",
+          teamChat: {
+            direction: "outgoing",
+            runId: "acp-team-run",
+            fromAgentId: "codex",
+            toAgentId: "main",
+          },
+        },
+      ]);
+      expect(transcriptMessages).toContainEqual(
+        expect.objectContaining({
+          role: "assistant",
+          teamChat: expect.objectContaining({
+            direction: "outgoing",
+            runId: "acp-team-run",
+          }),
+        }),
+      );
     });
   });
 

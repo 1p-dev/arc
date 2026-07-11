@@ -237,6 +237,9 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("sessions_list");
     expect(prompt).toContain("sessions_history");
     expect(prompt).toContain("sessions_send");
+    expect(prompt).toContain(
+      "oc_agent_chat send returns after acceptance; the teammate's reply queues back into this session",
+    );
   });
 
   it("documents ACP sessions_spawn agent targeting requirements", () => {

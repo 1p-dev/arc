@@ -73,9 +73,9 @@ function resolveToolErrorWarningPolicy(params: {
   if ((normalizedToolName === "exec" || normalizedToolName === "bash") && !includeDetails) {
     return { showWarning: false, includeDetails };
   }
-  // sessions_send timeouts and errors are transient inter-session communication
-  // issues — the message may still have been delivered. Suppress warnings to
-  // prevent raw error text from leaking into the chat surface (#23989).
+  // sessions_send is now an acceptance-only compatibility alias. Keep its
+  // inter-session policy/acceptance failures out of the generic chat warning;
+  // the structured tool result already carries the actionable error (#23989).
   if (normalizedToolName === "sessions_send") {
     return { showWarning: false, includeDetails };
   }

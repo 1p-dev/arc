@@ -908,7 +908,7 @@ describe("useChatSync", () => {
     }
   });
 
-  it("renders waited team-chat progress immediately and replaces it with the durable row", async () => {
+  it("renders an accepted outgoing card, then receives the reply as an ordinary queued turn", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:main:aa:live-team-chat";
     const { result } = renderHook(
@@ -935,12 +935,25 @@ describe("useChatSync", () => {
         stream: "lifecycle",
         data: { phase: "start" },
       });
+      gateway.emit("session.tool", {
+        sessionKey,
+        runId: "source-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "agent_chat",
+          toolCallId: "call-live",
+          teamChatMessages: [{ message: "Can you check this?", teamChat }],
+        },
+      });
+      // Initiating clients receive the same frame on `agent`; the duplicate
+      // must not add a second outgoing card.
       gateway.emit("agent", {
         sessionKey,
         runId: "source-run",
         stream: "tool",
         data: {
-          phase: "update",
+          phase: "result",
           name: "agent_chat",
           toolCallId: "call-live",
           teamChatMessages: [{ message: "Can you check this?", teamChat }],
@@ -988,41 +1001,6 @@ describe("useChatSync", () => {
       toSessionKey: sessionKey,
       direction: "incoming",
     };
-    const resultDescriptors = [
-      { message: "Can you check this?", teamChat },
-      { message: "I checked it.", teamChat: incomingTeamChat },
-    ];
-    act(() => {
-      gateway.emit("session.tool", {
-        sessionKey,
-        runId: "source-run",
-        stream: "tool",
-        data: {
-          phase: "result",
-          name: "agent_chat",
-          toolCallId: "call-live",
-          teamChatMessages: resultDescriptors,
-        },
-      });
-      // Initiating clients receive the same frame on `agent`; the duplicate
-      // must not add a second pair of cards.
-      gateway.emit("agent", {
-        sessionKey,
-        runId: "source-run",
-        stream: "tool",
-        data: {
-          phase: "result",
-          name: "agent_chat",
-          toolCallId: "call-live",
-          teamChatMessages: resultDescriptors,
-        },
-      });
-    });
-    const liveCards = result.current.messages.filter((message) => message.teamChat);
-    expect(liveCards).toHaveLength(2);
-    expect(liveCards[0]?.messageId).toBe("durable-outgoing");
-    expect(liveCards[1]?.messageId).toBe("live-team-chat:call-live:1");
-
     const durableIncoming = {
       role: "user",
       content: "I checked it.",
@@ -1030,6 +1008,22 @@ describe("useChatSync", () => {
       teamChat: incomingTeamChat,
       __openclaw: { id: "durable-incoming", seq: 9 },
     };
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-incoming",
+        messageSeq: 9,
+        message: durableIncoming,
+      });
+    });
+    expect(result.current.messages.filter((message) => message.teamChat)).toMatchObject([
+      { messageId: "durable-outgoing", teamChat: { direction: "outgoing" } },
+      {
+        content: "I checked it.",
+        messageId: "durable-incoming",
+        teamChat: { direction: "incoming", runId: "target-run" },
+      },
+    ]);
     gateway.historyPayload = {
       messages: [
         {

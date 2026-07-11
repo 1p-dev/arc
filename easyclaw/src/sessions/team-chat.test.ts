@@ -5,8 +5,10 @@ import {
   buildTeamChatReplyRecord,
   buildTeamChatTranscriptMessage,
   extractTeamChatMessageDescriptors,
+  isSilentTeamChatReply,
   normalizeTeamChatMessageDescriptor,
   normalizeTeamChatRecord,
+  normalizeTeamChatRunContext,
   type TeamChatRecord,
 } from "./team-chat.js";
 
@@ -26,6 +28,55 @@ describe("team chat transcript metadata", () => {
     expect(normalizeTeamChatRecord({ ...incoming, threadId: " thread-1 " })).toEqual(incoming);
     expect(normalizeTeamChatRecord({ ...incoming, fromAgentId: "" })).toBeUndefined();
     expect(normalizeTeamChatRecord({ ...incoming, deliveryMode: "later" })).toBeUndefined();
+  });
+
+  it("centralizes legacy control-token suppression", () => {
+    expect(isSilentTeamChatReply(" NO_REPLY ")).toBe(true);
+    expect(isSilentTeamChatReply("REPLY_SKIP")).toBe(true);
+    expect(isSilentTeamChatReply("ANNOUNCE_SKIP")).toBe(true);
+    expect(isSilentTeamChatReply("A substantive reply")).toBe(false);
+  });
+
+  it("normalizes the private reply route used by callback delivery", () => {
+    expect(
+      normalizeTeamChatRunContext({
+        record: incoming,
+        captureReply: true,
+        replyRoute: {
+          deliver: true,
+          channel: " telegram ",
+          accountId: " primary ",
+          to: " operator-chat ",
+          threadId: " 42 ",
+        },
+      }),
+    ).toMatchObject({
+      record: incoming,
+      captureReply: true,
+      replyRoute: {
+        deliver: true,
+        channel: "telegram",
+        accountId: "primary",
+        to: "operator-chat",
+        threadId: "42",
+      },
+    });
+    expect(
+      normalizeTeamChatRunContext({
+        record: incoming,
+        replyRoute: { deliver: "yes", channel: "telegram" },
+      })?.replyRoute,
+    ).toBeUndefined();
+  });
+
+  it("preserves an explicit callback-only captureReply false", () => {
+    expect(
+      normalizeTeamChatRunContext({
+        record: incoming,
+        captureReply: false,
+        runId: "target-run-1",
+      }),
+    ).toMatchObject({ captureReply: false, runId: "target-run-1" });
   });
 
   it("attaches incoming metadata to the persisted user message", () => {

@@ -38,11 +38,11 @@ The result arrives as an `[Internal task completion event]`: a `Result`, a `Stat
 
 ## Continue the same helper -- reuse, don't re-spawn
 
-A helper's session is just a continuable chat file. When the next ask is a **continuation** of what a helper already did -- "search cars" then "bikes too", "now the used market", "redo with 2024 numbers" -- send it to the **existing** helper, which wakes with its full prior context (format, sources, constraints already in hand) and announces back like a spawn:
+A helper's session is just a continuable chat file. When the next ask is a **continuation** of what a helper already did -- "search cars" then "bikes too", "now the used market", "redo with 2024 numbers" -- send it to the **existing** helper, which wakes with its full prior context (format, sources, constraints already in hand):
 
-`oc_agent_chat({ action: "send", sessionKey: childSessionKey, message: "Also do bikes, same shape as the cars.", wait: false })`
+`oc_agent_chat({ action: "send", sessionKey: childSessionKey, message: "Also do bikes, same shape as the cars." })`
 
-- **`wait: false`** fires and returns immediately. Use `wait: true` when you need the correlated reply before continuing.
+- `send` returns when the target accepts the message. Its reply arrives later as an ordinary queued turn in this session.
 - Lost the key (e.g. after compaction)? `oc_subagents` lists the helpers you spawned.
 - Reuse **only for the same line of work** -- the test is whether the prior context would help or just confuse. A genuinely different task gets its own helper.
 - There is **no "persistent session" mode** to switch on; every helper session is already continuable.
@@ -52,10 +52,10 @@ A helper's session is just a continuable chat file. When the next ask is a **con
 You are not blind between spawn and announce. Cheapest first:
 
 - **Glance (no interruption).** `oc_sessions_history({ sessionKey })` reads its transcript; `oc_sessions_list({ activeMinutes, messageLimit: 1 })` shows whether it is still moving (`updatedAt`, token counts, last line). Use these to answer "how's it going?".
-- **Ask it.** `oc_agent_chat({ action: "send", sessionKey, message: "Where are you up to? One line.", wait: true, timeoutSeconds: 30 })` returns the exactly correlated reply; `status: "timeout"` means it is still busy. The exchange already renders as team chat, so add only your decision or commentary. Do not quote the full reply again.
+- **Ask it.** Send a short question with `oc_agent_chat`. The send returns after acceptance; its answer arrives as the next queued turn. For a non-waking glance, read `oc_sessions_history` instead.
 - **Steer or stop.** `oc_subagents` -- `steer` a drifting helper, `kill` if the operator changes their mind, `info` / `log` for detail. The operator can do the same with `/subagents`.
 
-If a helper goes quiet past its timeout, check rather than assume it finished -- the announce is best-effort.
+If a helper goes quiet past its run timeout, check rather than assume it finished -- the announce is best-effort.
 
 ## Keep it shallow, and who it is not for
 

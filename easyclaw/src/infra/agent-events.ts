@@ -1,4 +1,5 @@
 import type { VerboseLevel } from "../auto-reply/thinking.js";
+import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { notifyListeners, registerListener } from "../shared/listeners.js";
 
@@ -17,6 +18,7 @@ export type AgentRunContext = {
   sessionKey?: string;
   verboseLevel?: VerboseLevel;
   isSentry?: boolean;
+  teamChat?: TeamChatRunContext;
   /** Whether control UI clients should receive chat/agent updates for this run. */
   isControlUiVisible?: boolean;
 };
@@ -55,6 +57,9 @@ export function registerAgentRunContext(runId: string, context: AgentRunContext)
   }
   if (context.isSentry !== undefined && existing.isSentry !== context.isSentry) {
     existing.isSentry = context.isSentry;
+  }
+  if (context.teamChat) {
+    existing.teamChat = context.teamChat;
   }
 }
 

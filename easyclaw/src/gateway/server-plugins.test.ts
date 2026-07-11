@@ -398,7 +398,6 @@ describe("loadGatewayPlugins", () => {
       action: "send",
       sessionKey: "agent:worker:subagent:job-1-task-1",
       message: "Act now",
-      wait: false,
       jobId: "job-1",
       taskId: "task-1",
     });

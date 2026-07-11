@@ -3,15 +3,21 @@ import { normalizeInputProvenance, type InputProvenance } from "./input-provenan
 
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
+export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
 export const TEAM_CHAT_NOTICE_TYPES = [
   "turn_budget_paused",
   "thread_resumed",
   "thread_closed",
 ] as const;
+const TEAM_CHAT_SILENT_REPLIES = new Set(["NO_REPLY", "REPLY_SKIP", "ANNOUNCE_SKIP"]);
 
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
 export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
 export type TeamChatNoticeType = (typeof TEAM_CHAT_NOTICE_TYPES)[number];
+
+export function isSilentTeamChatReply(value: string): boolean {
+  return TEAM_CHAT_SILENT_REPLIES.has(value.trim());
+}
 
 export type TeamChatRecord = {
   threadId: string;
@@ -28,11 +34,29 @@ export type TeamChatRecord = {
   notice?: TeamChatNoticeType;
 };
 
+export type TeamChatReplyRoute = {
+  deliver: boolean;
+  channel?: string;
+  accountId?: string;
+  to?: string;
+  threadId?: string;
+  groupId?: string;
+  groupChannel?: string;
+  groupSpace?: string;
+};
+
 export type TeamChatRunContext = {
   record: TeamChatRecord;
   captureReply?: boolean;
+  /**
+   * With captureReply=true this is the canonical target run. On the receive-only
+   * callback it remains that originating message correlation, so it deliberately
+   * differs from the callback delivery run registered by the gateway.
+   */
   runId?: string;
   sessionKey?: string;
+  /** Exact originating route used when the persisted reply queues back. */
+  replyRoute?: TeamChatReplyRoute;
 };
 
 export type TeamChatMessageDescriptor = {
@@ -110,9 +134,30 @@ export function normalizeTeamChatRunContext(value: unknown): TeamChatRunContext 
   }
   return {
     record,
-    captureReply: raw.captureReply === true || undefined,
+    captureReply: typeof raw.captureReply === "boolean" ? raw.captureReply : undefined,
     runId: readOptionalString(raw.runId),
     sessionKey: readOptionalString(raw.sessionKey),
+    replyRoute: normalizeTeamChatReplyRoute(raw.replyRoute),
+  };
+}
+
+function normalizeTeamChatReplyRoute(value: unknown): TeamChatReplyRoute | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.deliver !== "boolean") {
+    return undefined;
+  }
+  return {
+    deliver: raw.deliver,
+    channel: readOptionalString(raw.channel),
+    accountId: readOptionalString(raw.accountId),
+    to: readOptionalString(raw.to),
+    threadId: readOptionalString(raw.threadId),
+    groupId: readOptionalString(raw.groupId),
+    groupChannel: readOptionalString(raw.groupChannel),
+    groupSpace: readOptionalString(raw.groupSpace),
   };
 }
 

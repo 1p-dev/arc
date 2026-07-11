@@ -59,6 +59,21 @@ export const TeamChatRunContextSchema = Type.Object(
     captureReply: Type.Optional(Type.Boolean()),
     runId: Type.Optional(NonEmptyString),
     sessionKey: Type.Optional(NonEmptyString),
+    replyRoute: Type.Optional(
+      Type.Object(
+        {
+          deliver: Type.Boolean(),
+          channel: Type.Optional(NonEmptyString),
+          accountId: Type.Optional(NonEmptyString),
+          to: Type.Optional(NonEmptyString),
+          threadId: Type.Optional(NonEmptyString),
+          groupId: Type.Optional(NonEmptyString),
+          groupChannel: Type.Optional(NonEmptyString),
+          groupSpace: Type.Optional(NonEmptyString),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );
