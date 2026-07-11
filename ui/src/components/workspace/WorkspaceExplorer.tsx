@@ -10,7 +10,9 @@ import {
   type WorkspaceSearchHit,
 } from "@/gateway/jobsApi";
 import { useClipboard } from "@/contexts/ClipboardContext";
-import { Check, ChevronDown, ChevronUp, Clipboard, Copy, FileText, FolderPlus, FolderUp, HardDrive, Loader2, Scissors, Trash2, Upload } from "lucide-react";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
+import { Check, ChevronDown, ChevronUp, Clipboard, Copy, Download, FileText, FolderPlus, FolderUp, HardDrive, Loader2, Pencil, Scissors, Trash2, Upload } from "lucide-react";
 import WorkspaceToolbar from "@/components/workspace/WorkspaceToolbar";
 import WorkspaceEntry from "@/components/workspace/WorkspaceEntry";
 import WorkspaceDropZone, { type DroppedFile } from "@/components/workspace/WorkspaceDropZone";
@@ -22,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { fileKindIcon } from "@/components/workspace/fileTypes";
+import type { RowAction } from "@/components/RowActionsMenu";
 import { mountPathRelation } from "@/components/workspace/cloudMountPaths";
 import DownloadConfirmModal from "@/components/workspace/DownloadConfirmModal";
 
@@ -381,15 +384,38 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     void loadDirectory();
   }, [loadDirectory]);
 
-  // Debounce syncRevision-driven reloads so rapid-fire events (e.g. bulk delete)
-  // don't cause N separate reloads
+  // Live refresh: listen for workspace.files.updated directly so EVERY embed
+  // stays fresh -- the right panel and job panel mount the explorer without a
+  // syncRevision prop, so file changes (deletes from a preview, agent writes)
+  // never reached them. Parents that do bump syncRevision for the same event
+  // land inside the debounce window below and coalesce into one reload.
+  const [eventRevision, setEventRevision] = useState(0);
+  const eventWorkspaceId = isNamed ? namedWorkspaceId : workspace?.workspaceId;
+  const onFilesEvent = useCallback((event: OrchestrationEvent) => {
+    if (event.type !== "workspace.files.updated") return;
+    // Job workspaces without a resolved workspaceId can't be matched
+    // precisely; reload on any files event rather than risk a stale listing.
+    if (eventWorkspaceId && event.workspaceId !== eventWorkspaceId) return;
+    setEventRevision((r) => r + 1);
+  }, [eventWorkspaceId]);
+  useOrchestrationEvents(onFilesEvent);
+
+  // Debounce revision-driven reloads so rapid-fire events (e.g. bulk delete)
+  // don't cause N separate reloads. The timer must call the LATEST
+  // loadDirectory through a ref: a navigation inside the debounce window
+  // changes its identity, and firing the stale closure would fetch the OLD
+  // path with a newer load version -- beating the new folder's response and
+  // rendering the previous directory under the new breadcrumb.
+  const combinedRevision = (syncRevision ?? 0) + eventRevision;
+  const loadDirectoryRef = useRef(loadDirectory);
+  useEffect(() => { loadDirectoryRef.current = loadDirectory; }, [loadDirectory]);
   const syncDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (syncRevision === undefined || syncRevision === 0) return;
+    if (combinedRevision === 0) return;
     if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current);
-    syncDebounceRef.current = setTimeout(() => { void loadDirectory(); }, 150);
+    syncDebounceRef.current = setTimeout(() => { void loadDirectoryRef.current(); }, 150);
     return () => { if (syncDebounceRef.current) clearTimeout(syncDebounceRef.current); };
-  }, [syncRevision]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [combinedRevision]);
 
   // Debounce external search query
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -615,20 +641,22 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     }
   };
 
-  const onDeleteEntry = async (entry: WorkspaceDirEntry) => {
+  const onDeleteEntry = async (entry: WorkspaceDirEntry): Promise<boolean> => {
     const label = entry.kind === "directory" ? `folder "${entry.name}" and all its contents` : `"${entry.name}"`;
-    if (!window.confirm(`Delete ${label}?`)) return;
+    if (!window.confirm(`Delete ${label}?`)) return false;
     try {
       if (isNamed && namedWorkspaceId) {
         await api.deleteNamedWorkspacePath(namedWorkspaceId, entry.path);
       }
       // Server emits workspace.files.updated → syncRevision reload handles it
+      return true;
     } catch (err) {
       toast.error(friendlyError(err, "Failed to delete."));
+      return false;
     }
   };
 
-  const onRenameEntry = async (entry: WorkspaceDirEntry, newName: string) => {
+  const onRenameEntry = async (entry: WorkspaceDirEntry, newName: string): Promise<boolean> => {
     try {
       if (isNamed && namedWorkspaceId) {
         await api.renameNamedWorkspacePath(namedWorkspaceId, entry.path, newName);
@@ -636,26 +664,95 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
       // Don't call loadDirectory() here -- the server emits workspace.files.updated
       // which triggers a reload via syncRevision. Calling it explicitly would cause
       // a double-reload and visible screen flash.
+      return true;
     } catch (err) {
       toast.error(friendlyError(err, "Failed to rename."));
+      return false;
     }
+  };
+
+  // Rename from the fullscreen preview: rows rename inline, but the preview
+  // has no row to edit, so a prompt carries the same operation. On success the
+  // open preview must follow the file to its new path or the next reload 404s.
+  const renamePreviewEntry = async (entry: WorkspaceDirEntry) => {
+    const next = window.prompt("Rename file", entry.name)?.trim();
+    if (!next || next === entry.name) return;
+    if (next.includes("/") || next.includes("\\")) {
+      toast.error("Name cannot contain slashes.");
+      return;
+    }
+    if (await onRenameEntry(entry, next)) {
+      const dir = parentPath(entry.path);
+      setPreviewEntry({ ...entry, name: next, path: dir ? `${dir}/${next}` : next });
+    }
+  };
+
+  // The fullscreen preview's ⋮ menu mirrors the file row's menu -- same
+  // actions, same gating (WorkspaceEntry builds the row copy of this list).
+  const buildPreviewActions = (entry: WorkspaceDirEntry | null): RowAction[] => {
+    if (!entry || entry.kind !== "file") return [];
+    const entryProtected = isPathProtected(protectedPaths, protectedExact, entry.path);
+    const actions: RowAction[] = [
+      {
+        key: "download",
+        label: downloadingPath === entry.path ? "Downloading..." : "Download",
+        icon: Download,
+        disabled: downloadingPath === entry.path,
+        onSelect: () => { void onDownload(entry); },
+      },
+    ];
+    const editGroupStart = actions.length;
+    if (isNamed && !entryProtected) {
+      actions.push({ key: "rename", label: "Rename", icon: Pencil, onSelect: () => { void renamePreviewEntry(entry); } });
+      actions.push({ key: "cut", label: "Cut", icon: Scissors, onSelect: () => onCutSingle(entry) });
+    }
+    if (isNamed) {
+      actions.push({ key: "copy", label: "Copy", icon: Copy, onSelect: () => onCopySingle(entry) });
+    }
+    if (actions.length > editGroupStart) {
+      actions[editGroupStart].separatorBefore = true;
+    }
+    if (isNamed && !entryProtected) {
+      actions.push({
+        key: "delete",
+        label: "Delete",
+        icon: Trash2,
+        destructive: true,
+        onSelect: () => {
+          void onDeleteEntry(entry).then((deleted) => {
+            if (!deleted) return;
+            // Keep browsing: hop to the nearest sibling file (next, else
+            // previous); close only when the deleted file was the last one.
+            // Open file lists refresh via the workspace.files.updated event.
+            const files = sortedEntries.filter((e) => e.kind === "file");
+            const idx = files.findIndex((e) => e.path === entry.path);
+            const nearest = idx === -1 ? undefined : files[idx + 1] ?? files[idx - 1];
+            if (nearest) openPreviewEntry(nearest);
+            else closePreviewModal();
+          });
+        },
+      });
+    }
+    return actions;
   };
 
   const onPaste = async () => {
     if (!hasClipboard || !isNamed || !namedWorkspaceId) return;
     const failed: string[] = [];
     for (const entry of clipboardEntries) {
-      const destPath = currentPath ? `${currentPath}/${entry.name}` : entry.name;
+      // copy/crossMove take the destination DIRECTORY -- the server joins
+      // basename(src) itself; passing dir/name here nests the entry inside a
+      // directory named after itself.
       try {
         if (isSameWorkspacePaste && clipboardMode === "cut") {
           // Same workspace cut → simple move
           await api.moveNamedWorkspacePath(namedWorkspaceId, entry.path, currentPath);
         } else if (clipboardMode === "cut") {
           // Cross-workspace cut → crossMove
-          await api.crossMoveWorkspacePath(clipboardWorkspaceId!, entry.path, namedWorkspaceId, destPath);
+          await api.crossMoveWorkspacePath(clipboardWorkspaceId!, entry.path, namedWorkspaceId, currentPath);
         } else {
           // Copy (same or cross-workspace)
-          await api.copyWorkspacePath(clipboardWorkspaceId!, entry.path, namedWorkspaceId, destPath);
+          await api.copyWorkspacePath(clipboardWorkspaceId!, entry.path, namedWorkspaceId, currentPath);
         }
       } catch {
         failed.push(entry.name);
@@ -753,7 +850,8 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
           }
           await api.moveNamedWorkspacePath(namedWorkspaceId, source.path, pendingDrop.target.path);
         } else {
-          await api.copyWorkspacePath(namedWorkspaceId, source.path, namedWorkspaceId, `${pendingDrop.target.path}/${source.name}`);
+          // Destination DIRECTORY only -- the server joins basename(src).
+          await api.copyWorkspacePath(namedWorkspaceId, source.path, namedWorkspaceId, pendingDrop.target.path);
         }
       } catch {
         failed.push(source.name);
@@ -1357,6 +1455,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
         onClose={closePreviewModal}
         siblingFiles={sortedEntries.filter((e) => e.kind === "file")}
         onNavigate={openPreviewEntry}
+        actions={buildPreviewActions(previewEntry)}
       />
 
       {/* Big-download confirm: totals + largest files before building the zip */}

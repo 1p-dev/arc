@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { GripVertical, Loader2, Maximize2, Minimize2, X, RefreshCw } from "lucide-react";
+import { Copy, Download, GripVertical, Loader2, Maximize2, Minimize2, MoreVertical, Pencil, Scissors, Trash2, X, RefreshCw } from "lucide-react";
 import mime from "mime";
+import { toast } from "sonner";
 import FileViewer from "@/components/workspace/FileViewer";
+import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
+import { useClipboard } from "@/contexts/ClipboardContext";
 import { useGateway } from "@/gateway/hooks";
-import { useJobsApi } from "@/gateway/jobsApi";
+import { useJobsApi, type WorkspaceDirEntry } from "@/gateway/jobsApi";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
@@ -60,7 +63,7 @@ function canStreamDirect(mimeType: string): boolean {
   );
 }
 
-function decodeBase64ToBytes(base64: string): Uint8Array {
+function decodeBase64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
   const text = atob(base64);
   const bytes = new Uint8Array(text.length);
   for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
@@ -238,6 +241,112 @@ export default function FilePreviewPane({
     setRevision((r) => r + 1);
   }, []);
 
+  // -------------------------------------------------------------------------
+  // File actions (⋮ menu) -- the same set as a workspace-list file row. The
+  // pane only knows { workspaceId, path }, so protection is enforced by the
+  // server (rejected operations surface as toasts).
+  // -------------------------------------------------------------------------
+
+  const { setClipboard } = useClipboard();
+  const [downloading, setDownloading] = useState(false);
+
+  const clipboardEntry = useCallback((): WorkspaceDirEntry => ({
+    name: fileName,
+    path: target.path,
+    kind: "file",
+    modifiedAt: new Date().toISOString(),
+  }), [fileName, target.path]);
+
+  const handleDownload = useCallback(async () => {
+    // Direct-stream types (video/audio/image/PDF) can be arbitrarily large --
+    // download through the streaming endpoint like the preview itself does
+    // (WorkspaceFileModal's header button does the same); the base64 RPC caps
+    // at 1GB and buffers the whole file through one JSON-RPC frame.
+    if (useDirectStream && signedUrl) {
+      const u = new URL(signedUrl);
+      u.searchParams.set("download", "1");
+      u.searchParams.set("filename", fileName);
+      const link = document.createElement("a");
+      link.href = u.toString();
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      return;
+    }
+    setDownloading(true);
+    try {
+      const result = await api.downloadNamedWorkspaceFile(target.workspaceId, target.path);
+      const bytes = decodeBase64ToBytes(result.contentBase64);
+      const blob = new Blob([bytes], { type: result.mimeType || "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to download.");
+    } finally {
+      setDownloading(false);
+    }
+  }, [api, fileName, target.workspaceId, target.path, useDirectStream, signedUrl]);
+
+  const handleRename = useCallback(async () => {
+    const next = window.prompt("Rename file", fileName)?.trim();
+    if (!next || next === fileName) return;
+    if (next.includes("/") || next.includes("\\")) {
+      toast.error("Name cannot contain slashes.");
+      return;
+    }
+    try {
+      await api.renameNamedWorkspacePath(target.workspaceId, target.path, next);
+      // Follow the file to its new path, or the live-reload effect 404s.
+      const dir = dirnameOf(target.path);
+      openPreview({ workspaceId: target.workspaceId, path: dir ? `${dir}/${next}` : next }, mode);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to rename.");
+    }
+  }, [api, fileName, target.workspaceId, target.path, openPreview, mode]);
+
+  const handleDelete = useCallback(async () => {
+    if (!window.confirm(`Delete "${fileName}"?`)) return;
+    try {
+      await api.deleteNamedWorkspacePath(target.workspaceId, target.path);
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete.");
+    }
+  }, [api, fileName, target.workspaceId, target.path, onClose]);
+
+  // Unlike the explorer, no row picks up cut/copy styling here -- a toast is
+  // the only feedback, so both actions get one.
+  const handleCut = useCallback(() => {
+    setClipboard({ entries: [clipboardEntry()], sourceWorkspaceId: target.workspaceId, mode: "cut" });
+    toast.success(`Cut "${fileName}"`);
+  }, [setClipboard, clipboardEntry, target.workspaceId, fileName]);
+
+  const handleCopy = useCallback(() => {
+    setClipboard({ entries: [clipboardEntry()], sourceWorkspaceId: target.workspaceId, mode: "copy" });
+    toast.success(`Copied "${fileName}"`);
+  }, [setClipboard, clipboardEntry, target.workspaceId, fileName]);
+
+  const fileActions: RowAction[] = [
+    {
+      key: "download",
+      label: downloading ? "Downloading..." : "Download",
+      icon: Download,
+      disabled: downloading,
+      onSelect: () => { void handleDownload(); },
+    },
+    { key: "rename", label: "Rename", icon: Pencil, separatorBefore: true, onSelect: () => { void handleRename(); } },
+    { key: "cut", label: "Cut", icon: Scissors, onSelect: handleCut },
+    { key: "copy", label: "Copy", icon: Copy, onSelect: handleCopy },
+    { key: "delete", label: "Delete", icon: Trash2, destructive: true, onSelect: () => { void handleDelete(); } },
+  ];
+
 
   // Draggable floating controls
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -312,6 +421,20 @@ export default function FilePreviewPane({
           >
             <X className="h-3.5 w-3.5" />
           </button>
+          <RowActionsDropdown
+            items={fileActions}
+            ariaLabel={`Actions for ${fileName}`}
+            trigger={
+              <button
+                type="button"
+                className="inline-flex items-center justify-center text-white/70 transition-colors hover:text-white cursor-pointer"
+                title="More actions"
+              >
+                <MoreVertical className="h-5 w-5" />
+              </button>
+            }
+          />
+
         </div>
       )}
 
