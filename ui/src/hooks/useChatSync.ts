@@ -785,6 +785,27 @@ function sameTeamChatMessage(left: RawChatMessage, right: RawChatMessage): boole
   );
 }
 
+/** True when two team-chat rows share the exchange correlation tuple that
+ *  stableMessageId keys team-chat rows on. A live preview and a durable row
+ *  with the same tuple get the SAME assistant-ui id (by design, so the card
+ *  doesn't remount as it settles) -- which means they must never coexist in
+ *  the rendered array, even when their text drifted apart (client-side text
+ *  transforms make exact-text matching unreliable). */
+function collidingTeamChatId(left: RawChatMessage, right: RawChatMessage): boolean {
+  const a = left.teamChat;
+  const b = right.teamChat;
+  // Rows without a runId don't use the tuple-based id, so they can't collide.
+  if (!a?.runId || !b?.runId) return false;
+  return (
+    a.threadId === b.threadId &&
+    a.runId === b.runId &&
+    a.direction === b.direction &&
+    a.fromSessionKey === b.fromSessionKey &&
+    (a.toSessionKey ?? "") === (b.toSessionKey ?? "") &&
+    (a.notice ?? "") === (b.notice ?? "")
+  );
+}
+
 function sameTranscriptMessage(left: RawChatMessage, right: RawChatMessage): boolean {
   if (left.messageId && right.messageId && left.messageId === right.messageId) return true;
   const rightSeqs = new Set(right.transcriptSeqs ?? []);
@@ -796,6 +817,18 @@ function sameTranscriptMessage(left: RawChatMessage, right: RawChatMessage): boo
   );
 }
 
+/** sameTranscriptMessage plus the preview-vs-durable correlation-tuple
+ *  fallback, so a text drift can't leave a preview and its durable row in the
+ *  array with a colliding assistant-ui id. Kept out of sameTranscriptMessage
+ *  itself so callers can prefer exact matches first (see
+ *  upsertTeamChatMessages). */
+function sameOrCollidingTranscriptMessage(left: RawChatMessage, right: RawChatMessage): boolean {
+  if (sameTranscriptMessage(left, right)) return true;
+  const leftIsPreview = left.messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX) === true;
+  const rightIsPreview = right.messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX) === true;
+  return leftIsPreview !== rightIsPreview && collidingTeamChatId(left, right);
+}
+
 function upsertTeamChatMessages(
   current: RawChatMessage[],
   incoming: RawChatMessage[],
@@ -803,7 +836,13 @@ function upsertTeamChatMessages(
   if (incoming.length === 0) return current;
   let next = current;
   for (const message of incoming) {
-    const index = next.findIndex((candidate) => sameTranscriptMessage(candidate, message));
+    // Exact identity (id / seq / preview text) wins; only when nothing matches
+    // exactly does the correlation-tuple fallback unify a drifted preview with
+    // its durable row, so it can never displace a better match further down.
+    let index = next.findIndex((candidate) => sameTranscriptMessage(candidate, message));
+    if (index < 0) {
+      index = next.findIndex((candidate) => sameOrCollidingTranscriptMessage(candidate, message));
+    }
     if (index >= 0) {
       if (next[index].messageId === message.messageId) continue;
       const existingIsPreview = next[index].messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX);
@@ -1763,7 +1802,13 @@ export function useChatSync(
         }
       }
       for (const [id, provisional] of provisionalTeamChatMessagesRef.current) {
-        if (fetchedMsgs.some((message) => sameTeamChatMessage(message, provisional))) {
+        if (
+          fetchedMsgs.some(
+            (message) =>
+              sameTeamChatMessage(message, provisional) ||
+              collidingTeamChatId(message, provisional),
+          )
+        ) {
           provisionalTeamChatMessagesRef.current.delete(id);
         }
       }
@@ -2695,7 +2740,10 @@ export function useChatSync(
           });
         }
         for (const [id, provisional] of provisionalTeamChatMessagesRef.current) {
-          if (sameTeamChatMessage(message, provisional)) {
+          if (
+            sameTeamChatMessage(message, provisional) ||
+            collidingTeamChatId(message, provisional)
+          ) {
             provisionalTeamChatMessagesRef.current.delete(id);
           }
         }

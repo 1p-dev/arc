@@ -84,6 +84,103 @@ describe("message-converter team-chat identity", () => {
 
     expect(preview[0]?.id).toBe(durable[0]?.id);
   });
+
+  it("never emits duplicate ids when a preview and its durable row coexist", () => {
+    // Reconciliation should retire the preview before render, but a race (or a
+    // text drift between the tool descriptor and the persisted row) can leave
+    // both in one array. assistant-ui hard-crashes on duplicate ids
+    // (MessageRepository performOp/link), so the converter must disambiguate.
+    const teamChat = {
+      threadId: "thread-dup",
+      fromAgentId: "alice",
+      fromSessionKey: "agent:alice:aa:x",
+      toAgentId: "bob",
+      toSessionKey: "agent:bob:subagent:y",
+      deliveryMode: "wake" as const,
+      direction: "outgoing" as const,
+      runId: "run-dup",
+    };
+    const out = convertToThreadMessages([
+      { role: "user", content: "descriptor text", messageId: "live-team-chat:call-9:0", teamChat },
+      { role: "user", content: "persisted text (drifted)", messageId: "stored-dup", transcriptSeqs: [11], teamChat },
+    ]);
+
+    expect(out).toHaveLength(2);
+    const ids = out.map((m) => m.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // The repeat is disambiguated by ROW IDENTITY (not position), and each id
+    // must carry its own row's content -- a slot swap serving the other row's
+    // text would pass a bare uniqueness check.
+    expect(ids[1]).toContain("stored-dup");
+    expect(JSON.stringify(out[0].content)).toContain("descriptor text");
+    expect(JSON.stringify(out[1].content)).toContain("persisted text (drifted)");
+
+    // Determinism + cache identity: an identical next render (e.g. a streaming
+    // chunk elsewhere in the thread) must reuse the exact same ids and object
+    // references, or assistant-ui remounts the duplicate card on every chunk.
+    const again = convertToThreadMessages([
+      { role: "user", content: "descriptor text", messageId: "live-team-chat:call-9:0", teamChat },
+      { role: "user", content: "persisted text (drifted)", messageId: "stored-dup", transcriptSeqs: [11], teamChat },
+    ]);
+    expect(again).toBe(out);
+  });
+
+  it("never emits duplicate ids for two durable rows sharing one exchange tuple", () => {
+    // The gateway mints teamChat.runId per exchange, so durable rows should
+    // never share the whole tuple in practice -- this pins the converter's
+    // defensive guard for malformed or future wire shapes.
+    const teamChat = {
+      threadId: "thread-two-sends",
+      fromAgentId: "main",
+      fromSessionKey: "agent:main:main",
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:main",
+      deliveryMode: "wake" as const,
+      direction: "outgoing" as const,
+      runId: "run-two-sends",
+    };
+    const out = convertToThreadMessages([
+      { role: "user", content: "first send", messageId: "row-1", transcriptSeqs: [21], teamChat },
+      { role: "assistant", content: "between", messageId: "row-2", transcriptSeqs: [22] },
+      { role: "user", content: "second send", messageId: "row-3", transcriptSeqs: [23], teamChat },
+    ]);
+
+    expect(out).toHaveLength(3);
+    const ids = out.map((m) => m.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("serves a row its own content after a same-tuple sibling leaves the window", () => {
+    // Regression: with a positional dup suffix and an identity-free
+    // fingerprint, rendering [P1, P2] and then [P2] alone (window slide) let
+    // P2 take over P1's base id AND hit P1's cache entry when the texts had
+    // equal length -- P1's text rendered under P2's card. The fingerprint now
+    // carries the row's messageId, so the takeover reconverts.
+    const teamChat = {
+      threadId: "thread-slide",
+      fromAgentId: "alice",
+      fromSessionKey: "agent:alice:main",
+      toAgentId: "bob",
+      toSessionKey: "agent:bob:main",
+      deliveryMode: "wake" as const,
+      direction: "outgoing" as const,
+      runId: "run-slide",
+    };
+    // Equal-length texts: the old content signature (length only) collided.
+    const p1: RawChatMessage = {
+      role: "user", content: "restart svc A", messageId: "live-team-chat:call-a:0", teamChat,
+    };
+    const p2: RawChatMessage = {
+      role: "user", content: "restart svc B", messageId: "live-team-chat:call-b:0", teamChat,
+    };
+
+    const both = convertToThreadMessages([p1, p2]);
+    expect(JSON.stringify(both[1].content)).toContain("restart svc B");
+
+    const slid = convertToThreadMessages([p2]);
+    expect(slid).toHaveLength(1);
+    expect(JSON.stringify(slid[0].content)).toContain("restart svc B");
+  });
 });
 
 describe("message-converter system entries", () => {

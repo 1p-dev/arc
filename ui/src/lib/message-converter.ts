@@ -1042,6 +1042,10 @@ let prevOutput: ThreadMessageLike[] = [];
 
 function fingerprint(msg: RawChatMessage): string {
   const role = msg.role;
+  // Row identity participates so a cache entry can never be served for a
+  // DIFFERENT row that happens to occupy the same id slot (seq-less rows
+  // otherwise fingerprint down to little more than their content length).
+  const mid = msg.messageId ?? "";
   const ts = msg.transcriptSeqs?.join(",") ?? "";
   // Team-chat flag participates so a message first seen without provenance
   // (rare wire races) re-converts once the flagged fetch lands.
@@ -1079,7 +1083,7 @@ function fingerprint(msg: RawChatMessage): string {
   } else {
     contentSig = "0";
   }
-  return `${role}:${ts}:${team}${model}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${team}${model}:${contentSig}`;
 }
 
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
@@ -1094,7 +1098,19 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
 
   for (let i = 0; i < merged.length; i++) {
     const m = merged[i];
-    const id = stableMessageId(m, i);
+    const baseId = stableMessageId(m, i);
+    // assistant-ui hard-crashes (MessageRepository performOp/link) if two
+    // messages in one array share an id. Distinct rows CAN race into the same
+    // stable id -- e.g. a live team-chat preview alongside its durable row
+    // before reconciliation retires the preview. Disambiguate every repeat
+    // with a suffix derived from ROW IDENTITY (not position), so a repeated
+    // row keeps its id and cache entry as siblings enter and leave the render
+    // window; the duplicate heals on the next reconciled fetch.
+    let id = baseId;
+    if (seenIds.has(id)) {
+      id = `${baseId}~${m.messageId ?? i}`;
+      for (let n = 2; seenIds.has(id); n++) id = `${baseId}~${m.messageId ?? i}~${n}`;
+    }
     const fp = fingerprint(m);
     seenIds.add(id);
 
@@ -1107,8 +1123,9 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
     }
     const converted = convertMessage(m, i);
     if (converted) {
-      convertedCache.set(id, { fingerprint: fp, converted });
-      result.push(converted);
+      const withId = converted.id === id ? converted : { ...converted, id };
+      convertedCache.set(id, { fingerprint: fp, converted: withId });
+      result.push(withId);
     }
   }
 

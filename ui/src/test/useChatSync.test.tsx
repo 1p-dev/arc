@@ -1076,6 +1076,138 @@ describe("useChatSync", () => {
     });
   });
 
+  it("retires a live preview whose durable push arrived with drifted text", async () => {
+    // The durable row's text can drift from the tool descriptor's (asymmetric
+    // client-side transforms, e.g. attachment-manifest stripping on one path).
+    // Preview and durable share their assistant-ui id via the exchange tuple,
+    // so a missed retirement here renders duplicate cards (and used to crash
+    // assistant-ui outright with a duplicate id).
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:main:aa:drifted-push";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "main" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const teamChat = {
+      threadId: "thread-drift",
+      fromAgentId: "main",
+      fromSessionKey: sessionKey,
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:subagent:a2a-thread-drift",
+      deliveryMode: "wake",
+      direction: "outgoing",
+      runId: "drift-run",
+    };
+    act(() => {
+      gateway.emit("session.tool", {
+        sessionKey,
+        runId: "source-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "agent_chat",
+          toolCallId: "call-drift",
+          teamChatMessages: [{ message: "Can you check this?", teamChat }],
+        },
+      });
+    });
+    expect(result.current.messages.filter((message) => message.teamChat)).toMatchObject([
+      { messageId: "live-team-chat:call-drift:0" },
+    ]);
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-drift",
+        messageSeq: 8,
+        message: {
+          role: "user",
+          content: "Can you check this? (drifted by a client-side transform)",
+          timestamp: Date.now(),
+          teamChat,
+          __openclaw: { id: "durable-drift", seq: 8 },
+        },
+      });
+    });
+
+    const cards = result.current.messages.filter((message) => message.teamChat);
+    expect(cards).toMatchObject([
+      {
+        content: "Can you check this? (drifted by a client-side transform)",
+        messageId: "durable-drift",
+      },
+    ]);
+  });
+
+  it("retires a live preview whose durable row arrives with drifted text via a history fetch", async () => {
+    // Same drift as above, but the durable row lands through a (non-terminal)
+    // reconnect fetch instead of a session.message push -- exercising the
+    // fetch-side retirement loop.
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:main:aa:drifted-fetch";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "main" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    const teamChat = {
+      threadId: "thread-drift-fetch",
+      fromAgentId: "main",
+      fromSessionKey: sessionKey,
+      toAgentId: "researcher",
+      toSessionKey: "agent:researcher:subagent:a2a-thread-drift-fetch",
+      deliveryMode: "wake",
+      direction: "outgoing",
+      runId: "drift-fetch-run",
+    };
+    act(() => {
+      gateway.emit("session.tool", {
+        sessionKey,
+        runId: "source-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "agent_chat",
+          toolCallId: "call-drift-fetch",
+          teamChatMessages: [{ message: "Can you check this?", teamChat }],
+        },
+      });
+    });
+    expect(result.current.messages.filter((message) => message.teamChat)).toMatchObject([
+      { messageId: "live-team-chat:call-drift-fetch:0" },
+    ]);
+
+    gateway.historyPayload = {
+      messages: [
+        {
+          role: "user",
+          content: "Can you check this? (drifted by a client-side transform)",
+          timestamp: Date.now(),
+          teamChat,
+          __openclaw: { id: "durable-drift-fetch", seq: 4 },
+        },
+      ],
+      status: null,
+      activeRunId: null,
+    };
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+
+    await waitFor(() => {
+      const cards = result.current.messages.filter((message) => message.teamChat);
+      expect(cards).toMatchObject([
+        {
+          content: "Can you check this? (drifted by a client-side transform)",
+          messageId: "durable-drift-fetch",
+        },
+      ]);
+    });
+  });
+
   it("keeps pushed team-chat rows through a stale fetch and deduplicates the history echo", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:main:aa:pushed-team-chat";
