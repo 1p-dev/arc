@@ -962,7 +962,7 @@ const navItems: NavGroup[] = [
 const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
 
 const manageNavItems: NavItem[] = [
-  { to: "/projects", label: "Projects", icon: FolderOpen },
+  { to: "/projects", label: "Project", icon: FolderOpen },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },

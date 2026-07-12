@@ -133,8 +133,7 @@ const App = () => (
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
-                    <Route path="/projects" element={<Projects />} />
-                    <Route path="/projects/:projectId" element={<Projects />} />
+                    <Route path="/projects/*" element={<Projects />} />
                     <Route path="/cron" element={<CronJobs />} />
                     <Route path="/cron/:jobId" element={<CronJobs />} />
                     <Route path="/cron/:jobId/:runTs" element={<CronJobs />} />
