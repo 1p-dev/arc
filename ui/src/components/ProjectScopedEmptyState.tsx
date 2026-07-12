@@ -12,7 +12,7 @@ export function ProjectScopedEmptyState({ noun, icon }: { noun: string; icon: Lu
     <div>
       <EmptyState icon={icon} title={`No ${noun} in this project`} description="Add existing items to this project or switch projects." />
       <div className="-mt-8 flex justify-center gap-2 pb-10">
-        <Button size="sm" onClick={() => navigate(`/projects/${selectedProjectId}`)}>Add...</Button>
+        <Button size="sm" onClick={() => navigate("/projects/edit/agent")}>Add...</Button>
         {selectedProjectId !== DEFAULT_PROJECT_ID ? (
           <Button size="sm" variant="outline" onClick={() => setSelectedProjectId(DEFAULT_PROJECT_ID)}>Switch to Default</Button>
         ) : null}

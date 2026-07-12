@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { bulkProjectLinks, DEFAULT_PROJECT_ID, type ProjectEntityType } from "@/monitors/projects";
@@ -47,4 +47,24 @@ export function isEntityInProject(membership: ProjectMembership | null, entityId
   const projectIds = membership[entityId];
   if (!projectIds) return projectId === DEFAULT_PROJECT_ID;
   return projectIds.includes(projectId);
+}
+
+export function filterEntitiesForProject<T extends { id: string }>(
+  entities: T[],
+  membership: ProjectMembership | null,
+  projectsEnabled: boolean,
+  projectId: string,
+): T[] {
+  return projectsEnabled
+    ? entities.filter((entity) => isEntityInProject(membership, entity.id, projectId))
+    : entities;
+}
+
+export function useProjectScopedAgents<T extends { id: string }>(agents: T[]): T[] {
+  const { enabled, selectedProjectId } = useProject();
+  const membership = useProjectLinks("agent");
+  return useMemo(
+    () => filterEntitiesForProject(agents, membership, enabled, selectedProjectId),
+    [agents, enabled, membership, selectedProjectId],
+  );
 }

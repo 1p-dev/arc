@@ -11,6 +11,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
+import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { selectorTriggerOpen, selectorChevron, selectorPanelMotion } from "@/components/chat/selectorSource";
@@ -803,7 +804,8 @@ function useSerifReady(): boolean {
 
 export default function Dashboard() {
   const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
-  const agents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
+  const allAgents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
+  const agents = useProjectScopedAgents(allAgents);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
