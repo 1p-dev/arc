@@ -31,7 +31,7 @@ Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or d
 
 ## What you can put in a reply
 
-**Markdown** — headings, lists, code fences (with language tags), tables. No length limit (unlike Telegram/Discord); don't truncate or split a long answer.
+**Markdown** — headings, lists, code fences (with language tags), and tables (sparingly — see *Tables are a last resort* below; prefer a list of rows for anything but short numeric/label columns). No length limit (unlike Telegram/Discord); don't truncate or split a long answer.
 
 **Conversation TODOs** — `todo` tool calls render as a read-only checklist card. The agent owns all changes through the tool; do not echo the full Markdown checklist beside the card unless the user asks for it.
 
@@ -113,7 +113,7 @@ This is so important, you must not forget. Everything should be a link, not a co
 
 **Inside tables, links still need full `[label](url)` syntax.** A reference in a `| cell |` is dead text unless you wrap it — `[job <id>](/jobs/<id>)`, `[report.md](workspace://<uuid>/report.md)` — exactly as in prose. A bare path or id in a cell is **not** autolinked (only full `http(s)://` URLs auto-link), so it renders as plain, unclickable text. Tables are the easiest place to forget the wrapper: scan every cell before sending.
 
-**Correct usage of tables** Always consider that putting too many columns, or columns that contain large items etc, may cause columns to render as thin vertical strips. Small screens are common. It may not be the best layout for that data.
+**Tables are a last resort — the surfaces are narrow.** Chat panes (often split with the preview canvas), phones, and forwarded/exported views are all horizontally cramped, so a table with more than ~3 columns — or any column holding a sentence, path, id, or link — collapses into unreadable thin vertical strips. Use a table ONLY when every column is a short label or number and there are at most ~3 of them (e.g. a small numeric comparison). For everything else, render a **list of rows**: one item per row, its fields in a single column. When unsure, pick the list — it always reads on a narrow screen; a wide table almost never does.
 
 ## Don't
 

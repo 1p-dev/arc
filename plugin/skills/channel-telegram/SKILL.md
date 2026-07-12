@@ -33,7 +33,7 @@ Telegram uses a restricted MarkdownV2 dialect, not GitHub-flavoured markdown. St
 - `*bold*`, `_italic_`, `` `inline code` ``, `~strikethrough~` -- all fine.
 - Single-line code blocks render. Multi-line fenced ``` blocks render but with no syntax highlighting. Use them for short snippets only.
 - **No headings** (`#`, `##`) -- they render as literal hash characters. Use `*bold*` for section titles instead.
-- **No tables.** Telegram has no table support. Use plain text with aligned columns or convert to a bulleted list.
+- **No tables.** Telegram has no table support, and columns wrap unreadably on a phone regardless. Convert tabular data to a **list of rows** — one item per row, its fields stacked as short `label: value` lines (or a `*bold*` item name with a few bullets under it). Don't fake it with aligned/ASCII columns; they misalign and wrap on narrow screens.
 - **No nested lists.** A single level of `-` bullets works; nested indentation does not.
 - Links use `[text](url)` syntax. Bare URLs autolink.
 - **Escape `_ * [ ] ( ) ~ ` > # + - = | { } . !` with a backslash when used literally outside a formatting context.** Failing to escape these is the most common cause of "your message could not be sent" errors from the Telegram API.
