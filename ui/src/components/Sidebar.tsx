@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
-import { Activity, Archive, BarChart3, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileText, FlaskConical, FolderOpen, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
+import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, Clock, Contact, Cpu, FileText, FlaskConical, FolderOpen, GitFork, HardDrive, HelpCircle, Home, LayoutGrid, Loader2, LogOut, Menu, MessageCircle, MessageSquare, MonitorSmartphone, MoreHorizontal, PanelLeft, Pencil, Pin, PlugZap, Search, Server, Settings, Sparkles, SquarePen, Trash2, Users, Webhook, Workflow, Wrench, X, Phone, Zap } from "lucide-react";
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
@@ -980,14 +980,21 @@ const manageNavItems: NavItem[] = [
   { to: "/projects", label: "Project", icon: FolderOpen },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
-  { to: "/manage/alerts", label: "Alerts", icon: MessageSquare },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
+];
+
+// System is a sub-section nested INSIDE Manage (above Advanced), gathering the
+// platform-plumbing surfaces: alerts, integrations, skills, usage, and infra.
+const systemNavItems: NavItem[] = [
+  { to: "/manage/alerts", label: "Alerts", icon: Bell },
   { to: "/manage/webhooks", label: "Webhooks", icon: Webhook },
   { to: "/manage/messaging", label: "Communications", icon: PlugZap },
   { to: "/skills", label: "Skills", icon: Sparkles },
   { to: "/usage", label: "Usage", icon: BarChart3 },
-  { to: "/manage/system", label: "System", icon: Cpu },
+  { to: "/manage/system", label: "Resources", icon: Cpu },
   { to: "/activity", label: "Messages", icon: MessageSquare },
+  { to: "/devices", label: "Devices", icon: MonitorSmartphone },
+  { to: "/backups", label: "Backups", icon: Archive },
 ];
 
 const devNavItems: NavItem[] = [
@@ -995,11 +1002,9 @@ const devNavItems: NavItem[] = [
   { to: "/voice", label: "Voice", icon: Phone },
 ];
 
-// Always-on items under the Advanced menu (not gated by dev-mode).
-const advancedNavItems: NavItem[] = [
-  { to: "/devices", label: "Devices", icon: MonitorSmartphone },
-  { to: "/backups", label: "Backups", icon: Archive },
-];
+// Always-on items under the Advanced menu (not gated by dev-mode). Devices and
+// Backups moved to System; Advanced now carries only dev/development tools.
+const advancedNavItems: NavItem[] = [];
 
 // Items shown under the Development menu (gated by VITE_ENABLE_DEVELOPMENT
 // at build time AND the per-user toggle in Settings > Site).
@@ -1108,9 +1113,10 @@ export default function Sidebar() {
   const [openMenu, setOpenMenu] = useState<string | null>(() => {
     return localStorage.getItem(OPEN_MENU_KEY) || null;
   });
-  // Advanced is a sub-section nested INSIDE Manage, so its open state is
-  // independent of the top-level accordion (openMenu can only hold one section).
+  // Advanced and System are sub-sections nested INSIDE Manage, so their open
+  // state is independent of the top-level accordion (openMenu holds one section).
   const [advancedSubOpen, setAdvancedSubOpen] = useState(false);
+  const [systemSubOpen, setSystemSubOpen] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const gateway = useContext(GatewayContext);
@@ -1188,6 +1194,7 @@ export default function Sidebar() {
     ...(showDevelopmentMenu ? developmentNavItems : []),
   ];
   const isManageItemActive = manageNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
+  const isSystemItemActive = systemNavItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
   const isDevItemActive = advancedItems.some((item) => location.pathname === item.to || location.pathname.startsWith(item.to + "/"));
   const isAutomationsItemActive = AUTOMATIONS_PATHS.some(
     (p) => location.pathname === p || location.pathname.startsWith(p + "/"),
@@ -1209,12 +1216,15 @@ export default function Sidebar() {
     } else if (isDevItemActive) {
       open("manage");
       setAdvancedSubOpen(true);
+    } else if (isSystemItemActive) {
+      open("manage");
+      setSystemSubOpen(true);
     } else if (isManageItemActive) {
       open("manage");
     }
     // location.pathname is a dep in its own right so moving BETWEEN two
     // children of the same section still re-asserts that section open.
-  }, [location.pathname, isAutomationsItemActive, isDevItemActive, isManageItemActive]);
+  }, [location.pathname, isAutomationsItemActive, isDevItemActive, isSystemItemActive, isManageItemActive]);
 
   // "New chat" lights up only when the chat surface shows a BLANK chat; an
   // open session highlights its own row in the recent list instead.
@@ -1230,6 +1240,7 @@ export default function Sidebar() {
     setOpenMenu(null);
     localStorage.removeItem(OPEN_MENU_KEY);
     setAdvancedSubOpen(false);
+    setSystemSubOpen(false);
   }, []);
   // Nav-side collapse: the sections AND (via the pulse) the agent picker.
   const collapseMenus = useCallback(() => {
@@ -1358,7 +1369,7 @@ export default function Sidebar() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  onClick={() => setAdvancedSubOpen(false)}
+                  onClick={() => { setAdvancedSubOpen(false); setSystemSubOpen(false); }}
                   className={`flex items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
                     isActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
@@ -1368,11 +1379,37 @@ export default function Sidebar() {
                 </NavLink>
               );
             })}
+            {/* System is nested INSIDE Manage (above Advanced) -- its own toggle. */}
+            <button
+              onClick={() => { setSystemSubOpen((v) => !v); setAdvancedSubOpen(false); setMenuPulse((p) => p + 1); }}
+              className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
+                isSystemItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
+              }`}
+            >
+              <Server className="w-4 h-4 shrink-0 text-brand-icon" strokeWidth={2} />
+              <span className="flex-1 text-left">System</span>
+              <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${systemSubOpen ? "rotate-90" : ""}`} />
+            </button>
+            {systemSubOpen && systemNavItems.map((item) => {
+              const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  className={`flex items-center gap-3 pl-11 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
+                    isActive ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90" : "text-sidebar-foreground hover:bg-sidebar-accent"
+                  }`}
+                >
+                  <item.icon className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
             {advancedItems.length > 0 && (
               <>
                 {/* Advanced is nested INSIDE Manage -- its own independent toggle. */}
                 <button
-                  onClick={() => { setAdvancedSubOpen((v) => !v); setMenuPulse((p) => p + 1); }}
+                  onClick={() => { setAdvancedSubOpen((v) => !v); setSystemSubOpen(false); setMenuPulse((p) => p + 1); }}
                   className={`flex w-full items-center gap-3 pl-7 pr-3 py-1.5 rounded-l-full text-sm font-normal transition-colors ${
                     isDevItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
                   }`}
