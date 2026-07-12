@@ -2352,6 +2352,11 @@ export async function runEmbeddedAttempt(
         throw new Error("Embedded agent session missing");
       }
       const activeSession = session;
+      // Drain the ENTIRE steering queue at each tool-call seam instead of one
+      // message per seam (pi default "one-at-a-time"). So when several mid-turn
+      // messages are queued, they all land at the first seam together rather
+      // than trickling out across successive tool calls.
+      activeSession.agent.setSteeringMode("all");
       abortSessionForYield = () => {
         yieldAbortSettled = Promise.resolve(activeSession.abort());
       };
