@@ -3,8 +3,10 @@ import { importFreshModule } from "../../../test/helpers/import-fresh.js";
 import {
   __testing,
   abortEmbeddedPiRun,
+  areEmbeddedRunOriginsEqual,
   clearActiveEmbeddedRun,
   getActiveEmbeddedRunSnapshot,
+  isEmbeddedPiRunSteerEligible,
   setActiveEmbeddedRun,
   updateActiveEmbeddedRunSnapshot,
   waitForActiveEmbeddedRuns,
@@ -13,15 +15,21 @@ import {
 type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
 
 function createRunHandle(
-  overrides: { isCompacting?: boolean; abort?: () => void } = {},
+  overrides: {
+    isCompacting?: boolean;
+    isStreaming?: boolean;
+    abort?: () => void;
+    origin?: RunHandle["origin"];
+  } = {},
 ): RunHandle {
   const abort = overrides.abort ?? (() => {});
   return {
     queueMessage: async () => {},
     steerCustom: () => ({}),
-    isStreaming: () => true,
+    isStreaming: () => overrides.isStreaming ?? true,
     isCompacting: () => overrides.isCompacting ?? false,
     abort,
+    origin: overrides.origin,
   };
 }
 
@@ -140,5 +148,41 @@ describe("pi-embedded runner run registry", () => {
 
     clearActiveEmbeddedRun("session-snapshot", handle);
     expect(getActiveEmbeddedRunSnapshot("session-snapshot")).toBeUndefined();
+  });
+
+  it("allows cut-through steering only for the exact active channel origin", () => {
+    const origin = {
+      provider: "telegram",
+      accountId: "default",
+      to: "telegram:123",
+      threadId: 7,
+    };
+    setActiveEmbeddedRun("session-origin", createRunHandle({ origin }));
+
+    expect(
+      isEmbeddedPiRunSteerEligible("session-origin", {
+        provider: "Telegram",
+        accountId: "default",
+        to: "telegram:123",
+        threadId: "7",
+      }),
+    ).toBe(true);
+    expect(isEmbeddedPiRunSteerEligible("session-origin", { ...origin, to: "telegram:456" })).toBe(
+      false,
+    );
+    expect(isEmbeddedPiRunSteerEligible("session-origin", { ...origin, provider: "slack" })).toBe(
+      false,
+    );
+  });
+
+  it("fails closed when active-run origin metadata is missing", () => {
+    setActiveEmbeddedRun("session-originless", createRunHandle());
+    expect(
+      isEmbeddedPiRunSteerEligible("session-originless", {
+        provider: "telegram",
+        to: "telegram:123",
+      }),
+    ).toBe(false);
+    expect(areEmbeddedRunOriginsEqual(undefined, undefined)).toBe(false);
   });
 });

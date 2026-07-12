@@ -27,6 +27,7 @@ export {
 } from "../auto-reply/sentry.js";
 export { resolveSentryReplyPayload } from "../auto-reply/sentry-reply-payload.js";
 export { getReplyFromConfig } from "../auto-reply/reply.js";
+export { resolveQueueSettings } from "../auto-reply/reply/queue/settings.js";
 export { SENTRY_TOKEN, isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 export { isAbortRequestText } from "../auto-reply/reply/abort.js";
 export { isBtwRequestText } from "../auto-reply/reply/btw-command.js";

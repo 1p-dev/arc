@@ -97,7 +97,15 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
     }
     const id = typeof parsed?.id === "string" ? parsed.id : null;
     const parentId = typeof parsed?.parentId === "string" ? parsed.parentId : null;
-    const role = parsed?.message && typeof parsed.message.role === "string" ? parsed.message.role : null;
+    const isDisplayedMidTurn =
+      parsed?.type === "custom_message" &&
+      parsed?.customType === "openclaw.mid_turn_message" &&
+      typeof parsed?.details?.displayText === "string";
+    const role = isDisplayedMidTurn
+      ? "user"
+      : parsed?.message && typeof parsed.message.role === "string"
+        ? parsed.message.role
+        : null;
     const seqKind = classifySeqKind(parsed);
     const isMessage = seqKind === "message";
     const isSeqEntry = seqKind !== null;

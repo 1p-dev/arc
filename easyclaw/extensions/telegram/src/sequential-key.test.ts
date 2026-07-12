@@ -26,6 +26,16 @@ describe("getTelegramSequentialKey", () => {
     [
       {
         message: mockMessage({
+          chat: mockChat({ id: 123, type: "private" }),
+          text: "continue with this too",
+          message_id: 44,
+        }),
+      },
+      "telegram:123:message:44",
+    ],
+    [
+      {
+        message: mockMessage({
           chat: mockChat({ id: 123, type: "supergroup" }),
           message_thread_id: 9,
         }),

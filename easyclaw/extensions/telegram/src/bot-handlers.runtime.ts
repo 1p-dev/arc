@@ -1,4 +1,5 @@
 import type { Message, ReactionTypeEmoji } from "@grammyjs/types";
+import { isEmbeddedPiRunSteerEligible } from "openclaw/plugin-sdk/agent-runtime";
 import { resolveAgentDir, resolveDefaultAgentId } from "openclaw/plugin-sdk/agent-runtime";
 import { resolveDefaultModelForAgent } from "openclaw/plugin-sdk/agent-runtime";
 import { resolveChannelConfigWrites } from "openclaw/plugin-sdk/channel-config-helpers";
@@ -35,6 +36,7 @@ import { dispatchPluginInteractiveHandler } from "openclaw/plugin-sdk/plugin-run
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import { resolveThreadSessionKeys } from "openclaw/plugin-sdk/routing";
 import { danger, logVerbose, warn } from "openclaw/plugin-sdk/runtime-env";
+import { resolveQueueSettings } from "openclaw/plugin-sdk/reply-runtime";
 import { withTelegramApiErrorLogging } from "./api-logging.js";
 import {
   isSenderAllowed,
@@ -213,6 +215,16 @@ export const registerTelegramHandlers = ({
       }
       return entry.allMedia.length === 0;
     },
+    // The ordinary keyed chain intentionally preserves reply order by awaiting
+    // the whole earlier agent run. A same-origin direct message is different:
+    // it must reach the shared queue/steer decision while that run is still
+    // streaming. Only that exact safe case may cut through the chain.
+    shouldBypassKeyChain: (entries) => canBypassTelegramInboundChain(entries),
+    // Plain direct text uses per-message grammY lanes (sequential-key.ts), so
+    // this debouncer is the ordering authority even when debounce=0. Put the
+    // first immediate dispatch on the keyed chain; another same-origin steer
+    // may cut through it, while ordinary work still waits.
+    shouldSerializeImmediate: (entry) => Boolean(resolveTelegramSteerDispatch(entry)),
     onFlush: async (entries) => {
       const last = entries.at(-1);
       if (!last) {
@@ -291,7 +303,9 @@ export const registerTelegramHandlers = ({
     agentId: string;
     sessionEntry: ReturnType<typeof loadSessionStore>[string] | undefined;
     sessionKey: string;
+    sessionId?: string;
     model?: string;
+    runtimeCfg: ReturnType<typeof telegramDeps.loadConfig>;
   } => {
     const runtimeCfg = telegramDeps.loadConfig();
     const resolvedThreadId =
@@ -339,6 +353,8 @@ export const registerTelegramHandlers = ({
         agentId: route.agentId,
         sessionEntry: entry,
         sessionKey,
+        sessionId: entry?.sessionId,
+        runtimeCfg,
         model: storedOverride.provider
           ? `${storedOverride.provider}/${storedOverride.model}`
           : storedOverride.model,
@@ -351,6 +367,8 @@ export const registerTelegramHandlers = ({
         agentId: route.agentId,
         sessionEntry: entry,
         sessionKey,
+        sessionId: entry?.sessionId,
+        runtimeCfg,
         model: `${provider}/${model}`,
       };
     }
@@ -359,8 +377,68 @@ export const registerTelegramHandlers = ({
       agentId: route.agentId,
       sessionEntry: entry,
       sessionKey,
+      sessionId: entry?.sessionId,
+      runtimeCfg,
       model: typeof modelCfg === "string" ? modelCfg : modelCfg?.primary,
     };
+  };
+
+  const resolveTelegramSteerDispatch = (entry: TelegramDebounceEntry) => {
+    if (entry.allMedia.length > 0) {
+      return null;
+    }
+    const msg = entry.msg;
+    if (msg.chat.type !== "private") {
+      return null;
+    }
+    const state = resolveTelegramSessionState({
+      chatId: msg.chat.id,
+      isGroup: false,
+      isForum: false,
+      messageThreadId: msg.message_thread_id,
+      senderId: msg.from?.id,
+    });
+    const text = msg.text ?? msg.caption ?? "";
+    if (
+      !shouldDebounceTextInbound({
+        text,
+        cfg: state.runtimeCfg,
+        commandOptions: { botUsername: entry.botUsername },
+      })
+    ) {
+      return null;
+    }
+    const queue = resolveQueueSettings({
+      cfg: state.runtimeCfg,
+      channel: "telegram",
+      sessionEntry: state.sessionEntry,
+    });
+    if (queue.mode !== "steer" && queue.mode !== "steer-backlog") {
+      return null;
+    }
+    return { msg, state };
+  };
+
+  const canBypassTelegramInboundChain = (entries: TelegramDebounceEntry[]): boolean => {
+    const last = entries.at(-1);
+    if (!last || entries.some((entry) => entry.allMedia.length > 0)) {
+      return false;
+    }
+    const dispatch = resolveTelegramSteerDispatch(last);
+    if (!dispatch) {
+      return false;
+    }
+    const { msg, state } = dispatch;
+    const sessionId = state.sessionId;
+    if (!sessionId) {
+      return false;
+    }
+    return isEmbeddedPiRunSteerEligible(sessionId, {
+      provider: "telegram",
+      accountId: accountId ?? undefined,
+      to: `telegram:${msg.chat.id}`,
+      threadId: msg.message_thread_id,
+    });
   };
 
   const processMediaGroup = async (entry: MediaGroupEntry) => {

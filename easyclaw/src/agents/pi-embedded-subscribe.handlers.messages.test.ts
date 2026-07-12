@@ -1,11 +1,49 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   buildAssistantStreamData,
   consumePendingToolMediaIntoReply,
   consumePendingToolMediaReply,
   hasAssistantVisibleReply,
+  handleMessageEnd,
   resolveSilentReplyFallbackText,
 } from "./pi-embedded-subscribe.handlers.messages.js";
+import {
+  __testingPendingSteers,
+  registerPendingMidTurnSteer,
+} from "./steering-pending.js";
+
+afterEach(() => {
+  __testingPendingSteers.reset();
+});
+
+describe("mid-turn custom message drain", () => {
+  it("settles after message_end returns so AgentSession can persist first", async () => {
+    const events: string[] = [];
+    const message = {
+      role: "custom" as const,
+      customType: "openclaw.mid_turn_message",
+      content: "model content",
+      display: false,
+      details: { displayText: "clean text" },
+      timestamp: Date.now(),
+    };
+    registerPendingMidTurnSteer({
+      steerId: "steer-1",
+      sessionId: "session-1",
+      ref: message,
+      onDrained: () => {
+        events.push("drained");
+      },
+    });
+
+    handleMessageEnd({} as never, { message } as never);
+    events.push("handler-returned");
+    expect(events).toEqual(["handler-returned"]);
+
+    await Promise.resolve();
+    expect(events).toEqual(["handler-returned", "drained"]);
+  });
+});
 
 describe("resolveSilentReplyFallbackText", () => {
   it("replaces NO_REPLY with latest messaging tool text when available", () => {

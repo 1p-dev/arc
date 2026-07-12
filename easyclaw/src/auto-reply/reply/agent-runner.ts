@@ -5,7 +5,6 @@ import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import { steerIntoActiveRun } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
-import { appendInjectedUserMessageToTranscript } from "../../gateway/server-methods/chat-transcript-inject.js";
 import {
   resolveAgentIdFromSessionKey,
   resolveSessionFilePath,
@@ -237,24 +236,17 @@ export async function runReplyAgent(params: {
         ? {
             source: "user",
             steerId: opts?.runId,
-            // Webchat persists the clean visible user turn in chat.ts on drain.
-            // A channel steer has no such hooks, so the steered copy would be a
-            // hidden custom the model sees but the operator's transcript mirror
-            // never shows. Persist the clean turn here at the drain seam instead
-            // -- same helper + chain-safe timing the webchat path relies on.
-            onDrained:
-              steerHooks?.onDrained ??
-              (() => {
-                const visibleText = (followupRun.summaryLine ?? "").trim();
-                if (!visibleText) {
-                  return;
-                }
-                appendInjectedUserMessageToTranscript({
-                  transcriptPath: followupRun.run.sessionFile,
-                  message: visibleText,
-                  idempotencyKey: followupRun.messageId ?? opts?.runId,
-                });
+            displayText: followupRun.summaryLine,
+            origin: {
+              provider: replyToChannel,
+              accountId: sessionCtx.AccountId,
+              to: resolveOriginMessageTo({
+                originatingTo: sessionCtx.OriginatingTo,
+                to: sessionCtx.To,
               }),
+              threadId: sessionCtx.MessageThreadId,
+            },
+            onDrained: steerHooks?.onDrained,
             // A steer the run never drained settles differently by reason:
             // - "ended" (natural end before a seam): the user still wants it
             //   addressed, so requeue it as a followup turn AND kick the drain
@@ -264,7 +256,10 @@ export async function runReplyAgent(params: {
             //   stop. Do NOT requeue or restart -- the client holds the message
             //   in its paused queue and resumes it when the user chooses.
             onLost: async (reason) => {
-              if (reason === "ended") {
+              // Webchat keeps an accepted-but-undrained send in its paused
+              // client queue on Stop. External channels have no such owner, so
+              // an aborted channel steer must be requeued instead of dropped.
+              if (reason === "ended" || !steerHooks) {
                 enqueueFollowupRun(
                   queueKey,
                   followupRun,
@@ -277,7 +272,19 @@ export async function runReplyAgent(params: {
               await steerHooks?.onLost?.(reason);
             },
           }
-        : { source: "user" },
+        : {
+            source: "user",
+            displayText: followupRun.summaryLine,
+            origin: {
+              provider: replyToChannel,
+              accountId: sessionCtx.AccountId,
+              to: resolveOriginMessageTo({
+                originatingTo: sessionCtx.OriginatingTo,
+                to: sessionCtx.To,
+              }),
+              threadId: sessionCtx.MessageThreadId,
+            },
+          },
     );
     if (steered && pureSteer) {
       steerHooks?.onAccepted?.();
@@ -401,7 +408,12 @@ export async function runReplyAgent(params: {
       // Failure-recovery session reset: a fresh sessionId is being adopted,
       // so loadedTools / loadedSkills SHOULD be cleared along with the rest
       // of the entry. Opt out of the round-4 auto-preserve default.
-      await upsertSessionStoreEntry({ storePath, sessionKey, entry: nextEntry, preserveLoadState: false });
+      await upsertSessionStoreEntry({
+        storePath,
+        sessionKey,
+        entry: nextEntry,
+        preserveLoadState: false,
+      });
     } catch (err) {
       defaultRuntime.error(
         `Failed to persist session reset after ${failureLabel} (${sessionKey}): ${String(err)}`,

@@ -42,7 +42,7 @@ describe("mid-turn steering", () => {
     expect(wrapped).toBe(`${MID_TURN_RUNTIME_HEADER}\n\ntask finished`);
   });
 
-  it("user steers are hidden custom messages with drain tracking", () => {
+  it("user steers carry clean display text on the pi-owned custom record", () => {
     const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
     setActiveEmbeddedRun("session-steer", createRunHandle({ steerCustom }));
     const onDrained = vi.fn();
@@ -50,15 +50,16 @@ describe("mid-turn steering", () => {
     const steered = steerIntoActiveRun("session-steer", "new instructions", {
       steerId: "run-1",
       onDrained,
+      displayText: "new instructions",
     });
     expect(steered).toBe(true);
-    // Delivered as a hidden custom_message, not a plain user-role steer, so the
-    // AI-facing envelope never renders.
+    // The model receives the enveloped content while readers project only the
+    // clean displayText from this same parent-chain record.
     const message = steerCustom.mock.calls[0]?.[0];
     expect(message).toMatchObject({
       customType: "openclaw.mid_turn_message",
       display: false,
-      details: { source: "user" },
+      details: { source: "user", displayText: "new instructions" },
     });
     expect(message.content).toBe(`${MID_TURN_USER_HEADER}\n\nnew instructions`);
 

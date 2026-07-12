@@ -402,6 +402,92 @@ describe("createInboundDebouncer", () => {
     }
   });
 
+  it("allows an explicitly safe buffered flush to cut through an active same-key task", async () => {
+    const started: string[] = [];
+    const finished: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+    const debouncer = createInboundDebouncer<{ key: string; id: string; cutThrough?: boolean }>({
+      debounceMs: 50,
+      buildKey: (item) => item.key,
+      shouldBypassKeyChain: (items) => items.every((item) => item.cutThrough === true),
+      onFlush: async (items) => {
+        const id = items.map((item) => item.id).join(",");
+        started.push(id);
+        if (id === "1") {
+          await firstGate;
+        }
+        finished.push(id);
+      },
+    });
+
+    try {
+      await debouncer.enqueue({ key: "a", id: "1" });
+      const firstTimerIndex = setTimeoutSpy.mock.calls.findLastIndex((call) => call[1] === 50);
+      clearTimeout(
+        setTimeoutSpy.mock.results[firstTimerIndex]?.value as ReturnType<typeof setTimeout>,
+      );
+      const firstFlush = (
+        setTimeoutSpy.mock.calls[firstTimerIndex]?.[0] as (() => Promise<void>) | undefined
+      )?.();
+      await vi.waitFor(() => expect(started).toEqual(["1"]));
+
+      await debouncer.enqueue({ key: "a", id: "2", cutThrough: true });
+      const secondTimerIndex = setTimeoutSpy.mock.calls.findLastIndex(
+        (call, index) => index > firstTimerIndex && call[1] === 50,
+      );
+      clearTimeout(
+        setTimeoutSpy.mock.results[secondTimerIndex]?.value as ReturnType<typeof setTimeout>,
+      );
+      const secondFlush = (
+        setTimeoutSpy.mock.calls[secondTimerIndex]?.[0] as (() => Promise<void>) | undefined
+      )?.();
+
+      await vi.waitFor(() => expect(started).toEqual(["1", "2"]));
+      expect(finished).toEqual(["2"]);
+
+      releaseFirst();
+      await Promise.all([firstFlush, secondFlush]);
+      expect(finished).toEqual(["2", "1"]);
+    } finally {
+      setTimeoutSpy.mockRestore();
+    }
+  });
+
+  it("serializes opted-in immediate work while allowing a safe concurrent cut-through", async () => {
+    const started: string[] = [];
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let active = false;
+    const debouncer = createInboundDebouncer<{ key: string; id: string }>({
+      debounceMs: 0,
+      buildKey: (item) => item.key,
+      shouldSerializeImmediate: () => true,
+      shouldBypassKeyChain: () => active,
+      onFlush: async (items) => {
+        const id = items[0]?.id ?? "";
+        started.push(id);
+        if (id === "1") {
+          active = true;
+          await firstGate;
+        }
+      },
+    });
+
+    const first = debouncer.enqueue({ key: "a", id: "1" });
+    await vi.waitFor(() => expect(started).toEqual(["1"]));
+    await debouncer.enqueue({ key: "a", id: "2" });
+    expect(started).toEqual(["1", "2"]);
+
+    releaseFirst();
+    await first;
+  });
+
   it("keeps fire-and-forget keyed work ahead of a later buffered item", async () => {
     const started: string[] = [];
     const finished: string[] = [];

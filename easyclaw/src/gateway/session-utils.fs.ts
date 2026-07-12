@@ -164,6 +164,22 @@ function modelSwitchText(label: string | undefined, thinkingLevel?: string | nul
 // Yield to the event loop every N parsed lines in the async reader, so a large
 // transcript never holds the single-threaded gateway loop for its whole parse.
 const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
+const MID_TURN_CUSTOM_TYPE = "openclaw.mid_turn_message";
+
+function readMidTurnDisplayText(parsed: Record<string, unknown>): string | null {
+  if (
+    parsed.type !== "custom_message" ||
+    parsed.customType !== MID_TURN_CUSTOM_TYPE
+  ) {
+    return null;
+  }
+  const details =
+    parsed.details && typeof parsed.details === "object" && !Array.isArray(parsed.details)
+      ? (parsed.details as Record<string, unknown>)
+      : undefined;
+  const text = typeof details?.displayText === "string" ? details.displayText.trim() : "";
+  return text || null;
+}
 
 interface TranscriptParseState {
   messages: unknown[];
@@ -218,6 +234,29 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
         ...(systemMeta ? { kind: "system", system: systemMeta } : {}),
       }),
     );
+    return;
+  }
+
+  const midTurnDisplayText = readMidTurnDisplayText(parsed as Record<string, unknown>);
+  if (midTurnDisplayText) {
+    st.sawConversation = true;
+    st.messageSeq += 1;
+    const rawTimestamp = (parsed as Record<string, unknown>).timestamp;
+    const timestamp =
+      typeof rawTimestamp === "number"
+        ? rawTimestamp
+        : typeof rawTimestamp === "string" && Number.isFinite(Date.parse(rawTimestamp))
+          ? Date.parse(rawTimestamp)
+          : Date.now();
+    st.messages.push({
+      role: "user",
+      content: midTurnDisplayText,
+      timestamp,
+      __openclaw: {
+        id: typeof parsed.id === "string" ? parsed.id : undefined,
+        seq: st.messageSeq,
+      },
+    });
     return;
   }
 

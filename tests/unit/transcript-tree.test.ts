@@ -123,6 +123,22 @@ describe("classifySeqKind", () => {
     expect(classifySeqKind({ type: "session", id: "s" })).toBeNull();
     expect(classifySeqKind({ type: "custom", customType: "openclaw:prompt-error" })).toBeNull();
     expect(classifySeqKind({ type: "custom_message", data: {} })).toBeNull();
+    expect(
+      classifySeqKind({
+        type: "custom_message",
+        customType: "openclaw.mid_turn_message",
+        display: false,
+        details: { displayText: "steer" },
+      }),
+    ).toBe("message");
+    expect(
+      classifySeqKind({
+        type: "custom_message",
+        customType: "openclaw.mid_turn_message",
+        display: false,
+        details: {},
+      }),
+    ).toBeNull();
     expect(classifySeqKind({ type: "model_change_v2" })).toBeNull();
     expect(classifySeqKind(null)).toBeNull();
     expect(classifySeqKind("text")).toBeNull();

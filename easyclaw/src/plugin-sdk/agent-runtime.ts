@@ -12,6 +12,10 @@ export * from "../agents/model-catalog.js";
 export * from "../agents/model-selection.js";
 export * from "../agents/pi-embedded-block-chunker.js";
 export * from "../agents/pi-embedded-utils.js";
+export {
+  isEmbeddedPiRunSteerEligible,
+  type EmbeddedRunOrigin,
+} from "../agents/pi-embedded-runner/runs.js";
 export * from "../agents/provider-id.js";
 export * from "../agents/sandbox-paths.js";
 export * from "../agents/schema/typebox.js";

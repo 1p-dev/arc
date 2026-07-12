@@ -1,25 +1,20 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
-import { steerCustomEmbeddedPiMessage } from "./pi-embedded-runner/runs.js";
-import {
-  type MidTurnSteerLostReason,
-  registerPendingMidTurnSteer,
-} from "./steering-pending.js";
+import { type EmbeddedRunOrigin, steerCustomEmbeddedPiMessage } from "./pi-embedded-runner/runs.js";
+import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
 
 /**
  * First-class mid-turn steering: inject text into an ACTIVE embedded run at
  * the next tool-call seam (pi drains steered messages after the current
  * turn's tool calls finish, immediately before the next LLM call).
  *
- * BOTH sources deliver a HIDDEN custom_message: the model receives it (pi
- * converts role "custom" to a user message and the content carries the
- * mid-turn marker) but the transcript parser skips custom_message records, so
- * pi's copy never renders. This keeps the agent-facing envelope (system
- * events, thread context, inbound metadata) out of the human transcript. The
- * user's CLEAN message is shown separately -- for webchat, the gateway
- * persists the inbound turn on drain (see chat.ts midTurnSteer.onDrained).
+ * Both sources use a custom_message. Runtime events stay hidden. User steers
+ * carry agent-facing content plus a separate clean `details.displayText`;
+ * transcript readers project that one pi-owned record as a normal user turn.
+ * This keeps system events, thread context, and inbound metadata out of the
+ * human transcript without opening a second writer on the active parent chain.
  *
  * - source "user": registers a pending steer so drain/lost callbacks fire
- *   (drain -> persist the clean turn + clear the "delivering" UI row; lost ->
+ *   (drain -> expose the pi-owned clean projection + clear the UI row; lost ->
  *   requeue as a followup, because pi's steering queue dies with the run).
  * - source "runtime": internal events (e.g. subagent completion announces);
  *   no drain tracking needed.
@@ -59,15 +54,25 @@ export function steerIntoActiveRun(
     steerId?: string;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
+    origin?: EmbeddedRunOrigin;
+    /** Clean user text projected by transcript readers; model-only context stays in content. */
+    displayText?: string;
   },
 ): boolean {
   const source = opts?.source ?? "user";
-  const ref = steerCustomEmbeddedPiMessage(sessionId, {
-    customType: MID_TURN_CUSTOM_TYPE,
-    content: formatMidTurnSteerText(text, source),
-    display: false,
-    details: { source },
-  });
+  const displayText = opts?.displayText?.trim();
+  const ref = steerCustomEmbeddedPiMessage(
+    sessionId,
+    {
+      customType: MID_TURN_CUSTOM_TYPE,
+      content: formatMidTurnSteerText(text, source),
+      // Keep the raw custom record hidden from pi's own TUI/export surfaces;
+      // Easy's transcript readers project details.displayText instead.
+      display: false,
+      details: { source, ...(displayText ? { displayText } : {}) },
+    },
+    opts?.origin ? { origin: opts.origin } : undefined,
+  );
   if (!ref) {
     return false;
   }

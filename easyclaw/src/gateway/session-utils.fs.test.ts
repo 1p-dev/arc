@@ -506,6 +506,36 @@ describe("readSessionMessages", () => {
     expect(typeof marker.timestamp).toBe("number");
   });
 
+  test("projects a displayed mid-turn custom record as one clean user message", () => {
+    const sessionId = "test-session-mid-turn";
+    const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);
+    fs.writeFileSync(
+      transcriptPath,
+      [
+        JSON.stringify({ type: "session", version: 1, id: sessionId }),
+        JSON.stringify({
+          type: "custom_message",
+          id: "steer-1",
+          parentId: null,
+          customType: "openclaw.mid_turn_message",
+          display: false,
+          content: "[Mid-turn message]\n\nprivate model context\n\nclean text",
+          details: { source: "user", displayText: "clean text" },
+          timestamp: "2026-07-12T10:00:00.000Z",
+        }),
+      ].join("\n"),
+      "utf-8",
+    );
+
+    expect(readSessionMessages(sessionId, storePath)).toEqual([
+      expect.objectContaining({
+        role: "user",
+        content: "clean text",
+        __openclaw: { id: "steer-1", seq: 1 },
+      }),
+    ]);
+  });
+
   test("reads cross-agent absolute sessionFile across store-root layouts", () => {
     const cases = [
       {

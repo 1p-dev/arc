@@ -40,6 +40,7 @@ type DebounceBuffer<T> = {
   releaseReady: () => void;
   readyReleased: boolean;
   task: Promise<void>;
+  bypassKeyChain: boolean;
 };
 
 const DEFAULT_MAX_TRACKED_KEYS = 2048;
@@ -50,6 +51,18 @@ export type InboundDebounceCreateParams<T> = {
   buildKey: (item: T) => string | null | undefined;
   shouldDebounce?: (item: T) => boolean;
   resolveDebounceMs?: (item: T) => number | undefined;
+  /**
+   * Let a buffered flush run alongside earlier work for the same key. This is
+   * reserved for messages that can be safely injected into that earlier work
+   * (for example, a same-origin mid-turn steer).
+   */
+  shouldBypassKeyChain?: (items: T[]) => boolean;
+  /**
+   * Put an otherwise immediate item on its keyed chain. Adapters with
+   * independent ingress lanes can then accept another same-key update while
+   * this chain still orders ordinary follow-up work.
+   */
+  shouldSerializeImmediate?: (item: T) => boolean;
   onFlush: (items: T[]) => Promise<void>;
   onError?: (err: unknown, items: T[]) => void;
 };
@@ -131,6 +144,17 @@ export function createInboundDebouncer<T>(params: InboundDebounceCreateParams<T>
       clearTimeout(buffer.timeout);
       buffer.timeout = null;
     }
+    const bypassKeyChain = params.shouldBypassKeyChain?.(buffer.items) ?? false;
+    if (bypassKeyChain) {
+      // The reserved placeholder must remain in the chain so ordinary later
+      // work cannot overtake the original task. Mark it as a no-op, release it,
+      // and run this flush immediately alongside the active task.
+      buffer.bypassKeyChain = true;
+      releaseBuffer(buffer);
+      void buffer.task.catch(() => undefined);
+      await runFlush(buffer.items);
+      return;
+    }
     // Reserve each key's execution slot as soon as the first buffered item
     // arrives, so later same-key work cannot overtake a timer-backed flush.
     releaseBuffer(buffer);
@@ -184,6 +208,16 @@ export function createInboundDebouncer<T>(params: InboundDebounceCreateParams<T>
           return;
         }
         if (keyChains.has(key)) {
+          if (params.shouldBypassKeyChain?.([item]) ?? false) {
+            await runFlush([item]);
+            return;
+          }
+          await enqueueKeyTask(key, async () => {
+            await runFlush([item]);
+          });
+          return;
+        }
+        if (params.shouldSerializeImmediate?.(item) ?? false) {
           await enqueueKeyTask(key, async () => {
             await runFlush([item]);
           });
@@ -214,6 +248,9 @@ export function createInboundDebouncer<T>(params: InboundDebounceCreateParams<T>
 
     let buffer!: DebounceBuffer<T>;
     const reservedTask = enqueueReservedKeyTask(key, async () => {
+      if (buffer.bypassKeyChain) {
+        return;
+      }
       if (buffer.items.length === 0) {
         return;
       }
@@ -226,6 +263,7 @@ export function createInboundDebouncer<T>(params: InboundDebounceCreateParams<T>
       releaseReady: reservedTask.release,
       readyReleased: false,
       task: reservedTask.task,
+      bypassKeyChain: false,
     };
     buffers.set(key, buffer);
     scheduleFlush(key, buffer);

@@ -5,11 +5,10 @@ import {
 } from "../../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
-// A hidden mid-run injection. It reaches the LLM (pi converts role "custom" to
-// a user message) but is written to the transcript as a `custom_message`
-// record, which the chat.history parser skips -- so it never renders as a
-// duplicate/enveloped bubble. The user's own message is shown via the normal
-// inbound-turn persistence.
+// A mid-run custom injection. It reaches the LLM because pi converts role
+// "custom" to a user message. Runtime records stay hidden; user steers may
+// carry a clean details.displayText that transcript readers project as the
+// visible user turn while keeping the model-only content private.
 export type EmbeddedSteerCustomMessage = {
   customType: string;
   content: string;
@@ -17,10 +16,17 @@ export type EmbeddedSteerCustomMessage = {
   details?: Record<string, unknown>;
 };
 
+export type EmbeddedRunOrigin = {
+  provider?: string;
+  accountId?: string;
+  to?: string;
+  threadId?: string | number;
+};
+
 type EmbeddedPiQueueHandle = {
   queueMessage: (text: string) => Promise<void>;
   /**
-   * Queue a hidden custom_message steer and return the EXACT message object
+   * Queue a custom_message steer and return the EXACT message object
    * pushed onto pi's steering queue. pi emits drain events with that object by
    * reference, so the returned ref is the drain-detection token
    * (see steering-pending.ts).
@@ -29,6 +35,7 @@ type EmbeddedPiQueueHandle = {
   isStreaming: () => boolean;
   isCompacting: () => boolean;
   abort: () => void;
+  origin?: EmbeddedRunOrigin;
 };
 
 export type ActiveEmbeddedRunSnapshot = {
@@ -77,15 +84,16 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
 }
 
 /**
- * Inject a hidden mid-run message into the active run. Same streaming gate as
- * queueEmbeddedPiMessage, but delivered as a `custom_message` so it never
- * renders in the human transcript. Returns the exact message object queued on
- * pi's steering queue (the drain-identity token), or null when there is no
- * streaming, non-compacting run (callers keep their own fallback).
+ * Inject a mid-run message into the active run. Same streaming gate as
+ * queueEmbeddedPiMessage, but delivered as a `custom_message` so model-facing
+ * content and Easy's clean display projection can stay separate. Returns the
+ * exact message object queued on pi's steering queue (the drain-identity
+ * token), or null when there is no streaming, non-compacting run.
  */
 export function steerCustomEmbeddedPiMessage(
   sessionId: string,
   message: EmbeddedSteerCustomMessage,
+  opts?: { origin?: EmbeddedRunOrigin },
 ): object | null {
   const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
   if (!handle) {
@@ -100,8 +108,64 @@ export function steerCustomEmbeddedPiMessage(
     diag.debug(`steer custom failed: sessionId=${sessionId} reason=compacting`);
     return null;
   }
+  if (opts?.origin && !areEmbeddedRunOriginsEqual(handle.origin, opts.origin)) {
+    diag.debug(`steer custom failed: sessionId=${sessionId} reason=origin_mismatch`);
+    return null;
+  }
   logMessageQueued({ sessionId, source: "pi-embedded-runner" });
   return handle.steerCustom(message);
+}
+
+function normalizeOriginPart(value: string | number | undefined): string | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const normalized = String(value).trim();
+  return normalized || undefined;
+}
+
+function normalizeEmbeddedRunOrigin(origin: EmbeddedRunOrigin | undefined): EmbeddedRunOrigin {
+  return {
+    provider: normalizeOriginPart(origin?.provider)?.toLowerCase(),
+    accountId: normalizeOriginPart(origin?.accountId),
+    to: normalizeOriginPart(origin?.to),
+    threadId: normalizeOriginPart(origin?.threadId),
+  };
+}
+
+export function areEmbeddedRunOriginsEqual(
+  active: EmbeddedRunOrigin | undefined,
+  incoming: EmbeddedRunOrigin | undefined,
+): boolean {
+  if (!active || !incoming) {
+    return false;
+  }
+  const left = normalizeEmbeddedRunOrigin(active);
+  const right = normalizeEmbeddedRunOrigin(incoming);
+  return (
+    left.provider === right.provider &&
+    left.accountId === right.accountId &&
+    left.to === right.to &&
+    left.threadId === right.threadId
+  );
+}
+
+/**
+ * Whether an external inbound message may cut through channel serialisation
+ * and attempt a steer. Fail closed unless the live run is streaming,
+ * non-compacting, and belongs to the exact same channel target.
+ */
+export function isEmbeddedPiRunSteerEligible(
+  sessionId: string,
+  origin: EmbeddedRunOrigin,
+): boolean {
+  const handle = ACTIVE_EMBEDDED_RUNS.get(sessionId);
+  return Boolean(
+    handle &&
+    handle.isStreaming() &&
+    !handle.isCompacting() &&
+    areEmbeddedRunOriginsEqual(handle.origin, origin),
+  );
 }
 
 /**

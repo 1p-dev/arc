@@ -144,11 +144,6 @@ export function handleMessageStart(
   evt: AgentEvent & { message: AgentMessage },
 ) {
   const msg = evt.message;
-  // A message_start for a queued mid-turn steer (a hidden custom_message) is
-  // pi draining it into the context -- pi emits the queued object by reference.
-  // Settle any pending mid-turn steer (identity match) so its send surface can
-  // flip "queued" to delivered. Cheap no-op when nothing is pending.
-  notifyMidTurnSteerDrained(msg);
   if (msg?.role !== "assistant" || isTranscriptOnlyOpenClawAssistantMessage(msg)) {
     return;
   }
@@ -338,6 +333,12 @@ export function handleMessageEnd(
   evt: AgentEvent & { message: AgentMessage },
 ) {
   const msg = evt.message;
+  // AgentSession persists custom messages synchronously immediately after it
+  // notifies subscribers of message_end. Defer the drain callback one
+  // microtask so history refreshes see the pi-owned transcript record.
+  if (msg?.role === "custom") {
+    queueMicrotask(() => notifyMidTurnSteerDrained(msg));
+  }
   if (msg?.role !== "assistant" || isTranscriptOnlyOpenClawAssistantMessage(msg)) {
     return;
   }

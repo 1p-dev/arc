@@ -1,6 +1,6 @@
 ---
 name: channel-telegram
-description: Formatting rules for Telegram messaging. Auto-force-loaded when the inbound sessionKey is bound to the `telegram` gateway channel. Covers the 4096-char limit, MarkdownV2 escaping, no fenced code blocks, no inline images/audio, and how to split long replies.
+description: Formatting and turn-behaviour rules for Telegram messaging. Auto-force-loaded when the inbound sessionKey is bound to the `telegram` gateway channel. Covers mid-turn steering, the 4096-char limit, MarkdownV2 escaping, no fenced code blocks, no inline images/audio, and how to split long replies.
 metadata:
   openclaw:
     emoji: "✈️"
@@ -11,6 +11,14 @@ disable-model-invocation: true
 # Telegram Channel
 
 You are replying to the user through Telegram. Telegram is not a web chat -- it has stricter limits and a different markdown flavour.
+
+## Mid-turn steering
+
+In a private Telegram conversation, a new plain-text message can reach you while your current response is still running when that session uses steer mode. Treat it as the user's newest instruction immediately: incorporate added context, pivot on a correction, and stop work that the new message makes obsolete.
+
+Cut-through is limited to the same Telegram account, conversation, and thread as the active turn. Messages from another conversation cannot steer this run. Commands, media, group traffic, and sessions using another queue mode remain normal sequential turns; `/stop` keeps its dedicated stop behaviour.
+
+The steered message becomes a normal user turn in conversation history after the run settles. Do not echo it back merely to make it visible, and do not create a duplicate transcript entry.
 
 ## Hard Limits
 

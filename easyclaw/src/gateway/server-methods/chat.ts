@@ -1195,7 +1195,9 @@ function abortChatRunsForSessionKeyWithPartials(params: {
     persistAbortNotice({
       context: params.context,
       sessionKey: params.sessionKey,
-      targets: runIds.map((runId) => noticeTargets.get(runId)).filter((t): t is AbortNoticeTarget => Boolean(t)),
+      targets: runIds
+        .map((runId) => noticeTargets.get(runId))
+        .filter((t): t is AbortNoticeTarget => Boolean(t)),
     });
   }
   return res;
@@ -2124,12 +2126,10 @@ export const chatHandlers: GatewayRequestHandlers = {
             onAccepted: () => {
               steerAccepted = true;
             },
-            // pi's steered copy is a HIDDEN custom_message (the AI-facing
-            // marker/envelope never renders). Persist the CLEAN inbound turn
-            // here, at the drain seam, so the transcript shows the user's plain
-            // message where it entered the run -- then clear the queued row.
+            // Pi owns the single transcript record at the drain seam. Its
+            // custom_message carries model-only content plus a clean displayText
+            // projection, so no second SessionManager writes into the live chain.
             onDrained: async () => {
-              await persistInboundUserTurn();
               await emitUserTranscriptUpdate();
               broadcastSteered();
             },

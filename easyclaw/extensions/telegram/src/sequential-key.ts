@@ -52,6 +52,18 @@ export function getTelegramSequentialKey(ctx: TelegramSequentialKeyContext): str
     }
     return "telegram:btw";
   }
+  // Plain direct text must be able to enter the inbound debouncer while an
+  // earlier agent run is active. Give each update its own grammY lane; the
+  // debouncer's conversation key remains the ordering authority and only an
+  // exact same-origin steer may bypass its active task.
+  if (
+    msg?.chat?.type === "private" &&
+    typeof msg.text === "string" &&
+    !msg.text.trimStart().startsWith("/") &&
+    typeof msg.message_id === "number"
+  ) {
+    return `telegram:${msg.chat.id}:message:${msg.message_id}`;
+  }
   const isGroup = msg?.chat?.type === "group" || msg?.chat?.type === "supergroup";
   const messageThreadId = msg?.message_thread_id;
   const isForum = msg?.chat?.is_forum;

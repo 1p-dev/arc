@@ -2878,9 +2878,10 @@ export async function runEmbeddedAttempt(
         queueMessage: async (text: string) => {
           await activeSession.steer(text);
         },
-        // Hidden mid-run injection: reaches the LLM (pi converts custom -> user)
-        // but persists as a custom_message the transcript parser skips, so no
-        // enveloped bubble surfaces. Mirrors the sessions_yield steer. Returns
+        // Mid-run injection: reaches the LLM (pi converts custom -> user) and
+        // persists as one custom_message. Easy's readers may project its clean
+        // details.displayText while the model-facing content stays hidden.
+        // Mirrors the sessions_yield steer. Returns
         // the exact object pushed onto pi's steering queue -- pi re-emits it by
         // reference at the drain seam and steering-pending.ts uses identity to
         // detect the drain.
@@ -2899,6 +2900,12 @@ export async function runEmbeddedAttempt(
         isStreaming: () => activeSession.isStreaming,
         isCompacting: () => subscription.isCompacting(),
         abort: abortRun,
+        origin: {
+          provider: params.messageChannel ?? params.messageProvider,
+          accountId: params.agentAccountId,
+          to: params.messageTo,
+          threadId: params.messageThreadId,
+        },
       };
       setActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey);
 
