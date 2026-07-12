@@ -106,8 +106,8 @@ export function SystemResourcesChip() {
       : "text-[hsl(var(--topbar-icon-color))]";
 
   const title = stale
-    ? "System resources — readings are stale (no fresh sample from the gateway)"
-    : `System resources — memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
+    ? "Resources — readings are stale (no fresh sample from the gateway)"
+    : `Resources — memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
 
   return (
     <div className="relative animate-in fade-in zoom-in-90 duration-200" ref={triggerRef}>

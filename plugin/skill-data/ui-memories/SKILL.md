@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 The durable things agents remember -- decisions, preferences, facts -- grouped by memory system (agents own their primary memory; shared and operator systems sit alongside). The page lists systems and their entries; it updates live as memories are written. Talk to the operator about "what your assistant remembers", not memory systems and entries, unless they go technical.
 
+**Project scope.** When Projects is switched on and a project is picked in the sidebar selector, this page shows only that project's memory systems, and the empty state offers to add existing ones or switch back to Default. Which projects a system belongs to is set on its **Projects** tab, or with the `projects` skill.
+
 ## Acting on this page
 
 - **Save a memory.** When the operator wants the assistant to remember something, the `save_memory` tool returns the system's filing guide (its WRITE.md plus any style skill) and you write the entry file yourself, following that guide -- once written, the entry appears on the page without a refresh. This is the common action.

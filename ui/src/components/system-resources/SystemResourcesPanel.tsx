@@ -69,7 +69,7 @@ export function SystemResourcesPanel({
       {/* Title row -- same idiom as the other topbar dropdown panels. */}
       <div className="px-3 pt-3 pb-1.5 flex items-center justify-between gap-2">
         <span className="text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-          System resources
+          Resources
         </span>
         <span className="text-[10px] font-medium text-muted-foreground bg-muted rounded-full px-2 py-0.5">
           {TIER_LABELS[snapshot.cgroupMode] ?? snapshot.cgroupMode}
@@ -183,7 +183,7 @@ export function SystemResourcesPanel({
           }}
           className="w-full px-3 py-2 text-left text-xs font-medium text-primary hover:bg-accent transition-colors"
         >
-          Open System page →
+          Open Resources page →
         </button>
       </div>
     </div>

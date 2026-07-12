@@ -21,7 +21,7 @@ The Manage menu groups the platform's operational surfaces, each its own route a
 | Flows (`/manage/flows`) | the `flow-router` skill (and the `easy-flows` skill) | Flowdown runs (live + history), library, providers, configs |
 | Webhooks (`/manage/webhooks`) | the `webhooks` skill | inbound webhook endpoints that trigger flows/agents |
 | Alerts (`/manage/alerts`) | the `communication` skill | operator alert rules (how the platform reaches the operator) |
-| System (`/manage/system`) | the `ui-system` skill | the machine's live load: memory vs limit, CPU, pressure state, history graphs, top processes |
+| Resources (`/manage/system`) | the `ui-system` skill | the machine's live load: memory vs limit, CPU, pressure state, history graphs, top processes |
 
 Flows, Webhooks and Alerts have no dedicated page skill: the platform skill named above holds the real material, and those pages are mostly monitoring or configuration the operator drives.
 

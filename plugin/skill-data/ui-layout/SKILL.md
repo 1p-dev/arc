@@ -15,10 +15,12 @@ The shell that stays on screen around whatever page is open. It has no route of 
 | Region | Skill | What it holds |
 |---|---|---|
 | Top bar | the `ui-header` skill | logo/home, search, chat pin/rename, the usage chips and signed-in account, notes/inbox/jobs shortcuts |
-| Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
+| Left sidebar | -- (here) | the project selector (when projects are on), the main navigation, the agent scope switcher, and recent chats (below) |
 | Mobile bar | -- (here) | on a narrow screen the sidebar and profile collapse into the top bar; the same items, folded |
 
 ## The sidebar
+
+**The project selector** is pinned at the very top, above New chat: a button showing the active project behind a folder mark (it reads **Default** until you pick another). Tap it to switch project, or to open **Manage projects**; on the collapsed icon rail it shrinks to just the mark. It only shows when projects are turned on for the site -- a capability the operator can leave off entirely, in which case there is no selector and nothing is project-scoped. The active project scopes the whole app at once: the agent gallery, workspaces, memories, jobs and search all narrow to what lives in it, and anything you make while it is selected is filed there. The pick is remembered per browser, so you land back in the same project next visit. The **agent scope switcher** further down (by the chat list) is a finer filter nested inside this one -- it narrows the recent chats to a single agent within the current project, never across projects. For what a project groups and how to create or manage them, lean on the `projects` skill; the Projects page in the Manage group is where you edit them.
 
 The left navigation, grouped:
 

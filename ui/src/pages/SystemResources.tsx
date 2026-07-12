@@ -211,7 +211,7 @@ function ChartEmpty({ children }: { children: React.ReactNode }) {
 
 const SYSTEM_ASSIST_DEF = defineAssist({
   id: "manage-system",
-  title: "System",
+  title: "Resources",
   coverage: {
     level: "partial",
     notes:
@@ -220,7 +220,7 @@ const SYSTEM_ASSIST_DEF = defineAssist({
       "here is configurable; monitoring runs by itself.",
   },
   summary:
-    "The System page: the machine's live resource monitor. Memory used against the machine's limit, " +
+    "The Resources page: the machine's live resource monitor. Memory used against the machine's limit, " +
     "CPU, a pressure state (ok / elevated / high / critical), history graphs with pressure and restart " +
     "markers, the processes using the most memory, and disk usage on the watched mounts with a " +
     "breakdown of what is taking the space. The same pressure state colours the gauge chip " +
@@ -230,7 +230,7 @@ const SYSTEM_ASSIST_DEF = defineAssist({
     "is elsewhere, the `oc_resource_status` tool returns the same snapshot the header strip shows.",
   skills: ["ui-system"],
   panel: {
-    title: "System",
+    title: "Resources",
     placeholder: "Ask about your machine's load…",
   },
 });
@@ -329,7 +329,7 @@ export default function SystemResources() {
         <div className="space-y-6">
           <PageHeader
             icon={Cpu}
-            title="System"
+            title="Resources"
             description="CPU, memory, and pressure for this instance."
           />
           <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
@@ -356,7 +356,7 @@ export default function SystemResources() {
         <div className="space-y-6">
           <PageHeader
             icon={Cpu}
-            title="System"
+            title="Resources"
             description="CPU, memory, and pressure for this instance."
           />
           <div className="rounded-lg border border-border bg-card px-4 py-6 text-center">
@@ -381,7 +381,7 @@ export default function SystemResources() {
       <div className="space-y-6">
         <PageHeader
           icon={Cpu}
-          title="System"
+          title="Resources"
           description="CPU, memory, and pressure for this instance — sampled every 10 seconds, whole-container scope."
           actions={
             snapshot ? (

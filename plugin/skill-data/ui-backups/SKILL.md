@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 Where the operator moves a coherent project, selected project resources or global skills in and out of the instance as zip archives. Project-linked tabs default to the project selected in the main sidebar, but the operator can choose another project or All projects without changing the sidebar. Talk about "exporting and importing your project and its resources", not snapshots, graphs or manifests.
 
+The project model itself -- what a project groups, why jobs and scheduled tasks each belong to exactly one project, how membership and the Default fallback behave, and why the sidebar project is not the same as a chat's project -- belongs to the `projects` skill; send anyone who needs that depth there rather than re-teaching scope on this page. When Projects is turned off for the instance there is effectively one Default project, so the scope picker and Project Bundle just reflect that; export and import otherwise behave exactly as described.
+
 ## What each tab does
 
 - **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options. Chat history is shown as unavailable until its safe restore path exists.
@@ -33,6 +35,7 @@ Where the operator moves a coherent project, selected project resources or globa
 - **Project mapping happens before writes.** Source Default always maps to target Default. Exact IDs map automatically, same-name matches require confirmation, and unmatched projects propose creation. Project memberships are written last, after the resources exist.
 - **Paths and credentials are target-owned.** Imported workspaces and Memory Spaces receive safe target paths. Secrets only leave when explicitly included; Fold tokens, provider credentials and delivery account authentication never travel.
 - **Every declared archive part is still required.** Partial import selects logical resources from a complete archive. Private download links expire, and multipart exports must be fully uploaded before preview.
+- **An older archive asks for one target project.** An archive exported before project scope existed carries no project graph, so import places all of its project-linked resources into a single target project you pick. A legacy whole-Projects snapshot from that era is not replayed through the plan; import flags it as a legacy archive instead of overwriting your projects.
 
 ## Coverage
 

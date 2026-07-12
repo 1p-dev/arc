@@ -1,0 +1,47 @@
+---
+name: ui-projects
+description: "The Projects area (/projects and a project's detail): first-class grouping that scopes one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists. The list page creates, renames, and deletes projects and edits their membership; a pinned sidebar selector switches the active project and scopes the whole app, and new entities inherit it. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
+parent: ui-assistant
+metadata:
+  openclaw:
+    emoji: "\U0001F5C2"
+disable-model-invocation: true
+---
+
+# Projects (/projects)
+
+A project is the box round one initiative's work -- everything that belongs together, kept together. Each project groups its **agents**, **workspaces**, **memories**, **jobs**, **flows**, **scheduled tasks**, and **contact lists**, so the rest of Easy shows just that work instead of the whole instance. Two surfaces:
+
+- **The list** (`/projects`) -- every project as a card with a count of each kind of linked item, plus **New project**, and **edit** / **delete** on a row (the built-in Default project cannot be deleted). Opening a card goes to that project.
+- **A project** (`/projects/<id>`) -- a dashboard with two tabs. **Overview** shows headline counts (chats, agents, jobs, automations), the project's recent chats, and a list of each kind of item with its count. **Edit** holds the name and description plus a membership editor -- per kind, search and bulk-add or bulk-remove items (jobs and scheduled tasks are **Move here**, since each lives in one project at a time); items carried by every project show as locked.
+
+Alongside the page, a **pinned sidebar selector** switches the active project. That selection scopes the whole app -- the agent, workspace, memory, job, flow, scheduled-task, contact-list and chat lists, search, and the dashboard all narrow to the chosen project -- and anything the operator creates while it is selected joins that project by default. Talk to the operator about "your projects" and "the work in this one", not links and entity ids.
+
+## Acting on this area
+
+- **See what's there.** The `project_list` tool lists the operator's projects with a count of each kind of item; the `project_get` tool reads one project and what it holds. Use these to answer "what's in the Client X project" or "which projects do I have".
+- **Switch this chat.** The `project_current` tool reads or moves *this chat's* project -- which changes what this conversation creates and searches. It does not touch the operator's sidebar selection, so say when you have moved the chat rather than assuming the sidebar followed.
+- **Change a project itself.** Creating, renaming, and deleting a project, and editing which items belong to it, are the operator-facing admin actions -- the `project_admin` tool (create / rename / delete) and the `project_membership` tool (add / remove / replace an item's projects). These are **operator/main only**; if they are not available to you, inspect with the tools above and hand the change to the operator or the page rather than working round it.
+
+The page reflects membership changes live, so prefer making the change over describing it, and lead with what the operator wants done rather than reciting what they can already see.
+
+## Feature-gated
+
+Projects can be **switched off** on a gateway. When it is off there is no sidebar selector and the page reads "Projects are not available on this gateway" -- the project tools will not be there either. Don't promise project scoping on an instance that doesn't have it.
+
+## Related places
+
+Selecting a project scopes these lists, so they are the common destinations from here. Each is shown to the operator as a readable label, never the bare path (`[Agents](/agents)`); or use the `page.navigate` panel command when they ask to be taken there:
+
+- Agents -- `/agents`
+- Workspaces -- `/workspaces`
+- Memories -- `/manage/memories`
+- Jobs -- `/jobs`
+
+The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
+
+## Deep material
+
+- The `projects` skill -- the platform model: what a project is (organisation, not a security boundary), how membership and inheritance work, that jobs and scheduled tasks belong to exactly one project, how System agents are locked into every project, and the full inspect-then-change routing to the project tools. Start there before reasoning about where something lives or moving work between projects.
+
+Coverage is partial: listing projects, reading what one holds, and moving this chat's project are fully supported through the tools; creating, renaming, deleting a project and editing membership are the operator's -- on the page, or through the operator-only admin tools.

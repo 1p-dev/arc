@@ -1,6 +1,6 @@
 ---
 name: ui-system
-description: "Page layer for the System page (/manage/system) -- the machine's live resource monitor: memory used vs the machine's limit, CPU, a pressure state (ok/elevated/high/critical), history graphs with pressure/restart markers, and the top processes by memory. Names the oc_resource_status tool for live readings and explains what each pressure state means for the operator."
+description: "Page layer for the Resources page (/manage/system) -- the machine's live resource monitor: memory used vs the machine's limit, CPU, a pressure state (ok/elevated/high/critical), history graphs with pressure/restart markers, and the top processes by memory. Names the oc_resource_status tool for live readings and explains what each pressure state means for the operator."
 parent: ui-manage
 metadata:
   openclaw:
@@ -8,7 +8,7 @@ metadata:
 disable-model-invocation: true
 ---
 
-# System (web UI) -- resource monitor page
+# Resources (web UI) -- resource monitor page
 
 `/manage/system` shows the health of the operator's machine (their Easy instance). It is monitoring only: nothing on the page changes anything.
 

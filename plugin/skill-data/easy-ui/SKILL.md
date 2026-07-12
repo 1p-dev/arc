@@ -13,7 +13,7 @@ The Easy UI is a single-page web app. The left sidebar holds navigation and the 
 
 ## Sidebar layout
 
-The sidebar is grouped into top-level entries, a **Manage** expander, and an **Advanced** expander. Below the nav sits an **agent scope switcher** (choose "All agents" or one agent — it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and the recent chat sessions, grouped by day.
+The sidebar is grouped into top-level entries, a **Manage** expander, and an **Advanced** expander. When projects are enabled, a pinned **project selector** sits at the top of the sidebar — it switches the active project and scopes the app's entity lists to that project (anything new you create inherits it). Below the nav sits an **agent scope switcher** (choose "All agents" or one agent — it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and the recent chat sessions, grouped by day.
 
 ### Top level
 
@@ -30,6 +30,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
+| **Projects** | `/projects` | Your projects — each groups its own agents, workspaces, memory systems, jobs, flows, scheduled tasks, contacts and chats. Open one (`/projects/:projectId`) to make it the active project. Feature-gated: shows only when projects are enabled. |
 | **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system. Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
 | **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
@@ -38,7 +39,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 | **Communications** | `/manage/messaging` | Messaging channels (Telegram, Slack, WhatsApp, email, Discord, Signal, iMessage, LINE, in-app). Connect or disconnect channels, test, route urgency tiers, see inbound / outbound activity. |
 | **Skills** | `/skills` | Skill catalogue with search. Browse every skill on the platform, see its description, enable / configure skills that need credentials. |
 | **Usage** | `/usage` | Token / cost usage across providers, agents, sessions. Time-range filtering, per-provider breakdown. Use to answer "where is the spend going?". |
-| **System** | `/manage/system` | Live resource monitor — memory vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with restart/pressure markers, and the top processes by memory. Where to look when "is my machine overloaded?". |
+| **Resources** | `/manage/system` | Live resource monitor — memory vs the machine's limit, CPU, pressure state (ok / elevated / high / critical), history graphs with restart/pressure markers, and the top processes by memory. Where to look when "is my machine overloaded?". |
 | **Messages** | `/activity` | Cross-job message / activity feed. The operator's inbox for "operator" sentinel messages and agent-to-agent traffic. |
 
 ### Advanced (expander)

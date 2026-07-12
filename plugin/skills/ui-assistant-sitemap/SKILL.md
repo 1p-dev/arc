@@ -15,12 +15,13 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 |---|---|---|---|
 | Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
 | Agents (`/agents`) | The gallery of every agent: build a new one (Forge) or find the right one. The per-agent detail page (`/agents/:name`) has no dedicated assist panel; chatting with an agent is on the main chat surface | partial | `ui-agents` |
+| Projects (`/projects`) | First-class project scoping: a project groups its own agents, workspaces, memories, jobs, flows, scheduled tasks, contacts and chats, and the pinned sidebar project selector switches the active project and scopes the app. Feature-gated, so it can be off | partial | `ui-projects` |
 | Settings (`/settings/*`) | Platform configuration in tabs -- agent model routing and image-model selection, connected providers, voice, branding, and search/Fold diagnostics; the assist panel auto-opens here | partial | `ui-settings` |
 | Workspaces (`/workspaces`) | The file spaces agents read and write: create, browse, upload, attach cloud or a Fold index | partial | `ui-workspaces` |
 | Jobs (`/jobs`) | Background multi-agent work: a coordinator plans, dispatches workers, reports back; list plus a job's team/tasks/plan/files | partial | `ui-jobs` |
 | Automations (`/automations`) | One feed of everything running by itself -- jobs, flows, scheduled tasks; opens each item, and the work-router skill explains/starts new ones | partial | `ui-automations` |
 | Skills (`/skills`) | The catalogue of skills agents can use: browse, search, enable, install | partial | `ui-skills` |
-| Manage (`/manage/*`, `/cron`) | Messaging, memories, contacts and scheduled jobs (actionable), plus flows, webhooks, alerts and the System resource monitor (monitoring/config) | partial | `ui-manage` |
+| Manage (`/manage/*`, `/cron`) | Messaging, memories, contacts and scheduled jobs (actionable), plus flows, webhooks, alerts and the Resources page (the machine's resource monitor) | partial | `ui-manage` |
 | Usage (`/usage`) | Token and cost usage dashboards (read-only) | info | -- |
 | Dashboard (`/dashboard`) | The operator overview / launchpad: active jobs, recent agents, quick actions | info | -- |
 | Messages (`/activity`) | Cross-job activity feed: the operator inbox and agent-to-agent traffic | info | -- |

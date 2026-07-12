@@ -17,6 +17,8 @@ The file spaces agents work in -- somewhere to keep documents, data, and the out
 
 Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.
 
+**Project scope.** When Projects is switched on and a project is picked in the sidebar selector, the list shows only that project's workspaces and a workspace you create here joins that project; the empty state offers to add existing ones or switch back to Default. Which projects a workspace belongs to is managed with the `projects` skill.
+
 ## Acting on this area
 
 The file work runs through tools. Use the `workspace_list` tool first -- every other file tool needs the workspace's id. Then the `workspace_list_files`, `workspace_read_file`, `workspace_write_file`, `workspace_edit_file`, and `workspace_search` tools read and change files; the `workspace_show` and `workspace_preview` tools put a file in front of the operator; and the `workspace_create`, `workspace_update`, and `workspace_delete` tools manage the spaces themselves. The page reflects what you change, so prefer doing the edit over describing it. The operator can see the file tree, so lead with what they want done, not a recital of it.

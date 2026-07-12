@@ -12,6 +12,8 @@ disable-model-invocation: true
 
 The grid of every agent on the instance -- the default team and any the operator has built. Cards sort by recent use, filter by tag (draggable tag tabs), and search by name. Clicking a card opens that agent's detail page; the "+" opens Forge to build a new one. The grid is live, so an agent you create or change appears without a refresh.
 
+**Project scope.** When Projects is switched on and a project is picked in the sidebar selector, this grid shows only that project's agents, and the empty state offers to add existing agents to the project or switch back to Default. Which project an agent belongs to is managed with the `projects` skill and its project tools.
+
 ## What you can do here
 
 - **Build a new agent.** This is the high-value action. The `create-agent` skill is the build router and safety checklist -- gather the whole shape (name, role, tools, skills) in one pass, then build, with the `forge` skill driving the chat-left / card-right panel the "+" opens. The operator watches the card fill in as you go.
