@@ -105,6 +105,39 @@ describe("ProjectSelector", () => {
     expect(screen.getByRole("button")).toHaveTextContent("Client Launch");
   });
 
+  it("expands the project picker inline in the mobile menu", async () => {
+    const secondProject = {
+      ...project,
+      id: "project-2",
+      name: "Second Project",
+    };
+    state.value = {
+      ...state.value,
+      projects: [project, secondProject],
+      selectedProject: project,
+      selectedProjectId: project.id,
+    };
+    renderSelector({ mobile: true });
+
+    const trigger = screen.getByRole("button", { name: /Client Launch/i });
+    fireEvent.click(trigger);
+
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger.querySelector(".lucide-chevron-down")).not.toBeNull();
+    const search = await screen.findByPlaceholderText("Search projects...");
+    expect(search.closest("#mobile-project-picker")).not.toBeNull();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: "Second Project" }));
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
+      secondProject.id,
+    );
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(
+      screen.queryByPlaceholderText("Search projects..."),
+    ).not.toBeInTheDocument();
+  });
+
   it("uses the selected project as the accessible label when collapsed", () => {
     renderSelector({ collapsed: true });
     expect(
