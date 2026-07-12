@@ -21,6 +21,12 @@ export type QueueDedupeMode = "message-id" | "prompt" | "none";
 
 export type FollowupRun = {
   prompt: string;
+  /**
+   * Inbound sender/conversation "untrusted metadata" delivered to the model as
+   * a hidden entry ahead of the clean user turn (kept out of the visible body
+   * so it never renders as metadata cards). Empty for webchat/direct.
+   */
+  inboundSystemContext?: string;
   /** Provider message ID, when available (for deduplication). */
   messageId?: string;
   summaryLine?: string;

@@ -228,6 +228,9 @@ export function createFollowupRunner(params: {
                 config: queued.run.config,
                 skillsSnapshot: queued.run.skillsSnapshot,
                 prompt: attemptPrompt,
+                // Inbound "untrusted metadata" rides a hidden entry ahead of the
+                // clean user turn (kept out of the visible prompt body).
+                inboundSystemContext: queued.inboundSystemContext,
                 extraSystemPrompt: queued.run.extraSystemPrompt,
                 ownerNumbers: queued.run.ownerNumbers,
                 enforceFinalTag: queued.run.enforceFinalTag,

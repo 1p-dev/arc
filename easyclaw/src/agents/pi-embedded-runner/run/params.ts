@@ -79,6 +79,13 @@ export type RunEmbeddedPiAgentParams = {
   config?: OpenClawConfig;
   skillsSnapshot?: SkillSnapshot;
   prompt: string;
+  /**
+   * Inbound "untrusted metadata" (sender / conversation info) injected as a
+   * HIDDEN custom_message immediately before the user turn, so the model reads
+   * it this turn and on replay while the transcript shows only the clean turn.
+   * Empty/undefined for webchat and direct sessions.
+   */
+  inboundSystemContext?: string;
   images?: ImageContent[];
   /** Optional client-provided tools (OpenResponses hosted tools). */
   clientTools?: ClientToolDefinition[];

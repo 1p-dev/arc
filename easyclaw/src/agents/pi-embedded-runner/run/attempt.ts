@@ -191,6 +191,11 @@ type PromptBuildHookRunner = {
 
 const SESSIONS_YIELD_INTERRUPT_CUSTOM_TYPE = "openclaw.sessions_yield_interrupt";
 const SESSIONS_YIELD_CONTEXT_CUSTOM_TYPE = "openclaw.sessions_yield";
+// Inbound sender/conversation "untrusted metadata" injected as a HIDDEN entry
+// immediately before the user turn: the model reads it (this turn + on replay)
+// but the transcript reader skips display:false custom_messages, so it never
+// renders as an untrusted-metadata card. See get-reply-run.ts inboundSystemContext.
+const INBOUND_CONTEXT_CUSTOM_TYPE = "openclaw.inbound_context";
 const SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = process.env.OPENCLAW_TEST_FAST === "1" ? 250 : 2_000;
 const MIN_SESSIONS_YIELD_ABORT_SETTLE_TIMEOUT_MS = 25;
 
@@ -3166,6 +3171,26 @@ export async function runEmbeddedAttempt(
             messages: btwSnapshotMessages,
             inFlightPrompt: effectivePrompt,
           });
+
+          // Deliver the inbound "untrusted metadata" (sender / conversation info)
+          // as a HIDDEN entry immediately before the user turn. Go through the
+          // LIVE session -- NOT appendSystemEntry, which opens a second
+          // SessionManager and would fork the parentId chain mid-run -- so it
+          // lands in both the model's in-memory context (seen this turn) and the
+          // transcript (seen on replay), ordered [metadata][user]. display:false
+          // keeps it out of the UI. Skip on a fallback retry: the first attempt
+          // already injected + persisted it.
+          if (params.inboundSystemContext && !params.isFallbackRetry) {
+            await activeSession.sendCustomMessage(
+              {
+                customType: INBOUND_CONTEXT_CUSTOM_TYPE,
+                content: params.inboundSystemContext,
+                display: false,
+                details: { source: "inbound_meta" },
+              },
+              { triggerTurn: false },
+            );
+          }
 
           // Only pass images option if there are actually images to pass
           // This avoids potential issues with models that don't expect the images parameter

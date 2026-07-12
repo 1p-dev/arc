@@ -327,14 +327,21 @@ export async function runPreparedReply(
       : { ...sessionCtx, ThreadStarterBody: undefined },
     envelopeOptions,
   );
-  const baseBodyForPrompt = isBareSessionReset
-    ? baseBodyFinal
-    : [inboundUserContext, baseBodyFinal].filter(Boolean).join("\n\n");
+  // The inbound "untrusted metadata" (sender / conversation info) is delivered
+  // to the model as a HIDDEN entry at run start (see inboundSystemContext on the
+  // followup run), NOT woven into the visible turn -- otherwise it renders as
+  // untrusted-metadata cards in the transcript. Keep the prompt body clean; the
+  // metadata still reaches the model this turn and on replay.
+  const baseBodyForPrompt = baseBodyFinal;
   const baseBodyTrimmed = baseBodyForPrompt.trim();
   const hasMediaAttachment = Boolean(
     sessionCtx.MediaPath || (sessionCtx.MediaPaths && sessionCtx.MediaPaths.length > 0),
   );
-  if (!baseBodyTrimmed && !hasMediaAttachment) {
+  // Gate on real content. The metadata used to inflate the body, so a
+  // metadata-only inbound (e.g. a bare forward/reaction) still ran -- preserve
+  // that by treating inbound metadata as content for the run/skip decision.
+  const hasInboundMeta = inboundUserContext.trim().length > 0;
+  if (!baseBodyTrimmed && !hasMediaAttachment && !hasInboundMeta) {
     await typing.onReplyStart();
     logVerbose("Inbound body empty after normalization; skipping agent run");
     typing.cleanup();
@@ -342,11 +349,14 @@ export async function runPreparedReply(
       text: "I didn't receive any text in your message. Please resend or add a caption.",
     };
   }
-  // When the user sends media without text, provide a minimal body so the agent
-  // run proceeds and the image/document is injected by the embedded runner.
+  // When the user sends media (or only metadata) without text, provide a minimal
+  // body so the agent run proceeds and the image/document is injected by the
+  // embedded runner.
   const effectiveBaseBody = baseBodyTrimmed
     ? baseBodyForPrompt
-    : "[User sent media without caption]";
+    : hasMediaAttachment
+      ? "[User sent media without caption]"
+      : "[No text in message]";
   let prefixedBodyBase = await applySessionHints({
     baseBody: effectiveBaseBody,
     abortedLastRun,
@@ -524,6 +534,11 @@ export async function runPreparedReply(
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   const followupRun = {
     prompt: queuedBody,
+    // Inbound sender/conversation "untrusted metadata": injected as a hidden
+    // entry ahead of the clean user turn (see attempt.ts) so the model gets it
+    // without the transcript showing metadata cards. Empty for webchat/direct.
+    // Skipped for a bare session reset (its body carries no metadata anyway).
+    inboundSystemContext: isBareSessionReset ? undefined : inboundUserContext || undefined,
     messageId: sessionCtx.MessageSidFull ?? sessionCtx.MessageSid,
     summaryLine: baseBodyTrimmedRaw,
     enqueuedAt: Date.now(),

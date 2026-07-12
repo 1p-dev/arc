@@ -228,7 +228,10 @@ export async function runReplyAgent(params: {
     const steerHooks = pureSteer ? opts?.midTurnSteer : undefined;
     const steered = steerIntoActiveRun(
       followupRun.run.sessionId,
-      followupRun.prompt,
+      // The steered copy is hidden, so fold the inbound "untrusted metadata"
+      // back in here -- the body was stripped of it upstream, and the model
+      // still needs it. No leak: the whole steer entry is display:false.
+      [followupRun.inboundSystemContext, followupRun.prompt].filter(Boolean).join("\n\n"),
       pureSteer
         ? {
             source: "user",

@@ -280,7 +280,13 @@ export async function runAgentTurnWithFallback(params: {
                   sessionFile: params.followupRun.run.sessionFile,
                   workspaceDir: params.followupRun.run.workspaceDir,
                   config: params.followupRun.run.config,
-                  prompt: attemptPrompt,
+                  // The CLI runner has no hidden-message channel, so keep the
+                  // inbound metadata in the prompt body here (unchanged behaviour
+                  // for CLI-provider agents); only the embedded runner splits it
+                  // out into a hidden entry.
+                  prompt: [params.followupRun.inboundSystemContext, attemptPrompt]
+                    .filter(Boolean)
+                    .join("\n\n"),
                   provider,
                   model,
                   thinkLevel: params.followupRun.run.thinkLevel,
@@ -381,6 +387,9 @@ export async function runAgentTurnWithFallback(params: {
                 ...senderContext,
                 ...runBaseParams,
                 prompt: attemptPrompt,
+                // Inbound "untrusted metadata" rides a hidden entry ahead of the
+                // clean user turn (kept out of the visible prompt body).
+                inboundSystemContext: params.followupRun.inboundSystemContext,
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
                   const channel = resolveMessageChannel(
