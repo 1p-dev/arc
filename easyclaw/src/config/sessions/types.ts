@@ -208,14 +208,15 @@ export type SessionEntry = {
    * this list). Mutated by `skills_load`.
    */
   loadedSkills?: string[];
-  /** G1 fork: conversation-scoped TODOs, owned by the plugin todo tool/UI. */
+  /** G1 fork: conversation-scoped TODOs, agent-managed and read-only in the UI. */
   todos?: {
     revision: number;
     updatedAt: number;
     items: Array<{
       id: string;
       text: string;
-      status: "pending" | "in_progress" | "completed";
+      status: "pending" | "in_progress" | "completed" | "failed";
+      reason?: string;
     }>;
   };
 };

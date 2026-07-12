@@ -42,6 +42,7 @@ describe("conversation TODO service", () => {
     const state = await service.edit(key, [
       { text: "  Build   the core  ", status: "in_progress" },
       { text: "Test it", status: "pending" },
+      { text: "Publish it", status: "failed", reason: "  Registry   unavailable  " },
     ]);
 
     expect(state).toEqual({
@@ -50,6 +51,12 @@ describe("conversation TODO service", () => {
       items: [
         { id: "todo-1", text: "Build the core", status: "in_progress" },
         { id: "todo-2", text: "Test it", status: "pending" },
+        {
+          id: "todo-3",
+          text: "Publish it",
+          status: "failed",
+          reason: "Registry unavailable",
+        },
       ],
     });
     expect(rows.get(key)?.todos).toEqual(state);
@@ -70,13 +77,13 @@ describe("conversation TODO service", () => {
     const edited = await tool.execute("call-1", {
       action: "edit",
       expectedRevision: 0,
-      items: [{ text: "Use the tool", status: "completed" }],
+      items: [{ text: "Use the tool", status: "failed", reason: "Dependency unavailable" }],
     });
     expect(edited).toMatchObject({
       status: "ok",
       action: "edit",
       revision: 1,
-      markdown: "- [x] Use the tool",
+      markdown: "- [ ] Use the tool _(failed)_\n  - Reason: Dependency unavailable",
     });
     expect(await tool.execute("call-2", { action: "view" })).toMatchObject({
       status: "ok",
@@ -85,7 +92,7 @@ describe("conversation TODO service", () => {
     });
   });
 
-  it("rejects a stale web or agent edit with the latest state", async () => {
+  it("rejects a stale agent edit with the latest state", async () => {
     const key = "agent:main:aa:test";
     const current = {
       revision: 4,
@@ -104,13 +111,26 @@ describe("conversation TODO service", () => {
     ).rejects.toMatchObject<TodoRevisionConflictError>({ current });
   });
 
+  it("requires a reason for failed items", async () => {
+    const key = "agent:main:aa:test";
+    const { store } = createFakeStore({ [key]: { sessionId: "s1", updatedAt: 1 } });
+    const service = createTodoService({ store, resolveStorePath: () => "store" });
+
+    await expect(service.edit(key, [{ text: "Publish it", status: "failed" }])).rejects.toThrow(
+      "needs a failure reason",
+    );
+  });
+
   it("renders a channel-safe Markdown checklist", () => {
     expect(
       renderConversationTodosMarkdown([
         { id: "a", text: "First", status: "completed" },
         { id: "b", text: "Second", status: "in_progress" },
         { id: "c", text: "Third", status: "pending" },
+        { id: "d", text: "Fourth", status: "failed", reason: "Dependency unavailable" },
       ]),
-    ).toBe("- [x] First\n- [ ] Second _(in progress)_\n- [ ] Third");
+    ).toBe(
+      "- [x] First\n- [ ] Second _(in progress)_\n- [ ] Third\n- [ ] Fourth _(failed)_\n  - Reason: Dependency unavailable",
+    );
   });
 });

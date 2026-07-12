@@ -15,7 +15,7 @@ export function createTodoTool(
     name: "todo",
     label: "Conversation TODOs",
     description:
-      "View or replace the TODO list for the CURRENT conversation. Use it for multi-step work and when the user adds work mid-turn. The list lives in session metadata, so it survives compaction. action=view returns the latest list. action=edit atomically replaces it; pass expectedRevision from the last result to avoid overwriting a concurrent web UI edit. Statuses: pending, in_progress, completed.",
+      "View or replace the TODO list for the CURRENT conversation. Use it for multi-step work and when the user adds work mid-turn. The list lives in session metadata, so it survives compaction. action=view returns the latest list. action=edit atomically replaces it; pass expectedRevision from the last result to avoid overwriting another agent update. Statuses: pending, in_progress, completed, failed. A failed item requires a reason.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -39,7 +39,15 @@ export function createTodoTool(
                 description: "Keep the existing id when updating an item. Omit for a new item.",
               },
               text: { type: "string", maxLength: 500 },
-              status: { type: "string", enum: ["pending", "in_progress", "completed"] },
+              status: {
+                type: "string",
+                enum: ["pending", "in_progress", "completed", "failed"],
+              },
+              reason: {
+                type: "string",
+                maxLength: 1000,
+                description: "Required when status=failed; omit for other statuses.",
+              },
             },
           },
         },

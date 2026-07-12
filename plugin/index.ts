@@ -553,7 +553,7 @@ const teamOrchestration = {
 
     // compaction.summary (lazy read for the chat compaction divider).
     registerCompactionRpcs(api);
-    // todo.* reads/edits the conversation-scoped TODO list used by the web card.
+    // todo.get exposes conversation-scoped TODO state to the read-only web card.
     registerTodoRpcs(api);
 
     // fold.* gateway methods moved to src/rpc/fold.ts.

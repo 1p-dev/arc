@@ -5,19 +5,21 @@ import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
 import { getStateDir, parseAgentIdFromKey } from "./tools/debug-utils.js";
 
-export const TODO_STATUSES = ["pending", "in_progress", "completed"] as const;
+export const TODO_STATUSES = ["pending", "in_progress", "completed", "failed"] as const;
 export type TodoStatus = (typeof TODO_STATUSES)[number];
 
 export type ConversationTodoItem = {
   id: string;
   text: string;
   status: TodoStatus;
+  reason?: string;
 };
 
 export type ConversationTodoEditItem = {
   id?: string;
   text: string;
   status?: TodoStatus;
+  reason?: string;
 };
 
 export type ConversationTodoState = {
@@ -55,6 +57,7 @@ export class TodoRevisionConflictError extends Error {
 const EMPTY_TODOS: ConversationTodoState = { revision: 0, updatedAt: null, items: [] };
 const MAX_TODOS = 100;
 const MAX_TODO_TEXT = 500;
+const MAX_TODO_REASON = 1_000;
 
 function isTodoStatus(value: unknown): value is TodoStatus {
   return typeof value === "string" && TODO_STATUSES.includes(value as TodoStatus);
@@ -74,7 +77,19 @@ export function parseConversationTodoState(value: unknown): ConversationTodoStat
         ) {
           return [];
         }
-        return [{ id: candidate.id, text: candidate.text, status: candidate.status }];
+        const reason =
+          candidate.status === "failed" && typeof candidate.reason === "string"
+            ? candidate.reason.trim()
+            : "";
+        if (candidate.status === "failed" && (!reason || reason.length > MAX_TODO_REASON)) return [];
+        return [
+          {
+            id: candidate.id,
+            text: candidate.text,
+            status: candidate.status,
+            ...(reason ? { reason } : {}),
+          },
+        ];
       })
     : [];
   return {
@@ -113,13 +128,25 @@ export function normaliseConversationTodoItems(
         `TODO ${index + 1} has an invalid status. Use ${TODO_STATUSES.join(", ")}.`,
       );
     }
+    const reason =
+      status === "failed" && typeof item.reason === "string"
+        ? item.reason.trim().replace(/\s+/g, " ")
+        : "";
+    if (status === "failed" && !reason) {
+      throw new TodoValidationError(`TODO ${index + 1} needs a failure reason.`);
+    }
+    if (reason.length > MAX_TODO_REASON) {
+      throw new TodoValidationError(
+        `TODO ${index + 1} failure reason exceeds ${MAX_TODO_REASON} characters.`,
+      );
+    }
 
     const suppliedId = typeof item.id === "string" ? item.id.trim() : "";
     let id =
       suppliedId && suppliedId.length <= 128 && !usedIds.has(suppliedId) ? suppliedId : createId();
     while (usedIds.has(id)) id = createId();
     usedIds.add(id);
-    return { id, text, status };
+    return { id, text, status, ...(reason ? { reason } : {}) };
   });
 }
 
@@ -132,8 +159,17 @@ export function renderConversationTodosMarkdown(items: readonly ConversationTodo
   return items
     .map((item) => {
       const checked = item.status === "completed" ? "x" : " ";
-      const suffix = item.status === "in_progress" ? " _(in progress)_" : "";
-      return `- [${checked}] ${escapeMarkdownText(item.text)}${suffix}`;
+      const suffix =
+        item.status === "in_progress"
+          ? " _(in progress)_"
+          : item.status === "failed"
+            ? " _(failed)_"
+            : "";
+      const reason =
+        item.status === "failed"
+          ? `\n  - Reason: ${escapeMarkdownText(item.reason ?? "")}`
+          : "";
+      return `- [${checked}] ${escapeMarkdownText(item.text)}${suffix}${reason}`;
     })
     .join("\n");
 }

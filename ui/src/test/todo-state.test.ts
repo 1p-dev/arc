@@ -25,6 +25,26 @@ describe("parseTodoToolResult", () => {
     expect(parseTodoToolResult(result)).toEqual({ revision: 0, updatedAt: null, items: [] });
   });
 
+  it("preserves the reason for a failed item", () => {
+    expect(
+      parseTodoToolResult({
+        status: "ok",
+        revision: 1,
+        items: [{ id: "a", text: "Publish", status: "failed", reason: "Registry unavailable" }],
+      }),
+    ).toMatchObject({
+      items: [
+        { id: "a", text: "Publish", status: "failed", reason: "Registry unavailable" },
+      ],
+    });
+    expect(
+      parseTodoToolResult({
+        status: "ok",
+        items: [{ id: "a", text: "Publish", status: "failed" }],
+      }),
+    ).toBeNull();
+  });
+
   it("rejects error and malformed results", () => {
     expect(parseTodoToolResult({ status: "error", items: [] })).toBeNull();
     expect(parseTodoToolResult({ status: "ok", items: [{ id: "a" }] })).toBeNull();

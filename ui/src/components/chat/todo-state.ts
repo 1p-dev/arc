@@ -1,9 +1,10 @@
-export type ConversationTodoStatus = "pending" | "in_progress" | "completed";
+export type ConversationTodoStatus = "pending" | "in_progress" | "completed" | "failed";
 
 export type ConversationTodoItem = {
   id: string;
   text: string;
   status: ConversationTodoStatus;
+  reason?: string;
 };
 
 export type ConversationTodoState = {
@@ -49,14 +50,20 @@ export function parseTodoToolResult(value: unknown): ConversationTodoState | nul
     if (
       typeof candidate.id !== "string" ||
       typeof candidate.text !== "string" ||
-      !["pending", "in_progress", "completed"].includes(String(candidate.status))
+      !["pending", "in_progress", "completed", "failed"].includes(String(candidate.status))
     ) {
       return null;
     }
+    const reason =
+      candidate.status === "failed" && typeof candidate.reason === "string"
+        ? candidate.reason.trim()
+        : "";
+    if (candidate.status === "failed" && (!reason || reason.length > 1_000)) return null;
     items.push({
       id: candidate.id,
       text: candidate.text,
       status: candidate.status as ConversationTodoStatus,
+      ...(reason ? { reason } : {}),
     });
   }
 
