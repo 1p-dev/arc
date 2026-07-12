@@ -3414,12 +3414,18 @@ export async function runEmbeddedAttempt(
         }
         clearActiveEmbeddedRun(params.sessionId, queueHandle, params.sessionKey);
         // pi's steering queue dies with the run: settle pending mid-turn
-        // steers so an undrained message is requeued instead of silently
-        // lost. The membership check catches drains whose event delivery
-        // raced the unsubscribe above.
+        // steers. A steer that drained is delivered; one that never drained is
+        // "lost" and the caller decides what to do based on WHY the run ended.
+        // On a natural end it requeues the message; on an abort (user Stop) or
+        // timeout it must NOT -- Stop means stop, and the client holds the
+        // message in its paused queue. The membership check catches drains
+        // whose event delivery raced the unsubscribe above.
         try {
-          flushPendingMidTurnSteersForSession(params.sessionId, (ref) =>
-            activeSession.messages.includes(ref as (typeof activeSession.messages)[number]),
+          flushPendingMidTurnSteersForSession(
+            params.sessionId,
+            (ref) =>
+              activeSession.messages.includes(ref as (typeof activeSession.messages)[number]),
+            aborted || timedOut,
           );
         } catch (err) {
           log.warn(`mid-turn steer flush failed: runId=${params.runId} ${String(err)}`);

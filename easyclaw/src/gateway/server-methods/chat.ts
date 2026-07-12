@@ -2097,18 +2097,21 @@ export const chatHandlers: GatewayRequestHandlers = {
 
       let agentRunStarted = false;
       let steerAccepted = false;
-      // Broadcast that a mid-turn steer settled so the client clears its
-      // "delivering" row.
-      const broadcastSteered = () => {
+      // Tell clients how a mid-turn steer settled. "steered" -> the message was
+      // delivered (or requeued for delivery), so clear the "delivering" row.
+      // "paused" -> the run was aborted before delivery (user Stop), so revert
+      // the row to queued and hold the queue; the user resumes when they want.
+      const broadcastSteerState = (state: "steered" | "paused") => {
         const payload = {
           runId: clientRunId,
           sessionKey: rawSessionKey,
           seq: 0,
-          state: "steered" as const,
+          state,
         };
         context.broadcast("chat", payload);
         context.nodeSendToSession(rawSessionKey, "chat", payload);
       };
+      const broadcastSteered = () => broadcastSteerState("steered");
       void dispatchInboundMessage({
         ctx,
         cfg,
@@ -2130,9 +2133,12 @@ export const chatHandlers: GatewayRequestHandlers = {
               await emitUserTranscriptUpdate();
               broadcastSteered();
             },
-            // Run ended before the seam: the message was requeued as a followup
-            // turn (which persists its own clean copy); just clear the row.
-            onLost: broadcastSteered,
+            // Run ended before the seam. "ended" (natural end): the message was
+            // requeued as a followup turn that delivers it, so clear the row.
+            // "aborted" (user Stop): the message was NOT requeued -- tell the
+            // client to revert the row to queued and pause, so the user can
+            // resume it deliberately.
+            onLost: (reason) => broadcastSteerState(reason === "aborted" ? "paused" : "steered"),
           },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;

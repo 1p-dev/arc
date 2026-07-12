@@ -53,6 +53,21 @@ runtime jiti alias, install paths and state-dir conventions key off it.
   `src/web` WhatsApp, `src/channels`, `src/routing`) and `extensions/*`.
 - Never send streaming/partial replies to external messaging surfaces
   (WhatsApp, Telegram); only final replies.
+- System transcript entries — the one way to record NON-conversational content
+  in the transcript. Anything that is not a plain end-user turn — system events
+  (errors, rate limits, aborts, restarts, model fallback, notices) AND
+  agent-facing context that the model should read but the user should NOT see as
+  a chat bubble (inbound sender/thread metadata, mid-turn envelopes, injected
+  runtime notes) — goes through `appendSystemEntry({ type, text, forwardToModel,
+  severity? })` in `gateway/system-entry.ts` (types + forwarding policy in
+  `sessions/system-entry.ts`). It persists as a `role: "user"` message tagged
+  `provenance.kind = "internal_system"` + `openclawSystem` meta and a `[system]`
+  text prefix, so: the UI renders it as a system card (not a user bubble), the
+  model sees it only when `forwardToModel` is true (and keeps seeing it on
+  replay, unlike a per-turn wrapper stripped at display time), and readers never
+  treat it as an end-user instruction. Do NOT instead embed agent-only context
+  inside a visible user turn (it leaks into the UI and every raw-transcript
+  surface) or invent a new record type (breaks the parentId chain / compaction).
 
 ## What changed vs upstream conventions
 

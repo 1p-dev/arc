@@ -2977,6 +2977,22 @@ export function useChatSync(
         void doFetch();
         return;
       }
+      // The run was stopped before this steer was delivered. Don't drop the
+      // message: revert its in-flight row back to a normal queued item and hold
+      // the whole queue paused so nothing auto-restarts. The user resumes it
+      // deliberately (Resume button, or by sending again).
+      if (evt.state === "paused") {
+        if (evt.sessionKey !== sessionKey || !evt.runId) return;
+        if (!pendingSendsRef.current.some((p) => p.id === evt.runId)) return;
+        chatDebug.log("ui", "steer-paused", { sessionKey, runId: evt.runId }, "row reverted, queue paused");
+        syncPendingSends(
+          pendingSendsRef.current.map((p) =>
+            p.id === evt.runId ? { ...p, status: undefined } : p,
+          ),
+        );
+        setQueuePaused(true);
+        return;
+      }
       if (evt.state !== "aborted") return;
       if (evt.sessionKey !== sessionKey) return;
       // Only react to the run we're tracking (or react when we have none, to be
@@ -3294,15 +3310,29 @@ export function useChatSync(
   const steerSendMidRun = useCallback(async () => {
     if (steerSendBusyRef.current || isQueuePausedRef.current) return;
     const activeKey = sessionKeyRef.current;
-    const head = pendingSendsRef.current.find((p) => p.sessionKey === activeKey);
-    if (!head || head.status === "delivering") return;
+    // Steer the first NOT-YET-delivering item so the self-chain below drains
+    // the ENTIRE queue mid-run, not just the head (already-delivering rows are
+    // in flight; skipping them lets the next queued message steer immediately).
+    const head = pendingSendsRef.current.find(
+      (p) => p.sessionKey === activeKey && p.status !== "delivering",
+    );
+    if (!head) return;
     const text = head.text.trim();
-    const eligible =
-      text.length > 0 &&
-      !text.startsWith("/") &&
-      !head.attachments?.length &&
-      !head.extraSystemPrompt &&
-      !head.sessionOverrides;
+    // A mid-run steer can only carry TEXT into the running turn. Commands need
+    // the command layer (sendSlashCommand) and attachments/images need the
+    // full run path, so those keep the hold-until-run-end behaviour.
+    // extraSystemPrompt / sessionOverrides (model/effort) cannot apply to an
+    // already-running turn anyway, so we do NOT block on them -- they'd only
+    // ever matter for a fresh turn, which the user can start when idle.
+    const reasons = {
+      textLen: text.length,
+      isCommand: text.startsWith("/"),
+      hasAttach: !!head.attachments?.length,
+      hasExtra: !!head.extraSystemPrompt,
+      hasOverrides: !!head.sessionOverrides,
+      overrides: head.sessionOverrides ?? null,
+    };
+    const eligible = text.length > 0 && !reasons.isCommand && !reasons.hasAttach;
     if (!eligible) return;
 
     steerSendBusyRef.current = true;
@@ -3346,16 +3376,15 @@ export function useChatSync(
       // stays visible as "delivering" until the gateway's "steered" chat
       // event confirms pi drained it at a tool-call seam.
       //
-      // Only when a run is GENUINELY live: activeRunIdRef is set by
-      // lifecycle start and null in every isRunning-without-a-run window
-      // (queued/tool-continuation adoption, end-awaiting-continuation).
-      // Steering during a pending auto-continuation would race the
-      // continuation send with a fresh chat.send turn.
-      if (
-        isRunningRef.current &&
-        activeRunIdRef.current &&
-        !getActiveAutoContinuationPending()
-      ) {
+      // Steer whenever a run is active and we're NOT in an auto-continuation
+      // window (the client starts the continuation turn itself; steering then
+      // would race it). We deliberately do NOT require activeRunIdRef: a run
+      // adopted from history/activity has isRunning=true but no local runId,
+      // and it is exactly the case we must steer into. The gateway is the
+      // authority on whether a live stream exists -- if not, it enqueues the
+      // message as a followup (graceful fallback).
+      const willSteer = isRunningRef.current && !getActiveAutoContinuationPending();
+      if (willSteer) {
         void steerSendMidRun();
       }
       return;
@@ -3436,8 +3465,11 @@ export function useChatSync(
       },
     ]);
     chatDebug.log("ui", "message-enqueued", { sessionKey: key }, `pending=${pendingSendsRef.current.length}`);
+    // A deliberate new send resumes a queue the user paused with Stop: they
+    // want this message (and the parked ones it rides with) delivered now.
+    if (isQueuePausedRef.current) setQueuePaused(false);
     await pumpSendQueue();
-  }, [pumpSendQueue, syncPendingSends]);
+  }, [pumpSendQueue, syncPendingSends, setQueuePaused]);
 
   // A "delivering" row was already steered into the running turn; there is no
   // server-side retraction, so remove/edit/reorder on it would be a false
@@ -3811,15 +3843,32 @@ export function useChatSync(
   const messages = mergedMessages;
 
   const cancelRun = useCallback(async () => {
+    // Snapshot BEFORE the abort: were there queued/in-flight messages? Stop
+    // means stop, so if so we pause the queue rather than auto-delivering it.
+    const key = sessionKeyRef.current;
+    const hasQueued = pendingSendsRef.current.some((p) => p.sessionKey === key);
     await cancelRunCore();
-    if (isMountedRef.current) {
-      if (queuePumpTimerRef.current) {
-        clearTimeout(queuePumpTimerRef.current);
-        queuePumpTimerRef.current = null;
-      }
-      void pumpSendQueue();
+    if (!isMountedRef.current) return;
+    if (queuePumpTimerRef.current) {
+      clearTimeout(queuePumpTimerRef.current);
+      queuePumpTimerRef.current = null;
     }
-  }, [cancelRunCore, pumpSendQueue]);
+    if (hasQueued) {
+      // Revert any in-flight ("delivering") steer back to a normal queued row
+      // and hold the whole queue. Nothing auto-restarts; the user resumes when
+      // they want (Resume button, or by sending again). The gateway also
+      // broadcasts "paused" for other clients viewing this session.
+      syncPendingSends(
+        pendingSendsRef.current.map((p) =>
+          p.status === "delivering" ? { ...p, status: undefined } : p,
+        ),
+      );
+      setQueuePaused(true);
+      return;
+    }
+    // No queue to hold: keep the old behaviour (a no-op pump).
+    void pumpSendQueue();
+  }, [cancelRunCore, pumpSendQueue, syncPendingSends, setQueuePaused]);
 
   return {
     messages,

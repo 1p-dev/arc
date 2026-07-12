@@ -434,6 +434,37 @@ const SystemMessageGuard = () => {
   return null;
 };
 
+// Pressing Stop makes assistant-ui restore the cancelled message back into the
+// composer (its built-in "edit and resend" behaviour). Users find that
+// disruptive, so undo it: for a brief window after each Stop, revert the next
+// programmatic (whole-string) text set back to whatever the user actually had
+// (usually empty, or a draft they were typing). Keyed off stopNonce -- which
+// only bumps on a real Stop press, never on a natural run-end -- so an
+// unrelated paste can't trip it outside the window.
+const StopRestoreGuard = () => {
+  const { stopNonce } = useChatComposer();
+  const aui = useAui();
+  const text = useAuiState((s) => s.composer.text);
+  const prevRef = useRef("");
+  const armedUntilRef = useRef(0);
+  useEffect(() => {
+    if (stopNonce === 0) return;
+    // Arm briefly; the restore lands within a frame or two of the cancel.
+    armedUntilRef.current = Date.now() + 700;
+  }, [stopNonce]);
+  useEffect(() => {
+    const prev = prevRef.current;
+    const next = text ?? "";
+    if (Date.now() < armedUntilRef.current && next.length - prev.length > 1) {
+      armedUntilRef.current = 0;
+      aui.composer().setText(prev);
+      return; // keep prevRef at the pre-restore value
+    }
+    prevRef.current = next;
+  }, [text, aui]);
+  return null;
+};
+
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onSend, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -473,7 +504,15 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const handleSend = useCallback(() => {
     onSend?.();
     queueComposerDraft();
-  }, [onSend, queueComposerDraft]);
+    // Queuing/steering a message mid-run mounts the queue panel above the
+    // composer, which blurs the textarea. Refocus so the user can keep typing
+    // (desktop only -- refocusing on mobile would re-pop the OS keyboard).
+    if (!isMobile) {
+      requestAnimationFrame(() => {
+        composerRef.current?.querySelector("textarea")?.focus();
+      });
+    }
+  }, [onSend, queueComposerDraft, isMobile]);
   // Look up the current session's input-token usage so the model picker can
   // hard-disable models whose context window can't hold this thread. Reads
   // from the agent's recent sessions list (page 1, ordered by lastTextAt
@@ -785,6 +824,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         <div className="flex flex-col flex-1 min-w-0">
           <ComposerDraftPersister draftKey={draftKey} />
           <SystemMessageGuard />
+          <StopRestoreGuard />
           <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>
             <ComposerPrimitive.Attachments
               components={{

@@ -1,6 +1,9 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
 import { steerCustomEmbeddedPiMessage } from "./pi-embedded-runner/runs.js";
-import { registerPendingMidTurnSteer } from "./steering-pending.js";
+import {
+  type MidTurnSteerLostReason,
+  registerPendingMidTurnSteer,
+} from "./steering-pending.js";
 
 /**
  * First-class mid-turn steering: inject text into an ACTIVE embedded run at
@@ -43,9 +46,10 @@ export function formatMidTurnSteerText(text: string, source: MidTurnSteerSource 
  * own fallback (typically the followup queue).
  *
  * For source "user", `onDrained` fires when pi injects the message at the
- * next tool-call seam, and `onLost` fires if the run ends before that seam
- * (the caller MUST requeue the message then -- pi's steering queue dies with
- * the run).
+ * next tool-call seam, and `onLost(reason)` fires if the run ends before that
+ * seam. On reason "ended" (natural end) the caller requeues the message; on
+ * "aborted" (user Stop / timeout) it must not -- pi's steering queue dies with
+ * the run either way.
  */
 export function steerIntoActiveRun(
   sessionId: string,
@@ -54,7 +58,7 @@ export function steerIntoActiveRun(
     source?: MidTurnSteerSource;
     steerId?: string;
     onDrained?: () => void | Promise<void>;
-    onLost?: () => void | Promise<void>;
+    onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   },
 ): boolean {
   const source = opts?.source ?? "user";

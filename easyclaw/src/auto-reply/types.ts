@@ -1,4 +1,5 @@
 import type { ImageContent } from "@mariozechner/pi-ai";
+import type { MidTurnSteerLostReason } from "../agents/steering-pending.js";
 import type { InteractiveReply } from "../interactive/payload.js";
 import type { TypingController } from "./reply/typing.js";
 
@@ -34,13 +35,14 @@ export type GetReplyOptions = {
    * Hooks for mid-turn steering (message injected into an already-running
    * turn instead of starting a new run). `onAccepted` fires synchronously
    * when the steer is queued; `onDrained` when pi injects it at the next
-   * tool-call seam; `onLost` when the run ended first (the runner requeues
-   * the message as a followup turn before calling it).
+   * tool-call seam; `onLost(reason)` when the run ended before the seam --
+   * "ended" (natural end; the runner requeues the message as a followup) or
+   * "aborted" (user Stop / timeout; the runner does NOT requeue).
    */
   midTurnSteer?: {
     onAccepted?: () => void;
     onDrained?: () => void | Promise<void>;
-    onLost?: () => void | Promise<void>;
+    onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   };
   onReplyStart?: () => Promise<void> | void;
   /** Called when the typing controller cleans up (e.g., run ended with NO_REPLY). */

@@ -19,13 +19,23 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
  *
  * Durability matches the followup queue: in-memory, per-gateway-process.
  */
+/**
+ * Why a pending steer settled as "lost" (never drained into the run):
+ * - "ended": the run finished naturally before reaching a tool-call seam. The
+ *   user still wants the message addressed, so the caller requeues it.
+ * - "aborted": the user pressed Stop (or the run timed out). Stop means stop --
+ *   the caller must NOT requeue/restart; the client holds the message in its
+ *   paused queue and the user resumes it when they want.
+ */
+export type MidTurnSteerLostReason = "ended" | "aborted";
+
 export type PendingMidTurnSteer = {
   steerId: string;
   sessionId: string;
   /** The exact object queued on pi's steering queue (identity token). */
   ref: object;
   onDrained?: () => void | Promise<void>;
-  onLost?: () => void | Promise<void>;
+  onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
 };
 
 const PENDING_STEER_STATE_KEY = Symbol.for("openclaw.pendingMidTurnSteers");
@@ -78,10 +88,14 @@ export function notifyMidTurnSteerDrained(messageRef: unknown): boolean {
  * Run-teardown sweep: settle every pending steer for the session. `wasDrained`
  * (typically `activeSession.messages.includes(ref)`) distinguishes a steer
  * whose drain event raced the unsubscribe from one that truly never drained.
+ * `aborted` is true when the run ended because the user pressed Stop (or it
+ * timed out); it is forwarded to `onLost` so the caller pauses instead of
+ * requeuing (see MidTurnSteerLostReason).
  */
 export function flushPendingMidTurnSteersForSession(
   sessionId: string,
   wasDrained?: (ref: object) => boolean,
+  aborted = false,
 ): void {
   for (const [steerId, entry] of [...state.byId]) {
     if (entry.sessionId !== sessionId) {
@@ -97,8 +111,12 @@ export function flushPendingMidTurnSteersForSession(
     if (drained) {
       runCallback("drained", steerId, entry.onDrained);
     } else {
-      diag.debug(`mid-turn steer lost (run ended before drain): steerId=${steerId}`);
-      runCallback("lost", steerId, entry.onLost);
+      const reason: MidTurnSteerLostReason = aborted ? "aborted" : "ended";
+      diag.debug(
+        `mid-turn steer lost (run ended before drain): steerId=${steerId} reason=${reason}`,
+      );
+      const onLost = entry.onLost;
+      runCallback("lost", steerId, onLost ? () => onLost(reason) : undefined);
     }
   }
 }

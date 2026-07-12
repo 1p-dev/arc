@@ -234,21 +234,26 @@ export async function runReplyAgent(params: {
             source: "user",
             steerId: opts?.runId,
             onDrained: steerHooks?.onDrained,
-            // A steer the run never drained (ended first) must not lose the
-            // message: requeue it as a followup turn AND kick the drain
-            // (restartIfIdle=true) -- the ending run won't schedule one
-            // itself, and an agent-RPC run never touches the followup queue,
-            // so without the kick the message strands undelivered.
-            onLost: async () => {
-              enqueueFollowupRun(
-                queueKey,
-                followupRun,
-                resolvedQueue,
-                "message-id",
-                queuedRunFollowupTurn,
-                true,
-              );
-              await steerHooks?.onLost?.();
+            // A steer the run never drained settles differently by reason:
+            // - "ended" (natural end before a seam): the user still wants it
+            //   addressed, so requeue it as a followup turn AND kick the drain
+            //   (restartIfIdle=true) -- the ending run won't schedule one
+            //   itself, and an agent-RPC run never touches the followup queue.
+            // - "aborted" (user pressed Stop, or the run timed out): Stop means
+            //   stop. Do NOT requeue or restart -- the client holds the message
+            //   in its paused queue and resumes it when the user chooses.
+            onLost: async (reason) => {
+              if (reason === "ended") {
+                enqueueFollowupRun(
+                  queueKey,
+                  followupRun,
+                  resolvedQueue,
+                  "message-id",
+                  queuedRunFollowupTurn,
+                  true,
+                );
+              }
+              await steerHooks?.onLost?.(reason);
             },
           }
         : { source: "user" },

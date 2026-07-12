@@ -103,6 +103,11 @@ interface ChatComposerCtx {
   sendNowFromQueue: (id: string) => Promise<void>;
   pauseQueue: () => void;
   resumeQueue: () => void;
+  /**
+   * Bumped each time the user presses Stop. The composer watches this to undo
+   * assistant-ui's restore-the-cancelled-message-into-the-input behaviour.
+   */
+  stopNonce: number;
   /** Send a message programmatically (used by UserPromptCard). */
   sendMessage: (
     text: string,
@@ -129,6 +134,7 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   sendNowFromQueue: async () => {},
   pauseQueue: () => {},
   resumeQueue: () => {},
+  stopNonce: 0,
   sendMessage: async () => {},
 });
 
@@ -562,6 +568,16 @@ export function AgentRuntimeProvider({
     [windowedMessages, totalMessages],
   );
 
+  // Bumped whenever the user presses Stop. assistant-ui restores the cancelled
+  // message back into the composer on cancel; the composer watches this nonce to
+  // undo that (see StopRestoreGuard). Keyed off the actual Stop press (not
+  // isRunning going false) so a natural run-end never trips the guard.
+  const [stopNonce, setStopNonce] = useState(0);
+  const handleStopRun = useCallback(() => {
+    setStopNonce((n) => n + 1);
+    return cancelRun();
+  }, [cancelRun]);
+
   const runtime = useExternalStoreRuntime({
     // Cast: our ThreadMessageLike carries a custom audio part shape that we
     // render ourselves; see identityConvertMessage above.
@@ -569,7 +585,7 @@ export function AgentRuntimeProvider({
     isRunning,
     convertMessage: identityConvertMessage as unknown as (msg: AuiThreadMessageLike) => AuiThreadMessageLike,
     adapters: RUNTIME_ADAPTERS,
-    onCancel: cancelRun,
+    onCancel: handleStopRun,
     onNew: async (message) => {
       const uploadAbort = new AbortController();
       uploadAbortRef.current = uploadAbort;
@@ -869,6 +885,7 @@ export function AgentRuntimeProvider({
     sendNowFromQueue,
     pauseQueue,
     resumeQueue,
+    stopNonce,
     sendMessage,
   }), [
     effectiveKey,
@@ -886,6 +903,7 @@ export function AgentRuntimeProvider({
     sendNowFromQueue,
     pauseQueue,
     resumeQueue,
+    stopNonce,
     sendMessage,
   ]);
 
