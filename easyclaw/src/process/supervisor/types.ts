@@ -4,6 +4,7 @@ export type TerminationReason =
   | "manual-cancel"
   | "overall-timeout"
   | "no-output-timeout"
+  | "memory-limit"
   | "spawn-error"
   | "signal"
   | "exit";
@@ -13,6 +14,7 @@ export type RunRecord = {
   sessionId: string;
   backendId: string;
   scopeKey?: string;
+  commandLabel?: string;
   pid?: number;
   processGroupId?: number;
   startedAtMs: number;
@@ -23,6 +25,8 @@ export type RunRecord = {
   terminationReason?: TerminationReason;
   exitCode?: number | null;
   exitSignal?: NodeJS.Signals | number | null;
+  memoryLimitBytes?: number;
+  peakRssBytes?: number;
 };
 
 export type RunExit = {
@@ -34,6 +38,8 @@ export type RunExit = {
   stderr: string;
   timedOut: boolean;
   noOutputTimedOut: boolean;
+  memoryLimitBytes?: number;
+  peakRssBytes?: number;
 };
 
 export type ManagedRun = {
@@ -74,6 +80,11 @@ type SpawnBaseInput = {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   noOutputTimeoutMs?: number;
+  /** Aggregate RSS limit for this process and all descendants. */
+  memoryLimitBytes?: number;
+  memorySampleIntervalMs?: number;
+  /** Human-readable command for local resource attribution. */
+  commandLabel?: string;
   /**
    * When false, stdout/stderr are streamed via callbacks only and not retained in RunExit payload.
    */
@@ -103,4 +114,5 @@ export interface ProcessSupervisor {
   cancelScope(scopeKey: string, reason?: TerminationReason): void;
   reconcileOrphans(): Promise<void>;
   getRecord(runId: string): RunRecord | undefined;
+  listRecords(): RunRecord[];
 }

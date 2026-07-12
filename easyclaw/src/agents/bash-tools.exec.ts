@@ -1,9 +1,12 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentTool, AgentToolResult } from "@mariozechner/pi-agent-core";
+import { loadConfig } from "../config/config.js";
 import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/exec-approvals.js";
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
+import { CgroupReader } from "../infra/resource-cgroup.js";
+import { applyExecNodeHeap, resolveExecMemoryBudget } from "../infra/resource-exec-budget.js";
 import {
   getShellPathFromLoginShell,
   resolveShellEnvFallbackTimeoutMs,
@@ -531,6 +534,21 @@ export function createExecTool(
       // before we execute and burn tokens in cron loops.
       await validateScriptFileForShellBleed({ command: params.command, workdir });
 
+      let memoryBudget: ReturnType<typeof resolveExecMemoryBudget> = null;
+      if (!sandbox) {
+        try {
+          const containerLimitBytes = new CgroupReader().readMemory()?.limitBytes;
+          memoryBudget = resolveExecMemoryBudget({ cfg: loadConfig(), containerLimitBytes });
+          if (memoryBudget) {
+            applyExecNodeHeap(env, memoryBudget.nodeHeapMiB);
+          }
+        } catch (err) {
+          // Fail open: an unreadable config/cgroup must make neither the
+          // gateway nor command execution unavailable.
+          logInfo(`exec: memory budget unavailable (${String(err)})`);
+        }
+      }
+
       const run = await runExecProcess({
         command: params.command,
         execCommand: execCommandOverride,
@@ -547,6 +565,7 @@ export function createExecTool(
         scopeKey: defaults?.scopeKey,
         sessionKey: notifySessionKey,
         timeoutSec: effectiveTimeout,
+        memoryBudget,
         onUpdate,
       });
 

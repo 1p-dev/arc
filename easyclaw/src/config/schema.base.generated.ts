@@ -9610,6 +9610,40 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          exec: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              memoryFraction: {
+                type: "number",
+                minimum: 0.05,
+                maximum: 0.8,
+              },
+              minMemoryMiB: {
+                type: "integer",
+                minimum: 128,
+                maximum: 8192,
+              },
+              maxMemoryMiB: {
+                type: "integer",
+                minimum: 128,
+                maximum: 8192,
+              },
+              nodeHeapMiB: {
+                type: "integer",
+                minimum: 128,
+                maximum: 8192,
+              },
+              sampleMilliseconds: {
+                type: "integer",
+                minimum: 100,
+                maximum: 5000,
+              },
+            },
+            additionalProperties: false,
+          },
           safeMode: {
             type: "object",
             properties: {

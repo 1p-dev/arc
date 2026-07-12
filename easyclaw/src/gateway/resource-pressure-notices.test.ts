@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { GovernorPostureChangeEvent } from "../infra/resource-governor.js";
 import type {
   ResourceDiskAlertEvent,
@@ -8,9 +8,45 @@ import {
   formatDiskPressureNotice,
   formatGovernorNotice,
   formatPressureNotice,
+  writeSafeModeCommandNotices,
 } from "./resource-pressure-notices.js";
 
 const GIB = 1024 ** 3;
+
+describe("safe-mode command notices", () => {
+  it("forwards the crash explanation to the responsible agent", () => {
+    const append = vi.fn(() => ({ ok: true }));
+    expect(
+      writeSafeModeCommandNotices({
+        append,
+        status: {
+          active: true,
+          locked: false,
+          cause: "probable-oom",
+          sinceMs: 2000,
+          expiresAtMs: 3000,
+          probableOomBootsInWindow: 1,
+          prevMarker: { atMs: 1000, state: "critical", fraction: 0.95 },
+          responsibleCommands: [
+            {
+              sessionKey: "agent:coder:main",
+              command: "pnpm check",
+              processName: "compiler-worker",
+              rssBytes: 900 * 1024 ** 2,
+            },
+          ],
+        },
+      }),
+    ).toBe(1);
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:coder:main",
+        forwardToModel: true,
+        text: expect.stringContaining("Do not immediately run the same command again"),
+      }),
+    );
+  });
+});
 
 function event(overrides: {
   kind: ResourcePressureAlertEvent["action"]["kind"];

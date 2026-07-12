@@ -9,6 +9,7 @@ import {
   type ResourceDiskAlertEvent,
   type ResourcePressureAlertEvent,
 } from "../infra/resource-monitor.js";
+import { getSafeModeStatus, type SafeModeStatus } from "../infra/resource-safe-mode.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
 import { appendSystemEntry } from "./system-entry.js";
@@ -28,6 +29,54 @@ function mib(bytes: number | null | undefined): string {
   return typeof bytes === "number" && Number.isFinite(bytes)
     ? `${Math.round(bytes / (1024 * 1024))} MiB`
     : "unknown";
+}
+
+/** Tell the agent that owned a memory-heavy command why the previous
+ * instance disappeared. This is deliberately forwarded to the model so it
+ * does not blindly repeat the same command after reconnecting. */
+export function writeSafeModeCommandNotices(deps?: {
+  append?: typeof appendSystemEntry;
+  status?: SafeModeStatus;
+}): number {
+  const append = deps?.append ?? appendSystemEntry;
+  const status = deps?.status ?? getSafeModeStatus();
+  if (!status.active || status.responsibleCommands.length === 0) {
+    return 0;
+  }
+  let written = 0;
+  for (const responsible of status.responsibleCommands) {
+    const text =
+      `Easy restarted after severe memory pressure while your command was running: ` +
+      `\`${responsible.command}\`. Its ${responsible.processName} process was using about ` +
+      `${mib(responsible.rssBytes)}. Do not immediately run the same command again; ` +
+      `reduce concurrency, split the work, or use a lighter check.`;
+    try {
+      const result = append({
+        sessionKey: responsible.sessionKey,
+        type: "resource-pressure",
+        severity: "error",
+        text,
+        forwardToModel: true,
+        rollupKey: "resource:command-crash",
+        idempotencyKey: `resource-command-crash:${status.prevMarker?.atMs ?? status.sinceMs}:${responsible.sessionKey}`,
+        data: {
+          kind: "command-crash",
+          command: responsible.command,
+          processName: responsible.processName,
+          rssBytes: responsible.rssBytes,
+          safeModeCause: status.cause,
+        },
+      });
+      if (result.ok) {
+        written += 1;
+      } else {
+        log.warn(`command crash notice not written: ${result.error ?? "unknown"}`);
+      }
+    } catch (err) {
+      log.warn(`command crash notice failed: ${String(err)}`);
+    }
+  }
+  return written;
 }
 
 export function formatPressureNotice(event: ResourcePressureAlertEvent): {

@@ -106,4 +106,22 @@ describe("process supervisor", () => {
     expect(streamed).toBe("streamed");
     expect(exit.stdout).toBe("");
   });
+
+  it("kills a command when its process tree crosses the memory limit", async () => {
+    const supervisor = createProcessSupervisor({
+      measureTreeMemory: () => ({ rssBytes: 65 * 1024 * 1024, processCount: 2 }),
+    });
+    const run = await spawnChild(supervisor, {
+      sessionId: "s-memory",
+      commandLabel: "large compiler",
+      argv: [process.execPath, "-e", "setTimeout(() => {}, 1_000)"],
+      memoryLimitBytes: 64 * 1024 * 1024,
+      memorySampleIntervalMs: 1,
+      stdinMode: "pipe-closed",
+    });
+    const exit = await run.wait();
+    expect(exit.reason).toBe("memory-limit");
+    expect(exit.memoryLimitBytes).toBe(64 * 1024 * 1024);
+    expect(exit.peakRssBytes).toBe(65 * 1024 * 1024);
+  });
 });

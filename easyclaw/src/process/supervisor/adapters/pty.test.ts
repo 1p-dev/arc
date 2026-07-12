@@ -83,7 +83,7 @@ describe("createPtyAdapter", () => {
     });
 
     adapter.kill();
-    expect(killProcessTreeMock).toHaveBeenCalledWith(1234);
+    expect(killProcessTreeMock).toHaveBeenCalledWith(1234, { graceMs: 0 });
     expect(ptyKillMock).not.toHaveBeenCalled();
   });
 
@@ -204,7 +204,7 @@ describe("createPtyAdapter", () => {
       });
 
       adapter.kill("SIGKILL");
-      expect(killProcessTreeMock).toHaveBeenCalledWith(4567);
+      expect(killProcessTreeMock).toHaveBeenCalledWith(4567, { graceMs: 0 });
       expect(ptyKillMock).not.toHaveBeenCalled();
     } finally {
       if (originalPlatform) {

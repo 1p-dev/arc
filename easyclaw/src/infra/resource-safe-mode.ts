@@ -83,7 +83,18 @@ export interface SafeModeStatus {
   /** Non-locked holds decay on their own (fail open); null while locked. */
   expiresAtMs: number | null;
   probableOomBootsInWindow: number;
-  prevMarker: { atMs: number; state: string; fraction: number | null } | null;
+  prevMarker: {
+    atMs: number;
+    state: string;
+    fraction: number | null;
+    recentPeak?: { atMs: number; state: string; fraction: number | null };
+  } | null;
+  responsibleCommands: Array<{
+    sessionKey: string;
+    command: string;
+    processName: string;
+    rssBytes: number;
+  }>;
 }
 
 interface BootHistoryEntry {
@@ -128,6 +139,7 @@ const INACTIVE: SafeModeStatus = {
   expiresAtMs: null,
   probableOomBootsInWindow: 0,
   prevMarker: null,
+  responsibleCommands: [],
 };
 
 const sharedState = resolveGlobalSingleton(RESOURCE_SAFE_MODE_STATE_KEY, () => ({
@@ -233,14 +245,38 @@ export function evaluateBootSafeMode(opts?: {
         ? null
         : rawSentinel;
     const markerAgeMs = marker ? nowMs - marker.atMs : null;
+    const liveMarkerPressured =
+      marker?.v === 1 && (marker.state === "high" || marker.state === "critical");
+    const peak = marker?.recentPressurePeak;
+    const peakPressured = peak?.state === "high" || peak?.state === "critical";
+    const pressureAtMs = liveMarkerPressured ? marker?.atMs : peakPressured ? peak?.atMs : null;
+    const pressureAgeMs = typeof pressureAtMs === "number" ? nowMs - pressureAtMs : null;
     const markerFresh =
       markerAgeMs !== null && markerAgeMs >= 0 && markerAgeMs <= PROBABLE_OOM_WINDOW_MS;
-    const markerPressured =
-      marker?.v === 1 && (marker.state === "high" || marker.state === "critical");
+    const pressureFresh =
+      pressureAgeMs !== null && pressureAgeMs >= 0 && pressureAgeMs <= PROBABLE_OOM_WINDOW_MS;
+    const markerPressured = liveMarkerPressured || peakPressured;
     // Dev laptops (no cgroup: the reader falls back to process RSS vs total
     // RAM) must never boot into safe mode.
     const realCgroup = marker?.cgroupMode === "v1" || marker?.cgroupMode === "v2";
-    const probableOom = !sentinel && Boolean(markerFresh && markerPressured && realCgroup);
+    const probableOom =
+      !sentinel && Boolean(markerFresh && pressureFresh && markerPressured && realCgroup);
+
+    const responsibleCommands = Array.from(
+      new Map(
+        (marker?.topProcesses ?? [])
+          .filter((process) => process.owner?.sessionKey && process.owner.command)
+          .map((process) => [
+            process.owner!.sessionKey,
+            {
+              sessionKey: process.owner!.sessionKey,
+              command: process.owner!.command,
+              processName: process.name,
+              rssBytes: process.rssBytes,
+            },
+          ]),
+      ).values(),
+    ).slice(0, 5);
 
     const history = readJsonFile<BootHistoryFile>(historyPath) ?? { v: 1, boots: [], lock: null };
     const boots = Array.isArray(history.boots) ? history.boots : [];
@@ -276,8 +312,22 @@ export function evaluateBootSafeMode(opts?: {
       expiresAtMs: active && lock === null ? nowMs + resolved.holdMinutes * 60_000 : null,
       probableOomBootsInWindow: oomBootsInWindow,
       prevMarker: marker
-        ? { atMs: marker.atMs, state: marker.state, fraction: marker.memory?.fraction ?? null }
+        ? {
+            atMs: marker.atMs,
+            state: marker.state,
+            fraction: marker.memory?.fraction ?? null,
+            ...(marker.recentPressurePeak
+              ? {
+                  recentPeak: {
+                    atMs: marker.recentPressurePeak.atMs,
+                    state: marker.recentPressurePeak.state,
+                    fraction: marker.recentPressurePeak.fraction,
+                  },
+                }
+              : {}),
+          }
         : null,
+      responsibleCommands,
     };
     sharedState.status = status;
 

@@ -86,7 +86,7 @@ describe("createChildAdapter", () => {
 
     adapter.kill();
 
-    expect(killProcessTreeMock).toHaveBeenCalledWith(4321);
+    expect(killProcessTreeMock).toHaveBeenCalledWith(4321, { graceMs: 0 });
     expect(killMock).not.toHaveBeenCalled();
   });
 

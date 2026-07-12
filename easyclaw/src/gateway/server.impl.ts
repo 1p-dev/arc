@@ -114,6 +114,7 @@ import {
   installResourceDiskNotices,
   installResourceGovernorNotices,
   installResourcePressureNotices,
+  writeSafeModeCommandNotices,
 } from "./resource-pressure-notices.js";
 import type { startBrowserControlServerIfEnabled } from "./server-browser.js";
 import { createChannelManager } from "./server-channels.js";
@@ -1019,6 +1020,9 @@ export async function startGatewayServer(
 
   const resourcePressureUnsub = minimalTestGateway ? null : installResourcePressureNotices();
   const resourceDiskUnsub = minimalTestGateway ? null : installResourceDiskNotices();
+  if (!minimalTestGateway) {
+    writeSafeModeCommandNotices();
+  }
 
   const transcriptUnsub = minimalTestGateway
     ? null

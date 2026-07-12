@@ -156,7 +156,7 @@ export async function createPtyAdapter(params: {
   const kill = (signal: NodeJS.Signals = "SIGKILL") => {
     try {
       if (signal === "SIGKILL" && typeof pty.pid === "number" && pty.pid > 0) {
-        killProcessTree(pty.pid);
+        killProcessTree(pty.pid, { graceMs: 0 });
       } else if (process.platform === "win32") {
         pty.kill();
       } else {

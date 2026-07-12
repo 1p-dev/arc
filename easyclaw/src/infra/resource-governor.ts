@@ -35,9 +35,8 @@ const log = createSubsystemLogger("resource-governor");
  *    gateway-side); the first restricted decision per choke per posture
  *    stretch is recorded too.
  *
- * Ships in "dark" mode by default: decisions are computed, counted and
- * recorded, but everything is allowed. `resources.governor.mode: "enforce"`
- * turns the throttles on.
+ * Enforces by default. `resources.governor.mode: "dark"` remains available
+ * as an explicit observe-only override.
  */
 
 export type GovernorPosture = "normal" | "conserve" | "shed" | "halt";
@@ -134,7 +133,7 @@ export function resolveGovernorConfig(cfg?: OpenClawConfig): ResolvedGovernorCon
   const raw = (resources.governor ?? {}) as Record<string, unknown>;
   return {
     enabled: raw.enabled !== false,
-    mode: raw.mode === "enforce" ? "enforce" : "dark",
+    mode: raw.mode === "dark" ? "dark" : "enforce",
   };
 }
 

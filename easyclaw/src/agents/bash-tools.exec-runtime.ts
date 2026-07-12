@@ -2,9 +2,10 @@ import path from "node:path";
 import type { AgentToolResult } from "@mariozechner/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { type ExecHost } from "../infra/exec-approvals.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
+import type { ExecMemoryBudget } from "../infra/resource-exec-budget.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import {
   extractCronJobIdFromSessionKey,
@@ -152,6 +153,7 @@ export type ExecProcessFailureKind =
   | "shell-not-executable"
   | "overall-timeout"
   | "no-output-timeout"
+  | "memory-limit"
   | "signal"
   | "aborted"
   | "runtime-error";
@@ -246,9 +248,7 @@ function maybeNotifyOnExit(session: ProcessSession, status: "completed" | "faile
     ? `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel}) :: ${output}`
     : `Exec ${status} (${session.id.slice(0, 8)}, ${exitLabel})`;
   enqueueSystemEvent(summary, { sessionKey });
-  requestSentryNow(
-    scopedHeartbeatWakeOptions(sessionKey, { reason: `exec:${session.id}:exit` }),
-  );
+  requestSentryNow(scopedHeartbeatWakeOptions(sessionKey, { reason: `exec:${session.id}:exit` }));
 }
 
 export function createApprovalSlug(id: string) {
@@ -330,6 +330,9 @@ function classifyExecFailureKind(params: {
   if (params.exitReason === "no-output-timeout") {
     return "no-output-timeout";
   }
+  if (params.exitReason === "memory-limit") {
+    return "memory-limit";
+  }
   if (params.exitSignal != null) {
     return "signal";
   }
@@ -340,6 +343,8 @@ export function formatExecFailureReason(params: {
   failureKind: ExecExitFailureKind;
   exitSignal: NodeJS.Signals | number | null;
   timeoutSec: number | null | undefined;
+  memoryLimitBytes?: number;
+  peakRssBytes?: number;
 }): string {
   switch (params.failureKind) {
     case "shell-command-not-found":
@@ -352,10 +357,22 @@ export function formatExecFailureReason(params: {
         : "Command timed out. If this command is expected to take longer, re-run with a higher timeout (e.g., exec timeout=300).";
     case "no-output-timeout":
       return "Command timed out waiting for output";
+    case "memory-limit": {
+      const limitMiB = Math.round((params.memoryLimitBytes ?? 0) / 1024 ** 2);
+      const peakMiB = Math.round((params.peakRssBytes ?? 0) / 1024 ** 2);
+      const measured = peakMiB > 0 ? ` after its process tree reached ${peakMiB} MiB` : "";
+      const limit = limitMiB > 0 ? ` (limit ${limitMiB} MiB)` : "";
+      return (
+        `Command stopped to protect Easy from running out of memory${measured}${limit}. ` +
+        "Do not immediately repeat the same command; reduce its concurrency or split the work."
+      );
+    }
     case "signal":
       return `Command aborted by signal ${params.exitSignal}`;
     case "aborted":
       return "Command aborted before exit code was captured";
+    default:
+      return "Command failed";
   }
 }
 
@@ -391,6 +408,8 @@ export function buildExecExitOutcome(params: {
     failureKind,
     exitSignal: params.exit.exitSignal,
     timeoutSec: params.timeoutSec,
+    memoryLimitBytes: params.exit.memoryLimitBytes,
+    peakRssBytes: params.exit.peakRssBytes,
   });
   return {
     status: "failed",
@@ -439,6 +458,7 @@ export async function runExecProcess(opts: {
   scopeKey?: string;
   sessionKey?: string;
   timeoutSec: number | null;
+  memoryBudget?: ExecMemoryBudget | null;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
 }): Promise<ExecProcessHandle> {
   const startedAt = Date.now();
@@ -459,7 +479,6 @@ export async function runExecProcess(opts: {
   if (cronJobId) {
     shellRuntimeEnv.OPENCLAW_CRON_JOB_ID = cronJobId;
   }
-
   const session: ProcessSession = {
     id: sessionId,
     command: opts.command,
@@ -617,6 +636,9 @@ export async function runExecProcess(opts: {
       cwd: opts.workdir,
       env: spawnSpec.env,
       timeoutMs,
+      commandLabel: opts.command,
+      memoryLimitBytes: opts.memoryBudget?.memoryLimitBytes,
+      memorySampleIntervalMs: opts.memoryBudget?.sampleMilliseconds,
       captureOutput: false,
       onStdout: onSupervisorStdout,
       onStderr: handleStderr,
@@ -654,6 +676,9 @@ export async function runExecProcess(opts: {
           env: spawnSpec.env,
           stdinMode: "pipe-open",
           timeoutMs,
+          commandLabel: opts.command,
+          memoryLimitBytes: opts.memoryBudget?.memoryLimitBytes,
+          memorySampleIntervalMs: opts.memoryBudget?.sampleMilliseconds,
           captureOutput: false,
           onStdout: handleStdout,
           onStderr: handleStderr,

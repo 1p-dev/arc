@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { getShellConfig } from "../../agents/shell-utils.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { measureProcessTreeMemory, type ProcessTreeMemory } from "../process-tree-memory.js";
 import { createChildAdapter } from "./adapters/child.js";
 import { createPtyAdapter } from "./adapters/pty.js";
 import { createRunRegistry } from "./registry.js";
@@ -31,9 +32,12 @@ function isTimeoutReason(reason: TerminationReason) {
   return reason === "overall-timeout" || reason === "no-output-timeout";
 }
 
-export function createProcessSupervisor(): ProcessSupervisor {
+export function createProcessSupervisor(options?: {
+  measureTreeMemory?: (pid: number) => ProcessTreeMemory | null;
+}): ProcessSupervisor {
   const registry = createRunRegistry();
   const active = new Map<string, ActiveRun>();
+  const measureTreeMemory = options?.measureTreeMemory ?? measureProcessTreeMemory;
 
   const cancel = (runId: string, reason: TerminationReason = "manual-cancel") => {
     const current = active.get(runId);
@@ -69,6 +73,7 @@ export function createProcessSupervisor(): ProcessSupervisor {
       sessionId: input.sessionId,
       backendId: input.backendId,
       scopeKey: input.scopeKey?.trim() || undefined,
+      commandLabel: input.commandLabel?.trim() || undefined,
       state: "starting",
       startedAtMs,
       lastOutputAtMs: startedAtMs,
@@ -83,10 +88,14 @@ export function createProcessSupervisor(): ProcessSupervisor {
     let stderr = "";
     let timeoutTimer: NodeJS.Timeout | null = null;
     let noOutputTimer: NodeJS.Timeout | null = null;
+    let memoryTimer: NodeJS.Timeout | null = null;
+    let peakRssBytes = 0;
     const captureOutput = input.captureOutput !== false;
 
     const overallTimeoutMs = clampTimeout(input.timeoutMs);
     const noOutputTimeoutMs = clampTimeout(input.noOutputTimeoutMs);
+    const memoryLimitBytes = clampTimeout(input.memoryLimitBytes);
+    const memorySampleIntervalMs = clampTimeout(input.memorySampleIntervalMs) ?? 500;
 
     const setForcedReason = (reason: TerminationReason) => {
       if (forcedReason) {
@@ -155,6 +164,10 @@ export function createProcessSupervisor(): ProcessSupervisor {
           clearTimeout(noOutputTimer);
           noOutputTimer = null;
         }
+        if (memoryTimer) {
+          clearInterval(memoryTimer);
+          memoryTimer = null;
+        }
       };
 
       cancelAdapter = (_reason: TerminationReason) => {
@@ -173,6 +186,34 @@ export function createProcessSupervisor(): ProcessSupervisor {
         noOutputTimer = setTimeout(() => {
           requestCancel("no-output-timeout");
         }, noOutputTimeoutMs);
+      }
+      if (memoryLimitBytes && adapter.pid) {
+        const sampleMemory = () => {
+          if (settled || !adapter.pid) {
+            return;
+          }
+          try {
+            const sample = measureTreeMemory(adapter.pid);
+            if (!sample) {
+              return;
+            }
+            peakRssBytes = Math.max(peakRssBytes, sample.rssBytes);
+            if (sample.rssBytes > memoryLimitBytes) {
+              if (memoryTimer) {
+                clearInterval(memoryTimer);
+                memoryTimer = null;
+              }
+              requestCancel("memory-limit");
+            }
+          } catch (err) {
+            log.debug(`memory sample failed: runId=${runId} reason=${String(err)}`);
+          }
+        };
+        sampleMemory();
+        if (!forcedReason) {
+          memoryTimer = setInterval(sampleMemory, memorySampleIntervalMs);
+          memoryTimer.unref?.();
+        }
       }
 
       adapter.onStdout((chunk) => {
@@ -202,6 +243,8 @@ export function createProcessSupervisor(): ProcessSupervisor {
             stderr,
             timedOut: isTimeoutReason(forcedReason ?? "exit"),
             noOutputTimedOut: forcedReason === "no-output-timeout",
+            memoryLimitBytes,
+            peakRssBytes: peakRssBytes || undefined,
           };
         }
         settled = true;
@@ -220,6 +263,8 @@ export function createProcessSupervisor(): ProcessSupervisor {
           stderr,
           timedOut: isTimeoutReason(forcedReason ?? reason),
           noOutputTimedOut: forcedReason === "no-output-timeout",
+          memoryLimitBytes,
+          peakRssBytes: peakRssBytes || undefined,
         };
         registry.finalize(runId, {
           reason: exit.reason,
@@ -278,5 +323,6 @@ export function createProcessSupervisor(): ProcessSupervisor {
       // Active runs are not recovered after process restart in the current model.
     },
     getRecord: (runId: string) => registry.get(runId),
+    listRecords: () => registry.list(),
   };
 }

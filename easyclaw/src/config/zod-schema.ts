@@ -631,6 +631,17 @@ export const OpenClawSchema = z
           })
           .strict()
           .optional(),
+        exec: z
+          .object({
+            enabled: z.boolean().optional(),
+            memoryFraction: z.number().min(0.05).max(0.8).optional(),
+            minMemoryMiB: z.number().int().min(128).max(8192).optional(),
+            maxMemoryMiB: z.number().int().min(128).max(8192).optional(),
+            nodeHeapMiB: z.number().int().min(128).max(8192).optional(),
+            sampleMilliseconds: z.number().int().min(100).max(5000).optional(),
+          })
+          .strict()
+          .optional(),
         safeMode: z
           .object({
             enabled: z.boolean().optional(),
@@ -687,6 +698,13 @@ export const OpenClawSchema = z
               message: "thresholds must be ordered: elevated < high < critical",
             });
           }
+        }
+        if (val.exec && (val.exec.minMemoryMiB ?? 512) > (val.exec.maxMemoryMiB ?? 1536)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["exec"],
+            message: "exec minMemoryMiB must not exceed maxMemoryMiB",
+          });
         }
       })
       .optional(),

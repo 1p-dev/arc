@@ -124,7 +124,7 @@ export async function createChildAdapter(params: {
     const pid = child.pid ?? undefined;
     if (signal === undefined || signal === "SIGKILL") {
       if (pid) {
-        killProcessTree(pid);
+        killProcessTree(pid, { graceMs: 0 });
       } else {
         try {
           child.kill("SIGKILL");

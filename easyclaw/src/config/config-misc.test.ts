@@ -44,6 +44,34 @@ describe("plugins.slots.contextEngine", () => {
   });
 });
 
+describe("resources.exec", () => {
+  it("accepts command memory protection settings", () => {
+    expect(
+      validateConfigObject({
+        resources: {
+          exec: {
+            enabled: true,
+            memoryFraction: 0.25,
+            minMemoryMiB: 512,
+            maxMemoryMiB: 1536,
+            nodeHeapMiB: 1152,
+            sampleMilliseconds: 500,
+          },
+        },
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("rejects an inverted command memory range", () => {
+    expect(
+      validateConfigObject({
+        resources: { exec: { minMemoryMiB: 2048, maxMemoryMiB: 512 } },
+      }).ok,
+    ).toBe(false);
+    expect(validateConfigObject({ resources: { exec: { minMemoryMiB: 2048 } } }).ok).toBe(false);
+  });
+});
+
 describe("ui.seamColor", () => {
   it("accepts hex colors", () => {
     const res = validateConfigObject({ ui: { seamColor: "#FF4500" } });

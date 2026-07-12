@@ -87,6 +87,20 @@ describe("formatExecFailureReason", () => {
       }),
     ).toBe("Command not found");
   });
+
+  it("explains a memory fuse trip and tells the agent not to repeat it", () => {
+    expect(
+      formatExecFailureReason({
+        failureKind: "memory-limit",
+        exitSignal: "SIGKILL",
+        timeoutSec: null,
+        memoryLimitBytes: 1536 * 1024 ** 2,
+        peakRssBytes: 1600 * 1024 ** 2,
+      }),
+    ).toBe(
+      "Command stopped to protect Easy from running out of memory after its process tree reached 1600 MiB (limit 1536 MiB). Do not immediately repeat the same command; reduce its concurrency or split the work.",
+    );
+  });
 });
 
 describe("buildExecExitOutcome", () => {
@@ -136,6 +150,33 @@ describe("buildExecExitOutcome", () => {
       failureKind: "overall-timeout",
       timedOut: true,
       reason: expect.stringContaining("30 seconds"),
+    });
+  });
+
+  it("classifies memory-limited exits as failures", () => {
+    expect(
+      buildExecExitOutcome({
+        exit: {
+          reason: "memory-limit",
+          exitCode: null,
+          exitSignal: "SIGKILL",
+          durationMs: 123,
+          stdout: "",
+          stderr: "",
+          timedOut: false,
+          noOutputTimedOut: false,
+          memoryLimitBytes: 1536 * 1024 ** 2,
+          peakRssBytes: 1600 * 1024 ** 2,
+        },
+        aggregated: "",
+        durationMs: 123,
+        timeoutSec: null,
+      }),
+    ).toMatchObject({
+      status: "failed",
+      failureKind: "memory-limit",
+      timedOut: false,
+      reason: expect.stringContaining("Do not immediately repeat"),
     });
   });
 });

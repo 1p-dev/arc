@@ -5,6 +5,8 @@ import { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getActiveTaskCount, getTotalQueueSize } from "../process/command-queue.js";
+import { getProcessSupervisor } from "../process/supervisor/index.js";
+import type { RunRecord } from "../process/supervisor/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeJsonAtomic } from "./json-files.js";
 import { ResourceAlertTracker, type AlertAction } from "./resource-alerts.js";
@@ -53,6 +55,20 @@ const log = createSubsystemLogger("resource-monitor");
  * a missing/stale snapshot as "unknown", not as any particular state.
  */
 
+export interface ResourceProcess extends ContainerProcess {
+  owner?: {
+    runId: string;
+    sessionKey: string;
+    command: string;
+  };
+}
+
+export interface RecentPressurePeak {
+  atMs: number;
+  state: "high" | "critical";
+  fraction: number | null;
+}
+
 export interface ResourceSnapshot {
   v: 1;
   atMs: number;
@@ -74,7 +90,9 @@ export interface ResourceSnapshot {
     activeTasks: number;
     queuedTasks: number;
   };
-  topProcesses: ContainerProcess[];
+  topProcesses: ResourceProcess[];
+  /** Recent high-water evidence retained after the live state recovers. */
+  recentPressurePeak?: RecentPressurePeak;
   projectedMsToLimit: number | null;
   /**
    * Disk-space section (#138 Phase 5). Additive and optional: older
@@ -112,6 +130,58 @@ const MAX_CONSECUTIVE_FAILURES = 5;
 const MAINTENANCE_INTERVAL_MS = 5 * 60 * 1000;
 
 const TOP_PROCESS_COUNT = 8;
+const RECENT_PEAK_RETENTION_MS = 10 * 60 * 1000;
+
+export function updateRecentPressurePeak(params: {
+  current: RecentPressurePeak | null;
+  state: PressureState;
+  fraction: number | null;
+  atMs: number;
+}): RecentPressurePeak | null {
+  const { current, state, fraction, atMs } = params;
+  if (state === "high" || state === "critical") {
+    if (!current || pressureStateLevel(state) >= pressureStateLevel(current.state)) {
+      return { atMs, state, fraction };
+    }
+    return { ...current, atMs };
+  }
+  return current && atMs - current.atMs <= RECENT_PEAK_RETENTION_MS ? current : null;
+}
+
+export function attributeProcessesToRuns(
+  processes: ContainerProcess[],
+  records: RunRecord[],
+): ResourceProcess[] {
+  const activeRoots = new Map(
+    records
+      .filter((record) => record.pid && (record.state === "running" || record.state === "exiting"))
+      .map((record) => [record.pid as number, record]),
+  );
+  if (activeRoots.size === 0) {
+    return processes;
+  }
+  const byPid = new Map(processes.map((entry) => [entry.pid, entry]));
+  return processes.map((entry) => {
+    let cursor: ContainerProcess | undefined = entry;
+    const seen = new Set<number>();
+    while (cursor && !seen.has(cursor.pid)) {
+      seen.add(cursor.pid);
+      const owner = activeRoots.get(cursor.pid);
+      if (owner) {
+        return {
+          ...entry,
+          owner: {
+            runId: owner.runId,
+            sessionKey: owner.sessionId,
+            command: (owner.commandLabel ?? "command").slice(0, 500),
+          },
+        };
+      }
+      cursor = cursor.ppid === null ? undefined : byPid.get(cursor.ppid);
+    }
+    return entry;
+  });
+}
 
 /** At most one disk self-help pass per this window, even under sustained pressure. */
 const DISK_SELF_HELP_MIN_INTERVAL_MS = 10 * 60 * 1000;
@@ -359,6 +429,7 @@ export function startResourceMonitor(opts: {
   let lastMaintainMs = 0;
   let tickCount = 0;
   let lastDisk: DiskSnapshot | null = null;
+  let recentPressurePeak: RecentPressurePeak | null = null;
   let lastSelfHelpMs = 0;
   sharedState.alertingEnabled = resolved.alerts.enabled;
 
@@ -653,6 +724,12 @@ export function startResourceMonitor(opts: {
         usedBytes: memory.workingSetBytes,
         limitBytes: memory.limitBytes,
       });
+      recentPressurePeak = updateRecentPressurePeak({
+        current: recentPressurePeak,
+        state: update.state,
+        fraction: update.fraction,
+        atMs,
+      });
 
       // Disk moves slowly: statfs every Nth tick, cached in between (the
       // first tick samples so boot has data). Fire-and-forget: the memory
@@ -684,8 +761,12 @@ export function startResourceMonitor(opts: {
           activeTasks: getActiveTaskCount(),
           queuedTasks: getTotalQueueSize(),
         },
-        topProcesses: reader.listProcesses(TOP_PROCESS_COUNT),
+        topProcesses: attributeProcessesToRuns(
+          reader.listProcesses(512),
+          getProcessSupervisor().listRecords(),
+        ).slice(0, TOP_PROCESS_COUNT),
         projectedMsToLimit: update.projectedMsToLimit,
+        ...(recentPressurePeak ? { recentPressurePeak } : {}),
         ...(lastDisk ? { disk: lastDisk } : {}),
       };
       sharedState.lastSnapshot = snapshot;

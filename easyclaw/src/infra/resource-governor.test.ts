@@ -61,15 +61,15 @@ afterEach(() => {
 });
 
 describe("resolveGovernorConfig", () => {
-  it("defaults to enabled dark mode", () => {
-    expect(resolveGovernorConfig(undefined)).toEqual({ enabled: true, mode: "dark" });
-    expect(resolveGovernorConfig(cfg())).toEqual({ enabled: true, mode: "dark" });
+  it("defaults to enabled enforce mode", () => {
+    expect(resolveGovernorConfig(undefined)).toEqual({ enabled: true, mode: "enforce" });
+    expect(resolveGovernorConfig(cfg())).toEqual({ enabled: true, mode: "enforce" });
   });
 
   it("reads the kill switch and enforce mode", () => {
     expect(resolveGovernorConfig(cfg({ enabled: false }))).toEqual({
       enabled: false,
-      mode: "dark",
+      mode: "enforce",
     });
     expect(resolveGovernorConfig(cfg({ mode: "enforce" }))).toEqual({
       enabled: true,
@@ -126,7 +126,7 @@ describe("posture mapping", () => {
 
 describe("dark mode", () => {
   it("computes wouldDeny but always allows", () => {
-    start(); // dark by default
+    start({ mode: "dark" });
     setResourceMonitorSnapshotForTests(snapshot("high"));
     const decision = checkGovernor("subagent-spawn");
     expect(decision.allow).toBe(true);
@@ -135,13 +135,13 @@ describe("dark mode", () => {
   });
 
   it("never narrows lanes", () => {
-    start();
+    start({ mode: "dark" });
     setResourceMonitorSnapshotForTests(snapshot("critical"));
     expect(governLaneWidth("subagent", 8)).toBe(8);
   });
 
   it("counts restricted decisions for the status surface", () => {
-    start();
+    start({ mode: "dark" });
     setResourceMonitorSnapshotForTests(snapshot("high"));
     checkGovernor("subagent-spawn");
     checkGovernor("subagent-spawn");
@@ -150,7 +150,7 @@ describe("dark mode", () => {
   });
 
   it("observes would-pace decisions without changing behaviour", () => {
-    start(); // dark
+    start({ mode: "dark" });
     setResourceMonitorSnapshotForTests(snapshot("elevated"));
     const first = checkGovernor("worker-pacing");
     expect(first.allow).toBe(true);
@@ -289,9 +289,9 @@ describe("posture change events", () => {
   it("makes a dark->enforce flip mid-stretch visible and resets counters", () => {
     const events: GovernorPostureChangeEvent[] = [];
     const unsubscribe = onGovernorPostureChange((event) => events.push(event));
-    const running = start(); // dark
+    const running = start({ mode: "dark" });
     setResourceMonitorSnapshotForTests(snapshot("high"));
-    running.updateConfig(cfg());
+    running.updateConfig(cfg({ mode: "dark" }));
     expect(events.at(-1)?.posture).toBe("shed");
     expect(events.at(-1)?.mode).toBe("dark");
 

@@ -122,6 +122,44 @@ describe("boot classification", () => {
     expect(evaluateBootSafeMode({ nowMs: now, stateDir }).active).toBe(false);
   });
 
+  it("uses a recent high-water mark when the final sample has recovered", () => {
+    const now = Date.now();
+    writeMarker("elevated", now - 10_000, {
+      recentPressurePeak: { atMs: now - 30_000, state: "critical", fraction: 0.96 },
+    });
+    const status = evaluateBootSafeMode({ nowMs: now, stateDir });
+    expect(status.active).toBe(true);
+    expect(status.cause).toBe("probable-oom");
+    expect(status.prevMarker?.recentPeak?.state).toBe("critical");
+  });
+
+  it("retains the responsible command and agent session from the marker", () => {
+    const now = Date.now();
+    writeMarker("critical", now - 10_000, {
+      topProcesses: [
+        {
+          pid: 12,
+          ppid: 11,
+          name: "compiler-worker",
+          rssBytes: 900 * 1024 ** 2,
+          owner: {
+            runId: "run-1",
+            sessionKey: "agent:coder:main",
+            command: "pnpm check",
+          },
+        },
+      ],
+    });
+    expect(evaluateBootSafeMode({ nowMs: now, stateDir }).responsibleCommands).toEqual([
+      {
+        sessionKey: "agent:coder:main",
+        command: "pnpm check",
+        processName: "compiler-worker",
+        rssBytes: 900 * 1024 ** 2,
+      },
+    ]);
+  });
+
   it("never engages from a dev-fallback marker (no real cgroup)", () => {
     const now = Date.now();
     writeMarker("critical", now - 30_000, { cgroupMode: "none" });
