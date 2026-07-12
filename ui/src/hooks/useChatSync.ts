@@ -3843,16 +3843,13 @@ export function useChatSync(
   const messages = mergedMessages;
 
   const cancelRun = useCallback(async () => {
-    // Snapshot BEFORE the abort: were there queued/in-flight messages? Stop
-    // means stop, so if so we pause the queue rather than auto-delivering it.
     const key = sessionKeyRef.current;
     const hasQueued = pendingSendsRef.current.some((p) => p.sessionKey === key);
-    await cancelRunCore();
-    if (!isMountedRef.current) return;
-    if (queuePumpTimerRef.current) {
-      clearTimeout(queuePumpTimerRef.current);
-      queuePumpTimerRef.current = null;
-    }
+    // Stop must PAUSE the queue, not deliver or drop it. Do this SYNCHRONOUSLY
+    // and BEFORE the abort: the server's "aborted" broadcast fires a queue pump,
+    // and an unpaused idle pump drops the in-flight rows and sends the rest --
+    // which wiped the whole queue on Stop. setQueuePaused flips the ref
+    // immediately, so any racing pump early-returns and the queue survives.
     if (hasQueued) {
       // Revert any in-flight ("delivering") steer back to a normal queued row
       // and hold the whole queue. Nothing auto-restarts; the user resumes when
@@ -3864,10 +3861,17 @@ export function useChatSync(
         ),
       );
       setQueuePaused(true);
-      return;
+    }
+    await cancelRunCore();
+    if (!isMountedRef.current) return;
+    if (queuePumpTimerRef.current) {
+      clearTimeout(queuePumpTimerRef.current);
+      queuePumpTimerRef.current = null;
     }
     // No queue to hold: keep the old behaviour (a no-op pump).
-    void pumpSendQueue();
+    if (!hasQueued) {
+      void pumpSendQueue();
+    }
   }, [cancelRunCore, pumpSendQueue, syncPendingSends, setQueuePaused]);
 
   return {
