@@ -148,11 +148,11 @@ export function ProjectSelector({
             ) : null}
           </div>
         ) : null}
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+        <div className="relative flex min-h-0 w-full flex-1 overflow-hidden">
           <CommandList
             ref={listRef}
             className={cn(
-              "scrollbar-none overflow-y-auto",
+              "scrollbar-none min-w-0 w-full overflow-y-auto [&_[cmdk-list-sizer]]:w-full",
               mobile
                 ? "max-h-[55dvh] flex-1"
                 : "max-h-[calc(90dvh-5.5rem)]",
@@ -172,7 +172,7 @@ export function ProjectSelector({
               return (
                 <div
                   key={project.id}
-                  className="min-h-11 border-b border-border/60 last:border-b-0"
+                  className="min-h-11 w-full border-b border-border/60 last:border-b-0"
                 >
                   <CommandItem
                     value={project.id}
@@ -181,7 +181,7 @@ export function ProjectSelector({
                       close();
                     }}
                     title={project.name.length > 40 ? project.name : undefined}
-                    className="min-h-11 min-w-0 cursor-pointer rounded-none py-0 pl-3 pr-0"
+                    className="min-h-11 min-w-0 w-full cursor-pointer rounded-none py-0 pl-3 pr-0"
                   >
                     <span className="min-w-0 flex-1 truncate">
                       {project.name}

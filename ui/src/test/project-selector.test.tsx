@@ -186,6 +186,10 @@ describe("ProjectSelector", () => {
     expect(screen.getByRole("option", { name: "Project 02" })).toHaveClass(
       "cursor-pointer",
       "rounded-none",
+      "w-full",
+    );
+    expect(screen.getByRole("option", { name: "Project 02" }).parentElement).toHaveClass(
+      "w-full",
     );
     expect(screen.getByRole("option", { name: "Project 02" })).not.toHaveAttribute(
       "title",
@@ -270,6 +274,9 @@ describe("ProjectSelector", () => {
     expect(manageButton).toHaveClass("cursor-pointer");
     expect(screen.getByText("Create Project")).toHaveClass("cursor-pointer");
     const projectOption = screen.getByRole("option", { name: "Client Launch" });
+    expect(screen.getByRole("listbox")).toHaveClass("w-full");
+    expect(projectOption).toHaveClass("w-full");
+    expect(projectOption.parentElement).toHaveClass("w-full");
     fireEvent.pointerMove(projectOption);
     expect(projectOption).toHaveAttribute("data-selected", "true");
     fireEvent.mouseEnter(manageButton.parentElement!);
