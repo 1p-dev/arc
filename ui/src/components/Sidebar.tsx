@@ -1208,6 +1208,17 @@ export default function Sidebar() {
     });
   }, []);
 
+  const handleManageClick = useCallback(() => {
+    if (collapsed && !mobileOpen) {
+      setMenuPulse((p) => p + 1);
+      setCollapsed(false);
+      setOpenMenu("manage");
+      localStorage.setItem(OPEN_MENU_KEY, "manage");
+      return;
+    }
+    toggleMenu("manage");
+  }, [collapsed, mobileOpen, toggleMenu]);
+
   const manageMenuOpen = openMenu === "manage";
   const advancedItems = [
     ...advancedNavItems,
@@ -1368,7 +1379,7 @@ export default function Sidebar() {
           );
         })}
         <button
-          onClick={() => toggleMenu("manage")}
+          onClick={handleManageClick}
           title={collapsed && !mobileOpen ? "Manage" : undefined}
           className={`${collapsed && !mobileOpen ? "w-11 h-11 mx-auto justify-center rounded-full" : "px-2.5 py-1.5 gap-2 w-full rounded-l-full"} flex items-center text-sm font-normal ${SIDEBAR_SELECTION_TRANSITION} ${
             isManageItemActive ? "bg-sidebar-accent text-brand-icon" : "text-sidebar-foreground hover:bg-sidebar-accent"
