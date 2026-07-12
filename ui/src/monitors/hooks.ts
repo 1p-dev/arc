@@ -1339,6 +1339,7 @@ const INFINITE_PAGE_SIZE = 40;
 export interface InfiniteSessionsOpts {
   agentId?: string;
   isPinned?: boolean;
+  unread?: boolean;
 }
 
 export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
@@ -1350,7 +1351,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
   loadMore: () => void;
   refetch: () => void;
 } {
-  const { agentId, isPinned } = opts;
+  const { agentId, isPinned, unread } = opts;
   const gw = useContext(GatewayContext);
   const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -1358,6 +1359,17 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const fetchRef = useRef(0);
+  const scopeKey = `${agentId ?? ""}:${isPinned ?? ""}:${unread ?? ""}`;
+  const [seededScope, setSeededScope] = useState(scopeKey);
+  if (seededScope !== scopeKey) {
+    setSeededScope(scopeKey);
+    fetchRef.current += 1;
+    setSessions([]);
+    setTotalCount(0);
+    setLoading(true);
+    setLoadingMore(false);
+    setHasMore(true);
+  }
 
   const doFetch = useCallback((offset: number, append: boolean) => {
     if (gw.status !== "connected") {
@@ -1373,6 +1385,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
     gw.request("session_index.list", {
       ...(agentId ? { agentId } : {}),
       ...(isPinned != null ? { isPinned } : {}),
+      ...(unread != null ? { unread } : {}),
       limit: INFINITE_PAGE_SIZE,
       offset,
       orderBy: "lastTextAt",
@@ -1404,7 +1417,7 @@ export function useInfiniteSessions(opts: InfiniteSessionsOpts = {}): {
         setLoadingMore(false);
       },
     );
-  }, [gw, agentId, isPinned]);
+  }, [gw, agentId, isPinned, unread]);
 
   // Initial fetch
   useEffect(() => {

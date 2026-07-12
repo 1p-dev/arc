@@ -13,13 +13,14 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAgentList, useRecentSessions, useInfiniteSessions } from "@/monitors/hooks";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import { useJobList, useOperatorInbox, useSearch } from "@/gateway/jobsApi";
-import type { SearchHit } from "@/gateway/jobsApi";
+import type { SearchHit, SessionIndexRow } from "@/gateway/jobsApi";
 import { GatewayContext } from "@/gateway/store";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
 import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { sessionTitle, formatAge } from "@/components/session-helpers";
 import { sanitizeAssistantText } from "@/lib/sanitize-text";
+import { matchesSessionFilters, type SessionFilterMetadata } from "@/lib/search-session-filters";
 import { useProject } from "@/contexts/ProjectContext";
 
 const AGENT_COLOURS = [
@@ -268,17 +269,31 @@ function DateRangePicker({
 }
 
 // ---------------------------------------------------------------------------
-// Session title lookup -- enrich search results with real titles
+// Session metadata lookup -- enrich and filter full-text chat results
 // ---------------------------------------------------------------------------
 
-function useSessionTitles(sessionKeys: string[]): Map<string, string> {
+type SessionSearchMetadata = SessionFilterMetadata & { title?: string };
+type SessionMetadataSnapshot = {
+  keys: string;
+  byKey: Map<string, SessionSearchMetadata>;
+};
+
+const EMPTY_SESSION_METADATA = new Map<string, SessionSearchMetadata>();
+
+function useSessionMetadata(sessionKeys: string[]): {
+  byKey: Map<string, SessionSearchMetadata>;
+  loading: boolean;
+} {
   const gw = useContext(GatewayContext);
-  const [titles, setTitles] = useState<Map<string, string>>(new Map());
   const keysStr = sessionKeys.join(",");
+  const [snapshot, setSnapshot] = useState<SessionMetadataSnapshot>({
+    keys: "",
+    byKey: EMPTY_SESSION_METADATA,
+  });
 
   useEffect(() => {
     if (!keysStr || gw.status !== "connected") {
-      setTitles(new Map());
+      setSnapshot({ keys: keysStr, byKey: EMPTY_SESSION_METADATA });
       return;
     }
 
@@ -290,25 +305,75 @@ function useSessionTitles(sessionKeys: string[]): Map<string, string> {
           .request("session_index.get", { sessionKey: key })
           .then((res) => {
             if (!res.ok || !res.payload) return null;
-            const row = (res.payload as { session?: { title?: string; pinLabel?: string } }).session;
-            const title = row?.pinLabel || row?.title;
-            return title ? ([key, title] as const) : null;
+            const row = (res.payload as { session?: SessionIndexRow }).session;
+            if (!row) return null;
+            const title = row.pinLabel || row.title;
+            return [key, {
+              title: title || undefined,
+              unread: !!row.unread || Number(row.unreadAgentCount ?? 0) > 0,
+              isPinned: !!row.isPinned,
+            }] as const;
           })
           .catch(() => null),
       ),
     ).then((results) => {
       if (cancelled) return;
-      const map = new Map<string, string>();
+      const map = new Map<string, SessionSearchMetadata>();
       for (const r of results) {
         if (r) map.set(r[0], r[1]);
       }
-      setTitles(map);
+      setSnapshot({ keys: keysStr, byKey: map });
     });
 
     return () => { cancelled = true; };
   }, [gw, keysStr]);
 
-  return titles;
+  const ready = snapshot.keys === keysStr;
+  return {
+    byKey: ready ? snapshot.byKey : EMPTY_SESSION_METADATA,
+    loading: keysStr.length > 0 && !ready,
+  };
+}
+
+function ChatFilterButtons({
+  pinnedOnly,
+  unreadOnly,
+  onPinnedChange,
+  onUnreadChange,
+}: {
+  pinnedOnly: boolean;
+  unreadOnly: boolean;
+  onPinnedChange: (value: boolean) => void;
+  onUnreadChange: (value: boolean) => void;
+}) {
+  const buttonClass = (active: boolean) =>
+    `flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-full transition-colors ${
+      active
+        ? "bg-primary text-primary-foreground"
+        : "bg-muted text-muted-foreground hover:text-foreground"
+    }`;
+  return (
+    <>
+      <button
+        type="button"
+        aria-pressed={pinnedOnly}
+        onClick={() => onPinnedChange(!pinnedOnly)}
+        className={buttonClass(pinnedOnly)}
+      >
+        <Pin className={`w-3 h-3 ${pinnedOnly ? "fill-current" : ""}`} />
+        Pinned
+      </button>
+      <button
+        type="button"
+        aria-pressed={unreadOnly}
+        onClick={() => onUnreadChange(!unreadOnly)}
+        className={buttonClass(unreadOnly)}
+      >
+        <MessageSquare className={`w-3 h-3 ${unreadOnly ? "fill-current" : ""}`} />
+        Unread
+      </button>
+    </>
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -388,20 +453,28 @@ export default function SearchPage() {
   const defaultAgent = agents.find((a) => a.isDefault);
   const effectiveAgentFilter = agentFilter || (!hasAgentParam && isChatScope ? defaultAgent?.id ?? "" : "");
 
-  // Pinned filter for chat scope (URL-driven so sidebar can link to it)
+  // Chat filters are URL-driven so sidebar/deep links can open the same view.
   const pinnedOnly = searchParams.get("pinned") === "1";
-  const setPinnedOnly = (v: boolean) => {
+  const unreadOnly = searchParams.get("unread") === "1";
+  const setChatFilter = useCallback((name: "pinned" | "unread", value: boolean) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (v) next.set("pinned", "1"); else next.delete("pinned");
+      if (value) next.set(name, "1"); else next.delete(name);
       return next;
     }, { replace: true });
-  };
+  }, [setSearchParams]);
+  const setPinnedOnly = useCallback((value: boolean) => {
+    setChatFilter("pinned", value);
+  }, [setChatFilter]);
+  const setUnreadOnly = useCallback((value: boolean) => {
+    setChatFilter("unread", value);
+  }, [setChatFilter]);
 
   // Infinite sessions for chat scope placeholder
   const infiniteSessions = useInfiniteSessions({
     agentId: effectiveAgentFilter || undefined,
     isPinned: pinnedOnly ? true : undefined,
+    unread: unreadOnly ? true : undefined,
   });
 
   // For chat scope: fetch both session + session_message types to enable SERP grouping
@@ -439,12 +512,27 @@ export default function SearchPage() {
     return buildChatSerp(searchResults.hits);
   }, [chatSerpMode, searchResults]);
 
-  // Enrich chat SERP results with real titles from session_index
+  // Enrich chat SERP results with session-index metadata. The title lookup was
+  // already required; unread/pinned filtering rides the same point requests.
   const sessionKeys = useMemo(
     () => chatSerp.map((r) => r.sessionKey),
     [chatSerp],
   );
-  const titleMap = useSessionTitles(sessionKeys);
+  const { byKey: sessionMetadata, loading: sessionMetadataLoading } = useSessionMetadata(sessionKeys);
+  const hasSessionFilter = pinnedOnly || unreadOnly;
+  const filteredChatSerp = useMemo(() => {
+    if (!hasSessionFilter) return chatSerp;
+    if (sessionMetadataLoading) return [];
+    return chatSerp.filter((result) => matchesSessionFilters(
+      sessionMetadata.get(result.sessionKey),
+      { pinnedOnly, unreadOnly },
+    ));
+  }, [chatSerp, hasSessionFilter, pinnedOnly, unreadOnly, sessionMetadata, sessionMetadataLoading]);
+  const chatFilterLoading = chatSerpMode && hasSessionFilter && sessionMetadataLoading;
+  const chatResultsLoading = searchLoading || chatFilterLoading;
+  const filteredChatLabel = [unreadOnly ? "unread" : "", pinnedOnly ? "pinned" : "", "chats"]
+    .filter(Boolean)
+    .join(" ");
 
   // Split search hits by type (non-chat scopes)
   const agentHits = useMemo(() =>
@@ -487,22 +575,30 @@ export default function SearchPage() {
     return (
       <PageShell maxWidth="full">
         <div className="space-y-4">
-          {/* Date range picker */}
-          <div className="flex items-center gap-3">
+          {/* Date range and chat filters */}
+          <div className="flex flex-wrap items-center gap-3">
             <DateRangePicker value={dateRange} onChange={setDateRange} />
-            {searchLoading && (
+            {chatResultsLoading && (
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Loader2 className="w-3 h-3 animate-spin" />
                 Searching...
               </div>
             )}
-            {searchResults && !searchLoading && (
-              <span className="text-[11px] text-muted-foreground/50 ml-auto">{searchResults.processingTimeMs}ms</span>
-            )}
+            <div className="ml-auto flex items-center gap-2">
+              <ChatFilterButtons
+                pinnedOnly={pinnedOnly}
+                unreadOnly={unreadOnly}
+                onPinnedChange={setPinnedOnly}
+                onUnreadChange={setUnreadOnly}
+              />
+              {searchResults && !chatResultsLoading && (
+                <span className="text-[11px] text-muted-foreground/50">{searchResults.processingTimeMs}ms</span>
+              )}
+            </div>
           </div>
 
           {/* Skeleton loading state */}
-          {searchLoading && chatSerp.length === 0 && (
+          {chatResultsLoading && filteredChatSerp.length === 0 && (
             <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
               {Array.from({ length: 4 }).map((_, i) => (
                 <div key={i} className="px-5 py-4 space-y-2.5">
@@ -520,7 +616,7 @@ export default function SearchPage() {
           )}
 
           {/* Error */}
-          {!searchLoading && searchError && (
+          {!chatResultsLoading && searchError && (
             <div className="text-center py-12">
               <Search className="w-10 h-10 text-destructive/40 mx-auto mb-3" />
               <p className="text-sm text-destructive">{searchError}</p>
@@ -529,23 +625,23 @@ export default function SearchPage() {
           )}
 
           {/* No results */}
-          {!searchLoading && !searchError && searchResults && chatSerp.length === 0 && (
+          {!chatResultsLoading && !searchError && searchResults && filteredChatSerp.length === 0 && (
             <div className="text-center py-12">
               <Search className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground">No chats found for &ldquo;{queryRaw}&rdquo;</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">Try a different search term or adjust the date range.</p>
+              <p className="text-sm text-muted-foreground">No {filteredChatLabel} found for &ldquo;{queryRaw}&rdquo;</p>
+              <p className="text-xs text-muted-foreground/60 mt-1">Try a different search term or adjust the filters.</p>
             </div>
           )}
 
           {/* SERP results -- single container */}
-          {chatSerp.length > 0 && (
+          {filteredChatSerp.length > 0 && (
             <div className="bg-card rounded-xl border border-border divide-y divide-border overflow-hidden">
-              {chatSerp.map((result) => {
+              {filteredChatSerp.map((result) => {
                 const sessionHit = result.session;
                 const firstHit = sessionHit ?? result.messages[0];
                 if (!firstHit) return null;
 
-                const indexTitle = titleMap.get(result.sessionKey);
+                const indexTitle = sessionMetadata.get(result.sessionKey)?.title;
                 const title = indexTitle
                   ?? (sessionHit ? hitTitle(sessionHit) : cleanSessionTitle(firstHit));
                 const agentName = hitAgentName(firstHit);
@@ -823,6 +919,8 @@ export default function SearchPage() {
         }}
         pinnedOnly={pinnedOnly}
         onPinnedChange={setPinnedOnly}
+        unreadOnly={unreadOnly}
+        onUnreadChange={setUnreadOnly}
         infiniteSessions={infiniteSessions}
         onOpenSession={(key) => {
           void continueSession(key);
@@ -1093,6 +1191,8 @@ function ChatHistoryList({
   onAgentChange,
   pinnedOnly,
   onPinnedChange,
+  unreadOnly,
+  onUnreadChange,
   infiniteSessions,
   onOpenSession,
 }: {
@@ -1101,6 +1201,8 @@ function ChatHistoryList({
   onAgentChange: (id: string) => void;
   pinnedOnly: boolean;
   onPinnedChange: (v: boolean) => void;
+  unreadOnly: boolean;
+  onUnreadChange: (v: boolean) => void;
   infiniteSessions: ReturnType<typeof useInfiniteSessions>;
   onOpenSession: (key: string) => void;
 }) {
@@ -1151,7 +1253,7 @@ function ChatHistoryList({
     );
   }
 
-  if (sessions.length === 0 && !pinnedOnly) {
+  if (sessions.length === 0 && !pinnedOnly && !unreadOnly) {
     return (
       <PageShell maxWidth="full">
         <div className="text-center py-16">
@@ -1169,30 +1271,31 @@ function ChatHistoryList({
       style={{ scrollbarGutter: "stable" }}
     >
       <div className="max-w-3xl mx-auto">
-        {/* Header: count + pinned toggle */}
+        {/* Header: count + session filters */}
         <div className="px-6 pt-4 pb-1 flex items-center gap-3">
           <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Chats</span>
           <span className="text-[11px] text-muted-foreground/50">{totalCount}</span>
           <div className="ml-auto flex items-center gap-2">
-            <button
-              onClick={() => onPinnedChange(!pinnedOnly)}
-              className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-full transition-colors ${
-                pinnedOnly
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Pin className={`w-3 h-3 ${pinnedOnly ? "fill-current" : ""}`} />
-              Pinned
-            </button>
+            <ChatFilterButtons
+              pinnedOnly={pinnedOnly}
+              unreadOnly={unreadOnly}
+              onPinnedChange={onPinnedChange}
+              onUnreadChange={onUnreadChange}
+            />
           </div>
         </div>
 
-        {/* Empty state for pinned filter */}
-        {sessions.length === 0 && pinnedOnly && (
+        {/* Empty state for active session filters */}
+        {sessions.length === 0 && (pinnedOnly || unreadOnly) && (
           <div className="text-center py-16">
-            <Pin className="w-8 h-8 text-muted-foreground/20 mx-auto mb-3" />
-            <p className="text-sm text-muted-foreground">No pinned chats</p>
+            {pinnedOnly && !unreadOnly ? (
+              <Pin className="w-8 h-8 text-muted-foreground/20 mx-auto mb-3" />
+            ) : (
+              <MessageSquare className="w-8 h-8 text-muted-foreground/20 mx-auto mb-3" />
+            )}
+            <p className="text-sm text-muted-foreground">
+              {unreadOnly && pinnedOnly ? "No unread pinned chats" : unreadOnly ? "No unread chats" : "No pinned chats"}
+            </p>
           </div>
         )}
 

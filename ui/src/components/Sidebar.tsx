@@ -107,6 +107,21 @@ type SessionIndexListRow = {
   lastTextAt: string | null; updatedAt: string; createdAt: string;
 };
 
+function UnreadCountBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <>
+      <span className="sr-only">{count} unread agent {count === 1 ? "message" : "messages"}</span>
+      <span
+        aria-hidden="true"
+        className="min-w-4 shrink-0 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
+      >
+        {count > 99 ? "99+" : count}
+      </span>
+    </>
+  );
+}
+
 function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
   const unreadAgentCount = Math.max(0, Number(r.unreadAgentCount ?? 0));
   return {
@@ -741,6 +756,8 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
             {visiblePins.map((s) => {
               const title = displayTitle(cleanTitle(s.label || s.pinLabel || s.key) || s.key);
               const isActive = s.key.toLowerCase() === activeKey;
+              const isUnread = s.unread && !isActive;
+              const unreadCount = s.unreadAgentCount;
               if (renamingKey === s.key) {
                 return (
                   <div key={s.key} className="px-3 py-1.5">
@@ -769,8 +786,9 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                     title={title}
                     aria-current={isActive ? "page" : undefined}
                   >
-                    <Pin className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground fill-current" : "text-brand-icon"}`} strokeWidth={2} />
+                    <Pin className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"} ${isActive || isUnread ? "fill-current" : ""}`} strokeWidth={2} />
                     <span className="truncate flex-1">{title}</span>
+                    <UnreadCountBadge count={isUnread ? unreadCount : 0} />
                   </button>
                   {busyKeys.has(s.key) ? (
                     <span className={`absolute right-2 top-1/2 -translate-y-1/2 p-1 ${isActive ? "text-sidebar-primary-foreground/80" : "text-muted-foreground"}`}>
@@ -873,18 +891,8 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {isPinned && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
-                          <span className="min-w-0 flex-1 truncate">
-                            {isUnread && <span className="sr-only">{unreadCount} unread agent {unreadCount === 1 ? "message" : "messages"}: </span>}
-                            {title}
-                          </span>
-                          {isUnread && unreadCount > 0 && (
-                            <span
-                              aria-hidden="true"
-                              className="min-w-4 shrink-0 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
-                            >
-                              {unreadCount > 99 ? "99+" : unreadCount}
-                            </span>
-                          )}
+                          <span className="min-w-0 flex-1 truncate">{title}</span>
+                          <UnreadCountBadge count={isUnread ? unreadCount : 0} />
                         </div>
                       </div>
                     </button>
