@@ -984,6 +984,7 @@ export interface SessionRow {
   lastTurnPromptTokens?: number;
   isPinned?: boolean;
   unread?: boolean;
+  unreadAgentCount?: number;
   pinLabel?: string | null;
 }
 
@@ -1000,6 +1001,7 @@ interface SessionIndexRow {
   title: string | null;
   isPinned: boolean;
   unread?: boolean;
+  unreadAgentCount?: number;
   pinLabel: string | null;
   kind: string | null;
   model: string | null;
@@ -1023,6 +1025,7 @@ interface SessionIndexListResult {
 
 /** Convert a session index row to the SessionRow shape consumed by all UI components. */
 function indexRowToTagged(row: SessionIndexRow): TaggedSessionRow {
+  const unreadAgentCount = Math.max(0, Number(row.unreadAgentCount ?? 0));
   return {
     key: row.sessionKey,
     kind: row.kind ?? "direct",
@@ -1037,7 +1040,8 @@ function indexRowToTagged(row: SessionIndexRow): TaggedSessionRow {
     lastTurnPromptTokens: row.lastTurnPromptTokens || undefined,
     agentId: row.agentId ?? undefined,
     isPinned: !!row.isPinned,
-    unread: !!row.unread,
+    unread: unreadAgentCount > 0 || !!row.unread,
+    unreadAgentCount,
     pinLabel: row.pinLabel ?? null,
   };
 }

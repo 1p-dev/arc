@@ -13,6 +13,7 @@ export type SessionIndexRow = {
   title: string | null;
   isPinned: boolean;
   unread: boolean;
+  unreadAgentCount: number;
   pinLabel: string | null;
   kind: string | null;
   model: string | null;
@@ -78,7 +79,7 @@ export type SessionIndexListOptions = {
 };
 
 const SLIM_COLUMNS = [
-  "sessionKey", "sessionId", "agentId", "projectId", "title", "isPinned", "unread", "pinLabel",
+  "sessionKey", "sessionId", "agentId", "projectId", "title", "isPinned", "unread", "unreadAgentCount", "pinLabel",
   "kind", "model", "lastText", "lastTextAt", "updatedAt", "createdAt",
 ] as const;
 
@@ -86,7 +87,7 @@ const SLIM_COLUMNS = [
 // title/pinLabel/key -- never the preview) plus the pin marker, and groups by
 // lastTextAt/updatedAt. So it needs none of lastText/model/createdAt/sessionId.
 export const MICRO_COLUMNS = [
-  "sessionKey", "agentId", "projectId", "title", "isPinned", "unread", "pinLabel",
+  "sessionKey", "agentId", "projectId", "title", "isPinned", "unread", "unreadAgentCount", "pinLabel",
   "kind", "lastTextAt", "updatedAt",
 ] as const;
 
@@ -265,6 +266,7 @@ function takeLines(text: string, n: number): string {
 }
 
 function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
+  const unreadAgentCount = Math.max(0, Number(row.unreadAgentCount ?? 0));
   return {
     sessionKey: String(row.sessionKey ?? ""),
     sessionId: row.sessionId != null ? String(row.sessionId) : "",
@@ -272,7 +274,8 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     projectId: row.projectId != null ? String(row.projectId) : DEFAULT_PROJECT_ID,
     title: row.title != null ? String(row.title) : null,
     isPinned: row.isPinned === 1 || row.isPinned === true,
-    unread: row.unread === 1 || row.unread === true,
+    unread: unreadAgentCount > 0 || row.unread === 1 || row.unread === true,
+    unreadAgentCount,
     pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
     kind: row.kind != null ? String(row.kind) : null,
     model: row.model != null ? String(row.model) : null,
@@ -354,9 +357,9 @@ export function sessionIndexOnMessage(params: {
   /** True for internal bookkeeping messages (`internal_system` provenance,
    *  e.g. gateway system entries) that are not conversation content. */
   internal?: boolean;
-  /** Read-state decision for an assistant message. Undefined preserves the
-   *  current state; true marks an unattended reply unread; false keeps a
-   *  thread with an active webchat viewer read. */
+  /** Read-state decision for one visible assistant item. Undefined preserves
+   *  the current state; true increments the unattended-item count; false
+   *  keeps a thread with an active webchat viewer read and resets the count. */
   unread?: boolean;
 }): void {
   const { sessionKey, text } = params;
@@ -428,9 +431,13 @@ export function sessionIndexOnMessage(params: {
          agentId     = ?,
          messageCount = messageCount + 1,
          unread      = COALESCE(?, unread),
+         unreadAgentCount = CASE ?
+           WHEN 1 THEN unreadAgentCount + 1
+           WHEN 0 THEN 0
+           ELSE unreadAgentCount END,
          updatedAt   = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, unread, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, unread, unread, ts, sessionKey));
   } else {
     // Subsequent messages: update lastText, and fill the title in if the
     // session still doesn't have a real one (titleCandidate is null otherwise).
@@ -442,9 +449,13 @@ export function sessionIndexOnMessage(params: {
          titleSource  = CASE WHEN ? IS NOT NULL THEN 'derived' ELSE titleSource END,
          messageCount = messageCount + 1,
          unread       = COALESCE(?, unread),
+         unreadAgentCount = CASE ?
+           WHEN 1 THEN unreadAgentCount + 1
+           WHEN 0 THEN 0
+           ELSE unreadAgentCount END,
          updatedAt    = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, unread, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, unread, unread, ts, sessionKey));
   }
 }
 
@@ -452,7 +463,9 @@ export function sessionIndexOnMessage(params: {
 export function sessionIndexMarkRead(sessionKey: string): boolean {
   if (!sessionKey) return false;
   const result = getDb().prepare(
-    "UPDATE session_index SET unread = 0 WHERE sessionKey = ? AND unread = 1",
+    `UPDATE session_index
+     SET unread = 0, unreadAgentCount = 0
+     WHERE sessionKey = ? AND (unread = 1 OR unreadAgentCount > 0)`,
   ).run(...sqlParams(sessionKey));
   return result.changes > 0;
 }
@@ -906,8 +919,7 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     bindings.push(opts.isPinned ? 1 : 0);
   }
   if (opts?.unread !== undefined) {
-    conditions.push("unread = ?");
-    bindings.push(opts.unread ? 1 : 0);
+    conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");
   }
   if (typeof opts?.minMessages === "number" && opts.minMessages > 0) {
     conditions.push("messageCount >= ?");
@@ -994,8 +1006,7 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
     bindings.push(opts.isPinned ? 1 : 0);
   }
   if (opts?.unread !== undefined) {
-    conditions.push("unread = ?");
-    bindings.push(opts.unread ? 1 : 0);
+    conditions.push(opts.unread ? "unreadAgentCount > 0" : "unreadAgentCount = 0");
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

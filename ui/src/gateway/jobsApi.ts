@@ -807,6 +807,7 @@ export type SessionIndexRow = {
   title: string | null;
   isPinned: boolean;
   unread?: boolean;
+  unreadAgentCount?: number;
   pinLabel: string | null;
   kind: string | null;
   model: string | null;

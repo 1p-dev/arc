@@ -51,11 +51,12 @@ function insertRow(params: {
   updatedAt?: string;
   lastTextAt?: string;
   unread?: boolean;
+  unreadAgentCount?: number;
 }) {
   getDb().prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, projectId, title, isPinned, messageCount, unread, createdAt, updatedAt, lastTextAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (sessionKey, sessionId, agentId, projectId, title, isPinned, messageCount, unread, unreadAgentCount, createdAt, updatedAt, lastTextAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     params.sessionKey,
     params.sessionId ?? "",
@@ -65,6 +66,7 @@ function insertRow(params: {
     params.isPinned ? 1 : 0,
     params.messageCount ?? 1,
     params.unread ? 1 : 0,
+    params.unreadAgentCount ?? (params.unread ? 1 : 0),
     "2026-05-01T00:00:00.000Z",
     params.updatedAt ?? "2026-05-01T00:00:00.000Z",
     params.lastTextAt ?? "2026-05-01T00:00:00.000Z",
@@ -185,13 +187,16 @@ describe("sessionIndexList", () => {
 });
 
 describe("session unread state", () => {
-  it("treats existing rows as read and filters only newly unread replies", () => {
+  it("counts newly unread assistant items without counting later user messages", () => {
     const legacyKey = "agent:main:aa:legacy";
     const replyKey = "agent:main:aa:reply";
     insertRow({ sessionKey: legacyKey });
     sessionIndexOnStart({ sessionKey: replyKey, sessionId: "reply-session", agentId: "main" });
 
-    expect(sessionIndexList().find((row) => row.sessionKey === legacyKey)?.unread).toBe(false);
+    expect(sessionIndexList().find((row) => row.sessionKey === legacyKey)).toMatchObject({
+      unread: false,
+      unreadAgentCount: 0,
+    });
 
     sessionIndexOnMessage({
       sessionKey: replyKey,
@@ -199,24 +204,59 @@ describe("session unread state", () => {
       role: "assistant",
       unread: true,
     });
-    expect(sessionIndexList({ unread: true }).map((row) => row.sessionKey)).toEqual([replyKey]);
+    expect(sessionIndexList({ unread: true, micro: true })).toMatchObject([
+      { sessionKey: replyKey, unread: true, unreadAgentCount: 1 },
+    ]);
+
+    sessionIndexOnMessage({
+      sessionKey: replyKey,
+      text: "One more useful answer",
+      role: "assistant",
+      unread: true,
+    });
 
     // Later user content does not erase an unread assistant reply. Only an
     // explicit read action or a watched assistant write changes the state.
     sessionIndexOnMessage({ sessionKey: replyKey, text: "Follow-up", role: "user" });
-    expect(sessionIndexList({ unread: true }).map((row) => row.sessionKey)).toEqual([replyKey]);
+    expect(sessionIndexList({ unread: true })).toMatchObject([
+      { sessionKey: replyKey, unread: true, unreadAgentCount: 2 },
+    ]);
     expect(sessionIndexCount({ unread: true })).toBe(1);
+  });
+
+  it("does not count internal or synthetic assistant bookkeeping", () => {
+    const sessionKey = "agent:main:aa:bookkeeping";
+    sessionIndexOnStart({ sessionKey, sessionId: "bookkeeping-session", agentId: "main" });
+
+    sessionIndexOnMessage({
+      sessionKey,
+      text: "Internal notice",
+      role: "assistant",
+      internal: true,
+      unread: true,
+    });
+    sessionIndexOnMessage({
+      sessionKey,
+      text: "[[oc:task-event]] hidden runtime event",
+      role: "assistant",
+      unread: true,
+    });
+
+    expect(sessionIndexList({ agentId: "main" })).toMatchObject([
+      { sessionKey, unread: false, unreadAgentCount: 0 },
+    ]);
   });
 
   it("marks a thread read with an idempotent point update and preserves ordering", () => {
     const sessionKey = "agent:main:aa:read";
     const updatedAt = "2026-05-12T10:00:00.000Z";
-    insertRow({ sessionKey, unread: true, updatedAt });
+    insertRow({ sessionKey, unread: true, unreadAgentCount: 3, updatedAt });
 
     expect(sessionIndexMarkRead(sessionKey)).toBe(true);
     expect(sessionIndexMarkRead(sessionKey)).toBe(false);
     const row = sessionIndexList({ agentId: "main" }).find((item) => item.sessionKey === sessionKey);
     expect(row?.unread).toBe(false);
+    expect(row?.unreadAgentCount).toBe(0);
     expect(row?.updatedAt).toBe(updatedAt);
     expect(sessionIndexCount({ unread: true })).toBe(0);
   });
@@ -252,6 +292,9 @@ describe("session unread state", () => {
       unread: !hasDynamicSurface(sessionKey, "webchat"),
     });
     expect(sessionIndexList({ unread: true })).toEqual([]);
+    expect(sessionIndexList({ agentId: "main" })).toMatchObject([
+      { sessionKey, unread: false, unreadAgentCount: 0 },
+    ]);
 
     detachSurface(sessionKey, "webchat", instanceId);
     expect(hasDynamicSurface(sessionKey, "webchat")).toBe(false);
@@ -259,7 +302,7 @@ describe("session unread state", () => {
 
   it("marks an unread thread read when webchat presence first attaches", async () => {
     const sessionKey = "agent:main:aa:open";
-    insertRow({ sessionKey, unread: true });
+    insertRow({ sessionKey, unread: true, unreadAgentCount: 4 });
     const methods = new Map<string, (request: any) => Promise<void>>();
     installSurfaceRpcs({
       registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
@@ -276,6 +319,9 @@ describe("session unread state", () => {
 
     expect(response).toMatchObject({ ok: true, payload: { ok: true } });
     expect(sessionIndexList({ unread: true })).toEqual([]);
+    expect(sessionIndexList({ agentId: "main" })).toMatchObject([
+      { sessionKey, unread: false, unreadAgentCount: 0 },
+    ]);
     detachSurface(sessionKey, "webchat", "viewer-open");
   });
 });

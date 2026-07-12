@@ -95,17 +95,19 @@ const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
 
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
-type SidebarSession = TaggedSessionRow & { isPinned: boolean; unread: boolean; pinLabel: string | null };
+type SidebarSession = TaggedSessionRow & { isPinned: boolean; unread: boolean; unreadAgentCount: number; pinLabel: string | null };
 
 type SessionIndexListRow = {
   sessionKey: string; agentId: string | null; title: string | null;
   isPinned: boolean; pinLabel: string | null;
   unread?: boolean;
+  unreadAgentCount?: number;
   kind: string | null; model: string | null; lastText: string | null;
   lastTextAt: string | null; updatedAt: string; createdAt: string;
 };
 
 function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
+  const unreadAgentCount = Math.max(0, Number(r.unreadAgentCount ?? 0));
   return {
     key: r.sessionKey,
     kind: r.kind ?? "direct",
@@ -115,7 +117,8 @@ function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
     model: r.model ?? undefined,
     agentId: r.agentId ?? undefined,
     isPinned: !!r.isPinned,
-    unread: !!r.unread,
+    unread: unreadAgentCount > 0 || !!r.unread,
+    unreadAgentCount,
     pinLabel: r.pinLabel ?? null,
   };
 }
@@ -151,12 +154,12 @@ function markSidebarRowsRead(rows: SidebarSession[], sessionKey: string, remove:
       next.push(row);
       continue;
     }
-    if (!row.unread && !remove) {
+    if (!row.unread && row.unreadAgentCount === 0 && !remove) {
       next.push(row);
       continue;
     }
     changed = true;
-    if (!remove) next.push({ ...row, unread: false });
+    if (!remove) next.push({ ...row, unread: false, unreadAgentCount: 0 });
   }
   return changed ? next : rows;
 }
@@ -829,6 +832,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                 const isPinned = effectivePinnedKeys.has(s.key);
                 const isActive = s.key.toLowerCase() === activeKey;
                 const isUnread = s.unread && !isActive;
+                const unreadCount = s.unreadAgentCount;
                 if (renamingKey === s.key) {
                   return (
                     <div key={s.key} className="px-3 py-1.5">
@@ -868,7 +872,18 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {isPinned && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
-                          <span className="truncate">{isUnread && <span className="sr-only">Unread: </span>}{title}</span>
+                          <span className="min-w-0 flex-1 truncate">
+                            {isUnread && <span className="sr-only">{unreadCount} unread agent {unreadCount === 1 ? "message" : "messages"}: </span>}
+                            {title}
+                          </span>
+                          {isUnread && unreadCount > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className="min-w-4 shrink-0 rounded-full bg-primary px-1 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-primary-foreground"
+                            >
+                              {unreadCount > 99 ? "99+" : unreadCount}
+                            </span>
+                          )}
                         </div>
                       </div>
                     </button>
