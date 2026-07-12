@@ -9,6 +9,7 @@ import type {
   ResponseFrame,
   ServerInfo,
 } from "./types";
+import { describeClientName } from "./client-name";
 import { loadConfig, saveConfig } from "./settings";
 import {
   loadOrCreateDeviceIdentity,
@@ -48,40 +49,6 @@ const BACKOFF_MAX_MS = 7_000;
 
 function backoffDelay(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
-}
-
-/**
- * Human-readable name for this browser, e.g. "Chrome on Windows", reported as
- * the connect `client.displayName` so the Devices page can tell paired devices
- * apart. We deliberately do NOT touch `platform`/`deviceFamily` (kept as "web"):
- * those are pinned by the gateway after pairing, and changing them would force a
- * re-pair. `displayName` is not pinned, so it is safe to vary.
- */
-function describeClientName(): string {
-  try {
-    const nav = navigator as Navigator & {
-      userAgentData?: { platform?: string; brands?: { brand: string }[] };
-    };
-    const uad = nav.userAgentData;
-    const platform = uad?.platform || nav.platform || "Web";
-    let browser = "Browser";
-    const brands = uad?.brands;
-    if (brands && brands.length) {
-      const named = brands.filter((b) => b.brand && !/not.?a.?brand/i.test(b.brand));
-      const real = named.find((b) => !/chromium/i.test(b.brand)) ?? named[0];
-      if (real?.brand) browser = real.brand;
-    } else {
-      const ua = nav.userAgent || "";
-      if (/Firefox\//.test(ua)) browser = "Firefox";
-      else if (/Edg\//.test(ua)) browser = "Edge";
-      else if (/OPR\//.test(ua)) browser = "Opera";
-      else if (/Chrome\//.test(ua)) browser = "Chrome";
-      else if (/Safari\//.test(ua)) browser = "Safari";
-    }
-    return `${browser} on ${platform}`;
-  } catch {
-    return "Browser";
-  }
 }
 
 // ---------------------------------------------------------------------------
