@@ -1,6 +1,6 @@
 ---
 name: ui-projects
-description: "The Projects area (/projects and a project's detail): first-class grouping that scopes one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists. The list page creates, renames, and deletes projects and edits their membership; a pinned sidebar selector switches the active project and scopes the whole app, and new entities inherit it. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
+description: "The Projects area (/projects): a project groups one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists -- and the selected project scopes the whole app. The /projects page manages the currently selected project (an overview and a membership editor); switching, pinning, and creating projects is done from the pinned sidebar project selector. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -10,12 +10,16 @@ disable-model-invocation: true
 
 # Projects (/projects)
 
-A project is the box round one initiative's work -- everything that belongs together, kept together. Each project groups its **agents**, **workspaces**, **memories**, **jobs**, **flows**, **scheduled tasks**, and **contact lists**, so the rest of Easy shows just that work instead of the whole instance. Two surfaces:
+A project is the box round one initiative's work -- everything that belongs together, kept together. Each project groups its **agents**, **workspaces**, **memories**, **jobs**, **flows**, **scheduled tasks**, and **contact lists**, so the rest of Easy shows just that work instead of the whole instance.
 
-- **The list** (`/projects`) -- every project as a card with a count of each kind of linked item, plus **New project**, and **edit** / **delete** on a row (the built-in Default project cannot be deleted). Opening a card goes to that project.
-- **A project** (`/projects/<id>`) -- a dashboard with two tabs. **Overview** shows headline counts (chats, agents, jobs, automations), the project's recent chats, and a list of each kind of item with its count. **Edit** holds the name and description plus a membership editor -- per kind, search and bulk-add or bulk-remove items (jobs and scheduled tasks are **Move here**, since each lives in one project at a time); items carried by every project show as locked.
+**Switching between projects happens in the sidebar, not on this page.** A **pinned project selector** at the top of the sidebar switches the active project (search it; pin favourites to the top), and its menu also **creates** a new project or jumps here to **edit** the current one. The selected project scopes the whole app -- the agent, workspace, memory, job, flow, scheduled-task, contact-list and chat lists, search, and the dashboard all narrow to it -- and anything the operator creates while it is selected joins it by default.
 
-Alongside the page, a **pinned sidebar selector** switches the active project. That selection scopes the whole app -- the agent, workspace, memory, job, flow, scheduled-task, contact-list and chat lists, search, and the dashboard all narrow to the chosen project -- and anything the operator creates while it is selected joins that project by default. Talk to the operator about "your projects" and "the work in this one", not links and entity ids.
+**`/projects` manages the *currently selected* project** -- there is no separate all-projects list, and no per-project URL. It is a dashboard with two tabs:
+
+- **Overview** -- headline counts (chats, agents, jobs, automations), the project's recent chats, and a list of each kind of item with its count.
+- **Edit** -- the project's name and description, plus a membership editor: per kind, search and bulk-add or bulk-remove items (jobs and scheduled tasks are **Move here**, since each lives in one project at a time); items carried by every project show as locked.
+
+Talk to the operator about "your projects" and "the work in this one", not links and entity ids.
 
 ## Acting on this area
 

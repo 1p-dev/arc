@@ -39,8 +39,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 | `/agents/<name>` | Agent detail (default tab: Info) | Profile, settings, history for one agent. |
 | `/agents/<name>/<tab>` | Agent detail tab | Tabs are: `info`, `skills`, `workspace`, `task`, `advanced`. There is no Chat tab -- an old `/agents/<name>/chat` link redirects to the chat surface; to open a chat with the agent use `/chat/<agentId>`. |
 | `/automations` | Automations hub | One overview of active + recent automations — jobs, flows, and scheduled tasks together. Each card links into the specific run/flow/job. When it's empty, the operator sets automations up by asking an agent. |
-| `/projects` | Projects | Your projects directory. A project groups its own agents, workspaces, memory systems, jobs, flows, scheduled tasks, contacts and chats; the project you select becomes the active scope for the whole app, so entity lists filter to it and anything new inherits it. Feature-gated — only present when projects are enabled. |
-| `/projects/<projectId>` | Project detail | Opens one project and makes it the active project — its grouped agents, workspaces, memories, jobs, flows, scheduled tasks, contacts and chats. |
+| `/projects` | Manage Project | Manages the **currently selected** project (chosen in the sidebar project selector) — an overview of its chats, agents, jobs and automations, plus an editor for its details and membership. A project groups its own agents, workspaces, memory systems, jobs, flows, scheduled tasks, contacts and chats, and the selected project scopes the whole app. No per-project URL and no all-projects list page — switch, pin, or create projects from the sidebar selector. Feature-gated — only present when projects are enabled. |
 | `/jobs` | Jobs list | Browse all jobs. Filters (All / Active / Completed / Archived) and search. |
 | `/jobs/<jobId>` | Job detail | Team, tasks, plan, files, messages, activity for one job. Default tab: Team. |
 | `/jobs/<jobId>/<tab>` | Job detail tab | Tab segment is one of `team` (default), `tasks`, `plan`, `files`, `messages`, `activity`. Lowercase path segments, not querystring. |
@@ -118,7 +117,6 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 
 - **Job** — `/jobs/<jobId>` · with tab `/jobs/<jobId>/plan` · worker session `/jobs/<jobId>/team/<taskId>` (exact session: append `/<sessionId>`)
 - **Agent** — `/agents/<name>` · with tab `/agents/<name>/skills`
-- **Project** — `/projects/<projectId>` (opens one project and makes it the active scope; feature-gated — use a `projectId` from the `project_list` tool, don't invent one)
 - **Workspace** — `/workspaces/<workspaceId>` (browser); files inside use `workspace://<workspaceId>/<path>` instead
 - **Flow run** — `/manage/flows/<runId>`
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
