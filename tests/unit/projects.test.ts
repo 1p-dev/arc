@@ -144,13 +144,16 @@ describe("project schema and data layer", () => {
     expect(getProject(zebra.id)?.counts.job).toBe(1);
   });
 
-  it("resolves ids and exact case-insensitive names and rejects missing or ambiguous names", () => {
+  it("resolves ids and exact case-insensitive names and rejects duplicate names", () => {
     const one = createProject({ name: "Launch" });
     expect(resolveProjectIdByIdOrName(one.id)).toBe(one.id);
     expect(resolveProjectIdByIdOrName("launch")).toBe(one.id);
     expect(() => resolveProjectIdByIdOrName("missing")).toThrow("project_not_found");
-    createProject({ name: "LAUNCH" });
-    expect(() => resolveProjectIdByIdOrName("Launch")).toThrow("project_name_ambiguous");
+    expect(() => createProject({ name: "LAUNCH" })).toThrow("project_name_exists");
+    const two = createProject({ name: "Other" });
+    expect(() => updateProject(two.id, { name: " launch " })).toThrow(
+      "project_name_exists",
+    );
     expect(() => resolveProjectIdByIdOrName("  ")).toThrow("project_id_required");
   });
 

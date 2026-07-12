@@ -1,6 +1,6 @@
 ---
 name: ui-projects
-description: "The Manage Project page (/project/edit): a project groups one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists -- and the selected project scopes the whole app. The page manages the currently selected project (an overview and a membership editor); switching, pinning, and creating projects is done from the pinned sidebar project selector. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
+description: "The Manage Project page (/project/edit): a project groups one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists -- and the selected project scopes the whole app. The page manages the currently selected project through Overview, Edit, and Advanced tabs; Advanced starts a logged, confirmation-gated assistant deletion review. Switching, pinning, and creating projects is done from the pinned sidebar project selector. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
 parent: ui-assistant
 metadata:
   openclaw:

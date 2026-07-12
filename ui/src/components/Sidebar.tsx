@@ -28,6 +28,7 @@ import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { ProjectSelector } from "@/components/ProjectSelector";
 import { useProject } from "@/contexts/ProjectContext";
+import { PROJECT_EDIT_ROUTE } from "@/lib/project-routes";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -977,7 +978,7 @@ const navItems: NavGroup[] = [
 const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as const;
 
 const manageNavItems: NavItem[] = [
-  { to: "/projects", label: "Project", icon: FolderOpen },
+  { to: PROJECT_EDIT_ROUTE, label: "Project", icon: FolderOpen },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },
@@ -1363,7 +1364,7 @@ export default function Sidebar() {
         </button>
         {manageMenuOpen && (!collapsed || mobileOpen) && (
           <>
-            {manageNavItems.filter((item) => item.to !== "/projects" || projectsEnabled).map((item) => {
+            {manageNavItems.filter((item) => item.to !== PROJECT_EDIT_ROUTE || projectsEnabled).map((item) => {
               const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
               return (
                 <NavLink

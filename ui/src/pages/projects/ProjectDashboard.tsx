@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
+  AlertTriangle,
   Bot,
   Brain,
   Briefcase,
@@ -12,7 +13,6 @@ import {
   HardDrive,
   Loader2,
   MessageSquare,
-  Pencil,
   Search,
   Workflow,
   X,
@@ -27,8 +27,16 @@ import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useProject } from "@/contexts/ProjectContext";
 import { formatAge } from "@/components/session-helpers";
 import { useGateway } from "@/gateway/hooks";
 import {
@@ -42,6 +50,12 @@ import { useCronJobs } from "@/hooks/useCronJobs";
 import { useFlows } from "@/hooks/useFlows";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
+import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
+import {
+  PROJECT_ADVANCED_ROUTE,
+  PROJECT_EDIT_ROUTE,
+  projectEntityEditRoute,
+} from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import { useAgentList, useMemorySystemList } from "@/monitors/hooks";
 import { projectsMonitor } from "@/monitors/instances";
@@ -55,12 +69,13 @@ import {
   type Project,
   type ProjectEntityType,
 } from "@/monitors/projects";
+import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 
 const ENTITY_PAGE_SIZE = 20;
 const RECENT_CHAT_LIMIT = 8;
 
 type EntityItem = { id: string; name: string };
-type DashboardTab = "overview" | "edit";
+type DashboardTab = "overview" | "edit" | "advanced";
 
 const SECTIONS: Array<{
   type: ProjectEntityType;
@@ -104,6 +119,8 @@ function isProjectEntityType(
 
 export function ProjectDashboard({ project }: { project: Project }) {
   const navigate = useNavigate();
+  const { projects } = useProject();
+  const { openWithPrompt } = useSiteAssist();
   const { "*": routePath = "" } = useParams<{ "*": string }>();
   const gateway = useGateway();
   const { listNamedWorkspaces, listSessionIndex } = useJobsApi();
@@ -114,12 +131,20 @@ export function ProjectDashboard({ project }: { project: Project }) {
   const { flows } = useFlows();
   const routeSegments = routePath.split("/").filter(Boolean);
   const activeTab: DashboardTab =
-    routeSegments[0] === "edit" ? "edit" : "overview";
-  const activeType: ProjectEntityType = isProjectEntityType(routeSegments[1])
-    ? routeSegments[1]
+    routeSegments.length === 0 || routeSegments[0] === "overview"
+      ? "overview"
+      : routeSegments[0] === "advanced"
+        ? "advanced"
+        : "edit";
+  const activeType: ProjectEntityType = isProjectEntityType(routeSegments[0])
+    ? routeSegments[0]
     : "agent";
   const canonicalRoute =
-    activeTab === "overview" ? "overview" : `edit/${activeType}`;
+    activeTab === "overview"
+      ? ""
+      : activeTab === "advanced"
+        ? "advanced"
+        : activeType;
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [contactLists, setContactLists] = useState<EntityItem[]>([]);
   const [links, setLinks] =
@@ -132,8 +157,15 @@ export function ProjectDashboard({ project }: { project: Project }) {
 
   useEffect(() => {
     if (routePath === canonicalRoute) return;
-    navigate(`/projects/${canonicalRoute}`, { replace: true });
-  }, [canonicalRoute, navigate, routePath]);
+    navigate(
+      activeTab === "overview"
+        ? PROJECT_EDIT_ROUTE
+        : activeTab === "advanced"
+          ? PROJECT_ADVANCED_ROUTE
+          : projectEntityEditRoute(activeType),
+      { replace: true },
+    );
+  }, [activeTab, activeType, canonicalRoute, navigate, routePath]);
 
   const refreshLinks = useCallback(async () => {
     try {
@@ -267,10 +299,35 @@ export function ProjectDashboard({ project }: { project: Project }) {
     [agents, contactLists, flows, jobs, memories, scheduledTasks, workspaces],
   );
 
+  const tabs: Array<{ id: DashboardTab; label: string; route: string }> = [
+    { id: "overview", label: "Overview", route: PROJECT_EDIT_ROUTE },
+    { id: "edit", label: "Edit", route: projectEntityEditRoute(activeType) },
+    { id: "advanced", label: "Advanced", route: PROJECT_ADVANCED_ROUTE },
+  ];
+  const stickyHeader = (
+    <div className="flex items-center overflow-x-auto border-b border-border bg-card px-2 scrollbar-none sm:px-4">
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          onClick={() => navigate(tab.route)}
+          className={cn(
+            "flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2 text-xs font-medium transition-colors sm:px-4 sm:py-2.5 sm:text-sm",
+            activeTab === tab.id
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
-    <PageShell maxWidth="wide">
+    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
-        <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <header>
           <div className="min-w-0">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Manage Project
@@ -285,49 +342,28 @@ export function ProjectDashboard({ project }: { project: Project }) {
               {project.description || "No description"}
             </p>
           </div>
-          <Button
-            variant="outline"
-            onClick={() => navigate(`/projects/edit/${activeType}`)}
-          >
-            <Pencil className="h-4 w-4" />
-            Edit project
-          </Button>
         </header>
 
-        <Tabs
-          value={activeTab}
-          onValueChange={(value) =>
-            navigate(
-              value === "overview"
-                ? "/projects/overview"
-                : `/projects/edit/${activeType}`,
-            )
-          }
-        >
-          <TabsList variant="underline">
-            <TabsTrigger variant="underline" value="overview">
-              Overview
-            </TabsTrigger>
-            <TabsTrigger variant="underline" value="edit">
-              Edit
-            </TabsTrigger>
-          </TabsList>
-          <TabsContent value="overview" className="space-y-6">
-            <ProjectOverview
+        {activeTab === "overview" ? (
+          <ProjectOverview
+            project={project}
+            chatTotal={chatTotal}
+            recentChats={recentChats}
+            recentLoading={recentLoading}
+            onOpenChat={(key) =>
+              navigate(`/chat/${key.replaceAll(":", "/")}`)
+            }
+            onManageType={(type) => {
+              navigate(projectEntityEditRoute(type));
+            }}
+          />
+        ) : activeTab === "edit" ? (
+          <div className="space-y-6">
+            <ProjectDetailsEditor
               project={project}
-              chatTotal={chatTotal}
-              recentChats={recentChats}
-              recentLoading={recentLoading}
-              onOpenChat={(key) =>
-                navigate(`/chat/${key.replaceAll(":", "/")}`)
-              }
-              onManageType={(type) => {
-                navigate(`/projects/edit/${type}`);
-              }}
+              projects={projects}
+              gateway={gateway}
             />
-          </TabsContent>
-          <TabsContent value="edit" className="space-y-6">
-            <ProjectDetailsEditor project={project} gateway={gateway} />
             <ProjectMembershipEditor
               project={project}
               gateway={gateway}
@@ -335,11 +371,29 @@ export function ProjectDashboard({ project }: { project: Project }) {
               links={links}
               lockedLinks={lockedLinks}
               activeType={activeType}
-              onActiveTypeChange={(type) => navigate(`/projects/edit/${type}`)}
+              onActiveTypeChange={(type) =>
+                navigate(projectEntityEditRoute(type))
+              }
               onRefresh={refreshLinks}
             />
-          </TabsContent>
-        </Tabs>
+          </div>
+        ) : (
+          <ProjectAdvanced
+            project={project}
+            projects={projects}
+            chatTotal={chatTotal}
+            onStartReview={(destination) =>
+              openWithPrompt(
+                buildProjectDeletionPrompt({
+                  project,
+                  destination,
+                  chatTotal,
+                }),
+                { mode: "send" },
+              )
+            }
+          />
+        )}
       </div>
     </PageShell>
   );
@@ -479,15 +533,26 @@ function ProjectOverview({
 
 function ProjectDetailsEditor({
   project,
+  projects,
   gateway,
 }: {
   project: Project;
+  projects: Project[];
   gateway: ReturnType<typeof useGateway>;
 }) {
   const [seededProjectId, setSeededProjectId] = useState(project.id);
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? "");
   const [saving, setSaving] = useState(false);
+  const normalisedName = name.trim().toLocaleLowerCase();
+  const duplicateName = Boolean(
+    normalisedName &&
+      projects.some(
+        (candidate) =>
+          candidate.id !== project.id &&
+          candidate.name.trim().toLocaleLowerCase() === normalisedName,
+      ),
+  );
   if (seededProjectId !== project.id) {
     setSeededProjectId(project.id);
     setName(project.name);
@@ -495,7 +560,7 @@ function ProjectDetailsEditor({
   }
 
   const save = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || duplicateName) return;
     setSaving(true);
     try {
       await updateProject(gateway, project.id, {
@@ -506,7 +571,11 @@ function ProjectDetailsEditor({
       toast.success("Project details updated.");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to update project.",
+        error instanceof Error && error.message === "project_name_exists"
+          ? "A project with this name already exists."
+          : error instanceof Error
+            ? error.message
+            : "Failed to update project.",
       );
     } finally {
       setSaving(false);
@@ -528,7 +597,19 @@ function ProjectDetailsEditor({
             id="project-dashboard-name"
             value={name}
             onChange={(event) => setName(event.target.value)}
+            aria-invalid={duplicateName}
+            aria-describedby={
+              duplicateName ? "project-dashboard-name-error" : undefined
+            }
           />
+          {duplicateName ? (
+            <p
+              id="project-dashboard-name-error"
+              className="text-xs text-destructive"
+            >
+              A project with this name already exists.
+            </p>
+          ) : null}
         </div>
         <div className="space-y-2">
           <Label htmlFor="project-dashboard-description">Description</Label>
@@ -540,8 +621,137 @@ function ProjectDetailsEditor({
             onChange={(event) => setDescription(event.target.value)}
           />
         </div>
-        <Button disabled={saving || !name.trim()} onClick={() => void save()}>
+        <Button
+          disabled={saving || !name.trim() || duplicateName}
+          onClick={() => void save()}
+        >
           {saving ? "Saving..." : "Save details"}
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+function ProjectAdvanced({
+  project,
+  projects,
+  chatTotal,
+  onStartReview,
+}: {
+  project: Project;
+  projects: Project[];
+  chatTotal: number;
+  onStartReview: (destination: Project) => void;
+}) {
+  const destinations = projects.filter((candidate) => candidate.id !== project.id);
+  const preferredDestination =
+    destinations.find((candidate) => candidate.id === DEFAULT_PROJECT_ID) ??
+    destinations[0];
+  const [destinationId, setDestinationId] = useState(
+    preferredDestination?.id ?? "",
+  );
+  useEffect(() => {
+    if (destinations.some((candidate) => candidate.id === destinationId)) return;
+    setDestinationId(preferredDestination?.id ?? "");
+  }, [destinationId, destinations, preferredDestination?.id]);
+  const destination = destinations.find(
+    (candidate) => candidate.id === destinationId,
+  );
+
+  if (project.id === DEFAULT_PROJECT_ID) {
+    return (
+      <Card className="p-5">
+        <h2 className="text-base font-semibold">Default project</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Default is the safe home for unassigned work and cannot be deleted.
+        </p>
+      </Card>
+    );
+  }
+
+  const resourceTotal = Object.values(project.counts).reduce(
+    (total, count) => total + count,
+    0,
+  );
+
+  return (
+    <Card className="overflow-hidden border-destructive/30">
+      <div className="border-b border-destructive/20 bg-destructive/5 p-5">
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
+          <div>
+            <h2 className="text-base font-semibold">Delete project</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Deletion is handled as a logged assistant workflow so every item
+              can be inspected before anything changes.
+            </p>
+          </div>
+        </div>
+      </div>
+      <div className="space-y-5 p-5">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border border-border p-3">
+            <p className="text-xs text-muted-foreground">Chats to review</p>
+            <p className="mt-1 text-2xl font-semibold">{chatTotal}</p>
+          </div>
+          <div className="rounded-lg border border-border p-3">
+            <p className="text-xs text-muted-foreground">Resources to review</p>
+            <p className="mt-1 text-2xl font-semibold">{resourceTotal}</p>
+          </div>
+        </div>
+        <div>
+          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Current resource impact
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {SECTIONS.map(({ type, label }) => (
+              <div
+                key={type}
+                className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm"
+              >
+                <span className="truncate text-muted-foreground">{label}</span>
+                <span className="font-medium">{project.counts[type]}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="project-deletion-destination">
+            Proposed migration destination
+          </Label>
+          <Select value={destinationId} onValueChange={setDestinationId}>
+            <SelectTrigger id="project-deletion-destination" className="max-w-md">
+              <SelectValue placeholder="Select a project" />
+            </SelectTrigger>
+            <SelectContent>
+              {destinations.map((candidate) => (
+                <SelectItem key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            The assistant will still review each item. Shared items can be
+            unlinked, owned items can be migrated, and selected items can be
+            permanently deleted after explicit confirmation.
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+          The assistant first inventories chats and every resource type, then
+          gives you an itemised plan. It cannot move, unlink, permanently delete,
+          or delete the project until you confirm that exact plan in the logged
+          conversation.
+        </div>
+
+        <Button
+          variant="destructive"
+          disabled={!destination}
+          onClick={() => destination && onStartReview(destination)}
+        >
+          Review deletion with assistant
         </Button>
       </div>
     </Card>

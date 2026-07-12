@@ -11,6 +11,8 @@ const state = vi.hoisted(() => ({
   listProjectLinks: vi.fn(),
   updateProject: vi.fn(),
   refreshProjects: vi.fn(),
+  openWithPrompt: vi.fn(),
+  projects: [] as Array<Record<string, unknown>>,
   listNamedWorkspaces: vi.fn(),
   listSessionIndex: vi.fn(),
   jobs: Array.from({ length: 45 }, (_, index) => ({
@@ -23,6 +25,12 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({ projects: state.projects }),
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({
+  useSiteAssist: () => ({ openWithPrompt: state.openWithPrompt }),
+}));
 vi.mock("@/gateway/useOrchestrationEvents", () => ({
   useOrchestrationEvents: vi.fn(),
 }));
@@ -79,6 +87,13 @@ const project = {
   },
 };
 
+const defaultProject = {
+  ...project,
+  id: "00000000-0000-0000-0000-000000000000",
+  name: "Default",
+  description: null,
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal(
@@ -129,6 +144,7 @@ beforeEach(() => {
   state.unlinkEntity.mockResolvedValue(undefined);
   state.refreshProjects.mockResolvedValue(undefined);
   state.updateProject.mockResolvedValue(project);
+  state.projects = [project, defaultProject];
 });
 
 function LocationProbe() {
@@ -138,12 +154,12 @@ function LocationProbe() {
   );
 }
 
-function renderDashboard(path = "/projects/overview") {
+function renderDashboard(path = "/project/edit") {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
-          path="/projects/*"
+          path="/project/edit/*"
           element={
             <>
               <ProjectDashboard project={project} />
@@ -173,13 +189,10 @@ describe("ProjectDashboard", () => {
 
   it("gives dashboard and membership tabs canonical routes", async () => {
     renderDashboard();
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Edit" }), {
-      button: 0,
-      ctrlKey: false,
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/projects/edit/agent",
+        "/project/edit/agent",
       ),
     );
 
@@ -189,23 +202,61 @@ describe("ProjectDashboard", () => {
     });
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/projects/edit/job",
+        "/project/edit/job",
       ),
     );
 
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Overview" }), {
-      button: 0,
-      ctrlKey: false,
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/projects/overview",
+        "/project/edit",
       ),
     );
   });
 
+  it("opens a logged assistant review before project deletion", async () => {
+    renderDashboard("/project/edit/advanced");
+
+    expect(
+      screen.getByRole("heading", { name: "Delete project" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review deletion with assistant" }),
+    );
+
+    expect(state.openWithPrompt).toHaveBeenCalledOnce();
+    const [prompt, options] = state.openWithPrompt.mock.calls[0] as [
+      string,
+      { mode: string },
+    ];
+    expect(prompt).toContain(`Client Launch (${project.id})`);
+    expect(prompt).toContain(`Default (${defaultProject.id})`);
+    expect(prompt).toContain("Do not delete or move anything yet");
+    expect(prompt).toContain("explicit confirmation");
+    expect(prompt).toContain("permanently delete");
+    expect(prompt).toContain("Never use raw SQLite");
+    expect(options).toEqual({ mode: "send" });
+  });
+
+  it("prevents a duplicate project title in the edit form", async () => {
+    state.projects = [
+      project,
+      { ...defaultProject, id: "project-2", name: "Existing Project" },
+    ];
+    renderDashboard("/project/edit/agent");
+
+    const nameInput = await screen.findByLabelText("Name");
+    fireEvent.change(nameInput, { target: { value: " existing project " } });
+
+    expect(
+      screen.getByText("A project with this name already exists."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save details" })).toBeDisabled();
+    expect(state.updateProject).not.toHaveBeenCalled();
+  });
+
   it("infinitely reveals large job lists and bulk-moves selected jobs into the project", async () => {
-    renderDashboard("/projects/edit/job");
+    renderDashboard("/project/edit/job");
 
     expect(
       await screen.findByPlaceholderText("Search jobs..."),

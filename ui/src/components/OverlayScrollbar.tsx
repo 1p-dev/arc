@@ -10,8 +10,15 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
  * Mount it as a sibling of the scroller inside a `relative` parent that
  * matches the scroller's box (the thumb positions itself against that
  * parent). Pass the scroller's ref.
+ * Set `alwaysVisible` for compact menus where scrollability must remain clear.
  */
-export function OverlayScrollbar({ scrollRef }: { scrollRef: RefObject<HTMLElement | null> }) {
+export function OverlayScrollbar({
+  scrollRef,
+  alwaysVisible = false,
+}: {
+  scrollRef: RefObject<HTMLElement | null>;
+  alwaysVisible?: boolean;
+}) {
   const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
   const [visible, setVisible] = useState(false);
   const hideTimer = useRef<number | undefined>(undefined);
@@ -55,10 +62,13 @@ export function OverlayScrollbar({ scrollRef }: { scrollRef: RefObject<HTMLEleme
     // then -- the next scroll recomputes before the fade-in.
     const ro = new ResizeObserver(update);
     ro.observe(el);
+    const mo = new MutationObserver(update);
+    mo.observe(el, { childList: true, subtree: true, characterData: true });
     update();
     return () => {
       el.removeEventListener("scroll", onScroll);
       ro.disconnect();
+      mo.disconnect();
       window.clearTimeout(hideTimer.current);
     };
   }, [scrollRef, update, reveal]);
@@ -99,12 +109,13 @@ export function OverlayScrollbar({ scrollRef }: { scrollRef: RefObject<HTMLEleme
   return (
     <div
       aria-hidden
+      data-overlay-scrollbar
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       className={`group absolute right-0 z-30 w-3 flex justify-center transition-opacity duration-300 cursor-grab active:cursor-grabbing touch-none ${
-        visible ? "opacity-100" : "opacity-0 pointer-events-none"
+        alwaysVisible || visible ? "opacity-100" : "opacity-0 pointer-events-none"
       }`}
       style={{ top: thumb.top, height: thumb.height }}
     >

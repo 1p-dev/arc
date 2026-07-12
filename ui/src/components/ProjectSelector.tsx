@@ -3,9 +3,9 @@ import {
   Check,
   ChevronRight,
   FolderKanban,
-  Pencil,
   Pin,
   Plus,
+  Settings,
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -30,6 +30,7 @@ import {
   orderProjectsByPinned,
   usePinnedProjects,
 } from "@/hooks/usePinnedProjects";
+import { PROJECT_EDIT_ROUTE } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
@@ -54,6 +55,7 @@ export function ProjectSelector({
   const [contentReady, setContentReady] = useState(false);
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PROJECT_PAGE_SIZE);
+  const [highlightedProjectId, setHighlightedProjectId] = useState("");
   const { pinnedProjectIds, togglePinnedProject } = usePinnedProjects();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -92,6 +94,7 @@ export function ProjectSelector({
     setOpen(false);
     setQuery("");
     setVisibleCount(PROJECT_PAGE_SIZE);
+    setHighlightedProjectId("");
   };
 
   const togglePinned = (projectId: string) => {
@@ -109,6 +112,7 @@ export function ProjectSelector({
             setContentReady(false);
             setQuery("");
             setVisibleCount(PROJECT_PAGE_SIZE);
+            setHighlightedProjectId("");
           }
         }}
       >
@@ -124,7 +128,11 @@ export function ProjectSelector({
                 ? "min-h-12 w-full gap-3 rounded-xl px-3 text-[15px] font-medium"
                 : "w-full gap-2 rounded-l-full px-2.5 py-1.5 text-sm font-normal",
             )}
-            title={collapsed ? (selectedProject?.name ?? "Project") : undefined}
+            title={
+              selectedProject && selectedProject.name.length > 40
+                ? selectedProject.name
+                : undefined
+            }
             aria-label={
               collapsed ? (selectedProject?.name ?? "Project") : undefined
             }
@@ -146,12 +154,17 @@ export function ProjectSelector({
           align="start"
           arrow={!mobile}
           onOpenAutoFocus={() => setContentReady(true)}
-        className={cn(
-          "flex max-h-[90dvh] flex-col overflow-hidden p-0 shadow-lg",
-          mobile ? "w-[calc(100vw-2rem)] max-w-md" : "w-96",
+          className={cn(
+            "flex max-h-[90dvh] flex-col overflow-hidden p-0 shadow-lg",
+            mobile ? "w-[calc(100vw-2rem)] max-w-md" : "w-96",
           )}
         >
-          <Command shouldFilter={false} className="h-auto min-h-0 flex-1">
+          <Command
+            shouldFilter={false}
+            value={highlightedProjectId}
+            onValueChange={setHighlightedProjectId}
+            className="h-auto min-h-0 flex-1 rounded-none"
+          >
             {showSearch ? (
               <div className="relative">
                 <CommandInput
@@ -168,7 +181,7 @@ export function ProjectSelector({
                   <button
                     type="button"
                     aria-label="Clear project search"
-                    className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center"
+                    className="absolute right-0 top-0 flex h-11 w-11 cursor-pointer items-center justify-center"
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
                       setQuery("");
@@ -211,7 +224,8 @@ export function ProjectSelector({
                           setSelectedProjectId(project.id);
                           close();
                         }}
-                        className="min-h-11 min-w-0 rounded-none py-0 pl-3 pr-0"
+                        title={project.name.length > 40 ? project.name : undefined}
+                        className="min-h-11 min-w-0 cursor-pointer rounded-none py-0 pl-3 pr-0"
                       >
                         <span className="min-w-0 flex-1 truncate">
                           {project.name}
@@ -222,7 +236,7 @@ export function ProjectSelector({
                         <button
                           type="button"
                           className={cn(
-                            "flex h-11 w-9 shrink-0 items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            "flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                             pinned ? "text-primary" : "text-muted-foreground",
                           )}
                           aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
@@ -251,25 +265,28 @@ export function ProjectSelector({
                   />
                 ) : null}
               </CommandList>
-              <OverlayScrollbar scrollRef={listRef} />
+              <OverlayScrollbar scrollRef={listRef} alwaysVisible />
             </div>
           </Command>
 
-        <div className="grid grid-cols-2 border-t border-border">
-          <button
-            type="button"
-            className="flex min-h-11 min-w-0 items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
+          <div
+            className="grid grid-cols-2 border-t border-border"
+            onMouseEnter={() => setHighlightedProjectId("")}
+          >
+            <button
+              type="button"
+              className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
               onClick={() => {
                 close();
-                navigate("/projects/overview");
+                navigate(PROJECT_EDIT_ROUTE);
               }}
             >
-              <Pencil className="h-4 w-4 text-muted-foreground" />
-              Edit Project
+              <Settings className="h-4 w-4 text-muted-foreground" />
+              Manage Project
             </button>
-          <button
-            type="button"
-            className="flex min-h-11 min-w-0 items-center justify-center gap-2 border-l border-border px-3 text-sm hover:bg-accent"
+            <button
+              type="button"
+              className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 border-l border-border px-3 text-sm hover:bg-accent"
               onClick={() => {
                 close();
                 setCreateOpen(true);
@@ -284,7 +301,7 @@ export function ProjectSelector({
       <CreateProjectDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={() => navigate("/projects/overview")}
+        onCreated={() => navigate(PROJECT_EDIT_ROUTE)}
       />
     </>
   );

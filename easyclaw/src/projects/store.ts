@@ -129,6 +129,21 @@ function requireProject(db: DatabaseSync, projectId: string): void {
   }
 }
 
+function assertProjectNameAvailable(
+  db: DatabaseSync,
+  name: string,
+  excludeProjectId?: string,
+): void {
+  const existing = excludeProjectId
+    ? db.prepare(
+        "SELECT 1 FROM projects WHERE name = ? COLLATE NOCASE AND id <> ? LIMIT 1",
+      ).get(name, excludeProjectId)
+    : db.prepare(
+        "SELECT 1 FROM projects WHERE name = ? COLLATE NOCASE LIMIT 1",
+      ).get(name);
+  if (existing) throw new Error("project_name_exists");
+}
+
 function normalizeProjectIds(projectIds: string[]): string[] {
   return [...new Set(projectIds.map((id) => id.trim()).filter(Boolean))];
 }
@@ -214,7 +229,9 @@ export function createProject(input: { name: string; description?: string | null
   const description = input.description?.trim() || null;
   const id = randomUUID();
   const now = new Date().toISOString();
-  getEasyDb().prepare(
+  const db = getEasyDb();
+  assertProjectNameAvailable(db, name);
+  db.prepare(
     `INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
   ).run(id, name, description, now, now);
   emitProjectsChanged({ action: "create", projectId: id });
@@ -233,7 +250,9 @@ export function updateProject(
     ? current.description
     : input.description?.trim() || null;
   const now = new Date().toISOString();
-  getEasyDb().prepare(
+  const db = getEasyDb();
+  if (input.name !== undefined) assertProjectNameAvailable(db, name, projectId);
+  db.prepare(
     "UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?",
   ).run(name, description, now, projectId);
   emitProjectsChanged({ action: "update", projectId });
@@ -638,6 +657,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
       const exists = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(project.targetId);
       if (project.create) {
         if (exists) throw new Error("project_already_exists");
+        assertProjectNameAvailable(db, project.name);
         insertProject.run(project.targetId, project.name, project.description, now, now);
       } else if (!exists) {
         throw new Error("project_not_found");
@@ -730,9 +750,13 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     throw new Error("invalid_projects_backup");
   }
   const projectIds = new Set<string>();
+  const projectNames = new Set<string>();
   for (const project of state.projects) {
     const id = nonEmpty(project?.id, "project_id_required");
-    nonEmpty(project?.name, "project_name_required");
+    const name = nonEmpty(project?.name, "project_name_required");
+    const nameKey = name.toLocaleLowerCase();
+    if (projectNames.has(nameKey)) throw new Error("project_name_exists");
+    projectNames.add(nameKey);
     nonEmpty(project?.createdAt, "project_created_at_required");
     nonEmpty(project?.updatedAt, "project_updated_at_required");
     projectIds.add(id);

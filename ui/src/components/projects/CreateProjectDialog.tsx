@@ -28,10 +28,17 @@ export function CreateProjectDialog({
   onCreated?: (project: Project) => void;
 }) {
   const gateway = useGateway();
-  const { setSelectedProjectId } = useProject();
+  const { projects, setSelectedProjectId } = useProject();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
+  const normalisedName = name.trim().toLocaleLowerCase();
+  const duplicateName = Boolean(
+    normalisedName &&
+      projects.some(
+        (project) => project.name.trim().toLocaleLowerCase() === normalisedName,
+      ),
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -40,7 +47,7 @@ export function CreateProjectDialog({
   }, [open]);
 
   const save = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || duplicateName) return;
     setSaving(true);
     try {
       const project = await createProject(gateway, {
@@ -54,7 +61,11 @@ export function CreateProjectDialog({
       toast.success("Project created.");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to create project.",
+        error instanceof Error && error.message === "project_name_exists"
+          ? "A project with this name already exists."
+          : error instanceof Error
+            ? error.message
+            : "Failed to create project.",
       );
     } finally {
       setSaving(false);
@@ -78,8 +89,20 @@ export function CreateProjectDialog({
               id="new-project-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
+              aria-invalid={duplicateName}
+              aria-describedby={
+                duplicateName ? "new-project-name-error" : undefined
+              }
               autoFocus
             />
+            {duplicateName ? (
+              <p
+                id="new-project-name-error"
+                className="text-xs text-destructive"
+              >
+                A project with this name already exists.
+              </p>
+            ) : null}
           </div>
           <div className="space-y-2">
             <Label htmlFor="new-project-description">Description</Label>
@@ -94,7 +117,10 @@ export function CreateProjectDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={saving || !name.trim()} onClick={() => void save()}>
+          <Button
+            disabled={saving || !name.trim() || duplicateName}
+            onClick={() => void save()}
+          >
             {saving ? "Creating..." : "Create Project"}
           </Button>
         </DialogFooter>

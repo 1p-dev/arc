@@ -86,13 +86,18 @@ describe("easy.db Projects store", () => {
     expect(getProject(alpha.id)).toBeNull();
   });
 
-  it("resolves ids and case-insensitive names while rejecting ambiguity", () => {
+  it("resolves ids and case-insensitive names while rejecting duplicate names", () => {
     const project = createProject({ name: "Launch" });
     expect(resolveProjectIdByIdOrName(project.id)).toBe(project.id);
     expect(resolveProjectIdByIdOrName("launch")).toBe(project.id);
     expect(() => resolveProjectIdByIdOrName("missing")).toThrow("project_not_found");
-    createProject({ name: "LAUNCH" });
-    expect(() => resolveProjectIdByIdOrName("Launch")).toThrow("project_name_ambiguous");
+    expect(() => createProject({ name: "LAUNCH" })).toThrow(
+      "project_name_exists",
+    );
+    const other = createProject({ name: "Other" });
+    expect(() => updateProject(other.id, { name: " launch " })).toThrow(
+      "project_name_exists",
+    );
   });
 
   it("counts and accepts every durable project entity type", () => {
@@ -369,7 +374,9 @@ describe("easy.db Projects store", () => {
     const broken = structuredClone(before);
     broken.projects.push({ ...broken.projects[0]! });
 
-    expect(() => restoreProjectsBackupState(broken)).toThrow(/unique constraint/i);
+    expect(() => restoreProjectsBackupState(broken)).toThrow(
+      "project_name_exists",
+    );
     expect(exportProjectsBackupState()).toEqual(before);
   });
 });

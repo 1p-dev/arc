@@ -91,7 +91,7 @@ describe("Project selector actions", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Current Project/i }));
     expect(
-      await screen.findByRole("button", { name: "Edit Project" }),
+      await screen.findByRole("button", { name: "Manage Project" }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
 
@@ -108,6 +108,28 @@ describe("Project selector actions", () => {
     );
     expect(state.refreshProjects).toHaveBeenCalledOnce();
     expect(state.selectProject).toHaveBeenCalledWith("project-new");
-    expect(state.navigate).toHaveBeenCalledWith("/projects/overview");
+    expect(state.navigate).toHaveBeenCalledWith("/project/edit");
+  });
+
+  it("prevents creating a project with a duplicate title", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectSelector />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Current Project/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create Project" }),
+    );
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: " current project " },
+    });
+
+    expect(
+      screen.getByText("A project with this name already exists."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create Project" })).toBeDisabled();
+    expect(state.createProject).not.toHaveBeenCalled();
   });
 });

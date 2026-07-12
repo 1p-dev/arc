@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { EasyLoader } from "./components/EasyLoader";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
@@ -31,6 +31,7 @@ import { SiteAssistProvider } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
 import SiteAssistPanel from "./site-assist/SiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
+import { PROJECT_EDIT_ROUTE } from "./lib/project-routes";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
 // Usage, the Plate editor on notes, the xlsx/mammoth/plyr file viewers under
 // workspaces) ships as its own chunk rather than bloating the initial bundle.
@@ -133,7 +134,14 @@ const App = () => (
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
-                    <Route path="/projects/*" element={<Projects />} />
+                    <Route
+                      path={`${PROJECT_EDIT_ROUTE}/*`}
+                      element={<Projects />}
+                    />
+                    <Route
+                      path="/projects/*"
+                      element={<Navigate to={PROJECT_EDIT_ROUTE} replace />}
+                    />
                     <Route path="/cron" element={<CronJobs />} />
                     <Route path="/cron/:jobId" element={<CronJobs />} />
                     <Route path="/cron/:jobId/:runTs" element={<CronJobs />} />

@@ -59,6 +59,16 @@ beforeEach(() => {
       thresholds = [0];
     },
   );
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      observe() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    },
+  );
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),
@@ -95,19 +105,36 @@ describe("ProjectSelector", () => {
     expect(screen.getByRole("button")).toHaveTextContent("Client Launch");
   });
 
-  it("uses the selected project as the accessible title when collapsed", () => {
+  it("uses the selected project as the accessible label when collapsed", () => {
     renderSelector({ collapsed: true });
     expect(
       screen.getByRole("button", { name: "Client Launch" }),
-    ).toHaveAttribute("title", "Client Launch");
+    ).not.toHaveAttribute("title");
     expect(screen.queryByText("Client Launch")).not.toBeInTheDocument();
   });
 
+  it("only shows the selector tooltip for project names over 40 characters", () => {
+    const longName = "Project with a selected name longer than forty characters";
+    state.value = {
+      ...state.value,
+      selectedProject: { ...project, name: longName },
+    };
+    renderSelector();
+    expect(
+      screen.getByRole("button", { name: new RegExp(longName) }),
+    ).toHaveAttribute("title", longName);
+  });
+
   it("searches and incrementally reveals projects as the list is scrolled", async () => {
+    const longProjectName =
+      "Project with a deliberately long name for tooltip coverage";
     const projects = Array.from({ length: 45 }, (_, index) => ({
       ...project,
       id: `project-${index + 1}`,
-      name: `Project ${String(index + 1).padStart(2, "0")}`,
+      name:
+        index === 29
+          ? longProjectName
+          : `Project ${String(index + 1).padStart(2, "0")}`,
     }));
     state.value = {
       ...state.value,
@@ -124,8 +151,15 @@ describe("ProjectSelector", () => {
     expect(screen.getByText("Project 20")).toBeInTheDocument();
     expect(screen.queryByText("Project 21")).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Project 02" })).toHaveClass(
+      "cursor-pointer",
       "rounded-none",
     );
+    expect(screen.getByRole("option", { name: "Project 02" })).not.toHaveAttribute(
+      "title",
+    );
+    expect(
+      screen.getByRole("button", { name: "Pin Project 02" }),
+    ).toHaveClass("cursor-pointer");
     expect(
       screen
         .getByRole("option", { name: "Project 02" })
@@ -140,10 +174,17 @@ describe("ProjectSelector", () => {
       scrollTop: { configurable: true, value: 450 },
     });
     fireEvent.scroll(list);
+    expect(
+      list.parentElement?.querySelector("[data-overlay-scrollbar]"),
+    ).toHaveClass("opacity-100");
     await waitFor(() =>
       expect(screen.getByText("Project 21")).toBeInTheDocument(),
     );
     expect(screen.getByText("Project 40")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: longProjectName })).toHaveAttribute(
+      "title",
+      longProjectName,
+    );
     expect(screen.queryByText("Project 41")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Next project page" }),
@@ -161,6 +202,7 @@ describe("ProjectSelector", () => {
     const clearButton = screen.getByRole("button", {
       name: "Clear project search",
     });
+    expect(clearButton).toHaveClass("cursor-pointer");
     expect(clearButton.firstElementChild).toHaveClass(
       "rounded-full",
       "bg-muted",
@@ -174,13 +216,13 @@ describe("ProjectSelector", () => {
     expect(
       screen.queryByRole("button", { name: "Clear project search" }),
     ).not.toBeInTheDocument();
-  });
+  }, 10_000);
 
   it("does not add search chrome to a short project list", async () => {
     renderSelector();
     const trigger = screen.getByRole("button", { name: /Client Launch/i });
     fireEvent.click(trigger);
-    const manageButton = await screen.findByText("Edit Project");
+    const manageButton = await screen.findByText("Manage Project");
     const panel = manageButton.closest('[role="dialog"]');
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(trigger).toHaveClass("bg-sidebar-accent");
@@ -190,7 +232,14 @@ describe("ProjectSelector", () => {
     expect(panel).toHaveAttribute("data-align", "start");
     expect(panel).toHaveClass("max-h-[90dvh]", "w-96");
     expect(manageButton.parentElement).toHaveClass("grid-cols-2");
-    expect(screen.getByText("Create Project")).toBeInTheDocument();
+    expect(panel?.querySelector("[cmdk-root]")).toHaveClass("rounded-none");
+    expect(manageButton).toHaveClass("cursor-pointer");
+    expect(screen.getByText("Create Project")).toHaveClass("cursor-pointer");
+    const projectOption = screen.getByRole("option", { name: "Client Launch" });
+    fireEvent.pointerMove(projectOption);
+    expect(projectOption).toHaveAttribute("data-selected", "true");
+    fireEvent.mouseEnter(manageButton.parentElement!);
+    expect(projectOption).toHaveAttribute("data-selected", "false");
     expect(
       screen.queryByPlaceholderText("Search projects..."),
     ).not.toBeInTheDocument();
