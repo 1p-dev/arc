@@ -3,7 +3,6 @@
 //
 //   - overwrite: replace existing rows/files
 //   - skip: leave existing state untouched
-//   - clone: not yet supported (requires id rewriting across dependencies)
 //
 // When the import runs with includeSecrets=false and the entity being
 // overwritten contains secret fields, the existing secret values are
@@ -30,13 +29,19 @@ import { restoreRedacted } from "./redact.js";
 import { splitFlowId, flowArchiveSegment } from "./pack.js";
 import { mergeNoteContents } from "../skill-notes.js";
 import { getFlowProvider } from "../flowProviderRegistry.js";
+import { resolveWorkspaceBase } from "../workspace.js";
 import {
-  exportProjectsBackupState,
-  restoreProjectsBackupState,
-  type ProjectsBackupState,
-} from "../projects.js";
+  applySettingsToRow,
+  getMemorySystem,
+  registerMemorySystem,
+} from "../memory-systems.js";
+import { getContactList } from "../runtime/contacts.js";
+import {
+  getScheduledTaskAdapter,
+  type PortableScheduledTask,
+} from "./scheduled-task-adapter.js";
 
-export type CollisionResolution = "overwrite" | "skip" | "clone";
+export type CollisionResolution = "overwrite" | "skip";
 
 export interface ApplyContext {
   /** Directory containing the extracted zip contents (merged from all parts). */
@@ -45,15 +50,19 @@ export interface ApplyContext {
   resolution: CollisionResolution;
   /** Whether secret fields were included in the export. */
   includeSecrets: boolean;
+  /** Immutable source-to-target identity map from the reviewed import plan. */
+  entityIdMap?: Record<string, string>;
+  /** Target id for the entity currently being applied. */
+  targetId?: string;
   /**
    * Filesystem undo closures, run in reverse by the import orchestrator if the
    * apply transaction fails. The SQLite transaction covers DB rows; these cover
    * file writes (which it can't). Optional: callers that don't need rollback
    * (e.g. unit tests) may omit it, and writes then happen without snapshots.
    */
-  fsUndo?: Array<() => void>;
+  fsUndo?: Array<() => void | Promise<void>>;
   /** Cleanup closures, run after a successful commit (e.g. drop snapshots). */
-  fsCleanup?: Array<() => void>;
+  fsCleanup?: Array<() => void | Promise<void>>;
 }
 
 export interface EntityApplier {
@@ -106,6 +115,20 @@ function assertUnder(baseDir: string, relPath: string): string {
     throw new Error(`path escapes target dir: ${relPath}`);
   }
   return abs;
+}
+
+function mappedId(ctx: ApplyContext, type: EntityType, sourceId: unknown): string | null {
+  if (typeof sourceId !== "string" || !sourceId) return null;
+  return ctx.entityIdMap?.[`${type}:${sourceId}`] ?? sourceId;
+}
+
+function portableWorkspacePath(meta: Record<string, unknown>, targetId: string): string {
+  const slug = String(meta.slug ?? meta.name ?? "workspace")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "") || "workspace";
+  const suffix = targetId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8) || "imported";
+  return assertUnder(resolveWorkspaceBase(), `${slug}-${suffix}`);
 }
 
 /** List regular files under `root` as posix-style relative paths (sync). */
@@ -276,9 +299,6 @@ export const skillApplier: EntityApplier = {
       throw new Error("skill apply root not configured");
     }
     if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("skill clone resolution not yet supported");
-    }
     // entity.id comes from a (possibly hostile) manifest and is used as a path
     // segment — guard against traversal out of staging or the skills root.
     const srcDir = assertUnder(join(ctx.stagingDir, "skills"), entity.id);
@@ -332,9 +352,6 @@ export const systemNoteApplier: EntityApplier = {
   },
   async apply(entity, ctx) {
     if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("system note clone resolution not yet supported");
-    }
     // assertUnder validates the (untrusted) id can't escape the staging dir.
     const srcFile = join(
       assertUnder(join(ctx.stagingDir, "system-notes"), entity.id),
@@ -410,10 +427,8 @@ export const jobApplier: EntityApplier = {
     return !!row;
   },
   async apply(entity, ctx) {
-    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("job clone resolution not yet supported");
-    }
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
     const bundle = readJsonFromStaging<JobBundle>(
       ctx.stagingDir,
       `jobs/${entity.id}/bundle.json`,
@@ -424,21 +439,46 @@ export const jobApplier: EntityApplier = {
     // would throw "cannot start a transaction within a transaction".
     const existingJob = db
       .prepare(`SELECT * FROM jobs WHERE id = ?`)
-      .get(...sqlParams(entity.id)) as Record<string, unknown> | undefined;
+      .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
     const clean = (row: Record<string, unknown>, existing: Record<string, unknown> | null) =>
       ctx.includeSecrets
         ? row
         : (restoreRedacted(row, existing) as Record<string, unknown>);
-    upsertRow("jobs", clean(bundle.job, existingJob ?? null));
+    const job = clean({ ...bundle.job }, existingJob ?? null);
+    job.id = targetId;
+    if (typeof job.workspaces === "string") {
+      try {
+        job.workspaces = JSON.stringify(
+          (JSON.parse(job.workspaces) as string[]).map((id) => mappedId(ctx, "workspace", id) ?? id),
+        );
+      } catch {
+        // preserve malformed legacy value for owner validation
+      }
+    }
+    job.createdByAgent = mappedId(ctx, "agent", job.createdByAgent);
+    upsertRow("jobs", job);
     // Clear dependents then reinsert to match the exported state exactly.
-    db.prepare(`DELETE FROM runs WHERE jobId = ?`).run(...sqlParams(entity.id));
-    db.prepare(`DELETE FROM tasks WHERE jobId = ?`).run(...sqlParams(entity.id));
-    db.prepare(`DELETE FROM activities WHERE jobId = ?`).run(...sqlParams(entity.id));
-    db.prepare(`DELETE FROM messages WHERE jobId = ?`).run(...sqlParams(entity.id));
-    for (const r of bundle.runs) upsertRow("runs", clean(r, null));
-    for (const t of bundle.tasks) upsertRow("tasks", clean(t, null));
-    for (const a of bundle.activities) upsertRow("activities", clean(a, null));
-    for (const m of bundle.messages) upsertRow("messages", clean(m, null));
+    db.prepare(`DELETE FROM runs WHERE jobId = ?`).run(...sqlParams(targetId));
+    db.prepare(`DELETE FROM tasks WHERE jobId = ?`).run(...sqlParams(targetId));
+    db.prepare(`DELETE FROM activities WHERE jobId = ?`).run(...sqlParams(targetId));
+    db.prepare(`DELETE FROM messages WHERE jobId = ?`).run(...sqlParams(targetId));
+    for (const source of bundle.runs) upsertRow("runs", { ...clean(source, null), jobId: targetId });
+    for (const source of bundle.tasks) {
+      const task: Record<string, unknown> = { ...clean(source, null), jobId: targetId };
+      task.assignedTo = mappedId(ctx, "agent", task.assignedTo);
+      upsertRow("tasks", task);
+    }
+    for (const source of bundle.activities) {
+      const activity: Record<string, unknown> = { ...clean(source, null), jobId: targetId };
+      activity.agent = mappedId(ctx, "agent", activity.agent) ?? activity.agent;
+      upsertRow("activities", activity);
+    }
+    for (const source of bundle.messages) {
+      const message: Record<string, unknown> = { ...clean(source, null), jobId: targetId };
+      message.fromAgentId = mappedId(ctx, "agent", message.fromAgentId) ?? message.fromAgentId;
+      message.toAgentId = mappedId(ctx, "agent", message.toAgentId);
+      upsertRow("messages", message);
+    }
     return true;
   },
 };
@@ -457,10 +497,8 @@ export const workspaceApplier: EntityApplier = {
     return !!row;
   },
   async apply(entity, ctx) {
-    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("workspace clone resolution not yet supported");
-    }
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
     const incoming = readJsonFromStaging<Record<string, unknown>>(
       ctx.stagingDir,
       `workspaces/${entity.id}/metadata.json`,
@@ -468,10 +506,16 @@ export const workspaceApplier: EntityApplier = {
     const db = getDb();
     const existing = db
       .prepare(`SELECT * FROM workspaces WHERE id = ?`)
-      .get(...sqlParams(entity.id)) as Record<string, unknown> | undefined;
+      .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
     const meta = ctx.includeSecrets
       ? incoming
       : (restoreRedacted(incoming, existing ?? null) as Record<string, unknown>);
+    meta.id = targetId;
+    meta.agentId = mappedId(ctx, "agent", meta.agentId);
+    meta.localPath = typeof existing?.localPath === "string" && existing.localPath
+      ? existing.localPath
+      : portableWorkspacePath(meta, targetId);
+    meta.isDefault = existing?.isDefault ?? 0;
     upsertRow("workspaces", meta);
 
     // Restore file tree if it was included in the export.
@@ -520,38 +564,57 @@ export const agentApplier: EntityApplier = {
     }
   },
   async apply(entity, ctx) {
-    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("agent clone resolution not yet supported");
-    }
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
 
     const rawIncoming = readJsonFromStaging<OpenClawAgentEntry>(
       ctx.stagingDir,
       `agents/${entity.id}/config.json`,
     );
+    const wsRowPath = join(ctx.stagingDir, "agents", entity.id, "workspace-row.json");
+    const rawWsRow = existsSync(wsRowPath)
+      ? JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<string, unknown>
+      : null;
+    const sourceWorkspaceId = typeof rawWsRow?.id === "string" ? rawWsRow.id : null;
+    const targetWorkspaceId = sourceWorkspaceId
+      ? mappedId(ctx, "workspace", sourceWorkspaceId) ?? sourceWorkspaceId
+      : null;
+    const existingTargetWorkspace = targetWorkspaceId
+      ? getDb().prepare("SELECT * FROM workspaces WHERE id = ?")
+          .get(...sqlParams(targetWorkspaceId)) as Record<string, unknown> | undefined
+      : undefined;
+    const portableAgentWorkspace = rawWsRow && targetWorkspaceId
+      ? portableWorkspacePath(rawWsRow, targetWorkspaceId)
+      : portableWorkspacePath({ slug: targetId, name: entity.name }, targetId);
 
     // 1. Upsert openclaw.json entry -- under the shared config lock with a
     //    fresh in-lock read and a runtime snapshot refresh (#139). The raw
     //    write this replaces was invisible to the running gateway, whose next
     //    own write mirror-upserted its STALE agents list back over the freshly
     //    restored agent (restore silently reverted until restart).
-    let incoming: OpenClawAgentEntry = rawIncoming;
+    let incoming: OpenClawAgentEntry = { ...rawIncoming, id: targetId };
     await mutateConfigFile((fresh) => {
       if (!fresh.agents) fresh.agents = {};
       const agents = fresh.agents as Record<string, unknown>;
       if (!Array.isArray(agents.list)) agents.list = [];
       const list = agents.list as OpenClawAgentEntry[];
-      const existingIdx = list.findIndex((a) => a.id === entity.id);
+      const existingIdx = list.findIndex((a) => a.id === targetId);
 
       // When the export carried no secrets, restore redacted fields from the
       // live entry (or drop them) so we never overwrite a live credential with
       // the sentinel and never persist the literal sentinel.
       incoming = ctx.includeSecrets
-        ? rawIncoming
+        ? { ...rawIncoming, id: targetId }
         : (restoreRedacted(
-            rawIncoming,
+            { ...rawIncoming, id: targetId },
             existingIdx >= 0 ? list[existingIdx] : null,
           ) as OpenClawAgentEntry);
+      const liveWorkspace = existingIdx >= 0 && typeof list[existingIdx]?.workspace === "string"
+        ? list[existingIdx].workspace as string
+        : null;
+      incoming.workspace = typeof existingTargetWorkspace?.localPath === "string"
+        ? existingTargetWorkspace.localPath
+        : liveWorkspace ?? portableAgentWorkspace;
 
       if (existingIdx >= 0) {
         list[existingIdx] = incoming;
@@ -576,26 +639,20 @@ export const agentApplier: EntityApplier = {
     }
 
     // 3. Upsert workspaces table row.
-    const wsRowPath = join(
-      ctx.stagingDir,
-      "agents",
-      entity.id,
-      "workspace-row.json",
-    );
-    if (existsSync(wsRowPath)) {
-      const rawWsRow = JSON.parse(readFileSync(wsRowPath, "utf-8")) as Record<
-        string,
-        unknown
-      >;
+    if (rawWsRow && targetWorkspaceId) {
       const db = getDb();
       const existingWs = db
         .prepare(`SELECT * FROM workspaces WHERE id = ?`)
-        .get(...sqlParams(rawWsRow.id as string)) as
+        .get(...sqlParams(targetWorkspaceId)) as
         | Record<string, unknown>
         | undefined;
       const wsRow = ctx.includeSecrets
         ? rawWsRow
         : (restoreRedacted(rawWsRow, existingWs ?? null) as Record<string, unknown>);
+      wsRow.id = targetWorkspaceId;
+      wsRow.agentId = mappedId(ctx, "agent", wsRow.agentId);
+      wsRow.localPath = incoming.workspace;
+      wsRow.isDefault = existingWs?.isDefault ?? 0;
       upsertRow("workspaces", wsRow);
     }
 
@@ -634,11 +691,9 @@ export const flowApplier: EntityApplier = {
     return flowExistsLive(workspaceId, flowName);
   },
   async apply(entity, ctx) {
-    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("flow clone resolution not yet supported");
-    }
-    const { workspaceId } = splitFlowId(entity.id);
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    const { workspaceId } = splitFlowId(targetId);
     const seg = flowArchiveSegment(entity.id);
     const meta = readJsonFromStaging<{ flowPathRel: string; flowDirRel: string }>(
       ctx.stagingDir,
@@ -665,6 +720,8 @@ export const flowApplier: EntityApplier = {
         string,
         unknown
       >;
+      build.workspaceId = workspaceId;
+      build.flowName = splitFlowId(targetId).flowName;
       const newFlowPath = assertUnder(ws.localPath, meta.flowPathRel);
       const toPosix = (p: string) => p.split("\\").join("/");
       const oldFlowPath = typeof build.flowPath === "string" ? build.flowPath : "";
@@ -730,19 +787,21 @@ export const flowProviderApplier: EntityApplier = {
     return getFlowProvider(id) != null;
   },
   async apply(entity, ctx) {
-    if (ctx.resolution === "skip" && this.exists(entity.id)) return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("flow provider clone resolution not yet supported");
-    }
+    const targetId = ctx.targetId ?? entity.id;
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
     const rawRow = readJsonFromStaging<Record<string, unknown>>(
       ctx.stagingDir,
       `flowProviders/${entity.id}.json`,
     );
-    const row: Record<string, unknown> = { ...rawRow };
+    const row: Record<string, unknown> = {
+      ...rawRow,
+      id: targetId,
+      workspaceId: mappedId(ctx, "workspace", rawRow.workspaceId),
+    };
     if (!ctx.includeSecrets) {
       const existing = getDb()
         .prepare(`SELECT * FROM flow_providers WHERE id = ?`)
-        .get(...sqlParams(entity.id)) as Record<string, unknown> | undefined;
+        .get(...sqlParams(targetId)) as Record<string, unknown> | undefined;
       for (const col of ["manifestJson", "artifactJson"]) {
         if (typeof row[col] !== "string") continue;
         const incoming = safeParse(row[col] as string);
@@ -763,25 +822,189 @@ export const flowProviderApplier: EntityApplier = {
   },
 };
 
-export const projectsApplier: EntityApplier = {
-  type: "projects",
-  exists() {
-    return true;
+// ---------------------------------------------------------------------------
+// Memory Space applier
+// ---------------------------------------------------------------------------
+
+type MemorySystemBundle = {
+  slug: string;
+  workspaceId: string;
+  rootRelativeToWorkspace: string;
+  isLegacyEngram: boolean;
+  foldBinding?: { existed?: boolean; projectName?: string | null; disconnected?: true };
+};
+
+export const memorySystemApplier: EntityApplier = {
+  type: "memorySystem",
+  exists(id) {
+    return getMemorySystem(id) !== null;
   },
   async apply(entity, ctx) {
-    if (ctx.resolution === "skip") return false;
-    if (ctx.resolution === "clone") {
-      throw new Error("projects clone resolution is not supported");
+    const targetId = ctx.targetId ?? entity.id;
+    if (targetId !== entity.id) {
+      throw new Error(`renamed memory space restore is not supported: ${entity.id} -> ${targetId}`);
     }
-    const incoming = readJsonFromStaging<ProjectsBackupState>(
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    const segment = flowArchiveSegment(entity.id);
+    const bundle = readJsonFromStaging<MemorySystemBundle>(
       ctx.stagingDir,
-      "projects/easy.db.json",
+      `memorySystems/${segment}/metadata.json`,
     );
-    const previous = exportProjectsBackupState();
-    // The orchestration import transaction cannot cover easy.db, so register a
-    // compensating restore before applying. A later entity failure replays it.
-    ctx.fsUndo?.push(() => restoreProjectsBackupState(previous));
-    restoreProjectsBackupState(incoming);
+    if (bundle.slug !== entity.id) throw new Error(`memory space id mismatch: ${entity.id}`);
+    const targetWorkspaceId = mappedId(ctx, "workspace", bundle.workspaceId) ?? bundle.workspaceId;
+    const workspace = getDb().prepare("SELECT id, localPath FROM workspaces WHERE id = ?")
+      .get(...sqlParams(targetWorkspaceId)) as { id: string; localPath: string } | undefined;
+    if (!workspace) throw new Error(`memory space target workspace not found: ${targetWorkspaceId}`);
+    const targetRoot = assertUnder(workspace.localPath, bundle.rootRelativeToWorkspace);
+    if (targetRoot === resolve(workspace.localPath)) {
+      throw new Error("memory space root cannot replace the workspace root");
+    }
+    const stagedFiles = join(ctx.stagingDir, "memorySystems", segment, "files");
+    mergeDirWithUndo(ctx, targetRoot, stagedFiles);
+    for (const relPath of ["access.json", "system/access.json"]) {
+      const accessPath = assertUnder(targetRoot, relPath);
+      if (!existsSync(accessPath)) continue;
+      const access = JSON.parse(readFileSync(accessPath, "utf-8")) as Record<string, unknown>;
+      if (Array.isArray(access.owners)) {
+        access.owners = access.owners.map((id) => mappedId(ctx, "agent", id) ?? id);
+      }
+      if (access.agents && typeof access.agents === "object" && !Array.isArray(access.agents)) {
+        access.agents = Object.fromEntries(Object.entries(access.agents as Record<string, unknown>)
+          .map(([id, value]) => [id === "*" ? id : mappedId(ctx, "agent", id) ?? id, value]));
+      }
+      writeFileSync(accessPath, `${JSON.stringify(access, null, 2)}\n`, "utf-8");
+    }
+    registerMemorySystem({
+      slug: bundle.slug,
+      workspace_path: workspace.localPath,
+      system_root: targetRoot,
+      fold_project: null,
+      fold_project_id: null,
+      fold_endpoint_url: null,
+      fold_token_var: null,
+      is_legacy_engram: bundle.isLegacyEngram,
+    });
+    applySettingsToRow(bundle.slug);
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Contact-list applier
+// ---------------------------------------------------------------------------
+
+type ContactListBundle = {
+  list: Record<string, unknown>;
+  contacts: Record<string, unknown>[];
+  channels: Record<string, unknown>[];
+};
+
+export const contactListApplier: EntityApplier = {
+  type: "contactList",
+  exists(id) {
+    return getContactList(id) !== null;
+  },
+  async apply(entity, ctx) {
+    const targetId = ctx.targetId ?? entity.id;
+    if (targetId !== entity.id) {
+      throw new Error(`renamed contact-list restore is not supported: ${entity.id} -> ${targetId}`);
+    }
+    if (ctx.resolution === "skip" && this.exists(targetId)) return false;
+    const bundle = readJsonFromStaging<ContactListBundle>(
+      ctx.stagingDir,
+      `contactLists/${flowArchiveSegment(entity.id)}/bundle.json`,
+    );
+    if (String(bundle.list.id ?? "") !== entity.id) {
+      throw new Error(`contact list id mismatch: ${entity.id}`);
+    }
+    const db = getDb();
+    const contactIdMap = new Map<string, string>();
+    const channelIdMap = new Map<string, string>();
+    const targetAccountByChannelId = new Map<string, unknown>();
+    for (const contact of bundle.contacts) {
+      const sourceId = String(contact.id ?? "");
+      const existing = db.prepare("SELECT listId FROM contacts WHERE id = ?")
+        .get(...sqlParams(sourceId)) as { listId: string } | undefined;
+      contactIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
+    }
+    for (const channel of bundle.channels) {
+      const sourceId = String(channel.id ?? "");
+      const existing = db.prepare("SELECT listId, account FROM contact_channels WHERE id = ?")
+        .get(...sqlParams(sourceId)) as { listId: string; account?: unknown } | undefined;
+      channelIdMap.set(sourceId, existing && existing.listId !== targetId ? randomUUID() : sourceId);
+      if (existing?.listId === targetId) targetAccountByChannelId.set(sourceId, existing.account ?? null);
+    }
+    db.prepare("DELETE FROM contact_channels WHERE listId = ?").run(...sqlParams(targetId));
+    db.prepare("DELETE FROM contacts WHERE listId = ?").run(...sqlParams(targetId));
+    upsertRow("contact_lists", { ...bundle.list, id: targetId });
+    for (const contact of bundle.contacts) {
+      const sourceId = String(contact.id ?? "");
+      upsertRow("contacts", {
+        ...contact,
+        id: contactIdMap.get(sourceId) ?? sourceId,
+        listId: targetId,
+      });
+    }
+    for (const channel of bundle.channels) {
+      const sourceId = String(channel.id ?? "");
+      const sourceContactId = String(channel.contactId ?? "");
+      upsertRow("contact_channels", {
+        ...channel,
+        id: channelIdMap.get(sourceId) ?? sourceId,
+        contactId: contactIdMap.get(sourceContactId) ?? sourceContactId,
+        listId: targetId,
+        account: targetAccountByChannelId.get(sourceId) ?? null,
+        notifyVia: null,
+      });
+    }
+    for (const channel of bundle.channels) {
+      if (typeof channel.notifyVia === "string" && channel.notifyVia) {
+        db.prepare("UPDATE contact_channels SET notifyVia = ? WHERE id = ?")
+          .run(...sqlParams(
+            channelIdMap.get(channel.notifyVia) ?? channel.notifyVia,
+            channelIdMap.get(String(channel.id ?? "")) ?? channel.id,
+          ));
+      }
+    }
+    return true;
+  },
+};
+
+type ScheduledTaskBundle = {
+  job: PortableScheduledTask;
+  requiresDeliveryReconnect: boolean;
+};
+
+export const scheduledTaskApplier: EntityApplier = {
+  type: "scheduledTask",
+  exists(id) {
+    return getScheduledTaskAdapter().getJob(id) !== undefined;
+  },
+  async apply(entity, ctx) {
+    const adapter = getScheduledTaskAdapter();
+    const targetId = ctx.targetId ?? entity.id;
+    const previous = adapter.getJob(targetId);
+    if (ctx.resolution === "skip" && previous) return false;
+    const bundle = readJsonFromStaging<ScheduledTaskBundle>(
+      ctx.stagingDir,
+      `scheduledTasks/${flowArchiveSegment(entity.id)}/task.json`,
+    );
+    if (bundle.job.id !== entity.id) throw new Error(`scheduled task id mismatch: ${entity.id}`);
+    if (ctx.fsUndo) {
+      const snapshot = previous ? structuredClone(previous) : null;
+      ctx.fsUndo.push(async () => {
+        if (snapshot) await adapter.restorePortable(snapshot, { overwrite: true });
+        else await adapter.remove(targetId);
+      });
+    }
+    const job = structuredClone(bundle.job);
+    job.id = targetId;
+    job.agentId = mappedId(ctx, "agent", job.agentId) ?? undefined;
+    if (typeof job.sessionTarget === "string" && job.sessionTarget.startsWith("session:")) {
+      const sourceSession = job.sessionTarget.slice("session:".length);
+      job.sessionTarget = `session:${mappedId(ctx, "chat", sourceSession) ?? sourceSession}`;
+    }
+    await adapter.restorePortable(job, { overwrite: Boolean(previous) });
     return true;
   },
 };
@@ -798,7 +1021,11 @@ const appliers: Record<EntityType, EntityApplier | null> = {
   job: jobApplier,
   flow: flowApplier,
   flowProvider: flowProviderApplier,
-  projects: projectsApplier,
+  memorySystem: memorySystemApplier,
+  scheduledTask: scheduledTaskApplier,
+  contactList: contactListApplier,
+  chat: null,
+  projects: null,
 };
 
 export function getApplier(type: EntityType): EntityApplier {
@@ -810,5 +1037,5 @@ export function getApplier(type: EntityType): EntityApplier {
 }
 
 export function hasApplier(type: EntityType): boolean {
-  return appliers[type] !== null;
+  return appliers[type] != null;
 }

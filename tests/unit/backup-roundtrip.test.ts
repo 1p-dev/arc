@@ -14,13 +14,17 @@ import {
   importStagingDir,
   onPartUploaded,
   previewImport,
+  planImport,
   applyImport,
 } from "../../plugin/src/backup/import.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { DEFAULT_PROJECT_ID, bulkMembership, linkEntity } from "../../plugin/src/projects.js";
 
 let tmpDir: string;
 let wsDir: string;
 let flowDir: string;
 let flowPath: string;
+const prevWorkspaceBaseEnv = process.env.WORKSPACE_BASE_PATH;
 
 const FLOW_MD = `# Flow: urgent-request-routing
 
@@ -40,6 +44,8 @@ beforeEach(() => {
   // Keep the DB under a nested dir so dataDir() (its parent) is a clean root for
   // backups/exports + backups/imports.
   setDbPathForTests(nodePath.join(tmpDir, "data", "test.db"));
+  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
+  process.env.WORKSPACE_BASE_PATH = nodePath.join(tmpDir, "target-workspaces");
   wsDir = nodePath.join(tmpDir, "ws-local");
   flowDir = nodePath.join(wsDir, "flows", "myflow");
   flowPath = nodePath.join(flowDir, "FLOW.md");
@@ -51,7 +57,11 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
+  closeEasyDb();
   setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  if (prevWorkspaceBaseEnv === undefined) delete process.env.WORKSPACE_BASE_PATH;
+  else process.env.WORKSPACE_BASE_PATH = prevWorkspaceBaseEnv;
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -66,6 +76,8 @@ function seedWorkspace(): void {
     `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
   ).run("ws_1", "ws1", "WS One", null, wsDir, now, now);
+  linkEntity("workspace", "ws_1", DEFAULT_PROJECT_ID);
+  linkEntity("flow", "ws_1::urgent-request-routing", DEFAULT_PROJECT_ID);
 }
 
 function runExport(): Promise<ExportRecord> {
@@ -73,6 +85,7 @@ function runExport(): Promise<ExportRecord> {
     try {
       startExport({
         selection: { flows: "all", workspaces: "all" },
+        scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
         flags: {
           includeDependencies: true,
           includeWorkspaceFiles: false,
@@ -140,18 +153,23 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     // --- Apply ---
     const result = await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
     expect(result.applied).toBeGreaterThanOrEqual(2);
+    expect(bulkMembership("workspace")["ws_1"]).toEqual([DEFAULT_PROJECT_ID]);
+    expect(bulkMembership("flow")["ws_1::urgent-request-routing"]).toEqual([DEFAULT_PROJECT_ID]);
 
     // workspace row restored
     const wsRow = db
       .prepare(`SELECT id, localPath FROM workspaces WHERE id = ?`)
       .get("ws_1") as { id: string; localPath: string } | undefined;
     expect(wsRow?.id).toBe("ws_1");
+    expect(wsRow?.localPath).not.toBe(wsDir);
+    const restoredFlowDir = nodePath.join(wsRow!.localPath, "flows", "myflow");
+    const restoredFlowPath = nodePath.join(restoredFlowDir, "FLOW.md");
 
     // flow source restored byte-exact; sourceHash preserved (so triggers survive)
-    expect(nodeFs.existsSync(flowPath)).toBe(true);
-    expect(nodeFs.readFileSync(flowPath, "utf-8")).toBe(FLOW_MD);
-    expect(nodeFs.readFileSync(nodePath.join(flowDir, "notes.txt"), "utf-8")).toBe("side file");
-    expect(computeFlowSourceHash(flowPath)).toBe(originalSourceHash);
+    expect(nodeFs.existsSync(restoredFlowPath)).toBe(true);
+    expect(nodeFs.readFileSync(restoredFlowPath, "utf-8")).toBe(FLOW_MD);
+    expect(nodeFs.readFileSync(nodePath.join(restoredFlowDir, "notes.txt"), "utf-8")).toBe("side file");
+    expect(computeFlowSourceHash(restoredFlowPath)).toBe(originalSourceHash);
 
     // flow build row restored, re-pathed to this host
     const restoredBuild = getLatestSuccessfulFlowBuild({
@@ -160,7 +178,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     });
     expect(restoredBuild).not.toBeNull();
     expect(restoredBuild?.sourceHash).toBe(originalSourceHash);
-    expect(restoredBuild?.flowPath).toBe(flowPath);
+    expect(restoredBuild?.flowPath).toBe(restoredFlowPath);
   });
 
   it("rejects clone resolution and re-validates integrity at apply time", async () => {
@@ -185,6 +203,16 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     }
 
     await previewImport(imp.id); // extracts + validates OK, status -> previewed
+
+    const reviewed = planImport(imp.id, { perEntity: {}, missingDeps: "abort" });
+    expect(reviewed).not.toBeNull();
+    getDb().prepare("DELETE FROM workspaces WHERE id = ?").run("ws_1");
+    await expect(applyImport(imp.id, {
+      perEntity: {},
+      missingDeps: "abort",
+      expectedPlan: reviewed!,
+    })).rejects.toThrow(/changed after review/i);
+    seedWorkspace();
 
     // clone is rejected up-front, before any write.
     await expect(

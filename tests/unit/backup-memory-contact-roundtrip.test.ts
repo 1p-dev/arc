@@ -1,0 +1,366 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as nodeFs from "node:fs";
+import * as nodeOs from "node:os";
+import * as nodePath from "node:path";
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, dataDir, getDb, setDbPathForTests, sqlParams } from "../../plugin/src/db.js";
+import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import {
+  applyImport,
+  createImportRecord,
+  importStagingDir,
+  onPartUploaded,
+  previewImport,
+} from "../../plugin/src/backup/import.js";
+import {
+  getMemorySystem,
+  registerMemorySystem,
+  writeSettings,
+} from "../../plugin/src/memory-systems.js";
+import {
+  addChannel,
+  createContact,
+  createContactList,
+  getContactList,
+  listAllContacts,
+} from "../../plugin/src/runtime/contacts.js";
+import {
+  DEFAULT_PROJECT_ID,
+  bulkMembership,
+  deleteLinksForEntity,
+  linkEntity,
+} from "../../plugin/src/projects.js";
+import {
+  configureScheduledTaskAdapter,
+  type PortableScheduledTask,
+} from "../../plugin/src/backup/scheduled-task-adapter.js";
+import { memorySystemApplier, scheduledTaskApplier } from "../../plugin/src/backup/apply.js";
+import { flowArchiveSegment } from "../../plugin/src/backup/pack.js";
+
+let directory = "";
+let workspaceRoot = "";
+let memoryRoot = "";
+let scheduledTasks: Map<string, PortableScheduledTask>;
+
+beforeEach(() => {
+  directory = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-memory-contact-"));
+  setDbPathForTests(nodePath.join(directory, "data", "orchestration.db"));
+  setEasyDbPathForTests(nodePath.join(directory, "easy.db"));
+  scheduledTasks = new Map([
+    ["task-research", {
+      id: "task-research",
+      name: "Research reminder",
+      enabled: true,
+      schedule: { kind: "cron", expr: "0 9 * * 1" },
+      sessionTarget: "main",
+      wakeMode: "now",
+      payload: { kind: "systemEvent", text: "Review research" },
+      delivery: { mode: "announce", channel: "telegram", accountId: "source-account" },
+      createdAtMs: 1,
+      updatedAtMs: 2,
+      state: { nextRunAtMs: 999, attemptCount: 3 },
+    }],
+  ]);
+  configureScheduledTaskAdapter({
+    list: async () => [...scheduledTasks.values()],
+    getJob: (id) => scheduledTasks.get(id),
+    restorePortable: async (job) => {
+      const restored = structuredClone(job);
+      scheduledTasks.set(job.id, restored);
+      return restored;
+    },
+    remove: async (id) => ({ removed: scheduledTasks.delete(id) }),
+  });
+  workspaceRoot = nodePath.join(directory, "workspace");
+  memoryRoot = nodePath.join(workspaceRoot, "memories", "research");
+  nodeFs.mkdirSync(nodePath.join(memoryRoot, "system"), { recursive: true });
+  nodeFs.mkdirSync(nodePath.join(memoryRoot, "memory", "concepts"), { recursive: true });
+  nodeFs.mkdirSync(nodePath.join(memoryRoot, ".cache"), { recursive: true });
+  nodeFs.writeFileSync(nodePath.join(memoryRoot, "README.md"), "# Research\n\n## Summary\nPortable memory.\n");
+  nodeFs.writeFileSync(nodePath.join(memoryRoot, "READ.md"), "Read carefully.\n");
+  nodeFs.writeFileSync(nodePath.join(memoryRoot, "WRITE.md"), "Write carefully.\n");
+  nodeFs.writeFileSync(
+    nodePath.join(memoryRoot, "system", "access.json"),
+    JSON.stringify({
+      audience: "internal",
+      owners: ["main"],
+      agents: {
+        "*": { r: false, w: false, s: false },
+        main: { r: true, w: true, s: true },
+      },
+    }),
+  );
+  nodeFs.writeFileSync(nodePath.join(memoryRoot, "memory", "concepts", "portable.md"), "durable\n");
+  nodeFs.writeFileSync(nodePath.join(memoryRoot, ".cache", "index.bin"), "transient\n");
+  writeSettings(memoryRoot, {
+    sleep: { threshold_files: 7, threshold_minutes: 45, enabled: true },
+    memory_write_skill: "memory-style-research",
+    zones: null,
+  });
+
+  const now = new Date().toISOString();
+  getDb().prepare(
+    `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+  ).run(...sqlParams("workspace-research", "research", "Research", null, workspaceRoot, now, now));
+  linkEntity("workspace", "workspace-research", DEFAULT_PROJECT_ID);
+  registerMemorySystem({
+    slug: "research",
+    workspace_path: workspaceRoot,
+    system_root: memoryRoot,
+    fold_project: "source-fold-project",
+    fold_project_id: "fold-project-id",
+    fold_endpoint_url: "https://fold.invalid",
+    fold_token_var: "FOLD_TOKEN",
+  });
+
+  createContactList({ id: "list-research", name: "Research contacts" });
+  createContact({
+    id: "contact-alice",
+    listId: "list-research",
+    displayName: "Alice",
+    kind: "external",
+    tags: ["research"],
+  });
+  addChannel({
+    id: "channel-alice-email",
+    contactId: "contact-alice",
+    channel: "email",
+    address: "alice@example.invalid", // pii-ok (test fixture)
+    account: "target-owned-account",
+    verified: true,
+  });
+  linkEntity("scheduled_task", "task-research", DEFAULT_PROJECT_ID);
+});
+
+afterEach(() => {
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  configureScheduledTaskAdapter(null);
+  nodeFs.rmSync(directory, { recursive: true, force: true });
+});
+
+function runExport(): Promise<ExportRecord> {
+  return new Promise((resolve, reject) => {
+    startExport({
+      selection: {
+        memorySystems: ["research"],
+        contactLists: ["list-research"],
+        scheduledTasks: ["task-research"],
+      },
+      scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
+      flags: {
+        includeDependencies: true,
+        includeWorkspaceFiles: false,
+        includeSecrets: false,
+      },
+      actor: "tester",
+      platformVersion: "test",
+      onPartFinalized: async ({ filename }) => ({ serveToken: `token-${filename}` }), // secret-scan-ok
+      onComplete: (record) => {
+        if (record.status === "ready") resolve(record);
+        else reject(new Error(record.error ?? "export failed"));
+      },
+    });
+  });
+}
+
+describe("Memory Space and contact-list backup V2", () => {
+  it("round-trips portable content, disconnects Fold, and restores project links", async () => {
+    const record = await runExport();
+    const exportDir = nodePath.join(dataDir(), "backups", "exports", record.id);
+    const importRecord = createImportRecord("tester");
+    const staging = importStagingDir(importRecord.id);
+    for (const part of nodeFs.readdirSync(exportDir).filter((name) => name.endsWith(".zip"))) {
+      const target = nodePath.join(staging, part);
+      nodeFs.copyFileSync(nodePath.join(exportDir, part), target);
+      await onPartUploaded(importRecord.id, target, part);
+    }
+
+    getDb().prepare("DELETE FROM memory_systems WHERE slug = ?").run("research");
+    getDb().prepare("DELETE FROM contact_channels WHERE listId = ?").run("list-research");
+    getDb().prepare("DELETE FROM contacts WHERE listId = ?").run("list-research");
+    getDb().prepare("DELETE FROM contact_lists WHERE id = ?").run("list-research");
+    createContactList({ id: "list-other", name: "Other contacts" });
+    createContact({
+      id: "contact-alice",
+      listId: "list-other",
+      displayName: "Different Alice",
+      kind: "external",
+    });
+    addChannel({
+      id: "channel-alice-email",
+      contactId: "contact-alice",
+      channel: "email",
+      address: "different@example.invalid", // pii-ok (test fixture)
+    });
+    deleteLinksForEntity("memory", "research");
+    deleteLinksForEntity("contact_list", "list-research");
+    deleteLinksForEntity("scheduled_task", "task-research");
+    scheduledTasks.delete("task-research");
+    nodeFs.rmSync(memoryRoot, { recursive: true, force: true });
+    const targetWorkspaceRoot = nodePath.join(directory, "target-workspace");
+    nodeFs.mkdirSync(targetWorkspaceRoot, { recursive: true });
+    getDb().prepare("UPDATE workspaces SET localPath = ? WHERE id = ?")
+      .run(...sqlParams(targetWorkspaceRoot, "workspace-research"));
+
+    const diff = await previewImport(importRecord.id);
+    expect(diff.schemaVersion).toBe(2);
+    expect(diff.projectMappings).toEqual([
+      expect.objectContaining({
+        sourceProjectId: DEFAULT_PROJECT_ID,
+        targetProjectId: DEFAULT_PROJECT_ID,
+        status: "automatic",
+      }),
+    ]);
+    expect(diff.entities.map((entity) => entity.type)).toEqual(
+      expect.arrayContaining(["workspace", "memorySystem", "contactList"]),
+    );
+    expect(nodeFs.existsSync(nodePath.join(staging, "memorySystems"))).toBe(true);
+    expect(nodeFs.readFileSync(nodePath.join(staging, "manifest.json"), "utf-8"))
+      .not.toContain("FOLD_TOKEN");
+    expect(nodeFs.readFileSync(
+      nodePath.join(staging, "contactLists", flowArchiveSegment("list-research"), "bundle.json"),
+      "utf-8",
+    )).not.toContain("target-owned-account");
+
+    const result = await applyImport(importRecord.id, { perEntity: {}, missingDeps: "abort" });
+    expect(result.applied).toBeGreaterThanOrEqual(2);
+    const restoredMemoryRoot = nodePath.join(targetWorkspaceRoot, "memories", "research");
+    expect(nodeFs.readFileSync(nodePath.join(restoredMemoryRoot, "memory", "concepts", "portable.md"), "utf-8"))
+      .toBe("durable\n");
+    expect(nodeFs.existsSync(nodePath.join(restoredMemoryRoot, ".cache", "index.bin"))).toBe(false);
+    expect(getMemorySystem("research")).toMatchObject({
+      fold_project: null,
+      fold_project_id: null,
+      fold_endpoint_url: null,
+      fold_token_var: null,
+      threshold_files: 7,
+      threshold_minutes: 45,
+    });
+    expect(getContactList("list-research")?.name).toBe("Research contacts");
+    expect(listAllContacts({ listId: "list-research" })).toEqual([
+      expect.objectContaining({
+        displayName: "Alice",
+        channels: [expect.objectContaining({
+          address: "alice@example.invalid", // pii-ok (test fixture)
+          account: null,
+        })],
+      }),
+    ]);
+    expect(listAllContacts({ listId: "list-research" })[0]?.id).not.toBe("contact-alice");
+    expect(listAllContacts({ listId: "list-research" })[0]?.channels[0]?.id)
+      .not.toBe("channel-alice-email");
+    expect(bulkMembership("memory").research).toEqual([DEFAULT_PROJECT_ID]);
+    expect(bulkMembership("contact_list")["list-research"]).toEqual([DEFAULT_PROJECT_ID]);
+    expect(scheduledTasks.get("task-research")).toMatchObject({
+      enabled: false,
+      delivery: { mode: "announce", channel: "telegram" },
+      state: { attemptCount: 3 },
+    });
+    expect(JSON.stringify(scheduledTasks.get("task-research"))).not.toContain("source-account");
+    expect(bulkMembership("scheduled_task")["task-research"]).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("rewrites scheduled-task identity, agent and persistent session targets", async () => {
+    const sourceId = "source-task";
+    const stagingDir = nodePath.join(directory, "scheduled-stage");
+    const taskDir = nodePath.join(stagingDir, "scheduledTasks", flowArchiveSegment(sourceId));
+    nodeFs.mkdirSync(taskDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(taskDir, "task.json"), JSON.stringify({
+      job: {
+        id: sourceId,
+        name: "Mapped task",
+        agentId: "source-agent",
+        sessionTarget: "session:source-session",
+        enabled: true,
+      },
+      requiresDeliveryReconnect: false,
+    }));
+
+    await scheduledTaskApplier.apply({
+      type: "scheduledTask",
+      id: sourceId,
+      name: "Mapped task",
+      path: `scheduledTasks/${flowArchiveSegment(sourceId)}/task.json`,
+      sha256: "",
+      bytes: 0,
+      deps: ["agent:source-agent"],
+      partNumber: 1,
+      addedBy: "selection",
+    }, {
+      stagingDir,
+      resolution: "overwrite",
+      includeSecrets: false,
+      targetId: "target-task",
+      entityIdMap: {
+        "agent:source-agent": "target-agent",
+        "chat:source-session": "target-session",
+      },
+    });
+
+    expect(scheduledTasks.get("source-task")).toBeUndefined();
+    expect(scheduledTasks.get("target-task")).toMatchObject({
+      id: "target-task",
+      agentId: "target-agent",
+      sessionTarget: "session:target-session",
+    });
+  });
+
+  it("rewrites Memory Space access rows to mapped agent ids", async () => {
+    const slug = "mapped-access";
+    const stagingDir = nodePath.join(directory, "memory-stage");
+    const segment = flowArchiveSegment(slug);
+    const memoryFilesDir = nodePath.join(stagingDir, "memorySystems", segment, "files");
+    const filesDir = nodePath.join(memoryFilesDir, "system");
+    nodeFs.mkdirSync(filesDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(memoryFilesDir, "README.md"), "# Mapped access\n");
+    nodeFs.writeFileSync(nodePath.join(memoryFilesDir, "READ.md"), "Read.\n");
+    nodeFs.writeFileSync(nodePath.join(memoryFilesDir, "WRITE.md"), "Write.\n");
+    nodeFs.writeFileSync(
+      nodePath.join(stagingDir, "memorySystems", segment, "metadata.json"),
+      JSON.stringify({
+        slug,
+        workspaceId: "workspace-research",
+        rootRelativeToWorkspace: "memories/mapped-access",
+        isLegacyEngram: false,
+      }),
+    );
+    nodeFs.writeFileSync(nodePath.join(filesDir, "access.json"), JSON.stringify({
+      audience: "internal",
+      owners: ["source-agent"],
+      agents: {
+        "*": { r: false, w: false, s: false },
+        "source-agent": { r: true, w: true, s: true },
+      },
+    }));
+
+    await memorySystemApplier.apply({
+      type: "memorySystem",
+      id: slug,
+      name: "Mapped access",
+      path: `memorySystems/${segment}/metadata.json`,
+      sha256: "",
+      bytes: 0,
+      deps: ["workspace:workspace-research"],
+      partNumber: 1,
+      addedBy: "selection",
+    }, {
+      stagingDir,
+      resolution: "overwrite",
+      includeSecrets: false,
+      entityIdMap: { "agent:source-agent": "target-agent" },
+    });
+
+    const access = JSON.parse(nodeFs.readFileSync(
+      nodePath.join(workspaceRoot, "memories", "mapped-access", "system", "access.json"),
+      "utf-8",
+    )) as { owners: string[]; agents: Record<string, unknown> };
+    expect(access.owners).toEqual(["target-agent"]);
+    expect(access.agents).toHaveProperty("target-agent");
+    expect(access.agents).not.toHaveProperty("source-agent");
+  });
+});

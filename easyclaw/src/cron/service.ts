@@ -34,6 +34,10 @@ export class CronService {
     return await ops.add(this.state, input);
   }
 
+  async restorePortable(input: CronJob, opts: { overwrite: boolean }) {
+    return await ops.restorePortable(this.state, input, opts);
+  }
+
   async update(id: string, patch: CronJobPatch) {
     return await ops.update(this.state, id, patch);
   }

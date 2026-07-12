@@ -302,6 +302,52 @@ export async function add(state: CronServiceState, input: CronJobCreate) {
   });
 }
 
+/** Trusted backup restore seam. It validates the portable definition through
+ * the same create path, preserves the requested stable id, discards ephemeral
+ * run state, persists atomically, and rearms the live scheduler. */
+export async function restorePortable(
+  state: CronServiceState,
+  input: CronJob,
+  opts: { overwrite: boolean },
+) {
+  return await locked(state, async () => {
+    warnIfDisabled(state, "restore");
+    await ensureLoaded(state);
+    const id = typeof input.id === "string" ? input.id.trim() : "";
+    if (!id) throw new Error("cron restore requires a stable id");
+    const existingIndex = state.store?.jobs.findIndex((job) => job.id === id) ?? -1;
+    if (existingIndex >= 0 && !opts.overwrite) throw new Error("cron job already exists");
+
+    const {
+      id: _id,
+      createdAtMs,
+      updatedAtMs,
+      state: portableState,
+      ...createFields
+    } = structuredClone(input);
+    const normalizedInput = normalizeCronCreateDeliveryInput(createFields as CronJobCreate);
+    const job = createJob(state, normalizedInput);
+    job.id = id;
+    if (Number.isFinite(createdAtMs)) job.createdAtMs = createdAtMs;
+    if (Number.isFinite(updatedAtMs)) job.updatedAtMs = updatedAtMs;
+    if (typeof portableState?.attemptCount === "number") {
+      job.state.attemptCount = portableState.attemptCount;
+    }
+    if (!state.store) throw new Error("cron store unavailable");
+    if (existingIndex >= 0) state.store.jobs[existingIndex] = job;
+    else state.store.jobs.push(job);
+    recomputeNextRuns(state);
+    await persist(state);
+    armTimer(state);
+    emit(state, {
+      jobId: job.id,
+      action: existingIndex >= 0 ? "updated" : "added",
+      nextRunAtMs: job.state.nextRunAtMs,
+    });
+    return job;
+  });
+}
+
 export async function update(state: CronServiceState, id: string, patch: CronJobPatch) {
   return await locked(state, async () => {
     warnIfDisabled(state, "update");

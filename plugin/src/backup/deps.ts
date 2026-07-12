@@ -8,6 +8,8 @@ export interface ResolvedEntity {
   type: EntityType;
   id: string;
   name: string;
+  addedBy: "selection" | "dependency";
+  dependencyReason?: string;
 }
 
 /**
@@ -22,6 +24,9 @@ export interface ResolvedEntity {
 export async function resolveSelection(
   selection: Selection,
   includeDependencies: boolean,
+  options: {
+    eligibleIds?: Partial<Record<EntityType, Set<string>>>;
+  } = {},
 ): Promise<ResolvedEntity[]> {
   // Reject unknown selection keys instead of silently ignoring them (the old
   // hardcoded list dropped any type it didn't enumerate).
@@ -45,37 +50,56 @@ export async function resolveSelection(
     const ids = selection[key];
     if (ids === "all") {
       const packer = getPacker(type);
-      for (const item of await packer.list("all")) {
+      const scopedIds = options.eligibleIds?.[type];
+      const items = scopedIds
+        ? await packer.list([...scopedIds])
+        : await packer.list("all");
+      for (const item of items) {
         queue.push({ type, id: item.id });
       }
     } else if (Array.isArray(ids) && ids.length > 0) {
+      const scopedIds = options.eligibleIds?.[type];
+      const invalid = scopedIds ? ids.find((id) => !scopedIds.has(id)) : undefined;
+      if (invalid) throw new Error(`backup: ${type} '${invalid}' is outside the selected project scope`);
       for (const id of ids) queue.push({ type, id });
     }
   }
+  const selectedKeys = new Set(queue.map(({ type, id }) => `${type}:${id}`));
+  const dependencyReasons = new Map<string, string>();
 
   // BFS expansion with dependency-order emission (via DFS post-order).
   const visiting = new Set<string>();
 
-  async function visit(type: EntityType, id: string): Promise<void> {
+  async function visit(type: EntityType, id: string, requiredBy?: string): Promise<void> {
     const key = `${type}:${id}`;
     if (seen.has(key)) return;
     if (visiting.has(key)) return; // cycle guard
     if (!hasPacker(type)) return;
     visiting.add(key);
+    if (requiredBy && !selectedKeys.has(key) && !dependencyReasons.has(key)) {
+      dependencyReasons.set(key, `required by ${requiredBy}`);
+    }
 
     if (includeDependencies) {
       const deps = await getPacker(type).deps(id);
       for (const dep of deps) {
         const parsed = parseDepId(dep);
         if (!parsed) continue;
-        await visit(parsed.type, parsed.id);
+        await visit(parsed.type, parsed.id, key);
       }
     }
 
     const [item] = await getPacker(type).list([id]);
     seen.add(key);
     visiting.delete(key);
-    result.push({ type, id, name: item?.name ?? id });
+    const dependencyReason = dependencyReasons.get(key);
+    result.push({
+      type,
+      id,
+      name: item?.name ?? id,
+      addedBy: selectedKeys.has(key) ? "selection" : "dependency",
+      ...(dependencyReason ? { dependencyReason } : {}),
+    });
   }
 
   for (const { type, id } of queue) {

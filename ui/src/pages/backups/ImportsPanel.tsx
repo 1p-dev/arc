@@ -3,15 +3,28 @@ import { Upload, CheckCircle2, AlertCircle, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useGateway } from "@/gateway/hooks";
 import {
   useBackupApi,
   type CollisionResolution,
   type EntityDiff,
   type ImportDiff,
+  type ImportPlan,
   type ImportRecord,
+  type ImportResolution,
 } from "@/gateway/backupApi";
 import { toast } from "sonner";
+import { useProject } from "@/contexts/ProjectContext";
 
 interface UploadSlot {
   file: File;
@@ -23,11 +36,19 @@ interface UploadSlot {
 export default function ImportsPanel() {
   const api = useBackupApi();
   const gateway = useGateway();
+  const { projects } = useProject();
   const [importId, setImportId] = useState<string | null>(null);
   const [status, setStatus] = useState<ImportRecord | null>(null);
   const [slots, setSlots] = useState<UploadSlot[]>([]);
   const [diff, setDiff] = useState<ImportDiff | null>(null);
   const [resolutions, setResolutions] = useState<Record<string, CollisionResolution>>({});
+  const [selectedEntities, setSelectedEntities] = useState<Set<string>>(new Set());
+  const [projectIdMap, setProjectIdMap] = useState<Record<string, string>>({});
+  const [projectCreateNames, setProjectCreateNames] = useState<Record<string, string>>({});
+  const [entityIdMap, setEntityIdMap] = useState<Record<string, string>>({});
+  const [targetProjectId, setTargetProjectId] = useState("");
+  const [linkExisting, setLinkExisting] = useState<Set<string>>(new Set());
+  const [reviewedPlan, setReviewedPlan] = useState<{ key: string; plan: ImportPlan } | null>(null);
   const [applying, setApplying] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -37,6 +58,13 @@ export default function ImportsPanel() {
     setSlots([]);
     setDiff(null);
     setResolutions({});
+    setSelectedEntities(new Set());
+    setProjectIdMap({});
+    setProjectCreateNames({});
+    setEntityIdMap({});
+    setTargetProjectId("");
+    setLinkExisting(new Set());
+    setReviewedPlan(null);
   };
 
   const pollStatus = useCallback(async () => {
@@ -46,7 +74,12 @@ export default function ImportsPanel() {
   }, [api, importId]);
 
   useEffect(() => {
-    if (!importId || status?.status === "applied" || status?.status === "failed") return;
+    if (
+      !importId ||
+      status?.status === "applied" ||
+      status?.status === "failed" ||
+      status?.status === "needs_attention"
+    ) return;
     const t = setInterval(pollStatus, 2000);
     return () => clearInterval(t);
   }, [importId, status?.status, pollStatus]);
@@ -111,6 +144,18 @@ export default function ImportsPanel() {
     try {
       const d = await api.previewImport(importId);
       setDiff(d);
+      setReviewedPlan(null);
+      setSelectedEntities(new Set(d.entities.map((entity) => `${entity.type}:${entity.id}`)));
+      setProjectIdMap(Object.fromEntries(
+        d.projectMappings
+          .filter((mapping) => mapping.status === "automatic" || mapping.status === "create")
+          .flatMap((mapping) => mapping.targetProjectId
+            ? [[mapping.sourceProjectId, mapping.targetProjectId] as const]
+            : []),
+      ));
+      setProjectCreateNames(Object.fromEntries(
+        d.projects.map((project) => [project.sourceId, project.name]),
+      ));
       // Merge, never destroy: default every COLLISION to "skip" so an import
       // leaves existing items untouched. New items are created regardless;
       // overwriting an existing item is an explicit per-item opt-in.
@@ -143,8 +188,8 @@ export default function ImportsPanel() {
     setApplying(true);
     try {
       const result = await api.applyImport(importId, {
-        perEntity: resolutions,
-        missingDeps: "skip",
+        ...currentResolution(),
+        ...(reviewedPlan?.key === planKey ? { expectedPlan: reviewedPlan.plan } : {}),
       });
       toast.success(`Applied ${result.applied}, skipped ${result.skipped}`);
       await pollStatus();
@@ -152,6 +197,35 @@ export default function ImportsPanel() {
       toast.error(err instanceof Error ? err.message : String(err));
     } finally {
       setApplying(false);
+    }
+  };
+
+  const currentResolution = (): ImportResolution => ({
+    perEntity: resolutions,
+    missingDeps: "skip",
+    selectedEntityKeys: [...selectedEntities].sort(),
+    projectIdMap,
+    projectCreateNames,
+    entityIdMap,
+    ...(targetProjectId ? { targetProjectId } : {}),
+    linkExistingToProjects: [...linkExisting].sort(),
+  });
+  const planKey = JSON.stringify(currentResolution());
+  const currentPlan = reviewedPlan?.key === planKey ? reviewedPlan.plan : null;
+  const mappingsIncomplete = diff?.projectMappings.some(
+    (mapping) => !projectIdMap[mapping.sourceProjectId],
+  ) ?? false;
+  const runPlan = async () => {
+    if (!importId) return;
+    try {
+      const plan = await api.planImport(importId, currentResolution());
+      if (!plan) {
+        toast.info("Legacy V1 imports use the target-project fallback instead of a V2 graph plan");
+        return;
+      }
+      setReviewedPlan({ key: planKey, plan });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -246,10 +320,80 @@ export default function ImportsPanel() {
             entities={diff.entities}
             resolutions={resolutions}
             setResolutions={setResolutions}
+            selected={selectedEntities}
+            setSelected={setSelectedEntities}
+            linkExisting={linkExisting}
+            setLinkExisting={setLinkExisting}
+            entityIdMap={entityIdMap}
+            setEntityIdMap={setEntityIdMap}
           />
+          {(diff.projectMappings.length > 0 || diff.requiresTargetProject) && (
+            <>
+              <Separator className="my-4" />
+              <ProjectMappings
+                diff={diff}
+                projects={projects}
+                projectIdMap={projectIdMap}
+                setProjectIdMap={setProjectIdMap}
+                createNames={projectCreateNames}
+                setCreateNames={setProjectCreateNames}
+                targetProjectId={targetProjectId}
+                setTargetProjectId={setTargetProjectId}
+              />
+            </>
+          )}
           <Separator className="my-4" />
+          {diff.schemaVersion === 2 && (
+            <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm mb-4">
+              {currentPlan ? (
+                <div className="space-y-1">
+                  <div className="font-medium">Exact import plan</div>
+                  <div className="text-xs text-muted-foreground">
+                    {currentPlan.entities.filter((entity) => entity.operation === "create").length} create ·{" "}
+                    {currentPlan.entities.filter((entity) => entity.operation === "overwrite").length} overwrite ·{" "}
+                    {currentPlan.entities.filter((entity) => entity.operation === "keep").length} use existing ·{" "}
+                    {currentPlan.entities.filter((entity) => entity.operation === "skip").length} skip ·{" "}
+                    {currentPlan.memberships.length} project link changes
+                  </div>
+                  {currentPlan.entities.some((entity) => entity.addedBy === "dependency") && (
+                    <div className="text-xs text-muted-foreground">
+                      Required dependencies are included and labelled in this reviewed plan.
+                    </div>
+                  )}
+                  {currentPlan.warnings.map((warning, index) => (
+                    <div key={`${warning.code}-${index}`} className={warning.blocking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                      {warning.code}: {warning.entityKey ?? warning.sourceProjectId ?? "archive"}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-xs text-muted-foreground">
+                  Review the server-generated plan after choosing resources, mappings and collision actions.
+                </div>
+              )}
+            </div>
+          )}
           <div className="flex items-center gap-2">
-            <Button onClick={runApply} disabled={applying || !diff.schemaVersionOk}>
+            {diff.schemaVersion === 2 && (
+              <Button
+                variant="outline"
+                onClick={runPlan}
+                disabled={selectedEntities.size === 0 || mappingsIncomplete}
+              >
+                {currentPlan ? "Plan reviewed" : "Review exact plan"}
+              </Button>
+            )}
+            <Button
+              onClick={runApply}
+              disabled={
+                applying ||
+                !diff.schemaVersionOk ||
+                selectedEntities.size === 0 ||
+                mappingsIncomplete ||
+                (diff.requiresTargetProject && !targetProjectId) ||
+                (diff.schemaVersion === 2 && (!currentPlan || currentPlan.warnings.some((warning) => warning.blocking)))
+              }
+            >
               {applying ? "Applying…" : "Apply Import"}
             </Button>
           </div>
@@ -263,10 +407,22 @@ function DiffTable({
   entities,
   resolutions,
   setResolutions,
+  selected,
+  setSelected,
+  linkExisting,
+  setLinkExisting,
+  entityIdMap,
+  setEntityIdMap,
 }: {
   entities: EntityDiff[];
   resolutions: Record<string, CollisionResolution>;
   setResolutions: (r: Record<string, CollisionResolution>) => void;
+  selected: Set<string>;
+  setSelected: (next: Set<string>) => void;
+  linkExisting: Set<string>;
+  setLinkExisting: (next: Set<string>) => void;
+  entityIdMap: Record<string, string>;
+  setEntityIdMap: (next: Record<string, string>) => void;
 }) {
   const setRes = (key: string, value: CollisionResolution) => {
     setResolutions({ ...resolutions, [key]: value });
@@ -282,7 +438,18 @@ function DiffTable({
             ? "text-[hsl(var(--status-warn))]"
             : "text-destructive";
         return (
-          <div key={key} className="flex items-center gap-3 text-sm py-1 border-b border-border/50">
+          <div key={key} className="border-b border-border/50 py-1">
+          <div className="flex items-center gap-3 text-sm">
+            <Checkbox
+              checked={selected.has(key)}
+              onCheckedChange={(checked) => {
+                const next = new Set(selected);
+                if (checked) next.add(key);
+                else next.delete(key);
+                setSelected(next);
+              }}
+              aria-label={`Import ${e.name}`}
+            />
             <span className="text-xs uppercase text-muted-foreground w-20">{e.type}</span>
             <span className="flex-1 truncate">{e.name}</span>
             <span className={`text-xs ${actionColor} w-24`}>
@@ -296,19 +463,166 @@ function DiffTable({
               )}
             </span>
             {e.action === "collision" ? (
-              <select
-                value={resolutions[key] ?? "skip"}
-                onChange={(ev) => setRes(key, ev.target.value as CollisionResolution)}
-                className="text-xs border border-border rounded px-1.5 py-1 bg-background"
-              >
-                <option value="skip">keep existing</option>
-                <option value="overwrite">overwrite</option>
-              </select>
+              <div className="flex items-center gap-2">
+                <select
+                  value={resolutions[key] ?? "skip"}
+                  onChange={(ev) => setRes(key, ev.target.value as CollisionResolution)}
+                  className="text-xs border border-border rounded px-1.5 py-1 bg-background"
+                >
+                  <option value="skip">keep existing</option>
+                  <option value="overwrite">overwrite</option>
+                </select>
+                {(resolutions[key] ?? "skip") === "skip" && (
+                  <label className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap">
+                    <Checkbox
+                      checked={linkExisting.has(key)}
+                      onCheckedChange={(checked) => {
+                        const next = new Set(linkExisting);
+                        if (checked) next.add(key);
+                        else next.delete(key);
+                        setLinkExisting(next);
+                      }}
+                    />
+                    add to project
+                  </label>
+                )}
+              </div>
             ) : (
               <span className="text-xs text-muted-foreground w-28 text-right">
                 {e.action === "new" ? "will create" : "skipped"}
               </span>
             )}
+          </div>
+          {e.action === "missing_dep" && (e.missing ?? []).map((dependency) => (
+            <div key={dependency} className="ml-8 mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-48 truncate" title={dependency}>{dependency}</span>
+              <Input
+                value={entityIdMap[dependency] ?? ""}
+                onChange={(event) => setEntityIdMap({
+                  ...entityIdMap,
+                  [dependency]: event.target.value,
+                })}
+                placeholder="Compatible live target ID"
+                className="h-7 max-w-64 text-xs"
+                aria-label={`Live target ID for ${dependency}`}
+              />
+            </div>
+          ))}
+          {e.addedBy === "dependency" && (
+            <div className="ml-8 mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-48 truncate" title={e.dependencyReason}>
+                {e.dependencyReason ?? "Required dependency"}
+              </span>
+              <Input
+                value={entityIdMap[key] ?? ""}
+                onChange={(event) => setEntityIdMap({
+                  ...entityIdMap,
+                  [key]: event.target.value,
+                })}
+                placeholder="Use compatible live target ID"
+                className="h-7 max-w-64 text-xs"
+                aria-label={`Live target ID for ${key}`}
+              />
+            </div>
+          )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ProjectMappings({
+  diff,
+  projects,
+  projectIdMap,
+  setProjectIdMap,
+  createNames,
+  setCreateNames,
+  targetProjectId,
+  setTargetProjectId,
+}: {
+  diff: ImportDiff;
+  projects: Array<{ id: string; name: string }>;
+  projectIdMap: Record<string, string>;
+  setProjectIdMap: (next: Record<string, string>) => void;
+  createNames: Record<string, string>;
+  setCreateNames: (next: Record<string, string>) => void;
+  targetProjectId: string;
+  setTargetProjectId: (value: string) => void;
+}) {
+  const sourceById = new Map(diff.projects.map((project) => [project.sourceId, project]));
+  if (diff.requiresTargetProject) {
+    return (
+      <div className="space-y-1.5">
+        <Label htmlFor="legacy-target-project">Target project for V1 resources</Label>
+        <Select
+          value={targetProjectId}
+          onValueChange={setTargetProjectId}
+        >
+          <SelectTrigger id="legacy-target-project" className="w-full max-w-md">
+            <SelectValue placeholder="Choose a target project…" />
+          </SelectTrigger>
+          <SelectContent>
+            {projects.map((project) => (
+              <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <div>
+        <h3 className="text-sm font-medium">Project mapping</h3>
+        <p className="text-xs text-muted-foreground">
+          Same-name matches require confirmation. Creating a project uses the editable target name below.
+        </p>
+      </div>
+      {diff.projectMappings.map((mapping) => {
+        const source = sourceById.get(mapping.sourceProjectId);
+        const selectedTarget = projectIdMap[mapping.sourceProjectId] ?? "";
+        const creating = selectedTarget === mapping.sourceProjectId &&
+          !projects.some((project) => project.id === selectedTarget);
+        return (
+          <div key={mapping.sourceProjectId} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
+            <div>
+              <div className="text-sm font-medium">{source?.name ?? mapping.sourceProjectId}</div>
+              <div className="text-xs text-muted-foreground">{mapping.status}</div>
+            </div>
+            <div className="space-y-2">
+              <Select
+                value={selectedTarget}
+                disabled={mapping.status === "automatic"}
+                onValueChange={(value) => setProjectIdMap({
+                  ...projectIdMap,
+                  [mapping.sourceProjectId]: value,
+                })}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Choose a target…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {!projects.some((project) => project.id === mapping.sourceProjectId) && (
+                    <SelectItem value={mapping.sourceProjectId}>Create a new project</SelectItem>
+                  )}
+                  {projects.map((project) => (
+                    <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {creating && (
+                <Input
+                  value={createNames[mapping.sourceProjectId] ?? source?.name ?? ""}
+                  onChange={(event) => setCreateNames({
+                    ...createNames,
+                    [mapping.sourceProjectId]: event.target.value,
+                  })}
+                  aria-label={`Name for imported project ${source?.name ?? mapping.sourceProjectId}`}
+                />
+              )}
+            </div>
           </div>
         );
       })}

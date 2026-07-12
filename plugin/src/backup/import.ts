@@ -13,13 +13,32 @@ import { getApplier, hasApplier, snapshotOpenClawConfigUndo } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { sha256Buffer } from "./zip-stream.js";
 import {
-  BACKUP_SCHEMA_VERSION,
   isMasterManifest,
+  isMasterManifestV2,
+  isSupportedBackupSchemaVersion,
   parseDepId,
   type EntityType,
   type ManifestEntity,
   type MasterManifest,
+  type MasterManifestV2,
+  type ManifestProject,
 } from "./manifest.js";
+import {
+  buildImportPlan,
+  proposeProjectMappings,
+  type ImportPlan,
+  type ProjectMappingProposal,
+} from "./planner.js";
+import {
+  DEFAULT_PROJECT_ID,
+  applyProjectGraph,
+  exportProjectsBackupState,
+  getProject,
+  listProjects,
+  restoreProjectsBackupState,
+} from "../projects.js";
+import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
+import { splitFlowId } from "./pack.js";
 import {
   createImport,
   getImport,
@@ -33,6 +52,8 @@ export interface EntityDiff {
   name: string;
   action: "new" | "collision" | "missing_dep";
   missing?: string[]; // for missing_dep
+  addedBy?: "selection" | "dependency";
+  dependencyReason?: string;
 }
 
 export interface ImportDiff {
@@ -41,13 +62,30 @@ export interface ImportDiff {
   exportId: string;
   partCount: number;
   entities: EntityDiff[];
+  schemaVersion: number;
+  projectMappings: ProjectMappingProposal[];
+  requiresTargetProject: boolean;
+  projects: ManifestProject[];
 }
 
 export interface ImportResolution {
   /** Per-entity resolution keyed by `<type>:<id>`. */
   perEntity: Record<string, CollisionResolution>;
-  /** What to do about missing deps: abort | skip | stub. */
-  missingDeps: "abort" | "skip" | "stub";
+  /** What to do about missing deps. V2 never creates fake stubs. */
+  missingDeps: "abort" | "skip";
+  /** Optional logical subset. Dependencies are closure-added by the planner. */
+  selectedEntityKeys?: string[];
+  /** Confirmed source-project to target-project mappings. */
+  projectIdMap?: Record<string, string>;
+  projectCreateNames?: Record<string, string>;
+  /** Reviewed source logical key to target entity id mappings. */
+  entityIdMap?: Record<string, string>;
+  /** V1 fallback project for project-linked resources. */
+  targetProjectId?: string;
+  /** Existing resources only join mapped projects when explicitly selected. */
+  linkExistingToProjects?: string[];
+  /** Server-generated plan the operator reviewed. Apply rejects target drift. */
+  expectedPlan?: ImportPlan;
 }
 
 export function importStagingDir(importId: string): string {
@@ -166,13 +204,18 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   //    (carries correct part checksums); otherwise read the in-zip copy.
   const master = readMasterManifest(stagingDir);
   if (!master) throw new Error("master manifest not found in staged parts");
+  if (master.schemaVersion === 1 && master.entities.some((entity) => entity.type === "projects")) {
+    throw new Error(
+      "legacy Projects-table snapshots cannot be applied through project-aware import; use a V2 Project bundle",
+    );
+  }
 
   // 2b. Completeness + integrity: every declared part present, every entity's
   //     primary file present and matching its recorded checksum. Fail closed.
   validateStagedExport(master, stagingDir, partFiles.length);
 
   // 3. Validate schema / platform.
-  const schemaVersionOk = master.schemaVersion === BACKUP_SCHEMA_VERSION;
+  const schemaVersionOk = isSupportedBackupSchemaVersion(master.schemaVersion);
   const platformVersionOk = true; // permissive for v1
 
   // 4. Build diff.
@@ -181,12 +224,19 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   );
   const diff: EntityDiff[] = [];
   for (const entity of master.entities) {
+    const provenance = isMasterManifestV2(master)
+      ? {
+          addedBy: entity.addedBy,
+          ...(entity.dependencyReason ? { dependencyReason: entity.dependencyReason } : {}),
+        }
+      : {};
     if (!hasApplier(entity.type)) {
       diff.push({
         type: entity.type,
         id: entity.id,
         name: entity.name,
         action: "new",
+        ...provenance,
       });
       continue;
     }
@@ -210,6 +260,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       name: entity.name,
       action: missing.length > 0 ? "missing_dep" : action,
       ...(missing.length > 0 ? { missing } : {}),
+      ...provenance,
     });
   }
 
@@ -220,12 +271,23 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     entities: diff.length,
   });
 
+  const projectMappings = isMasterManifestV2(master)
+    ? proposeProjectMappings(master.projects, listProjects(), DEFAULT_PROJECT_ID)
+    : [];
+  const requiresTargetProject = master.schemaVersion === 1 && master.entities.some(
+    (entity) => ["agent", "workspace", "job", "flow"].includes(entity.type),
+  );
+
   return {
     platformVersionOk,
     schemaVersionOk,
     exportId: master.exportId,
     partCount: master.partCount,
     entities: diff,
+    schemaVersion: master.schemaVersion,
+    projectMappings,
+    requiresTargetProject,
+    projects: isMasterManifestV2(master) ? master.projects : [],
   };
 }
 
@@ -239,11 +301,14 @@ export async function applyImport(
   if (rec.status !== "previewed") {
     throw new Error(`import not previewed: ${rec.status}`);
   }
-
-  // Reject unsupported resolutions BEFORE mutating anything — `clone` is not
-  // implemented and would otherwise throw mid-apply, after partial writes.
-  if (Object.values(resolution.perEntity).includes("clone")) {
-    throw new Error("clone resolution is not yet supported");
+  const unsupportedResolution = Object.values(resolution.perEntity).find(
+    (value) => value !== "overwrite" && value !== "skip",
+  );
+  if (unsupportedResolution) {
+    throw new Error(`unsupported collision resolution: ${unsupportedResolution}`);
+  }
+  if (resolution.missingDeps !== "abort" && resolution.missingDeps !== "skip") {
+    throw new Error(`unsupported missing-dependency resolution: ${String(resolution.missingDeps)}`);
   }
 
   const stagingDir = importStagingDir(importId);
@@ -258,31 +323,51 @@ export async function applyImport(
   const diff: EntityDiff[] = rec.diffJson
     ? (JSON.parse(rec.diffJson) as EntityDiff[])
     : [];
-  const missingDepKeys = new Set(
-    diff.filter((d) => d.action === "missing_dep").map((d) => `${d.type}:${d.id}`),
+  const unresolvedMissingDepKeys = new Set(
+    diff.filter((item) => item.action === "missing_dep" && (item.missing ?? []).some((dependency) => {
+      const targetId = resolution.entityIdMap?.[dependency];
+      const parsed = parseDepId(dependency);
+      return !targetId || !parsed || !hasApplier(parsed.type) || !getApplier(parsed.type).exists(targetId);
+    })).map((item) => `${item.type}:${item.id}`),
   );
-  if (missingDepKeys.size > 0) {
+  if (unresolvedMissingDepKeys.size > 0) {
     if (resolution.missingDeps === "abort") {
       throw new Error(
-        `missing dependencies: ${[...missingDepKeys].join(", ")}`,
+        `missing dependencies: ${[...unresolvedMissingDepKeys].join(", ")}`,
       );
-    }
-    if (resolution.missingDeps === "stub") {
-      throw new Error("stub resolution for missing dependencies is not yet supported");
     }
     // "skip": entities whose deps are missing are excluded from the loop below.
   }
 
+  const v2Master = isMasterManifestV2(master) ? master : null;
+  const plan = v2Master
+    ? buildPlanForApply(v2Master, diff, resolution)
+    : null;
+  const blockingWarnings = plan?.warnings.filter((warning) => warning.blocking) ?? [];
+  if (blockingWarnings.length > 0) {
+    throw new Error(`import plan has blockers: ${blockingWarnings.map((warning) => warning.code).join(", ")}`);
+  }
+  if (plan && resolution.expectedPlan && JSON.stringify(plan) !== JSON.stringify(resolution.expectedPlan)) {
+    throw new Error("import target changed after review; rebuild the import plan");
+  }
+  if (master.schemaVersion === 1 && master.entities.some(
+    (entity) => ["agent", "workspace", "job", "flow"].includes(entity.type),
+  ) && !resolution.targetProjectId) {
+    throw new Error("target project is required for legacy V1 project-linked entities");
+  }
+
   updateImportStatus(importId, "applying", {
-    resolutionJson: JSON.stringify(resolution),
+    resolutionJson: JSON.stringify(plan ?? resolution),
   });
 
   const db = getDb();
   // Filesystem writes are not covered by the SQLite transaction, so collect
   // undo closures (run in reverse on rollback) and cleanup closures (run after
   // a successful commit, e.g. to drop snapshot backups).
-  const fsUndo: Array<() => void> = [];
-  const fsCleanup: Array<() => void> = [];
+  const fsUndo: Array<() => void | Promise<void>> = [];
+  const fsCleanup: Array<() => void | Promise<void>> = [];
+  const projectsBefore = exportProjectsBackupState();
+  let projectGraphApplied = false;
   // openclaw.json + the per-agent mirror files are written outside the DB;
   // snapshot them so an agent apply can be rolled back atomically — only needed
   // when the import actually includes an agent.
@@ -292,36 +377,103 @@ export async function applyImport(
 
   let applied = 0;
   let skipped = 0;
+  const v1Memberships: Array<{
+    targetProjectId: string;
+    entityType: NonNullable<(typeof PROJECT_TYPE_BY_ENTITY_TYPE)[EntityType]>;
+    targetEntityId: string;
+    mode: "add" | "set";
+  }> = [];
 
   try {
     // Inside the try so a BEGIN failure (e.g. a stray open transaction) lands in
     // the catch and the import goes to "failed" rather than being stranded at
     // "applying".
     db.exec("BEGIN");
-    for (const entity of master.entities) {
+    const entityByKey = new Map(master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]));
+    const entitiesToApply = plan
+      ? plan.entities.flatMap((planned) => {
+          const entity = entityByKey.get(planned.sourceKey);
+          return entity ? [entity] : [];
+        })
+      : master.entities;
+    const plannedByKey = new Map(plan?.entities.map((entity) => [entity.sourceKey, entity]) ?? []);
+    for (const entity of entitiesToApply) {
       const key = `${entity.type}:${entity.id}`;
+      const planned = plan ? plannedByKey.get(key) : undefined;
+      if (plan && !planned) continue;
       if (!hasApplier(entity.type)) {
         skipped++;
         continue;
       }
-      if (resolution.missingDeps === "skip" && missingDepKeys.has(key)) {
+      if ((plan && (planned!.operation === "skip" || planned!.operation === "keep")) ||
+          (resolution.missingDeps === "skip" && unresolvedMissingDepKeys.has(key))) {
         skipped++;
         continue;
       }
-      const chosen = resolution.perEntity[key] ?? "overwrite";
+      const chosen = plan ? "overwrite" : resolution.perEntity[key] ?? "overwrite";
       const applier = getApplier(entity.type);
       const wrote = await applier.apply(entity, {
         stagingDir,
         resolution: chosen,
         includeSecrets: master.flags.includeSecrets,
+        entityIdMap: plan?.entityIdMap,
+        targetId: planned?.targetId,
         fsUndo,
         fsCleanup,
       });
       if (wrote) applied++;
       else skipped++;
+      if (!plan && resolution.targetProjectId) {
+        const projectType = PROJECT_TYPE_BY_ENTITY_TYPE[entity.type];
+        if (projectType && (wrote || resolution.linkExistingToProjects?.includes(key))) {
+          v1Memberships.push({
+            targetProjectId: resolution.targetProjectId,
+            entityType: projectType,
+            targetEntityId: entity.id,
+            mode: wrote ? "set" : "add",
+          });
+        }
+      }
+    }
+    if (plan && v2Master) {
+      const usedSourceProjectIds = new Set(plan.memberships.map((membership) => membership.sourceProjectId));
+      const projectInputs = v2Master.projects.filter((source) => usedSourceProjectIds.has(source.sourceId)).map((source) => {
+        const targetId = plan.projectIdMap[source.sourceId];
+        if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
+        return {
+          targetId,
+          name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
+          description: source.description,
+          create: getProject(targetId) === null,
+        };
+      });
+      applyProjectGraph({
+        projects: projectInputs,
+        memberships: plan.memberships.map((membership) => ({
+          targetProjectId: membership.targetProjectId,
+          entityType: membership.entityType,
+          targetEntityId: membership.targetEntityId,
+          mode: membership.mode,
+        })),
+      });
+      projectGraphApplied = true;
+    } else if (resolution.targetProjectId && v1Memberships.length > 0) {
+      const target = getProject(resolution.targetProjectId);
+      if (!target) throw new Error(`target project not found: ${resolution.targetProjectId}`);
+      applyProjectGraph({
+        projects: [{
+          targetId: target.id,
+          name: target.name,
+          description: target.description,
+          create: false,
+        }],
+        memberships: v1Memberships,
+      });
+      projectGraphApplied = true;
     }
     db.exec("COMMIT");
   } catch (err) {
+    const compensationErrors: string[] = [];
     try {
       db.exec("ROLLBACK");
     } catch {
@@ -329,9 +481,18 @@ export async function applyImport(
     }
     for (const undo of fsUndo.reverse()) {
       try {
-        undo();
+        await undo();
       } catch {
-        // best-effort filesystem rollback
+        compensationErrors.push("resource compensation failed");
+      }
+    }
+    if (projectGraphApplied) {
+      try {
+        restoreProjectsBackupState(projectsBefore);
+      } catch (restoreError) {
+        compensationErrors.push(
+          restoreError instanceof Error ? restoreError.message : "project graph compensation failed",
+        );
       }
     }
     // Re-sync the gateway's runtime snapshot with the rolled-back disk state
@@ -351,15 +512,23 @@ export async function applyImport(
       }
     }
     const msg = err instanceof Error ? err.message : String(err);
-    updateImportStatus(importId, "failed", { error: msg });
-    writeAudit(rec.createdBy, "import.failed", importId, { error: msg });
+    const needsAttention = compensationErrors.length > 0;
+    updateImportStatus(importId, needsAttention ? "needs_attention" : "failed", {
+      error: needsAttention ? `${msg}; ${compensationErrors.join("; ")}` : msg,
+    });
+    writeAudit(
+      rec.createdBy,
+      needsAttention ? "import.needs_attention" : "import.failed",
+      importId,
+      { error: msg, ...(needsAttention ? { compensationErrors } : {}) },
+    );
     throw err;
   }
 
   // Committed — drop filesystem snapshot backups.
   for (const done of fsCleanup) {
     try {
-      done();
+      await done();
     } catch {
       // best-effort cleanup
     }
@@ -367,6 +536,101 @@ export async function applyImport(
   updateImportStatus(importId, "applied", { appliedAt: Date.now() });
   writeAudit(rec.createdBy, "import.apply", importId, { applied, skipped });
   return { applied, skipped };
+}
+
+export function planImport(importId: string, resolution: ImportResolution): ImportPlan | null {
+  const rec = getImport(importId);
+  if (!rec) throw new Error(`import not found: ${importId}`);
+  if (rec.status !== "previewed") throw new Error(`import not previewed: ${rec.status}`);
+  const master = readMasterManifest(importStagingDir(importId));
+  if (!master) throw new Error("master manifest missing");
+  if (!isMasterManifestV2(master)) return null;
+  const diff = rec.diffJson ? JSON.parse(rec.diffJson) as EntityDiff[] : [];
+  return buildPlanForApply(master, diff, resolution);
+}
+
+function buildPlanForApply(
+  master: MasterManifestV2,
+  diff: EntityDiff[],
+  resolution: ImportResolution,
+): ImportPlan {
+  const proposals = proposeProjectMappings(master.projects, listProjects(), DEFAULT_PROJECT_ID);
+  const projectIdMap: Record<string, string> = {};
+  for (const proposal of proposals) {
+    if ((proposal.status === "automatic" || proposal.status === "create") && proposal.targetProjectId) {
+      projectIdMap[proposal.sourceProjectId] = proposal.targetProjectId;
+    }
+  }
+  Object.assign(projectIdMap, resolution.projectIdMap ?? {});
+
+  const archiveKeys = new Set(master.entities.map((entity) => `${entity.type}:${entity.id}`));
+  const liveDependencyIdByKey: Record<string, string> = {};
+  for (const [sourceKey, targetIdRaw] of Object.entries(resolution.entityIdMap ?? {})) {
+    if (archiveKeys.has(sourceKey)) continue;
+    const targetId = targetIdRaw.trim();
+    if (!targetId) continue;
+    const parsed = parseDepId(sourceKey);
+    if (!parsed || !hasApplier(parsed.type) || !getApplier(parsed.type).exists(targetId)) {
+      throw new Error(`mapped dependency does not exist: ${sourceKey} -> ${targetIdRaw}`);
+    }
+    liveDependencyIdByKey[sourceKey] = targetId;
+  }
+
+  const existingEntityIdByKey: Record<string, string> = {};
+  const requestedTargetIdByKey: Record<string, string> = {};
+  const requestedMap = resolution.entityIdMap ?? {};
+  for (const entity of master.entities) {
+    const key = `${entity.type}:${entity.id}`;
+    let targetId = requestedMap[key]?.trim() || entity.id;
+    if (entity.type === "flow" && !requestedMap[key]) {
+      const sourceFlow = splitFlowId(entity.id);
+      const targetWorkspaceId = requestedMap[`workspace:${sourceFlow.workspaceId}`]?.trim()
+        || sourceFlow.workspaceId;
+      targetId = `${targetWorkspaceId}::${sourceFlow.flowName}`;
+    }
+    if (!targetId) throw new Error(`target entity id is required: ${key}`);
+    if (targetId !== entity.id && !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask"].includes(entity.type)) {
+      throw new Error(`copy/reference rewriting is not supported for ${key}`);
+    }
+    requestedTargetIdByKey[key] = targetId;
+  }
+  for (const entity of master.entities) {
+    const key = `${entity.type}:${entity.id}`;
+    const targetId = requestedTargetIdByKey[key]!;
+    if (hasApplier(entity.type) && getApplier(entity.type).exists(targetId)) {
+      existingEntityIdByKey[key] = targetId;
+    } else if (resolution.entityIdMap?.[key]?.trim() && targetId !== entity.id) {
+      throw new Error(`mapped target entity does not exist: ${key} -> ${targetId}`);
+    }
+  }
+  const linkExisting = new Set(resolution.linkExistingToProjects ?? []);
+  const resolutions = Object.fromEntries(master.entities.map((entity) => {
+    const key = `${entity.type}:${entity.id}`;
+    const targetId = requestedTargetIdByKey[key]!;
+    const previewAction = diff.find((item) => `${item.type}:${item.id}` === key)?.action;
+    const missing = diff.find((item) => `${item.type}:${item.id}` === key)?.missing ?? [];
+    const hasUnresolvedDependency = missing.some((dependency) => !liveDependencyIdByKey[dependency]);
+    if (previewAction === "missing_dep" && hasUnresolvedDependency && resolution.missingDeps === "skip") {
+      return [key, { operation: "skip" as const }];
+    }
+    if (existingEntityIdByKey[key]) {
+      const overwrite = resolution.perEntity[key] === "overwrite";
+      return [key, {
+        operation: overwrite ? "overwrite" as const : "keep" as const,
+        targetId,
+        linkToProjects: overwrite || linkExisting.has(key),
+      }];
+    }
+    return [key, { operation: "create" as const, targetId }];
+  }));
+  return buildImportPlan({
+    manifest: master,
+    selectedEntityKeys: resolution.selectedEntityKeys,
+    projectIdMap,
+    resolutions,
+    existingEntityIdByKey,
+    liveDependencyIdByKey,
+  });
 }
 
 /**
@@ -505,4 +769,3 @@ async function extractEntryToBuffer(
     });
   });
 }
-

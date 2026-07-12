@@ -13,6 +13,7 @@ import {
   DEFAULT_PROJECT_ID,
   PROJECT_ENTITY_TYPES,
   assertProjectEntityType,
+  applyProjectGraph,
   bulkMembership,
   createProject,
   deleteLinksForEntity,
@@ -34,6 +35,7 @@ import {
   setEntityProjects,
   setSystemAgentIds,
   setSessionProjectId,
+  snapshotProjectGraph,
   unlinkEntity,
   updateProject,
 } from "./store.js";
@@ -259,6 +261,85 @@ describe("easy.db Projects store", () => {
     expect(bulkMembership("job")["job-a"]).toEqual([project.id]);
     expect(getSessionProjectId("agent:main:aa:backup")).toBe(project.id);
     expect(exportProjectsBackupState()).toEqual(snapshot);
+  });
+
+  it("snapshots one project or the complete stored graph without derived agents", () => {
+    const one = createProject({ name: "One", description: "First" });
+    const two = createProject({ name: "Two" });
+    linkEntity("workspace", "shared", [one.id, two.id]);
+    linkEntity("job", "job-one", one.id);
+    setSystemAgentIds(["coordinator", "passthrough"]);
+
+    expect(snapshotProjectGraph({ kind: "project", projectId: one.id })).toEqual({
+      projects: [{
+        sourceId: one.id,
+        name: "One",
+        description: "First",
+        isDefault: false,
+      }],
+      memberships: [
+        { sourceProjectId: one.id, entityType: "job", sourceEntityId: "job-one" },
+        { sourceProjectId: one.id, entityType: "workspace", sourceEntityId: "shared" },
+      ],
+    });
+    const all = snapshotProjectGraph({ kind: "allProjects" });
+    expect(all.projects.map((project) => project.sourceId)).toEqual([
+      DEFAULT_PROJECT_ID,
+      one.id,
+      two.id,
+    ]);
+    expect(all.memberships).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ sourceEntityId: "coordinator" }),
+      expect.objectContaining({ sourceEntityId: "passthrough" }),
+    ]));
+  });
+
+  it("creates mapped projects and applies successful memberships atomically", () => {
+    const existing = createProject({ name: "Existing" });
+    applyProjectGraph({
+      projects: [
+        { targetId: existing.id, name: existing.name, description: null, create: false },
+        { targetId: "imported-project", name: "Imported", description: "Portable", create: true },
+      ],
+      memberships: [
+        {
+          targetProjectId: existing.id,
+          entityType: "workspace",
+          targetEntityId: "kept-workspace",
+          mode: "add",
+        },
+        {
+          targetProjectId: "imported-project",
+          entityType: "job",
+          targetEntityId: "imported-job",
+          mode: "set",
+        },
+      ],
+    });
+
+    expect(getProject("imported-project")).toMatchObject({
+      name: "Imported",
+      description: "Portable",
+    });
+    expect(bulkMembership("workspace")["kept-workspace"]).toEqual([existing.id]);
+    expect(bulkMembership("job")["imported-job"]).toEqual(["imported-project"]);
+  });
+
+  it("rolls project creation back when a graph membership is invalid", () => {
+    expect(() => applyProjectGraph({
+      projects: [
+        { targetId: "rolled-back", name: "Rolled back", description: null, create: true },
+      ],
+      memberships: [
+        {
+          targetProjectId: "missing-project",
+          entityType: "workspace",
+          targetEntityId: "workspace-a",
+          mode: "set",
+        },
+      ],
+    })).toThrow("project_not_found");
+    expect(getProject("rolled-back")).toBeNull();
   });
 
   it("rolls a failed Projects restore back without leaving easy.db half-empty", () => {

@@ -1,0 +1,124 @@
+import {
+  snapshotProjectGraph,
+  type ProjectGraphSnapshot,
+} from "../projects.js";
+import {
+  SELECTION_KEY_BY_TYPE,
+  type EntityType,
+  type ExportScope,
+  type ManifestMembership,
+  type ManifestProject,
+  type ProjectEntityType,
+  type Selection,
+} from "./manifest.js";
+
+const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
+
+export const PROJECT_TYPE_BY_ENTITY_TYPE: Partial<Record<EntityType, ProjectEntityType>> = {
+  agent: "agent",
+  workspace: "workspace",
+  memorySystem: "memory",
+  job: "job",
+  flow: "flow",
+  scheduledTask: "scheduled_task",
+  contactList: "contact_list",
+};
+
+export type ExportProjectGraph = {
+  projects: ManifestProject[];
+  memberships: ManifestMembership[];
+};
+
+function selectedTypes(selection: Selection): EntityType[] {
+  const result: EntityType[] = [];
+  for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<
+    [EntityType, keyof Selection]
+  >) {
+    const value = selection[selectionKey];
+    if (value === "all" || (Array.isArray(value) && value.length > 0)) result.push(type);
+  }
+  return result;
+}
+export function validateExportScope(scope: ExportScope, selection: Selection): void {
+  const types = selectedTypes(selection);
+  if (types.length === 0) throw new Error("backup: selection is empty");
+  if (types.includes("projects")) {
+    throw new Error("backup: legacy Projects snapshots cannot be created by schema v2");
+  }
+  if (scope.kind === "global") {
+    const invalid = types.find((type) => !GLOBAL_TYPES.has(type));
+    if (invalid) throw new Error(`backup: ${invalid} requires a project scope`);
+    return;
+  }
+  const invalid = types.find((type) => GLOBAL_TYPES.has(type));
+  if (invalid) throw new Error(`backup: ${invalid} requires global scope`);
+  if (types.includes("flowProvider")) {
+    throw new Error("backup: flow providers can only be added as flow dependencies");
+  }
+}
+
+export function captureExportProjectGraph(scope: ExportScope): ExportProjectGraph {
+  if (scope.kind === "global") return { projects: [], memberships: [] };
+  const snapshot: ProjectGraphSnapshot = snapshotProjectGraph(scope);
+  return {
+    projects: snapshot.projects,
+    memberships: snapshot.memberships,
+  };
+}
+
+export function eligibleIdsByEntityType(
+  graph: ExportProjectGraph,
+): Partial<Record<EntityType, Set<string>>> {
+  const result: Partial<Record<EntityType, Set<string>>> = {};
+  const entityTypeByProjectType = new Map<ProjectEntityType, EntityType>(
+    Object.entries(PROJECT_TYPE_BY_ENTITY_TYPE).map(([entityType, projectType]) => [
+      projectType!,
+      entityType as EntityType,
+    ]),
+  );
+  for (const membership of graph.memberships) {
+    const type = entityTypeByProjectType.get(membership.entityType);
+    if (!type) continue;
+    (result[type] ??= new Set()).add(membership.sourceEntityId);
+  }
+  return result;
+}
+
+export function validateSelectionAgainstProjectGraph(
+  selection: Selection,
+  graph: ExportProjectGraph,
+): Partial<Record<EntityType, Set<string>>> {
+  const eligible = eligibleIdsByEntityType(graph);
+  for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<
+    [EntityType, keyof Selection]
+  >) {
+    const projectType = PROJECT_TYPE_BY_ENTITY_TYPE[type];
+    if (!projectType) continue;
+    const value = selection[selectionKey];
+    if (!Array.isArray(value)) continue;
+    const allowed = eligible[type] ?? new Set<string>();
+    const invalid = value.find((id) => !allowed.has(id));
+    if (invalid) throw new Error(`backup: ${type} '${invalid}' is outside the selected project scope`);
+  }
+  return eligible;
+}
+
+export function filterGraphToExportedEntities(
+  graph: ExportProjectGraph,
+  exported: Array<{ type: EntityType; id: string }>,
+): ExportProjectGraph {
+  const exportedKeys = new Set(exported.map((entity) => `${entity.type}:${entity.id}`));
+  const entityTypeByProjectType = new Map<ProjectEntityType, EntityType>(
+    Object.entries(PROJECT_TYPE_BY_ENTITY_TYPE).map(([entityType, projectType]) => [
+      projectType!,
+      entityType as EntityType,
+    ]),
+  );
+  return {
+    projects: graph.projects,
+    memberships: graph.memberships.filter((membership) => {
+      const type = entityTypeByProjectType.get(membership.entityType);
+      return type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false;
+    }),
+  };
+}

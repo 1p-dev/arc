@@ -6,10 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useBackupApi, type Selection } from "@/gateway/backupApi";
 import { CandidatePicker, ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
+import { ProjectScopePicker, useProjectExportScope, useScopedSelection } from "./ProjectScopePicker";
 
 export default function AgentExportPanel() {
   const api = useBackupApi();
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [scope, setScope] = useProjectExportScope();
+  const [selected, setSelected] = useScopedSelection(scope);
   const [agentSkills, setAgentSkills] = useState(true);
   const [wsFiles, setWsFiles] = useState(false);
   const [secrets, setSecrets] = useState(false);
@@ -23,7 +25,7 @@ export default function AgentExportPanel() {
     setCreating(true);
     try {
       const selection: Selection = { agents: [...selected] };
-      await runCreateExport(api, selection, {
+      await runCreateExport(api, scope, selection, {
         // Agents are self-contained — config + workspace row travel inline.
         includeDependencies: false,
         includeWorkspaceFiles: wsFiles,
@@ -44,7 +46,14 @@ export default function AgentExportPanel() {
           Pick agents and choose what to include. The agent's config (profile + workspace row) is always
           part of the export.
         </p>
-        <CandidatePicker type="agent" selected={selected} onChange={setSelected} emptyLabel="No agents found." />
+        <ProjectScopePicker scope={scope} onChange={setScope} />
+        <CandidatePicker
+          type="agent"
+          scope={scope}
+          selected={selected}
+          onChange={setSelected}
+          emptyLabel="This project has no exportable agents."
+        />
         <Separator className="my-4" />
         <div className="space-y-2.5 mb-5">
           <Part label="Config" sub="agent profile + workspace row (always included)" checked disabled />

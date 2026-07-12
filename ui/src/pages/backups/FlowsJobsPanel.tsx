@@ -6,21 +6,22 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useBackupApi, type Selection } from "@/gateway/backupApi";
 import { CandidatePicker, ExportsList, Part, Section, categoryOf, runCreateExport } from "./ExportsList";
+import { ProjectScopePicker, useProjectExportScope, useScopedSelection } from "./ProjectScopePicker";
 
 export default function FlowsJobsPanel() {
   const api = useBackupApi();
-  const [flows, setFlows] = useState<Set<string>>(new Set());
-  const [jobs, setJobs] = useState<Set<string>>(new Set());
-  const [providers, setProviders] = useState<Set<string>>(new Set());
+  const [scope, setScope] = useProjectExportScope();
+  const [flows, setFlows] = useScopedSelection(scope);
+  const [jobs, setJobs] = useScopedSelection(scope);
   const [deps, setDeps] = useState(true);
   const [secrets, setSecrets] = useState(false);
   const [creating, setCreating] = useState(false);
 
-  const total = flows.size + jobs.size + providers.size;
+  const total = flows.size + jobs.size;
 
   const create = async () => {
     if (total === 0) {
-      toast.error("Select at least one flow, job, or provider");
+      toast.error("Select at least one flow or job");
       return;
     }
     setCreating(true);
@@ -28,8 +29,7 @@ export default function FlowsJobsPanel() {
       const selection: Selection = {};
       if (flows.size) selection.flows = [...flows];
       if (jobs.size) selection.jobs = [...jobs];
-      if (providers.size) selection.flowProviders = [...providers];
-      await runCreateExport(api, selection, {
+      await runCreateExport(api, scope, selection, {
         includeDependencies: deps,
         includeWorkspaceFiles: false,
         includeSecrets: secrets,
@@ -48,20 +48,13 @@ export default function FlowsJobsPanel() {
           Pick flows, jobs, and flow providers to export. Flow source travels with its build so triggers
           survive the round trip.
         </p>
+        <ProjectScopePicker scope={scope} onChange={setScope} />
         <div className="space-y-4">
           <Section title="Flows">
-            <CandidatePicker type="flow" selected={flows} onChange={setFlows} emptyLabel="No flows." />
+            <CandidatePicker type="flow" scope={scope} selected={flows} onChange={setFlows} emptyLabel="This project has no flows." />
           </Section>
           <Section title="Jobs">
-            <CandidatePicker type="job" selected={jobs} onChange={setJobs} emptyLabel="No jobs." />
-          </Section>
-          <Section title="Flow providers">
-            <CandidatePicker
-              type="flowProvider"
-              selected={providers}
-              onChange={setProviders}
-              emptyLabel="No flow providers."
-            />
+            <CandidatePicker type="job" scope={scope} selected={jobs} onChange={setJobs} emptyLabel="This project has no jobs." />
           </Section>
         </div>
         <Separator className="my-4" />

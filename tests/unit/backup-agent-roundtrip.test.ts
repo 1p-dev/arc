@@ -13,11 +13,14 @@ import {
   previewImport,
 } from "../../plugin/src/backup/import.js";
 import type { Selection } from "../../plugin/src/backup/manifest.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { DEFAULT_PROJECT_ID, linkEntity } from "../../plugin/src/projects.js";
 
 let tmpDir: string;
 let configPath: string;
 let agentWs: string;
 const prevConfigEnv = process.env.OPENCLAW_CONFIG_PATH;
+const prevWorkspaceBaseEnv = process.env.WORKSPACE_BASE_PATH;
 
 function writeConfig(agents: Record<string, unknown>[]): void {
   nodeFs.writeFileSync(configPath, JSON.stringify({ agents: { list: agents } }, null, 2), "utf-8");
@@ -36,9 +39,11 @@ function seedWorkspaceRow(): void {
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-agent-"));
   setDbPathForTests(nodePath.join(tmpDir, "data", "test.db"));
+  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   configPath = nodePath.join(tmpDir, "openclaw.json");
   process.env.OPENCLAW_CONFIG_PATH = configPath;
   agentWs = nodePath.join(tmpDir, "agent-ws");
+  process.env.WORKSPACE_BASE_PATH = nodePath.join(tmpDir, "target-workspaces");
 
   // Agent workspace: working files + a per-agent skill under skills/.
   nodeFs.mkdirSync(nodePath.join(agentWs, "skills", "alice-skill"), { recursive: true });
@@ -52,6 +57,7 @@ beforeEach(() => {
   // Agent entry with a secret-named field (apiKey) to exercise redaction.
   writeConfig([{ id: "alice", name: "Alice", workspace: agentWs, skills: [], apiKey: "sk-secret-xyz" }]); // secret-scan-ok (test fixture)
   seedWorkspaceRow();
+  linkEntity("agent", "alice", DEFAULT_PROJECT_ID);
 
   // Shared-skill apply root (unused here, but configured so the registry is sane).
   configureSkillApplyRoot(nodePath.join(tmpDir, "apply-custom"));
@@ -59,9 +65,13 @@ beforeEach(() => {
 
 afterEach(() => {
   closeDb();
+  closeEasyDb();
   setDbPathForTests(null);
+  setEasyDbPathForTests(null);
   if (prevConfigEnv === undefined) delete process.env.OPENCLAW_CONFIG_PATH;
   else process.env.OPENCLAW_CONFIG_PATH = prevConfigEnv;
+  if (prevWorkspaceBaseEnv === undefined) delete process.env.WORKSPACE_BASE_PATH;
+  else process.env.WORKSPACE_BASE_PATH = prevWorkspaceBaseEnv;
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -74,6 +84,7 @@ function runExport(selection: Selection): Promise<ExportRecord> {
     try {
       startExport({
         selection,
+        scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
         flags: {
           includeDependencies: false,
           includeWorkspaceFiles: true,
@@ -139,15 +150,18 @@ describe("agent export -> import round trip", () => {
 
     // Workspace row restored.
     const wsRow = getDb()
-      .prepare(`SELECT id FROM workspaces WHERE agentId = ?`)
-      .get(...sqlParams("alice")) as { id: string } | undefined;
+      .prepare(`SELECT id, localPath FROM workspaces WHERE agentId = ?`)
+      .get(...sqlParams("alice")) as { id: string; localPath: string } | undefined;
     expect(wsRow?.id).toBe("ws_alice");
+    expect(wsRow?.localPath).toBe(alice?.workspace);
+    expect(wsRow?.localPath).not.toBe(agentWs);
 
     // Workspace files + per-agent skill restored byte-for-byte.
-    expect(nodeFs.readFileSync(nodePath.join(agentWs, "ROLE.md"), "utf-8")).toContain("role body");
-    expect(nodeFs.readFileSync(nodePath.join(agentWs, "notes.txt"), "utf-8")).toContain("scratch");
+    const restoredWorkspace = wsRow!.localPath;
+    expect(nodeFs.readFileSync(nodePath.join(restoredWorkspace, "ROLE.md"), "utf-8")).toContain("role body");
+    expect(nodeFs.readFileSync(nodePath.join(restoredWorkspace, "notes.txt"), "utf-8")).toContain("scratch");
     expect(
-      nodeFs.readFileSync(nodePath.join(agentWs, "skills", "alice-skill", "SKILL.md"), "utf-8"),
+      nodeFs.readFileSync(nodePath.join(restoredWorkspace, "skills", "alice-skill", "SKILL.md"), "utf-8"),
     ).toContain("per-agent");
   });
 });

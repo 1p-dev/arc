@@ -22,7 +22,9 @@ import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
 import { listFlows, type FlowSummary } from "../flowList.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
-import { exportProjectsBackupState } from "../projects.js";
+import { getMemorySystem, listMemorySystems } from "../memory-systems.js";
+import { listContactLists } from "../runtime/contacts.js";
+import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 
 /** Yield control to the event loop so we don't block for seconds. */
 const yieldTick = () => new Promise<void>((r) => setImmediate(r));
@@ -864,33 +866,212 @@ export const flowProviderPacker: EntityPacker = {
 };
 
 // ---------------------------------------------------------------------------
-// Projects packer: one transactional logical snapshot of the Projects-owned
-// easy.db tables. Keeping this logical avoids copying future unrelated easy.db
-// subsystems into a Projects export.
+// Memory Spaces: portable contracts, settings and durable content. Absolute
+// source paths and live Fold credentials never enter the archive.
 // ---------------------------------------------------------------------------
 
-export const projectsPacker: EntityPacker = {
-  type: "projects",
+type MemorySystemBundle = {
+  slug: string;
+  workspaceId: string;
+  rootRelativeToWorkspace: string;
+  isLegacyEngram: boolean;
+  foldBinding: { existed: boolean; projectName: string | null; disconnected: true };
+};
+
+const MEMORY_EXCLUDED_SEGMENTS = new Set([
+  ".trash",
+  "trash",
+  ".cache",
+  "cache",
+  ".fold",
+  "indexes",
+  "node_modules",
+]);
+
+function includeMemoryFile(relPath: string): boolean {
+  const parts = relPath.split("/");
+  if (parts.some((part) => MEMORY_EXCLUDED_SEGMENTS.has(part.toLowerCase()))) return false;
+  const filename = parts.at(-1)?.toLowerCase();
+  return filename !== "scan-state.json" && filename !== "index.sqlite";
+}
+
+function memoryWorkspace(row: { workspace_path: string; system_root: string }): {
+  id: string;
+  rootRelativeToWorkspace: string;
+} {
+  const workspace = getDb().prepare(
+    "SELECT id, localPath FROM workspaces WHERE localPath = ? LIMIT 1",
+  ).get(...sqlParams(row.workspace_path)) as { id: string; localPath: string } | undefined;
+  if (!workspace) throw new Error(`memory space workspace is not registered: ${row.workspace_path}`);
+  const rel = relative(workspace.localPath, row.system_root).split("\\").join("/");
+  if (!rel || rel === "." || rel === ".." || rel.startsWith("../") || rel.includes("/../")) {
+    throw new Error(`memory space root is outside its workspace: ${row.system_root}`);
+  }
+  return { id: workspace.id, rootRelativeToWorkspace: rel };
+}
+
+export const memorySystemPacker: EntityPacker = {
+  type: "memorySystem",
   list(selection) {
-    if (selection !== "all" && !selection.includes("easy.db")) return [];
-    return [{ id: "easy.db", name: "Projects (easy.db)" }];
+    const rows = listMemorySystems();
+    const wanted = selection === "all" ? null : new Set(selection);
+    return rows
+      .filter((row) => !wanted || wanted.has(row.slug))
+      .map((row) => ({ id: row.slug, name: row.title ?? row.slug }));
+  },
+  deps(id) {
+    const row = getMemorySystem(id);
+    if (!row) return [];
+    return [depId("workspace", memoryWorkspace(row).id)];
+  },
+  async pack(id, ctx) {
+    const row = getMemorySystem(id);
+    if (!row) throw new Error(`memory space not found: ${id}`);
+    const workspace = memoryWorkspace(row);
+    const segment = flowArchiveSegment(id);
+    const bundle: MemorySystemBundle = {
+      slug: row.slug,
+      workspaceId: workspace.id,
+      rootRelativeToWorkspace: workspace.rootRelativeToWorkspace,
+      isLegacyEngram: row.is_legacy_engram,
+      foldBinding: {
+        existed: Boolean(row.fold_project || row.fold_project_id || row.fold_endpoint_url),
+        projectName: row.fold_project,
+        disconnected: true,
+      },
+    };
+    const buf = Buffer.from(JSON.stringify(bundle, null, 2), "utf-8");
+    const path = `memorySystems/${segment}/metadata.json`;
+    await ctx.writer.append(path, buf);
+    for await (const file of walkFilesAsync(row.system_root)) {
+      if (!includeMemoryFile(file.relPath)) continue;
+      await ctx.writer.appendFile(file.absPath, `memorySystems/${segment}/files/${file.relPath}`);
+    }
+    return {
+      type: "memorySystem",
+      id,
+      name: row.title ?? row.slug,
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: [depId("workspace", workspace.id)],
+      partNumber: ctx.writer.openPartNumber,
+      logicalKey: row.slug,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Contact lists: one bundle owns its list row, contacts and channel rows.
+// ---------------------------------------------------------------------------
+
+export const contactListPacker: EntityPacker = {
+  type: "contactList",
+  list(selection) {
+    const rows = listContactLists();
+    const wanted = selection === "all" ? null : new Set(selection);
+    return rows
+      .filter((row) => !wanted || wanted.has(row.id))
+      .map((row) => ({ id: row.id, name: row.name }));
   },
   deps() {
     return [];
   },
-  async pack(_id, ctx) {
-    const buf = Buffer.from(JSON.stringify(exportProjectsBackupState(), null, 2), "utf-8");
-    const path = "projects/easy.db.json";
+  async pack(id, ctx) {
+    const db = getDb();
+    const list = db.prepare("SELECT * FROM contact_lists WHERE id = ?").get(...sqlParams(id)) as
+      | Record<string, unknown>
+      | undefined;
+    if (!list) throw new Error(`contact list not found: ${id}`);
+    const contacts = db.prepare("SELECT * FROM contacts WHERE listId = ? ORDER BY id")
+      .all(...sqlParams(id)) as Record<string, unknown>[];
+    const channels = db.prepare("SELECT * FROM contact_channels WHERE listId = ? ORDER BY id")
+      .all(...sqlParams(id)) as Record<string, unknown>[];
+    const portableChannels = channels.map((channel) => ({ ...channel, account: null }));
+    const payload = ctx.includeSecrets
+      ? { list, contacts, channels: portableChannels }
+      : redactSecrets({ list, contacts, channels: portableChannels });
+    const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
+    const path = `contactLists/${flowArchiveSegment(id)}/bundle.json`;
     await ctx.writer.append(path, buf);
     return {
-      type: "projects",
-      id: "easy.db",
-      name: "Projects (easy.db)",
+      type: "contactList",
+      id,
+      name: String(list.name ?? id),
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,
       deps: [],
       partNumber: ctx.writer.openPartNumber,
+      logicalKey: id,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Scheduled tasks: definitions through the live gateway cron service. Runtime
+// timing state and target-owned delivery account credentials never travel.
+// ---------------------------------------------------------------------------
+
+function portableScheduledTask(source: Record<string, unknown>): {
+  job: Record<string, unknown>;
+  requiresDeliveryReconnect: boolean;
+} {
+  const job = structuredClone(source);
+  const state = job.state && typeof job.state === "object"
+    ? job.state as Record<string, unknown>
+    : {};
+  job.state = typeof state.attemptCount === "number"
+    ? { attemptCount: state.attemptCount }
+    : {};
+  let requiresDeliveryReconnect = false;
+  const stripAccount = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    const row = value as Record<string, unknown>;
+    if (typeof row.accountId === "string" && row.accountId) requiresDeliveryReconnect = true;
+    delete row.accountId;
+  };
+  stripAccount(job.delivery);
+  if (job.delivery && typeof job.delivery === "object") {
+    stripAccount((job.delivery as Record<string, unknown>).failureDestination);
+  }
+  stripAccount(job.failureAlert);
+  if (requiresDeliveryReconnect) job.enabled = false;
+  return { job, requiresDeliveryReconnect };
+}
+
+export const scheduledTaskPacker: EntityPacker = {
+  type: "scheduledTask",
+  async list(selection) {
+    const rows = await getScheduledTaskAdapter().list({ includeDisabled: true });
+    const wanted = selection === "all" ? null : new Set(selection);
+    return rows
+      .filter((row) => !wanted || wanted.has(row.id))
+      .map((row) => ({ id: row.id, name: String(row.name ?? row.id) }));
+  },
+  deps(id) {
+    const row = getScheduledTaskAdapter().getJob(id);
+    return row && typeof row.agentId === "string" && row.agentId
+      ? [depId("agent", row.agentId)]
+      : [];
+  },
+  async pack(id, ctx) {
+    const row = getScheduledTaskAdapter().getJob(id);
+    if (!row) throw new Error(`scheduled task not found: ${id}`);
+    const payload = portableScheduledTask(row);
+    const buf = Buffer.from(JSON.stringify(payload, null, 2), "utf-8");
+    const path = `scheduledTasks/${flowArchiveSegment(id)}/task.json`;
+    await ctx.writer.append(path, buf);
+    return {
+      type: "scheduledTask",
+      id,
+      name: String(row.name ?? id),
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: await this.deps(id),
+      partNumber: ctx.writer.openPartNumber,
+      logicalKey: id,
     };
   },
 };
@@ -907,7 +1088,11 @@ const packers: Record<EntityType, EntityPacker | null> = {
   job: jobPacker,
   flow: flowPacker,
   flowProvider: flowProviderPacker,
-  projects: projectsPacker,
+  memorySystem: memorySystemPacker,
+  scheduledTask: scheduledTaskPacker,
+  contactList: contactListPacker,
+  chat: null,
+  projects: null,
 };
 
 export function getPacker(type: EntityType): EntityPacker {
@@ -919,7 +1104,7 @@ export function getPacker(type: EntityType): EntityPacker {
 }
 
 export function hasPacker(type: EntityType): boolean {
-  return packers[type] !== null;
+  return packers[type] != null;
 }
 
 /** Enumerate the selectable items of a type for the export UI's pickers. */

@@ -14,6 +14,7 @@ export type AuditAction =
   | "import.preview"
   | "import.apply"
   | "import.cancel"
+  | "import.needs_attention"
   | "import.failed";
 
 export interface AuditEntry {

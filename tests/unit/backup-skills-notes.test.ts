@@ -68,6 +68,7 @@ function runExport(selection: Selection): Promise<ExportRecord> {
     try {
       startExport({
         selection,
+        scope: { kind: "global" },
         flags: {
           includeDependencies: false,
           includeWorkspaceFiles: false,

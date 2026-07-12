@@ -9,6 +9,7 @@ import {
   type Candidate,
   type EntityType,
   type ExportFlags,
+  type ExportScope,
   type ExportPart,
   type ExportRecord,
   type Selection,
@@ -20,16 +21,35 @@ import { downloadZip } from "client-zip";
 // skills, Flows & Jobs): the candidate picker, the exports list + row, the
 // create helper, and the category classifier used to filter the list per tab.
 
-export type ExportCategory = "agents" | "sharedSkills" | "flowsJobs" | "workspaces" | "projects" | "other";
+export type ExportCategory =
+  | "agents"
+  | "sharedSkills"
+  | "flowsJobs"
+  | "workspaces"
+  | "projectBundle"
+  | "scheduledTasks"
+  | "contacts"
+  | "other";
 
 /** Which tab an export belongs to, inferred from its selection. Skills and
  *  system notes both live under the Skills tab. */
 export function categoryOf(s: Selection): ExportCategory {
+  const projectLinkedCount = [
+    s.agents,
+    s.workspaces,
+    s.memorySystems,
+    s.flows,
+    s.jobs,
+    s.scheduledTasks,
+    s.contactLists,
+  ].filter(Boolean).length;
+  if (projectLinkedCount >= 3) return "projectBundle";
   if (s.agents) return "agents";
   if (s.skills || s.systemNotes) return "sharedSkills";
   if (s.jobs || s.flows || s.flowProviders) return "flowsJobs";
-  if (s.workspaces) return "workspaces";
-  if (s.projects) return "projects";
+  if (s.memorySystems || s.workspaces) return "workspaces";
+  if (s.scheduledTasks) return "scheduledTasks";
+  if (s.contactLists) return "contacts";
   return "other";
 }
 
@@ -68,6 +88,7 @@ function downloadBlob(blob: Blob, filename: string) {
 /** Kick off an export with consistent secret-confirm + toast + error mapping. */
 export async function runCreateExport(
   api: ReturnType<typeof useBackupApi>,
+  scope: ExportScope,
   selection: Selection,
   flags: ExportFlags,
 ): Promise<boolean> {
@@ -78,7 +99,7 @@ export async function runCreateExport(
     if (!ok) return false;
   }
   try {
-    await api.startExport(selection, flags);
+    await api.startExport(scope, selection, flags);
     toast.success("Export started");
     return true;
   } catch (err) {
@@ -137,27 +158,35 @@ export function Part({
 /** Multi-select over a category's candidate items, with select-all. */
 export function CandidatePicker({
   type,
+  scope,
   selected,
   onChange,
   emptyLabel,
 }: {
   type: EntityType;
+  scope: ExportScope;
   selected: Set<string>;
   onChange: (next: Set<string>) => void;
   emptyLabel?: string;
 }) {
   const api = useBackupApi();
-  const [items, setItems] = useState<Candidate[] | null>(null);
+  const scopeKey = scope.kind === "project" ? `project:${scope.projectId}` : scope.kind;
+  const [loaded, setLoaded] = useState<{ key: string; items: Candidate[] | null }>({
+    key: scopeKey,
+    items: null,
+  });
+  if (loaded.key !== scopeKey) setLoaded({ key: scopeKey, items: null });
+  const items = loaded.key === scopeKey ? loaded.items : null;
 
   useEffect(() => {
     let alive = true;
-    api.listCandidates(type).then((rows) => {
-      if (alive) setItems(rows);
+    api.listCandidates(type, scope).then((rows) => {
+      if (alive) setLoaded({ key: scopeKey, items: rows });
     });
     return () => {
       alive = false;
     };
-  }, [api, type]);
+  }, [api, scope, scopeKey, type]);
 
   if (items === null) return <div className="text-xs text-muted-foreground">Loading…</div>;
   if (items.length === 0) {

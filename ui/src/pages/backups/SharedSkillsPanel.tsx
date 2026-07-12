@@ -7,6 +7,8 @@ import { Separator } from "@/components/ui/separator";
 import { useBackupApi, type Selection } from "@/gateway/backupApi";
 import { CandidatePicker, ExportsList, Part, Section, categoryOf, runCreateExport } from "./ExportsList";
 
+const GLOBAL_SCOPE = { kind: "global" } as const;
+
 export default function SharedSkillsPanel() {
   const api = useBackupApi();
   const [skills, setSkills] = useState<Set<string>>(new Set());
@@ -26,7 +28,7 @@ export default function SharedSkillsPanel() {
       const selection: Selection = {};
       if (skills.size) selection.skills = [...skills];
       if (notes.size) selection.systemNotes = [...notes];
-      await runCreateExport(api, selection, {
+      await runCreateExport(api, GLOBAL_SCOPE, selection, {
         includeDependencies: false,
         includeWorkspaceFiles: false,
         includeSecrets: secrets,
@@ -50,6 +52,7 @@ export default function SharedSkillsPanel() {
           <Section title="Shared skills">
             <CandidatePicker
               type="skill"
+              scope={GLOBAL_SCOPE}
               selected={skills}
               onChange={setSkills}
               emptyLabel="No shared custom skills yet."
@@ -58,6 +61,7 @@ export default function SharedSkillsPanel() {
           <Section title="System notes">
             <CandidatePicker
               type="systemNote"
+              scope={GLOBAL_SCOPE}
               selected={notes}
               onChange={setNotes}
               emptyLabel="No refinements saved onto system skills yet."

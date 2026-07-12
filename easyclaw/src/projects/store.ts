@@ -8,6 +8,9 @@ import {
   PASSTHROUGH_AGENT_ID,
   PROJECT_ENTITY_TYPES,
   type Project,
+  type ProjectGraphApplyInput,
+  type ProjectGraphScope,
+  type ProjectGraphSnapshot,
   type ProjectEntityType,
   type ProjectLink,
   type ProjectsBackupState,
@@ -16,6 +19,9 @@ import {
 export { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID, PROJECT_ENTITY_TYPES } from "./types.js";
 export type {
   Project,
+  ProjectGraphApplyInput,
+  ProjectGraphScope,
+  ProjectGraphSnapshot,
   ProjectEntityType,
   ProjectLink,
   ProjectLinkCounts,
@@ -532,6 +538,119 @@ export function resolveCreationProjectIds(params: {
 
 export function flowProjectEntityId(workspaceId: string, flowName: string): string {
   return `${workspaceId.trim()}::${flowName.trim()}`;
+}
+
+/** Capture one authoritative, stored-membership-only project graph snapshot.
+ * Derived System agents and passthrough are deliberately absent: they are
+ * reconstructed from the target instance's own agent rules. */
+export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnapshot {
+  const db = getEasyDb();
+  const projectIds = scope.kind === "project"
+    ? [nonEmpty(scope.projectId, "project_id_required")]
+    : allProjectIds(db);
+  if (scope.kind === "project") requireProject(db, projectIds[0]!);
+
+  const placeholders = projectIds.map(() => "?").join(", ");
+  db.exec("BEGIN");
+  try {
+    const projects = db.prepare(
+      `SELECT id, name, description FROM projects WHERE id IN (${placeholders})
+       ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name COLLATE NOCASE, id`,
+    ).all(...projectIds, DEFAULT_PROJECT_ID) as Array<{
+      id: string;
+      name: string;
+      description: string | null;
+    }>;
+    const memberships = db.prepare(
+      `SELECT project_id, entity_type, entity_id FROM project_links
+       WHERE project_id IN (${placeholders})
+       ORDER BY project_id, entity_type, entity_id`,
+    ).all(...projectIds) as Array<{
+      project_id: string;
+      entity_type: string;
+      entity_id: string;
+    }>;
+    db.exec("COMMIT");
+    return {
+      projects: projects.map((project) => ({
+        sourceId: project.id,
+        name: project.name,
+        description: project.description,
+        isDefault: project.id === DEFAULT_PROJECT_ID,
+      })),
+      memberships: memberships.map((membership) => ({
+        sourceProjectId: membership.project_id,
+        entityType: assertProjectEntityType(membership.entity_type),
+        sourceEntityId: membership.entity_id,
+      })),
+    };
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Create mapped projects and apply successful resource memberships in one
+ * final easy.db transaction. Callers must omit skipped or failed resources. */
+export function applyProjectGraph(input: ProjectGraphApplyInput): void {
+  const db = getEasyDb();
+  const projects = input.projects.map((project) => ({
+    targetId: nonEmpty(project.targetId, "project_id_required"),
+    name: nonEmpty(project.name, "project_name_required"),
+    description: project.description?.trim() || null,
+    create: project.create === true,
+  }));
+  const memberships = input.memberships.map((membership) => ({
+    targetProjectId: nonEmpty(membership.targetProjectId, "project_id_required"),
+    entityType: assertProjectEntityType(membership.entityType),
+    targetEntityId: nonEmpty(membership.targetEntityId, "project_entity_id_required"),
+    mode: membership.mode,
+  }));
+  for (const membership of memberships) assertMutableEntity(membership.entityType, membership.targetEntityId);
+
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const now = new Date().toISOString();
+    const insertProject = db.prepare(
+      "INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    for (const project of projects) {
+      const exists = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(project.targetId);
+      if (project.create) {
+        if (exists) throw new Error("project_already_exists");
+        insertProject.run(project.targetId, project.name, project.description, now, now);
+      } else if (!exists) {
+        throw new Error("project_not_found");
+      }
+    }
+
+    const grouped = new Map<string, typeof memberships>();
+    for (const membership of memberships) {
+      requireProject(db, membership.targetProjectId);
+      const key = `${membership.entityType}:${membership.targetEntityId}`;
+      const group = grouped.get(key) ?? [];
+      group.push(membership);
+      grouped.set(key, group);
+    }
+    for (const group of grouped.values()) {
+      const first = group[0]!;
+      const mode = group.some((membership) => membership.mode === "set") ? "set" : "add";
+      const projectIds = normalizeProjectIds(group.map((membership) => membership.targetProjectId));
+      if (isSingleProjectEntityType(first.entityType) && projectIds.length !== 1) {
+        throw new Error("project_single_assignment_required");
+      }
+      if (mode === "set") {
+        db.prepare("DELETE FROM project_links WHERE entity_type = ? AND entity_id = ?")
+          .run(first.entityType, first.targetEntityId);
+      }
+      insertLinks(db, first.entityType, first.targetEntityId, projectIds, now);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  emitProjectsChanged({ action: "import_graph" });
 }
 
 /** Export only the Projects-owned tables from easy.db. Other present or future

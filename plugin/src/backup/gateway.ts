@@ -10,10 +10,23 @@ import { startExport } from "./export.js";
 import {
   applyImport,
   createImportRecord,
+  planImport,
   previewImport,
   type ImportResolution,
 } from "./import.js";
-import type { EntityType, ExportFlags, Selection } from "./manifest.js";
+import {
+  SELECTION_KEY_BY_TYPE,
+  type EntityType,
+  type ExportFlags,
+  type ExportScope,
+  type Selection,
+} from "./manifest.js";
+import {
+  captureExportProjectGraph,
+  eligibleIdsByEntityType,
+  validateExportScope,
+  validateSelectionAgainstProjectGraph,
+} from "./scope.js";
 import {
   deleteExport,
   getExport,
@@ -22,6 +35,10 @@ import {
   getImport,
 } from "./registry.js";
 import { writeAudit } from "./audit.js";
+import {
+  configureScheduledTaskAdapter,
+  type ScheduledTaskAdapter,
+} from "./scheduled-task-adapter.js";
 
 interface GatewayApi {
   registerGatewayMethod: (
@@ -30,6 +47,7 @@ interface GatewayApi {
       params?: Record<string, unknown>;
       respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => void;
       connection?: { principal?: { id?: string } };
+      context?: { cron?: ScheduledTaskAdapter };
     }) => void | Promise<void>,
   ) => void;
 }
@@ -39,6 +57,10 @@ export interface BackupGatewayOptions {
 }
 
 const BACKUP_TTL_HOURS = 24;
+
+function configureBackupRuntime(context?: { cron?: ScheduledTaskAdapter }): void {
+  if (context?.cron) configureScheduledTaskAdapter(context.cron);
+}
 
 export function registerBackupGatewayMethods(
   api: GatewayApi,
@@ -50,16 +72,34 @@ export function registerBackupGatewayMethods(
   // Export
   // -------------------------------------------------------------------------
 
-  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection }) => {
+  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, context }) => {
+    configureBackupRuntime(context);
     const actor = connection?.principal?.id ?? "unknown";
     const selection = (params?.selection ?? {}) as Selection;
+    const scope = params?.scope as ExportScope | undefined;
+    if (!scope) {
+      respond(false, undefined, { code: "scope_required", message: "export scope is required" });
+      return;
+    }
     const flags = ((params?.flags as ExportFlags | undefined) ?? {
       includeDependencies: true,
       includeWorkspaceFiles: false,
       includeSecrets: false,
     }) as ExportFlags;
+    try {
+      validateExportScope(scope, selection);
+      const graph = captureExportProjectGraph(scope);
+      if (scope.kind !== "global") validateSelectionAgainstProjectGraph(selection, graph);
+    } catch (err) {
+      respond(false, undefined, {
+        code: "invalid_scope",
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return;
+    }
     const exportId = startExport({
       selection,
+      scope,
       flags,
       actor,
       platformVersion,
@@ -103,11 +143,23 @@ export function registerBackupGatewayMethods(
 
   // Enumerate selectable items of a type for the export pickers (agents,
   // shared skills, system notes, jobs, flows, flow providers).
-  api.registerGatewayMethod("backup.export.candidates", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.export.candidates", async ({ params, respond, context }) => {
+    configureBackupRuntime(context);
     const type = String(params?.type ?? "") as EntityType;
+    const scope = params?.scope as ExportScope | undefined;
+    if (!scope) {
+      respond(false, undefined, { code: "scope_required", message: "export scope is required" });
+      return;
+    }
     try {
       const { listEntityCandidates } = await import("./pack.js");
-      respond(true, { items: await listEntityCandidates(type) });
+      const selectionKey = SELECTION_KEY_BY_TYPE[type];
+      if (!selectionKey) throw new Error(`unknown backup entity type: ${type}`);
+      validateExportScope(scope, { [selectionKey]: "all" } as Selection);
+      const graph = captureExportProjectGraph(scope);
+      const eligible = scope.kind === "global" ? undefined : eligibleIdsByEntityType(graph)[type];
+      const items = await listEntityCandidates(type);
+      respond(true, { items: eligible ? items.filter((item) => eligible.has(item.id)) : items });
     } catch (err) {
       respond(false, undefined, {
         code: "candidates_failed",
@@ -129,7 +181,8 @@ export function registerBackupGatewayMethods(
     respond(true, { ok: true });
   });
 
-  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection }) => {
+  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, context }) => {
+    configureBackupRuntime(context);
     const id = String(params?.exportId ?? "");
     const rec = getExport(id);
     if (!rec) {
@@ -139,6 +192,7 @@ export function registerBackupGatewayMethods(
     const actor = connection?.principal?.id ?? "unknown";
     const newId = startExport({
       selection: rec.selection,
+      scope: rec.scope,
       flags: rec.flags,
       actor,
       platformVersion,
@@ -179,7 +233,8 @@ export function registerBackupGatewayMethods(
     respond(true, { import: rec });
   });
 
-  api.registerGatewayMethod("backup.import.preview", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.import.preview", async ({ params, respond, context }) => {
+    configureBackupRuntime(context);
     const id = String(params?.importId ?? "");
     try {
       const diff = await previewImport(id);
@@ -192,7 +247,8 @@ export function registerBackupGatewayMethods(
     }
   });
 
-  api.registerGatewayMethod("backup.import.apply", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.import.apply", async ({ params, respond, context }) => {
+    configureBackupRuntime(context);
     const id = String(params?.importId ?? "");
     const resolution = (params?.resolution ?? {
       perEntity: {},
@@ -204,6 +260,23 @@ export function registerBackupGatewayMethods(
     } catch (err) {
       respond(false, undefined, {
         code: "apply_failed",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  api.registerGatewayMethod("backup.import.plan", async ({ params, respond, context }) => {
+    configureBackupRuntime(context);
+    const id = String(params?.importId ?? "");
+    const resolution = (params?.resolution ?? {
+      perEntity: {},
+      missingDeps: "abort",
+    }) as ImportResolution;
+    try {
+      respond(true, { plan: planImport(id, resolution) });
+    } catch (err) {
+      respond(false, undefined, {
+        code: "plan_failed",
         message: err instanceof Error ? err.message : String(err),
       });
     }

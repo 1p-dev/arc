@@ -1,6 +1,6 @@
 ---
 name: ui-backups
-description: "The Backups page (/backups), an Export / Import workbench: move agents, the shared skill library, system notes, flows & jobs, workspaces, and Projects data in and out of the instance as zip archives, with merge-by-default import and an audit log. Informational: there is no agent tool for it; the assistant explains what travels and how import behaves, while the operator drives it."
+description: "The Backups page (/backups), a project-aware Export / Import workbench for moving coherent project bundles or selected resources between instances as zip archives. Covers project scope, Memory Spaces, scheduled tasks, contacts, global skills, merge-by-default import planning and the audit log. Informational: there is no agent tool for it; the assistant explains what travels and how import behaves, while the operator drives it."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -10,28 +10,32 @@ disable-model-invocation: true
 
 # Backups -- Export / Import (/backups)
 
-Where the operator moves their setup in and out of the instance as zip archives -- to keep a backup, or to copy agents, skills, and flows from one instance to another. It is tabbed: each tab exports one kind of thing, plus an Import tab and an Audit log. Talk to the operator about "exporting and importing your agents, skills and flows", not snapshots or manifests.
+Where the operator moves a coherent project, selected project resources or global skills in and out of the instance as zip archives. Project-linked tabs default to the project selected in the main sidebar, but the operator can choose another project or All projects without changing the sidebar. Talk about "exporting and importing your project and its resources", not snapshots, graphs or manifests.
 
 ## What each tab does
 
-- **Agents** -- pick the agents to export and which parts travel: the agent's configuration (always), its own skills, its workspace files, and its secrets (off by default). An agent comes out self-contained.
-- **Skills** -- two separate things: the shared skill library (the skills shared across every agent), and system notes (the operator's own refinements to the built-in skills).
-- **Flows & Jobs** -- flows, jobs, and flow providers.
-- **Workspaces** -- workspace records and, when selected, their files.
-- **Projects** -- every project, entity membership, and chat assignment stored in `easy.db`. Restore changes only the Projects-owned tables, not unrelated Easy data.
-- **Import** -- bring an archive back in.
-- **Audit log** -- a record of every export and import; a "Details" link opens the full entry.
+- **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options. Chat history is shown as unavailable until its safe restore path exists.
+- **Agents**: pick agents within a project scope. Configuration always travels; private skills, workspace files and secrets are options.
+- **Workspaces & Memory Spaces**: export workspace records and optional files, plus durable Memory Space contracts, settings and content. Fold credentials never travel and an imported external binding needs reconnecting.
+- **Flows & Jobs**: choose project flows and jobs. Required workspaces, agents and flow providers are added as dependencies.
+- **Scheduled Tasks**: export durable task definitions without instance delivery accounts or next-run timing state. A task needing a delivery account is restored disabled until reconnected.
+- **Contacts**: export a whole contact list with its contacts and channel addresses. Provider credentials and channel account authentication do not travel.
+- **Skills**: the only global export surface. It contains the shared skill library and the operator's notes on built-in skills, with no project selector.
+- **Import**: upload every archive part, choose a logical subset, map source projects and compatible dependencies, resolve clashes, review the exact server-generated plan, then apply it.
+- **Audit log**: a record of every export and import. A Details link opens the full entry.
 
 ## The parts operators get wrong (explain these)
 
-- **There are three kinds of skill, and only two travel.** The shared library (one set, used by every agent) exports on the Skills tab. An agent's own skills travel only inside that agent's export, via its "Agent skills" part. The built-in system skills are never exported -- only the operator's notes on them travel, and on import a note attaches only if that skill already exists on the target; it never recreates the skill.
-- **Import keeps existing items by default.** Every clash defaults to keeping what is already there; new items are added; overwriting an existing item is a deliberate, per-item choice; anything whose dependencies are missing is skipped. A Projects overwrite transactionally restores the backed-up Projects tables as one unit. Before a single thing is written the operator sees a pre-flight.
-- **Secrets only leave if asked.** They travel only when the operator ticks the Secrets part on an agent export; otherwise they are stripped.
-- **Downloads are private, time-limited links.** A large export may come down as several parts bundled into one zip -- the operator extracts it before importing it back.
+- **Project scope and resource choice are separate.** Choosing a project limits which resources are eligible; the operator still chooses which resource types and individual items to include. All projects keeps shared resources once while retaining each selected membership.
+- **There are three kinds of skill, and only two travel.** The shared library exports globally on Skills. An agent's private skills travel only with that agent when selected. Built-in skills never travel; only matching system notes do.
+- **Import keeps existing items by default.** New items are created, clashes keep the target copy unless overwrite is chosen, and keeping an existing item does not silently add it to a project. Required dependencies are added to the plan, mapped to a compatible live target or shown as blockers. Fake placeholders and generic Clone choices are not offered.
+- **Project mapping happens before writes.** Source Default always maps to target Default. Exact IDs map automatically, same-name matches require confirmation, and unmatched projects propose creation. Project memberships are written last, after the resources exist.
+- **Paths and credentials are target-owned.** Imported workspaces and Memory Spaces receive safe target paths. Secrets only leave when explicitly included; Fold tokens, provider credentials and delivery account authentication never travel.
+- **Every declared archive part is still required.** Partial import selects logical resources from a complete archive. Private download links expire, and multipart exports must be fully uploaded before preview.
 
 ## Coverage
 
-Informational: there is no tool to export or import for the operator, and the work is inherently in the browser anyway -- choosing what to include, downloading the archive, uploading one back, and reviewing the pre-flight. Your job is to explain what each tab does, what travels (especially the skill buckets), and the merge-never-destroy import, so the operator drives it confidently, then point them at the tab they need.
+Informational: there is no tool to export or import for the operator. The work is in the browser: selecting scope and content, downloading the archive, uploading every part, reviewing the immutable plan and confirming apply. Explain what travels, what remains target-owned and why an item needs repair after import, then point the operator to the relevant tab.
 
 ## Related places
 

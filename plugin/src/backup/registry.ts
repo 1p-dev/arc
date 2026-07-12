@@ -1,7 +1,7 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
 import { getDb, sqlParams } from "../db.js";
-import type { ExportFlags, Selection } from "./manifest.js";
+import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -15,6 +15,7 @@ export type ImportStatus =
   | "applying"
   | "applied"
   | "failed"
+  | "needs_attention"
   | "cancelled";
 
 export interface ExportRecord {
@@ -22,6 +23,7 @@ export interface ExportRecord {
   createdAt: number;
   createdBy: string;
   selection: Selection;
+  scope: ExportScope;
   flags: ExportFlags;
   status: ExportStatus;
   partCount: number | null;
@@ -62,6 +64,7 @@ interface ExportRow {
   createdAt: number;
   createdBy: string;
   selectionJson: string;
+  scopeJson: string | null;
   includeSecrets: number;
   includeWorkspaceFiles: number;
   includeDependencies: number;
@@ -78,6 +81,9 @@ function rowToExport(row: ExportRow): ExportRecord {
     createdAt: row.createdAt,
     createdBy: row.createdBy,
     selection: JSON.parse(row.selectionJson) as Selection,
+    scope: row.scopeJson
+      ? JSON.parse(row.scopeJson) as ExportScope
+      : { kind: "allProjects" },
     flags: {
       includeSecrets: row.includeSecrets === 1,
       includeWorkspaceFiles: row.includeWorkspaceFiles === 1,
@@ -96,21 +102,22 @@ function rowToExport(row: ExportRow): ExportRecord {
 // ---------------------------------------------------------------------------
 
 export function createExport(
-  rec: Pick<ExportRecord, "id" | "createdBy" | "selection" | "flags">,
+  rec: Pick<ExportRecord, "id" | "createdBy" | "selection" | "scope" | "flags">,
 ): ExportRecord {
   const db = getDb();
   const now = Date.now();
   db.prepare(
     `INSERT INTO backup_exports
-       (id, createdAt, createdBy, selectionJson, includeSecrets,
+       (id, createdAt, createdBy, selectionJson, scopeJson, includeSecrets,
         includeWorkspaceFiles, includeDependencies, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'building')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'building')`,
   ).run(
     ...sqlParams(
       rec.id,
       now,
       rec.createdBy,
       JSON.stringify(rec.selection),
+      JSON.stringify(rec.scope),
       rec.flags.includeSecrets ? 1 : 0,
       rec.flags.includeWorkspaceFiles ? 1 : 0,
       rec.flags.includeDependencies ? 1 : 0,
@@ -121,6 +128,7 @@ export function createExport(
     createdAt: now,
     createdBy: rec.createdBy,
     selection: rec.selection,
+    scope: rec.scope,
     flags: rec.flags,
     status: "building",
     partCount: null,

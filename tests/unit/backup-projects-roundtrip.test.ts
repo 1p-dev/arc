@@ -44,6 +44,7 @@ function runProjectsExport(): Promise<ExportRecord> {
   return new Promise((resolve, reject) => {
     startExport({
       selection: { projects: "all" },
+      scope: { kind: "allProjects" },
       flags: {
         includeDependencies: false,
         includeWorkspaceFiles: false,
@@ -73,46 +74,9 @@ async function stageExport(record: ExportRecord): Promise<string> {
   return importRecord.id;
 }
 
-describe("Projects backup export/import", () => {
-  it("restores projects, entity memberships, and session assignments through the normal archive flow", async () => {
-    const project = createProject({ name: "Portable" });
-    linkEntity("workspace", "workspace-a", project.id);
-    linkEntity("job", "job-a", project.id);
-    setSessionProjectId("agent:main:aa:portable", project.id);
-    const record = await runProjectsExport();
-    const importId = await stageExport(record);
-
-    setEntityProjects("workspace", "workspace-a", [DEFAULT_PROJECT_ID]);
-    setEntityProjects("job", "job-a", [DEFAULT_PROJECT_ID]);
-    setSessionProjectId("agent:main:aa:portable", DEFAULT_PROJECT_ID);
-
-    const diff = await previewImport(importId);
-    expect(diff.entities).toEqual([
-      expect.objectContaining({ type: "projects", id: "easy.db", action: "collision" }),
-    ]);
-    const result = await applyImport(importId, {
-      perEntity: { "projects:easy.db": "overwrite" },
-      missingDeps: "abort",
-    });
-
-    expect(result).toEqual({ applied: 1, skipped: 0 });
-    expect(bulkMembership("workspace")["workspace-a"]).toEqual([project.id]);
-    expect(bulkMembership("job")["job-a"]).toEqual([project.id]);
-    expect(getSessionProjectId("agent:main:aa:portable")).toBe(project.id);
-  });
-
-  it("keeps the live Projects state when the import collision is left on the safe skip default", async () => {
-    const project = createProject({ name: "Archive" });
-    const record = await runProjectsExport();
-    const importId = await stageExport(record);
-    const live = createProject({ name: "Live Only" });
-    await previewImport(importId);
-
-    expect(await applyImport(importId, {
-      perEntity: { "projects:easy.db": "skip" },
-      missingDeps: "abort",
-    })).toEqual({ applied: 0, skipped: 1 });
-    expect(bulkMembership("workspace")).toEqual({});
-    expect(listProjects().map((item) => item.id)).toEqual(expect.arrayContaining([project.id, live.id]));
+describe("legacy Projects backup export", () => {
+  it("refuses to create a raw Projects-table snapshot under schema v2", async () => {
+    createProject({ name: "Portable" });
+    await expect(runProjectsExport()).rejects.toThrow(/legacy Projects snapshots/i);
   });
 });

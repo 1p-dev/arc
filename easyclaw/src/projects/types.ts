@@ -39,6 +39,47 @@ export type ProjectsChangedEvent = {
   projectIds?: string[];
 };
 
+export type ProjectGraphScope =
+  | { kind: "project"; projectId: string }
+  | { kind: "allProjects" };
+
+export type ProjectGraphProject = {
+  sourceId: string;
+  name: string;
+  description: string | null;
+  isDefault: boolean;
+};
+
+export type ProjectGraphMembership = {
+  sourceProjectId: string;
+  entityType: ProjectEntityType;
+  sourceEntityId: string;
+};
+
+export type ProjectGraphSnapshot = {
+  projects: ProjectGraphProject[];
+  memberships: ProjectGraphMembership[];
+};
+
+export type ProjectGraphApplyProject = {
+  targetId: string;
+  name: string;
+  description: string | null;
+  create: boolean;
+};
+
+export type ProjectGraphApplyMembership = {
+  targetProjectId: string;
+  entityType: ProjectEntityType;
+  targetEntityId: string;
+  mode: "add" | "set";
+};
+
+export type ProjectGraphApplyInput = {
+  projects: ProjectGraphApplyProject[];
+  memberships: ProjectGraphApplyMembership[];
+};
+
 export type ProjectsBackupState = {
   schemaVersion: 1;
   projects: Array<{

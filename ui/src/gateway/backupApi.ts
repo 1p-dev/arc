@@ -9,7 +9,16 @@ export type EntityType =
   | "job"
   | "flow"
   | "flowProvider"
+  | "memorySystem"
+  | "scheduledTask"
+  | "contactList"
+  | "chat"
   | "projects";
+
+export type ExportScope =
+  | { kind: "project"; projectId: string }
+  | { kind: "allProjects" }
+  | { kind: "global" };
 
 export interface Selection {
   agents?: "all" | string[];
@@ -19,6 +28,11 @@ export interface Selection {
   jobs?: "all" | string[];
   flows?: "all" | string[];
   flowProviders?: "all" | string[];
+  memorySystems?: "all" | string[];
+  scheduledTasks?: "all" | string[];
+  contactLists?: "all" | string[];
+  chats?: "all" | string[];
+  /** Legacy V1 archives only. */
   projects?: "all" | string[];
 }
 
@@ -44,6 +58,7 @@ export type ImportStatus =
   | "applying"
   | "applied"
   | "failed"
+  | "needs_attention"
   | "cancelled";
 
 export interface ExportRecord {
@@ -51,6 +66,7 @@ export interface ExportRecord {
   createdAt: number;
   createdBy: string;
   selection: Selection;
+  scope: ExportScope;
   flags: ExportFlags;
   status: ExportStatus;
   partCount: number | null;
@@ -87,6 +103,8 @@ export interface EntityDiff {
   name: string;
   action: "new" | "collision" | "missing_dep";
   missing?: string[];
+  addedBy?: "selection" | "dependency";
+  dependencyReason?: string;
 }
 
 export interface ImportDiff {
@@ -95,13 +113,68 @@ export interface ImportDiff {
   exportId: string;
   partCount: number;
   entities: EntityDiff[];
+  schemaVersion: number;
+  projectMappings: ProjectMappingProposal[];
+  requiresTargetProject: boolean;
+  projects: ManifestProject[];
 }
 
-export type CollisionResolution = "overwrite" | "skip" | "clone";
+export interface ManifestProject {
+  sourceId: string;
+  name: string;
+  description: string | null;
+  isDefault: boolean;
+}
+
+export interface ProjectMappingProposal {
+  sourceProjectId: string;
+  status: "automatic" | "suggested" | "create" | "ambiguous";
+  targetProjectId?: string;
+  suggestedName?: string;
+  candidates?: string[];
+}
+
+export type CollisionResolution = "overwrite" | "skip";
 
 export interface ImportResolution {
   perEntity: Record<string, CollisionResolution>;
-  missingDeps: "abort" | "skip" | "stub";
+  missingDeps: "abort" | "skip";
+  selectedEntityKeys?: string[];
+  projectIdMap?: Record<string, string>;
+  projectCreateNames?: Record<string, string>;
+  entityIdMap?: Record<string, string>;
+  targetProjectId?: string;
+  linkExistingToProjects?: string[];
+  expectedPlan?: ImportPlan;
+}
+
+export interface ImportPlan {
+  projectIdMap: Record<string, string>;
+  entityIdMap: Record<string, string>;
+  entities: Array<{
+    sourceKey: string;
+    type: EntityType;
+    sourceId: string;
+    targetId: string;
+    operation: "create" | "keep" | "overwrite" | "skip";
+    addedBy: "selection" | "dependency";
+    dependencyReason?: string;
+  }>;
+  memberships: Array<{
+    sourceProjectId: string;
+    targetProjectId: string;
+    entityType: string;
+    sourceEntityId: string;
+    targetEntityId: string;
+    mode: "add" | "set";
+  }>;
+  warnings: Array<{
+    code: string;
+    blocking: boolean;
+    entityKey?: string;
+    dependencyKey?: string;
+    sourceProjectId?: string;
+  }>;
 }
 
 export type AuditAction =
@@ -116,6 +189,7 @@ export type AuditAction =
   | "import.preview"
   | "import.apply"
   | "import.cancel"
+  | "import.needs_attention"
   | "import.failed";
 
 export interface AuditEntry {
@@ -132,8 +206,8 @@ export function useBackupApi() {
 
   return useMemo(
     () => ({
-      startExport: async (selection: Selection, flags: ExportFlags) => {
-        const res = await gw.request("backup.export.start", { selection, flags });
+      startExport: async (scope: ExportScope, selection: Selection, flags: ExportFlags) => {
+        const res = await gw.request("backup.export.start", { scope, selection, flags });
         if (!res.ok) throw new Error(res.error?.message || "export start failed");
         return (res.payload as { exportId: string }).exportId;
       },
@@ -150,8 +224,8 @@ export function useBackupApi() {
         return (res.payload as { exports: ExportRecord[] }).exports;
       },
 
-      listCandidates: async (type: EntityType): Promise<Candidate[]> => {
-        const res = await gw.request("backup.export.candidates", { type });
+      listCandidates: async (type: EntityType, scope: ExportScope): Promise<Candidate[]> => {
+        const res = await gw.request("backup.export.candidates", { type, scope });
         if (!res.ok) return [];
         return (res.payload as { items: Candidate[] }).items;
       },
@@ -192,6 +266,12 @@ export function useBackupApi() {
         const res = await gw.request("backup.import.apply", { importId, resolution });
         if (!res.ok) throw new Error(res.error?.message || "apply failed");
         return res.payload as { applied: number; skipped: number };
+      },
+
+      planImport: async (importId: string, resolution: ImportResolution) => {
+        const res = await gw.request("backup.import.plan", { importId, resolution });
+        if (!res.ok) throw new Error(res.error?.message || "plan failed");
+        return (res.payload as { plan: ImportPlan | null }).plan;
       },
 
       cancelImport: async (importId: string) => {

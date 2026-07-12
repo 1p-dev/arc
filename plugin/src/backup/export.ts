@@ -11,12 +11,19 @@ import { resolveSelection } from "./deps.js";
 import {
   BACKUP_SCHEMA_VERSION,
   type ExportFlags,
+  type ExportScope,
   type ManifestEntity,
   type MasterManifest,
   type PartManifest,
   type Selection,
 } from "./manifest.js";
 import { getPacker } from "./pack.js";
+import {
+  captureExportProjectGraph,
+  filterGraphToExportedEntities,
+  validateExportScope,
+  validateSelectionAgainstProjectGraph,
+} from "./scope.js";
 import {
   addExportPart,
   createExport,
@@ -28,6 +35,7 @@ import { ZipPartWriter } from "./zip-stream.js";
 
 export interface StartExportOptions {
   selection: Selection;
+  scope: ExportScope;
   flags: ExportFlags;
   actor: string;
   /** Platform version string (e.g. git sha). Embedded in manifest. */
@@ -68,10 +76,12 @@ export function startExport(options: StartExportOptions): string {
     id: exportId,
     createdBy: options.actor,
     selection: options.selection,
+    scope: options.scope,
     flags: options.flags,
   });
   writeAudit(options.actor, "export.start", exportId, {
     selection: options.selection,
+    scope: options.scope,
     flags: options.flags,
   });
 
@@ -95,9 +105,16 @@ async function runExport(
   const outDir = join(backupsDir(), exportId);
   mkdirSync(outDir, { recursive: true });
 
+  validateExportScope(options.scope, options.selection);
+  const projectGraph = captureExportProjectGraph(options.scope);
+  const eligibleIds = options.scope.kind === "global"
+    ? undefined
+    : validateSelectionAgainstProjectGraph(options.selection, projectGraph);
+
   const resolved = await resolveSelection(
     options.selection,
     options.flags.includeDependencies,
+    { eligibleIds },
   );
 
   const writer = new ZipPartWriter({ outDir, exportId });
@@ -113,7 +130,14 @@ async function runExport(
         includeSecrets: options.flags.includeSecrets,
         includeAgentSkills: options.flags.includeAgentSkills ?? false,
       });
-      entities.push(entity);
+      entities.push({
+        ...entity,
+        logicalKey: entity.logicalKey ?? entity.id,
+        addedBy: resolvedEntity.addedBy,
+        ...(resolvedEntity.dependencyReason
+          ? { dependencyReason: resolvedEntity.dependencyReason }
+          : {}),
+      });
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       if (options.flags.skipOnError) {
@@ -134,6 +158,7 @@ async function runExport(
   // checksums for any external tooling.
   await writer.ensureOpen();
   const partCount = writer.openPartNumber;
+  const exportedGraph = filterGraphToExportedEntities(projectGraph, entities);
   const master: MasterManifest = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportId,
@@ -144,6 +169,9 @@ async function runExport(
     createdBy: { user: options.actor },
     selection: options.selection,
     flags: options.flags,
+    scope: options.scope,
+    projects: exportedGraph.projects,
+    memberships: exportedGraph.memberships,
     entities,
     parts: [],
   };

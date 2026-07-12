@@ -4,7 +4,13 @@
 // the master manifest (full entity list + dependency graph). Subsequent parts
 // carry a slim part manifest (export id, part number, file list, checksums).
 
-export const BACKUP_SCHEMA_VERSION = 1;
+export const BACKUP_SCHEMA_VERSION = 2;
+export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, BACKUP_SCHEMA_VERSION] as const;
+
+export type ExportScope =
+  | { kind: "project"; projectId: string }
+  | { kind: "allProjects" }
+  | { kind: "global" };
 
 export type EntityType =
   | "agent"
@@ -21,7 +27,11 @@ export type EntityType =
   | "job"
   | "flow"
   | "flowProvider"
-  // One logical snapshot of the Projects-owned tables in easy.db.
+  | "memorySystem"
+  | "scheduledTask"
+  | "contactList"
+  | "chat"
+  // Legacy V1 logical snapshot. V2 never creates this entity.
   | "projects";
 
 export interface Selection {
@@ -34,6 +44,11 @@ export interface Selection {
   jobs?: "all" | string[];
   flows?: "all" | string[];
   flowProviders?: "all" | string[];
+  memorySystems?: "all" | string[];
+  scheduledTasks?: "all" | string[];
+  contactLists?: "all" | string[];
+  chats?: "all" | string[];
+  /** @deprecated V1-only raw Projects snapshot. */
   projects?: "all" | string[];
 }
 
@@ -50,6 +65,10 @@ export const SELECTION_KEY_BY_TYPE = {
   job: "jobs",
   flow: "flows",
   flowProvider: "flowProviders",
+  memorySystem: "memorySystems",
+  scheduledTask: "scheduledTasks",
+  contactList: "contactLists",
+  chat: "chats",
   projects: "projects",
 } as const satisfies Record<EntityType, keyof Selection>;
 
@@ -84,7 +103,34 @@ export interface ManifestEntity {
   deps: string[];
   /** Which part number this entity's primary file lives in. */
   partNumber: number;
+  /** Stable portable identity used when source ids need target-side rewriting. */
+  logicalKey?: string;
+  /** V2 records whether the entity was requested or closure-added. */
+  addedBy?: "selection" | "dependency";
+  dependencyReason?: string;
 }
+
+export type ManifestProject = {
+  sourceId: string;
+  name: string;
+  description: string | null;
+  isDefault: boolean;
+};
+
+export type ProjectEntityType =
+  | "agent"
+  | "workspace"
+  | "memory"
+  | "job"
+  | "flow"
+  | "scheduled_task"
+  | "contact_list";
+
+export type ManifestMembership = {
+  sourceProjectId: string;
+  entityType: ProjectEntityType;
+  sourceEntityId: string;
+};
 
 export interface ManifestPart {
   partNumber: number;
@@ -106,8 +152,19 @@ export interface MasterManifest {
   };
   selection: Selection;
   flags: ExportFlags;
+  /** Required on V2 archives. Absent only on legacy V1 archives. */
+  scope?: ExportScope;
+  projects?: ManifestProject[];
+  memberships?: ManifestMembership[];
   entities: ManifestEntity[];
   parts: ManifestPart[];
+}
+
+export interface MasterManifestV2 extends MasterManifest {
+  schemaVersion: 2;
+  scope: ExportScope;
+  projects: ManifestProject[];
+  memberships: ManifestMembership[];
 }
 
 export interface PartManifest {
@@ -127,6 +184,15 @@ export function isMasterManifest(
   manifest: MasterManifest | PartManifest,
 ): manifest is MasterManifest {
   return manifest.partNumber === 1 && "entities" in manifest;
+}
+
+export function isSupportedBackupSchemaVersion(value: number): boolean {
+  return (SUPPORTED_BACKUP_SCHEMA_VERSIONS as readonly number[]).includes(value);
+}
+
+export function isMasterManifestV2(manifest: MasterManifest): manifest is MasterManifestV2 {
+  return manifest.schemaVersion === 2 && manifest.scope !== undefined &&
+    Array.isArray(manifest.projects) && Array.isArray(manifest.memberships);
 }
 
 /** Compose a dep id (`agent:xyz`). */

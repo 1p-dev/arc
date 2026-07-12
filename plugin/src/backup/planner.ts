@@ -1,0 +1,270 @@
+import type {
+  EntityType,
+  ManifestEntity,
+  ManifestMembership,
+  ManifestProject,
+  MasterManifestV2,
+  ProjectEntityType,
+} from "./manifest.js";
+
+export type ProjectMappingProposal = {
+  sourceProjectId: string;
+  status: "automatic" | "suggested" | "create" | "ambiguous";
+  targetProjectId?: string;
+  suggestedName?: string;
+  candidates?: string[];
+};
+
+export type EntityImportOperation = "create" | "keep" | "overwrite" | "skip";
+
+export type EntityImportResolution = {
+  operation: EntityImportOperation;
+  targetId?: string;
+  linkToProjects?: boolean;
+};
+
+export type PlannedEntity = {
+  sourceKey: string;
+  type: EntityType;
+  sourceId: string;
+  targetId: string;
+  operation: EntityImportOperation;
+  addedBy: "selection" | "dependency";
+  dependencyReason?: string;
+};
+
+export type PlannedMembership = {
+  sourceProjectId: string;
+  targetProjectId: string;
+  entityType: ProjectEntityType;
+  sourceEntityId: string;
+  targetEntityId: string;
+  mode: "add" | "set";
+};
+
+export type ImportWarning = {
+  code: "missing_dependency" | "unmapped_project" | "skipped_dependency";
+  entityKey?: string;
+  dependencyKey?: string;
+  sourceProjectId?: string;
+  blocking: boolean;
+};
+
+export type ImportPlan = {
+  projectIdMap: Record<string, string>;
+  entityIdMap: Record<string, string>;
+  entities: PlannedEntity[];
+  memberships: PlannedMembership[];
+  warnings: ImportWarning[];
+};
+
+export type TargetProject = { id: string; name: string };
+
+function normaliseProjectName(name: string): string {
+  return name.trim().toLocaleLowerCase();
+}
+
+export function proposeProjectMappings(
+  sourceProjects: ManifestProject[],
+  targetProjects: TargetProject[],
+  defaultProjectId: string,
+): ProjectMappingProposal[] {
+  const targetById = new Map(targetProjects.map((project) => [project.id, project]));
+  const targetsByName = new Map<string, TargetProject[]>();
+  for (const target of targetProjects) {
+    const key = normaliseProjectName(target.name);
+    const matches = targetsByName.get(key) ?? [];
+    matches.push(target);
+    targetsByName.set(key, matches);
+  }
+
+  return sourceProjects.map((source) => {
+    if (source.isDefault) {
+      return {
+        sourceProjectId: source.sourceId,
+        status: "automatic",
+        targetProjectId: defaultProjectId,
+      };
+    }
+    if (targetById.has(source.sourceId)) {
+      return {
+        sourceProjectId: source.sourceId,
+        status: "automatic",
+        targetProjectId: source.sourceId,
+      };
+    }
+    const sameName = targetsByName.get(normaliseProjectName(source.name)) ?? [];
+    if (sameName.length === 1) {
+      return {
+        sourceProjectId: source.sourceId,
+        status: "suggested",
+        targetProjectId: sameName[0]!.id,
+      };
+    }
+    if (sameName.length > 1) {
+      return {
+        sourceProjectId: source.sourceId,
+        status: "ambiguous",
+        candidates: sameName.map((project) => project.id),
+      };
+    }
+    return {
+      sourceProjectId: source.sourceId,
+      status: "create",
+      targetProjectId: source.sourceId,
+      suggestedName: source.name,
+    };
+  });
+}
+
+function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
+  return `${entity.type}:${entity.id}`;
+}
+
+function membershipEntityKey(membership: ManifestMembership): string {
+  const typeByProjectType: Record<ProjectEntityType, EntityType> = {
+    agent: "agent",
+    workspace: "workspace",
+    memory: "memorySystem",
+    job: "job",
+    flow: "flow",
+    scheduled_task: "scheduledTask",
+    contact_list: "contactList",
+  };
+  return `${typeByProjectType[membership.entityType]}:${membership.sourceEntityId}`;
+}
+
+export function buildImportPlan(input: {
+  manifest: MasterManifestV2;
+  selectedEntityKeys?: string[];
+  projectIdMap: Record<string, string>;
+  resolutions?: Record<string, EntityImportResolution>;
+  existingEntityIdByKey?: Record<string, string>;
+  liveDependencyIdByKey?: Record<string, string>;
+}): ImportPlan {
+  const entityByKey = new Map(input.manifest.entities.map((entity) => [entityKey(entity), entity]));
+  const selected = input.selectedEntityKeys ?? [...entityByKey.keys()];
+  const included = new Set<string>();
+  const dependencyReasons = new Map<string, string>();
+  const warnings: ImportWarning[] = [];
+
+  const visit = (key: string, requiredBy?: string): void => {
+    if (included.has(key)) return;
+    const entity = entityByKey.get(key);
+    if (!entity) {
+      if (!input.liveDependencyIdByKey?.[key]) {
+        warnings.push({
+          code: "missing_dependency",
+          entityKey: requiredBy,
+          dependencyKey: key,
+          blocking: true,
+        });
+      }
+      return;
+    }
+    included.add(key);
+    if (requiredBy && !selected.includes(key)) dependencyReasons.set(key, `required by ${requiredBy}`);
+    for (const dependency of entity.deps) visit(dependency, key);
+  };
+  for (const key of selected) {
+    if (!entityByKey.has(key)) throw new Error(`selected entity not found in archive: ${key}`);
+    visit(key);
+  }
+
+  // Apply dependencies before their dependants. Archive order is intentionally
+  // not trusted because selection and dependency closure can span zip parts.
+  const orderedKeys: string[] = [];
+  const ordering = new Set<string>();
+  const ordered = new Set<string>();
+  const appendInDependencyOrder = (key: string): void => {
+    if (ordered.has(key)) return;
+    if (ordering.has(key)) return; // tolerate legacy cyclic metadata deterministically
+    ordering.add(key);
+    const entity = entityByKey.get(key);
+    for (const dependency of entity?.deps ?? []) {
+      if (included.has(dependency)) appendInDependencyOrder(dependency);
+    }
+    ordering.delete(key);
+    ordered.add(key);
+    orderedKeys.push(key);
+  };
+  for (const entity of input.manifest.entities) {
+    const key = entityKey(entity);
+    if (included.has(key)) appendInDependencyOrder(key);
+  }
+
+  const entities: PlannedEntity[] = [];
+  const entityIdMap: Record<string, string> = { ...(input.liveDependencyIdByKey ?? {}) };
+  for (const key of orderedKeys) {
+    const entity = entityByKey.get(key)!;
+    const existingId = input.existingEntityIdByKey?.[key];
+    const resolution = input.resolutions?.[key] ?? {
+      operation: existingId ? "keep" : "create",
+      targetId: existingId ?? entity.id,
+    };
+    const targetId = resolution.targetId ?? existingId ?? entity.id;
+    entityIdMap[key] = targetId;
+    entities.push({
+      sourceKey: key,
+      type: entity.type,
+      sourceId: entity.id,
+      targetId,
+      operation: resolution.operation,
+      addedBy: dependencyReasons.has(key) ? "dependency" : "selection",
+      ...(dependencyReasons.has(key) ? { dependencyReason: dependencyReasons.get(key) } : {}),
+    });
+  }
+
+  const plannedByKey = new Map(entities.map((entity) => [entity.sourceKey, entity]));
+  for (const entity of entities) {
+    if (entity.operation === "skip") continue;
+    const source = entityByKey.get(entity.sourceKey)!;
+    for (const dependency of source.deps) {
+      const plannedDependency = plannedByKey.get(dependency);
+      if (plannedDependency?.operation === "skip") {
+        warnings.push({
+          code: "skipped_dependency",
+          entityKey: entity.sourceKey,
+          dependencyKey: dependency,
+          blocking: true,
+        });
+      }
+    }
+  }
+
+  const memberships: PlannedMembership[] = [];
+  for (const membership of input.manifest.memberships) {
+    const key = membershipEntityKey(membership);
+    const planned = plannedByKey.get(key);
+    if (!planned || planned.operation === "skip") continue;
+    const targetProjectId = input.projectIdMap[membership.sourceProjectId];
+    if (!targetProjectId) {
+      warnings.push({
+        code: "unmapped_project",
+        sourceProjectId: membership.sourceProjectId,
+        entityKey: key,
+        blocking: true,
+      });
+      continue;
+    }
+    const resolution = input.resolutions?.[key];
+    const linkToProjects = resolution?.linkToProjects ?? planned.operation === "create";
+    if (!linkToProjects) continue;
+    memberships.push({
+      sourceProjectId: membership.sourceProjectId,
+      targetProjectId,
+      entityType: membership.entityType,
+      sourceEntityId: membership.sourceEntityId,
+      targetEntityId: planned.targetId,
+      mode: planned.operation === "create" ? "set" : "add",
+    });
+  }
+
+  return {
+    projectIdMap: { ...input.projectIdMap },
+    entityIdMap,
+    entities,
+    memberships,
+    warnings,
+  };
+}
