@@ -298,7 +298,7 @@ function stripHiddenMarkers(text: string): string {
  * transcripts render the same team-chat card, and strip the block from display.
  */
 const TEAM_CHAT_MODEL_TEXT_RE =
-  /^\[Team chat(?:: you sent this to agent "([^"]+)"|: message from agent "([^"]+)", not the operator| notice)\]\n\[thread=([^\s\]]+)([^\]]*)\]\n*/;
+  /^\[Team chat(?:: you sent this to agent "([^"]+)"|: message from agent "([^"]+)", not the operator| notice)\]\r?\n\[thread=([^\s\]]+)([^\]]*)\]\s*/;
 
 function parseTeamChatModelText(
   text: string,
@@ -485,13 +485,27 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
     if (teamChat) entry.teamChat = teamChat;
 
     // CLI-provider transcripts persist the model-facing marker block as the
-    // user message text (see parseTeamChatModelText). Strip it from display
-    // always; synthesize the record only when none is attached.
-    if (role === "user" && typeof entry.content === "string") {
-      const parsedModelText = parseTeamChatModelText(entry.content);
-      if (parsedModelText) {
-        entry.content = parsedModelText.text;
-        if (!entry.teamChat) entry.teamChat = parsedModelText.record;
+    // user message text (see parseTeamChatModelText) with no structured record
+    // attached. Strip it from display always; synthesize the record only when
+    // none is attached. The text may live in a bare string OR the first text
+    // block of a content array (image/file turns), so handle both.
+    if (role === "user") {
+      if (typeof entry.content === "string") {
+        const parsed = parseTeamChatModelText(entry.content);
+        if (parsed) {
+          entry.content = parsed.text;
+          if (!entry.teamChat) entry.teamChat = parsed.record;
+        }
+      } else if (Array.isArray(entry.content)) {
+        const firstText = entry.content.find(
+          (b): b is ChatContentBlock & { text: string } =>
+            b.type === "text" && typeof b.text === "string",
+        );
+        const parsed = firstText ? parseTeamChatModelText(firstText.text) : null;
+        if (parsed && firstText) {
+          firstText.text = parsed.text;
+          if (!entry.teamChat) entry.teamChat = parsed.record;
+        }
       }
     }
 

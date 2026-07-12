@@ -158,7 +158,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       src={destinationAvatarUrl}
       alt={`${destinationDisplayName} avatar`}
       onError={handleAvatarError(destinationAgent)}
-      className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
+      className="h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card group-hover/tcdest:ring-primary/40 shadow-sm transition"
       draggable={false}
     />
   );
@@ -192,7 +192,10 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
                 onClick={() => navigate(`/agents/${destinationAgentId}`)}
                 aria-label={`Open ${destinationDisplayName}'s page`}
                 title={`Open ${destinationDisplayName}'s page`}
-                className="group relative shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                // Named group so the ring reacts to THIS button only -- the
+                // card's own MessagePrimitive.Root also carries `group`, so a
+                // bare group-hover would tint on any bubble hover.
+                className="group/tcdest relative shrink-0 rounded-full cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
               >
                 <span aria-hidden="true" className="absolute -inset-1.5 rounded-full" />
                 {destinationAvatar}

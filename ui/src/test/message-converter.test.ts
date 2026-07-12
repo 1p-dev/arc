@@ -331,6 +331,32 @@ describe("message-converter typed team chat", () => {
     });
   });
 
+  it("parses the marker from the first text block of an array-content user turn", () => {
+    // CLI/image turns store content as blocks; the marker rides the first
+    // text block, so string-only handling would miss it.
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text:
+              '[Team chat: you sent this to agent "main"]\n[thread=t-arr run=r-arr]\n\nBody in a block',
+          },
+        ],
+        __openclaw: { seq: 60 },
+      },
+    ]);
+    const block = (mapped[0].content as { type: string; text: string }[])[0];
+    expect(block.text).toBe("Body in a block");
+    expect(mapped[0].teamChat).toMatchObject({
+      direction: "outgoing",
+      toAgentId: "main",
+      threadId: "t-arr",
+      runId: "r-arr",
+    });
+  });
+
 
   it("normalizes causal-chain metadata and drops retired lifecycle fields", () => {
     const mapped = mapRawChatMessages([
