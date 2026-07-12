@@ -16,7 +16,10 @@ import { createProjectSessionsTool } from "../../plugin/src/tools/project-sessio
 import { createProjectGetTool } from "../../plugin/src/tools/project-get.js";
 import { createProjectCurrentTool } from "../../plugin/src/tools/project-current.js";
 import { createProjectAdminTool } from "../../plugin/src/tools/project-admin.js";
-import { sessionIndexGetProjectId } from "../../plugin/src/session-index.js";
+import {
+  sessionIndexGetProjectId,
+  sessionIndexSetProjectId,
+} from "../../plugin/src/session-index.js";
 
 let directory: string;
 
