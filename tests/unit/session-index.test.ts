@@ -1,19 +1,31 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
+vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+  appendSystemEntry: vi.fn(),
+}));
+
 import { closeDb, DEFAULT_PROJECT_ID, getDb, setDbPathForTests } from "../../plugin/src/db.js";
 import { createProject } from "../../plugin/src/projects.js";
 import { registerSessionIndexRpcs } from "../../plugin/src/rpc/session-index.js";
+import { installSurfaceRpcs } from "../../plugin/src/rpc/surface.js";
 import {
   sessionIndexCount,
   sessionIndexDelete,
   sessionIndexList,
+  sessionIndexMarkRead,
   sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexRepairSessionIds,
 } from "../../plugin/src/session-index.js";
+import {
+  attachSurface,
+  detachSurface,
+  getActiveSurfaces,
+  hasDynamicSurface,
+} from "../../plugin/src/surface-presence.js";
 
 let tmpDir: string;
 
@@ -33,22 +45,26 @@ function insertRow(params: {
   sessionId?: string;
   agentId?: string;
   title?: string;
+  isPinned?: boolean;
   messageCount?: number;
   projectId?: string;
   updatedAt?: string;
   lastTextAt?: string;
+  unread?: boolean;
 }) {
   getDb().prepare(
     `INSERT INTO session_index
-       (sessionKey, sessionId, agentId, projectId, title, messageCount, createdAt, updatedAt, lastTextAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (sessionKey, sessionId, agentId, projectId, title, isPinned, messageCount, unread, createdAt, updatedAt, lastTextAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     params.sessionKey,
     params.sessionId ?? "",
     params.agentId ?? "main",
     params.projectId ?? DEFAULT_PROJECT_ID,
     params.title ?? null,
+    params.isPinned ? 1 : 0,
     params.messageCount ?? 1,
+    params.unread ? 1 : 0,
     "2026-05-01T00:00:00.000Z",
     params.updatedAt ?? "2026-05-01T00:00:00.000Z",
     params.lastTextAt ?? "2026-05-01T00:00:00.000Z",
@@ -165,6 +181,102 @@ describe("sessionIndexList", () => {
 
     expect(rows.map((row) => row.sessionKey).sort()).toEqual([pairKey, workerKey].sort());
     expect(rows.every((row) => row.agentId === "general")).toBe(true);
+  });
+});
+
+describe("session unread state", () => {
+  it("treats existing rows as read and filters only newly unread replies", () => {
+    const legacyKey = "agent:main:aa:legacy";
+    const replyKey = "agent:main:aa:reply";
+    insertRow({ sessionKey: legacyKey });
+    sessionIndexOnStart({ sessionKey: replyKey, sessionId: "reply-session", agentId: "main" });
+
+    expect(sessionIndexList().find((row) => row.sessionKey === legacyKey)?.unread).toBe(false);
+
+    sessionIndexOnMessage({
+      sessionKey: replyKey,
+      text: "The answer arrived",
+      role: "assistant",
+      unread: true,
+    });
+    expect(sessionIndexList({ unread: true }).map((row) => row.sessionKey)).toEqual([replyKey]);
+
+    // Later user content does not erase an unread assistant reply. Only an
+    // explicit read action or a watched assistant write changes the state.
+    sessionIndexOnMessage({ sessionKey: replyKey, text: "Follow-up", role: "user" });
+    expect(sessionIndexList({ unread: true }).map((row) => row.sessionKey)).toEqual([replyKey]);
+    expect(sessionIndexCount({ unread: true })).toBe(1);
+  });
+
+  it("marks a thread read with an idempotent point update and preserves ordering", () => {
+    const sessionKey = "agent:main:aa:read";
+    const updatedAt = "2026-05-12T10:00:00.000Z";
+    insertRow({ sessionKey, unread: true, updatedAt });
+
+    expect(sessionIndexMarkRead(sessionKey)).toBe(true);
+    expect(sessionIndexMarkRead(sessionKey)).toBe(false);
+    const row = sessionIndexList({ agentId: "main" }).find((item) => item.sessionKey === sessionKey);
+    expect(row?.unread).toBe(false);
+    expect(row?.updatedAt).toBe(updatedAt);
+    expect(sessionIndexCount({ unread: true })).toBe(0);
+  });
+
+  it("filters unread recents without hiding pinned threads", () => {
+    insertRow({ sessionKey: "agent:main:aa:recent-unread", unread: true });
+    insertRow({ sessionKey: "agent:main:aa:pinned-unread", unread: true, isPinned: true });
+
+    expect(sessionIndexList({ unread: true, isPinned: false }).map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:recent-unread",
+    ]);
+    expect(sessionIndexList({ isPinned: true }).map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:pinned-unread",
+    ]);
+  });
+
+  it("keeps assistant output read while a dynamic webchat viewer is attached", () => {
+    const sessionKey = "agent:main:aa:watched";
+    const instanceId = "viewer-1";
+    sessionIndexOnStart({ sessionKey, sessionId: "watched-session", agentId: "main" });
+
+    // The key-derived webchat baseline describes the session's origin. It must
+    // not be mistaken for a viewer who currently has the thread open.
+    expect(getActiveSurfaces(sessionKey).map((surface) => surface.surface)).toContain("webchat");
+    expect(hasDynamicSurface(sessionKey, "webchat")).toBe(false);
+
+    attachSurface(sessionKey, { surface: "webchat", instanceId });
+    expect(hasDynamicSurface(sessionKey, "webchat")).toBe(true);
+    sessionIndexOnMessage({
+      sessionKey,
+      text: "Visible while open",
+      role: "assistant",
+      unread: !hasDynamicSurface(sessionKey, "webchat"),
+    });
+    expect(sessionIndexList({ unread: true })).toEqual([]);
+
+    detachSurface(sessionKey, "webchat", instanceId);
+    expect(hasDynamicSurface(sessionKey, "webchat")).toBe(false);
+  });
+
+  it("marks an unread thread read when webchat presence first attaches", async () => {
+    const sessionKey = "agent:main:aa:open";
+    insertRow({ sessionKey, unread: true });
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    installSurfaceRpcs({
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+      logger: { warn: vi.fn() },
+    } as any);
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await methods.get("surface.presence")!({
+      params: { sessionKey, surface: "webchat", instanceId: "viewer-open", event: "attach" },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+
+    expect(response).toMatchObject({ ok: true, payload: { ok: true } });
+    expect(sessionIndexList({ unread: true })).toEqual([]);
+    detachSurface(sessionKey, "webchat", "viewer-open");
   });
 });
 

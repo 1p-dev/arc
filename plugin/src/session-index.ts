@@ -12,6 +12,7 @@ export type SessionIndexRow = {
   projectId: string;
   title: string | null;
   isPinned: boolean;
+  unread: boolean;
   pinLabel: string | null;
   kind: string | null;
   model: string | null;
@@ -57,6 +58,7 @@ export type SessionIndexListOptions = {
   /** Keep matching keys even when they also match an excluded fragment. */
   allowSessionKeyContains?: string[];
   isPinned?: boolean;
+  unread?: boolean;
   includeDeleted?: boolean;
   limit?: number;
   offset?: number;
@@ -76,7 +78,7 @@ export type SessionIndexListOptions = {
 };
 
 const SLIM_COLUMNS = [
-  "sessionKey", "sessionId", "agentId", "projectId", "title", "isPinned", "pinLabel",
+  "sessionKey", "sessionId", "agentId", "projectId", "title", "isPinned", "unread", "pinLabel",
   "kind", "model", "lastText", "lastTextAt", "updatedAt", "createdAt",
 ] as const;
 
@@ -84,7 +86,7 @@ const SLIM_COLUMNS = [
 // title/pinLabel/key -- never the preview) plus the pin marker, and groups by
 // lastTextAt/updatedAt. So it needs none of lastText/model/createdAt/sessionId.
 export const MICRO_COLUMNS = [
-  "sessionKey", "agentId", "projectId", "title", "isPinned", "pinLabel",
+  "sessionKey", "agentId", "projectId", "title", "isPinned", "unread", "pinLabel",
   "kind", "lastTextAt", "updatedAt",
 ] as const;
 
@@ -270,6 +272,7 @@ function rowToSessionIndex(row: Record<string, unknown>): SessionIndexRow {
     projectId: row.projectId != null ? String(row.projectId) : DEFAULT_PROJECT_ID,
     title: row.title != null ? String(row.title) : null,
     isPinned: row.isPinned === 1 || row.isPinned === true,
+    unread: row.unread === 1 || row.unread === true,
     pinLabel: row.pinLabel != null ? String(row.pinLabel) : null,
     kind: row.kind != null ? String(row.kind) : null,
     model: row.model != null ? String(row.model) : null,
@@ -351,6 +354,10 @@ export function sessionIndexOnMessage(params: {
   /** True for internal bookkeeping messages (`internal_system` provenance,
    *  e.g. gateway system entries) that are not conversation content. */
   internal?: boolean;
+  /** Read-state decision for an assistant message. Undefined preserves the
+   *  current state; true marks an unattended reply unread; false keeps a
+   *  thread with an active webchat viewer read. */
+  unread?: boolean;
 }): void {
   const { sessionKey, text } = params;
   if (!sessionKey || !text.trim()) return;
@@ -389,6 +396,7 @@ export function sessionIndexOnMessage(params: {
     | undefined;
 
   const isFirst = !existing?.firstText;
+  const unread = params.unread === undefined ? null : params.unread ? 1 : 0;
 
   // Derive a title from user text while the current title is still bad (null,
   // a raw key, or a placeholder like "Voice call"). Not just on the first
@@ -419,9 +427,10 @@ export function sessionIndexOnMessage(params: {
          titleSource = CASE WHEN ? IS NOT NULL THEN 'derived' ELSE titleSource END,
          agentId     = ?,
          messageCount = messageCount + 1,
+         unread      = COALESCE(?, unread),
          updatedAt   = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, snippet, ts, titleCandidate, titleCandidate, agentId, unread, ts, sessionKey));
   } else {
     // Subsequent messages: update lastText, and fill the title in if the
     // session still doesn't have a real one (titleCandidate is null otherwise).
@@ -432,10 +441,20 @@ export function sessionIndexOnMessage(params: {
          title        = COALESCE(?, session_index.title),
          titleSource  = CASE WHEN ? IS NOT NULL THEN 'derived' ELSE titleSource END,
          messageCount = messageCount + 1,
+         unread       = COALESCE(?, unread),
          updatedAt    = ?
        WHERE sessionKey = ?`,
-    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, ts, sessionKey));
+    ).run(...sqlParams(snippet, ts, titleCandidate, titleCandidate, unread, ts, sessionKey));
   }
+}
+
+/** Mark one session read without changing its activity timestamp or ordering. */
+export function sessionIndexMarkRead(sessionKey: string): boolean {
+  if (!sessionKey) return false;
+  const result = getDb().prepare(
+    "UPDATE session_index SET unread = 0 WHERE sessionKey = ? AND unread = 1",
+  ).run(...sqlParams(sessionKey));
+  return result.changes > 0;
 }
 
 /** Called on session_end -- updates duration and final message count. */
@@ -886,6 +905,10 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
   }
+  if (opts?.unread !== undefined) {
+    conditions.push("unread = ?");
+    bindings.push(opts.unread ? 1 : 0);
+  }
   if (typeof opts?.minMessages === "number" && opts.minMessages > 0) {
     conditions.push("messageCount >= ?");
     bindings.push(opts.minMessages);
@@ -941,7 +964,7 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "includeDeleted">): number {
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "unread" | "includeDeleted">): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
@@ -969,6 +992,10 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
   if (opts?.isPinned !== undefined) {
     conditions.push("isPinned = ?");
     bindings.push(opts.isPinned ? 1 : 0);
+  }
+  if (opts?.unread !== undefined) {
+    conditions.push("unread = ?");
+    bindings.push(opts.unread ? 1 : 0);
   }
 
   const where = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

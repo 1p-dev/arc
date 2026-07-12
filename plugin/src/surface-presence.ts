@@ -252,6 +252,19 @@ export function getActiveSurfaces(sessionKey: string): SurfaceAttachment[] {
   return Array.from(bySurface.values());
 }
 
+/** Whether a live dynamic viewer of this surface is attached. Unlike
+ *  getActiveSurfaces, this deliberately excludes the session-key baseline:
+ *  a webchat-born session is not necessarily open in a browser now. */
+export function hasDynamicSurface(sessionKey: string, surface: string): boolean {
+  const map = attachmentsBySession.get(sessionKey);
+  if (!map) return false;
+  sweepStale(map);
+  for (const record of map.values()) {
+    if (record.surface === surface) return true;
+  }
+  return false;
+}
+
 /**
  * Write a surface transition onto the system-entry rail. Defaults compose a
  * human-readable text (the UI renders it as a system card) with a model-only

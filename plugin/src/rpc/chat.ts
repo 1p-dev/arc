@@ -30,6 +30,7 @@ import {
   sessionIndexOnStart,
   sessionIndexSetTitle,
 } from "../session-index.js";
+import { hasDynamicSurface } from "../surface-presence.js";
 import { emitSessionIndexUpdated } from "../events/publishers.js";
 import {
   getStateDir,
@@ -129,6 +130,7 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         text: effectiveDisplayText,
         role,
         agentId,
+        unread: role === "assistant" ? !hasDynamicSurface(sessionKey, "webchat") : undefined,
       });
       emitSessionIndexUpdated(sessionKey, { action: "append_message", agentId, role });
 

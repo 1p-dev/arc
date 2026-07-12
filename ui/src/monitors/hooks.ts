@@ -983,6 +983,7 @@ export interface SessionRow {
   /** Size of the most recent outgoing prompt (input + cacheRead + cacheWrite). Used by the model picker fit check; falls back to inputTokens when missing. */
   lastTurnPromptTokens?: number;
   isPinned?: boolean;
+  unread?: boolean;
   pinLabel?: string | null;
 }
 
@@ -998,6 +999,7 @@ interface SessionIndexRow {
   agentId: string;
   title: string | null;
   isPinned: boolean;
+  unread?: boolean;
   pinLabel: string | null;
   kind: string | null;
   model: string | null;
@@ -1035,6 +1037,7 @@ function indexRowToTagged(row: SessionIndexRow): TaggedSessionRow {
     lastTurnPromptTokens: row.lastTurnPromptTokens || undefined,
     agentId: row.agentId ?? undefined,
     isPinned: !!row.isPinned,
+    unread: !!row.unread,
     pinLabel: row.pinLabel ?? null,
   };
 }

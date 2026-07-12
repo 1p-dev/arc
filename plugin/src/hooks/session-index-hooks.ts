@@ -8,6 +8,7 @@ import {
   sessionIndexSetLastTurnPromptTokens,
   sessionIndexSetModelProvider,
 } from "../session-index.js";
+import { hasDynamicSurface } from "../surface-presence.js";
 import {
   emitChatCompactionEnd,
   emitChatCompactionStart,
@@ -87,7 +88,13 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     // not conversation, so they must not drive titles or previews.
     const internal = (msg as { provenance?: { kind?: string } }).provenance?.kind === "internal_system";
     try {
-      sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId, internal });
+      // An assistant reply makes an unattended thread unread. Presence is an
+      // in-memory point lookup; the decision is folded into the existing
+      // session-index UPDATE, so this adds no database call to the turn path.
+      const unread = role === "assistant"
+        ? !hasDynamicSurface(sessionKey, "webchat")
+        : undefined;
+      sessionIndexOnMessage({ sessionKey, text, role, agentId: ctx.agentId, internal, unread });
       emitSessionIndexUpdated(sessionKey, { action: "message", agentId: ctx.agentId });
     } catch (err) {
       api.logger.warn(`session-index: before_message_write failed: ${err}`);

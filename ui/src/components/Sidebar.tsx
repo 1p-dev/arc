@@ -95,11 +95,12 @@ const SIDEBAR_HIDDEN_AGENTS = ["passthrough"];
 
 const SIDEBAR_POLL_INTERVAL = 120_000; // refresh every 2 mins
 
-type SidebarSession = TaggedSessionRow & { isPinned: boolean; pinLabel: string | null };
+type SidebarSession = TaggedSessionRow & { isPinned: boolean; unread: boolean; pinLabel: string | null };
 
 type SessionIndexListRow = {
   sessionKey: string; agentId: string | null; title: string | null;
   isPinned: boolean; pinLabel: string | null;
+  unread?: boolean;
   kind: string | null; model: string | null; lastText: string | null;
   lastTextAt: string | null; updatedAt: string; createdAt: string;
 };
@@ -114,6 +115,7 @@ function rowToSidebarSession(r: SessionIndexListRow): SidebarSession {
     model: r.model ?? undefined,
     agentId: r.agentId ?? undefined,
     isPinned: !!r.isPinned,
+    unread: !!r.unread,
     pinLabel: r.pinLabel ?? null,
   };
 }
@@ -129,13 +131,50 @@ const SIDEBAR_PAGE = 40;
 type SidebarScopeCache = { sessions: SidebarSession[]; pinned: SidebarSession[]; hasMore: boolean };
 const SIDEBAR_SCOPE_CACHE = new Map<string, SidebarScopeCache>();
 
-function useSidebarSessions(agents: { id: string }[], filterAgentId: string | null | undefined, projectId?: string) {
+function sidebarScopeSeed(scopeKey: string, allScopeKey: string, unreadOnly: boolean): SidebarScopeCache | undefined {
+  const cached = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+  if (cached || !unreadOnly) return cached;
+  const all = SIDEBAR_SCOPE_CACHE.get(allScopeKey);
+  if (!all) return undefined;
+  return {
+    sessions: all.sessions.filter((session) => session.unread),
+    pinned: all.pinned,
+    hasMore: all.hasMore,
+  };
+}
+
+function markSidebarRowsRead(rows: SidebarSession[], sessionKey: string, remove: boolean): SidebarSession[] {
+  let changed = false;
+  const next: SidebarSession[] = [];
+  for (const row of rows) {
+    if (row.key !== sessionKey) {
+      next.push(row);
+      continue;
+    }
+    if (!row.unread && !remove) {
+      next.push(row);
+      continue;
+    }
+    changed = true;
+    if (!remove) next.push({ ...row, unread: false });
+  }
+  return changed ? next : rows;
+}
+
+function useSidebarSessions(
+  agents: { id: string }[],
+  filterAgentId: string | null | undefined,
+  projectId: string | undefined,
+  unreadOnly: boolean,
+) {
   const gw = useContext(GatewayContext);
-  const scopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}`;
-  const [sessions, setSessions] = useState<SidebarSession[]>(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.sessions ?? []);
-  const [pinned, setPinned] = useState<SidebarSession[]>(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.pinned ?? []);
+  const allScopeKey = `${filterAgentId ?? ""}::${projectId ?? ""}::all`;
+  const scopeKey = unreadOnly ? `${filterAgentId ?? ""}::${projectId ?? ""}::unread` : allScopeKey;
+  const initialSeed = sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly);
+  const [sessions, setSessions] = useState<SidebarSession[]>(() => initialSeed?.sessions ?? []);
+  const [pinned, setPinned] = useState<SidebarSession[]>(() => initialSeed?.pinned ?? []);
   const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(() => SIDEBAR_SCOPE_CACHE.get(scopeKey)?.hasMore ?? false);
+  const [hasMore, setHasMore] = useState(() => initialSeed?.hasMore ?? false);
   const everLoadedRef = useRef(false);
 
   // Scope switch: adjust state during render (React's derived-state pattern)
@@ -144,7 +183,7 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId: string | nu
   const [seededScope, setSeededScope] = useState(scopeKey);
   if (seededScope !== scopeKey) {
     setSeededScope(scopeKey);
-    const cached = SIDEBAR_SCOPE_CACHE.get(scopeKey);
+    const cached = sidebarScopeSeed(scopeKey, allScopeKey, unreadOnly);
     setSessions(cached?.sessions ?? []);
     setPinned(cached?.pinned ?? []);
     setHasMore(cached?.hasMore ?? false);
@@ -193,6 +232,8 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId: string | nu
       gw.request("session_index.list", {
         ...agentScope,
         ...projectScope,
+        unread: unreadOnly ? true : undefined,
+        isPinned: false,
         limit: recentLimit, // paged: one page on load, grows on scroll (loadMore)
         orderBy: "lastTextAt",
         order: "desc",
@@ -263,18 +304,37 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId: string | nu
       // Run the single queued trailing refresh, if one was coalesced.
       if (pendingRef.current) { pendingRef.current = false; doFetch(); }
     });
-  }, [gw, hasAgents, filterAgentId, projectId, scopeKey, recentLimit]);
+  }, [gw, hasAgents, filterAgentId, projectId, unreadOnly, scopeKey, recentLimit]);
 
   // Grow the recent window by one page (the recentLimit change re-runs doFetch).
   const loadMore = useCallback(() => {
     setRecentLimit((l) => l + SIDEBAR_PAGE);
   }, []);
 
+  // Opening a row is visibly read in the same interaction. The existing
+  // surface-presence attach persists it server-side; this only avoids waiting
+  // for the lightweight read event to return through the shared event stream.
+  const markReadLocal = useCallback((sessionKey: string) => {
+    setSessions((rows) => markSidebarRowsRead(rows, sessionKey, unreadOnly));
+    setPinned((rows) => markSidebarRowsRead(rows, sessionKey, false));
+    const updateCache = (cacheKey: string, remove: boolean) => {
+      const cached = SIDEBAR_SCOPE_CACHE.get(cacheKey);
+      if (!cached) return;
+      SIDEBAR_SCOPE_CACHE.set(cacheKey, {
+        ...cached,
+        sessions: markSidebarRowsRead(cached.sessions, sessionKey, remove),
+        pinned: markSidebarRowsRead(cached.pinned, sessionKey, false),
+      });
+    };
+    updateCache(scopeKey, unreadOnly);
+    if (allScopeKey !== scopeKey) updateCache(allScopeKey, false);
+  }, [allScopeKey, scopeKey, unreadOnly]);
+
   // Reset the recent window to one page whenever the agent scope changes, so a
   // scope switch doesn't carry a deep scroll position into a different list.
   useEffect(() => {
     setRecentLimit(SIDEBAR_PAGE);
-  }, [filterAgentId, projectId]);
+  }, [filterAgentId, projectId, unreadOnly]);
 
   // Initial fetch + refetch on gateway reconnect
   useEffect(() => {
@@ -293,14 +353,14 @@ function useSidebarSessions(agents: { id: string }[], filterAgentId: string | nu
 
   // Refetch immediately when session_index changes (pin/unpin, title rename, etc.)
   useOrchestrationEvents(useCallback((event) => {
-    if (event.type === "session_index.updated") doFetch();
+    if (event.type === "session_index.updated" || event.type === "session_index.read") doFetch();
   }, [doFetch]));
 
   // initialLoading: nothing has EVER loaded this mount and no cache seeded any
   // rows -- the only case where the whole list area (incl. the agent switcher)
   // may render blank. A scope switch mid-session must NOT trip this.
   const initialLoading = loading && !everLoadedRef.current && sessions.length === 0 && pinned.length === 0;
-  return { sessions, pinned, loading, initialLoading, hasMore, loadMore, refetch: doFetch };
+  return { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch: doFetch };
 }
 // Sidebar recent chats -- native scroll with sticky day headers + pin toggle
 
@@ -329,6 +389,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
   const location = useLocation();
   const { activeSession, continueSession, forkSession, selectedAgentId, setSelectedAgentId } = useSession();
   const gw = useContext(GatewayContext);
+  const [unreadOnly, setUnreadOnly] = useState(false);
 
   // Highlight the open chat's row. Only meaningful on the chat surface -- on
   // other pages activeSession lingers from the last visit, so no highlight
@@ -338,10 +399,11 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
   const activeKey = onChatSurface ? activeSession?.key.toLowerCase() : undefined;
 
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
-  const { sessions, pinned, loading, initialLoading, hasMore, loadMore, refetch } = useSidebarSessions(
+  const { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch } = useSidebarSessions(
     agents,
     selectedAgentId,
     projectsEnabled ? selectedProjectId : undefined,
+    unreadOnly,
   );
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
@@ -439,6 +501,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
 
   const openSession = (key: string) => {
     if (Date.now() - menuClosedAtRef.current < 200) return;
+    markReadLocal(key);
     void continueSession(key);
     navigate(`/chat/${key.split(":").join("/")}`, { replace: true });
     // Tell the parent shell we've navigated so it can dismiss any
@@ -577,6 +640,18 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
       )}
       <span className="flex-1 text-left truncate text-sidebar-foreground">{scopeLabel}</span>
       <ChevronRight className={`w-4 h-4 shrink-0 text-muted-foreground transition-transform ${pickingAgent ? "rotate-90" : ""}`} />
+    </button>
+  );
+
+  const unreadToggle = (
+    <button
+      type="button"
+      aria-pressed={unreadOnly}
+      onClick={() => setUnreadOnly((value) => !value)}
+      className={`flex items-center gap-0.5 text-[11px] font-normal whitespace-nowrap transition-colors ${unreadOnly ? "text-foreground" : "text-muted-foreground/50 hover:text-foreground"}`}
+      title={unreadOnly ? "Show all non-pinned chats" : "Show unread non-pinned chats only"}
+    >
+      {unreadOnly ? "All" : "Unread only"}
     </button>
   );
 
@@ -726,7 +801,14 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
           flight the list is legitimately empty -- keep the area blank rather
           than flashing "No chats yet" before the rows land. */}
       {groups.length === 0 ? (
-        loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">No chats yet</div>
+        <>
+          <div data-push-header className="sticky top-0 z-10 flex items-center gap-2 px-2 pt-2 pb-0.5 bg-sidebar [&>*]:opacity-[var(--push-fade,1)]">
+            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider whitespace-nowrap">Recent</span>
+            <div className="h-px flex-1 bg-sidebar-border" />
+            {unreadToggle}
+          </div>
+          {loading ? <div className="flex-1" /> : <div className="px-3 py-4 text-[13px] text-muted-foreground">{unreadOnly ? "No unread chats" : "No chats yet"}</div>}
+        </>
       ) : (
         groups.map((group, gi) => (
           <div key={group.label}>
@@ -738,6 +820,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                 {group.label}
               </button>
               <div className="h-px flex-1 bg-sidebar-border" />
+              {gi === 0 && unreadToggle}
             </div>
             <div className="space-y-0.5">
               {group.sessions.map((s) => {
@@ -745,6 +828,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                 const title = displayTitle(raw);
                 const isPinned = effectivePinnedKeys.has(s.key);
                 const isActive = s.key.toLowerCase() === activeKey;
+                const isUnread = s.unread && !isActive;
                 if (renamingKey === s.key) {
                   return (
                     <div key={s.key} className="px-3 py-1.5">
@@ -780,11 +864,11 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
                        * makes the list read as "chat thread with a
                        * timestamp" rather than just a clickable string.
                        */}
-                      <MessageSquare className={`w-4 h-4 shrink-0 ${isActive ? "text-sidebar-primary-foreground fill-current" : "text-brand-icon"}`} strokeWidth={2} />
+                      <MessageSquare className={`w-4 h-4 shrink-0 ${isUnread ? "fill-current" : ""} ${isActive ? "text-sidebar-primary-foreground" : "text-brand-icon"}`} strokeWidth={2} />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 min-w-0">
                           {isPinned && <Pin className={`w-3 h-3 shrink-0 ${isActive ? "text-sidebar-primary-foreground/70" : "text-muted-foreground"}`} />}
-                          <span className="truncate">{title}</span>
+                          <span className="truncate">{isUnread && <span className="sr-only">Unread: </span>}{title}</span>
                         </div>
                       </div>
                     </button>

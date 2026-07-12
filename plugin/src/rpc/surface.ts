@@ -4,9 +4,12 @@ import {
   attachSurface,
   detachSurface,
   getActiveSurfaces,
+  hasDynamicSurface,
   refreshSurface,
   RPC_ATTACHABLE_SURFACES,
 } from "../surface-presence.js";
+import { emitSessionIndexRead } from "../events/publishers.js";
+import { sessionIndexMarkRead } from "../session-index.js";
 
 /**
  * `surface.presence` -- dynamic viewers report themselves on a session so the
@@ -44,12 +47,28 @@ export function installSurfaceRpcs(api: OpenClawPluginApi): void {
         });
       }
 
+      const wasPresent = hasDynamicSurface(sessionKey, surface);
       if (event === "attach") {
         attachSurface(sessionKey, { surface, instanceId });
       } else if (event === "refresh") {
         refreshSurface(sessionKey, { surface, instanceId });
       } else {
         detachSurface(sessionKey, surface, instanceId);
+      }
+
+      // Opening a chat marks it read. Reuse the presence RPC the UI already
+      // sends, so navigation adds no request. A refresh only does this when it
+      // genuinely re-registers presence after a gateway restart or TTL sweep;
+      // ordinary 60-second heartbeats perform no database work.
+      if (surface === "webchat" && event !== "detach" && !wasPresent) {
+        try {
+          const changed = sessionIndexMarkRead(sessionKey);
+          if (changed) emitSessionIndexRead(sessionKey);
+        } catch (error) {
+          // Presence is part of prompt context and must remain available if the
+          // optional sidebar index is temporarily unavailable.
+          api.logger.warn(`surface.presence: mark-read failed: ${String(error)}`);
+        }
       }
 
       respond(true, {
