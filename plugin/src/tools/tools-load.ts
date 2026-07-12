@@ -26,6 +26,7 @@ import { getTool, isOwnerOnlyTool } from "../tool-registry.js";
 import { getToolset, listToolsets } from "../toolsets.js";
 import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
 import { readAgentToolAllowlist, policyDeniedRemedy } from "../agent-tool-allowlist.js";
+import type { PluginRuntime } from "openclaw/plugin-sdk";
 import { randomUUID } from "node:crypto";
 import {
   clearAutoBumpPending,
@@ -88,6 +89,8 @@ export type SessionDeliverFn = (params: {
   accountId?: string;
   to?: string;
   threadId?: string | number;
+  inputProvenance?: Parameters<PluginRuntime["subagent"]["run"]>[0]["inputProvenance"];
+  teamChat?: Parameters<PluginRuntime["subagent"]["run"]>[0]["teamChat"];
 }) => Promise<{ runId?: string }>;
 
 export interface SessionDeliveryContext {
@@ -95,6 +98,7 @@ export interface SessionDeliveryContext {
   accountId?: string;
   to?: string;
   threadId?: string | number;
+  teamChat?: Parameters<PluginRuntime["subagent"]["run"]>[0]["teamChat"];
 }
 
 /**
@@ -207,6 +211,12 @@ function scheduleAutoBump(
       message,
       deliver: !!channel,
       idempotencyKey: randomUUID(),
+      inputProvenance: {
+        kind: "internal_system",
+        sourceSessionKey: sessionKey,
+        sourceTool: "tools_load",
+      },
+      ...(deliveryContext?.teamChat ? { teamChat: deliveryContext.teamChat } : {}),
       ...(channel ? { channel } : {}),
       ...(channel && deliveryContext?.accountId
         ? { accountId: deliveryContext.accountId }

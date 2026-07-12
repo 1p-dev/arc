@@ -71,6 +71,11 @@ export function isInterSessionInputProvenance(value: unknown): boolean {
   return normalizeInputProvenance(value)?.kind === "inter_session";
 }
 
+export function isToolsLoadContinuationInputProvenance(value: unknown): boolean {
+  const provenance = normalizeInputProvenance(value);
+  return provenance?.kind === "internal_system" && provenance.sourceTool === "tools_load";
+}
+
 export function hasInterSessionUserProvenance(
   message: { role?: unknown; provenance?: unknown } | undefined,
 ): boolean {

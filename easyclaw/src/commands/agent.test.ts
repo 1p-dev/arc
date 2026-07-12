@@ -624,6 +624,70 @@ describe("agentCommand", () => {
     });
   });
 
+  it("emits a structured run-level terminal event for the final embedded timeout", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      vi.mocked(runEmbeddedPiAgent).mockResolvedValueOnce({
+        payloads: [{ text: "Request timed out.", isError: true }],
+        meta: {
+          durationMs: 5,
+          aborted: true,
+          stopReason: "timeout",
+          abortReason: "request_timeout",
+          agentMeta: { sessionId: "s", provider: "p", model: "m" },
+        },
+      });
+      const lifecycle: Array<Record<string, unknown>> = [];
+      const stop = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle") lifecycle.push(evt.data);
+      });
+
+      await agentCommand({ message: "hi", to: "+1555" }, runtime);
+      stop();
+
+      expect(getLastEmbeddedCall()?.deferAttemptTimeoutLifecycle).toBe(true);
+      expect(lifecycle.filter((data) => data.phase === "end" || data.phase === "error")).toEqual([
+        expect.objectContaining({
+          phase: "end",
+          aborted: true,
+          stopReason: "timeout",
+          abortReason: "request_timeout",
+        }),
+      ]);
+    });
+  });
+
+  it("keeps an attempt timeout non-terminal when the embedded runner recovers", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      mockConfig(home, store);
+      const lifecycle: Array<Record<string, unknown>> = [];
+      const stop = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle") lifecycle.push(evt.data);
+      });
+      vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (params) => {
+        const attemptTimeout = {
+          phase: "attempt_timeout",
+          aborted: true,
+          stopReason: "timeout",
+          abortReason: "request_timeout",
+        };
+        params.onAgentEvent?.({ stream: "lifecycle", data: attemptTimeout });
+        emitAgentEvent({ runId: params.runId, stream: "lifecycle", data: attemptTimeout });
+        return createDefaultAgentResult();
+      });
+
+      await agentCommand({ message: "hi", to: "+1555" }, runtime);
+      stop();
+
+      expect(lifecycle.filter((data) => data.phase === "attempt_timeout")).toHaveLength(1);
+      expect(lifecycle.filter((data) => data.phase === "end" || data.phase === "error")).toEqual([
+        expect.objectContaining({ phase: "end", aborted: false }),
+      ]);
+    });
+  });
+
   it("uses provider/model from agents.defaults.model.primary", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");

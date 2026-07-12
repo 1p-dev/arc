@@ -6,7 +6,7 @@ import { resolveMergedSafeBinProfileFixtures } from "../infra/exec-safe-bin-runt
 import { logWarn } from "../logger.js";
 import { getPluginToolMeta } from "../plugins/tools.js";
 import { isSubagentSessionKey } from "../routing/session-key.js";
-import type { TeamChatCausalChain } from "../sessions/team-chat.js";
+import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import { resolveGatewayMessageChannel } from "../utils/message-channel.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import { createApplyPatchTool } from "./apply-patch.js";
@@ -214,6 +214,8 @@ export function createOpenClawCodingTools(options?: {
   runId?: string;
   /** Trusted causal context for team-chat tools in this run. */
   teamChatChain?: TeamChatCausalChain;
+  /** Private callback context for same-session internal continuations. */
+  teamChat?: TeamChatRunContext;
   /** What initiated this run (for trigger-specific tool restrictions). */
   trigger?: string;
   /** Relative workspace path that memory-triggered writes may append to. */
@@ -512,6 +514,7 @@ export function createOpenClawCodingTools(options?: {
       allowHostBrowserControl: sandbox ? sandbox.browserAllowHostControl : true,
       agentSessionKey: options?.sessionKey,
       teamChatChain: options?.teamChatChain,
+      teamChat: options?.teamChat,
       agentChannel: resolveGatewayMessageChannel(options?.messageProvider),
       agentAccountId: options?.agentAccountId,
       agentTo: options?.messageTo,

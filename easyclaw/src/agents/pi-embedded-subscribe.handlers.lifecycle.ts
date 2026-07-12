@@ -1,5 +1,6 @@
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
+import { readAbortReason } from "./abort-reason.js";
 import { hasConfiguredModelFallbacks } from "./agent-scope.js";
 import {
   buildApiErrorObservationFields,
@@ -38,6 +39,12 @@ export function handleAgentStart(ctx: EmbeddedPiSubscribeContext) {
 export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
   const lastAssistant = ctx.state.lastAssistant;
   const isError = isAssistantMessage(lastAssistant) && lastAssistant.stopReason === "error";
+  const abortReason = readAbortReason(ctx.params.runAbortSignal?.reason);
+  const deferTimeout =
+    ctx.params.deferAttemptTimeoutLifecycle === true &&
+    (abortReason === "request_timeout" ||
+      abortReason === "candidate_timeout" ||
+      abortReason === "compaction_timeout");
 
   if (isError && lastAssistant) {
     const friendlyError = formatAssistantErrorText(lastAssistant, {
@@ -102,6 +109,22 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext) {
         ...(fallbackPending ? { fallbackPending: true } : {}),
       },
     });
+  } else if (deferTimeout) {
+    const data = {
+      phase: "attempt_timeout",
+      aborted: true,
+      stopReason: "timeout",
+      abortReason,
+    } as const;
+    ctx.log.debug(
+      `embedded run agent end: runId=${ctx.params.runId} isError=false abortReason=${abortReason} terminal=false`,
+    );
+    emitAgentEvent({
+      runId: ctx.params.runId,
+      stream: "lifecycle",
+      data: { ...data, endedAt: Date.now() },
+    });
+    void ctx.params.onAgentEvent?.({ stream: "lifecycle", data });
   } else {
     ctx.log.debug(`embedded run agent end: runId=${ctx.params.runId} isError=${isError}`);
     emitAgentEvent({

@@ -1,5 +1,9 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
-import { normalizeInputProvenance, type InputProvenance } from "./input-provenance.js";
+import {
+  isToolsLoadContinuationInputProvenance,
+  normalizeInputProvenance,
+  type InputProvenance,
+} from "./input-provenance.js";
 
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
@@ -237,6 +241,9 @@ export function applyTeamChatToPersistedMessage(
   }
   const role = raw.role;
   if (role === "user") {
+    if (isToolsLoadContinuationInputProvenance(raw.provenance)) {
+      return message;
+    }
     return {
       ...raw,
       teamChat: {

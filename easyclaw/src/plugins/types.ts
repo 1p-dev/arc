@@ -30,7 +30,7 @@ import type { ProviderUsageSnapshot } from "../infra/provider-usage.types.js";
 import type { MediaUnderstandingProvider } from "../media-understanding/types.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
-import type { TeamChatCausalChain } from "../sessions/team-chat.js";
+import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import type {
   SpeechProviderConfiguredContext,
   SpeechListVoicesRequest,
@@ -111,6 +111,8 @@ export type OpenClawPluginToolContext = {
   sessionId?: string;
   /** Trusted causal context for team-chat tools in this run. */
   teamChatChain?: TeamChatCausalChain;
+  /** Private callback context for same-session internal continuations. */
+  teamChat?: TeamChatRunContext;
   messageChannel?: string;
   agentAccountId?: string;
   messageTo?: string;

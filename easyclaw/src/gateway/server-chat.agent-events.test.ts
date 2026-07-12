@@ -301,11 +301,38 @@ describe("agent event handler", () => {
     expect(onTeamChatTerminalFailure).toHaveBeenCalledWith({ runId, outcome, runContext });
   });
 
+  it("reports a structured embedded timeout without a gateway abort marker", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { handler } = createHarness({ onTeamChatTerminalFailure });
+    const runId = "run-team-embedded-timeout";
+    const runContext = registerTeamChatRun(runId);
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: {
+        phase: "end",
+        aborted: true,
+        stopReason: "timeout",
+        abortReason: "request_timeout",
+      },
+    });
+
+    expect(onTeamChatTerminalFailure).toHaveBeenCalledWith({
+      runId,
+      outcome: "timeout",
+      runContext,
+    });
+  });
+
   it("does not treat ordinary or internally aborted end events as target failures", () => {
     const onTeamChatTerminalFailure = vi.fn();
     const { handler } = createHarness({ onTeamChatTerminalFailure });
     registerTeamChatRun("run-team-end");
     registerTeamChatRun("run-team-yield");
+    registerTeamChatRun("run-team-attempt-timeout");
 
     handler({
       runId: "run-team-end",
@@ -320,6 +347,18 @@ describe("agent event handler", () => {
       stream: "lifecycle",
       ts: Date.now(),
       data: { phase: "end", aborted: true, stopReason: "aborted" },
+    });
+    handler({
+      runId: "run-team-attempt-timeout",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: {
+        phase: "attempt_timeout",
+        aborted: true,
+        stopReason: "timeout",
+        abortReason: "request_timeout",
+      },
     });
 
     expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();

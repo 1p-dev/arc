@@ -115,6 +115,7 @@ import { buildOutboundSessionContext } from "../infra/outbound/session-context.j
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
+import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
@@ -434,9 +435,10 @@ function runAgentAttempt(params: {
     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1];
   if (isCliProvider(params.providerOverride, params.cfg)) {
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
-    const cliPrompt = params.opts.teamChat
-      ? buildTeamChatModelText(effectivePrompt, params.opts.teamChat.record)
-      : effectivePrompt;
+    const cliPrompt =
+      params.opts.teamChat && !isToolsLoadContinuationInputProvenance(params.opts.inputProvenance)
+        ? buildTeamChatModelText(effectivePrompt, params.opts.teamChat.record)
+        : effectivePrompt;
     const runCliWithSession = (nextCliSessionId: string | undefined) =>
       runCliAgent({
         sessionId: params.sessionId,
@@ -604,6 +606,7 @@ function runAgentAttempt(params: {
     runId: params.runId,
     lane: params.opts.lane,
     abortSignal: params.opts.abortSignal,
+    deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
     inputProvenance: params.opts.inputProvenance,
     teamChat: params.opts.teamChat,
@@ -984,7 +987,10 @@ async function agentCommandInternal(
         await acpManager.runTurn({
           cfg,
           sessionKey,
-          text: opts.teamChat ? buildTeamChatModelText(body, opts.teamChat.record) : body,
+          text:
+            opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
+              ? buildTeamChatModelText(body, opts.teamChat.record)
+              : body,
           mode: "prompt",
           requestId: runId,
           signal: opts.abortSignal,
@@ -1534,6 +1540,7 @@ async function agentCommandInternal(
             endedAt: Date.now(),
             aborted: result.meta.aborted ?? false,
             stopReason,
+            abortReason: result.meta.abortReason,
           },
         });
       }

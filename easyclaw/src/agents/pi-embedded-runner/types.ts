@@ -1,4 +1,5 @@
 import type { SessionSystemPromptReport } from "../../config/sessions/types.js";
+import type { AbortReason } from "../abort-reason.js";
 import type { MessagingToolSend } from "../pi-embedded-messaging.js";
 
 export type EmbeddedPiAgentMeta = {
@@ -46,6 +47,8 @@ export type EmbeddedPiRunMeta = {
   };
   /** Stop reason for the agent run (e.g., "completed", "tool_calls"). */
   stopReason?: string;
+  /** Structured cancellation cause once the whole run, including fallbacks, is terminal. */
+  abortReason?: AbortReason;
   /** Pending tool calls when stopReason is "tool_calls". */
   pendingToolCalls?: Array<{
     id: string;

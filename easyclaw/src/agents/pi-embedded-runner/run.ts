@@ -1081,6 +1081,7 @@ export async function runEmbeddedPiAgent(
             timeoutMs: params.timeoutMs,
             runId: params.runId,
             abortSignal: params.abortSignal,
+            deferAttemptTimeoutLifecycle: params.deferAttemptTimeoutLifecycle,
             shouldEmitToolResult: params.shouldEmitToolResult,
             shouldEmitToolOutput: params.shouldEmitToolOutput,
             onPartialReply: params.onPartialReply,
@@ -1109,6 +1110,7 @@ export async function runEmbeddedPiAgent(
             aborted,
             promptError,
             timedOut,
+            abortReason,
             timedOutDuringCompaction,
             sessionIdUsed,
             lastAssistant,
@@ -1834,6 +1836,8 @@ export async function runEmbeddedPiAgent(
                 durationMs: Date.now() - started,
                 agentMeta,
                 aborted,
+                stopReason: "timeout",
+                abortReason: abortReason ?? "request_timeout",
                 systemPromptReport: attempt.systemPromptReport,
               },
               didSendViaMessagingTool: attempt.didSendViaMessagingTool,
@@ -1867,15 +1871,22 @@ export async function runEmbeddedPiAgent(
               durationMs: Date.now() - started,
               agentMeta,
               aborted,
+              abortReason:
+                timedOut && !timedOutDuringCompaction
+                  ? (abortReason ?? "request_timeout")
+                  : undefined,
               systemPromptReport: attempt.systemPromptReport,
               // Handle client tool calls (OpenResponses hosted tools)
               // Propagate the LLM stop reason so callers (lifecycle events,
               // ACP bridge) can distinguish end_turn from max_tokens.
-              stopReason: attempt.clientToolCall
-                ? "tool_calls"
-                : attempt.yieldDetected
-                  ? "end_turn"
-                  : (lastAssistant?.stopReason as string | undefined),
+              stopReason:
+                timedOut && !timedOutDuringCompaction
+                  ? "timeout"
+                  : attempt.clientToolCall
+                    ? "tool_calls"
+                    : attempt.yieldDetected
+                      ? "end_turn"
+                      : (lastAssistant?.stopReason as string | undefined),
               pendingToolCalls: attempt.clientToolCall
                 ? [
                     {

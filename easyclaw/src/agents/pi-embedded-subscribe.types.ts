@@ -36,6 +36,10 @@ export type SubscribeEmbeddedPiSessionParams = {
   sessionId?: string;
   /** Agent identity for hook context — resolved from session config in attempt.ts. */
   agentId?: string;
+  /** The attempt-local signal, used only to distinguish structured timeout/yield endings. */
+  runAbortSignal?: AbortSignal;
+  /** Keep attempt timeouts non-terminal until the caller finishes retry/fallback handling. */
+  deferAttemptTimeoutLifecycle?: boolean;
 };
 
 export type { BlockReplyChunking } from "./pi-embedded-block-chunker.js";

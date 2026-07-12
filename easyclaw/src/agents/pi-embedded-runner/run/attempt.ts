@@ -33,6 +33,7 @@ import { buildTtsSystemPromptHint } from "../../../tts/tts.js";
 import { resolveUserPath } from "../../../utils.js";
 import { normalizeMessageChannel } from "../../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../../utils/provider-utils.js";
+import { makeAbortReason, readAbortReason } from "../../abort-reason.js";
 import { resolveOpenClawAgentDir } from "../../agent-paths.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { createAnthropicPayloadLogger } from "../../anthropic-payload-log.js";
@@ -1868,6 +1869,7 @@ export async function runEmbeddedAttempt(
           sessionId: params.sessionId,
           runId: params.runId,
           teamChatChain: params.teamChat?.record.chain,
+          teamChat: params.teamChat,
           agentDir,
           workspaceDir: effectiveWorkspace,
           // When sandboxing uses a copied workspace (`ro` or `none`), effectiveWorkspace points
@@ -2771,11 +2773,6 @@ export async function runEmbeddedAttempt(
       let timedOutDuringCompaction = false;
       const getAbortReason = (signal: AbortSignal): unknown =>
         "reason" in signal ? (signal as { reason?: unknown }).reason : undefined;
-      const makeTimeoutAbortReason = (): Error => {
-        const err = new Error("request timed out");
-        err.name = "TimeoutError";
-        return err;
-      };
       const makeAbortError = (signal: AbortSignal): Error => {
         const reason = getAbortReason(signal);
         const err = reason ? new Error("aborted", { cause: reason }) : new Error("aborted");
@@ -2802,7 +2799,7 @@ export async function runEmbeddedAttempt(
           timedOut = true;
         }
         if (isTimeout) {
-          runAbortController.abort(reason ?? makeTimeoutAbortReason());
+          runAbortController.abort(reason ?? makeAbortReason("request_timeout"));
         } else {
           runAbortController.abort(reason);
         }
@@ -2857,6 +2854,8 @@ export async function runEmbeddedAttempt(
         sessionKey: sandboxSessionKey,
         sessionId: params.sessionId,
         agentId: sessionAgentId,
+        runAbortSignal: runAbortController.signal,
+        deferAttemptTimeoutLifecycle: params.deferAttemptTimeoutLifecycle,
       });
 
       const {
@@ -3507,6 +3506,7 @@ export async function runEmbeddedAttempt(
       return {
         aborted,
         timedOut,
+        abortReason: aborted ? readAbortReason(runAbortController.signal.reason) : undefined,
         timedOutDuringCompaction,
         promptError,
         sessionIdUsed,

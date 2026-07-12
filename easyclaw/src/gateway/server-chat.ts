@@ -1,3 +1,4 @@
+import { readAbortReason } from "../agents/abort-reason.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/sentry.js";
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
@@ -924,6 +925,7 @@ export function createAgentEventHandler({
       ? Boolean(peekAutoContinuationPending(sessionKey))
       : false;
     const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
+    const structuredAbortReason = readAbortReason(evt.data?.abortReason);
     const terminalFailureOutcome = (() => {
       if (autoContinuationPending) {
         return undefined;
@@ -937,6 +939,15 @@ export function createAgentEventHandler({
       }
       if (lifecyclePhase === "end" && isAborted) {
         return stopReason === "timeout" ? ("timeout" as const) : ("aborted" as const);
+      }
+      if (
+        lifecyclePhase === "end" &&
+        evt.data?.aborted === true &&
+        stopReason === "timeout" &&
+        (structuredAbortReason === "request_timeout" ||
+          structuredAbortReason === "candidate_timeout")
+      ) {
+        return "timeout" as const;
       }
       return undefined;
     })();

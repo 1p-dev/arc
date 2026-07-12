@@ -101,6 +101,44 @@ describe("team chat transcript metadata", () => {
     expect(message.teamChat).toEqual(incoming);
   });
 
+  it("keeps a tools_load continuation internal while preserving reply capture", () => {
+    const context = {
+      record: incoming,
+      captureReply: true,
+      runId: "continuation-run",
+      sessionKey: incoming.toSessionKey,
+    };
+    const continuation = applyTeamChatToPersistedMessage(
+      {
+        role: "user",
+        content: "[[oc:tools-loaded]]",
+        timestamp: 123,
+        provenance: {
+          kind: "internal_system",
+          sourceSessionKey: incoming.toSessionKey,
+          sourceTool: "tools_load",
+        },
+      } as never,
+      context,
+    ) as unknown as Record<string, unknown>;
+    const reply = applyTeamChatToPersistedMessage(
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "The requested result." }],
+        stopReason: "stop",
+      } as never,
+      context,
+    ) as unknown as Record<string, unknown>;
+
+    expect(continuation.teamChat).toBeUndefined();
+    expect(reply.teamChat).toEqual(
+      buildTeamChatReplyRecord(incoming, {
+        runId: "continuation-run",
+        sessionKey: incoming.toSessionKey,
+      }),
+    );
+  });
+
   it("attaches swapped metadata only to the final assistant reply", () => {
     const intermediate = applyTeamChatToPersistedMessage(
       {

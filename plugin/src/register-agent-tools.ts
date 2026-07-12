@@ -422,6 +422,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
       accountId: ctx.agentAccountId,
       to: ctx.messageTo,
       threadId: ctx.messageThreadId,
+      teamChat: ctx.teamChat,
     });
   });
   api.registerTool((ctx: any) => createToolsListTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));

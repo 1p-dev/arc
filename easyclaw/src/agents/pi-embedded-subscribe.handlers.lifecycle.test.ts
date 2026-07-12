@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createInlineCodeState } from "../markdown/code-spans.js";
+import { makeAbortReason } from "./abort-reason.js";
 import { handleAgentEnd } from "./pi-embedded-subscribe.handlers.lifecycle.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
 
@@ -163,6 +164,43 @@ describe("handleAgentEnd", () => {
 
     expect(ctx.log.warn).not.toHaveBeenCalled();
     expect(ctx.log.debug).toHaveBeenCalledWith("embedded run agent end: runId=run-1 isError=false");
+  });
+
+  it("defers a structured request timeout to the run-level lifecycle owner", () => {
+    const onAgentEvent = vi.fn();
+    const controller = new AbortController();
+    controller.abort(makeAbortReason("request_timeout"));
+    const ctx = createContext(undefined, { onAgentEvent });
+    ctx.params.runAbortSignal = controller.signal;
+    ctx.params.deferAttemptTimeoutLifecycle = true;
+
+    handleAgentEnd(ctx);
+
+    expect(onAgentEvent).toHaveBeenCalledWith({
+      stream: "lifecycle",
+      data: {
+        phase: "attempt_timeout",
+        aborted: true,
+        stopReason: "timeout",
+        abortReason: "request_timeout",
+      },
+    });
+  });
+
+  it("does not classify sessions_yield as a timeout", () => {
+    const onAgentEvent = vi.fn();
+    const controller = new AbortController();
+    controller.abort(makeAbortReason("sessions_yield"));
+    const ctx = createContext(undefined, { onAgentEvent });
+    ctx.params.runAbortSignal = controller.signal;
+    ctx.params.deferAttemptTimeoutLifecycle = true;
+
+    handleAgentEnd(ctx);
+
+    expect(onAgentEvent).toHaveBeenCalledWith({
+      stream: "lifecycle",
+      data: { phase: "end" },
+    });
   });
 
   it("flushes orphaned tool media as a media-only block reply", () => {
