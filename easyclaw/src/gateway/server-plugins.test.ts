@@ -382,6 +382,7 @@ describe("loadGatewayPlugins", () => {
       groupId: "group-1",
       groupChannel: "telegram",
       groupSpace: "space-1",
+      teamChatChain: { id: "chain-1", hop: 6 },
     });
 
     expect(createAgentChatRuntime).toHaveBeenCalledWith({
@@ -393,6 +394,7 @@ describe("loadGatewayPlugins", () => {
       agentGroupId: "group-1",
       agentGroupChannel: "telegram",
       agentGroupSpace: "space-1",
+      teamChatChain: { id: "chain-1", hop: 6 },
     });
     expect(executeAgentChat).toHaveBeenCalledWith({
       action: "send",
@@ -419,6 +421,12 @@ describe("loadGatewayPlugins", () => {
       jobId: "job-1",
       taskId: "task-1",
       idempotencyKey: "mailbox:broadcast-1:worker",
+      teamChatChain: { id: "chain-2", hop: 9 },
+    });
+
+    expect(createAgentChatRuntime).toHaveBeenCalledWith({
+      agentSessionKey: "agent:coordinator:subagent:job-1",
+      teamChatChain: { id: "chain-2", hop: 9 },
     });
 
     expect(executeAgentChat).toHaveBeenCalledWith({

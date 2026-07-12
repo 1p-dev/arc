@@ -4,16 +4,16 @@ import { normalizeInputProvenance, type InputProvenance } from "./input-provenan
 export const TEAM_CHAT_DELIVERY_MODES = ["wake", "next-turn"] as const;
 export const TEAM_CHAT_DIRECTIONS = ["incoming", "outgoing", "notice"] as const;
 export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
-export const TEAM_CHAT_NOTICE_TYPES = [
-  "turn_budget_paused",
-  "thread_resumed",
-  "thread_closed",
-] as const;
+export const TEAM_CHAT_MAX_CAUSAL_HOPS = 14;
 const TEAM_CHAT_SILENT_REPLIES = new Set(["NO_REPLY", "REPLY_SKIP", "ANNOUNCE_SKIP"]);
 
 export type TeamChatDeliveryMode = (typeof TEAM_CHAT_DELIVERY_MODES)[number];
 export type TeamChatDirection = (typeof TEAM_CHAT_DIRECTIONS)[number];
-export type TeamChatNoticeType = (typeof TEAM_CHAT_NOTICE_TYPES)[number];
+
+export type TeamChatCausalChain = {
+  id: string;
+  hop: number;
+};
 
 export function isSilentTeamChatReply(value: string): boolean {
   return TEAM_CHAT_SILENT_REPLIES.has(value.trim());
@@ -30,8 +30,7 @@ export type TeamChatRecord = {
   runId?: string;
   jobId?: string;
   taskId?: string;
-  paused?: boolean;
-  notice?: TeamChatNoticeType;
+  chain?: TeamChatCausalChain;
 };
 
 export type TeamChatReplyRoute = {
@@ -87,8 +86,17 @@ function isDirection(value: unknown): value is TeamChatDirection {
   return typeof value === "string" && (TEAM_CHAT_DIRECTIONS as readonly string[]).includes(value);
 }
 
-function isNotice(value: unknown): value is TeamChatNoticeType {
-  return typeof value === "string" && (TEAM_CHAT_NOTICE_TYPES as readonly string[]).includes(value);
+export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChain | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const id = readRequiredString(raw.id);
+  const hop = raw.hop;
+  if (!id || typeof hop !== "number" || !Number.isSafeInteger(hop) || hop < 1) {
+    return undefined;
+  }
+  return { id, hop };
 }
 
 export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefined {
@@ -106,7 +114,6 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
   if (!isDeliveryMode(record.deliveryMode) || !isDirection(record.direction)) {
     return undefined;
   }
-  const notice = isNotice(record.notice) ? record.notice : undefined;
   return {
     threadId,
     fromAgentId,
@@ -118,8 +125,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     runId: readOptionalString(record.runId),
     jobId: readOptionalString(record.jobId),
     taskId: readOptionalString(record.taskId),
-    paused: record.paused === true || undefined,
-    notice,
+    chain: normalizeTeamChatCausalChain(record.chain),
   };
 }
 
@@ -319,7 +325,6 @@ export function buildTeamChatModelText(message: string, teamChat: TeamChatRecord
   const metadata = [
     `thread=${teamChat.threadId}`,
     teamChat.runId ? `run=${teamChat.runId}` : undefined,
-    teamChat.paused ? "state=paused" : undefined,
   ]
     .filter(Boolean)
     .join(" ");

@@ -1862,6 +1862,7 @@ export async function runEmbeddedAttempt(
           sessionKey: sandboxSessionKey,
           sessionId: params.sessionId,
           runId: params.runId,
+          teamChatChain: params.teamChat?.record.chain,
           agentDir,
           workspaceDir: effectiveWorkspace,
           // When sandboxing uses a copied workspace (`ro` or `none`), effectiveWorkspace points

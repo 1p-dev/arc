@@ -14827,13 +14827,13 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["access", "storage"],
     },
     "session.agentToAgent": {
-      label: "Session Agent-to-Agent",
-      help: "Groups controls for inter-agent session exchanges, including loop prevention limits on reply chaining. Keep defaults unless you run advanced agent-to-agent automation with strict turn caps.",
+      label: "Legacy Agent-to-Agent Settings",
+      help: "Legacy agent-to-agent settings retained so existing configuration remains valid. Current team chat does not read these values.",
       tags: ["storage"],
     },
     "session.agentToAgent.maxPingPongTurns": {
-      label: "Agent-to-Agent Ping-Pong Turns",
-      help: "Max reply-back turns between requester and target agents during agent-to-agent exchanges (0-15, default 7). Use lower values to hard-limit chatter loops and preserve predictable run completion.",
+      label: "Deprecated Agent-to-Agent Turn Limit",
+      help: "Deprecated compatibility field. It is ignored; current team chat uses a fixed 14-hop guard scoped to each causal chain.",
       tags: ["performance", "storage"],
     },
     "session.threadBindings": {
@@ -16472,118 +16472,147 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["advanced"],
     },
     resources: {
+      label: "Resource Monitor",
       help: "Resource monitor settings: cgroup-aware sampling of container memory/CPU, pressure thresholds, and history retention for the Manage/System graphs. Fail-open by design; keep defaults unless tuning for an unusual container size.",
       tags: ["advanced"],
     },
     "resources.enabled": {
+      label: "Resource Monitor Enabled",
       help: "Enables the resource monitor sampler (default `true`). Disabling stops sampling, pressure events, and history recording; the resource_status tool and System page then report monitoring as unavailable.",
       tags: ["advanced"],
     },
     "resources.sampleSeconds": {
+      label: "Sample Interval (seconds)",
       help: "Seconds between resource samples (default `10`, range 2-300). Lower values give finer graphs at slightly more overhead; raise on very constrained hosts.",
       tags: ["advanced"],
     },
     "resources.thresholds": {
+      label: "Memory Pressure Thresholds",
       help: "Memory pressure thresholds as fractions of the container memory limit; must be ordered elevated < high < critical.",
       tags: ["advanced"],
     },
     "resources.thresholds.elevated": {
+      label: "Memory Elevated Threshold",
       help: "Fraction of the memory limit that enters the `elevated` pressure state (default `0.75`).",
       tags: ["advanced"],
     },
     "resources.thresholds.high": {
+      label: "Memory High Threshold",
       help: "Fraction of the memory limit that enters the `high` pressure state (default `0.85`).",
       tags: ["advanced"],
     },
     "resources.thresholds.critical": {
+      label: "Memory Critical Threshold",
       help: "Fraction of the memory limit that enters the `critical` pressure state (default `0.92`).",
       tags: ["advanced"],
     },
     "resources.retention": {
+      label: "Sample Retention",
       help: "History retention windows per resolution tier. Raw samples roll up to 1-minute and 10-minute buckets so long histories stay small.",
       tags: ["advanced"],
     },
     "resources.retention.rawHours": {
+      label: "Raw Sample Retention (hours)",
       help: "Hours of raw (per-sample) history to keep (default `2`).",
       tags: ["advanced"],
     },
     "resources.retention.minuteHours": {
+      label: "Minute-Rollup Retention (hours)",
       help: "Hours of 1-minute rollup history to keep (default `48`).",
       tags: ["advanced"],
     },
     "resources.retention.tenMinuteDays": {
+      label: "Ten-Minute-Rollup Retention (days)",
       help: "Days of 10-minute rollup history (and the event log) to keep (default `30`).",
       tags: ["advanced"],
     },
     "resources.alerts": {
+      label: "Resource Alerts",
       help: "Pressure alerting behaviour: operator notifications by urgency tier and the critical open-chat trigger. Alerts fire once per level per pressure episode with a cross-episode cooldown, so a flapping boundary cannot spam channels.",
       tags: ["advanced"],
     },
     "resources.alerts.enabled": {
+      label: "Resource Alerts Enabled",
       help: "Enables pressure alerting (default `true`). Disabling stops operator notifications, in-chat pressure notices, and the critical open-chat; monitoring and graphs continue.",
       tags: ["advanced"],
     },
     "resources.alerts.openChatAtCritical": {
+      label: "Open Operator Chat at Critical",
       help: "At critical pressure (or high persisting 5+ minutes), open a fresh main-agent chat with an auto-sent prompt so the agent sheds load without waiting for a human (default `true`).",
       tags: ["advanced"],
     },
     "resources.alerts.episodeCooldownMinutes": {
+      label: "Alert Episode Cooldown (minutes)",
       help: "Minimum minutes before the same alert may fire again across pressure episodes (default `30`).",
       tags: ["advanced"],
     },
     "resources.governor": {
+      label: "Load Governor",
       help: "Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). Interactive chats and the resource-guard rescue chat are never touched; a stale or missing resource snapshot always fails open to no throttling.",
       tags: ["advanced"],
     },
     "resources.governor.enabled": {
+      label: "Load Governor Enabled",
       help: "Kill switch for the load governor (default `true`). Disabling returns every choke point to its configured behaviour immediately.",
       tags: ["advanced"],
     },
     "resources.governor.mode": {
+      label: "Load Governor Mode",
       help: "`dark` (default) computes and records what the governor WOULD restrict without acting — use it to soak the policy on a live host. `enforce` applies the restrictions.",
       tags: ["advanced"],
     },
     "resources.safeMode": {
+      label: "Safe Mode",
       help: "OOM-aware boot: when the previous lifetime probably died of memory pressure (pressure marker high/critical + no clean-shutdown sentinel), background auto-resume (subagent orphan recovery, job resumes, cron catch-up, new background spawns) is held for a bounded window so the restart cannot rebuild the workload that caused the kill. Repeated probable-OOM boots lock the hold until an operator clears it (`system.resources.safeMode.clear`). Interactive chat always runs; any evaluation error means a normal boot.",
       tags: ["advanced"],
     },
     "resources.safeMode.enabled": {
+      label: "Safe Mode Enabled",
       help: "Kill switch for OOM safe mode (default `true`). Disabling also releases an active hold or breaker lock immediately (hot reload).",
       tags: ["advanced"],
     },
     "resources.safeMode.holdMinutes": {
+      label: "Safe Mode Hold (minutes)",
       help: "Minutes a (non-locked) safe-mode hold lasts before it self-releases (default `10`). The hold always decays on its own — only the repeat-breaker lock waits for an operator.",
       tags: ["advanced"],
     },
     "resources.disk": {
+      label: "Disk Monitor",
       help: "Disk-space awareness: statfs on the state-dir and workspace mounts with its own pressure state (display + alert only — the load governor stays memory-driven), a usage breakdown of the known growers, and an automatic cleanup pass (history rollups, cron run logs, WAL truncation) that runs before any alert fires. A statfs error reads as unknown, never as full. On Kubernetes only PVC-backed mounts report truthful numbers; the default watch list stays on them.",
       tags: ["advanced"],
     },
     "resources.disk.enabled": {
+      label: "Disk Monitor Enabled",
       help: "Enables disk sampling and disk-pressure alerts (default `true`). Memory monitoring is unaffected.",
       tags: ["advanced"],
     },
     "resources.disk.sampleEveryTicks": {
+      label: "Disk Sample Interval (ticks)",
       help: "Sample disk every Nth monitor tick (default `6` — about once a minute at the default 10s sample interval). Disk moves slowly; raise to reduce statfs calls further.",
       tags: ["advanced"],
     },
     "resources.disk.thresholds": {
+      label: "Disk Pressure Thresholds",
       help: "Disk pressure thresholds as used fractions of the mount; must be ordered elevated < high < critical.",
       tags: ["advanced"],
     },
     "resources.disk.thresholds.elevated": {
+      label: "Disk Elevated Threshold",
       help: "Used fraction of a watched mount that enters the `elevated` disk state (default `0.80`).",
       tags: ["advanced"],
     },
     "resources.disk.thresholds.high": {
+      label: "Disk High Threshold",
       help: "Used fraction that enters the `high` disk state and triggers the automatic cleanup pass (default `0.90`).",
       tags: ["advanced"],
     },
     "resources.disk.thresholds.critical": {
+      label: "Disk Critical Threshold",
       help: "Used fraction that enters the `critical` disk state and opens the rescue chat (default `0.95`).",
       tags: ["advanced"],
     },
     "resources.disk.paths": {
+      label: "Disk Watch Paths",
       help: "Extra mount paths to watch beyond the implicit state dir and workspace root (max 8). On Kubernetes only add PVC-backed mounts — statfs on the container root or emptyDirs reports the node's disk, not the pod's budget.",
       tags: ["storage"],
     },

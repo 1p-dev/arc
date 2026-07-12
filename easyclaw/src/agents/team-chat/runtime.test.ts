@@ -6,6 +6,7 @@ import type { OpenClawConfig } from "../../config/config.js";
 import { createAgentChatRuntime } from "./runtime.js";
 import {
   closeTeamChatThreadStore,
+  findPairTeamChatThread,
   getTeamChatThread,
   listPendingTeamChatPosts,
   openTeamChatThread,
@@ -43,17 +44,36 @@ function configWithAllow(allow: string[]): OpenClawConfig {
   } as OpenClawConfig;
 }
 
-function openPair(turnBudget = 7) {
+function openPair() {
   return openTeamChatThread({
     requesterAgentId: "main",
     requesterSessionKey: "agent:main:main",
     targetAgentId: "researcher",
     createdBy: "agent:main:main",
-    turnBudget,
   }).thread;
 }
 
 describe("agent chat runtime", () => {
+  it.each(["close", "resume"])("rejects the retired %s action without opening a thread", async (action) => {
+    const gateway = vi.fn();
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: gateway as never,
+    });
+
+    const result = await execute({ action, agentId: "researcher" });
+
+    expect(result.details).toMatchObject({ status: "error", error: `Unsupported action: ${action}` });
+    expect(
+      findPairTeamChatThread({
+        requesterSessionKey: "agent:main:main",
+        targetAgentId: "researcher",
+      }),
+    ).toBeUndefined();
+    expect(gateway).not.toHaveBeenCalled();
+  });
+
   it("applies A2A grants and revocations on the same runtime", async () => {
     let liveConfig = configWithAllow(["main"]);
     const execute = createAgentChatRuntime({
@@ -91,7 +111,7 @@ describe("agent chat runtime", () => {
   });
 
   it("returns after first-contact acceptance even when legacy wait inputs are present", async () => {
-    const thread = openPair(1);
+    const thread = openPair();
     const gateway = vi.fn();
     const spawn = vi.fn(async () => ({
       status: "accepted" as const,
@@ -138,19 +158,16 @@ describe("agent chat runtime", () => {
           message: "Find the answer",
           teamChat: {
             direction: "outgoing",
-            paused: true,
-            notice: "turn_budget_paused",
+            chain: { id: expect.any(String), hop: 1 },
           },
         },
       ],
     });
     expect((result.details as { reply?: unknown }).reply).toBeUndefined();
     expect(JSON.stringify(result.content)).not.toContain("teamChatMessages");
-    expect(getTeamChatThread(thread.threadId)).toMatchObject({
-      state: "paused",
-      turnsUsed: 1,
-      lastRunId: "run-1",
-    });
+    expect(getTeamChatThread(thread.threadId)).toMatchObject({ lastRunId: "run-1" });
+    expect(getTeamChatThread(thread.threadId)).not.toHaveProperty("state");
+    expect(getTeamChatThread(thread.threadId)).not.toHaveProperty("turnsUsed");
     expect(gateway).not.toHaveBeenCalled();
   });
 
@@ -162,7 +179,6 @@ describe("agent chat runtime", () => {
       targetAgentId: "researcher",
       targetSessionKey: "agent:researcher:main",
       createdBy: "agent:main:main",
-      turnBudget: 7,
     }).thread;
     const gateway = vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
       if (request.method === "agent") {
@@ -294,7 +310,6 @@ describe("agent chat runtime", () => {
       targetAgentId: "main",
       targetSessionKey: "agent:main:main",
       createdBy: "agent:main:main",
-      turnBudget: 7,
     }).thread;
     const gateway = vi.fn();
     const execute = createAgentChatRuntime({
@@ -374,6 +389,105 @@ describe("agent chat runtime", () => {
       taskId: "task-1",
     });
     expect(retried.details).toMatchObject({ status: "posted", postId: "post-1" });
-    expect(getTeamChatThread(thread.threadId)).toMatchObject({ turnsUsed: 1 });
+    expect(getTeamChatThread(thread.threadId)).not.toHaveProperty("turnsUsed");
+  });
+
+  it("limits only the current causal chain to 14 waking sends", async () => {
+    const thread = openPair();
+    recordTeamChatRun(thread.threadId, "prior-run");
+    const gateway = vi.fn(async (_request: { params?: Record<string, unknown> }) => ({
+      runId: "run-14",
+    }));
+    const atHop13 = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      teamChatChain: { id: "chain-1", hop: 13 },
+      config: config(),
+      callGateway: gateway as never,
+    });
+
+    const fourteenth = await atHop13({
+      action: "send",
+      threadId: thread.threadId,
+      message: "One final hand-off",
+    });
+
+    expect(fourteenth.details).toMatchObject({
+      status: "accepted",
+      teamChatMessages: [
+        { teamChat: { direction: "outgoing", chain: { id: "chain-1", hop: 14 } } },
+      ],
+    });
+    expect(gateway.mock.calls[0]?.[0]).toMatchObject({
+      params: { teamChat: { record: { chain: { id: "chain-1", hop: 14 } } } },
+    });
+
+    gateway.mockClear();
+    const atHop14 = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      teamChatChain: { id: "chain-1", hop: 14 },
+      config: config(),
+      callGateway: gateway as never,
+    });
+    const blocked = await atHop14({
+      action: "send",
+      threadId: thread.threadId,
+      message: "This would be hop 15",
+    });
+
+    expect(blocked.details).toMatchObject({
+      status: "error",
+      code: "team_chat_causal_hop_limit",
+      threadId: thread.threadId,
+      chain: { id: "chain-1", hop: 14 },
+    });
+    expect(gateway).not.toHaveBeenCalled();
+
+    const independentGateway = vi.fn(async (_request: { params?: Record<string, unknown> }) => ({
+      runId: "fresh-run",
+    }));
+    const independent = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: config(),
+      callGateway: independentGateway as never,
+    });
+    const fresh = await independent({
+      action: "send",
+      threadId: thread.threadId,
+      message: "A later independent turn",
+    });
+
+    expect(fresh.details).toMatchObject({
+      status: "accepted",
+      teamChatMessages: [{ teamChat: { chain: { id: expect.any(String), hop: 1 } } }],
+    });
+    const freshChain = (
+      fresh.details as { teamChatMessages: Array<{ teamChat: { chain: { id: string } } }> }
+    ).teamChatMessages[0]?.teamChat.chain.id;
+    expect(freshChain).not.toBe("chain-1");
+  });
+
+  it("does not consume the causal hop for a non-waking post", async () => {
+    const thread = openPair();
+    recordTeamChatRun(thread.threadId, "prior-run");
+    const execute = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      teamChatChain: { id: "chain-1", hop: 14 },
+      config: config(),
+      callGateway: vi.fn() as never,
+    });
+
+    const result = await execute({
+      action: "post",
+      threadId: thread.threadId,
+      message: "Read this later",
+      idempotencyKey: "post-after-limit",
+    });
+
+    expect(result.details).toMatchObject({
+      status: "posted",
+      teamChatMessages: [
+        { teamChat: { deliveryMode: "next-turn", chain: { id: "chain-1", hop: 14 } } },
+      ],
+    });
   });
 });

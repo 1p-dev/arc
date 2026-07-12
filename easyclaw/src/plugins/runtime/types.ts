@@ -1,5 +1,9 @@
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import type { TeamChatMessageDescriptor, TeamChatRunContext } from "../../sessions/team-chat.js";
+import type {
+  TeamChatCausalChain,
+  TeamChatMessageDescriptor,
+  TeamChatRunContext,
+} from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import type { PluginRuntimeChannel } from "./types-channel.js";
 import type { PluginRuntimeCore, RuntimeLogger } from "./types-core.js";
@@ -60,6 +64,7 @@ export type SubagentPostParams = {
   fromSessionKey: string;
   targetSessionKey: string;
   message: string;
+  teamChatChain?: TeamChatCausalChain;
   jobId?: string;
   taskId?: string;
   idempotencyKey?: string;
@@ -76,6 +81,7 @@ export type SubagentSendParams = {
   fromSessionKey: string;
   targetSessionKey: string;
   message: string;
+  teamChatChain?: TeamChatCausalChain;
   jobId?: string;
   taskId?: string;
   channel?: GatewayMessageChannel;

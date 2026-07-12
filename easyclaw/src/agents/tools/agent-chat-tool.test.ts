@@ -13,14 +13,13 @@ describe("agent chat tool surface", () => {
     );
     expect(tool).toBeDefined();
     const schema = tool?.parameters as {
-      properties?: {
+      properties?: Record<string, unknown> & {
         action?: { anyOf?: Array<{ const?: string }> };
       };
     };
     const actions = schema.properties?.action?.anyOf?.map((entry) => entry.const);
-    expect(actions).toEqual(
-      expect.arrayContaining(["send", "post", "wait", "open", "close", "status", "resume"]),
-    );
+    expect(actions).toEqual(["send", "post", "wait", "open", "status", "set-label"]);
+    expect(schema.properties).not.toHaveProperty("turnBudget");
   });
 
   it("honours an injected static config over the production live loader", async () => {

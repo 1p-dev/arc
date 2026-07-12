@@ -11,18 +11,15 @@ import {
 } from "../../sessions/team-chat.js";
 
 const log = createSubsystemLogger("team-chat-threads");
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
+const LEGACY_TURN_BUDGET_SENTINEL = 14;
 
-export type TeamChatThreadState = "open" | "paused" | "closed";
 export type TeamChatThreadKind = "pair" | "explicit";
 
 export type TeamChatThread = {
   threadId: string;
   kind: TeamChatThreadKind;
   pairKey?: string;
-  state: TeamChatThreadState;
-  turnBudget: number;
-  turnsUsed: number;
   requesterAgentId: string;
   requesterSessionKey: string;
   targetAgentId: string;
@@ -30,7 +27,6 @@ export type TeamChatThread = {
   createdBy: string;
   createdAt: number;
   updatedAt: number;
-  pausedReason?: string;
   lastRunId?: string;
 };
 
@@ -47,9 +43,6 @@ type ThreadRow = {
   thread_id: string;
   kind: TeamChatThreadKind;
   pair_key: string | null;
-  state: TeamChatThreadState;
-  turn_budget: number;
-  turns_used: number;
   requester_agent_id: string;
   requester_session_key: string;
   target_agent_id: string;
@@ -57,7 +50,6 @@ type ThreadRow = {
   created_by: string;
   created_at: number;
   updated_at: number;
-  paused_reason: string | null;
   last_run_id: string | null;
 };
 
@@ -80,13 +72,6 @@ function trimRequired(value: string, label: string): string {
   return trimmed;
 }
 
-function normalizeBudget(value: number): number {
-  if (!Number.isFinite(value)) {
-    return 7;
-  }
-  return Math.max(1, Math.floor(value));
-}
-
 function buildPairKey(requesterSessionKey: string, targetAgentId: string): string {
   return `${requesterSessionKey}\u0000${targetAgentId}`;
 }
@@ -104,9 +89,6 @@ function rowToThread(row: ThreadRow): TeamChatThread {
     threadId: row.thread_id,
     kind: row.kind,
     pairKey: row.pair_key ?? undefined,
-    state: row.state,
-    turnBudget: row.turn_budget,
-    turnsUsed: row.turns_used,
     requesterAgentId: row.requester_agent_id,
     requesterSessionKey: row.requester_session_key,
     targetAgentId: row.target_agent_id,
@@ -114,12 +96,13 @@ function rowToThread(row: ThreadRow): TeamChatThread {
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    pausedReason: row.paused_reason ?? undefined,
     lastRunId: row.last_run_id ?? undefined,
   };
 }
 
 function migrate(db: DatabaseSync): void {
+  // Lifecycle columns remain physically present so released v3 databases do
+  // not require a table rebuild. They are inert compatibility sentinels in v4.
   db.exec(`
     CREATE TABLE IF NOT EXISTS team_chat_threads (
       thread_id TEXT PRIMARY KEY,
@@ -167,10 +150,23 @@ function migrate(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_team_chat_posts_pending
       ON team_chat_posts(target_session_key, delivered_at, created_at ASC)
   `);
-  db.prepare(
-    `INSERT INTO team_chat_settings (key, value_json) VALUES ('schema_version', ?)
-     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
-  ).run(JSON.stringify(SCHEMA_VERSION));
+  const versionRow = db
+    .prepare(`SELECT value_json FROM team_chat_settings WHERE key = 'schema_version'`)
+    .get() as { value_json: string } | undefined;
+  const currentVersion = versionRow ? Number(JSON.parse(versionRow.value_json)) : 0;
+  if (currentVersion < 4) {
+    db.exec(`
+      UPDATE team_chat_threads
+         SET state = 'open', turns_used = 0, paused_reason = NULL
+       WHERE state <> 'open' OR turns_used <> 0 OR paused_reason IS NOT NULL
+    `);
+  }
+  if (currentVersion < SCHEMA_VERSION) {
+    db.prepare(
+      `INSERT INTO team_chat_settings (key, value_json) VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(JSON.stringify(SCHEMA_VERSION));
+  }
 }
 
 function threadDbPath(): string {
@@ -226,9 +222,9 @@ function stmt(store: StoreState, sql: string): ReturnType<DatabaseSync["prepare"
   return prepared;
 }
 
-const SELECT_THREAD = `SELECT thread_id, kind, pair_key, state, turn_budget, turns_used,
+const SELECT_THREAD = `SELECT thread_id, kind, pair_key,
   requester_agent_id, requester_session_key, target_agent_id, target_session_key,
-  created_by, created_at, updated_at, paused_reason, last_run_id
+  created_by, created_at, updated_at, last_run_id
   FROM team_chat_threads`;
 
 function readThread(store: StoreState, threadId: string): TeamChatThread | undefined {
@@ -287,7 +283,6 @@ export function openTeamChatThread(params: {
   targetAgentId: string;
   targetSessionKey?: string;
   createdBy: string;
-  turnBudget: number;
   now?: number;
 }): { thread: TeamChatThread; created: boolean } {
   const store = requireStore();
@@ -317,7 +312,6 @@ export function openTeamChatThread(params: {
   const targetSessionKey =
     explicitTargetSessionKey || defaultTargetSessionKey(targetAgentId, threadId);
   const now = params.now ?? Date.now();
-  const budget = normalizeBudget(params.turnBudget);
   store.db
     .prepare(
       `INSERT INTO team_chat_threads (
@@ -330,7 +324,7 @@ export function openTeamChatThread(params: {
       threadId,
       kind,
       pairKey ?? null,
-      budget,
+      LEGACY_TURN_BUDGET_SENTINEL,
       requesterAgentId,
       requesterSessionKey,
       targetAgentId,
@@ -344,111 +338,6 @@ export function openTeamChatThread(params: {
     throw new Error("team chat thread insert did not persist");
   }
   return { thread, created: true };
-}
-
-export function reserveTeamChatTurn(
-  threadId: string,
-  now = Date.now(),
-): { allowed: boolean; thread?: TeamChatThread; pausedAfter?: boolean; reason?: string } {
-  const store = requireStore();
-  store.db.exec("BEGIN IMMEDIATE");
-  try {
-    const current = readThread(store, threadId);
-    if (!current) {
-      store.db.exec("ROLLBACK");
-      return { allowed: false, reason: "not_found" };
-    }
-    if (current.state !== "open") {
-      store.db.exec("ROLLBACK");
-      return { allowed: false, thread: current, reason: current.state };
-    }
-    const turnsUsed = current.turnsUsed + 1;
-    const pausedAfter = turnsUsed >= current.turnBudget;
-    store.db
-      .prepare(
-        `UPDATE team_chat_threads
-         SET turns_used = ?, state = ?, paused_reason = ?, updated_at = ?
-         WHERE thread_id = ?`,
-      )
-      .run(
-        turnsUsed,
-        pausedAfter ? "paused" : "open",
-        pausedAfter ? "turn_budget" : null,
-        now,
-        threadId,
-      );
-    store.db.exec("COMMIT");
-    return {
-      allowed: true,
-      thread: readThread(store, threadId),
-      pausedAfter,
-    };
-  } catch (error) {
-    store.db.exec("ROLLBACK");
-    throw error;
-  }
-}
-
-export function releaseTeamChatTurn(
-  threadId: string,
-  now = Date.now(),
-): TeamChatThread | undefined {
-  const store = requireStore();
-  const current = readThread(store, threadId);
-  if (!current) {
-    return undefined;
-  }
-  const turnsUsed = Math.max(0, current.turnsUsed - 1);
-  const reopen = current.state === "paused" && current.pausedReason === "turn_budget";
-  store.db
-    .prepare(
-      `UPDATE team_chat_threads
-       SET turns_used = ?, state = ?, paused_reason = ?, updated_at = ?
-       WHERE thread_id = ?`,
-    )
-    .run(
-      turnsUsed,
-      reopen ? "open" : current.state,
-      reopen ? null : (current.pausedReason ?? null),
-      now,
-      threadId,
-    );
-  return readThread(store, threadId);
-}
-
-export function resumeTeamChatThread(params: {
-  threadId: string;
-  turnBudget?: number;
-  now?: number;
-}): TeamChatThread | undefined {
-  const store = requireStore();
-  const current = readThread(store, params.threadId);
-  if (!current || current.state === "closed") {
-    return current;
-  }
-  const budget = normalizeBudget(params.turnBudget ?? current.turnBudget);
-  store.db
-    .prepare(
-      `UPDATE team_chat_threads
-       SET state = 'open', turn_budget = ?, turns_used = 0, paused_reason = NULL, updated_at = ?
-       WHERE thread_id = ?`,
-    )
-    .run(budget, params.now ?? Date.now(), params.threadId);
-  return readThread(store, params.threadId);
-}
-
-export function closeTeamChatThread(
-  threadId: string,
-  now = Date.now(),
-): TeamChatThread | undefined {
-  const store = requireStore();
-  store.db
-    .prepare(
-      `UPDATE team_chat_threads
-       SET state = 'closed', paused_reason = NULL, updated_at = ? WHERE thread_id = ?`,
-    )
-    .run(now, threadId);
-  return readThread(store, threadId);
 }
 
 export function recordTeamChatRun(

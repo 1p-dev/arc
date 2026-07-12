@@ -5,6 +5,7 @@ import {
   normalizeAgentId,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import {
   createAgentToAgentPolicy,
@@ -219,6 +220,8 @@ export type AgentChatRuntimeOptions = {
   agentGroupChannel?: string | null;
   agentGroupSpace?: string | null;
   workspaceDir?: string;
+  /** Trusted causal context supplied by the current run, never by tool arguments. */
+  teamChatChain?: TeamChatCausalChain;
   sandboxed?: boolean;
   config?: OpenClawConfig;
   loadConfig?: () => OpenClawConfig;

@@ -29,6 +29,7 @@ import { createTaskSubmitPlanTool } from "./tools/task-submit-plan.js";
 import { createTeammateBroadcastTool } from "./tools/teammate-broadcast.js";
 import { createTeammateInboxTool } from "./tools/teammate-inbox.js";
 import { createTeammateMessageTool } from "./tools/teammate-message.js";
+import { bindTeammatePost, bindTeammateSend } from "./teammate-runtime-bindings.js";
 import { createOperatorAskTool } from "./tools/operator-ask.js";
 import { createOperatorNotifyTool } from "./tools/operator-notify.js";
 import { createOperatorOpenChatTool } from "./tools/operator-open-chat.js";
@@ -216,23 +217,14 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     createTeammateMessageTool(
       ctx.agentId,
       ctx.sessionKey,
-      (params) => api.runtime.subagent.send({
-        ...params,
-        channel: ctx.messageChannel,
-        accountId: ctx.agentAccountId,
-        to: ctx.messageTo,
-        threadId: ctx.messageThreadId,
-        groupId: ctx.groupId ?? undefined,
-        groupChannel: ctx.groupChannel ?? undefined,
-        groupSpace: ctx.groupSpace ?? undefined,
-      }),
+      bindTeammateSend((params) => api.runtime.subagent.send(params), ctx),
     ),
   );
   api.registerTool((ctx: any) =>
     createTeammateBroadcastTool(
       ctx.agentId,
       ctx.sessionKey,
-      (params) => api.runtime.subagent.post(params),
+      bindTeammatePost((params) => api.runtime.subagent.post(params), ctx),
     ),
   );
   api.registerTool((ctx: any) => createTeammateInboxTool(ctx.agentId));

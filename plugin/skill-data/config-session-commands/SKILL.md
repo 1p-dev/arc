@@ -32,7 +32,7 @@ session.typingMode -- "never" | "instant" | "thinking" | "message"
 session.parentForkMaxTokens
 session.mainKey
 session.sendPolicy                            -- allow/deny channel rules
-session.agentToAgent.maxPingPongTurns (0..5)
+session.agentToAgent.maxPingPongTurns         -- deprecated compatibility field; ignored
 session.threadBindings.enabled
 session.threadBindings.idleHours
 session.threadBindings.maxAgeHours

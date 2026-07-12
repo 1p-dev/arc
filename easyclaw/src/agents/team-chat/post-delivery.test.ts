@@ -34,7 +34,6 @@ describe("next-turn team chat delivery", () => {
       requesterSessionKey: "agent:main:main",
       targetAgentId: "researcher",
       createdBy: "agent:main:main",
-      turnBudget: 7,
     }).thread;
     for (const [index, message] of ["First", "Second"].entries()) {
       enqueueTeamChatPost({

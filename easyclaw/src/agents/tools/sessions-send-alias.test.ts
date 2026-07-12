@@ -31,7 +31,6 @@ describe("sessions_send compatibility alias", () => {
       requesterSessionKey: "agent:main:main",
       targetAgentId: "researcher",
       createdBy: "agent:main:main",
-      turnBudget: 7,
     }).thread;
     recordTeamChatRun(thread.threadId, "first-contact-complete");
 

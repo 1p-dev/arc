@@ -121,8 +121,10 @@ export type UiTeamChatRecord = {
   runId?: string;
   jobId?: string;
   taskId?: string;
-  paused?: boolean;
-  notice?: "turn_budget_paused" | "thread_resumed" | "thread_closed";
+  chain?: {
+    id: string;
+    hop: number;
+  };
 };
 
 /** UI-side mirror of the gateway's SystemEntryMeta (kept loose -- the UI only
@@ -171,11 +173,15 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
   }
   const optionalString = (item: unknown) =>
     typeof item === "string" && item.trim() ? item.trim() : undefined;
-  const notice =
-    record.notice === "turn_budget_paused" ||
-    record.notice === "thread_resumed" ||
-    record.notice === "thread_closed"
-      ? record.notice
+  const rawChain =
+    record.chain && typeof record.chain === "object" && !Array.isArray(record.chain)
+      ? (record.chain as Record<string, unknown>)
+      : undefined;
+  const chainId = optionalString(rawChain?.id);
+  const chainHop = rawChain?.hop;
+  const chain =
+    chainId && typeof chainHop === "number" && Number.isSafeInteger(chainHop) && chainHop >= 1
+      ? { id: chainId, hop: chainHop }
       : undefined;
   return {
     threadId: (record.threadId as string).trim(),
@@ -188,8 +194,7 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
     runId: optionalString(record.runId),
     jobId: optionalString(record.jobId),
     taskId: optionalString(record.taskId),
-    paused: record.paused === true || undefined,
-    notice,
+    chain,
   };
 }
 
@@ -281,7 +286,7 @@ function stripHiddenMarkers(text: string): string {
  * buildTeamChatModelText:
  *
  *   [Team chat: you sent this to agent "X"]      (or "message from agent
- *   [thread=<id> run=<id> state=paused]           ...", or "notice")
+ *   [thread=<id> run=<id>]                         ...", or "notice")
  *
  *   <message>
  *
@@ -302,7 +307,6 @@ function parseTeamChatModelText(
   if (!m) return null;
   const [, toAgent, fromAgent, threadId, metaRest] = m;
   const runId = metaRest.match(/\brun=(\S+)/)?.[1];
-  const paused = /\bstate=paused\b/.test(metaRest);
   return {
     text: text.slice(m[0].length),
     record: {
@@ -315,7 +319,6 @@ function parseTeamChatModelText(
       deliveryMode: "next-turn",
       direction: toAgent ? "outgoing" : fromAgent ? "incoming" : "notice",
       runId,
-      ...(paused ? { paused: true } : {}),
     },
   };
 }
@@ -885,7 +888,6 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
       teamChat.direction,
       teamChat.fromSessionKey,
       teamChat.toSessionKey ?? "",
-      teamChat.notice ?? "",
     ];
     return `msg-team-${parts.map(encodeURIComponent).join(":")}`;
   }

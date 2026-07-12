@@ -282,7 +282,7 @@ describe("message-converter typed team chat", () => {
       toAgentId: "researcher",
       toSessionKey: "agent:researcher:subagent:a2a-thread-1",
       direction: "outgoing" as const,
-      paused: true,
+      chain: { id: "chain-1", hop: 14 },
     };
     const converted = convertToThreadMessages(
       mapRawChatMessages([
@@ -321,14 +321,35 @@ describe("message-converter typed team chat", () => {
       toAgentId: "main",
       threadId: "thread-9",
       runId: "run-9",
-      paused: true,
     });
+    expect(mapped[0].teamChat).not.toHaveProperty("paused");
     expect(mapped[1].content).toBe("Pong back");
     expect(mapped[1].teamChat).toMatchObject({
       direction: "incoming",
       fromAgentId: "researcher",
       threadId: "thread-9",
     });
+  });
+
+
+  it("normalizes causal-chain metadata and drops retired lifecycle fields", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "user",
+        content: "Continue the chain",
+        teamChat: {
+          ...incoming,
+          chain: { id: " chain-14 ", hop: 14 },
+          paused: true,
+          notice: "turn_budget_paused",
+        },
+        __openclaw: { seq: 53 },
+      },
+    ]);
+
+    expect(mapped[0].teamChat).toMatchObject({ chain: { id: "chain-14", hop: 14 } });
+    expect(mapped[0].teamChat).not.toHaveProperty("paused");
+    expect(mapped[0].teamChat).not.toHaveProperty("notice");
   });
 
   it("prefers an attached record over marker parsing but still strips the block", () => {

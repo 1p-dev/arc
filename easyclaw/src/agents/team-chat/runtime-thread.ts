@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { callGateway } from "../../gateway/call.js";
 import type {
+  TeamChatCausalChain,
   TeamChatRecord,
   TeamChatReplyRoute,
   TeamChatRunContext,
@@ -20,8 +21,6 @@ import {
   getTeamChatThread,
   openTeamChatThread,
   recordTeamChatRun,
-  releaseTeamChatTurn,
-  reserveTeamChatTurn,
   type TeamChatThread,
   withTeamChatThreadLock,
 } from "./thread-store.js";
@@ -45,21 +44,15 @@ export type StartedTeamChatExchange = {
   runId: string;
   outgoing: TeamChatRecord;
   incoming: TeamChatRecord;
-  pausedAfter: boolean;
 };
 
 export function teamChatThreadStatus(thread: TeamChatThread) {
   return {
     threadId: thread.threadId,
-    state: thread.state,
     requesterAgentId: thread.requesterAgentId,
     requesterSessionKey: thread.requesterSessionKey,
     targetAgentId: thread.targetAgentId,
     targetSessionKey: thread.targetSessionKey,
-    turnBudget: thread.turnBudget,
-    turnsUsed: thread.turnsUsed,
-    turnsRemaining: Math.max(0, thread.turnBudget - thread.turnsUsed),
-    pausedReason: thread.pausedReason,
     lastRunId: thread.lastRunId,
   };
 }
@@ -95,7 +88,6 @@ export async function resolveTeamChatThread(params: {
   args: Record<string, unknown>;
   context: AgentChatToolContext;
   deps: TeamChatRuntimeDeps;
-  turnBudget: number;
 }): Promise<
   | { ok: true; oriented: OrientedThread; created: boolean }
   | { ok: false; result: ReturnType<typeof jsonResult> }
@@ -143,7 +135,6 @@ export async function resolveTeamChatThread(params: {
     targetAgentId: target.target.targetAgentId,
     targetSessionKey: target.target.targetSessionKey,
     createdBy: params.context.requesterSessionKey,
-    turnBudget: params.turnBudget,
   });
   const oriented = orientThread(opened.thread, params.context);
   if (!oriented) {
@@ -169,6 +160,7 @@ export async function startTeamChatExchange(params: {
   options: AgentChatRuntimeOptions;
   deps: TeamChatRuntimeDeps;
   replyRoute: TeamChatReplyRoute;
+  chain: TeamChatCausalChain;
   jobId?: string;
   taskId?: string;
 }): Promise<
@@ -187,21 +179,6 @@ export async function startTeamChatExchange(params: {
         result: jsonResult({ status: "forbidden", error: "This session is not a participant." }),
       };
     }
-    const reserved = reserveTeamChatTurn(current.threadId);
-    if (!reserved.allowed || !reserved.thread) {
-      return {
-        ok: false,
-        result: jsonResult({
-          status: reserved.reason === "paused" ? "paused" : "error",
-          error:
-            reserved.reason === "paused"
-              ? "Team chat turn budget is exhausted. Resume the thread with a fresh budget."
-              : `Team chat thread is ${reserved.reason ?? "unavailable"}.`,
-          thread: reserved.thread ? teamChatThreadStatus(reserved.thread) : undefined,
-        }),
-      };
-    }
-
     const runSeed = crypto.randomUUID();
     const incoming: TeamChatRecord = {
       threadId: current.threadId,
@@ -214,8 +191,7 @@ export async function startTeamChatExchange(params: {
       runId: runSeed,
       jobId: params.jobId,
       taskId: params.taskId,
-      paused: reserved.pausedAfter || undefined,
-      notice: reserved.pausedAfter ? "turn_budget_paused" : undefined,
+      chain: params.chain,
     };
     const provenance = {
       kind: "inter_session" as const,
@@ -274,7 +250,6 @@ export async function startTeamChatExchange(params: {
         runId = response?.runId?.trim() || runSeed;
       }
     } catch (error) {
-      releaseTeamChatTurn(current.threadId);
       return {
         ok: false,
         result: jsonResult({
@@ -286,7 +261,7 @@ export async function startTeamChatExchange(params: {
       };
     }
 
-    const updated = recordTeamChatRun(current.threadId, runId) ?? reserved.thread;
+    const updated = recordTeamChatRun(current.threadId, runId) ?? current;
     return {
       ok: true,
       exchange: {
@@ -294,7 +269,6 @@ export async function startTeamChatExchange(params: {
         runId,
         incoming: { ...incoming, runId },
         outgoing: { ...incoming, direction: "outgoing", runId },
-        pausedAfter: reserved.pausedAfter === true,
       },
     };
   });
@@ -305,6 +279,7 @@ export async function queueTeamChatPost(params: {
   message: string;
   context: AgentChatToolContext;
   postId?: string;
+  chain?: TeamChatCausalChain;
   jobId?: string;
   taskId?: string;
 }): Promise<
@@ -359,23 +334,9 @@ export async function queueTeamChatPost(params: {
             runId: existing.postId,
             incoming,
             outgoing: { ...incoming, direction: "outgoing" },
-            pausedAfter: incoming.paused === true,
           },
         };
       }
-    }
-    const reserved = reserveTeamChatTurn(current.threadId);
-    if (!reserved.allowed || !reserved.thread) {
-      return {
-        ok: false,
-        result: jsonResult({
-          status: reserved.reason === "paused" ? "paused" : "error",
-          error:
-            reserved.reason === "paused"
-              ? "Team chat turn budget is exhausted. Resume the thread with a fresh budget."
-              : `Team chat thread is ${reserved.reason ?? "unavailable"}.`,
-        }),
-      };
     }
     const postId = params.postId?.trim() || crypto.randomUUID();
     const incoming: TeamChatRecord = {
@@ -389,8 +350,7 @@ export async function queueTeamChatPost(params: {
       runId: postId,
       jobId: params.jobId,
       taskId: params.taskId,
-      paused: reserved.pausedAfter || undefined,
-      notice: reserved.pausedAfter ? "turn_budget_paused" : undefined,
+      chain: params.chain,
     };
     try {
       const stored = enqueueTeamChatPost({
@@ -415,7 +375,6 @@ export async function queueTeamChatPost(params: {
         throw new Error("This idempotency key is already used by a different team-chat post.");
       }
     } catch (error) {
-      releaseTeamChatTurn(current.threadId);
       return {
         ok: false,
         result: jsonResult({
@@ -428,11 +387,10 @@ export async function queueTeamChatPost(params: {
       ok: true,
       postId,
       exchange: {
-        thread: reserved.thread,
+        thread: current,
         runId: postId,
         incoming,
         outgoing: { ...incoming, direction: "outgoing" },
-        pausedAfter: reserved.pausedAfter === true,
       },
     };
   });

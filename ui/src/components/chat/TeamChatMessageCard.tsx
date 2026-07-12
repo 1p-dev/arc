@@ -151,13 +151,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
   const identitySessionKey = isOutgoing ? destinationSessionKey : sourceSessionKey;
   const path = isOutgoing ? parsedDestinationSession.path : parsedSourceSession.path;
   const displayText = cleanTeamChatDisplayText(text);
-  const threadStatus: TeamChatStatusNote | undefined = teamChat?.paused
-    ? { label: "Thread paused", tone: "warn" }
-    : teamChat?.notice === "thread_resumed"
-      ? { label: "Thread resumed", tone: "ok" }
-      : teamChat?.notice === "thread_closed"
-        ? { label: "Thread closed", tone: "warn" }
-        : statusNote;
+  const threadStatus = statusNote;
   const routeLabel = isOutgoing ? "to conversation" : "from conversation";
   const destinationAvatar = (
     <img

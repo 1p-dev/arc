@@ -2,6 +2,7 @@ import { loadConfig, type OpenClawConfig } from "../config/config.js";
 import { callGateway } from "../gateway/call.js";
 import { resolvePluginTools } from "../plugins/tools.js";
 import { getActiveRuntimeWebToolsMetadata } from "../secrets/runtime.js";
+import type { TeamChatCausalChain } from "../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { resolveSessionAgentId } from "./agent-scope.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -89,6 +90,8 @@ export function createOpenClawTools(
     senderIsOwner?: boolean;
     /** Ephemeral session UUID — regenerated on /new and /reset. */
     sessionId?: string;
+    /** Trusted causal context for team-chat tools in this run. */
+    teamChatChain?: TeamChatCausalChain;
     /**
      * Workspace directory to pass to spawned subagents for inheritance.
      * Defaults to workspaceDir. Use this to pass the actual agent workspace when the
@@ -221,6 +224,7 @@ export function createOpenClawTools(
     }),
     createSessionsSendTool({
       agentSessionKey: options?.agentSessionKey,
+      teamChatChain: options?.teamChatChain,
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
@@ -236,6 +240,7 @@ export function createOpenClawTools(
     }),
     createAgentChatTool({
       agentSessionKey: options?.agentSessionKey,
+      teamChatChain: options?.teamChatChain,
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
@@ -292,6 +297,7 @@ export function createOpenClawTools(
       }),
       sessionKey: options?.agentSessionKey,
       sessionId: options?.sessionId,
+      teamChatChain: options?.teamChatChain,
       messageChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       messageTo: options?.agentTo,

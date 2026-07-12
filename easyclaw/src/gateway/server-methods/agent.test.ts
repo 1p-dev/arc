@@ -325,6 +325,7 @@ describe("gateway agent handler", () => {
           deliveryMode: "wake",
           direction: "incoming",
           runId: "provisional-run",
+          chain: { id: "chain-1", hop: 6 },
         },
         captureReply: true,
         replyRoute: {
@@ -343,6 +344,7 @@ describe("gateway agent handler", () => {
         captureReply: true,
         runId: "team-chat-run-1",
         sessionKey: "agent:main:main",
+        record: expect.objectContaining({ chain: { id: "chain-1", hop: 6 } }),
         replyRoute: {
           deliver: true,
           channel: "telegram",
@@ -374,6 +376,7 @@ describe("gateway agent handler", () => {
           deliveryMode: "wake",
           direction: "incoming",
           runId: "target-run-1",
+          chain: { id: "chain-1", hop: 6 },
         },
         captureReply: false,
         runId: "target-run-1",
@@ -387,6 +390,7 @@ describe("gateway agent handler", () => {
         teamChat: expect.objectContaining({
           captureReply: false,
           runId: "target-run-1",
+          record: expect.objectContaining({ chain: { id: "chain-1", hop: 6 } }),
         }),
       }),
     );
@@ -397,7 +401,10 @@ describe("gateway agent handler", () => {
         captureReply: false,
         runId: "target-run-1",
         sessionKey: "agent:main:main",
-        record: expect.objectContaining({ runId: "target-run-1" }),
+        record: expect.objectContaining({
+          runId: "target-run-1",
+          chain: { id: "chain-1", hop: 6 },
+        }),
       }),
     });
 
@@ -407,8 +414,9 @@ describe("gateway agent handler", () => {
     const persisted = applyTeamChatToPersistedMessage(
       { role: "user", content: "Finished answer", timestamp: 1 },
       registered?.teamChat,
-    ) as unknown as { teamChat?: { runId?: string } };
+    ) as unknown as { teamChat?: { runId?: string; chain?: { id: string; hop: number } } };
     expect(persisted.teamChat?.runId).toBe("target-run-1");
+    expect(persisted.teamChat?.chain).toEqual({ id: "chain-1", hop: 6 });
   });
 
   it("preserves ACP metadata from the current stored session entry", async () => {

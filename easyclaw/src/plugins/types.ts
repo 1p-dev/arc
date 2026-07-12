@@ -30,6 +30,7 @@ import type { ProviderUsageSnapshot } from "../infra/provider-usage.types.js";
 import type { MediaUnderstandingProvider } from "../media-understanding/types.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
+import type { TeamChatCausalChain } from "../sessions/team-chat.js";
 import type {
   SpeechProviderConfiguredContext,
   SpeechListVoicesRequest,
@@ -108,6 +109,8 @@ export type OpenClawPluginToolContext = {
   sessionKey?: string;
   /** Ephemeral session UUID — regenerated on /new and /reset. Use for per-conversation isolation. */
   sessionId?: string;
+  /** Trusted causal context for team-chat tools in this run. */
+  teamChatChain?: TeamChatCausalChain;
   messageChannel?: string;
   agentAccountId?: string;
   messageTo?: string;

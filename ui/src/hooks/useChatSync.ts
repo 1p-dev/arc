@@ -807,8 +807,7 @@ function collidingTeamChatId(left: RawChatMessage, right: RawChatMessage): boole
     a.runId === b.runId &&
     a.direction === b.direction &&
     a.fromSessionKey === b.fromSessionKey &&
-    (a.toSessionKey ?? "") === (b.toSessionKey ?? "") &&
-    (a.notice ?? "") === (b.notice ?? "")
+    (a.toSessionKey ?? "") === (b.toSessionKey ?? "")
   );
 }
 

@@ -30,6 +30,20 @@ describe("team chat transcript metadata", () => {
     expect(normalizeTeamChatRecord({ ...incoming, deliveryMode: "later" })).toBeUndefined();
   });
 
+  it("normalizes causal-chain metadata and strips retired lifecycle metadata", () => {
+    expect(
+      normalizeTeamChatRecord({
+        ...incoming,
+        chain: { id: " chain-1 ", hop: 14 },
+        paused: true,
+        notice: "turn_budget_paused",
+      }),
+    ).toEqual({ ...incoming, chain: { id: "chain-1", hop: 14 } });
+    expect(normalizeTeamChatRecord({ ...incoming, chain: { id: "chain-1", hop: 0 } })).toEqual(
+      incoming,
+    );
+  });
+
   it("centralizes legacy control-token suppression", () => {
     expect(isSilentTeamChatReply(" NO_REPLY ")).toBe(true);
     expect(isSilentTeamChatReply("REPLY_SKIP")).toBe(true);
@@ -117,6 +131,14 @@ describe("team chat transcript metadata", () => {
         sessionKey: "agent:researcher:subagent:a2a-thread-1",
       }),
     );
+  });
+
+  it("keeps the same causal hop on the reply and callback", () => {
+    const record = { ...incoming, chain: { id: "chain-1", hop: 9 } };
+    expect(buildTeamChatReplyRecord(record, { runId: "run-1" })).toMatchObject({
+      direction: "outgoing",
+      chain: { id: "chain-1", hop: 9 },
+    });
   });
 
   it("does not tag assistant commentary on a receive-only wake run", () => {

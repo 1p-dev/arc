@@ -7,11 +7,7 @@ import {
 } from "../../../secrets/ref-contract.js";
 import { INPUT_PROVENANCE_KIND_VALUES } from "../../../sessions/input-provenance.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
-import {
-  TEAM_CHAT_DELIVERY_MODES,
-  TEAM_CHAT_DIRECTIONS,
-  TEAM_CHAT_NOTICE_TYPES,
-} from "../../../sessions/team-chat.js";
+import { TEAM_CHAT_DELIVERY_MODES, TEAM_CHAT_DIRECTIONS } from "../../../sessions/team-chat.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../client-info.js";
 
 export const NonEmptyString = Type.String({ minLength: 1 });
@@ -47,8 +43,15 @@ export const TeamChatRecordSchema = Type.Object(
     runId: Type.Optional(NonEmptyString),
     jobId: Type.Optional(NonEmptyString),
     taskId: Type.Optional(NonEmptyString),
-    paused: Type.Optional(Type.Boolean()),
-    notice: Type.Optional(Type.String({ enum: [...TEAM_CHAT_NOTICE_TYPES] })),
+    chain: Type.Optional(
+      Type.Object(
+        {
+          id: NonEmptyString,
+          hop: Type.Integer({ minimum: 1 }),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

@@ -22,7 +22,9 @@ describe("tool mutation helpers", () => {
     expect(isMutatingToolCall("oc_agent_chat", { action: "status" })).toBe(false);
     expect(isMutatingToolCall("oc_agent_chat", { action: "wait" })).toBe(false);
     expect(isMutatingToolCall("oc_agent_chat", { action: "send", message: "hello" })).toBe(true);
-    expect(isMutatingToolCall("oc_agent_chat", { action: "resume" })).toBe(true);
+    expect(isMutatingToolCall("oc_agent_chat", { action: "open", agentId: "researcher" })).toBe(
+      true,
+    );
   });
 
   it("builds stable fingerprints for mutating calls and omits read-only calls", () => {

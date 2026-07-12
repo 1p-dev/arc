@@ -331,7 +331,10 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
       return { runId: result.runId, childSessionKey: result.childSessionKey };
     },
     async post(params) {
-      const execute = createAgentChatRuntime({ agentSessionKey: params.fromSessionKey });
+      const execute = createAgentChatRuntime({
+        agentSessionKey: params.fromSessionKey,
+        teamChatChain: params.teamChatChain,
+      });
       const result = await execute({
         action: "post",
         sessionKey: params.targetSessionKey,
@@ -378,6 +381,7 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
         agentGroupId: params.groupId,
         agentGroupChannel: params.groupChannel,
         agentGroupSpace: params.groupSpace,
+        teamChatChain: params.teamChatChain,
       });
       const result = await execute({
         action: "send",

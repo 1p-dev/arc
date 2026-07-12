@@ -12,9 +12,7 @@ const AgentChatToolSchema = Type.Object({
       Type.Literal("post"),
       Type.Literal("wait"),
       Type.Literal("open"),
-      Type.Literal("close"),
       Type.Literal("status"),
-      Type.Literal("resume"),
       Type.Literal("set-label"),
     ]),
   ),
@@ -31,7 +29,6 @@ const AgentChatToolSchema = Type.Object({
       description: `Only used by action=wait; synchronous observation is capped at ${TEAM_CHAT_SYNC_WAIT_MAX_SECONDS} seconds. Ignored by send.`,
     }),
   ),
-  turnBudget: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
   jobId: Type.Optional(Type.String({ minLength: 1 })),
   taskId: Type.Optional(Type.String({ minLength: 1 })),
   idempotencyKey: Type.Optional(Type.String({ minLength: 1 })),
@@ -47,7 +44,7 @@ export function createAgentChatTool(options?: AgentChatRuntimeOptions): AnyAgent
       "Use agentId for the stable pair thread, or sessionKey/label for an explicit target. " +
       "Send always returns after acceptance; the target's reply queues back into this session when ready. " +
       "Normal sends use the target session's existing serialized turn queue; use oc_subagents steer for urgent interruption. " +
-      "Use action=wait only to report bounded run status; replies arrive only through the queued callback and are persisted in both transcripts. A paused thread must be resumed explicitly.",
+      "Use action=wait only to report bounded run status; replies arrive only through the queued callback and are persisted in both transcripts.",
     parameters: AgentChatToolSchema,
     execute: async (_toolCallId, args, _signal, onUpdate) =>
       await executeAction(args as Record<string, unknown>, onUpdate),

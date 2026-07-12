@@ -1,15 +1,23 @@
+import crypto from "node:crypto";
 import type { AgentToolUpdateCallback } from "@mariozechner/pi-agent-core";
 import { callGateway } from "../../gateway/call.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import type { TeamChatMessageDescriptor, TeamChatReplyRoute } from "../../sessions/team-chat.js";
-import { TEAM_CHAT_SYNC_WAIT_MAX_SECONDS } from "../../sessions/team-chat.js";
+import type {
+  TeamChatCausalChain,
+  TeamChatMessageDescriptor,
+  TeamChatReplyRoute,
+} from "../../sessions/team-chat.js";
+import {
+  normalizeTeamChatCausalChain,
+  TEAM_CHAT_MAX_CAUSAL_HOPS,
+  TEAM_CHAT_SYNC_WAIT_MAX_SECONDS,
+} from "../../sessions/team-chat.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
   isDeliverableMessageChannel,
 } from "../../utils/message-channel.js";
 import { spawnSubagentDirect } from "../subagent-spawn.js";
 import { jsonResult, textResult } from "../tools/common.js";
-import { resolvePingPongTurns } from "../tools/sessions-send-helpers.js";
 import {
   queueTeamChatPost,
   resolveTeamChatThread,
@@ -22,11 +30,16 @@ import {
   resolveAgentChatToolContext,
   type AgentChatRuntimeOptions,
 } from "./target.js";
-import {
-  closeTeamChatThread,
-  findPairTeamChatThread,
-  resumeTeamChatThread,
-} from "./thread-store.js";
+import { findPairTeamChatThread } from "./thread-store.js";
+
+const TEAM_CHAT_ACTIONS = new Set(["send", "post", "wait", "open", "status", "set-label"]);
+
+function nextWakeChain(current: TeamChatCausalChain | undefined): TeamChatCausalChain {
+  return {
+    id: current?.id ?? crypto.randomUUID(),
+    hop: (current?.hop ?? 0) + 1,
+  };
+}
 
 function buildReplyRoute(options: AgentChatRuntimeOptions): TeamChatReplyRoute {
   const channel = options.agentChannel;
@@ -98,12 +111,21 @@ export function createAgentChatRuntime(
     // change A2A policy during that attempt. Resolve against the current
     // config for every execution so grants and revocations apply immediately.
     const context = resolveAgentChatToolContext(options);
-    const defaultBudget = Math.max(1, resolvePingPongTurns(context.cfg));
     const action = typeof args.action === "string" ? args.action.trim().toLowerCase() : "send";
-    const requestedBudget =
-      typeof args.turnBudget === "number" && Number.isFinite(args.turnBudget)
-        ? Math.max(1, Math.floor(args.turnBudget))
-        : defaultBudget;
+    if (!TEAM_CHAT_ACTIONS.has(action)) {
+      return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
+    }
+    const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
+    if (action === "send" && parentChain && parentChain.hop >= TEAM_CHAT_MAX_CAUSAL_HOPS) {
+      return jsonResult({
+        status: "error",
+        code: "team_chat_causal_hop_limit",
+        error: `This team-chat chain reached the ${TEAM_CHAT_MAX_CAUSAL_HOPS}-hop loop limit. A new independent turn can continue the conversation.`,
+        threadId: typeof args.threadId === "string" ? args.threadId.trim() || undefined : undefined,
+        chain: parentChain,
+        maxHops: TEAM_CHAT_MAX_CAUSAL_HOPS,
+      });
+    }
 
     if (action === "status" && typeof args.threadId !== "string") {
       const agentId = typeof args.agentId === "string" ? args.agentId.trim() : "";
@@ -122,7 +144,6 @@ export function createAgentChatRuntime(
       args,
       context,
       deps,
-      turnBudget: requestedBudget,
     });
     if (!resolved.ok) {
       return resolved.result;
@@ -141,23 +162,6 @@ export function createAgentChatRuntime(
         status: "ok",
         created: action === "open" ? resolved.created : undefined,
         thread: teamChatThreadStatus(oriented.thread),
-      });
-    }
-    if (action === "close") {
-      const closed = closeTeamChatThread(oriented.thread.threadId);
-      return publicResult({
-        status: "ok",
-        thread: closed ? teamChatThreadStatus(closed) : undefined,
-      });
-    }
-    if (action === "resume") {
-      const resumed = resumeTeamChatThread({
-        threadId: oriented.thread.threadId,
-        turnBudget: requestedBudget,
-      });
-      return publicResult({
-        status: "ok",
-        thread: resumed ? teamChatThreadStatus(resumed) : undefined,
       });
     }
     if (action === "set-label" || action === "wait" || action === "send" || action === "post") {
@@ -231,6 +235,7 @@ export function createAgentChatRuntime(
         oriented,
         message,
         context,
+        chain: parentChain,
         postId: typeof args.idempotencyKey === "string" ? args.idempotencyKey : undefined,
         jobId: typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined,
         taskId: typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined,
@@ -260,6 +265,7 @@ export function createAgentChatRuntime(
     }
     const jobId = typeof args.jobId === "string" ? args.jobId.trim() || undefined : undefined;
     const taskId = typeof args.taskId === "string" ? args.taskId.trim() || undefined : undefined;
+    const chain = nextWakeChain(parentChain);
     const started = await startTeamChatExchange({
       oriented,
       message,
@@ -267,6 +273,7 @@ export function createAgentChatRuntime(
       options,
       deps,
       replyRoute: buildReplyRoute(options),
+      chain,
       jobId,
       taskId,
     });
