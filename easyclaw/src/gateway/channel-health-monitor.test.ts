@@ -165,6 +165,24 @@ describe("channel-health-monitor", () => {
     monitor.stop();
   });
 
+  it("contains runtime snapshot failures and checks again on the next cycle", async () => {
+    const getRuntimeSnapshot = vi
+      .fn<ChannelManager["getRuntimeSnapshot"]>()
+      .mockImplementationOnce(() => {
+        throw new Error("unresolved SecretRef");
+      })
+      .mockReturnValue({ channels: {}, channelAccounts: {} });
+    const manager = createMockChannelManager({ getRuntimeSnapshot });
+    const monitor = startDefaultMonitor(manager);
+
+    await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS + 1);
+    await vi.advanceTimersByTimeAsync(DEFAULT_CHECK_INTERVAL_MS);
+
+    expect(getRuntimeSnapshot).toHaveBeenCalledTimes(2);
+    expect(manager.startChannel).not.toHaveBeenCalled();
+    monitor.stop();
+  });
+
   it("runs health check after grace period", async () => {
     const manager = createMockChannelManager();
     const monitor = await startAndRunCheck(manager, { startupGraceMs: 1_000 });

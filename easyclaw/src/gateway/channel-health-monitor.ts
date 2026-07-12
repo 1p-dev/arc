@@ -113,7 +113,13 @@ export function startChannelHealthMonitor(deps: ChannelHealthMonitorDeps): Chann
         return;
       }
 
-      const snapshot = channelManager.getRuntimeSnapshot();
+      let snapshot: ReturnType<ChannelManager["getRuntimeSnapshot"]>;
+      try {
+        snapshot = channelManager.getRuntimeSnapshot();
+      } catch (err) {
+        log.error?.(`health-monitor: runtime snapshot failed: ${String(err)}`);
+        return;
+      }
 
       for (const [channelId, accounts] of Object.entries(snapshot.channelAccounts)) {
         if (!accounts) {

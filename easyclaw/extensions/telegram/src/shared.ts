@@ -4,6 +4,8 @@ import {
   createScopedChannelConfigAdapter,
 } from "openclaw/plugin-sdk/channel-config-helpers";
 import { createChannelPluginBase } from "openclaw/plugin-sdk/core";
+import { DEFAULT_ACCOUNT_ID } from "openclaw/plugin-sdk/routing";
+import { hasConfiguredSecretInput } from "openclaw/plugin-sdk/secret-input";
 import {
   buildChannelConfigSchema,
   getChatChannelMeta,
@@ -21,6 +23,17 @@ import {
 } from "./accounts.js";
 
 export const TELEGRAM_CHANNEL = "telegram" as const;
+
+export function isResolvedTelegramAccountConfigured(account: ResolvedTelegramAccount): boolean {
+  if (account.enabled) {
+    return Boolean(account.token?.trim());
+  }
+  return (
+    Boolean(account.config.tokenFile?.trim()) ||
+    hasConfiguredSecretInput(account.config.botToken) ||
+    (account.accountId === DEFAULT_ACCOUNT_ID && Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim()))
+  );
+}
 
 export function findTelegramTokenOwnerAccountId(params: {
   cfg: OpenClawConfig;
@@ -97,13 +110,13 @@ export function createTelegramPluginBase(params: {
     config: {
       ...telegramConfigAdapter,
       isConfigured: (account, cfg) => {
-        if (!account.token?.trim()) {
+        if (!isResolvedTelegramAccountConfigured(account)) {
           return false;
         }
         return !findTelegramTokenOwnerAccountId({ cfg, accountId: account.accountId });
       },
       unconfiguredReason: (account, cfg) => {
-        if (!account.token?.trim()) {
+        if (!isResolvedTelegramAccountConfigured(account)) {
           return "not configured";
         }
         const ownerAccountId = findTelegramTokenOwnerAccountId({
@@ -123,7 +136,7 @@ export function createTelegramPluginBase(params: {
         name: account.name,
         enabled: account.enabled,
         configured:
-          Boolean(account.token?.trim()) &&
+          isResolvedTelegramAccountConfigured(account) &&
           !findTelegramTokenOwnerAccountId({ cfg, accountId: account.accountId }),
         tokenSource: account.tokenSource,
       }),

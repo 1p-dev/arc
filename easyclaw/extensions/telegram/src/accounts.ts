@@ -17,6 +17,7 @@ import {
 } from "openclaw/plugin-sdk/routing";
 import { formatSetExplicitDefaultInstruction } from "openclaw/plugin-sdk/routing";
 import { createSubsystemLogger } from "openclaw/plugin-sdk/runtime-env";
+import { normalizeSecretInputString } from "openclaw/plugin-sdk/secret-input";
 import type { TelegramAccountConfig, TelegramActionConfig } from "../runtime-api.js";
 import { resolveTelegramToken } from "./token.js";
 
@@ -66,8 +67,8 @@ function listConfiguredAccountIds(cfg: OpenClawConfig): string[] {
 }
 
 /**
- * The implicit "default" account exists whenever a top-level (non per-account)
- * token is configured -- channels.telegram.botToken / tokenFile, or the
+ * The implicit "default" account exists whenever a usable top-level (non per-account)
+ * token is available -- channels.telegram.botToken / tokenFile, or the
  * TELEGRAM_BOT_TOKEN env var. Without this, adding any `accounts.*` entry made
  * the combined list non-empty so the empty-fallback never fired, and the
  * top-level-token default bot silently never started polling (#18). Mirrors
@@ -76,8 +77,8 @@ function listConfiguredAccountIds(cfg: OpenClawConfig): string[] {
 function resolveImplicitTelegramAccountId(cfg: OpenClawConfig): string | undefined {
   const tg = cfg.channels?.telegram;
   const hasTopLevelToken =
-    Boolean(tg?.botToken) ||
-    Boolean(tg?.tokenFile) ||
+    Boolean(normalizeSecretInputString(tg?.botToken)) ||
+    Boolean(tg?.tokenFile?.trim()) ||
     Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
   return hasTopLevelToken ? DEFAULT_ACCOUNT_ID : undefined;
 }
@@ -199,7 +200,9 @@ export function resolveTelegramAccount(params: {
     const merged = mergeTelegramAccountConfig(params.cfg, accountId);
     const accountEnabled = merged.enabled !== false;
     const enabled = baseEnabled && accountEnabled;
-    const tokenResolution = resolveTelegramToken(params.cfg, { accountId });
+    const tokenResolution = enabled
+      ? resolveTelegramToken(params.cfg, { accountId })
+      : { token: "", source: "none" as const };
     debugAccounts("resolve", {
       accountId,
       enabled,

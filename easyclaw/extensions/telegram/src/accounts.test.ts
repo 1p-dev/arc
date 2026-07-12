@@ -3,12 +3,32 @@ import type { OpenClawConfig } from "../../../src/config/config.js";
 import * as subsystemModule from "../../../src/logging/subsystem.js";
 import { withEnv } from "../../../test/helpers/extensions/env.js";
 import {
+  listEnabledTelegramAccounts,
   listTelegramAccountIds,
   resetMissingDefaultWarnFlag,
   resolveTelegramPollActionGateState,
   resolveDefaultTelegramAccountId,
   resolveTelegramAccount,
 } from "./accounts.js";
+
+const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
+
+function createDisabledSecretRefConfig(source: "account" | "inherited"): OpenClawConfig {
+  return {
+    channels: {
+      telegram: {
+        ...(source === "inherited" ? { botToken: envRef("INACTIVE_TOP_LEVEL_TOKEN") } : {}),
+        accounts: {
+          disabled: {
+            enabled: false,
+            ...(source === "account" ? { botToken: envRef("INACTIVE_ACCOUNT_TOKEN") } : {}),
+          },
+          work: { botToken: "tok-work" },
+        },
+      },
+    },
+  };
+}
 
 const { warnMock } = vi.hoisted(() => ({
   warnMock: vi.fn(),
@@ -104,6 +124,31 @@ describe("resolveTelegramAccount", () => {
     expect(account.token).toBe("");
   });
 
+  it.each(["account", "inherited"] as const)(
+    "does not resolve a disabled %s SecretRef during account discovery",
+    (source) => {
+      withEnv({ TELEGRAM_BOT_TOKEN: "" }, () => {
+        const cfg = createDisabledSecretRefConfig(source);
+
+        expect(() => resolveTelegramAccount({ cfg, accountId: "disabled" })).not.toThrow();
+        expect(resolveTelegramAccount({ cfg, accountId: "disabled" })).toMatchObject({
+          accountId: "disabled",
+          enabled: false,
+          token: "",
+          tokenSource: "none",
+        });
+        expect(() =>
+          listTelegramAccountIds(cfg).map((accountId) =>
+            resolveTelegramAccount({ cfg, accountId }),
+          ),
+        ).not.toThrow();
+        expect(listEnabledTelegramAccounts(cfg).map((account) => account.accountId)).toEqual([
+          "work",
+        ]);
+      });
+    },
+  );
+
   it("formats debug logs with inspect-style output when debug env is enabled", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "", OPENCLAW_DEBUG_TELEGRAM_ACCOUNTS: "1" }, () => {
       const cfg: OpenClawConfig = {
@@ -142,6 +187,22 @@ describe("listTelegramAccountIds (#18 implicit default)", () => {
         channels: { telegram: { accounts: { work: { botToken: "tok-work" } } } },
       };
       expect(listTelegramAccountIds(cfg)).toEqual(["default", "work"]);
+    });
+  });
+
+  it("does not treat an unresolved top-level SecretRef as an implicit default", () => {
+    withEnv({ TELEGRAM_BOT_TOKEN: "" }, () => {
+      const cfg: OpenClawConfig = {
+        channels: {
+          telegram: {
+            botToken: { source: "env", provider: "default", id: "INACTIVE_TG_TOKEN" },
+            accounts: { work: { botToken: "tok-work" } },
+          },
+        },
+      };
+
+      expect(listTelegramAccountIds(cfg)).toEqual(["work"]);
+      expect(() => resolveTelegramAccount({ cfg, accountId: "work" })).not.toThrow();
     });
   });
 

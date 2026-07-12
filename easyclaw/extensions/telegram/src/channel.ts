@@ -68,6 +68,7 @@ import {
   createTelegramPluginBase,
   findTelegramTokenOwnerAccountId,
   formatDuplicateTelegramTokenReason,
+  isResolvedTelegramAccountConfigured,
   telegramConfigAdapter,
 } from "./shared.js";
 import { collectTelegramStatusIssues } from "./status-issues.js";
@@ -531,7 +532,7 @@ export const telegramPlugin = createChatChannelPlugin({
             })
           : null;
         const configured =
-          (configuredFromStatus ?? Boolean(account.token?.trim())) && !ownerAccountId;
+          (configuredFromStatus ?? isResolvedTelegramAccountConfigured(account)) && !ownerAccountId;
         const groups =
           cfg.channels?.telegram?.accounts?.[account.accountId]?.groups ??
           cfg.channels?.telegram?.groups;

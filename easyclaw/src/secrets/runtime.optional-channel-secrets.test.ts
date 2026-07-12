@@ -142,6 +142,66 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
     expect(snapshot.warnings.some((entry) => entry.code === CHANNEL_DEGRADED)).toBe(false);
   });
 
+  it("does not resolve disabled Telegram account SecretRefs", async () => {
+    const config = asConfig({
+      channels: {
+        telegram: {
+          accounts: {
+            disabled: {
+              enabled: false,
+              botToken: envRef("TEST_DISABLED_TG_TOKEN_PRESENT"),
+            },
+            work: {
+              botToken: envRef("TEST_WORK_TG_TOKEN_PRESENT"),
+            },
+          },
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {
+        TEST_DISABLED_TG_TOKEN_PRESENT: "disabled-token",
+        TEST_WORK_TG_TOKEN_PRESENT: "work-token",
+      },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    const accounts = snapshot.config.channels?.telegram?.accounts as
+      | Record<string, { botToken?: unknown }>
+      | undefined;
+    expect(accounts?.disabled?.botToken).toEqual(envRef("TEST_DISABLED_TG_TOKEN_PRESENT"));
+    expect(accounts?.work?.botToken).toBe("work-token");
+  });
+
+  it("leaves a top-level Telegram SecretRef unresolved when only a disabled account inherits it", async () => {
+    const config = asConfig({
+      channels: {
+        telegram: {
+          botToken: envRef("TEST_INACTIVE_TOP_LEVEL_TG_TOKEN"),
+          accounts: {
+            disabled: { enabled: false },
+            work: { botToken: envRef("TEST_WORK_TG_OVERRIDE") },
+          },
+        },
+      },
+    });
+
+    const snapshot = await prepareSecretsRuntimeSnapshot({
+      config,
+      env: {
+        TEST_INACTIVE_TOP_LEVEL_TG_TOKEN: "inactive-top-level-token",
+        TEST_WORK_TG_OVERRIDE: "work-token",
+      },
+      loadAuthStore: emptyAuthStore,
+    });
+
+    const telegram = snapshot.config.channels?.telegram;
+    expect(telegram?.botToken).toEqual(envRef("TEST_INACTIVE_TOP_LEVEL_TG_TOKEN"));
+    expect(telegram?.accounts?.work?.botToken).toBe("work-token");
+  });
+
   it("degrades only the failing channel and keeps a sibling channel that resolves", async () => {
     const config = asConfig({
       channels: {
