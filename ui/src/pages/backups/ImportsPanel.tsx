@@ -33,6 +33,21 @@ interface UploadSlot {
   error?: string;
 }
 
+const ENTITY_TYPE_LABELS: Record<EntityDiff["type"], string> = {
+  agent: "Agent",
+  skill: "Skill",
+  systemNote: "System note",
+  workspace: "Workspace",
+  job: "Job",
+  flow: "Flow",
+  flowProvider: "Flow provider",
+  memorySystem: "Memory Space",
+  scheduledTask: "Scheduled Task",
+  contactList: "Contact list",
+  chat: "Chat",
+  projects: "Legacy project snapshot",
+};
+
 export default function ImportsPanel() {
   const api = useBackupApi();
   const gateway = useGateway();
@@ -450,7 +465,9 @@ function DiffTable({
               }}
               aria-label={`Import ${e.name}`}
             />
-            <span className="text-xs uppercase text-muted-foreground w-20">{e.type}</span>
+            <span className="text-xs uppercase text-muted-foreground w-28">
+              {ENTITY_TYPE_LABELS[e.type]}
+            </span>
             <span className="flex-1 truncate">{e.name}</span>
             <span className={`text-xs ${actionColor} w-24`}>
               {e.action === "missing_dep" ? (

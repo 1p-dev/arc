@@ -16,7 +16,8 @@ Where the operator moves a coherent project, selected project resources or globa
 
 - **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options. Chat history is shown as unavailable until its safe restore path exists.
 - **Agents**: pick agents within a project scope. Configuration always travels; private skills, workspace files and secrets are options.
-- **Workspaces & Memory Spaces**: export workspace records and optional files, plus durable Memory Space contracts, settings and content. Fold credentials never travel and an imported external binding needs reconnecting.
+- **Workspaces**: export workspace records and optionally their working files. Memory Spaces are not workspace exports.
+- **Memory Spaces**: export registered systems with their contracts, settings, access rules and durable content. Their required workspace definitions are added automatically. Caches and Fold credentials never travel, and an imported external binding needs reconnecting.
 - **Flows & Jobs**: choose project flows and jobs. Required workspaces, agents and flow providers are added as dependencies.
 - **Scheduled Tasks**: export durable task definitions without instance delivery accounts or next-run timing state. A task needing a delivery account is restored disabled until reconnected.
 - **Contacts**: export a whole contact list with its contacts and channel addresses. Provider credentials and channel account authentication do not travel.

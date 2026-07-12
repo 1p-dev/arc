@@ -12,22 +12,18 @@ export default function WorkspacesPanel() {
   const api = useBackupApi();
   const [scope, setScope] = useProjectExportScope();
   const [selected, setSelected] = useScopedSelection(scope);
-  const [memories, setMemories] = useScopedSelection(scope);
   const [files, setFiles] = useState(true);
   const [secrets, setSecrets] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const create = async () => {
-    if (selected.size + memories.size === 0) {
-      toast.error("Select at least one workspace or Memory Space");
+    if (selected.size === 0) {
+      toast.error("Select at least one workspace");
       return;
     }
     setCreating(true);
     try {
-      await runCreateExport(api, scope, {
-        ...(selected.size > 0 ? { workspaces: [...selected] } : {}),
-        ...(memories.size > 0 ? { memorySystems: [...memories] } : {}),
-      }, {
+      await runCreateExport(api, scope, { workspaces: [...selected] }, {
         includeDependencies: false,
         includeWorkspaceFiles: files,
         includeSecrets: secrets,
@@ -53,18 +49,6 @@ export default function WorkspacesPanel() {
           onChange={setSelected}
           emptyLabel="This project has no workspaces."
         />
-        <div className="mt-4">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground mb-1.5">
-            Memory Spaces
-          </div>
-          <CandidatePicker
-            type="memorySystem"
-            scope={scope}
-            selected={memories}
-            onChange={setMemories}
-            emptyLabel="This project has no Memory Spaces."
-          />
-        </div>
         <Separator className="my-4" />
         <div className="space-y-2.5 mb-5">
           <Part
@@ -81,7 +65,7 @@ export default function WorkspacesPanel() {
             danger
           />
         </div>
-        <Button onClick={create} disabled={selected.size + memories.size === 0 || creating}>
+        <Button onClick={create} disabled={selected.size === 0 || creating}>
           <Plus className="w-4 h-4" />
           {creating ? "Starting…" : "Create export"}
         </Button>

@@ -9,6 +9,7 @@ import AgentExportPanel from "./backups/AgentExportPanel";
 import SharedSkillsPanel from "./backups/SharedSkillsPanel";
 import FlowsJobsPanel from "./backups/FlowsJobsPanel";
 import WorkspacesPanel from "./backups/WorkspacesPanel";
+import MemorySpacesPanel from "./backups/MemorySpacesPanel";
 import ImportsPanel from "./backups/ImportsPanel";
 import AuditPanel from "./backups/AuditPanel";
 import ProjectsPanel from "./backups/ProjectsPanel";
@@ -28,7 +29,7 @@ const BACKUPS_ASSIST_DEF = defineAssist({
   summary:
     "The Backups page (Export / Import): move your setup in and out as zip archives -- agents (with " +
     "their skills, workspace, and optionally secrets), the shared skill library and system notes, and " +
-    "flows, jobs, workspaces, Memory Spaces, Scheduled Tasks, contacts, and project membership. The Import tab merges by default and " +
+    "flows, jobs, workspaces, first-class Memory Spaces, Scheduled Tasks, contacts, and project membership. The Import tab merges by default and " +
     "shows a pre-flight before writing; an " +
     "audit log records every export and import.",
   skills: ["ui-backups"],
@@ -42,7 +43,7 @@ const BACKUPS_ASSIST_DEF = defineAssist({
       label: "What can I export?",
       prompt:
         "Explain what I can export and import here, and what travels with each kind -- agents, skills, " +
-        "flows & jobs, workspaces, and Projects data.",
+        "flows & jobs, workspaces, Memory Spaces, and project membership.",
     },
     {
       id: "move-agent",
@@ -67,11 +68,12 @@ export default function Backups() {
           description="Move complete projects or selected resources as portable zip archives. Imports keep existing items by default and show the exact project and resource plan before writing."
         />
         <Tabs value={tab} onValueChange={setTab} className="w-full">
-          <TabsList>
+          <TabsList className="h-auto flex-wrap justify-start">
             <TabsTrigger value="agents">Agents</TabsTrigger>
             <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="flowsJobs">Flows &amp; Jobs</TabsTrigger>
             <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
+            <TabsTrigger value="memorySpaces">Memory Spaces</TabsTrigger>
             <TabsTrigger value="projects">Project Bundle</TabsTrigger>
             <TabsTrigger value="scheduledTasks">Scheduled Tasks</TabsTrigger>
             <TabsTrigger value="contacts">Contacts</TabsTrigger>
@@ -89,6 +91,9 @@ export default function Backups() {
           </TabsContent>
           <TabsContent value="workspaces" className="mt-6">
             <WorkspacesPanel />
+          </TabsContent>
+          <TabsContent value="memorySpaces" className="mt-6">
+            <MemorySpacesPanel />
           </TabsContent>
           <TabsContent value="projects" className="mt-6">
             <ProjectsPanel />

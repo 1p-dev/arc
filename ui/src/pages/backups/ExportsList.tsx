@@ -26,10 +26,26 @@ export type ExportCategory =
   | "sharedSkills"
   | "flowsJobs"
   | "workspaces"
+  | "memorySpaces"
   | "projectBundle"
   | "scheduledTasks"
   | "contacts"
   | "other";
+
+const SELECTION_LABELS: Record<keyof Selection, { singular: string; plural: string }> = {
+  agents: { singular: "Agent", plural: "Agents" },
+  skills: { singular: "Skill", plural: "Skills" },
+  systemNotes: { singular: "System note", plural: "System notes" },
+  workspaces: { singular: "Workspace", plural: "Workspaces" },
+  jobs: { singular: "Job", plural: "Jobs" },
+  flows: { singular: "Flow", plural: "Flows" },
+  flowProviders: { singular: "Flow provider", plural: "Flow providers" },
+  memorySystems: { singular: "Memory Space", plural: "Memory Spaces" },
+  scheduledTasks: { singular: "Scheduled Task", plural: "Scheduled Tasks" },
+  contactLists: { singular: "Contact list", plural: "Contact lists" },
+  chats: { singular: "Chat", plural: "Chats" },
+  projects: { singular: "Legacy project snapshot", plural: "Legacy project snapshots" },
+};
 
 /** Which tab an export belongs to, inferred from its selection. Skills and
  *  system notes both live under the Skills tab. */
@@ -47,7 +63,8 @@ export function categoryOf(s: Selection): ExportCategory {
   if (s.agents) return "agents";
   if (s.skills || s.systemNotes) return "sharedSkills";
   if (s.jobs || s.flows || s.flowProviders) return "flowsJobs";
-  if (s.memorySystems || s.workspaces) return "workspaces";
+  if (s.memorySystems) return "memorySpaces";
+  if (s.workspaces) return "workspaces";
   if (s.scheduledTasks) return "scheduledTasks";
   if (s.contactLists) return "contacts";
   return "other";
@@ -442,8 +459,11 @@ function entitySummary(selection: Selection): string {
   const parts: string[] = [];
   for (const key of Object.keys(selection) as Array<keyof Selection>) {
     const v = selection[key];
-    if (v === "all") parts.push(`all ${key}`);
-    else if (Array.isArray(v) && v.length > 0) parts.push(`${v.length} ${key}`);
+    const label = SELECTION_LABELS[key];
+    if (v === "all") parts.push(`All ${label.plural}`);
+    else if (Array.isArray(v) && v.length > 0) {
+      parts.push(`${v.length} ${v.length === 1 ? label.singular : label.plural}`);
+    }
   }
   return parts.length > 0 ? parts.join(", ") : "(empty)";
 }
