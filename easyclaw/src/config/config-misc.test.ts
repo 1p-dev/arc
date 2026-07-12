@@ -51,10 +51,11 @@ describe("resources.exec", () => {
         resources: {
           exec: {
             enabled: true,
-            memoryFraction: 0.25,
+            memoryFraction: 0.4,
+            aggregateMemoryFraction: 0.5,
+            reserveFraction: 0.25,
+            minReserveMiB: 1024,
             minMemoryMiB: 512,
-            maxMemoryMiB: 1536,
-            nodeHeapMiB: 1152,
             sampleMilliseconds: 500,
           },
         },
@@ -68,7 +69,15 @@ describe("resources.exec", () => {
         resources: { exec: { minMemoryMiB: 2048, maxMemoryMiB: 512 } },
       }).ok,
     ).toBe(false);
-    expect(validateConfigObject({ resources: { exec: { minMemoryMiB: 2048 } } }).ok).toBe(false);
+    expect(validateConfigObject({ resources: { exec: { minMemoryMiB: 2048 } } }).ok).toBe(true);
+  });
+
+  it("rejects a per-command fraction above the shared command pool", () => {
+    expect(
+      validateConfigObject({
+        resources: { exec: { memoryFraction: 0.6, aggregateMemoryFraction: 0.5 } },
+      }).ok,
+    ).toBe(false);
   });
 });
 

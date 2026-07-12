@@ -635,9 +635,12 @@ export const OpenClawSchema = z
           .object({
             enabled: z.boolean().optional(),
             memoryFraction: z.number().min(0.05).max(0.8).optional(),
-            minMemoryMiB: z.number().int().min(128).max(8192).optional(),
-            maxMemoryMiB: z.number().int().min(128).max(8192).optional(),
-            nodeHeapMiB: z.number().int().min(128).max(8192).optional(),
+            aggregateMemoryFraction: z.number().min(0.1).max(0.8).optional(),
+            reserveFraction: z.number().min(0.1).max(0.8).optional(),
+            minReserveMiB: z.number().int().min(128).max(65_536).optional(),
+            minMemoryMiB: z.number().int().min(128).max(65_536).optional(),
+            maxMemoryMiB: z.number().int().min(128).max(65_536).optional(),
+            nodeHeapMiB: z.number().int().min(128).max(65_536).optional(),
             sampleMilliseconds: z.number().int().min(100).max(5000).optional(),
           })
           .strict()
@@ -699,11 +702,24 @@ export const OpenClawSchema = z
             });
           }
         }
-        if (val.exec && (val.exec.minMemoryMiB ?? 512) > (val.exec.maxMemoryMiB ?? 1536)) {
+        if (
+          val.exec?.maxMemoryMiB !== undefined &&
+          (val.exec.minMemoryMiB ?? 512) > val.exec.maxMemoryMiB
+        ) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["exec"],
             message: "exec minMemoryMiB must not exceed maxMemoryMiB",
+          });
+        }
+        if (
+          val.exec &&
+          (val.exec.memoryFraction ?? 0.4) > (val.exec.aggregateMemoryFraction ?? 0.5)
+        ) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["exec"],
+            message: "exec memoryFraction must not exceed aggregateMemoryFraction",
           });
         }
       })

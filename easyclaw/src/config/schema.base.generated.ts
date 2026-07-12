@@ -9621,20 +9621,35 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 minimum: 0.05,
                 maximum: 0.8,
               },
+              aggregateMemoryFraction: {
+                type: "number",
+                minimum: 0.1,
+                maximum: 0.8,
+              },
+              reserveFraction: {
+                type: "number",
+                minimum: 0.1,
+                maximum: 0.8,
+              },
+              minReserveMiB: {
+                type: "integer",
+                minimum: 128,
+                maximum: 65536,
+              },
               minMemoryMiB: {
                 type: "integer",
                 minimum: 128,
-                maximum: 8192,
+                maximum: 65536,
               },
               maxMemoryMiB: {
                 type: "integer",
                 minimum: 128,
-                maximum: 8192,
+                maximum: 65536,
               },
               nodeHeapMiB: {
                 type: "integer",
                 minimum: 128,
-                maximum: 8192,
+                maximum: 65536,
               },
               sampleMilliseconds: {
                 type: "integer",

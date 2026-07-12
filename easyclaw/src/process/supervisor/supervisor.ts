@@ -74,6 +74,7 @@ export function createProcessSupervisor(options?: {
       backendId: input.backendId,
       scopeKey: input.scopeKey?.trim() || undefined,
       commandLabel: input.commandLabel?.trim() || undefined,
+      memoryLimitBytes: clampTimeout(input.memoryLimitBytes),
       state: "starting",
       startedAtMs,
       lastOutputAtMs: startedAtMs,
@@ -236,7 +237,7 @@ export function createProcessSupervisor(options?: {
         if (settled) {
           return {
             reason: forcedReason ?? "exit",
-            exitCode: result.code,
+            exitCode: forcedReason ? null : result.code,
             exitSignal: result.signal,
             durationMs: Date.now() - startedAtMs,
             stdout,
@@ -256,7 +257,9 @@ export function createProcessSupervisor(options?: {
           forcedReason ?? (result.signal != null ? ("signal" as const) : ("exit" as const));
         const exit: RunExit = {
           reason,
-          exitCode: result.code,
+          // A shell/OS code produced by our forced kill is not the command's
+          // exit code. Keep the established timeout/cancel contract honest.
+          exitCode: forcedReason ? null : result.code,
           exitSignal: result.signal,
           durationMs: Date.now() - startedAtMs,
           stdout,

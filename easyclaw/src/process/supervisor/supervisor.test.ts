@@ -121,7 +121,9 @@ describe("process supervisor", () => {
     });
     const exit = await run.wait();
     expect(exit.reason).toBe("memory-limit");
+    expect(exit.exitCode).toBeNull();
     expect(exit.memoryLimitBytes).toBe(64 * 1024 * 1024);
     expect(exit.peakRssBytes).toBe(65 * 1024 * 1024);
+    expect(supervisor.getRecord(run.runId)?.memoryLimitBytes).toBe(64 * 1024 * 1024);
   });
 });

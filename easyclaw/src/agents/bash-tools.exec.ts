@@ -6,7 +6,12 @@ import { type ExecHost, loadExecApprovals, maxAsk, minSecurity } from "../infra/
 import { resolveExecSafeBinRuntimePolicy } from "../infra/exec-safe-bin-runtime-policy.js";
 import { sanitizeHostExecEnvWithDiagnostics } from "../infra/host-env-security.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
-import { applyExecNodeHeap, resolveExecMemoryBudget } from "../infra/resource-exec-budget.js";
+import {
+  applyExecNodeHeap,
+  releaseExecMemoryReservation,
+  reserveExecMemoryBudget,
+  type ExecMemoryBudget,
+} from "../infra/resource-exec-budget.js";
 import {
   getShellPathFromLoginShell,
   resolveShellEnvFallbackTimeoutMs,
@@ -534,40 +539,71 @@ export function createExecTool(
       // before we execute and burn tokens in cron loops.
       await validateScriptFileForShellBleed({ command: params.command, workdir });
 
-      let memoryBudget: ReturnType<typeof resolveExecMemoryBudget> = null;
+      let memoryBudget: ExecMemoryBudget | null = null;
+      let memoryReservationId: string | undefined;
       if (!sandbox) {
         try {
-          const containerLimitBytes = new CgroupReader().readMemory()?.limitBytes;
-          memoryBudget = resolveExecMemoryBudget({ cfg: loadConfig(), containerLimitBytes });
+          const memory = new CgroupReader().readMemory();
+          const admission = reserveExecMemoryBudget({
+            cfg: loadConfig(),
+            containerLimitBytes: memory?.limitBytes,
+            containerWorkingSetBytes: memory?.workingSetBytes,
+          });
+          if (!admission.allowed) {
+            return failedTextResult(`${getWarningText()}${admission.reason}`, {
+              status: "failed",
+              exitCode: null,
+              durationMs: 0,
+              aggregated: "",
+              cwd: workdir,
+            });
+          }
+          memoryBudget = admission.budget;
+          memoryReservationId = admission.reservationId;
           if (memoryBudget) {
             applyExecNodeHeap(env, memoryBudget.nodeHeapMiB);
           }
         } catch (err) {
+          releaseExecMemoryReservation(memoryReservationId);
+          memoryReservationId = undefined;
+          memoryBudget = null;
           // Fail open: an unreadable config/cgroup must make neither the
           // gateway nor command execution unavailable.
           logInfo(`exec: memory budget unavailable (${String(err)})`);
         }
       }
 
-      const run = await runExecProcess({
-        command: params.command,
-        execCommand: execCommandOverride,
-        workdir,
-        env,
-        sandbox,
-        containerWorkdir,
-        usePty,
-        warnings,
-        maxOutput,
-        pendingMaxOutput,
-        notifyOnExit,
-        notifyOnExitEmptySuccess,
-        scopeKey: defaults?.scopeKey,
-        sessionKey: notifySessionKey,
-        timeoutSec: effectiveTimeout,
-        memoryBudget,
-        onUpdate,
-      });
+      let run: Awaited<ReturnType<typeof runExecProcess>>;
+      try {
+        run = await runExecProcess({
+          command: params.command,
+          execCommand: execCommandOverride,
+          workdir,
+          env,
+          sandbox,
+          containerWorkdir,
+          usePty,
+          warnings,
+          maxOutput,
+          pendingMaxOutput,
+          notifyOnExit,
+          notifyOnExitEmptySuccess,
+          scopeKey: defaults?.scopeKey,
+          sessionKey: notifySessionKey,
+          timeoutSec: effectiveTimeout,
+          memoryBudget,
+          onUpdate,
+        });
+      } catch (err) {
+        releaseExecMemoryReservation(memoryReservationId);
+        throw err;
+      }
+      if (memoryReservationId) {
+        void run.promise.then(
+          () => releaseExecMemoryReservation(memoryReservationId),
+          () => releaseExecMemoryReservation(memoryReservationId),
+        );
+      }
 
       let yielded = false;
       let yieldTimer: NodeJS.Timeout | null = null;
