@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../config/config.js";
-import { registerAgentRunContext, resetAgentRunContextForTest } from "../infra/agent-events.js";
+import {
+  registerAgentRunContext,
+  resetAgentRunContextForTest,
+  type AgentRunContext,
+} from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 
 const persistGatewaySessionLifecycleEventMock = vi.fn();
@@ -34,7 +38,11 @@ vi.mock("../infra/sentry-visibility.js", () => ({
 }));
 
 describe("agent event handler", () => {
+  let originalAutoContinuationLookup: unknown;
+
   beforeEach(() => {
+    originalAutoContinuationLookup = (globalThis as Record<string, unknown>)
+      .__g1_peekAutoContinuationPending;
     vi.mocked(loadConfig).mockReturnValue({});
     vi.mocked(resolveSentryVisibility).mockReturnValue({
       showOk: false,
@@ -47,11 +55,22 @@ describe("agent event handler", () => {
 
   afterEach(() => {
     resetAgentRunContextForTest();
+    if (originalAutoContinuationLookup === undefined) {
+      delete (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending;
+    } else {
+      (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending =
+        originalAutoContinuationLookup;
+    }
   });
 
   function createHarness(params?: {
     now?: number;
     resolveSessionKeyForRun?: (runId: string) => string | undefined;
+    onTeamChatTerminalFailure?: (failure: {
+      runId: string;
+      outcome: "error" | "aborted" | "timeout";
+      runContext: AgentRunContext | undefined;
+    }) => void;
   }) {
     const nowSpy =
       params?.now === undefined ? undefined : vi.spyOn(Date, "now").mockReturnValue(params.now);
@@ -62,6 +81,7 @@ describe("agent event handler", () => {
     const chatRunState = createChatRunState();
     const toolEventRecipients = createToolEventRecipientRegistry();
     const sessionEventSubscribers = createSessionEventSubscriberRegistry();
+    const clearAgentRunContext = vi.fn();
 
     const handler = createAgentEventHandler({
       broadcast,
@@ -70,9 +90,10 @@ describe("agent event handler", () => {
       agentRunSeq,
       chatRunState,
       resolveSessionKeyForRun: params?.resolveSessionKeyForRun ?? (() => undefined),
-      clearAgentRunContext: vi.fn(),
+      clearAgentRunContext,
       toolEventRecipients,
       sessionEventSubscribers,
+      onTeamChatTerminalFailure: params?.onTeamChatTerminalFailure,
     });
 
     return {
@@ -84,6 +105,7 @@ describe("agent event handler", () => {
       chatRunState,
       toolEventRecipients,
       sessionEventSubscribers,
+      clearAgentRunContext,
       handler,
     };
   }
@@ -173,6 +195,135 @@ describe("agent event handler", () => {
     expect(payload.state).toBe("final");
     return payload;
   }
+
+  function registerTeamChatRun(runId: string): AgentRunContext {
+    const runContext: AgentRunContext = {
+      sessionKey: "agent:researcher:a2a:main",
+      teamChat: {
+        record: {
+          threadId: "thread-1",
+          fromAgentId: "main",
+          fromSessionKey: "agent:main:main",
+          toAgentId: "researcher",
+          toSessionKey: "agent:researcher:a2a:main",
+          deliveryMode: "wake",
+          direction: "incoming",
+          runId,
+        },
+        captureReply: true,
+        runId,
+        sessionKey: "agent:researcher:a2a:main",
+        replyRoute: { deliver: false, channel: "webchat" },
+      },
+    };
+    registerAgentRunContext(runId, runContext);
+    return runContext;
+  }
+
+  it("reports a terminal team-chat error before clearing its run context", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { clearAgentRunContext, handler } = createHarness({ onTeamChatTerminalFailure });
+    const runContext = registerTeamChatRun("run-team-error");
+
+    handler({
+      runId: "run-team-error",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "error", error: "provider failed" },
+    });
+
+    expect(onTeamChatTerminalFailure).toHaveBeenCalledWith({
+      runId: "run-team-error",
+      outcome: "error",
+      runContext,
+    });
+    expect(onTeamChatTerminalFailure.mock.invocationCallOrder[0]).toBeLessThan(
+      clearAgentRunContext.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER,
+    );
+  });
+
+  it("ignores attempt-level fallback errors for team-chat failure delivery", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { clearAgentRunContext, handler } = createHarness({ onTeamChatTerminalFailure });
+    registerTeamChatRun("run-team-fallback");
+
+    handler({
+      runId: "run-team-fallback",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "error", error: "candidate failed", fallbackPending: true },
+    });
+
+    expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
+    expect(clearAgentRunContext).not.toHaveBeenCalled();
+  });
+
+  it("does not report an error while an internal continuation is pending", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { handler } = createHarness({ onTeamChatTerminalFailure });
+    registerTeamChatRun("run-team-continuation");
+    (globalThis as Record<string, unknown>).__g1_peekAutoContinuationPending = () => ({
+      kind: "tools_load",
+      expiresAt: Date.now() + 10_000,
+    });
+
+    handler({
+      runId: "run-team-continuation",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "error", error: "run yielded" },
+    });
+
+    expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["aborted", "aborted"],
+    ["timeout", "timeout"],
+  ] as const)("reports an explicitly %s target run", (outcome, stopReason) => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { chatRunState, handler } = createHarness({ onTeamChatTerminalFailure });
+    const runId = `run-team-${outcome}`;
+    const runContext = registerTeamChatRun(runId);
+    chatRunState.abortedRuns.set(runId, Date.now());
+
+    handler({
+      runId,
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "end", aborted: true, stopReason },
+    });
+
+    expect(onTeamChatTerminalFailure).toHaveBeenCalledWith({ runId, outcome, runContext });
+  });
+
+  it("does not treat ordinary or internally aborted end events as target failures", () => {
+    const onTeamChatTerminalFailure = vi.fn();
+    const { handler } = createHarness({ onTeamChatTerminalFailure });
+    registerTeamChatRun("run-team-end");
+    registerTeamChatRun("run-team-yield");
+
+    handler({
+      runId: "run-team-end",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "end" },
+    });
+    handler({
+      runId: "run-team-yield",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      data: { phase: "end", aborted: true, stopReason: "aborted" },
+    });
+
+    expect(onTeamChatTerminalFailure).not.toHaveBeenCalled();
+  });
 
   it("emits chat delta for assistant text-only events", () => {
     const { broadcast, nodeSendToSession, nowSpy } = emitRun1AssistantText(

@@ -3,7 +3,11 @@ import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/se
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
-import { type AgentEventPayload, getAgentRunContext } from "../infra/agent-events.js";
+import {
+  type AgentEventPayload,
+  type AgentRunContext,
+  getAgentRunContext,
+} from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
@@ -503,6 +507,11 @@ export type AgentEventHandlerOptions = {
   clearAgentRunContext: (runId: string) => void;
   toolEventRecipients: ToolEventRecipientRegistry;
   sessionEventSubscribers: SessionEventSubscriberRegistry;
+  onTeamChatTerminalFailure?: (failure: {
+    runId: string;
+    outcome: "error" | "aborted" | "timeout";
+    runContext: AgentRunContext | undefined;
+  }) => void;
 };
 
 export function createAgentEventHandler({
@@ -515,6 +524,7 @@ export function createAgentEventHandler({
   clearAgentRunContext,
   toolEventRecipients,
   sessionEventSubscribers,
+  onTeamChatTerminalFailure,
 }: AgentEventHandlerOptions) {
   const buildSessionEventSnapshot = (sessionKey: string, evt?: AgentEventPayload) => {
     const row = loadGatewaySessionRow(sessionKey);
@@ -796,9 +806,13 @@ export function createAgentEventHandler({
     const chatLink = chatRunState.registry.peek(evt.runId);
     const eventSessionKey =
       typeof evt.sessionKey === "string" && evt.sessionKey.trim() ? evt.sessionKey : undefined;
-    const isControlUiVisible = getAgentRunContext(evt.runId)?.isControlUiVisible ?? true;
+    const runContext = getAgentRunContext(evt.runId);
     const sessionKey =
-      chatLink?.sessionKey ?? eventSessionKey ?? resolveSessionKeyForRun(evt.runId);
+      chatLink?.sessionKey ??
+      eventSessionKey ??
+      runContext?.sessionKey ??
+      resolveSessionKeyForRun(evt.runId);
+    const isControlUiVisible = runContext?.isControlUiVisible ?? true;
     const clientRunId = chatLink?.clientRunId ?? evt.runId;
     const eventRunId = chatLink?.clientRunId ?? evt.runId;
     const eventForClients = chatLink ? { ...evt, runId: eventRunId } : evt;
@@ -900,6 +914,44 @@ export function createAgentEventHandler({
     // durable model-fallback entry instead of a scary error card.
     if (lifecyclePhase === "error" && evt.data?.fallbackPending === true) {
       return;
+    }
+
+    // A failed team-chat target has no final assistant transcript for the
+    // normal callback path. Notify its sender only for a genuine terminal
+    // outcome. Generic aborted ends are intentionally excluded: tool loading,
+    // yielding and steering reuse that shape without ending the conversation.
+    const autoContinuationPending = sessionKey
+      ? Boolean(peekAutoContinuationPending(sessionKey))
+      : false;
+    const stopReason = typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
+    const terminalFailureOutcome = (() => {
+      if (autoContinuationPending) {
+        return undefined;
+      }
+      if (lifecyclePhase === "error") {
+        const errorMessage = evt.data?.error ? formatForLog(evt.data.error) : undefined;
+        if (classifyRunErrorToSystemEntry(errorMessage).type === "timeout") {
+          return "timeout" as const;
+        }
+        return isAborted ? ("aborted" as const) : ("error" as const);
+      }
+      if (lifecyclePhase === "end" && isAborted) {
+        return stopReason === "timeout" ? ("timeout" as const) : ("aborted" as const);
+      }
+      return undefined;
+    })();
+    if (terminalFailureOutcome) {
+      try {
+        onTeamChatTerminalFailure?.({
+          runId: evt.runId,
+          outcome: terminalFailureOutcome,
+          runContext,
+        });
+      } catch (error) {
+        chatLifecycleLog.warn(
+          `team-chat terminal callback failed: runId=${evt.runId} error=${formatForLog(error)}`,
+        );
+      }
     }
 
     if (sessionKey && lifecyclePhase === "start") {

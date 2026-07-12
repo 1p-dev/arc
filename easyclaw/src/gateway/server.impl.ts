@@ -3,12 +3,14 @@ import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
-import { onProjectsChanged } from "../projects/events.js";
 import { migrateProvidersStore } from "../agents/providers/migrate.js";
 import { setRouteEventSink } from "../agents/routing/events.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
-import { deliverTeamChatTranscriptReply } from "../agents/team-chat/reply-delivery.js";
+import {
+  deliverTeamChatTerminalFailure,
+  deliverTeamChatTranscriptReply,
+} from "../agents/team-chat/reply-delivery.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
@@ -78,6 +80,7 @@ import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
 import { getTotalQueueSize } from "../process/command-queue.js";
+import { onProjectsChanged } from "../projects/events.js";
 import type { RuntimeEnv } from "../runtime.js";
 import type { CommandSecretAssignment } from "../secrets/command-config.js";
 import {
@@ -1000,6 +1003,11 @@ export async function startGatewayServer(
           clearAgentRunContext,
           toolEventRecipients,
           sessionEventSubscribers,
+          onTeamChatTerminalFailure: (failure) => {
+            void deliverTeamChatTerminalFailure(failure).catch((error) => {
+              log.warn(`team-chat terminal failure delivery failed: ${String(error)}`);
+            });
+          },
         }),
       );
 
