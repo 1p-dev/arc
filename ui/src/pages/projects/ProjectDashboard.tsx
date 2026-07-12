@@ -1070,7 +1070,7 @@ function ProjectMembershipEditor({
                         />
                       ) : null}
                     </div>
-                    <OverlayScrollbar scrollRef={listRef} />
+                    <OverlayScrollbar scrollRef={listRef} alwaysVisible />
                   </div>
                 )}
               </>

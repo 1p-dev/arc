@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
+const TRACK_INSET_PX = 4;
+
 /**
  * Floating overlay scrollbar for a scroller whose native bar is hidden
  * (`scrollbar-none`). Renders a thin rounded thumb over the content's right
@@ -33,8 +35,12 @@ export function OverlayScrollbar({
       setThumb(null);
       return;
     }
-    const thumbHeight = Math.max(24, (clientHeight / scrollHeight) * clientHeight);
-    const maxTop = clientHeight - thumbHeight;
+    const trackHeight = Math.max(0, clientHeight - TRACK_INSET_PX * 2);
+    const thumbHeight = Math.min(
+      trackHeight,
+      Math.max(24, (clientHeight / scrollHeight) * trackHeight),
+    );
+    const maxTop = trackHeight - thumbHeight;
     const top = (scrollTop / (scrollHeight - clientHeight)) * maxTop;
     setThumb({ top, height: thumbHeight });
   }, [scrollRef]);
@@ -87,7 +93,7 @@ export function OverlayScrollbar({
     const drag = dragRef.current;
     if (!el || !drag || !thumb) return;
     const { scrollHeight, clientHeight } = el;
-    const maxTop = clientHeight - thumb.height;
+    const maxTop = clientHeight - TRACK_INSET_PX * 2 - thumb.height;
     if (maxTop <= 0) return;
     const dy = e.clientY - drag.startY;
     el.scrollTop = drag.startScrollTop + (dy / maxTop) * (scrollHeight - clientHeight);
@@ -104,8 +110,9 @@ export function OverlayScrollbar({
   };
 
   if (!thumb) return null;
-  // Outer div = the grab zone (wider than the bar, easier to hit); inner div
-  // = the visible thumb.
+  // Outer div = a full-height overlay track and wider grab zone; inner div =
+  // the visible thumb. Neither participates in layout, so no content width is
+  // reserved.
   return (
     <div
       aria-hidden
@@ -114,15 +121,17 @@ export function OverlayScrollbar({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      className={`group absolute right-0 z-30 w-3 flex justify-center transition-opacity duration-300 cursor-grab active:cursor-grabbing touch-none ${
+      className={`group absolute inset-y-1 right-0 z-30 w-2 cursor-grab transition-opacity duration-300 active:cursor-grabbing touch-none ${
         alwaysVisible || visible ? "opacity-100" : "opacity-0 pointer-events-none"
       }`}
-      style={{ top: thumb.top, height: thumb.height }}
     >
       {/* [corner-shape:round] opts the thumb out of the global squircle
           curvature -- on a 6px pill the squircle flattens the end caps into
           near-square ends; circular rounding keeps them properly domed. */}
-      <div className="w-1.5 h-full rounded-full [corner-shape:round] bg-muted-foreground/35 group-hover:bg-muted-foreground/55 group-active:bg-muted-foreground/60" />
+      <div
+        className="absolute right-0.5 w-1 rounded-full [corner-shape:round] bg-muted-foreground/65 group-hover:bg-muted-foreground/80 group-active:bg-muted-foreground"
+        style={{ top: thumb.top, height: thumb.height }}
+      />
     </div>
   );
 }

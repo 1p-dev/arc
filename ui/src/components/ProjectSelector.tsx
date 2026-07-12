@@ -196,10 +196,10 @@ export function ProjectSelector({
                 ) : null}
               </div>
             ) : null}
-            <div className="relative min-h-0 flex-1 overflow-hidden">
+            <div className="relative min-h-0 overflow-hidden">
               <CommandList
                 ref={listRef}
-                className="scrollbar-none h-full max-h-none overflow-y-auto"
+                className="scrollbar-none max-h-[calc(90dvh-5.5rem)] overflow-y-auto"
                 onScroll={(event) => {
                   const list = event.currentTarget;
                   if (

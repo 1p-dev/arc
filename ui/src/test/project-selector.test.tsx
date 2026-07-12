@@ -167,6 +167,7 @@ describe("ProjectSelector", () => {
     ).toBeNull();
 
     const list = screen.getByRole("listbox");
+    expect(list).toHaveClass("max-h-[calc(90dvh-5.5rem)]");
     expect(list).toHaveClass("scrollbar-none");
     Object.defineProperties(list, {
       scrollHeight: { configurable: true, value: 1_000 },
