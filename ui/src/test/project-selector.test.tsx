@@ -184,6 +184,8 @@ describe("ProjectSelector", () => {
     const panel = manageButton.closest('[role="dialog"]');
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(trigger).toHaveClass("bg-sidebar-accent");
+    expect(trigger).toHaveClass("px-2.5", "py-1.5", "text-sm", "font-normal");
+    expect(trigger).not.toHaveClass("min-h-11");
     expect(trigger.querySelector(".lucide-chevron-right")).not.toBeNull();
     expect(panel).toHaveAttribute("data-align", "start");
     expect(panel).toHaveClass("max-h-[90dvh]", "w-96");

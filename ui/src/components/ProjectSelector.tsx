@@ -120,9 +120,9 @@ export function ProjectSelector({
               open ? "bg-sidebar-accent" : "hover:bg-sidebar-accent",
               collapsed
                 ? "mx-auto h-11 w-11 justify-center rounded-full"
-                : mobile
-                  ? "min-h-12 w-full gap-3 rounded-xl px-3 text-[15px] font-medium"
-                  : "min-h-11 w-full gap-2 rounded-l-full px-2.5 py-1.5 text-sm font-normal",
+              : mobile
+                ? "min-h-12 w-full gap-3 rounded-xl px-3 text-[15px] font-medium"
+                : "w-full gap-2 rounded-l-full px-2.5 py-1.5 text-sm font-normal",
             )}
             title={collapsed ? (selectedProject?.name ?? "Project") : undefined}
             aria-label={
