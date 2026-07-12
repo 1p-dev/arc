@@ -11,10 +11,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
+import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import { saveConfig, defaultConfig, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
+import { INACTIVE_DEVICE_DAYS, isInactiveDevice, lastUsedMs } from "@/pages/devices-utils";
 
 /** Per-role token summary as returned in device.pair.list (raw token redacted). */
 interface DeviceTokenSummary {
@@ -42,14 +44,6 @@ const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 
 function deviceLabel(d: PairedDevice): string {
   return d.displayName || d.platform || `Device ${d.deviceId.slice(0, 8)}`;
-}
-
-function lastUsedMs(d: PairedDevice): number {
-  let m = 0;
-  for (const t of Object.values(d.tokens ?? {})) {
-    m = Math.max(m, t?.lastUsedAtMs ?? 0, t?.rotatedAtMs ?? 0, t?.createdAtMs ?? 0);
-  }
-  return m || d.approvedAtMs || d.createdAtMs || 0;
 }
 
 function relTime(ms?: number): string {
@@ -102,7 +96,11 @@ export default function Devices() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
-  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number } | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<{
+    action: "inactive" | "all";
+    done: number;
+    total: number;
+  } | null>(null);
   const [thisDeviceId, setThisDeviceId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
 
@@ -143,6 +141,10 @@ export default function Devices() {
         .sort((a, b) => lastUsedMs(b) - lastUsedMs(a)),
     [devices, thisDeviceId],
   );
+  const inactiveDevices = useMemo(() => {
+    const nowMs = Date.now();
+    return otherDevices.filter((device) => isInactiveDevice(device, nowMs));
+  }, [otherDevices]);
 
   const removeDevice = useCallback(
     async (device: PairedDevice) => {
@@ -220,31 +222,46 @@ export default function Devices() {
     [load, removeDevice, signOutSelf, thisDeviceId],
   );
 
-  const revokeAllOthers = useCallback(async () => {
-    const targets = otherDevices;
-    if (targets.length === 0) return;
-    if (
-      !window.confirm(
-        `Revoke ${targets.length} other device${targets.length === 1 ? "" : "s"}? They will all be signed out and removed. This device stays signed in.`,
-      )
-    )
-      return;
-    setBulkProgress({ done: 0, total: targets.length });
-    let failed = 0;
-    for (let i = 0; i < targets.length; i++) {
-      try {
-        await removeDevice(targets[i]);
-      } catch {
-        failed += 1;
+  const revokeDevices = useCallback(
+    async (action: "inactive" | "all", targets: PairedDevice[], confirmation: string) => {
+      if (targets.length === 0) return;
+      if (!window.confirm(confirmation)) return;
+      setBulkProgress({ action, done: 0, total: targets.length });
+      let failed = 0;
+      for (let i = 0; i < targets.length; i++) {
+        try {
+          await removeDevice(targets[i]);
+        } catch {
+          failed += 1;
+        }
+        setBulkProgress({ action, done: i + 1, total: targets.length });
       }
-      setBulkProgress({ done: i + 1, total: targets.length });
-    }
-    setBulkProgress(null);
-    if (failed) toast.error(`Revoked ${targets.length - failed}, ${failed} failed`);
-    else toast.success(`Revoked ${targets.length} device${targets.length === 1 ? "" : "s"}`);
-    setPage(0);
-    await load();
-  }, [otherDevices, removeDevice, load]);
+      setBulkProgress(null);
+      if (failed) toast.error(`Revoked ${targets.length - failed}, ${failed} failed`);
+      else toast.success(`Revoked ${targets.length} device${targets.length === 1 ? "" : "s"}`);
+      setPage(0);
+      await load();
+    },
+    [load, removeDevice],
+  );
+
+  const revokeInactive = useCallback(async () => {
+    const count = inactiveDevices.length;
+    await revokeDevices(
+      "inactive",
+      inactiveDevices,
+      `Revoke ${count} device${count === 1 ? "" : "s"} not used in the last ${INACTIVE_DEVICE_DAYS} days? They will be signed out and removed. This device stays signed in.`,
+    );
+  }, [inactiveDevices, revokeDevices]);
+
+  const revokeAllOthers = useCallback(async () => {
+    const count = otherDevices.length;
+    await revokeDevices(
+      "all",
+      otherDevices,
+      `Revoke ${count} other device${count === 1 ? "" : "s"}? They will all be signed out and removed. This device stays signed in.`,
+    );
+  }, [otherDevices, revokeDevices]);
 
   const pageCount = Math.max(1, Math.ceil(otherDevices.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -254,6 +271,7 @@ export default function Devices() {
   );
 
   const busy = bulkProgress !== null;
+  const bulkActionsDisabled = busy || revoking !== null || thisDeviceId === null;
 
   return (
     <div className="h-full overflow-y-auto">
@@ -340,29 +358,57 @@ export default function Devices() {
           )
         ) : (
           <>
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
               <h2 className="text-sm font-semibold text-foreground">
                 Other devices ({otherDevices.length})
               </h2>
-              <button
-                onClick={() => void revokeAllOthers()}
-                disabled={busy}
-                title="Revoke all other devices"
-                className="flex items-center gap-1.5 h-8 px-2 sm:px-2.5 rounded-lg border border-destructive/40 text-xs font-medium text-destructive hover:bg-destructive/5 transition-colors disabled:opacity-50 shrink-0"
-              >
-                {busy ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span className="hidden sm:inline">Revoking {bulkProgress?.done}/{bulkProgress?.total}…</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldOff className="w-3.5 h-3.5" />
-                    <span className="sm:hidden">Revoke all</span>
-                    <span className="hidden sm:inline">Revoke all others</span>
-                  </>
-                )}
-              </button>
+              <div className="flex items-center gap-2 ml-auto">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void revokeInactive()}
+                  disabled={bulkActionsDisabled || inactiveDevices.length === 0}
+                  title={`Revoke devices not used in the last ${INACTIVE_DEVICE_DAYS} days`}
+                  className="h-8 px-2 sm:px-2.5 rounded-lg border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
+                >
+                  {bulkProgress?.action === "inactive" ? (
+                    <>
+                      <Loader2 className="animate-spin" />
+                      <span className="hidden sm:inline">
+                        Revoking {bulkProgress.done}/{bulkProgress.total}…
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldOff />
+                      <span>Inactive 30d ({inactiveDevices.length})</span>
+                    </>
+                  )}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void revokeAllOthers()}
+                  disabled={bulkActionsDisabled}
+                  title="Revoke all other devices"
+                  className="h-8 px-2 sm:px-2.5 rounded-lg border-destructive/40 text-xs text-destructive hover:bg-destructive/5 hover:text-destructive"
+                >
+                  {bulkProgress?.action === "all" ? (
+                    <>
+                      <Loader2 className="animate-spin" />
+                      <span className="hidden sm:inline">
+                        Revoking {bulkProgress.done}/{bulkProgress.total}…
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldOff />
+                      <span className="sm:hidden">All</span>
+                      <span className="hidden sm:inline">All others</span>
+                    </>
+                  )}
+                </Button>
+              </div>
             </div>
 
             <ul className="divide-y divide-border rounded-lg border border-border overflow-hidden">
