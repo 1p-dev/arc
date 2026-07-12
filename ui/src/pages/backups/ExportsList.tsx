@@ -16,6 +16,7 @@ import {
 } from "@/gateway/backupApi";
 import { toast } from "sonner";
 import { downloadZip } from "client-zip";
+import { entitySummary } from "./export-summary";
 
 // Shared building blocks for the per-category export panels (Agents, Shared
 // skills, Flows & Jobs): the candidate picker, the exports list + row, the
@@ -31,21 +32,6 @@ export type ExportCategory =
   | "scheduledTasks"
   | "contacts"
   | "other";
-
-const SELECTION_LABELS: Record<keyof Selection, { singular: string; plural: string }> = {
-  agents: { singular: "Agent", plural: "Agents" },
-  skills: { singular: "Skill", plural: "Skills" },
-  systemNotes: { singular: "System note", plural: "System notes" },
-  workspaces: { singular: "Workspace", plural: "Workspaces" },
-  jobs: { singular: "Job", plural: "Jobs" },
-  flows: { singular: "Flow", plural: "Flows" },
-  flowProviders: { singular: "Flow provider", plural: "Flow providers" },
-  memorySystems: { singular: "Memory Space", plural: "Memory Spaces" },
-  scheduledTasks: { singular: "Scheduled Task", plural: "Scheduled Tasks" },
-  contactLists: { singular: "Contact list", plural: "Contact lists" },
-  chats: { singular: "Chat", plural: "Chats" },
-  projects: { singular: "Legacy project snapshot", plural: "Legacy project snapshots" },
-};
 
 /** Which tab an export belongs to, inferred from its selection. Skills and
  *  system notes both live under the Skills tab. */
@@ -453,17 +439,4 @@ function ExportRow({ rec, onChange }: { rec: ExportRecord; onChange: () => void 
     </Card>
     </RowActionsContextMenu>
   );
-}
-
-function entitySummary(selection: Selection): string {
-  const parts: string[] = [];
-  for (const key of Object.keys(selection) as Array<keyof Selection>) {
-    const v = selection[key];
-    const label = SELECTION_LABELS[key];
-    if (v === "all") parts.push(`All ${label.plural}`);
-    else if (Array.isArray(v) && v.length > 0) {
-      parts.push(`${v.length} ${v.length === 1 ? label.singular : label.plural}`);
-    }
-  }
-  return parts.length > 0 ? parts.join(", ") : "(empty)";
 }
