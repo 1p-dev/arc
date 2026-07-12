@@ -1653,6 +1653,7 @@ function ChatArtifactWorkspaceView({
 
                 <div className="relative flex w-px">
                   <PanelResizeHandle
+                    disabled={!rightPanelVisible}
                     className={cn(
                       "flex w-px bg-border",
                       "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
