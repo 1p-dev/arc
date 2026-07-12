@@ -57,7 +57,7 @@ const BACKUPS_ASSIST_DEF = defineAssist({
 
 export default function Backups() {
   useAssistDefinition(BACKUPS_ASSIST_DEF, "page");
-  const [tab, setTab] = useState("agents");
+  const [tab, setTab] = useState("projects");
 
   return (
     <PageShell maxWidth="full">
@@ -69,17 +69,20 @@ export default function Backups() {
         />
         <Tabs value={tab} onValueChange={setTab} className="w-full">
           <TabsList className="h-auto flex-wrap justify-start">
+            <TabsTrigger value="projects">Project Bundle</TabsTrigger>
             <TabsTrigger value="agents">Agents</TabsTrigger>
             <TabsTrigger value="skills">Skills</TabsTrigger>
             <TabsTrigger value="flowsJobs">Flows &amp; Jobs</TabsTrigger>
             <TabsTrigger value="workspaces">Workspaces</TabsTrigger>
             <TabsTrigger value="memorySpaces">Memory Spaces</TabsTrigger>
-            <TabsTrigger value="projects">Project Bundle</TabsTrigger>
             <TabsTrigger value="scheduledTasks">Scheduled Tasks</TabsTrigger>
             <TabsTrigger value="contacts">Contacts</TabsTrigger>
             <TabsTrigger value="imports">Import</TabsTrigger>
             <TabsTrigger value="audit">Audit Log</TabsTrigger>
           </TabsList>
+          <TabsContent value="projects" className="mt-6">
+            <ProjectsPanel />
+          </TabsContent>
           <TabsContent value="agents" className="mt-6">
             <AgentExportPanel />
           </TabsContent>
@@ -94,9 +97,6 @@ export default function Backups() {
           </TabsContent>
           <TabsContent value="memorySpaces" className="mt-6">
             <MemorySpacesPanel />
-          </TabsContent>
-          <TabsContent value="projects" className="mt-6">
-            <ProjectsPanel />
           </TabsContent>
           <TabsContent value="scheduledTasks" className="mt-6">
             <ScheduledTasksPanel />
