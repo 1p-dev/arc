@@ -42,6 +42,7 @@ import {
   resolveControlUiRootOverrideSync,
   resolveControlUiRootSync,
 } from "../infra/control-ui-assets.js";
+import { runLegacyBrowserDeviceCleanup } from "../infra/device-pairing-migration.js";
 import { isDiagnosticsEnabled } from "../infra/diagnostic-events.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
@@ -648,6 +649,16 @@ export async function startGatewayServer(
   // runs the SAME boot instead of deferring to the next restart. One-shot,
   // fail-open, behaviour-neutral (the overlay does config-wins until the scrub).
   migrateProvidersStore(cfgAtStart);
+  if (!minimalTestGateway) {
+    try {
+      const cleanup = await runLegacyBrowserDeviceCleanup();
+      if (cleanup.removedCount > 0) {
+        log.info(`removed ${cleanup.removedCount} legacy automated browser device(s)`);
+      }
+    } catch (err) {
+      log.warn(`legacy browser device cleanup failed; will retry next boot: ${String(err)}`);
+    }
+  }
   const emptyPluginRegistry = createEmptyPluginRegistry();
   let pluginRegistry = emptyPluginRegistry;
   let baseGatewayMethods = baseMethods;
