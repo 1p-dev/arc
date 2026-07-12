@@ -15,8 +15,9 @@ type RunHandle = Parameters<typeof setActiveEmbeddedRun>[1];
 function createRunHandle(overrides: Partial<RunHandle> = {}): RunHandle {
   return {
     queueMessage: async () => {},
-    steerCustom: () => {},
-    steerUser: (text: string) => ({ role: "user", content: [{ type: "text", text }] }),
+    // Default: return a distinct object per call so identity-based drain
+    // tracking has a real ref to match.
+    steerCustom: (message) => ({ role: "custom", ...message }),
     isStreaming: () => true,
     isCompacting: () => false,
     abort: () => {},
@@ -41,9 +42,9 @@ describe("mid-turn steering", () => {
     expect(wrapped).toBe(`${MID_TURN_RUNTIME_HEADER}\n\ntask finished`);
   });
 
-  it("user steers are visible user-role injections with drain tracking", () => {
-    const steerUser = vi.fn((text: string) => ({ role: "user", text }));
-    setActiveEmbeddedRun("session-steer", createRunHandle({ steerUser }));
+  it("user steers are hidden custom messages with drain tracking", () => {
+    const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
+    setActiveEmbeddedRun("session-steer", createRunHandle({ steerCustom }));
     const onDrained = vi.fn();
 
     const steered = steerIntoActiveRun("session-steer", "new instructions", {
@@ -51,16 +52,24 @@ describe("mid-turn steering", () => {
       onDrained,
     });
     expect(steered).toBe(true);
-    expect(steerUser).toHaveBeenCalledWith(`${MID_TURN_USER_HEADER}\n\nnew instructions`);
+    // Delivered as a hidden custom_message, not a plain user-role steer, so the
+    // AI-facing envelope never renders.
+    const message = steerCustom.mock.calls[0]?.[0];
+    expect(message).toMatchObject({
+      customType: "openclaw.mid_turn_message",
+      display: false,
+      details: { source: "user" },
+    });
+    expect(message.content).toBe(`${MID_TURN_USER_HEADER}\n\nnew instructions`);
 
     // The exact queued object is the drain-identity token.
-    const ref = steerUser.mock.results[0]?.value as object;
+    const ref = steerCustom.mock.results[0]?.value as object;
     expect(notifyMidTurnSteerDrained(ref)).toBe(true);
     expect(onDrained).toHaveBeenCalledTimes(1);
   });
 
-  it("runtime steers stay hidden custom messages without drain tracking", () => {
-    const steerCustom = vi.fn();
+  it("runtime steers are hidden custom messages WITHOUT drain tracking", () => {
+    const steerCustom = vi.fn((message) => ({ role: "custom", ...message }));
     setActiveEmbeddedRun("session-runtime", createRunHandle({ steerCustom }));
 
     const steered = steerIntoActiveRun("session-runtime", "a subagent finished", {
@@ -94,8 +103,6 @@ describe("mid-turn steering", () => {
     expect(
       stripEnvelope(`${MID_TURN_USER_HEADER}\n\n[WebChat 2026-07-11 21:30] also check the logs`),
     ).toBe("also check the logs");
-    // Several stacked leading envelopes (mid-turn + inbound context + channel)
-    // must all strip, not just the first two.
     expect(
       stripEnvelope(
         `${MID_TURN_USER_HEADER}\n\n[2026-07-11T21:30Z]\n[WebChat 2026-07-11 21:30] also check the logs`,

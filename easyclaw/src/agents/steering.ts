@@ -1,8 +1,5 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
-import {
-  steerCustomEmbeddedPiMessage,
-  steerUserEmbeddedPiMessage,
-} from "./pi-embedded-runner/runs.js";
+import { steerCustomEmbeddedPiMessage } from "./pi-embedded-runner/runs.js";
 import { registerPendingMidTurnSteer } from "./steering-pending.js";
 
 /**
@@ -10,19 +7,19 @@ import { registerPendingMidTurnSteer } from "./steering-pending.js";
  * the next tool-call seam (pi drains steered messages after the current
  * turn's tool calls finish, immediately before the next LLM call).
  *
- * Two delivery shapes:
+ * BOTH sources deliver a HIDDEN custom_message: the model receives it (pi
+ * converts role "custom" to a user message and the content carries the
+ * mid-turn marker) but the transcript parser skips custom_message records, so
+ * pi's copy never renders. This keeps the agent-facing envelope (system
+ * events, thread context, inbound metadata) out of the human transcript. The
+ * user's CLEAN message is shown separately -- for webchat, the gateway
+ * persists the inbound turn on drain (see chat.ts midTurnSteer.onDrained).
  *
- * - source "user": a VISIBLE user-role steer. pi persists it at the drain
- *   seam through the run's own session writer, so the transcript shows the
- *   message at the position it actually entered the context. The bracketed
- *   mid-turn marker is AI-facing only -- chat display strips it
- *   (shared/chat-envelope.ts recognizes the "Mid-turn" header). Drain/lost
- *   callbacks let the send surface flip its "queued" UI the moment the
- *   message lands (see steering-pending.ts).
- * - source "runtime": a HIDDEN custom message (internal events such as
- *   subagent completion announces). The model receives it (pi converts role
- *   "custom" to a user message) but the transcript parser skips
- *   custom_message records, so it never renders.
+ * - source "user": registers a pending steer so drain/lost callbacks fire
+ *   (drain -> persist the clean turn + clear the "delivering" UI row; lost ->
+ *   requeue as a followup, because pi's steering queue dies with the run).
+ * - source "runtime": internal events (e.g. subagent completion announces);
+ *   no drain tracking needed.
  */
 
 export type MidTurnSteerSource = "user" | "runtime";
@@ -61,28 +58,27 @@ export function steerIntoActiveRun(
   },
 ): boolean {
   const source = opts?.source ?? "user";
-  if (source === "runtime") {
-    return steerCustomEmbeddedPiMessage(sessionId, {
-      customType: MID_TURN_CUSTOM_TYPE,
-      content: formatMidTurnSteerText(text, source),
-      display: false,
-      details: { source },
-    });
-  }
-  const steerId = opts?.steerId ?? generateSecureUuid();
-  const ref = steerUserEmbeddedPiMessage(sessionId, formatMidTurnSteerText(text, source));
+  const ref = steerCustomEmbeddedPiMessage(sessionId, {
+    customType: MID_TURN_CUSTOM_TYPE,
+    content: formatMidTurnSteerText(text, source),
+    display: false,
+    details: { source },
+  });
   if (!ref) {
     return false;
   }
-  // The steer push is synchronous and drain events arrive via pi's async
-  // event loop, so registering here (same tick) cannot race the drain.
-  registerPendingMidTurnSteer({
-    steerId,
-    sessionId,
-    ref,
-    onDrained: opts?.onDrained,
-    onLost: opts?.onLost,
-  });
+  if (source === "user") {
+    // The steer push is synchronous and drain events arrive via pi's async
+    // event loop, so registering here (same tick) cannot race the drain.
+    const steerId = opts?.steerId ?? generateSecureUuid();
+    registerPendingMidTurnSteer({
+      steerId,
+      sessionId,
+      ref,
+      onDrained: opts?.onDrained,
+      onLost: opts?.onLost,
+    });
+  }
   return true;
 }
 

@@ -2097,11 +2097,8 @@ export const chatHandlers: GatewayRequestHandlers = {
 
       let agentRunStarted = false;
       let steerAccepted = false;
-      // Fires when a mid-turn steer settles (drained into the running turn,
-      // or requeued as a followup after the run ended first). Either way the
-      // client's queued row is server-owned now; the transcript carries the
-      // message (pi persists drained steers at the seam; followups persist on
-      // their own turn).
+      // Broadcast that a mid-turn steer settled so the client clears its
+      // "delivering" row.
       const broadcastSteered = () => {
         const payload = {
           runId: clientRunId,
@@ -2124,7 +2121,17 @@ export const chatHandlers: GatewayRequestHandlers = {
             onAccepted: () => {
               steerAccepted = true;
             },
-            onDrained: broadcastSteered,
+            // pi's steered copy is a HIDDEN custom_message (the AI-facing
+            // marker/envelope never renders). Persist the CLEAN inbound turn
+            // here, at the drain seam, so the transcript shows the user's plain
+            // message where it entered the run -- then clear the queued row.
+            onDrained: async () => {
+              await persistInboundUserTurn();
+              await emitUserTranscriptUpdate();
+              broadcastSteered();
+            },
+            // Run ended before the seam: the message was requeued as a followup
+            // turn (which persists its own clean copy); just clear the row.
             onLost: broadcastSteered,
           },
           onAgentRunStart: (runId) => {

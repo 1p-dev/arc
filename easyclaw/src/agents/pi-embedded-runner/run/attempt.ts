@@ -2871,30 +2871,21 @@ export async function runEmbeddedAttempt(
         },
         // Hidden mid-run injection: reaches the LLM (pi converts custom -> user)
         // but persists as a custom_message the transcript parser skips, so no
-        // duplicate/enveloped bubble surfaces. Mirrors the sessions_yield steer.
+        // enveloped bubble surfaces. Mirrors the sessions_yield steer. Returns
+        // the exact object pushed onto pi's steering queue -- pi re-emits it by
+        // reference at the drain seam and steering-pending.ts uses identity to
+        // detect the drain.
         steerCustom: (message) => {
-          activeSession.agent.steer({
-            role: "custom",
+          const msg = {
+            role: "custom" as const,
             customType: message.customType,
             content: message.content,
             display: message.display ?? false,
             details: message.details,
             timestamp: Date.now(),
-          });
-        },
-        // Visible mid-run injection: a real user-role message pi persists at
-        // the drain seam through this run's own session writer. Bypasses
-        // activeSession.steer(text) so the exact queued object is returned --
-        // pi re-emits it by reference and steering-pending.ts uses identity
-        // to detect the drain.
-        steerUser: (text: string) => {
-          const message = {
-            role: "user" as const,
-            content: [{ type: "text" as const, text }],
-            timestamp: Date.now(),
           };
-          activeSession.agent.steer(message);
-          return message;
+          activeSession.agent.steer(msg);
+          return msg;
         },
         isStreaming: () => activeSession.isStreaming,
         isCompacting: () => subscription.isCompacting(),

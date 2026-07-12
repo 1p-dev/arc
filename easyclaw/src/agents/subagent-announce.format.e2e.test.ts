@@ -81,7 +81,7 @@ const embeddedPiRunStreamingMock = vi.fn<typeof piEmbedded.isEmbeddedPiRunStream
   (_sessionId: string) => false,
 );
 const steerCustomEmbeddedPiMessageMock = vi.fn<typeof piEmbeddedRuns.steerCustomEmbeddedPiMessage>(
-  (_sessionId, _message) => false,
+  (_sessionId, _message) => null,
 );
 const waitForEmbeddedPiRunEndMock = vi.fn<typeof piEmbedded.waitForEmbeddedPiRunEnd>(
   async (_sessionId: string, _timeoutMs?: number) => true,
@@ -278,7 +278,7 @@ describe("subagent announce formatting", () => {
       );
     embeddedRunMock.isEmbeddedPiRunActive.mockClear().mockReturnValue(false);
     embeddedRunMock.isEmbeddedPiRunStreaming.mockClear().mockReturnValue(false);
-    embeddedRunMock.steerCustomEmbeddedPiMessage.mockClear().mockReturnValue(false);
+    embeddedRunMock.steerCustomEmbeddedPiMessage.mockClear().mockReturnValue(null);
     embeddedRunMock.waitForEmbeddedPiRunEnd.mockClear().mockResolvedValue(true);
     subagentRegistryMock.isSubagentSessionRunActive.mockClear().mockReturnValue(true);
     subagentRegistryMock.shouldIgnorePostCompletionAnnounceForSession
@@ -1393,7 +1393,7 @@ describe("subagent announce formatting", () => {
   it("steers announcements into an active run when queue mode is steer", async () => {
     embeddedRunMock.isEmbeddedPiRunActive.mockReturnValue(true);
     embeddedRunMock.isEmbeddedPiRunStreaming.mockReturnValue(true);
-    embeddedRunMock.steerCustomEmbeddedPiMessage.mockReturnValue(true);
+    embeddedRunMock.steerCustomEmbeddedPiMessage.mockReturnValue({});
     sessionStore = {
       "agent:main:main": {
         sessionId: "session-123",
