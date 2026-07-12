@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 2;
+const EASY_DB_SCHEMA_VERSION = 3;
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
   const rows = db.prepare(
@@ -91,8 +91,11 @@ export function migrateEasyDb(db: DatabaseSync): void {
   const now = new Date().toISOString();
   db.prepare(
     `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at)
-     VALUES (?, 'Default', NULL, ?, ?)`,
-  ).run(DEFAULT_PROJECT_ID, now, now);
+     VALUES (?, ?, NULL, ?, ?)`,
+  ).run(DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, now, now);
+  db.prepare(
+    "UPDATE projects SET name = ?, updated_at = ? WHERE id = ? AND name <> ?",
+  ).run(DEFAULT_PROJECT_NAME, now, DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME);
   db.prepare(
     `INSERT INTO easy_meta (key, value) VALUES ('schema_version', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

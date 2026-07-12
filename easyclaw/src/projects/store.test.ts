@@ -11,6 +11,7 @@ import {
 import { onProjectsChanged } from "./events.js";
 import {
   DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
   PROJECT_ENTITY_TYPES,
   assertProjectEntityType,
   applyProjectGraph,
@@ -57,17 +58,17 @@ afterEach(() => {
 });
 
 describe("easy.db Projects store", () => {
-  it("uses easy.db, seeds Default once, and survives a reopen", () => {
+  it("uses easy.db, seeds Default Project once, and survives a reopen", () => {
     expect(resolveEasyDbPath()).toBe(join(directory, "easy.db"));
     expect(listProjects()).toEqual([
-      expect.objectContaining({ id: DEFAULT_PROJECT_ID, name: "Default" }),
+      expect.objectContaining({ id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME }),
     ]);
     createProject({ name: "Persistent" });
     closeEasyDb();
-    expect(listProjects().map((project) => project.name)).toEqual(["Default", "Persistent"]);
+    expect(listProjects().map((project) => project.name)).toEqual([DEFAULT_PROJECT_NAME, "Persistent"]);
   });
 
-  it("supports CRUD, normalisation, ordering, and the Default deletion guard", () => {
+  it("supports CRUD, normalisation, ordering, and the Default Project guards", () => {
     expect(() => createProject({ name: "   " })).toThrow("project_name_required");
     const zebra = createProject({ name: " zebra ", description: " later " });
     const alpha = createProject({ name: "Alpha" });
@@ -81,6 +82,13 @@ describe("easy.db Projects store", () => {
       description: null,
     });
     expect(() => updateProject("missing", { name: "No" })).toThrow("project_not_found");
+    expect(() => updateProject(DEFAULT_PROJECT_ID, { name: "Renamed" })).toThrow(
+      "cannot_rename_default_project",
+    );
+    expect(updateProject(DEFAULT_PROJECT_ID, { description: "Fallback work" })).toMatchObject({
+      name: DEFAULT_PROJECT_NAME,
+      description: "Fallback work",
+    });
     expect(() => deleteProject(DEFAULT_PROJECT_ID)).toThrow("cannot_delete_default_project");
     deleteProject(alpha.id);
     expect(getProject(alpha.id)).toBeNull();
@@ -115,7 +123,7 @@ describe("easy.db Projects store", () => {
     expect(() => assertProjectEntityType("contact")).toThrow("invalid_project_entity_type");
   });
 
-  it("links, replaces, lists, and restores Default after the final unlink", () => {
+  it("links, replaces, lists, and restores Default Project after the final unlink", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     linkEntity("agent", "agent-1", [one.id, two.id]);
@@ -184,7 +192,7 @@ describe("easy.db Projects store", () => {
     },
   );
 
-  it("derives System agents across projects and keeps passthrough Default-only", () => {
+  it("derives System agents across projects and keeps passthrough in Default Project only", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     setSystemAgentIds(["coordinator", "flowdown-compiler", "passthrough"]);
@@ -281,11 +289,21 @@ describe("easy.db Projects store", () => {
     setSessionProjectId("agent:main:aa:backup", DEFAULT_PROJECT_ID);
     restoreProjectsBackupState(snapshot);
 
-    expect(listProjects().map((item) => item.name)).toEqual(["Default", "Backed Up"]);
+    expect(listProjects().map((item) => item.name)).toEqual([DEFAULT_PROJECT_NAME, "Backed Up"]);
     expect(bulkMembership("workspace")["workspace-a"]).toEqual([project.id]);
     expect(bulkMembership("job")["job-a"]).toEqual([project.id]);
     expect(getSessionProjectId("agent:main:aa:backup")).toBe(project.id);
     expect(exportProjectsBackupState()).toEqual(snapshot);
+  });
+
+  it("normalizes the built-in project name when restoring an older backup", () => {
+    const snapshot = exportProjectsBackupState();
+    const builtIn = snapshot.projects.find((project) => project.id === DEFAULT_PROJECT_ID)!;
+    builtIn.name = "Default";
+
+    restoreProjectsBackupState(snapshot);
+
+    expect(getProject(DEFAULT_PROJECT_ID)?.name).toBe(DEFAULT_PROJECT_NAME);
   });
 
   it("snapshots one project or the complete stored graph without derived agents", () => {

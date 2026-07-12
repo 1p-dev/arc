@@ -90,7 +90,7 @@ const project = {
 const defaultProject = {
   ...project,
   id: "00000000-0000-0000-0000-000000000000",
-  name: "Default",
+  name: "Default Project",
   description: null,
 };
 
@@ -154,7 +154,7 @@ function LocationProbe() {
   );
 }
 
-function renderDashboard(path = "/project/edit") {
+function renderDashboard(path = "/project/edit", currentProject = project) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
@@ -162,7 +162,7 @@ function renderDashboard(path = "/project/edit") {
           path="/project/edit/*"
           element={
             <>
-              <ProjectDashboard project={project} />
+              <ProjectDashboard project={currentProject} />
               <LocationProbe />
             </>
           }
@@ -230,7 +230,7 @@ describe("ProjectDashboard", () => {
       { mode: string },
     ];
     expect(prompt).toContain(`Client Launch (${project.id})`);
-    expect(prompt).toContain(`Default (${defaultProject.id})`);
+    expect(prompt).toContain(`Default Project (${defaultProject.id})`);
     expect(prompt).toContain("Load the delete-project skill");
     expect(prompt).not.toContain("inventory");
     expect(prompt).not.toContain("SQLite");
@@ -274,6 +274,18 @@ describe("ProjectDashboard", () => {
       screen.queryByLabelText("Project description"),
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText("Project name")).toBeInTheDocument();
+  });
+
+  it("keeps the Default Project name immutable while allowing description editing", () => {
+    renderDashboard("/project/edit", defaultProject);
+
+    const heading = screen.getByRole("heading", { name: "Default Project" });
+    expect(screen.queryByRole("button", { name: "Edit project name" })).not.toBeInTheDocument();
+    fireEvent.doubleClick(heading);
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit project description" }));
+    expect(screen.getByLabelText("Project description")).toBeInTheDocument();
   });
 
   it("saves inline project name and description changes", async () => {

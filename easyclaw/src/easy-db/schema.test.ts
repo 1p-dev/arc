@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { requireNodeSqlite } from "../memory/sqlite.js";
-import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { migrateEasyDb } from "./schema.js";
 
 describe("easy.db schema", () => {
@@ -43,6 +43,10 @@ describe("easy.db schema", () => {
     insertLink.run("two", "workspace", "workspace-1", "2026-02-01");
 
     migrateEasyDb(db);
+
+    expect(db.prepare("SELECT name FROM projects WHERE id = ?").get(DEFAULT_PROJECT_ID)).toEqual({
+      name: DEFAULT_PROJECT_NAME,
+    });
 
     expect(db.prepare(
       "SELECT project_id FROM project_links WHERE entity_type = 'job' AND entity_id = 'job-1'",

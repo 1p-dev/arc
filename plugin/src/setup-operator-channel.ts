@@ -33,6 +33,16 @@ import { inAppAdapter } from "./operatorChannels/inApp.js";
 import { createTelegramAdapter } from "./operatorChannels/telegram.js";
 import { emitProviderEvent } from "./flowProviderRuntime.js";
 import { isConversationLocked } from "./flowConversationLocks.js";
+import { projectIdForOperatorRequest } from "./notification-projects.js";
+
+function withProjectId<T extends { source: OperatorRequestSource }>(
+  request: T,
+): T & { projectId?: string } {
+  return {
+    ...request,
+    projectId: projectIdForOperatorRequest(request.source),
+  };
+}
 
 function coerceTarget(obj: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -199,7 +209,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
       const requests = opListRequests({
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
-      });
+      }).map(withProjectId);
       respond(true, { requests });
     } catch (e: any) {
       respond(false, { error: "list_failed", message: e?.message ?? String(e) });
@@ -210,7 +220,7 @@ export function setupOperatorChannel(api: OpenClawPluginApi): void {
     try {
       const request = opGetRequest(params?.requestId);
       if (!request) return respond(false, { error: "not_found" });
-      respond(true, { request });
+      respond(true, { request: withProjectId(request) });
     } catch (e: any) {
       respond(false, { error: "get_failed", message: e?.message ?? String(e) });
     }

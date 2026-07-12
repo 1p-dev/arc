@@ -618,7 +618,7 @@ function ProjectHeaderEditor({
       </p>
 
       <div className="mt-2 min-w-0">
-        {editingName ? (
+        {editingName && project.id !== DEFAULT_PROJECT_ID ? (
           <div className="max-w-2xl">
             <div className="flex items-center gap-1.5">
               <Input
@@ -664,9 +664,6 @@ function ProjectHeaderEditor({
               >
                 <X className="h-4 w-4" />
               </Button>
-              {project.id === DEFAULT_PROJECT_ID ? (
-                <Badge variant="secondary">Default</Badge>
-              ) : null}
             </div>
             {duplicateName ? (
               <p
@@ -680,24 +677,26 @@ function ProjectHeaderEditor({
         ) : (
           <div className="flex min-w-0 items-center gap-1.5">
             <h1
-              className="cursor-text truncate text-xl font-semibold"
-              onDoubleClick={startEditingName}
+              className={cn(
+                "truncate text-xl font-semibold",
+                project.id !== DEFAULT_PROJECT_ID && "cursor-text",
+              )}
+              onDoubleClick={project.id === DEFAULT_PROJECT_ID ? undefined : startEditingName}
             >
               {project.name}
             </h1>
-            {project.id === DEFAULT_PROJECT_ID ? (
-              <Badge variant="secondary">Default</Badge>
+            {project.id !== DEFAULT_PROJECT_ID ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 shrink-0 text-muted-foreground"
+                aria-label="Edit project name"
+                onClick={startEditingName}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
             ) : null}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-7 w-7 shrink-0 text-muted-foreground"
-              aria-label="Edit project name"
-              onClick={startEditingName}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
           </div>
         )}
       </div>
@@ -806,9 +805,9 @@ function ProjectAdvanced({
   if (project.id === DEFAULT_PROJECT_ID) {
     return (
       <Card className="p-5">
-        <h2 className="text-base font-semibold">Default project</h2>
+        <h2 className="text-base font-semibold">Default Project</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Default is the safe home for unassigned work and cannot be deleted.
+          Default Project is the safe home for unassigned work and cannot be deleted.
         </p>
       </Card>
     );

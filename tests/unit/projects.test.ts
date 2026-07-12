@@ -75,7 +75,7 @@ function insertJob(id: string, status = "active"): void {
 }
 
 describe("project schema and data layer", () => {
-  it("seeds Default in easy.db and idempotently reconciles plugin entities", () => {
+  it("seeds Default Project in easy.db and idempotently reconciles plugin entities", () => {
     const db = getDb();
     expect(listProjects().map((project) => project.id)).toEqual([DEFAULT_PROJECT_ID]);
 
@@ -98,7 +98,7 @@ describe("project schema and data layer", () => {
     expect(reconcileOrphanProjectLinks()).toBe(0);
   });
 
-  it("validates CRUD and protects the Default project", () => {
+  it("validates CRUD and protects Default Project", () => {
     expect(() => createProject({ name: "   " })).toThrow("project_name_required");
     const created = createProject({ name: "  Launch  ", description: "  First release  " });
     expect(created.name).toBe("Launch");
@@ -113,6 +113,9 @@ describe("project schema and data layer", () => {
       description: null,
     });
     expect(() => updateProject("missing", { name: "Nope" })).toThrow("project_not_found");
+    expect(() => updateProject(DEFAULT_PROJECT_ID, { name: "Renamed" })).toThrow(
+      "cannot_rename_default_project",
+    );
     expect(() => deleteProject("missing")).toThrow("project_not_found");
     expect(() => deleteProject(DEFAULT_PROJECT_ID)).toThrow("cannot_delete_default_project");
 
@@ -120,7 +123,7 @@ describe("project schema and data layer", () => {
     expect(getProject(created.id)).toBeNull();
   });
 
-  it("keeps Default first, sorts names case-insensitively, and reports all entity counts", () => {
+  it("keeps Default Project first, sorts names case-insensitively, and reports all entity counts", () => {
     const zebra = createProject({ name: "zebra" });
     const alpha = createProject({ name: "Alpha" });
     linkEntity("agent", "agent-a", alpha.id);
@@ -218,7 +221,7 @@ describe("project schema and data layer", () => {
     });
   });
 
-  it("links, replaces membership, and auto-relinks Default on the last unlink", () => {
+  it("links, replaces membership, and auto-relinks Default Project on the last unlink", () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     expect(() => linkEntity("invalid" as never, "agent-1", one.id)).toThrow(

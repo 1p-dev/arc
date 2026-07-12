@@ -28,4 +28,4 @@ If `project-admin-set` is unavailable, prepare the review with the read tools yo
 5. Execute only confirmed outcomes, in small verifiable batches. Inspect after each batch. Delete the empty project container last with `project_admin`.
 6. Report an audit summary: what moved, was unlinked, was preserved, was permanently deleted, or failed.
 
-Deleting the container moves any remaining chats and true membership orphans to Default. Treat that as a safety fallback, not as the migration plan.
+Deleting the container moves any remaining chats and true membership orphans to Default Project. Treat that as a safety fallback, not as the migration plan.

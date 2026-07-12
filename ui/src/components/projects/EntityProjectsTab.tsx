@@ -13,6 +13,7 @@ import { projectsMonitor } from "@/monitors/instances";
 import {
   bulkProjectLinks,
   DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
   linkEntity,
   unlinkEntity,
   type ProjectEntityType,
@@ -104,7 +105,7 @@ export function EntityProjectsTab({
       <label
         key={project.id}
         className={`flex min-h-14 items-center gap-3 px-4 py-3 hover:bg-accent/40 ${isSoleDefault ? "cursor-default" : "cursor-pointer"}`}
-        title={isSoleDefault ? "Assign another project before removing Default." : undefined}
+        title={isSoleDefault ? `Assign another project before removing ${DEFAULT_PROJECT_NAME}.` : undefined}
       >
         {singleProject ? (
           <RadioGroupItem
@@ -124,7 +125,7 @@ export function EntityProjectsTab({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{project.name}</span>
-            {project.id === DEFAULT_PROJECT_ID ? <Badge variant="secondary">Default</Badge> : null}
+            {project.id === DEFAULT_PROJECT_ID ? <Badge variant="secondary">{DEFAULT_PROJECT_NAME}</Badge> : null}
           </span>
           {project.description ? <span className="mt-0.5 block truncate text-xs text-muted-foreground">{project.description}</span> : null}
         </span>
@@ -144,7 +145,7 @@ export function EntityProjectsTab({
         <p className="mt-1 text-sm text-muted-foreground">
           {singleProject
             ? `Choose the project that owns ${entityLabel}. Selecting another project moves it.`
-            : `Choose where ${entityLabel} appears. Removing its final assignment moves it to Default.`}
+            : `Choose where ${entityLabel} appears. Removing its final assignment moves it to ${DEFAULT_PROJECT_NAME}.`}
         </p>
       </div>
 

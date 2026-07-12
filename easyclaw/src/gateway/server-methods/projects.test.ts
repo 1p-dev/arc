@@ -98,7 +98,7 @@ describe("project gateway handlers", () => {
     })).toMatchObject({ ok: true, payload: { deleted: 1 } });
   });
 
-  it("returns stable validation errors and protects Default", async () => {
+  it("returns stable validation errors and protects Default Project", async () => {
     expect(await call("project.get", {})).toMatchObject({
       ok: false,
       error: { message: "project_id_required" },
@@ -111,6 +111,13 @@ describe("project gateway handlers", () => {
     expect(await call("project.delete", { projectId: DEFAULT_PROJECT_ID })).toMatchObject({
       ok: false,
       error: { message: "cannot_delete_default_project" },
+    });
+    expect(await call("project.update", {
+      projectId: DEFAULT_PROJECT_ID,
+      name: "Renamed",
+    })).toMatchObject({
+      ok: false,
+      error: { message: "cannot_rename_default_project" },
     });
   });
 

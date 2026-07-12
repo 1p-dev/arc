@@ -16,7 +16,7 @@ export function createProjectAdminTool() {
     name: "project_admin",
     label: "Manage Projects",
     description:
-      "Create, rename, describe, or delete projects. Operator-only. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default. Default itself cannot be deleted.",
+      "Create, rename, describe, or delete projects. Operator-only. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default Project. Default Project itself cannot be renamed or deleted.",
     parameters: {
       type: "object",
       properties: {

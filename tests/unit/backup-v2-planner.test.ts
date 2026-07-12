@@ -62,14 +62,14 @@ function manifest(): MasterManifestV2 {
 }
 
 describe("backup v2 project mapping", () => {
-  it("maps Default and exact ids automatically, but only suggests same-name ids", () => {
+  it("maps Default Project and exact ids automatically, but only suggests same-name ids", () => {
     expect(proposeProjectMappings([
-      { sourceId: "source-default", name: "Default", description: null, isDefault: true },
+      { sourceId: "source-default", name: "Default Project", description: null, isDefault: true },
       { sourceId: "same-id", name: "Exact", description: null, isDefault: false },
       { sourceId: "different-id", name: " Launch ", description: null, isDefault: false },
       { sourceId: "new-id", name: "New", description: null, isDefault: false },
     ], [
-      { id: DEFAULT, name: "Default" },
+      { id: DEFAULT, name: "Default Project" },
       { id: "same-id", name: "Renamed target" },
       { id: "target-launch", name: "launch" },
     ], DEFAULT)).toEqual([

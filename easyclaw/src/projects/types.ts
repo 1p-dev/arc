@@ -1,4 +1,5 @@
 export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
+export const DEFAULT_PROJECT_NAME = "Default Project";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
 
 export const PROJECT_ENTITY_TYPES = [

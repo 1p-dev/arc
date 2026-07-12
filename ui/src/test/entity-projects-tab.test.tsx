@@ -14,7 +14,7 @@ const state = vi.hoisted(() => ({
 }));
 
 const projects = [
-  { id: "00000000-0000-0000-0000-000000000000", name: "Default", description: null, createdAt: "", updatedAt: "", counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 } },
+  { id: "00000000-0000-0000-0000-000000000000", name: "Default Project", description: null, createdAt: "", updatedAt: "", counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 } },
   { id: "project-a", name: "Alpha", description: "First project", createdAt: "", updatedAt: "", counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 } },
   { id: "project-b", name: "Beta", description: null, createdAt: "", updatedAt: "", counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 } },
 ];
@@ -26,6 +26,7 @@ vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
 vi.mock("@/monitors/instances", () => ({ projectsMonitor: { refresh: state.refreshMonitor } }));
 vi.mock("@/monitors/projects", () => ({
   DEFAULT_PROJECT_ID: "00000000-0000-0000-0000-000000000000",
+  DEFAULT_PROJECT_NAME: "Default Project",
   bulkProjectLinks: state.bulk,
   linkEntity: state.link,
   unlinkEntity: state.unlink,
@@ -54,11 +55,11 @@ beforeEach(() => {
 });
 
 describe("EntityProjectsTab", () => {
-  it("adds and removes memberships and reflects Default fallback", async () => {
+  it("adds and removes memberships and reflects Default Project fallback", async () => {
     render(<EntityProjectsTab entityType="agent" entityId="agent-1" entityLabel="this agent" />);
     const alpha = await screen.findByRole("checkbox", { name: "Alpha" });
     const beta = screen.getByRole("checkbox", { name: "Beta" });
-    const defaultProject = screen.getByRole("checkbox", { name: "Default" });
+    const defaultProject = screen.getByRole("checkbox", { name: "Default Project" });
     expect(alpha).toBeChecked();
     expect(beta).not.toBeChecked();
     expect(defaultProject).not.toBeChecked();

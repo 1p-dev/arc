@@ -622,6 +622,7 @@ export type MailboxAlert = {
   body?: string;
   sentAt: string;
   readBy: string[];
+  projectId?: string;
 };
 
 /**
@@ -1897,6 +1898,7 @@ export type OperatorRequest = {
   urgency: "critical" | "normal" | "fyi";
   channels: string[];
   status: "pending" | "answered" | "timed_out" | "cancelled";
+  projectId?: string;
   action?: OperatorRequestAction;
   answer?: string;
   answeredAt?: string;

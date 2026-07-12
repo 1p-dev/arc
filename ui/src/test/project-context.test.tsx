@@ -27,13 +27,13 @@ vi.mock("@/monitors/instances", () => ({
 }));
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
-import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
+import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "@/monitors/projects";
 
 const SECOND_ID = "11111111-1111-1111-1111-111111111111";
 const PROJECTS = [
   {
     id: DEFAULT_PROJECT_ID,
-    name: "Default",
+    name: DEFAULT_PROJECT_NAME,
     description: null,
     createdAt: "2026-07-11T00:00:00.000Z",
     updatedAt: "2026-07-11T00:00:00.000Z",
@@ -79,7 +79,7 @@ describe("ProjectProvider", () => {
     const { result, unmount } = renderHook(() => useProject(), { wrapper });
     expect(result.current.enabled).toBe(true);
     expect(result.current.projects).toEqual(PROJECTS);
-    expect(result.current.selectedProject?.name).toBe("Default");
+    expect(result.current.selectedProject?.name).toBe(DEFAULT_PROJECT_NAME);
     expect(state.start).toHaveBeenCalledWith(state.gateway);
     unmount();
     expect(state.stop).toHaveBeenCalledOnce();

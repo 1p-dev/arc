@@ -74,7 +74,7 @@ function insertRow(params: {
 }
 
 describe("sessionIndexList", () => {
-  it("defaults legacy inserts to Default and keeps project filtering aligned with count", () => {
+  it("defaults legacy inserts to Default Project and keeps project filtering aligned with count", () => {
     const project = createProject({ name: "Session scope" });
     insertRow({ sessionKey: "agent:main:aa:default" });
     insertRow({ sessionKey: "agent:main:aa:scoped", projectId: project.id });

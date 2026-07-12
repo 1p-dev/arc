@@ -5,6 +5,7 @@ import { getEasyDb } from "../easy-db/database.js";
 import { emitProjectsChanged } from "./events.js";
 import {
   DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
   PASSTHROUGH_AGENT_ID,
   PROJECT_ENTITY_TYPES,
   type Project,
@@ -16,7 +17,12 @@ import {
   type ProjectsBackupState,
 } from "./types.js";
 
-export { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID, PROJECT_ENTITY_TYPES } from "./types.js";
+export {
+  DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
+  PASSTHROUGH_AGENT_ID,
+  PROJECT_ENTITY_TYPES,
+} from "./types.js";
 export type {
   Project,
   ProjectGraphApplyInput,
@@ -246,6 +252,9 @@ export function updateProject(
   const current = getProject(projectId);
   if (!current) throw new Error("project_not_found");
   const name = input.name === undefined ? current.name : nonEmpty(input.name, "project_name_required");
+  if (projectId === DEFAULT_PROJECT_ID && name !== DEFAULT_PROJECT_NAME) {
+    throw new Error("cannot_rename_default_project");
+  }
   const description = input.description === undefined
     ? current.description
     : input.description?.trim() || null;
@@ -753,7 +762,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
   const projectNames = new Set<string>();
   for (const project of state.projects) {
     const id = nonEmpty(project?.id, "project_id_required");
-    const name = nonEmpty(project?.name, "project_name_required");
+    const name = id === DEFAULT_PROJECT_ID
+      ? DEFAULT_PROJECT_NAME
+      : nonEmpty(project?.name, "project_name_required");
     const nameKey = name.toLocaleLowerCase();
     if (projectNames.has(nameKey)) throw new Error("project_name_exists");
     projectNames.add(nameKey);
@@ -789,7 +800,7 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     for (const project of state.projects) {
       insertProject.run(
         project.id.trim(),
-        project.name.trim(),
+        project.id.trim() === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : project.name.trim(),
         project.description?.trim() || null,
         project.createdAt.trim(),
         project.updatedAt.trim(),

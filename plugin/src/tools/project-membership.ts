@@ -45,7 +45,7 @@ export function createProjectMembershipTool(sessionKey?: string) {
         projects: {
           type: "array",
           items: { type: "string" },
-          description: "Complete project id/name list for set. An empty list moves the entity to Default.",
+          description: "Complete project id/name list for set. An empty list moves the entity to Default Project.",
         },
       },
       required: ["action", "entity_type", "entity_id"],

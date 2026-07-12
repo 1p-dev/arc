@@ -33,6 +33,7 @@ import {
 } from "@/hooks/usePinnedProjects";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
 import { PROJECT_EDIT_ROUTE } from "@/lib/project-routes";
+import { DEFAULT_PROJECT_NAME } from "@/monitors/projects";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
@@ -293,7 +294,7 @@ export function ProjectSelector({
       <FolderKanban className="h-5 w-5 shrink-0 text-brand-icon" />
       {!collapsed ? (
         <span className="min-w-0 flex-1 truncate text-left">
-          {selectedProject?.name ?? "Default"}
+          {selectedProject?.name ?? DEFAULT_PROJECT_NAME}
         </span>
       ) : null}
       {!collapsed ? (

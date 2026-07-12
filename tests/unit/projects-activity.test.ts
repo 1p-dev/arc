@@ -4,7 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
-import { createProject, linkEntity } from "../../plugin/src/projects.js";
+import { createProject, linkEntity, setSessionProjectId } from "../../plugin/src/projects.js";
+import {
+  projectIdForJobNotification,
+  projectIdsForJobNotifications,
+  projectIdForOperatorRequest,
+} from "../../plugin/src/notification-projects.js";
 import { filterOperatorInboxJobsByProject } from "../../plugin/src/rpc/job.js";
 
 let directory: string;
@@ -32,5 +37,22 @@ describe("project-scoped Activity inbox", () => {
     expect(filterOperatorInboxJobsByProject(jobs, two.id)).toEqual([{ id: "job-two" }]);
     expect(filterOperatorInboxJobsByProject(jobs)).toBe(jobs);
     expect(filterOperatorInboxJobsByProject(jobs, "missing")).toEqual([]);
+  });
+
+  it("resolves notification project ids for jobs and agent sessions", () => {
+    const project = createProject({ name: "Alerts" });
+    linkEntity("job", "job-alert", project.id);
+    setSessionProjectId("agent:main:aa:alert", project.id);
+
+    expect(projectIdForJobNotification("job-alert")).toBe(project.id);
+    expect(projectIdsForJobNotifications(["job-alert", "missing"])).toEqual(
+      new Map([["job-alert", project.id]]),
+    );
+    expect(projectIdForOperatorRequest({ kind: "job", jobId: "job-alert" })).toBe(project.id);
+    expect(projectIdForOperatorRequest({
+      kind: "agent",
+      sessionKey: "agent:main:aa:alert",
+    })).toBe(project.id);
+    expect(projectIdForOperatorRequest({ kind: "cron", cronId: "cron-1" })).toBeUndefined();
   });
 });

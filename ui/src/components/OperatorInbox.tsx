@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Bell, ExternalLink, MessageSquare, MessageSquarePlus, Volume2, VolumeX, X, Send } from "lucide-react";
+import { Bell, ExternalLink, FolderKanban, MessageSquare, MessageSquarePlus, Volume2, VolumeX, X, Send } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxAlert, type OperatorRequest, type Run } from "@/gateway/jobsApi";
 import { navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
+import { groupNotificationsByProject } from "@/lib/notification-groups";
+import {
+  useProjectAwareNavigate,
+  useSelectProjectForNavigation,
+} from "@/hooks/useProjectAwareNavigate";
+import { useProject } from "@/contexts/ProjectContext";
 
 /** Open-chat nudge: a notification whose click opens a chat and starts a prompt. */
 function isOpenChatNudge(req: OperatorRequest): boolean {
@@ -144,6 +150,9 @@ const runPriority: Record<Run["status"], number> = {
 
 export default function OperatorInbox() {
   const navigate = useNavigate();
+  const navigateInProject = useProjectAwareNavigate();
+  const selectProjectForNavigation = useSelectProjectForNavigation();
+  const { projects, selectedProjectId } = useProject();
   const api = useJobsApi();
   const { messages, markRead: rawMarkRead, markAllRead: rawMarkAllRead } = useOperatorInbox({
     includeRead: true,
@@ -207,6 +216,10 @@ export default function OperatorInbox() {
   const replyRequests = pendingRequests.filter((r) => !isOpenChatNudge(r));
   const nudgeRequests = pendingRequests.filter(isOpenChatNudge);
   const effectiveUnread = activeMessages.length + pendingRequests.length;
+  const notificationGroups = useMemo(
+    () => groupNotificationsByProject(pendingRequests, messages, projects),
+    [messages, pendingRequests, projects],
+  );
 
   // Classify each unread message as "needs attention" (negative) vs
   // "positive notification" (success/info). The bell shell colour is
@@ -324,7 +337,7 @@ export default function OperatorInbox() {
       sessionKeyCacheRef.current.set(jobId, payload.sessionKey);
       await markRead([messageId]).catch(() => {});
       setOpen(false);
-      navigate(`/chat/${payload.sessionKey.replaceAll(":", "/")}`);
+      navigateInProject(`/chat/${payload.sessionKey.replaceAll(":", "/")}`);
     } finally {
       setStartingMessageId(null);
     }
@@ -416,12 +429,18 @@ export default function OperatorInbox() {
         const sessionKey = await resolveRequestSessionKey(req);
         setOpen(false);
         if (sessionKey) {
-          navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
+          navigateInProject(
+            `/chat/${sessionKey.replaceAll(":", "/")}`,
+            req.projectId,
+          );
           return;
         }
 
         if (req.source.kind === "job" && typeof req.source.jobId === "string") {
-          navigate(`/jobs/${encodeURIComponent(req.source.jobId)}/team`);
+          navigateInProject(
+            `/jobs/${encodeURIComponent(req.source.jobId)}/team`,
+            req.projectId,
+          );
         } else {
           navigate("/activity");
         }
@@ -429,7 +448,7 @@ export default function OperatorInbox() {
         setOpeningRequestId(null);
       }
     },
-    [navigate, openingRequestId, resolveRequestSessionKey],
+    [navigate, navigateInProject, openingRequestId, resolveRequestSessionKey],
   );
 
   // Open-chat nudge click: open a fresh chat with the action's agent (default
@@ -440,11 +459,12 @@ export default function OperatorInbox() {
       if (action?.kind !== "open_chat" || openingRequestId) return;
       setOpeningRequestId(req.id);
       setOpen(false);
+      selectProjectForNavigation(req.projectId);
       navigateToChatKickoff(navigate, action.prompt, action.agentId);
       void cancelRequest(req.id).catch(() => {});
       setOpeningRequestId(null);
     },
-    [cancelRequest, navigate, openingRequestId],
+    [cancelRequest, navigate, openingRequestId, selectProjectForNavigation],
   );
 
   const openAlertChat = useCallback(
@@ -457,15 +477,21 @@ export default function OperatorInbox() {
         const sessionKey = await resolveSessionKey(msg);
         setOpen(false);
         if (sessionKey) {
-          navigate(`/chat/${sessionKey.replaceAll(":", "/")}`);
+          navigateInProject(
+            `/chat/${sessionKey.replaceAll(":", "/")}`,
+            msg.projectId,
+          );
         } else {
-          navigate(`/jobs/${encodeURIComponent(msg.jobId)}/team`);
+          navigateInProject(
+            `/jobs/${encodeURIComponent(msg.jobId)}/team`,
+            msg.projectId,
+          );
         }
       } finally {
         setOpeningMessageId(null);
       }
     },
-    [markRead, navigate, openingMessageId, resolveSessionKey, startingMessageId],
+    [markRead, navigateInProject, openingMessageId, resolveSessionKey, startingMessageId],
   );
 
   const shouldFlash = hasFreshUnread && effectiveUnread > 0;
@@ -584,9 +610,26 @@ export default function OperatorInbox() {
           <Switch checked={soundEnabled} onCheckedChange={(checked) => setSoundEnabled(Boolean(checked))} aria-label="Toggle alert sound" />
         </div>
         <div className="h-[min(22rem,calc(100vh-14rem))] overflow-y-auto">
-          {pendingRequests.length > 0 && (
-            <div className="border-b border-border">
-              {pendingRequests.map((req) => {
+          {notificationGroups.length === 0 ? (
+            <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
+          ) : (
+            notificationGroups.map((group) => (
+              <section key={group.key}>
+                <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-muted/90 px-4 py-1.5 backdrop-blur-sm">
+                  <FolderKanban className="h-3.5 w-3.5 shrink-0 text-brand-icon" />
+                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
+                    {group.name}
+                  </span>
+                  {group.projectId === selectedProjectId ? (
+                    <span className="text-[10px] font-medium text-brand-icon">Current</span>
+                  ) : null}
+                  <span className="text-[10px] tabular-nums text-muted-foreground">
+                    {group.requests.length + group.messages.length}
+                  </span>
+                </div>
+                {group.requests.length > 0 ? (
+                  <div className="border-b border-border">
+                    {group.requests.map((req) => {
                 // Open-chat nudge: a one-click "open a chat and start this
                 // prompt" card (green/positive), no reply box.
                 if (isOpenChatNudge(req)) {
@@ -683,13 +726,10 @@ export default function OperatorInbox() {
                     </div>
                   </div>
                 );
-              })}
-            </div>
-          )}
-          {messages.length === 0 && pendingRequests.length === 0 ? (
-            <p className="text-xs text-muted-foreground text-center py-8">No alerts</p>
-          ) : messages.length === 0 ? null : (
-            messages.map((msg) => {
+                    })}
+                  </div>
+                ) : null}
+                {group.messages.map((msg) => {
               const isRead = msg.readBy.length > 0;
               return (
               <div
@@ -720,7 +760,9 @@ export default function OperatorInbox() {
                 )}
               </div>
               );
-            })
+                })}
+              </section>
+            ))
           )}
         </div>
         <div className="border-t border-border p-2">
@@ -739,4 +781,3 @@ export default function OperatorInbox() {
     </Popover>
   );
 }
-

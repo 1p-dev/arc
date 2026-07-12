@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { ChevronLeft, ChevronRight, Activity as ActivityIcon, Inbox } from "lucide-react";
@@ -11,6 +10,7 @@ import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { useOperatorInbox } from "@/gateway/jobsApi";
 import { useProject } from "@/contexts/ProjectContext";
+import { useProjectAwareNavigate } from "@/hooks/useProjectAwareNavigate";
 
 const PAGE_SIZE = 20;
 
@@ -88,7 +88,7 @@ const ACTIVITY_ASSIST_DEF = defineAssist({
 
 export default function ActivityPage() {
   useAssistDefinition(ACTIVITY_ASSIST_DEF, "page");
-  const navigate = useNavigate();
+  const navigateInProject = useProjectAwareNavigate();
   const { query } = useHeaderSearch();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const projectId = projectsEnabled ? selectedProjectId : undefined;
@@ -217,10 +217,11 @@ export default function ActivityPage() {
               return (
                 <button
                   key={msg.id}
-                  onClick={() => navigate(
+                  onClick={() => navigateInProject(
                     msg.taskId
                       ? `/jobs/${msg.jobId}/team/${encodeURIComponent(msg.taskId)}`
                       : `/jobs/${msg.jobId}/team`,
+                    msg.projectId,
                   )}
                   className={`w-full flex items-start gap-2.5 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3.5 text-left hover:bg-accent transition-colors ${!isRead ? "bg-accent/40" : ""}`}
                 >

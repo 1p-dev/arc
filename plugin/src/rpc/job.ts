@@ -63,6 +63,7 @@ import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js
 import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
 import { createTaskAddTool } from "../tools/task-add.js";
 import { projectMembershipSet } from "../projects.js";
+import { projectIdsForJobNotifications } from "../notification-projects.js";
 
 /**
  * Register every `job.*` gateway method plus the closely-related `agent.tasks`
@@ -133,9 +134,14 @@ type MailboxAlert = {
   body?: string;
   sentAt: string;
   readBy: string[];
+  projectId?: string;
 };
 
-function toMailboxAlert(msg: MailboxMessage, includeBody: boolean): MailboxAlert {
+function toMailboxAlert(
+  msg: MailboxMessage,
+  includeBody: boolean,
+  projectId?: string,
+): MailboxAlert {
   const body = msg.body ?? "";
   const sessionKeyHint = body.match(INBOX_SESSION_KEY_RE)?.[0]?.replace(/[),.;]+$/, "");
   const runIdHints = Array.from(body.matchAll(INBOX_RUN_ID_RE), (m) => m[1]);
@@ -157,6 +163,7 @@ function toMailboxAlert(msg: MailboxMessage, includeBody: boolean): MailboxAlert
     ...(includeBody ? { body } : {}),
     sentAt: msg.sentAt,
     readBy: msg.readBy,
+    projectId,
   };
 }
 
@@ -789,6 +796,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     };
     const jobs = filterOperatorInboxJobsByProject(await listJobs(), projectId);
     const allOperatorMessages: MailboxMessage[] = [];
+    const projectIdsByJob = projectIdsForJobNotifications(jobs.map((job) => job.id));
 
     for (const job of jobs) {
       const msgs = await listMessages(job.id);
@@ -813,7 +821,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
     // the preview + navigation hints.
     const page = allOperatorMessages
       .slice(safeOffset, safeOffset + safeLimit)
-      .map((msg) => toMailboxAlert(msg, !preview));
+      .map((msg) => toMailboxAlert(msg, !preview, projectIdsByJob.get(msg.jobId)));
     respond(true, {
       messages: page,
       total: allOperatorMessages.length,
