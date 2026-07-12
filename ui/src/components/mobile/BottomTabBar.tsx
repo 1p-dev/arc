@@ -1,7 +1,7 @@
 /**
  * Bottom-tab navigation for mobile (<768px).
  *
- * 5 slots in iOS-style: Chat / Dashboard / Agents / Jobs / Menu. The Menu
+ * 5 slots in iOS-style: Chat / Dashboard / Agents / Automation / Menu. The Menu
  * tab opens a bottom-sheet that holds the secondary nav + settings + chat
  * history. A shared active-pill slides between icons via CSS transform so
  * tab switching feels native without pulling in framer-motion.
@@ -15,11 +15,11 @@
  */
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Home, MessageSquare, Briefcase, MoreHorizontal, Users } from "lucide-react";
+import { Home, MessageSquare, Zap, MoreHorizontal, Users } from "lucide-react";
 import { useHaptic } from "@/hooks/use-haptic";
 import { useSession } from "@/contexts/SessionContext";
 
-type TabKey = "chat" | "dashboard" | "agents" | "jobs" | "menu";
+type TabKey = "chat" | "dashboard" | "agents" | "automations" | "menu";
 
 interface TabDef {
   key: TabKey;
@@ -54,11 +54,16 @@ const TABS: TabDef[] = [
     matches: (p) => p === "/agents" || p.startsWith("/agents/"),
   },
   {
-    key: "jobs",
-    label: "Jobs",
-    icon: Briefcase,
-    route: "/jobs",
-    matches: (p) => p === "/jobs" || p.startsWith("/jobs/"),
+    key: "automations",
+    label: "Automation",
+    icon: Zap,
+    route: "/automations",
+    // Active across the whole Automations section (Active / Flows / Jobs /
+    // Scheduled), mirroring the desktop sidebar's Automations group.
+    matches: (p) =>
+      ["/automations", "/jobs", "/manage/flows", "/cron"].some(
+        (base) => p === base || p.startsWith(base + "/"),
+      ),
   },
   {
     key: "menu",
