@@ -32,7 +32,18 @@ rm -f /tmp/gateway-ready /tmp/gateway-ready.json
 # of root `kubectl exec` sessions and mis-configured rclone daemons that leaves
 # tenant files the gateway cannot edit (EACCES). On a fresh PVC everything
 # arrives root-owned, so this still normalises the whole volume on first boot.
-OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v2
+#
+# `workspaces` is also a Kubernetes subPath mount point. Kubelet can materialise
+# the mount point as root-owned on any boot, and fsGroup does not repair subPath
+# ownership. Reclaim only this directory every boot; the marker below proves a
+# previous deep sweep succeeded, not that this mount point is writable now.
+mkdir -p /home/node/.openclaw/workspaces
+chown node:node /home/node/.openclaw/workspaces
+
+# v3 (2026-07-13): force one fleet-wide deep repair after the workspace subPath
+# marker gap. Subsequent boots keep this marker and run only the O(1) mount-point
+# repair above.
+OWNERSHIP_MARKER=/home/node/.openclaw/.easy-volume-ownership-v3
 if [ -f "$OWNERSHIP_MARKER" ]; then
     log "Volume ownership already normalised (marker present); skipping ownership sweep."
 else
@@ -40,7 +51,8 @@ else
     if find /home/node/.openclaw /data ! -uid 1000 ! -uid +19999 -exec chown node:node {} +; then
         printf 'ownership normalised %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" > "$OWNERSHIP_MARKER" \
             && chown node:node "$OWNERSHIP_MARKER"
-        rm -f /home/node/.openclaw/.easy-volume-ownership-v1
+        rm -f /home/node/.openclaw/.easy-volume-ownership-v1 \
+            /home/node/.openclaw/.easy-volume-ownership-v2
         log "Ownership sweep done; wrote marker $OWNERSHIP_MARKER (skipped next boot)."
     else
         log "WARNING: ownership sweep reported errors (see above); marker NOT written, will retry next boot."
