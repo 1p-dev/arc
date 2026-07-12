@@ -574,6 +574,12 @@ export async function initSessionState(params: {
   await SessionStore.mutate(storePath, sessionKey, (existing) =>
     mergeSessionEntryPreservingLoadState(existing, sessionEntry),
   );
+  if (isNewSession) {
+    // TODOs belong to one conversation. The merge helper deliberately protects
+    // live mid-run TODO edits from stale lifecycle snapshots, so reset them via
+    // the fresh partial-update path when /new or /reset rotates the session.
+    await SessionStore.update(storePath, sessionKey, async () => ({ todos: undefined }));
+  }
   if (retiredLegacyMainDelivery) {
     await SessionStore.upsert(
       storePath,

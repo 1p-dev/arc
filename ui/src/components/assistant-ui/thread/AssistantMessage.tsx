@@ -11,6 +11,7 @@ import {
 import type { MessageState } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import { TodoCard } from "@/components/chat/TodoCard";
 import {
   CompactionRunningIndicator,
   OC_COMPACTING_SENTINEL,
@@ -50,6 +51,7 @@ function useMessageSegments(message: MessageState) {
     | { kind: "text"; texts: Array<{ text: string }> }
     | { kind: "activity"; parts: ActivityPart[] }
     | { kind: "media"; parts: UserContentPart[] }
+    | { kind: "todo"; result: unknown; isRunning: boolean }
     | { kind: "user-prompt"; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
@@ -79,6 +81,12 @@ function useMessageSegments(message: MessageState) {
         kind: "user-prompt",
         toolCallId: part.toolCallId,
         args: (part.args ?? {}) as Record<string, unknown>,
+        result: part.result,
+        isRunning: !part.result && !part.isError && isRunning,
+      });
+    } else if (part.type === "tool-call" && part.toolName === "todo") {
+      segments.push({
+        kind: "todo",
         result: part.result,
         isRunning: !part.result && !part.isError && isRunning,
       });
@@ -296,6 +304,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
                       agentId={agentName}
                     />
                   );
+                }
+                if (seg.kind === "todo") {
+                  return <TodoCard key={`todo-${i}`} result={seg.result} isRunning={seg.isRunning} />;
                 }
                 if (seg.kind === "media") {
                   const fileParts = extractFileParts(seg.parts);

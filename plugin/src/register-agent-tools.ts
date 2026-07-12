@@ -115,6 +115,7 @@ import { createListFlowsTool } from "./tools/flow-admin.js";
 import { createDebugJobTraceTool } from "./tools/debug-job-trace.js";
 import { createLogsQueryTool } from "./tools/logs-query.js";
 import { createUserPromptTool } from "./tools/user-prompt.js";
+import { createTodoTool } from "./tools/todo.js";
 import { createVaultResolveTool } from "./tools/vault-resolve.js";
 import { createVaultResolveNamedTool } from "./tools/vault-resolve-named.js";
 import {
@@ -185,6 +186,9 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
     api.runtime.subagent.run(params);
 
   // --- Agent tools ---
+  api.registerTool((ctx: any) =>
+    createTodoTool({ sessionKey: ctx?.sessionKey, agentId: ctx?.agentId }),
+  );
   api.registerTool((_ctx: any) => createJobCloseTool());
   api.registerTool((ctx: any) => createJobCancelTool(ctx.sessionKey, subagentRunForWake));
   api.registerTool((_ctx: any) => createJobDeleteTool());

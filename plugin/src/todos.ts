@@ -1,0 +1,210 @@
+import { randomUUID } from "node:crypto";
+import * as nodePath from "node:path";
+
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+
+import { getStateDir, parseAgentIdFromKey } from "./tools/debug-utils.js";
+
+export const TODO_STATUSES = ["pending", "in_progress", "completed"] as const;
+export type TodoStatus = (typeof TODO_STATUSES)[number];
+
+export type ConversationTodoItem = {
+  id: string;
+  text: string;
+  status: TodoStatus;
+};
+
+export type ConversationTodoEditItem = {
+  id?: string;
+  text: string;
+  status?: TodoStatus;
+};
+
+export type ConversationTodoState = {
+  revision: number;
+  updatedAt: number | null;
+  items: ConversationTodoItem[];
+};
+
+type TodoSessionEntry = {
+  sessionId: string;
+  updatedAt: number;
+  todos?: unknown;
+  [key: string]: unknown;
+};
+
+export type TodoSessionStore = {
+  get(storePath: string, sessionKey: string): TodoSessionEntry | undefined;
+  update(
+    storePath: string,
+    sessionKey: string,
+    update: (entry: TodoSessionEntry) => Promise<Partial<TodoSessionEntry> | null>,
+  ): Promise<TodoSessionEntry | null>;
+};
+
+export class TodoValidationError extends Error {}
+
+export class TodoSessionNotFoundError extends Error {}
+
+export class TodoRevisionConflictError extends Error {
+  constructor(public readonly current: ConversationTodoState) {
+    super("The TODO list changed since it was last read.");
+  }
+}
+
+const EMPTY_TODOS: ConversationTodoState = { revision: 0, updatedAt: null, items: [] };
+const MAX_TODOS = 100;
+const MAX_TODO_TEXT = 500;
+
+function isTodoStatus(value: unknown): value is TodoStatus {
+  return typeof value === "string" && TODO_STATUSES.includes(value as TodoStatus);
+}
+
+export function parseConversationTodoState(value: unknown): ConversationTodoState {
+  if (!value || typeof value !== "object") return { ...EMPTY_TODOS, items: [] };
+  const raw = value as Record<string, unknown>;
+  const items = Array.isArray(raw.items)
+    ? raw.items.flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const candidate = item as Record<string, unknown>;
+        if (
+          typeof candidate.id !== "string" ||
+          typeof candidate.text !== "string" ||
+          !isTodoStatus(candidate.status)
+        ) {
+          return [];
+        }
+        return [{ id: candidate.id, text: candidate.text, status: candidate.status }];
+      })
+    : [];
+  return {
+    revision:
+      typeof raw.revision === "number" && Number.isSafeInteger(raw.revision) && raw.revision >= 0
+        ? raw.revision
+        : 0,
+    updatedAt:
+      typeof raw.updatedAt === "number" && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null,
+    items,
+  };
+}
+
+export function normaliseConversationTodoItems(
+  input: readonly ConversationTodoEditItem[],
+  createId: () => string = randomUUID,
+): ConversationTodoItem[] {
+  if (!Array.isArray(input)) throw new TodoValidationError("items must be an array.");
+  if (input.length > MAX_TODOS) {
+    throw new TodoValidationError(`A conversation can have at most ${MAX_TODOS} TODOs.`);
+  }
+
+  const usedIds = new Set<string>();
+  return input.map((item, index) => {
+    if (!item || typeof item !== "object") {
+      throw new TodoValidationError(`TODO ${index + 1} must be an object.`);
+    }
+    const text = typeof item.text === "string" ? item.text.trim().replace(/\s+/g, " ") : "";
+    if (!text) throw new TodoValidationError(`TODO ${index + 1} needs text.`);
+    if (text.length > MAX_TODO_TEXT) {
+      throw new TodoValidationError(`TODO ${index + 1} exceeds ${MAX_TODO_TEXT} characters.`);
+    }
+    const status = item.status ?? "pending";
+    if (!isTodoStatus(status)) {
+      throw new TodoValidationError(
+        `TODO ${index + 1} has an invalid status. Use ${TODO_STATUSES.join(", ")}.`,
+      );
+    }
+
+    const suppliedId = typeof item.id === "string" ? item.id.trim() : "";
+    let id =
+      suppliedId && suppliedId.length <= 128 && !usedIds.has(suppliedId) ? suppliedId : createId();
+    while (usedIds.has(id)) id = createId();
+    usedIds.add(id);
+    return { id, text, status };
+  });
+}
+
+function escapeMarkdownText(value: string): string {
+  return value.replace(/([\\[\]])/g, "\\$1");
+}
+
+export function renderConversationTodosMarkdown(items: readonly ConversationTodoItem[]): string {
+  if (items.length === 0) return "No TODOs.";
+  return items
+    .map((item) => {
+      const checked = item.status === "completed" ? "x" : " ";
+      const suffix = item.status === "in_progress" ? " _(in progress)_" : "";
+      return `- [${checked}] ${escapeMarkdownText(item.text)}${suffix}`;
+    })
+    .join("\n");
+}
+
+function defaultStorePath(sessionKey: string, agentId?: string): string {
+  const resolvedAgentId = agentId?.trim() || parseAgentIdFromKey(sessionKey) || "main";
+  return nodePath.join(getStateDir(), "agents", resolvedAgentId, "sessions", "sessions.json");
+}
+
+export function createTodoService(
+  options: {
+    store?: TodoSessionStore;
+    resolveStorePath?: (sessionKey: string, agentId?: string) => string;
+    now?: () => number;
+    createId?: () => string;
+  } = {},
+) {
+  const store = options.store ?? (SessionStore as unknown as TodoSessionStore);
+  const resolveStorePath = options.resolveStorePath ?? defaultStorePath;
+  const now = options.now ?? Date.now;
+  const createId = options.createId ?? randomUUID;
+
+  return {
+    view(sessionKey: string, agentId?: string): ConversationTodoState {
+      const entry = store.get(resolveStorePath(sessionKey, agentId), sessionKey);
+      return parseConversationTodoState(entry?.todos);
+    },
+
+    async edit(
+      sessionKey: string,
+      input: readonly ConversationTodoEditItem[],
+      options: { agentId?: string; expectedRevision?: number } = {},
+    ): Promise<ConversationTodoState> {
+      const items = normaliseConversationTodoItems(input, createId);
+      let nextState: ConversationTodoState | null = null;
+      const updated = await store.update(
+        resolveStorePath(sessionKey, options.agentId),
+        sessionKey,
+        async (entry) => {
+          const current = parseConversationTodoState(entry.todos);
+          if (
+            options.expectedRevision !== undefined &&
+            options.expectedRevision !== current.revision
+          ) {
+            throw new TodoRevisionConflictError(current);
+          }
+          nextState = {
+            revision: current.revision + 1,
+            updatedAt: now(),
+            items,
+          };
+          return { todos: nextState };
+        },
+      );
+      if (!updated || !nextState) {
+        throw new TodoSessionNotFoundError(
+          "The current conversation is not in the session store yet.",
+        );
+      }
+      return nextState;
+    },
+  };
+}
+
+export const todoService = createTodoService();
+
+export function todoResult(action: "view" | "edit", state: ConversationTodoState) {
+  return {
+    status: "ok" as const,
+    action,
+    ...state,
+    markdown: renderConversationTodosMarkdown(state.items),
+  };
+}

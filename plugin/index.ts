@@ -45,6 +45,7 @@ import { registerSearchAndEventsRpcs } from "./src/rpc/search-events.js";
 import { registerCompactionRpcs } from "./src/rpc/compaction.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
 import { registerObserveRpcs } from "./src/rpc/observe.js";
+import { registerTodoRpcs } from "./src/rpc/todo.js";
 
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
@@ -552,6 +553,8 @@ const teamOrchestration = {
 
     // compaction.summary (lazy read for the chat compaction divider).
     registerCompactionRpcs(api);
+    // todo.* reads/edits the conversation-scoped TODO list used by the web card.
+    registerTodoRpcs(api);
 
     // fold.* gateway methods moved to src/rpc/fold.ts.
     registerFoldRpcs(api);

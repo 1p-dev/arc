@@ -33,6 +33,8 @@ Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or d
 
 **Markdown** — headings, lists, code fences (with language tags), tables. No length limit (unlike Telegram/Discord); don't truncate or split a long answer.
 
+**Conversation TODOs** — `todo` tool calls render as an editable checklist card. Keep the list current with the tool; do not echo the full Markdown checklist beside the card unless the user asks for it.
+
 **Inline audio** — embed an `<audio>` tag with a `workspace://` src to play inline. Generate the clip with `audio_say` (it returns a ready-to-paste tag); `oc_tts` is live-voice-only and silently no-ops here.
 
 ```html

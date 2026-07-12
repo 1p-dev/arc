@@ -24,6 +24,17 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedSkills).toEqual(["x"]);
   });
 
+  it("keeps a live TODO edit when a stale lifecycle snapshot lands", () => {
+    const todos = {
+      revision: 2,
+      updatedAt: 10,
+      items: [{ id: "a", text: "Keep me", status: "pending" as const }],
+    };
+    const existing = { sessionId: "s1", updatedAt: 2, todos } as SessionEntry;
+    const snapshot = { sessionId: "s1", updatedAt: 1 } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(existing, snapshot).todos).toEqual(todos);
+  });
+
   it("lets the snapshot's NON-load fields win (updatedAt, sessionFile, ...)", () => {
     const existing = { sessionId: "s1", updatedAt: 1, loadedTools: ["a"] } as SessionEntry;
     const snapshot = {
@@ -152,6 +163,45 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     }));
 
     expect(SessionStore.get(storePath, KEY)?.loadedTools).toEqual(["web_search"]); // shrink honoured
+  });
+
+  it("preserves a mid-run TODO edit against a raw stale snapshot", async () => {
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "onboarding",
+      updatedAt: 1,
+    } as SessionEntry);
+    const stale = SessionStore.get(storePath, KEY)!;
+    const todos = {
+      revision: 1,
+      updatedAt: 2,
+      items: [{ id: "a", text: "Persist", status: "in_progress" as const }],
+    };
+    await SessionStore.update(storePath, KEY, async () => ({ todos, updatedAt: 2 }));
+
+    await SessionStore.mutate(
+      storePath,
+      KEY,
+      (existing) => ({ ...existing, ...stale, updatedAt: 3 }) as SessionEntry,
+    );
+
+    expect(SessionStore.get(storePath, KEY)?.todos).toEqual(todos);
+    expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
+  });
+
+  it("allows an intentional partial update to clear TODOs on conversation reset", async () => {
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "onboarding",
+      updatedAt: 1,
+      todos: {
+        revision: 1,
+        updatedAt: 1,
+        items: [{ id: "a", text: "Old conversation", status: "pending" }],
+      },
+    } as SessionEntry);
+
+    await SessionStore.update(storePath, KEY, async () => ({ todos: undefined }));
+
+    expect(SessionStore.get(storePath, KEY)?.todos).toBeUndefined();
   });
 
   it("upsert with preserveLoadState keeps a tool loaded between snapshot and persist", async () => {

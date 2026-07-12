@@ -323,6 +323,7 @@ const NANO_BASELINE = [
   "nano-platform-reference",  // pointer to `easy-system` when an agent needs platform context
   "nano-common-router",       // router-of-routers: common platform request -> the router to start at
   "nano-misc",                // tiny pointers for interrupt-driven skills (load-on-trigger, e.g. PENDING_FLOW_ASKS -> flow-ask-mediator)
+  "nano-todo",                // maintain a conversation TODO list for multi-step or changing work
 ];
 
 /** Nano-skills added for agents that touch platform configuration. */
@@ -367,7 +368,7 @@ const SECURITY = ["nano-agent-security"];
  * list via their own prompt-config.json so different customer-facing
  * bots can have different core instructions.
  */
-const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember", "nano-silent-reply"];
+const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember", "nano-silent-reply", "nano-todo"];
 
 /**
  * Default force-loaded skills per agent role/id.
@@ -474,6 +475,7 @@ const TOOLS_DISCOVERY_KERNEL = [
   // change model BEFORE hitting the wall. Tool body is throttled to 60s
   // per session, schema is empty `properties`.
   "oc_context_usage",
+  "todo",
 ];
 
 /**
@@ -636,6 +638,7 @@ export function getEffectiveToolsConfig(
 ): ToolsConfig {
   const tools = config.tools ?? { forceLoaded: [], hinted: [] };
   const configuredForce = stripDeprecatedForceLoadedToolNames(tools.forceLoaded);
+  const universallyRequired = agentId === "passthrough" ? [] : ["todo"];
   if (isSandbox) {
     const base = configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools("sandbox");
     // ADVERTISEMENT half of jailed reachability: a sandboxed agent has no
@@ -648,12 +651,17 @@ export function getEffectiveToolsConfig(
     // targeted at THIS agent (or its `support` group) are added.
     const dynamics = listToolsForAgent(agentId, "support").filter((n) => n.startsWith("sandbox_"));
     return {
-      forceLoaded: [...new Set([...base, ...dynamics])],
+      forceLoaded: [...new Set([...base, ...universallyRequired, ...dynamics])],
       hinted: [],
     };
   }
   return {
-    forceLoaded: configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools(agentId),
+    forceLoaded: [
+      ...new Set([
+        ...(configuredForce.length > 0 ? configuredForce : getDefaultForceLoadedTools(agentId)),
+        ...universallyRequired,
+      ]),
+    ],
     hinted: tools.hinted.length > 0 ? tools.hinted : getDefaultHintedTools(agentId),
   };
 }
@@ -699,7 +707,7 @@ export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, 
     : getDefaultForceLoadedSkills(agentId);
   const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
   const resolvedForce = skills.forceLoaded.length > 0
-    ? (isSandbox ? skills.forceLoaded : mergeBaselineNanoSkills(skills.forceLoaded))
+    ? (isSandbox ? [...new Set([...skills.forceLoaded, "nano-todo"])] : mergeBaselineNanoSkills(skills.forceLoaded))
     : defaultForce;
   return {
     forceLoaded: resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s)),

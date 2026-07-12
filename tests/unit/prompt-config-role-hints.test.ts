@@ -5,6 +5,8 @@ import {
   buildForgedSkillsConfig,
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
+  getEffectiveSkillsConfig,
+  getEffectiveToolsConfig,
   inferPromptConfigRoleHint,
   inferSkillsRoleHint,
 } from "../../plugin/src/prompt-config.js";
@@ -55,6 +57,23 @@ describe("prompt-config role inference", () => {
     expect(inferSkillsRoleHint({ agentId: "passthrough" })).toBe("passthrough");
     expect(getDefaultForceLoadedSkills("passthrough")).toEqual([]);
     expect(getDefaultHintedSkills("passthrough")).toEqual([]);
+  });
+
+  it("force-loads the nano TODO discipline for every active role", () => {
+    for (const role of ["main", "coordinator", "coder", "general", "sandbox"]) {
+      expect(getDefaultForceLoadedSkills(role)).toContain("nano-todo");
+    }
+  });
+
+  it("adds the TODO skill and tool to existing persisted overrides", () => {
+    const config = {
+      version: 2 as const,
+      skills: { forceLoaded: ["sandbox-agent-core"], hinted: [] },
+      tools: { forceLoaded: ["read"], hinted: [] },
+    };
+    expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-todo");
+    expect(getEffectiveToolsConfig(config, "support-bot", true).forceLoaded).toContain("todo");
+    expect(getEffectiveToolsConfig(config, "main", false).forceLoaded).toContain("todo");
   });
 
   it("gives workers lean hint defaults (WORKER_COMMON), not the legacy meta tail", () => {
