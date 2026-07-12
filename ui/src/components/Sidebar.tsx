@@ -979,8 +979,8 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
 type NavGroup = NavItem & { children?: NavItem[] };
 
 const navItems: NavGroup[] = [
-  { to: "/dashboard", label: "Dashboard", icon: Home },
   { to: "/", label: "New chat", icon: MessageSquare },
+  { to: "/dashboard", label: "Dashboard", icon: Home },
   { to: "/agents", label: "Agents", icon: MessageCircle },
   {
     to: "/automations",
@@ -1290,7 +1290,7 @@ export default function Sidebar() {
   // pb-1 (not py-2's 8px) so the agent-scope row below the nav sits the
   // same 4px (space-y-1) gap the nav items keep between themselves.
   const navSection = (
-      <nav className={`${collapsed && !mobileOpen ? "py-3 px-1 space-y-1.5" : "pt-1 pb-1 pl-3 space-y-1"} shrink-0`}>
+      <nav className={`${collapsed && !mobileOpen ? "pt-1.5 pb-3 px-1 space-y-1.5" : "pt-1 pb-1 pl-3 space-y-1"} shrink-0`}>
         {/* Expanded: "New chat" is NOT in this (scrolling) list -- it renders
             as the pinned newChatRow above the scroller so it stays at the top
             however deep the chat list is scrolled. (CSS sticky can't do this:
