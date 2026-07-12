@@ -7,6 +7,7 @@ import {
   Loader2,
   MonitorSmartphone,
   RefreshCw,
+  ShieldCheck,
   ShieldOff,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -16,7 +17,12 @@ import { useGateway } from "@/gateway/hooks";
 import { loadOrCreateDeviceIdentity, clearAllDeviceTokens } from "@/gateway/device-identity";
 import { createSidecarApi } from "@/gateway/sidecarApi";
 import { saveConfig, defaultConfig, loadConfig, getSidecarUrl, isDirectMode } from "@/gateway/settings";
-import { INACTIVE_DEVICE_DAYS, isInactiveDevice, lastUsedMs } from "@/pages/devices-utils";
+import {
+  INACTIVE_DEVICE_DAYS,
+  isInactiveDevice,
+  isRevocableOtherDevice,
+  lastUsedMs,
+} from "@/pages/devices-utils";
 
 /** Per-role token summary as returned in device.pair.list (raw token redacted). */
 interface DeviceTokenSummary {
@@ -37,12 +43,14 @@ interface PairedDevice {
   createdAtMs?: number;
   approvedAtMs?: number;
   tokens?: Record<string, DeviceTokenSummary>;
+  reserved?: boolean;
 }
 
 const PAGE_SIZE = 15;
 const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 
 function deviceLabel(d: PairedDevice): string {
+  if (d.reserved) return d.displayName || "Easy system device";
   return d.displayName || d.platform || `Device ${d.deviceId.slice(0, 8)}`;
 }
 
@@ -134,10 +142,14 @@ export default function Devices() {
     () => devices.find((d) => d.deviceId === thisDeviceId) ?? null,
     [devices, thisDeviceId],
   );
+  const reservedDevices = useMemo(
+    () => devices.filter((d) => d.reserved === true && d.deviceId !== thisDeviceId),
+    [devices, thisDeviceId],
+  );
   const otherDevices = useMemo(
     () =>
       devices
-        .filter((d) => d.deviceId !== thisDeviceId)
+        .filter((d) => isRevocableOtherDevice(d, thisDeviceId))
         .sort((a, b) => lastUsedMs(b) - lastUsedMs(a)),
     [devices, thisDeviceId],
   );
@@ -148,11 +160,19 @@ export default function Devices() {
 
   const removeDevice = useCallback(
     async (device: PairedDevice) => {
+      if (device.reserved) {
+        throw new Error("Reserved system devices cannot be revoked");
+      }
       const roles = device.roles?.length ? device.roles : ["operator"];
       for (const role of roles) {
         await gateway.request("device.token.revoke", { deviceId: device.deviceId, role });
       }
-      await gateway.request("device.pair.remove", { deviceId: device.deviceId });
+      const removeResult = await gateway.request("device.pair.remove", {
+        deviceId: device.deviceId,
+      });
+      if (!removeResult.ok) {
+        throw new Error(removeResult.error?.message ?? "Could not remove device");
+      }
       // Phase 2 cascade: also kill the device's sidecar session so it cannot mint
       // fresh bootstrap tokens and silently re-pair. Best-effort.
       try {
@@ -196,6 +216,10 @@ export default function Devices() {
 
   const revoke = useCallback(
     async (device: PairedDevice) => {
+      if (device.reserved) {
+        toast.error("Reserved system devices cannot be revoked");
+        return;
+      }
       const isSelf = device.deviceId === thisDeviceId;
       const label = deviceLabel(device);
       const ok = window.confirm(
@@ -280,8 +304,8 @@ export default function Devices() {
           <div className="space-y-1">
             <h1 className="text-2xl font-bold text-foreground tracking-tight">Devices</h1>
             <p className="text-sm text-muted-foreground">
-              Browsers and apps paired with this instance, each with its own revocable
-              token. {devices.length > 0 ? `${devices.length} paired.` : ""}
+              Devices paired with this instance, including protected system connections.{" "}
+              {devices.length > 0 ? `${devices.length} paired.` : ""}
             </p>
           </div>
           <button
@@ -345,6 +369,35 @@ export default function Devices() {
             </div>
           </div>
         )}
+
+        {reservedDevices.map((device) => (
+          <div
+            key={device.deviceId}
+            className="rounded-xl border-2 border-border bg-muted/30 p-3 sm:p-4"
+          >
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <div className="w-9 h-9 rounded-lg bg-muted flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-5 h-5 text-muted-foreground" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-semibold text-foreground truncate">
+                    {deviceLabel(device)}
+                  </span>
+                  <span className="text-[10px] font-semibold px-1.5 py-px rounded bg-muted-foreground text-background shrink-0">
+                    SYSTEM DEVICE
+                  </span>
+                  <span className="text-[10px] font-medium px-1.5 py-px rounded bg-primary/10 text-primary shrink-0">
+                    Reserved
+                  </span>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Coordinator and local gateway operations · Cannot be revoked
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
 
         {loading && devices.length === 0 ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground p-6">

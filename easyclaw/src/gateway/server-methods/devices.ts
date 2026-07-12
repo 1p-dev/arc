@@ -10,6 +10,7 @@ import {
   rotateDeviceToken,
   summarizeDeviceTokens,
 } from "../../infra/device-pairing.js";
+import { loadOrCreateDeviceIdentity } from "../../infra/device-identity.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
 import {
@@ -26,14 +27,25 @@ import {
 import type { GatewayRequestHandlers } from "./types.js";
 
 const DEVICE_TOKEN_ROTATION_DENIED_MESSAGE = "device token rotation denied";
+const RESERVED_DEVICE_MUTATION_DENIED_MESSAGE = "reserved system device cannot be revoked";
+
+function resolveReservedGatewayDeviceId(): string {
+  return loadOrCreateDeviceIdentity().deviceId;
+}
+
+function isReservedGatewayDevice(deviceId: string, reservedDeviceId: string): boolean {
+  return deviceId.trim() === reservedDeviceId;
+}
 
 function redactPairedDevice(
-  device: { tokens?: Record<string, DeviceAuthToken> } & Record<string, unknown>,
+  device: { deviceId: string; tokens?: Record<string, DeviceAuthToken> } & Record<string, unknown>,
+  reservedDeviceId: string,
 ) {
   const { tokens, approvedScopes: _approvedScopes, ...rest } = device;
   return {
     ...rest,
     tokens: summarizeDeviceTokens(tokens),
+    reserved: isReservedGatewayDevice(device.deviceId, reservedDeviceId),
   };
 }
 
@@ -66,11 +78,12 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     const list = await listDevicePairing();
+    const reservedDeviceId = resolveReservedGatewayDeviceId();
     respond(
       true,
       {
         pending: list.pending,
-        paired: list.paired.map((device) => redactPairedDevice(device)),
+        paired: list.paired.map((device) => redactPairedDevice(device, reservedDeviceId)),
       },
       undefined,
     );
@@ -117,7 +130,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
       },
       { dropIfSlow: true },
     );
-    respond(true, { requestId, device: redactPairedDevice(approved.device) }, undefined);
+    respond(
+      true,
+      {
+        requestId,
+        device: redactPairedDevice(approved.device, resolveReservedGatewayDeviceId()),
+      },
+      undefined,
+    );
   },
   "device.pair.reject": async ({ params, respond, context }) => {
     if (!validateDevicePairRejectParams(params)) {
@@ -166,6 +186,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     const { deviceId } = params as { deviceId: string };
+    if (isReservedGatewayDevice(deviceId, resolveReservedGatewayDeviceId())) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE),
+      );
+      return;
+    }
     const removed = await removePairedDevice(deviceId);
     if (!removed) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId"));
@@ -281,6 +309,14 @@ export const deviceHandlers: GatewayRequestHandlers = {
       return;
     }
     const { deviceId, role } = params as { deviceId: string; role: string };
+    if (isReservedGatewayDevice(deviceId, resolveReservedGatewayDeviceId())) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, RESERVED_DEVICE_MUTATION_DENIED_MESSAGE),
+      );
+      return;
+    }
     const entry = await revokeDeviceToken({ deviceId, role });
     if (!entry) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "unknown deviceId/role"));

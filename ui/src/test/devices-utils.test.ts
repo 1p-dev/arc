@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { INACTIVE_DEVICE_WINDOW_MS, isInactiveDevice, lastUsedMs } from "@/pages/devices-utils";
+import {
+  INACTIVE_DEVICE_WINDOW_MS,
+  isInactiveDevice,
+  isRevocableOtherDevice,
+  lastUsedMs,
+} from "@/pages/devices-utils";
 
 const NOW_MS = Date.UTC(2026, 6, 12);
 
@@ -39,5 +44,11 @@ describe("device activity", () => {
 
   it("treats a device with no timestamps as inactive", () => {
     expect(isInactiveDevice({}, NOW_MS)).toBe(true);
+  });
+
+  it("excludes the current and reserved system devices from revoke targets", () => {
+    expect(isRevocableOtherDevice({ deviceId: "current" }, "current")).toBe(false);
+    expect(isRevocableOtherDevice({ deviceId: "system", reserved: true }, "current")).toBe(false);
+    expect(isRevocableOtherDevice({ deviceId: "browser" }, "current")).toBe(true);
   });
 });

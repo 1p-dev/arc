@@ -14,6 +14,18 @@ interface DeviceActivity {
   >;
 }
 
+interface DeviceReservation {
+  deviceId: string;
+  reserved?: boolean;
+}
+
+export function isRevocableOtherDevice(
+  device: DeviceReservation,
+  currentDeviceId: string | null,
+): boolean {
+  return device.deviceId !== currentDeviceId && device.reserved !== true;
+}
+
 export function lastUsedMs(device: DeviceActivity): number {
   let mostRecentMs = 0;
   for (const token of Object.values(device.tokens ?? {})) {
