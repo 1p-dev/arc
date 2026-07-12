@@ -78,6 +78,10 @@ import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "./tools/save-memory.js";
 import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
 import { createProjectListTool } from "./tools/project-list.js";
+import { createProjectMembershipTool } from "./tools/project-membership.js";
+import { createProjectGetTool } from "./tools/project-get.js";
+import { createProjectCurrentTool } from "./tools/project-current.js";
+import { createProjectAdminTool } from "./tools/project-admin.js";
 import {
   createMemorySystemDeleteTool,
   createMemorySystemListTool,
@@ -320,6 +324,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- Workspace management (agent tools) ---
   api.registerTool((ctx: any) => createWorkspaceCreateTool(ctx.sessionKey));
   api.registerTool(() => createProjectListTool());
+  api.registerTool((ctx: any) => createProjectGetTool(ctx.sessionKey));
+  api.registerTool((ctx: any) => createProjectCurrentTool(ctx.sessionKey));
+  api.registerTool(() => createProjectAdminTool());
+  api.registerTool((ctx: any) => createProjectMembershipTool(ctx.sessionKey));
   api.registerTool((_ctx: any) => createWorkspaceListTool());
   api.registerTool((_ctx: any) => createWorkspaceGetTool());
   api.registerTool((_ctx: any) => createWorkspaceDeleteTool());
@@ -349,7 +357,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((_ctx: any) => createWorkspaceCloudHistoryTool());
 
   // --- Unified context search (non-sandboxed agents only) ---
-  api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir));
+  api.registerTool((ctx: any) => createContextSearchTool(ctx.agentId, ctx.workspaceDir, ctx.sessionKey));
 
   // --- files_search: sandbox-safe workspace-local search ---
   // Dedicated tool for customer-facing / sandboxed agents. Only returns

@@ -8,7 +8,8 @@ export type EntityType =
   | "workspace"
   | "job"
   | "flow"
-  | "flowProvider";
+  | "flowProvider"
+  | "projects";
 
 export interface Selection {
   agents?: "all" | string[];
@@ -18,6 +19,7 @@ export interface Selection {
   jobs?: "all" | string[];
   flows?: "all" | string[];
   flowProviders?: "all" | string[];
+  projects?: "all" | string[];
 }
 
 export interface ExportFlags {

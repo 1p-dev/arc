@@ -38,3 +38,20 @@ export type ProjectsChangedEvent = {
   entityId?: string;
   projectIds?: string[];
 };
+
+export type ProjectsBackupState = {
+  schemaVersion: 1;
+  projects: Array<{
+    id: string;
+    name: string;
+    description: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  links: ProjectLink[];
+  sessions: Array<{
+    sessionKey: string;
+    projectId: string;
+    updatedAt: string;
+  }>;
+};

@@ -957,7 +957,6 @@ export function useSessionGroup(
     const stream = getOrchestrationEventStream(gw);
     const unsub = stream.subscribe((event) => onEventRef.current(event));
     return unsub;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gw]);
 
   return group;
@@ -1203,6 +1202,7 @@ export function useRecentSessions(
   agents: { id: string }[],
   agentId: string,
   allAgents: boolean,
+  projectId?: string,
 ): {
   sessions: TaggedSessionRow[];
   loading: boolean;
@@ -1211,6 +1211,7 @@ export function useRecentSessions(
   const gw = useContext(GatewayContext);
   const [sessions, setSessions] = useState<TaggedSessionRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadedProjectId, setLoadedProjectId] = useState<string | undefined>(undefined);
   const fetchRef = useRef(0);
 
   const targetAgent = allAgents ? undefined : agentId;
@@ -1227,6 +1228,7 @@ export function useRecentSessions(
 
     gw.request("session_index.list", {
       ...(targetAgent ? { agentId: targetAgent } : {}),
+      ...(projectId ? { projectId } : {}),
       limit: RECENT_SESSIONS_LIMIT,
       orderBy: "lastTextAt",
       order: "desc",
@@ -1240,15 +1242,17 @@ export function useRecentSessions(
         if (!res.ok || !res.payload) { setSessions([]); setLoading(false); return; }
         const payload = res.payload as SessionIndexListResult;
         setSessions((payload.sessions ?? []).map(indexRowToTagged));
+        setLoadedProjectId(projectId);
         setLoading(false);
       },
       () => {
         if (id !== fetchRef.current) return;
         setSessions([]);
+        setLoadedProjectId(projectId);
         setLoading(false);
       },
     );
-  }, [gw, agents.length, targetAgent]);
+  }, [gw, agents.length, targetAgent, projectId]);
 
   useEffect(() => {
     doFetch();
@@ -1258,7 +1262,12 @@ export function useRecentSessions(
     return unsub;
   }, [gw, doFetch]);
 
-  return { sessions, loading, refetch: doFetch };
+  const scopeReady = loadedProjectId === projectId;
+  return {
+    sessions: scopeReady ? sessions : [],
+    loading: loading || !scopeReady,
+    refetch: doFetch,
+  };
 }
 
 /** One message in a session's tail preview (mirrors the gateway type). */

@@ -8,6 +8,7 @@ export {
   deleteLinksForEntity,
   deleteProject,
   ensureEntityLinked,
+  exportProjectsBackupState,
   flowProjectEntityId,
   getProject,
   getSessionProjectId,
@@ -17,6 +18,7 @@ export {
   listProjectsForEntity,
   projectMembershipSet,
   reconcileProjectEntityIds,
+  restoreProjectsBackupState,
   resolveCreationProjectIds,
   resolveProjectIdByIdOrName,
   setEntityProjects,
@@ -28,5 +30,6 @@ export {
   type ProjectEntityType,
   type ProjectLink,
   type ProjectLinkCounts,
+  type ProjectsBackupState,
 } from "../projects/store.js";
 export { onProjectsChanged, type ProjectsChangedEvent } from "../projects/events.js";

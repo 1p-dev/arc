@@ -10,6 +10,7 @@ import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { useOperatorInbox } from "@/gateway/jobsApi";
+import { useProject } from "@/contexts/ProjectContext";
 
 const PAGE_SIZE = 20;
 
@@ -89,7 +90,14 @@ export default function ActivityPage() {
   useAssistDefinition(ACTIVITY_ASSIST_DEF, "page");
   const navigate = useNavigate();
   const { query } = useHeaderSearch();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectId = projectsEnabled ? selectedProjectId : undefined;
   const [page, setPage] = useState(0);
+  const [pageProjectId, setPageProjectId] = useState(projectId);
+  if (pageProjectId !== projectId) {
+    setPageProjectId(projectId);
+    setPage(0);
+  }
   const offset = page * PAGE_SIZE;
   const { messages: allMessages, total, loading, markRead } = useOperatorInbox({
     limit: PAGE_SIZE,
@@ -100,6 +108,7 @@ export default function ActivityPage() {
     // The Messages page fuzzy-searches and renders the full body, so opt out
     // of preview mode to receive it (the bell/dashboard stay on previews).
     preview: false,
+    projectId,
   });
 
   // Client-side filtering by header search

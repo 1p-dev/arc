@@ -20,7 +20,9 @@ export type EntityType =
   | "workspace"
   | "job"
   | "flow"
-  | "flowProvider";
+  | "flowProvider"
+  // One logical snapshot of the Projects-owned tables in easy.db.
+  | "projects";
 
 export interface Selection {
   agents?: "all" | string[];
@@ -32,6 +34,7 @@ export interface Selection {
   jobs?: "all" | string[];
   flows?: "all" | string[];
   flowProviders?: "all" | string[];
+  projects?: "all" | string[];
 }
 
 /**
@@ -47,6 +50,7 @@ export const SELECTION_KEY_BY_TYPE = {
   job: "jobs",
   flow: "flows",
   flowProvider: "flowProviders",
+  projects: "projects",
 } as const satisfies Record<EntityType, keyof Selection>;
 
 export interface ExportFlags {

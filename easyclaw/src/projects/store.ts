@@ -10,10 +10,17 @@ import {
   type Project,
   type ProjectEntityType,
   type ProjectLink,
+  type ProjectsBackupState,
 } from "./types.js";
 
 export { DEFAULT_PROJECT_ID, PASSTHROUGH_AGENT_ID, PROJECT_ENTITY_TYPES } from "./types.js";
-export type { Project, ProjectEntityType, ProjectLink, ProjectLinkCounts } from "./types.js";
+export type {
+  Project,
+  ProjectEntityType,
+  ProjectLink,
+  ProjectLinkCounts,
+  ProjectsBackupState,
+} from "./types.js";
 
 type ProjectRow = {
   id: string;
@@ -525,4 +532,122 @@ export function resolveCreationProjectIds(params: {
 
 export function flowProjectEntityId(workspaceId: string, flowName: string): string {
   return `${workspaceId.trim()}::${flowName.trim()}`;
+}
+
+/** Export only the Projects-owned tables from easy.db. Other present or future
+ * easy.db subsystems deliberately do not travel with a Projects backup. */
+export function exportProjectsBackupState(): ProjectsBackupState {
+  const db = getEasyDb();
+  const projects = db.prepare(
+    "SELECT id, name, description, created_at, updated_at FROM projects ORDER BY created_at, id",
+  ).all() as Array<{
+    id: string;
+    name: string;
+    description: string | null;
+    created_at: string;
+    updated_at: string;
+  }>;
+  const links = db.prepare(
+    `SELECT project_id, entity_type, entity_id, created_at
+       FROM project_links ORDER BY project_id, entity_type, entity_id`,
+  ).all() as Array<{
+    project_id: string;
+    entity_type: string;
+    entity_id: string;
+    created_at: string;
+  }>;
+  const sessions = db.prepare(
+    "SELECT session_key, project_id, updated_at FROM session_projects ORDER BY session_key",
+  ).all() as Array<{ session_key: string; project_id: string; updated_at: string }>;
+  return {
+    schemaVersion: 1,
+    projects: projects.map((row) => ({
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })),
+    links: links.map((row) => ({
+      projectId: row.project_id,
+      entityType: assertProjectEntityType(row.entity_type),
+      entityId: row.entity_id,
+      createdAt: row.created_at,
+    })),
+    sessions: sessions.map((row) => ({
+      sessionKey: row.session_key,
+      projectId: row.project_id,
+      updatedAt: row.updated_at,
+    })),
+  };
+}
+
+/** Atomically replace the Projects-owned tables from a validated logical
+ * snapshot. SQLite rolls the deletion and every insert back together if any
+ * row is invalid, so an interrupted/failed restore leaves the live state intact. */
+export function restoreProjectsBackupState(state: ProjectsBackupState): void {
+  if (!state || state.schemaVersion !== 1 || !Array.isArray(state.projects) ||
+      !Array.isArray(state.links) || !Array.isArray(state.sessions)) {
+    throw new Error("invalid_projects_backup");
+  }
+  const projectIds = new Set<string>();
+  for (const project of state.projects) {
+    const id = nonEmpty(project?.id, "project_id_required");
+    nonEmpty(project?.name, "project_name_required");
+    nonEmpty(project?.createdAt, "project_created_at_required");
+    nonEmpty(project?.updatedAt, "project_updated_at_required");
+    projectIds.add(id);
+  }
+  if (!projectIds.has(DEFAULT_PROJECT_ID)) throw new Error("default_project_missing");
+  for (const link of state.links) {
+    if (!projectIds.has(nonEmpty(link?.projectId, "project_id_required"))) {
+      throw new Error("project_link_project_missing");
+    }
+    const entityType = assertProjectEntityType(link?.entityType);
+    const entityId = nonEmpty(link?.entityId, "project_entity_id_required");
+    if (isDerivedAgent(entityType, entityId)) throw new Error("project_entity_membership_immutable");
+    nonEmpty(link?.createdAt, "project_link_created_at_required");
+  }
+  for (const session of state.sessions) {
+    nonEmpty(session?.sessionKey, "session_key_required");
+    if (!projectIds.has(nonEmpty(session?.projectId, "project_id_required"))) {
+      throw new Error("session_project_missing");
+    }
+    nonEmpty(session?.updatedAt, "session_project_updated_at_required");
+  }
+
+  const db = getEasyDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec("DELETE FROM session_projects; DELETE FROM project_links; DELETE FROM projects;");
+    const insertProject = db.prepare(
+      "INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    );
+    for (const project of state.projects) {
+      insertProject.run(
+        project.id.trim(),
+        project.name.trim(),
+        project.description?.trim() || null,
+        project.createdAt.trim(),
+        project.updatedAt.trim(),
+      );
+    }
+    const insertLink = db.prepare(
+      "INSERT INTO project_links (project_id, entity_type, entity_id, created_at) VALUES (?, ?, ?, ?)",
+    );
+    for (const link of state.links) {
+      insertLink.run(link.projectId.trim(), link.entityType, link.entityId.trim(), link.createdAt.trim());
+    }
+    const insertSession = db.prepare(
+      "INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)",
+    );
+    for (const session of state.sessions) {
+      insertSession.run(session.sessionKey.trim(), session.projectId.trim(), session.updatedAt.trim());
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  emitProjectsChanged({ action: "restore" });
 }

@@ -18,6 +18,7 @@ import {
   deleteLinksForEntity,
   deleteProject,
   ensureEntityLinked,
+  exportProjectsBackupState,
   flowProjectEntityId,
   getProject,
   getSessionProjectId,
@@ -27,6 +28,7 @@ import {
   listProjectsForEntity,
   projectMembershipSet,
   reconcileProjectEntityIds,
+  restoreProjectsBackupState,
   resolveCreationProjectIds,
   resolveProjectIdByIdOrName,
   setEntityProjects,
@@ -238,5 +240,35 @@ describe("easy.db Projects store", () => {
     expect(flowProjectEntityId(" workspace-1 ", " Daily brief ")).toBe(
       "workspace-1::Daily brief",
     );
+  });
+
+  it("round-trips every Projects-owned easy.db table as one logical snapshot", () => {
+    const project = createProject({ name: "Backed Up" });
+    linkEntity("workspace", "workspace-a", project.id);
+    linkEntity("job", "job-a", project.id);
+    setSessionProjectId("agent:main:aa:backup", project.id);
+    const snapshot = exportProjectsBackupState();
+
+    createProject({ name: "Created Later" });
+    setEntityProjects("workspace", "workspace-a", [DEFAULT_PROJECT_ID]);
+    setSessionProjectId("agent:main:aa:backup", DEFAULT_PROJECT_ID);
+    restoreProjectsBackupState(snapshot);
+
+    expect(listProjects().map((item) => item.name)).toEqual(["Default", "Backed Up"]);
+    expect(bulkMembership("workspace")["workspace-a"]).toEqual([project.id]);
+    expect(bulkMembership("job")["job-a"]).toEqual([project.id]);
+    expect(getSessionProjectId("agent:main:aa:backup")).toBe(project.id);
+    expect(exportProjectsBackupState()).toEqual(snapshot);
+  });
+
+  it("rolls a failed Projects restore back without leaving easy.db half-empty", () => {
+    const project = createProject({ name: "Keep Me" });
+    linkEntity("workspace", "workspace-a", project.id);
+    const before = exportProjectsBackupState();
+    const broken = structuredClone(before);
+    broken.projects.push({ ...broken.projects[0]! });
+
+    expect(() => restoreProjectsBackupState(broken)).toThrow(/unique constraint/i);
+    expect(exportProjectsBackupState()).toEqual(before);
   });
 });

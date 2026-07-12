@@ -54,6 +54,16 @@ import {
   type FoldSearchResult,
 } from "./fold-client.js";
 import { gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
+import {
+  flowProjectEntityId,
+  getSessionProjectId,
+  projectMembershipSet,
+} from "../projects.js";
+import { sessionIndexProjectMembershipSet } from "../session-index.js";
+import {
+  filterSearchHitsForProject,
+  type ProjectSearchMembership,
+} from "../rpc/search-events.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -183,6 +193,41 @@ type UnifiedResult = {
   sections?: Array<{ range: string; score?: number }>;
 };
 
+export type ProjectContextSearchScope = ProjectSearchMembership & {
+  projectId: string;
+  flows: Set<string>;
+};
+
+/** Resolve the current chat's project once, then reuse the same membership
+ * snapshot across every entity-backed provider in a context_search call. */
+export function buildProjectContextSearchScope(projectId: string): ProjectContextSearchScope {
+  return {
+    projectId,
+    agents: projectMembershipSet(projectId, "agent"),
+    workspaces: projectMembershipSet(projectId, "workspace"),
+    jobs: projectMembershipSet(projectId, "job"),
+    sessions: sessionIndexProjectMembershipSet(projectId),
+    flows: projectMembershipSet(projectId, "flow"),
+  };
+}
+
+export function projectScopeIncludesFlow(
+  scope: ProjectContextSearchScope,
+  workspaceId: string | undefined,
+  flowName: string,
+): boolean {
+  return typeof workspaceId === "string" &&
+    scope.flows.has(flowProjectEntityId(workspaceId, flowName));
+}
+
+export function projectScopeIncludesRuntimeHit(
+  scope: ProjectContextSearchScope,
+  hit: FlowRuntimeHit,
+): boolean {
+  if (hit.kind === "provider") return scope.workspaces.has(hit.workspaceId);
+  return projectScopeIncludesFlow(scope, hit.workspaceId, hit.flowName);
+}
+
 // ---------------------------------------------------------------------------
 // Tool factory
 // ---------------------------------------------------------------------------
@@ -190,12 +235,13 @@ type UnifiedResult = {
 export function createContextSearchTool(
   agentId: string,
   workspaceDir?: string,
+  sessionKey?: string,
 ) {
   return {
     name: "context_search",
     label: "Context Search",
     description:
-      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, Flowdown flow source matching, Flowdown runtime matching (registered event providers + trigger subscriptions), and Forge gallery templates. One call, all sources, parallel execution.",
+      "Unified search across all sources: Fold (semantic), FTS5 (jobs, tasks, sessions, messages, files, agents, skills), skill matching, Flowdown flow source matching, Flowdown runtime matching (registered event providers + trigger subscriptions), and Forge gallery templates. Entity-backed results are limited to the current chat's project. One call, all sources, parallel execution.",
     parameters: {
       type: "object",
       properties: {
@@ -338,7 +384,12 @@ export function createContextSearchTool(
           return handleSources(agentId);
         }
 
-        return handleSearch(agentId, p, workspaceDir);
+        return handleSearch(
+          agentId,
+          p,
+          workspaceDir,
+          sessionKey ? getSessionProjectId(sessionKey) : undefined,
+        );
       } catch (error) {
         return formatError((error as Error).message);
       }
@@ -574,6 +625,7 @@ export async function handleSearch(
   agentId: string,
   params: ContextSearchParams,
   workspaceDir?: string,
+  projectId?: string,
 ): Promise<string> {
   const startTime = performance.now();
   const firstRun = await ensureSourcesSynced();
@@ -675,6 +727,7 @@ export async function handleSearch(
   }
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
+  const projectScope = projectId ? buildProjectContextSearchScope(projectId) : undefined;
 
   // Resolve the agent's effective hint list once per call -- searchSkills
   // applies a small nudge to hinted skills so near-tie matches surface the
@@ -742,10 +795,15 @@ export async function handleSearch(
         label: "fts5",
         timeoutMs: fts5TimeoutMs,
         gated: true,
-        promise: searchFts5(keywords, types, limits.fts5, after, before, {
-          timeoutMs: fts5TimeoutMs,
-          admitWithinMs,
-        }),
+        promise: searchFts5(
+          keywords,
+          types,
+          limits.fts5,
+          after,
+          before,
+          { timeoutMs: fts5TimeoutMs, admitWithinMs },
+          projectScope,
+        ),
       });
     }
 
@@ -772,7 +830,7 @@ export async function handleSearch(
         bucketIdx: idx,
         label: "flows",
         timeoutMs,
-        promise: searchFlowsProvider(keywords, limits.flows, workspaceDir, agentId),
+        promise: searchFlowsProvider(keywords, limits.flows, workspaceDir, agentId, projectScope),
       });
     }
 
@@ -781,7 +839,7 @@ export async function handleSearch(
         bucketIdx: idx,
         label: "triggers",
         timeoutMs,
-        promise: searchTriggersProvider(keywords, limits.triggers),
+        promise: searchTriggersProvider(keywords, limits.triggers, projectScope),
       });
     }
 
@@ -802,7 +860,7 @@ export async function handleSearch(
         bucketIdx: idx,
         label: "agents",
         timeoutMs,
-        promise: searchAgentsProvider(keywords, limits.agents),
+        promise: searchAgentsProvider(keywords, limits.agents, projectScope),
       });
     }
 
@@ -906,6 +964,7 @@ async function searchFts5(
   after?: string,
   before?: string,
   gateOpts?: GateRunOptions,
+  projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -922,12 +981,16 @@ async function searchFts5(
     {
       q: keywords,
       filter,
-      limit,
+      limit: projectScope ? Math.min(Math.max(limit * 4, limit), 200) : limit,
     },
     gateOpts,
   );
 
-  return result.hits
+  const hits = projectScope
+    ? filterSearchHitsForProject(result.hits, projectScope).slice(0, limit)
+    : result.hits;
+
+  return hits
     .map((hit) => {
       const docType = (hit.type as string) ?? "";
       const path = buildFts5Path(hit, docType);
@@ -983,6 +1046,7 @@ async function searchFlowsProvider(
   limit: number,
   workspaceDir: string,
   agentId: string,
+  projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
   // Also search the default workspace's flows as a shared/global library.
   // Agent-local hits get a boost inside searchFlows().
@@ -1009,7 +1073,13 @@ async function searchFlowsProvider(
     limit,
   );
 
-  return results.map((f: SearchableFlow) => {
+  return results
+    .filter((flow) => !projectScope || projectScopeIncludesFlow(
+      projectScope,
+      flow.workspaceId,
+      flow.name,
+    ))
+    .map((f: SearchableFlow) => {
     const scope = f.isAgentLocal ? "agent" : "global";
     // Direct-callable flows: surface the call signature in the path
     // so a consuming agent reading the result sees both the flow name
@@ -1027,14 +1097,23 @@ async function searchFlowsProvider(
       path: `${f.name}${callTag} [${scope}${wsTag}] -> ${f.path}`,
       snippet: truncate(f.description || fallbackSnippet, 220),
     };
-  });
+    });
 }
 
 async function searchTriggersProvider(
   keywords: string,
   limit: number,
+  projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
-  const hits = await searchFlowRuntime(keywords, {}, limit);
+  const rawHits = await searchFlowRuntime(
+    keywords,
+    {},
+    projectScope ? Math.min(Math.max(limit * 4, limit), 200) : limit,
+  );
+  const hits = rawHits.filter((hit) => {
+    if (!projectScope) return true;
+    return projectScopeIncludesRuntimeHit(projectScope, hit);
+  }).slice(0, limit);
   return hits.map((h: FlowRuntimeHit) => {
     // Full workspaceId rather than an 8-char prefix -- agents reading the
     // hit often need it verbatim for follow-up calls (flow_describe,
@@ -1072,6 +1151,7 @@ async function searchTriggersProvider(
 async function searchAgentsProvider(
   keywords: string,
   limit: number,
+  projectScope?: ProjectContextSearchScope,
 ): Promise<UnifiedResult[]> {
   const { tokenise, SYNONYMS, scoreAgent } = await import("../forge-templates.js");
   const { isAgentSandboxed } = await import("../agent-sandbox.js");
@@ -1083,6 +1163,7 @@ async function searchAgentsProvider(
 
   const scored: Array<{ profile: AgentProfile; score: number }> = [];
   for (const p of profiles) {
+    if (projectScope && !projectScope.agents.has(p.agentId)) continue;
     // Don't surface coordinators/orchestrators as work targets.
     if (p.role === "coordinator" || p.role === "orchestrator") continue;
     // Don't surface sandboxed (public/customer-facing) agents as work

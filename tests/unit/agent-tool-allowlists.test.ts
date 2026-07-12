@@ -78,14 +78,29 @@ const OPERATOR_LIFECYCLE = [
 ] as const;
 
 describe("agent tool allowlists", () => {
-  describe("project discovery", () => {
-    it("is available to every active internal role but never support or sandbox", () => {
-      expect(TOOLS_ANY_ACTIVE).toContain("project_list");
-      expect(MAIN_EXTRA_TOOLS).toContain("project_list");
-      expect(COORDINATOR_TOOLS).toContain("project_list");
-      expect(WORKER_TOOLS).toContain("project_list");
-      expect(SUPPORT_TOOLS).not.toContain("project_list");
-      expect(SANDBOX_BUILTINS).not.toContain("project_list");
+  describe("project toolsets", () => {
+    it("gives inspection/navigation to active roles and full administration only to main", () => {
+      for (const tool of ["project_list", "project_get", "project_current"]) {
+        expect(TOOLS_ANY_ACTIVE).toContain(tool);
+        expect(MAIN_EXTRA_TOOLS).toContain(tool);
+        expect(COORDINATOR_TOOLS).toContain(tool);
+        expect(WORKER_TOOLS).toContain(tool);
+        expect(SUPPORT_TOOLS).not.toContain(tool);
+        expect(SANDBOX_BUILTINS).not.toContain(tool);
+      }
+      expect(MAIN_EXTRA_TOOLS).toContain("project_admin");
+      expect(MAIN_EXTRA_TOOLS).toContain("project_membership");
+      expect(COORDINATOR_TOOLS).not.toContain("project_admin");
+      expect(COORDINATOR_TOOLS).not.toContain("project_membership");
+      expect(WORKER_TOOLS).not.toContain("project_admin");
+      expect(WORKER_TOOLS).not.toContain("project_membership");
+      expect(SUPPORT_TOOLS).not.toContain("project_membership");
+      expect(getToolset("project-set")?.tools).toEqual([
+        "project_list", "project_get", "project_current",
+      ]);
+      expect(getToolset("project-admin-set")?.tools).toEqual(expect.arrayContaining([
+        "project_list", "project_get", "project_current", "project_admin", "project_membership",
+      ]));
     });
   });
 

@@ -62,6 +62,7 @@ import {
 import { findOwningWorkspaceIdForLocalPath } from "../events/search-documents.js";
 import { maybeRecordUpload, base64ByteLength } from "../large-upload-tracker.js";
 import { createTaskAddTool } from "../tools/task-add.js";
+import { projectMembershipSet } from "../projects.js";
 
 /**
  * Register every `job.*` gateway method plus the closely-related `agent.tasks`
@@ -157,6 +158,15 @@ function toMailboxAlert(msg: MailboxMessage, includeBody: boolean): MailboxAlert
     sentAt: msg.sentAt,
     readBy: msg.readBy,
   };
+}
+
+export function filterOperatorInboxJobsByProject<T extends { id: string }>(
+  jobs: T[],
+  projectId?: string,
+): T[] {
+  if (!projectId) return jobs;
+  const allowedJobIds = projectMembershipSet(projectId, "job");
+  return jobs.filter((job) => allowedJobIds.has(job.id));
 }
 
 export function registerJobRpcs(api: OpenClawPluginApi): void {
@@ -766,6 +776,7 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       toOperatorOnly = true,
       onlyTaskFailureAlerts = false,
       preview = true,
+      projectId,
     } = (params ?? {}) as {
       limit?: number;
       offset?: number;
@@ -774,8 +785,9 @@ export function registerJobRpcs(api: OpenClawPluginApi): void {
       toOperatorOnly?: boolean;
       onlyTaskFailureAlerts?: boolean;
       preview?: boolean;
+      projectId?: string;
     };
-    const jobs = await listJobs();
+    const jobs = filterOperatorInboxJobsByProject(await listJobs(), projectId);
     const allOperatorMessages: MailboxMessage[] = [];
 
     for (const job of jobs) {

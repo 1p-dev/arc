@@ -30,6 +30,11 @@ import { restoreRedacted } from "./redact.js";
 import { splitFlowId, flowArchiveSegment } from "./pack.js";
 import { mergeNoteContents } from "../skill-notes.js";
 import { getFlowProvider } from "../flowProviderRegistry.js";
+import {
+  exportProjectsBackupState,
+  restoreProjectsBackupState,
+  type ProjectsBackupState,
+} from "../projects.js";
 
 export type CollisionResolution = "overwrite" | "skip" | "clone";
 
@@ -758,6 +763,29 @@ export const flowProviderApplier: EntityApplier = {
   },
 };
 
+export const projectsApplier: EntityApplier = {
+  type: "projects",
+  exists() {
+    return true;
+  },
+  async apply(entity, ctx) {
+    if (ctx.resolution === "skip") return false;
+    if (ctx.resolution === "clone") {
+      throw new Error("projects clone resolution is not supported");
+    }
+    const incoming = readJsonFromStaging<ProjectsBackupState>(
+      ctx.stagingDir,
+      "projects/easy.db.json",
+    );
+    const previous = exportProjectsBackupState();
+    // The orchestration import transaction cannot cover easy.db, so register a
+    // compensating restore before applying. A later entity failure replays it.
+    ctx.fsUndo?.push(() => restoreProjectsBackupState(previous));
+    restoreProjectsBackupState(incoming);
+    return true;
+  },
+};
+
 // ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
@@ -770,6 +798,7 @@ const appliers: Record<EntityType, EntityApplier | null> = {
   job: jobApplier,
   flow: flowApplier,
   flowProvider: flowProviderApplier,
+  projects: projectsApplier,
 };
 
 export function getApplier(type: EntityType): EntityApplier {

@@ -22,6 +22,7 @@ import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
 import { listFlows, type FlowSummary } from "../flowList.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
+import { exportProjectsBackupState } from "../projects.js";
 
 /** Yield control to the event loop so we don't block for seconds. */
 const yieldTick = () => new Promise<void>((r) => setImmediate(r));
@@ -863,6 +864,38 @@ export const flowProviderPacker: EntityPacker = {
 };
 
 // ---------------------------------------------------------------------------
+// Projects packer: one transactional logical snapshot of the Projects-owned
+// easy.db tables. Keeping this logical avoids copying future unrelated easy.db
+// subsystems into a Projects export.
+// ---------------------------------------------------------------------------
+
+export const projectsPacker: EntityPacker = {
+  type: "projects",
+  list(selection) {
+    if (selection !== "all" && !selection.includes("easy.db")) return [];
+    return [{ id: "easy.db", name: "Projects (easy.db)" }];
+  },
+  deps() {
+    return [];
+  },
+  async pack(_id, ctx) {
+    const buf = Buffer.from(JSON.stringify(exportProjectsBackupState(), null, 2), "utf-8");
+    const path = "projects/easy.db.json";
+    await ctx.writer.append(path, buf);
+    return {
+      type: "projects",
+      id: "easy.db",
+      name: "Projects (easy.db)",
+      path,
+      sha256: sha256Buffer(buf),
+      bytes: buf.length,
+      deps: [],
+      partNumber: ctx.writer.openPartNumber,
+    };
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Registry
 // ---------------------------------------------------------------------------
 
@@ -874,6 +907,7 @@ const packers: Record<EntityType, EntityPacker | null> = {
   job: jobPacker,
   flow: flowPacker,
   flowProvider: flowProviderPacker,
+  projects: projectsPacker,
 };
 
 export function getPacker(type: EntityType): EntityPacker {

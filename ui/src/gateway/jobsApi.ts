@@ -646,6 +646,7 @@ export type OperatorInboxQuery = {
   onlyInputNeeded?: boolean;
   toOperatorOnly?: boolean;
   onlyTaskFailureAlerts?: boolean;
+  projectId?: string;
   /** Preview mode (default true): ship only a short bodyPreview + nav hints.
    *  Set `preview: false` to also include the full body — the Messages page
    *  does this so it can fuzzy-search the body client-side. */
@@ -2113,6 +2114,7 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
   const [messages, setMessages] = useState<MailboxAlert[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadedQueryKey, setLoadedQueryKey] = useState("");
   const connected = status === "connected";
   const {
     limit = 50,
@@ -2121,6 +2123,7 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     onlyInputNeeded = true,
     toOperatorOnly = true,
     onlyTaskFailureAlerts = false,
+    projectId,
     preview = true,
     poll = true,
     // Event-driven off mailbox.updated; the interval is just a slow safety net,
@@ -2135,6 +2138,7 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     onlyInputNeeded,
     toOperatorOnly,
     onlyTaskFailureAlerts,
+    projectId,
     preview,
   });
 
@@ -2146,9 +2150,15 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
       .then((result) => {
         setMessages(result.messages);
         setTotal(result.total);
+        setLoadedQueryKey(queryKey);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        setMessages([]);
+        setTotal(0);
+        setLoadedQueryKey(queryKey);
+        setLoading(false);
+      });
   }, [api, connected, queryKey]);
 
   useEffect(() => {
@@ -2185,14 +2195,17 @@ export function useOperatorInbox(options: UseOperatorInboxOptions = {}) {
     }
   }, [api, messages, refresh]);
 
+  const scopeReady = loadedQueryKey === queryKey;
+  const scopedMessages = scopeReady ? messages : [];
+  const scopedTotal = scopeReady ? total : 0;
   const unreadCount = includeRead
-    ? messages.filter((msg) => msg.toAgentId === "operator" && !msg.readBy.includes("operator")).length
-    : total;
+    ? scopedMessages.filter((msg) => msg.toAgentId === "operator" && !msg.readBy.includes("operator")).length
+    : scopedTotal;
 
   return {
-    messages,
-    total,
-    loading,
+    messages: scopedMessages,
+    total: scopedTotal,
+    loading: loading || !scopeReady,
     refresh,
     markRead,
     markAllRead,

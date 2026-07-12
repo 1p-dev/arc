@@ -46,6 +46,7 @@ describe("backup manifest helpers", () => {
       "job",
       "flow",
       "flowProvider",
+      "projects",
     ];
     for (const t of types) {
       expect(SELECTION_KEY_BY_TYPE[t]).toBeTruthy();
@@ -53,5 +54,6 @@ describe("backup manifest helpers", () => {
     expect(SELECTION_KEY_BY_TYPE.skill).toBe("skills");
     expect(SELECTION_KEY_BY_TYPE.systemNote).toBe("systemNotes");
     expect(SELECTION_KEY_BY_TYPE.flowProvider).toBe("flowProviders");
+    expect(SELECTION_KEY_BY_TYPE.projects).toBe("projects");
   });
 });
