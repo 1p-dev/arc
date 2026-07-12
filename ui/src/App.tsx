@@ -97,7 +97,9 @@ const App = () => (
               <Sonner />
               <BootstrapGate>
               <UpdateGate>
-              <BrowserRouter future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+              {/* Keep route updates urgent: v7_startTransition retains the old
+                  page while a lazy route loads, making menu clicks feel stuck. */}
+              <BrowserRouter future={{ v7_relativeSplatPath: true }}>
                 {/* Pages, tabs, modals, and setup gates can register assist
                     definitions while mounted; the button + panel render as
                     siblings of the routes. */}

@@ -12,7 +12,7 @@ import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useMessageWindow, useChatLoadingHistory } from "@/components/assistant-ui/AgentRuntimeProvider";
+import { useMessageWindow, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
@@ -49,6 +49,7 @@ const BounceAssistantMessage = withBounceIn(AssistantMessage);
 // run our own lock at this distance. Bump it up to make the lock stickier; drop
 // it to let go sooner.
 const SCROLL_LOCK_PX = 300;
+const CHAT_SKELETON_DELAY_MS = 300;
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -155,20 +156,15 @@ interface ThreadProps {
   /** Hide the voice call (AudioLines) button in the composer. */
   hideVoiceCall?: boolean;
 }
-// Auto-loading sentinel -- triggers loadOlder when visible for 100ms
 
+// Auto-loading sentinel -- triggers loadOlder when visible for 100ms.
 function LoadOlderSentinel({
   loadOlder,
   rootRef,
   enabled,
 }: {
-  loadOlder: () => void;
+  loadOlder: () => Promise<boolean>;
   rootRef?: RefObject<HTMLElement | null>;
-  /** Arms the observer. The probe element itself stays mounted regardless:
-   *  the thread column's space-y-4 gives the first message a top margin as
-   *  soon as ANY first sibling exists, so even this 1px probe mounting or
-   *  unmounting shifts the whole thread by ~17px. Permanent probe, toggled
-   *  behaviour. */
   enabled: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -180,18 +176,51 @@ function LoadOlderSentinel({
     const el = ref.current;
     if (!el) return;
     const root = rootRef?.current ?? null;
-    // Prefetch the next older page ~one viewport-height BEFORE the sentinel
-    // reaches the top, so content fills in above the user rather than making
-    // them hit the empty top first. A positive top rootMargin grows the root's
-    // top edge by a page, so the sentinel counts as "visible" while it's still
-    // a screen away. Scope the observer's root to the scroll container so "a
-    // page" is exactly its height.
     const pageMargin = root && root.clientHeight > 0 ? Math.round(root.clientHeight) : 800;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let loading = false;
+    let disposed = false;
+
+    const isWithinPrefetchZone = () => {
+      const sentinelRect = el.getBoundingClientRect();
+      const rootRect = root?.getBoundingClientRect();
+      const top = (rootRect?.top ?? 0) - pageMargin;
+      const bottom = rootRect?.bottom ?? window.innerHeight;
+      return sentinelRect.bottom >= top && sentinelRect.top <= bottom;
+    };
+
+    const afterLayout = () => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+
+    const schedule = () => {
+      if (disposed || loading || timer || !isWithinPrefetchZone()) return;
+      timer = setTimeout(async () => {
+        timer = null;
+        if (disposed || loading || !isWithinPrefetchZone()) return;
+        loading = true;
+        let progressed = false;
+        try {
+          progressed = await loadOlderRef.current();
+        } catch {
+          return;
+        } finally {
+          loading = false;
+        }
+        if (disposed || !progressed) return;
+
+        // A compact tool-call batch can add many transcript records without
+        // moving the sentinel out of range. Re-measure after React and layout
+        // settle, then keep paging until there is enough visual history above.
+        await afterLayout();
+        schedule();
+      }, 100);
+    };
+
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
-          timer = setTimeout(() => loadOlderRef.current(), 100);
+          schedule();
         } else if (timer) {
           clearTimeout(timer);
           timer = null;
@@ -201,18 +230,12 @@ function LoadOlderSentinel({
     );
     observer.observe(el);
     return () => {
+      disposed = true;
       observer.disconnect();
       if (timer) clearTimeout(timer);
     };
   }, [rootRef, enabled]);
 
-  // Invisible probe -- no inline spinner. A visible box here flashed at the
-  // top of short chats on open (the whole thread fits the viewport, so the
-  // sentinel is "reached" instantly, fires a fetch that comes back empty, and
-  // vanishes -- a pointless spinner plus a layout shift). Feedback for a
-  // genuinely slow fetch is the floating chip in Thread instead, which is
-  // layout-neutral. h-px rather than h-0: a zero-area target makes
-  // IntersectionObserver behave inconsistently across engines.
   return <div ref={ref} className="w-full h-px" aria-hidden />;
 }
 
@@ -361,7 +384,7 @@ const Thread = ({
   const messageCount = useAuiState((s) => s.thread.messages.length);
   const [threadRevealed, setThreadRevealed] = useState(false);
 
-  // Delayed settle skeleton: only if the thread is still hidden 100ms after
+  // Delayed settle skeleton: only if the thread is still hidden 300ms after
   // content arrived (a genuinely slow settle). Fast loads -- now the norm since
   // the double-load is fixed -- never show it, so it can't flash or jump. When
   // it does show it fades in. Gated on messageCount>0 so empty sessions show
@@ -369,15 +392,12 @@ const Thread = ({
   const [showSettleSkeleton, setShowSettleSkeleton] = useState(false);
   useEffect(() => {
     if (threadRevealed || messageCount === 0) { setShowSettleSkeleton(false); return; }
-    const t = setTimeout(() => setShowSettleSkeleton(true), 100);
+    const t = setTimeout(() => setShowSettleSkeleton(true), CHAT_SKELETON_DELAY_MS);
     return () => clearTimeout(t);
   }, [threadRevealed, messageCount]);
 
-  // Arm the load-older sentinel only once the open settle has finished, plus
-  // a beat. On open the viewport starts at the top before the pin lands, so a
-  // sentinel mounted immediately reads as "at the start of history" and fires
-  // a premature page fetch (and, on short chats, used to flash its spinner).
-  // Thread remounts per session, so the latch resets with it.
+  // Arm only after the initial bottom pin settles. Once armed, approaching the
+  // top widens the local window and then pages older history from the server.
   const [sentinelArmed, setSentinelArmed] = useState(false);
   useEffect(() => {
     if (!threadRevealed || sentinelArmed) return;
@@ -406,10 +426,28 @@ const Thread = ({
   // Message window (progressive loading for large threads)
   const { hasOlder, loadOlder, adjustedScrollIndex } = useMessageWindow();
 
-  // Single-loader skeleton signal: true until useChatSync's first history fetch
-  // resolves. Drives the open skeleton now that SessionContext no longer does a
-  // separate seed fetch (the `historyLoading` prop is kept as a fallback).
-  const isLoadingHistory = useChatLoadingHistory();
+  // useChatSync is the history authority. Its message count closes a small
+  // handoff race where loading had completed but assistant-ui's store still
+  // reported an empty thread, which briefly painted "No messages yet" before
+  // the fetched messages appeared.
+  const { loading: isLoadingHistory, messageCount: loadedHistoryMessageCount } = useChatHistoryState();
+  const historyPending =
+    !!historyLoading ||
+    isLoadingHistory ||
+    (messageCount === 0 && loadedHistoryMessageCount > 0);
+  const skeletonPending = historyPending || threadIsRunning;
+  const [showLoadingSkeleton, setShowLoadingSkeleton] = useState(false);
+  useEffect(() => {
+    if (!skeletonPending) {
+      setShowLoadingSkeleton(false);
+      return;
+    }
+    const timer = setTimeout(
+      () => setShowLoadingSkeleton(true),
+      CHAT_SKELETON_DELAY_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [skeletonPending]);
 
   // When scrolling to a specific message, suppress the viewport's default
   // scroll-to-bottom behaviour so they don't fight each other.
@@ -672,54 +710,50 @@ const Thread = ({
     tryScroll();
   }, [adjustedScrollIndex]);
 
-  // --- Load-older scroll anchoring ---
-  // When older messages prepend (a local window widen OR a fetched older page),
-  // the viewport grows at the TOP. Without compensation the user is left pinned
-  // at the top sentinel -- which looks like a fresh spinner starting and keeps
-  // re-triggering the loader. Capture the scroll position the moment load-older
-  // fires, then once the content grows push scrollTop down by the inserted
-  // height so the user stays on the message they were reading and the new text
-  // appears above them. Gated on a pending flag so streaming replies at the
-  // bottom are never compensated.
+  // Keep the reader anchored to the same message when older rows prepend.
   const anchorPendingRef = useRef(false);
   const anchorScrollHeightRef = useRef(0);
   const anchorScrollTopRef = useRef(0);
   const anchorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // In-flight flag for the floating "loading older" chip. Local window widens
-  // resolve immediately, so with the chip's 300ms CSS reveal delay only a
-  // genuinely slow server page ever paints it.
   const [loadingOlder, setLoadingOlder] = useState(false);
-  const anchoredLoadOlder = useCallback(() => {
+
+  const anchoredLoadOlder = useCallback(async (): Promise<boolean> => {
     const el = viewportRef.current;
     if (el) {
       anchorScrollHeightRef.current = el.scrollHeight;
       anchorScrollTopRef.current = el.scrollTop;
       anchorPendingRef.current = true;
-      // Safety: if nothing grows (already at the start of history), drop the
-      // anchor so a later streaming reply isn't wrongly compensated.
       if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current);
       anchorTimerRef.current = setTimeout(() => { anchorPendingRef.current = false; }, 1500);
     }
     setLoadingOlder(true);
-    void loadOlder().finally(() => setLoadingOlder(false));
+    try {
+      return await loadOlder();
+    } finally {
+      setLoadingOlder(false);
+    }
   }, [loadOlder]);
 
   useEffect(() => {
     const content = contentRef.current;
     const el = viewportRef.current;
     if (!content || !el) return;
-    const ro = new ResizeObserver(() => {
+    const observer = new ResizeObserver(() => {
       if (!anchorPendingRef.current) return;
       const grewBy = el.scrollHeight - anchorScrollHeightRef.current;
-      if (grewBy > 0) {
-        el.scrollTop = anchorScrollTopRef.current + grewBy;
-        anchorPendingRef.current = false;
-        if (anchorTimerRef.current) { clearTimeout(anchorTimerRef.current); anchorTimerRef.current = null; }
+      if (grewBy <= 0) return;
+      el.scrollTop = anchorScrollTopRef.current + grewBy;
+      anchorPendingRef.current = false;
+      if (anchorTimerRef.current) {
+        clearTimeout(anchorTimerRef.current);
+        anchorTimerRef.current = null;
       }
     });
-    ro.observe(content);
-    return () => { ro.disconnect(); if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current); };
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      if (anchorTimerRef.current) clearTimeout(anchorTimerRef.current);
+    };
   }, []);
 
   return (
@@ -738,7 +772,7 @@ const Thread = ({
           {topRight}
         </div>
       )}
-      {/* Settle skeleton -- only for a slow settle (>100ms), faded in, absolute
+      {/* Settle skeleton -- only for a slow settle (>300ms), faded in, absolute
           so it never affects layout. The content underneath is already laid out
           at opacity 0; this just covers the brief hidden window without a jump. */}
       {!centered && messageCount > 0 && !threadRevealed && showSettleSkeleton && (
@@ -746,8 +780,6 @@ const Thread = ({
           <ChatSkeleton />
         </div>
       )}
-      {/* Floating load-older feedback: absolute so it can never move the
-          thread, CSS-delayed 300ms so fast page fetches never paint it. */}
       {loadingOlder && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center animate-[fade-in-soft_150ms_ease-out_300ms_both]" aria-hidden>
           <span className="flex items-center gap-2 rounded-full border border-border bg-background/90 px-3 py-1.5 shadow-sm">
@@ -762,9 +794,7 @@ const Thread = ({
           // overflow-anchor:none -- the follow system owns scrollTop. Native
           // scroll anchoring adjusts it upward when content reshapes above
           // the fold (reasoning card collapse mid-stream), which reads as an
-          // operator scroll-up to the release latch. Load-older prepends do
-          // their own manual compensation (anchoredLoadOlder), so nothing
-          // here relies on the native behaviour.
+          // operator scroll-up to the release latch.
           "scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out [overflow-anchor:none]",
           // `scrollbar-gutter: stable both-edges` reserves a scrollbar-width gutter
           // on BOTH sides (keeps the centered desktop column symmetric). On mobile
@@ -785,18 +815,13 @@ const Thread = ({
       >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
-          {/* During a voice call the orb is the surface -- no welcome cards,
-              no skeleton behind it; the live transcript fills the thread as
-              turns sync in. Otherwise: an opened session (has a key, not the
-              centred /chat landing) shows the skeleton only while we're still
-              fetching its history or a run is in flight. Once the fetch
-              confirms the session is empty, drop to a quiet "no messages"
-              hint -- not the homepage welcome -- so it doesn't read as "still
-              loading" forever. The centred landing and other no-key surfaces
-              keep their welcome message. */}
+          {/* During a voice call the orb is the surface. An opened session
+              stays blank while its history is unconfirmed, shows a skeleton
+              only after 300ms, and shows the empty hint only after useChatSync
+              confirms that the authoritative message count is zero. */}
           {voiceMode ? null : !centered && voiceSessionKey ? (
-            historyLoading || isLoadingHistory || threadIsRunning ? (
-              <ChatSkeleton />
+            skeletonPending ? (
+              showLoadingSkeleton ? <ChatSkeleton /> : null
             ) : (
               emptySessionHint
             )

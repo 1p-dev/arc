@@ -72,20 +72,25 @@ const WINDOW_STEP = 50;
 
 interface MessageWindowCtx {
   hasOlder: boolean;
-  /** Resolves when the reveal/fetch has finished, so the caller can show an
-   *  in-flight indicator for slow server pages (local widens resolve at once). */
-  loadOlder: () => Promise<void>;
+  /** Resolves true when the window grew or a server page added records. */
+  loadOlder: () => Promise<boolean>;
   /** scrollToMessageIndex adjusted for the current window offset. */
   adjustedScrollIndex: number | null | undefined;
 }
-const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: async () => {}, adjustedScrollIndex: undefined });
+const MessageWindowContext = createContext<MessageWindowCtx>({ hasOlder: false, loadOlder: async () => false, adjustedScrollIndex: undefined });
 export function useMessageWindow() { return useContext(MessageWindowContext); }
 
-// Loading-history signal -- lets the Thread drive its open skeleton off the
-// single authoritative loader (useChatSync) rather than a separate seed fetch
-// in SessionContext. True until useChatSync's first history fetch resolves.
-const ChatLoadingContext = createContext(false);
-export function useChatLoadingHistory() { return useContext(ChatLoadingContext); }
+// Authoritative history state for Thread's loading and confirmed-empty gates.
+// `messageCount` comes directly from useChatSync, so Thread can distinguish a
+// genuinely empty result from the brief handoff before assistant-ui has
+// published fetched messages into its own store.
+interface ChatHistoryState {
+  loading: boolean;
+  messageCount: number;
+}
+const ChatHistoryContext = createContext<ChatHistoryState>({ loading: false, messageCount: 0 });
+export function useChatHistoryState() { return useContext(ChatHistoryContext); }
+export function useChatLoadingHistory() { return useChatHistoryState().loading; }
 
 interface ChatComposerCtx {
   sessionKey: string;
@@ -522,11 +527,11 @@ export function AgentRuntimeProvider({
   // "Older" exists either locally (within the loaded set, beyond the window) or
   // on the server (older pages not yet fetched via chat.history.page).
   const hasOlderMessages = windowSize < totalMessages || hasMoreOlder;
-  const loadOlderMessages = useCallback(async (): Promise<void> => {
+  const loadOlderMessages = useCallback(async (): Promise<boolean> => {
     if (windowSize < totalMessages) {
       // Reveal more already-loaded history first (no server round-trip).
       setWindowSize((prev) => Math.min(totalMessages, prev + WINDOW_STEP));
-      return;
+      return true;
     }
     // Window already covers everything loaded -- fetch an older page from the
     // server and widen by exactly the number it prepended. Older messages land
@@ -535,7 +540,9 @@ export function AgentRuntimeProvider({
     if (hasMoreOlder) {
       const added = await loadOlder();
       if (added > 0) setWindowSize((prev) => prev + added);
+      return added > 0;
     }
+    return false;
   }, [windowSize, totalMessages, hasMoreOlder, loadOlder]);
 
   // Adjust scrollToMessageIndex for the windowed offset so Thread receives
@@ -907,17 +914,22 @@ export function AgentRuntimeProvider({
     sendMessage,
   ]);
 
+  const chatHistoryState = useMemo<ChatHistoryState>(() => ({
+    loading: isLoadingHistory,
+    messageCount: messages.length,
+  }), [isLoadingHistory, messages.length]);
+
   return (
     <AudioRecordingProvider onSendAudio={handleSendAudio} onSendAudioChunk={handleSendAudioChunk}>
       <VoiceSendProvider value={voiceSendRef}>
       <ChatUploadProgressContext.Provider value={uploadProgress}>
       <ChatComposerContext.Provider value={chatComposerCtx}>
       <MessageWindowContext.Provider value={messageWindowCtx}>
-      <ChatLoadingContext.Provider value={isLoadingHistory}>
+      <ChatHistoryContext.Provider value={chatHistoryState}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
-      </ChatLoadingContext.Provider>
+      </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>
       </ChatComposerContext.Provider>
       </ChatUploadProgressContext.Provider>

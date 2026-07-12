@@ -2,7 +2,6 @@ import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Brie
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { EasyLoader } from "./EasyLoader";
 import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge, cleanTitle } from "@/components/session-helpers";
@@ -2046,13 +2045,11 @@ export default function Layout() {
           <PluginBanner />
           <PressureBanner />
           {/* Suspense boundary for lazy-loaded route pages (App.tsx). Lives
-              around the Outlet so the topbar + sidebar stay mounted while a
-              page chunk downloads; only the content area shows the loader. */}
+              around the Outlet so navigation updates immediately while the
+              topbar + sidebar stay mounted and the content area clears. */}
           <Suspense
             fallback={
-              <div className="flex h-full w-full items-center justify-center">
-                <EasyLoader size="2.5rem" label="Loading page" />
-              </div>
+              <div className="h-full w-full" role="status" aria-label="Loading page" />
             }
           >
             <Outlet />

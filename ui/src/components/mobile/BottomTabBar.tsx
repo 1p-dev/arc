@@ -125,7 +125,7 @@ export default function BottomTabBar({ onOpenMenu, collapsed = false }: BottomTa
         {/* Active-tab pill — slides between icons via CSS transition. */}
         <span
           aria-hidden
-          className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-[hsl(var(--brand-icon)/0.12)] transition-all duration-300 ease-out"
+          className="pointer-events-none absolute top-2 h-12 rounded-2xl bg-[hsl(var(--brand-icon)/0.12)] transition-all duration-100 ease-out"
           style={pillStyle}
         />
         {TABS.map((tab, i) => {
@@ -138,14 +138,19 @@ export default function BottomTabBar({ onOpenMenu, collapsed = false }: BottomTa
               onClick={() => onTap(tab)}
               aria-current={isActive ? "page" : undefined}
               aria-label={tab.label}
-              className={`relative z-10 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              className={`relative z-10 flex flex-col items-center justify-center gap-0.5 transition-colors duration-100 ease-out ${
                 isActive
                   ? "text-[hsl(var(--brand-icon))]"
                   : "text-muted-foreground active:text-foreground"
               }`}
             >
-              <Icon className="h-[22px] w-[22px]" strokeWidth={isActive ? 2.25 : 2} />
-              <span className={`text-[11px] font-medium leading-none ${isActive ? "" : "opacity-80"}`}>
+              <Icon
+                className="h-[22px] w-[22px] transition-[color,stroke-width] duration-100 ease-out"
+                strokeWidth={isActive ? 2.25 : 2}
+              />
+              <span
+                className={`text-[11px] font-medium leading-none transition-opacity duration-100 ease-out ${isActive ? "" : "opacity-80"}`}
+              >
                 {tab.label}
               </span>
             </button>
