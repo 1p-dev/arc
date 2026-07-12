@@ -12,9 +12,10 @@ import {
 } from "./accounts.js";
 
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
+const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
 
 function createDisabledSecretRefConfig(source: "account" | "inherited"): OpenClawConfig {
-  return {
+  return asConfig({
     channels: {
       telegram: {
         ...(source === "inherited" ? { botToken: envRef("INACTIVE_TOP_LEVEL_TOKEN") } : {}),
@@ -27,7 +28,7 @@ function createDisabledSecretRefConfig(source: "account" | "inherited"): OpenCla
         },
       },
     },
-  };
+  });
 }
 
 const { warnMock } = vi.hoisted(() => ({
@@ -192,14 +193,14 @@ describe("listTelegramAccountIds (#18 implicit default)", () => {
 
   it("does not treat an unresolved top-level SecretRef as an implicit default", () => {
     withEnv({ TELEGRAM_BOT_TOKEN: "" }, () => {
-      const cfg: OpenClawConfig = {
+      const cfg = asConfig({
         channels: {
           telegram: {
             botToken: { source: "env", provider: "default", id: "INACTIVE_TG_TOKEN" },
             accounts: { work: { botToken: "tok-work" } },
           },
         },
-      };
+      });
 
       expect(listTelegramAccountIds(cfg)).toEqual(["work"]);
       expect(() => resolveTelegramAccount({ cfg, accountId: "work" })).not.toThrow();

@@ -4,9 +4,10 @@ import { withEnv } from "../../../test/helpers/extensions/env.js";
 import { telegramMessageActions, telegramMessageActionRuntime } from "./channel-actions.js";
 
 const envRef = (id: string) => ({ source: "env", provider: "default", id }) as const;
+const asConfig = (value: unknown): OpenClawConfig => value as OpenClawConfig;
 
 function createDisabledSecretRefConfig(source: "account" | "inherited"): OpenClawConfig {
-  return {
+  return asConfig({
     channels: {
       telegram: {
         ...(source === "inherited" ? { botToken: envRef("INACTIVE_TOP_LEVEL_TOKEN") } : {}),
@@ -19,7 +20,7 @@ function createDisabledSecretRefConfig(source: "account" | "inherited"): OpenCla
         },
       },
     },
-  };
+  });
 }
 
 const handleTelegramActionMock = vi.hoisted(() => vi.fn());
