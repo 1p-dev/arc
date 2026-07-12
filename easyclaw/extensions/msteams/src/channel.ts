@@ -43,7 +43,7 @@ import { getMSTeamsRuntime } from "./runtime.js";
 import { resolveMSTeamsOutboundSessionRoute } from "./session-route.js";
 import { msteamsSetupAdapter } from "./setup-core.js";
 import { msteamsSetupWizard } from "./setup-surface.js";
-import { resolveMSTeamsCredentials } from "./token.js";
+import { hasConfiguredMSTeamsCredentials, resolveMSTeamsCredentials } from "./token.js";
 
 type ResolvedMSTeamsAccount = {
   accountId: string;
@@ -103,11 +103,17 @@ const msteamsConfigAdapter = createTopLevelChannelConfigAdapter<
   }
 >({
   sectionKey: "msteams",
-  resolveAccount: (cfg) => ({
-    accountId: DEFAULT_ACCOUNT_ID,
-    enabled: cfg.channels?.msteams?.enabled !== false,
-    configured: Boolean(resolveMSTeamsCredentials(cfg.channels?.msteams)),
-  }),
+  resolveAccount: (cfg) => {
+    const channelConfig = cfg.channels?.msteams;
+    const enabled = channelConfig?.enabled !== false;
+    return {
+      accountId: DEFAULT_ACCOUNT_ID,
+      enabled,
+      configured: enabled
+        ? Boolean(resolveMSTeamsCredentials(channelConfig))
+        : hasConfiguredMSTeamsCredentials(channelConfig),
+    };
+  },
   resolveAccessorAccount: ({ cfg }) => resolveMSTeamsChannelConfig(cfg),
   resolveAllowFrom: (account) => account.allowFrom,
   formatAllowFrom: (allowFrom) => formatAllowFromLowercase({ allowFrom }),
@@ -163,7 +169,10 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount, ProbeMSTeamsRe
       configSchema: buildChannelConfigSchema(MSTeamsConfigSchema),
       config: {
         ...msteamsConfigAdapter,
-        isConfigured: (_account, cfg) => Boolean(resolveMSTeamsCredentials(cfg.channels?.msteams)),
+        isConfigured: (account, cfg) =>
+          account.enabled
+            ? Boolean(resolveMSTeamsCredentials(cfg.channels?.msteams))
+            : hasConfiguredMSTeamsCredentials(cfg.channels?.msteams),
         describeAccount: (account) =>
           describeAccountSnapshot({
             account,

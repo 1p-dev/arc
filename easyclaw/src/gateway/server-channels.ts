@@ -65,6 +65,28 @@ function isAccountEnabled(account: unknown): boolean {
   return enabled !== false;
 }
 
+function isRawAccountEnabled(
+  cfg: OpenClawConfig,
+  channelId: ChannelId,
+  accountId: string,
+): boolean {
+  const channelConfig = cfg.channels?.[channelId] as
+    | { enabled?: boolean; accounts?: Record<string, { enabled?: boolean }> }
+    | undefined;
+  const directAccountConfig = resolveAccountEntry(channelConfig?.accounts, accountId);
+  const normalizedAccountId = normalizeOptionalAccountId(accountId);
+  const accountConfig =
+    directAccountConfig ??
+    (normalizedAccountId
+      ? resolveNormalizedAccountEntry(
+          channelConfig?.accounts,
+          normalizedAccountId,
+          normalizeAccountId,
+        )
+      : undefined);
+  return channelConfig?.enabled !== false && accountConfig?.enabled !== false;
+}
+
 function resolveDefaultRuntime(channelId: ChannelId): ChannelAccountSnapshot {
   const plugin = getChannelPlugin(channelId);
   return plugin?.status?.defaultRuntime ?? { accountId: DEFAULT_ACCOUNT_ID };
@@ -516,7 +538,13 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
 
   const startChannels = async () => {
     for (const plugin of listChannelPlugins()) {
-      await startChannel(plugin.id);
+      try {
+        await startChannel(plugin.id);
+      } catch (err) {
+        channelLogs[plugin.id].error?.(
+          `[${plugin.id}] channel startup failed; continuing with remaining channels: ${formatErrorMessage(err)}`,
+        );
+      }
     }
   };
 
@@ -559,22 +587,30 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
       });
       const accounts: Record<string, ChannelAccountSnapshot> = {};
       for (const id of accountIds) {
-        const account = plugin.config.resolveAccount(cfg, id);
-        const enabled = plugin.config.isEnabled
-          ? plugin.config.isEnabled(account, cfg)
-          : isAccountEnabled(account);
-        const described = plugin.config.describeAccount?.(account, cfg);
-        const configured = described?.configured;
         const current = store.runtimes.get(id) ?? cloneDefaultRuntime(plugin.id, id);
         const next = { ...current, accountId: id };
-        next.enabled = enabled;
-        next.configured = typeof configured === "boolean" ? configured : (next.configured ?? true);
-        if (!next.running) {
-          if (!enabled) {
-            next.lastError ??= plugin.config.disabledReason?.(account, cfg) ?? "disabled";
-          } else if (configured === false) {
-            next.lastError ??= plugin.config.unconfiguredReason?.(account, cfg) ?? "not configured";
+        try {
+          const account = plugin.config.resolveAccount(cfg, id);
+          const enabled = plugin.config.isEnabled
+            ? plugin.config.isEnabled(account, cfg)
+            : isAccountEnabled(account);
+          const described = plugin.config.describeAccount?.(account, cfg);
+          const configured = described?.configured;
+          next.enabled = enabled;
+          next.configured =
+            typeof configured === "boolean" ? configured : (next.configured ?? true);
+          if (!next.running) {
+            if (!enabled) {
+              next.lastError ??= plugin.config.disabledReason?.(account, cfg) ?? "disabled";
+            } else if (configured === false) {
+              next.lastError ??=
+                plugin.config.unconfiguredReason?.(account, cfg) ?? "not configured";
+            }
           }
+        } catch (err) {
+          next.enabled = isRawAccountEnabled(cfg, plugin.id, id);
+          next.configured = false;
+          next.lastError = `account resolution failed: ${formatErrorMessage(err)}`;
         }
         accounts[id] = next;
       }

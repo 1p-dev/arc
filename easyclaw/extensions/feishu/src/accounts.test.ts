@@ -26,7 +26,7 @@ function expectExplicitDefaultAccountSelection(
   expect(account.appId).toBe(appId);
 }
 
-function withEnvVar(key: string, value: string | undefined, run: () => void) {
+function withEnvVar<T>(key: string, value: string | undefined, run: () => T): T {
   const prev = process.env[key];
   if (value === undefined) {
     delete process.env[key];
@@ -34,7 +34,7 @@ function withEnvVar(key: string, value: string | undefined, run: () => void) {
     process.env[key] = value;
   }
   try {
-    run();
+    return run();
   } finally {
     if (prev === undefined) {
       delete process.env[key];
@@ -367,5 +367,47 @@ describe("resolveFeishuAccount", () => {
         accountId: "main",
       }),
     ).not.toThrow();
+  });
+
+  it("does not resolve inactive account or websocket-only SecretRefs", () => {
+    const disabled = withEnvVar("FEISHU_DISABLED_SECRET", "inactive-value", () =>
+      resolveFeishuAccount({
+        cfg: {
+          channels: {
+            feishu: {
+              accounts: {
+                disabled: {
+                  enabled: false,
+                  appId: "cli_disabled",
+                  appSecret: {
+                    source: "env",
+                    provider: "default",
+                    id: "FEISHU_DISABLED_SECRET",
+                  },
+                } as never,
+              },
+            },
+          },
+        } as never,
+        accountId: "disabled",
+      }),
+    );
+    const websocket = resolveFeishuCredentials(
+      asConfig({
+        appId: "cli_websocket",
+        appSecret: "configured-value", // secret-scan-ok: dummy test credential
+        connectionMode: "websocket",
+        verificationToken: {
+          source: "env",
+          provider: "default",
+          id: "FEISHU_INACTIVE_VERIFICATION_TOKEN",
+        } as never,
+      }),
+    );
+
+    expect(disabled.enabled).toBe(false);
+    expect(disabled.configured).toBe(false);
+    expect(websocket?.appId).toBe("cli_websocket");
+    expect(websocket?.verificationToken).toBeUndefined();
   });
 });

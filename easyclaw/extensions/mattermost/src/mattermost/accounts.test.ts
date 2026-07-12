@@ -114,4 +114,29 @@ describe("resolveMattermostReplyToMode", () => {
       callbackPath: "/hooks/work",
     });
   });
+
+  it("does not resolve a SecretRef token for a disabled account", () => {
+    const account = resolveMattermostAccount({
+      cfg: {
+        channels: {
+          mattermost: {
+            accounts: {
+              disabled: {
+                enabled: false,
+                botToken: {
+                  source: "env",
+                  provider: "default",
+                  id: "MATTERMOST_DISABLED_TOKEN",
+                },
+              } as never,
+            },
+          },
+        },
+      },
+      accountId: "disabled",
+    });
+
+    expect(account.enabled).toBe(false);
+    expect(account.botTokenSource).toBe("none");
+  });
 });

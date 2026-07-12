@@ -128,4 +128,29 @@ describe("resolveGoogleChatAccount", () => {
     expect(resolved.config.dangerouslyAllowNameMatching).toBeUndefined();
     expect(resolved.config.audienceType).toBe("app-url");
   });
+
+  it("does not resolve a service-account SecretRef for a disabled account", () => {
+    const resolved = resolveGoogleChatAccount({
+      cfg: {
+        channels: {
+          googlechat: {
+            accounts: {
+              disabled: {
+                enabled: false,
+                serviceAccount: {
+                  source: "env",
+                  provider: "default",
+                  id: "GOOGLECHAT_DISABLED_SERVICE_ACCOUNT",
+                },
+              } as never,
+            },
+          },
+        },
+      },
+      accountId: "disabled",
+    });
+
+    expect(resolved.enabled).toBe(false);
+    expect(resolved.credentialSource).toBe("none");
+  });
 });

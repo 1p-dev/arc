@@ -91,4 +91,25 @@ describe("resolveSlackBoltInterop", () => {
       }),
     ).toThrow("Unable to resolve @slack/bolt App/HTTPReceiver exports");
   });
+
+  it("does not resolve secrets that are inactive for the selected mode", () => {
+    const unresolved = { source: "env", provider: "default", id: "SLACK_INACTIVE_SECRET" };
+
+    expect(
+      __testing.resolveSlackModeCredentials({
+        mode: "socket",
+        accountId: "default",
+        signingSecret: unresolved,
+        appToken: "xapp-configured", // secret-scan-ok: dummy test credential
+      }),
+    ).toEqual({ signingSecret: undefined, appToken: "xapp-configured" }); // secret-scan-ok
+    expect(
+      __testing.resolveSlackModeCredentials({
+        mode: "http",
+        accountId: "default",
+        signingSecret: "configured-signing-value", // secret-scan-ok: dummy test credential
+        appToken: unresolved,
+      }),
+    ).toEqual({ signingSecret: "configured-signing-value", appToken: undefined }); // secret-scan-ok
+  });
 });

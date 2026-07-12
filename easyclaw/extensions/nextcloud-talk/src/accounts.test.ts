@@ -50,4 +50,30 @@ describe("resolveNextcloudTalkAccount", () => {
     expect(account.secretSource).toBe("none");
     fs.rmSync(dir, { recursive: true, force: true });
   });
+
+  it("does not resolve a SecretRef secret for a disabled account", () => {
+    const account = resolveNextcloudTalkAccount({
+      cfg: {
+        channels: {
+          "nextcloud-talk": {
+            accounts: {
+              disabled: {
+                enabled: false,
+                baseUrl: "https://cloud.example.com",
+                botSecret: {
+                  source: "env",
+                  provider: "default",
+                  id: "NEXTCLOUD_DISABLED_SECRET",
+                },
+              },
+            },
+          },
+        },
+      } as CoreConfig,
+      accountId: "disabled",
+    });
+
+    expect(account.enabled).toBe(false);
+    expect(account.secretSource).toBe("none");
+  });
 });

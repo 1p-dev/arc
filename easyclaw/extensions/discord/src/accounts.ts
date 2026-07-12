@@ -61,7 +61,9 @@ export function resolveDiscordAccount(params: {
   const merged = mergeDiscordAccountConfig(params.cfg, accountId);
   const accountEnabled = merged.enabled !== false;
   const enabled = baseEnabled && accountEnabled;
-  const tokenResolution = resolveDiscordToken(params.cfg, { accountId });
+  const tokenResolution = enabled
+    ? resolveDiscordToken(params.cfg, { accountId })
+    : { token: "", source: "none" as const };
   return {
     accountId,
     enabled,

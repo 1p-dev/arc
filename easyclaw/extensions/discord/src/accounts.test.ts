@@ -114,4 +114,25 @@ describe("resolveDiscordMaxLinesPerMessage", () => {
 
     expect(resolved).toBe(80);
   });
+
+  it("does not resolve a SecretRef token for a disabled account", () => {
+    const resolved = resolveDiscordAccount({
+      cfg: {
+        channels: {
+          discord: {
+            accounts: {
+              disabled: {
+                enabled: false,
+                token: { source: "env", provider: "default", id: "DISCORD_DISABLED_TOKEN" },
+              } as never,
+            },
+          },
+        },
+      },
+      accountId: "disabled",
+    });
+
+    expect(resolved.enabled).toBe(false);
+    expect(resolved.tokenSource).toBe("none");
+  });
 });

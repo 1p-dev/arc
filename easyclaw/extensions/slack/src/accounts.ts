@@ -51,22 +51,22 @@ export function resolveSlackAccount(params: {
   const merged = mergeSlackAccountConfig(params.cfg, accountId);
   const accountEnabled = merged.enabled !== false;
   const enabled = baseEnabled && accountEnabled;
-  const allowEnv = accountId === DEFAULT_ACCOUNT_ID;
+  const mode = merged.mode ?? "socket";
+  const allowEnv = enabled && accountId === DEFAULT_ACCOUNT_ID;
   const envBot = allowEnv ? resolveSlackBotToken(process.env.SLACK_BOT_TOKEN) : undefined;
-  const envApp = allowEnv ? resolveSlackAppToken(process.env.SLACK_APP_TOKEN) : undefined;
+  const envApp =
+    allowEnv && mode !== "http" ? resolveSlackAppToken(process.env.SLACK_APP_TOKEN) : undefined;
   const envUser = allowEnv ? resolveSlackUserToken(process.env.SLACK_USER_TOKEN) : undefined;
-  const configBot = resolveSlackBotToken(
-    merged.botToken,
-    `channels.slack.accounts.${accountId}.botToken`,
-  );
-  const configApp = resolveSlackAppToken(
-    merged.appToken,
-    `channels.slack.accounts.${accountId}.appToken`,
-  );
-  const configUser = resolveSlackUserToken(
-    merged.userToken,
-    `channels.slack.accounts.${accountId}.userToken`,
-  );
+  const configBot = enabled
+    ? resolveSlackBotToken(merged.botToken, `channels.slack.accounts.${accountId}.botToken`)
+    : undefined;
+  const configApp =
+    enabled && mode !== "http"
+      ? resolveSlackAppToken(merged.appToken, `channels.slack.accounts.${accountId}.appToken`)
+      : undefined;
+  const configUser = enabled
+    ? resolveSlackUserToken(merged.userToken, `channels.slack.accounts.${accountId}.userToken`)
+    : undefined;
   const botToken = configBot ?? envBot;
   const appToken = configApp ?? envApp;
   const userToken = configUser ?? envUser;

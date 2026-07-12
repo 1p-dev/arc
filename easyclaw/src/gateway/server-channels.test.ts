@@ -41,12 +41,14 @@ type TestAccount = {
 };
 
 function createTestPlugin(params?: {
+  id?: ChannelId;
   account?: TestAccount;
   startAccount?: NonNullable<ChannelPlugin<TestAccount>["gateway"]>["startAccount"];
   includeDescribeAccount?: boolean;
   resolveAccount?: ChannelPlugin<TestAccount>["config"]["resolveAccount"];
   isConfigured?: ChannelPlugin<TestAccount>["config"]["isConfigured"];
 }): ChannelPlugin<TestAccount> {
+  const id = params?.id ?? "discord";
   const account = params?.account ?? { enabled: true, configured: true };
   const includeDescribeAccount = params?.includeDescribeAccount !== false;
   const config: ChannelPlugin<TestAccount>["config"] = {
@@ -67,12 +69,12 @@ function createTestPlugin(params?: {
     gateway.startAccount = params.startAccount;
   }
   return {
-    id: "discord",
+    id,
     meta: {
-      id: "discord",
-      label: "Discord",
-      selectionLabel: "Discord",
-      docsPath: "/channels/discord",
+      id,
+      label: id,
+      selectionLabel: id,
+      docsPath: `/channels/${id}`,
       blurb: "test stub",
     },
     capabilities: { chatTypes: ["direct"] },
@@ -89,13 +91,15 @@ function createDeferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve: resolvePromise };
 }
 
-function installTestRegistry(plugin: ChannelPlugin<TestAccount>) {
+function installTestRegistry(plugin: ChannelPlugin<TestAccount> | ChannelPlugin<TestAccount>[]) {
   const registry = createEmptyPluginRegistry();
-  registry.channels.push({
-    pluginId: plugin.id,
-    source: "test",
-    plugin,
-  });
+  for (const entry of Array.isArray(plugin) ? plugin : [plugin]) {
+    registry.channels.push({
+      pluginId: entry.id,
+      source: "test",
+      plugin: entry,
+    });
+  }
   setActivePluginRegistry(registry);
 }
 
@@ -105,9 +109,12 @@ function createManager(options?: {
   loadConfig?: () => Record<string, unknown>;
 }) {
   const log = createSubsystemLogger("gateway/server-channels-test");
-  const channelLogs = { discord: log } as Record<ChannelId, SubsystemLogger>;
+  const channelLogs = { discord: log, slack: log } as Record<ChannelId, SubsystemLogger>;
   const runtime = runtimeForLogger(log);
-  const channelRuntimeEnvs = { discord: runtime } as unknown as Record<ChannelId, RuntimeEnv>;
+  const channelRuntimeEnvs = { discord: runtime, slack: runtime } as unknown as Record<
+    ChannelId,
+    RuntimeEnv
+  >;
   return createChannelManager({
     loadConfig: () => options?.loadConfig?.() ?? {},
     channelLogs,
@@ -184,6 +191,48 @@ describe("server-channels auto restart", () => {
     const account = snapshot.channelAccounts.discord?.[DEFAULT_ACCOUNT_ID];
     expect(account?.enabled).toBe(true);
     expect(account?.configured).toBe(true);
+  });
+
+  it("contains account resolution failures within the affected snapshot entry", () => {
+    installTestRegistry([
+      createTestPlugin({
+        resolveAccount: () => {
+          throw new Error("unresolved SecretRef");
+        },
+      }),
+      createTestPlugin({ id: "slack" }),
+    ]);
+    const manager = createManager({
+      loadConfig: () => ({ channels: { discord: { enabled: false } } }),
+    });
+
+    const snapshot = manager.getRuntimeSnapshot();
+
+    expect(snapshot.channelAccounts.discord?.default).toMatchObject({
+      enabled: false,
+      configured: false,
+      lastError: "account resolution failed: unresolved SecretRef",
+    });
+    expect(snapshot.channelAccounts.slack?.default).toMatchObject({
+      enabled: true,
+      configured: true,
+    });
+  });
+
+  it("continues starting later channel plugins after one resolver fails", async () => {
+    const slackStart = vi.fn(async () => {});
+    installTestRegistry([
+      createTestPlugin({
+        resolveAccount: () => {
+          throw new Error("unresolved SecretRef");
+        },
+      }),
+      createTestPlugin({ id: "slack", startAccount: slackStart }),
+    ]);
+    const manager = createManager();
+
+    await expect(manager.startChannels()).resolves.toBeUndefined();
+    expect(slackStart).toHaveBeenCalledTimes(1);
   });
 
   it("passes channelRuntime through channel gateway context when provided", async () => {

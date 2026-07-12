@@ -310,4 +310,42 @@ describe("resolveMatrixAccount", () => {
       messages: false,
     });
   });
+
+  it("does not resolve password SecretRefs when the account is disabled or uses an access token", () => {
+    const passwordRef = {
+      source: "env",
+      provider: "default",
+      id: "MATRIX_INACTIVE_PASSWORD",
+    };
+    const disabled = resolveMatrixAccount({
+      cfg: {
+        channels: {
+          matrix: {
+            accounts: {
+              disabled: {
+                enabled: false,
+                homeserver: "https://matrix.example.org",
+                password: passwordRef, // secret-scan-ok: unresolved reference fixture
+              },
+            },
+          },
+        },
+      } as CoreConfig,
+      accountId: "disabled",
+    });
+    const tokenAccount = resolveMatrixAccount({
+      cfg: {
+        channels: {
+          matrix: {
+            homeserver: "https://matrix.example.org",
+            accessToken: "matrix-token", // secret-scan-ok: dummy test credential
+            password: passwordRef, // secret-scan-ok: unresolved reference fixture
+          },
+        },
+      } as CoreConfig,
+    });
+
+    expect(disabled.enabled).toBe(false);
+    expect(tokenAccount.configured).toBe(true);
+  });
 });

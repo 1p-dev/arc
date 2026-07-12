@@ -158,6 +158,24 @@ function publishSlackDisconnectedStatus(
   });
 }
 
+function resolveSlackModeCredentials(params: {
+  mode: "http" | "socket";
+  accountId: string;
+  signingSecret: unknown;
+  appToken: unknown;
+}): { signingSecret?: string; appToken?: string } {
+  return {
+    signingSecret:
+      params.mode === "http"
+        ? normalizeResolvedSecretInputString({
+            value: params.signingSecret,
+            path: `channels.slack.accounts.${params.accountId}.signingSecret`,
+          })
+        : undefined,
+    appToken: params.mode === "http" ? undefined : resolveSlackAppToken(params.appToken),
+  };
+}
+
 export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
   const cfg = opts.config ?? loadConfig();
   const runtime: RuntimeEnv = opts.runtime ?? createNonExitingRuntime();
@@ -193,12 +211,13 @@ export async function monitorSlackProvider(opts: MonitorSlackOpts = {}) {
 
   const slackMode = opts.mode ?? account.config.mode ?? "socket";
   const slackWebhookPath = normalizeSlackWebhookPath(account.config.webhookPath);
-  const signingSecret = normalizeResolvedSecretInputString({
-    value: account.config.signingSecret,
-    path: `channels.slack.accounts.${account.accountId}.signingSecret`,
-  });
   const botToken = resolveSlackBotToken(opts.botToken ?? account.botToken);
-  const appToken = resolveSlackAppToken(opts.appToken ?? account.appToken);
+  const { signingSecret, appToken } = resolveSlackModeCredentials({
+    mode: slackMode,
+    accountId: account.accountId,
+    signingSecret: account.config.signingSecret, // secret-scan-ok: configured input
+    appToken: opts.appToken ?? account.appToken, // secret-scan-ok: configured input
+  });
   if (!botToken || (slackMode !== "http" && !appToken)) {
     const missing =
       slackMode === "http"
@@ -582,6 +601,7 @@ export const __testing = {
   resolveSlackRuntimeGroupPolicy: resolveOpenProviderRuntimeGroupPolicy,
   resolveDefaultGroupPolicy,
   resolveSlackBoltInterop,
+  resolveSlackModeCredentials,
   getSocketEmitter,
   waitForSlackSocketDisconnect,
 };

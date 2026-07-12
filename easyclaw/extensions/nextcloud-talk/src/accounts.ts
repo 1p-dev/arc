@@ -6,7 +6,7 @@ import {
   normalizeAccountId,
   resolveAccountWithDefaultFallback,
 } from "../runtime-api.js";
-import { normalizeResolvedSecretInputString } from "./secret-input.js";
+import { normalizeResolvedSecretInputString, normalizeSecretInputString } from "./secret-input.js";
 import type { CoreConfig, NextcloudTalkAccountConfig } from "./types.js";
 
 function isTruthyEnvValue(value?: string): boolean {
@@ -61,7 +61,7 @@ function mergeNextcloudTalkAccountConfig(
 
 function resolveNextcloudTalkSecret(
   cfg: CoreConfig,
-  opts: { accountId?: string },
+  opts: { accountId?: string; allowUnresolvedSecretRef?: boolean },
 ): { secret: string; source: ResolvedNextcloudTalkAccount["secretSource"] } {
   const merged = mergeNextcloudTalkAccountConfig(cfg, opts.accountId ?? DEFAULT_ACCOUNT_ID);
 
@@ -81,10 +81,12 @@ function resolveNextcloudTalkSecret(
     }
   }
 
-  const inlineSecret = normalizeResolvedSecretInputString({
-    value: merged.botSecret,
-    path: `channels.nextcloud-talk.accounts.${opts.accountId ?? DEFAULT_ACCOUNT_ID}.botSecret`,
-  });
+  const inlineSecret = opts.allowUnresolvedSecretRef // secret-scan-ok: selects configured input handling
+    ? normalizeSecretInputString(merged.botSecret)
+    : normalizeResolvedSecretInputString({
+        value: merged.botSecret,
+        path: `channels.nextcloud-talk.accounts.${opts.accountId ?? DEFAULT_ACCOUNT_ID}.botSecret`,
+      });
   if (inlineSecret) {
     return { secret: inlineSecret, source: "config" };
   }
@@ -102,7 +104,10 @@ export function resolveNextcloudTalkAccount(params: {
     const merged = mergeNextcloudTalkAccountConfig(params.cfg, accountId);
     const accountEnabled = merged.enabled !== false;
     const enabled = baseEnabled && accountEnabled;
-    const secretResolution = resolveNextcloudTalkSecret(params.cfg, { accountId });
+    const secretResolution = resolveNextcloudTalkSecret(params.cfg, {
+      accountId,
+      allowUnresolvedSecretRef: !enabled,
+    });
     const baseUrl = merged.baseUrl?.trim()?.replace(/\/$/, "") ?? "";
 
     debugAccounts("resolve", {

@@ -78,12 +78,13 @@ export function resolveMattermostAccount(params: {
   const allowEnv = accountId === DEFAULT_ACCOUNT_ID;
   const envToken = allowEnv ? process.env.MATTERMOST_BOT_TOKEN?.trim() : undefined;
   const envUrl = allowEnv ? process.env.MATTERMOST_URL?.trim() : undefined;
-  const configToken = params.allowUnresolvedSecretRef
-    ? normalizeSecretInputString(merged.botToken)
-    : normalizeResolvedSecretInputString({
-        value: merged.botToken,
-        path: `channels.mattermost.accounts.${accountId}.botToken`,
-      });
+  const configToken =
+    params.allowUnresolvedSecretRef || !enabled
+      ? normalizeSecretInputString(merged.botToken)
+      : normalizeResolvedSecretInputString({
+          value: merged.botToken,
+          path: `channels.mattermost.accounts.${accountId}.botToken`,
+        });
   const configUrl = merged.baseUrl?.trim();
   const botToken = configToken || envToken;
   const baseUrl = normalizeMattermostBaseUrl(configUrl || envUrl);

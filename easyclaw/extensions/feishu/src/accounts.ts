@@ -87,7 +87,7 @@ export function resolveFeishuCredentials(cfg?: FeishuConfig): {
 } | null;
 export function resolveFeishuCredentials(
   cfg: FeishuConfig | undefined,
-  options: { allowUnresolvedSecretRef?: boolean },
+  options: { allowUnresolvedSecretRef?: boolean; resolveEnvSecretRefs?: boolean },
 ): {
   appId: string;
   appSecret: string;
@@ -97,7 +97,7 @@ export function resolveFeishuCredentials(
 } | null;
 export function resolveFeishuCredentials(
   cfg?: FeishuConfig,
-  options?: { allowUnresolvedSecretRef?: boolean },
+  options?: { allowUnresolvedSecretRef?: boolean; resolveEnvSecretRefs?: boolean },
 ): {
   appId: string;
   appSecret: string;
@@ -121,7 +121,12 @@ export function resolveFeishuCredentials(
 
     // In relaxed/setup paths only: allow direct env SecretRef reads for UX.
     // Default resolution path must preserve unresolved-ref diagnostics/policy semantics.
-    if (options?.allowUnresolvedSecretRef && typeof value === "object" && value !== null) {
+    if (
+      options?.allowUnresolvedSecretRef &&
+      options.resolveEnvSecretRefs !== false &&
+      typeof value === "object" &&
+      value !== null
+    ) {
       const rec = value as Record<string, unknown>;
       const source = normalizeString(rec.source)?.toLowerCase();
       const id = normalizeString(rec.id);
@@ -153,10 +158,10 @@ export function resolveFeishuCredentials(
       connectionMode === "webhook"
         ? resolveSecretLike(cfg?.encryptKey, "channels.feishu.encryptKey")
         : normalizeString(cfg?.encryptKey),
-    verificationToken: resolveSecretLike(
-      cfg?.verificationToken,
-      "channels.feishu.verificationToken",
-    ),
+    verificationToken:
+      connectionMode === "webhook"
+        ? resolveSecretLike(cfg?.verificationToken, "channels.feishu.verificationToken")
+        : normalizeString(cfg?.verificationToken),
     domain: cfg?.domain ?? "feishu",
   };
 }
@@ -192,7 +197,10 @@ export function resolveFeishuAccount(params: {
   const enabled = baseEnabled && accountEnabled;
 
   // Resolve credentials from merged config
-  const creds = resolveFeishuCredentials(merged);
+  const creds = resolveFeishuCredentials(merged, {
+    allowUnresolvedSecretRef: !enabled,
+    resolveEnvSecretRefs: enabled,
+  });
   const accountName = (merged as FeishuAccountConfig).name;
 
   return {

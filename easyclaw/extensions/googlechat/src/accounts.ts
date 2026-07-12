@@ -85,6 +85,7 @@ function parseServiceAccount(value: unknown): Record<string, unknown> | null {
 function resolveCredentialsFromConfig(params: {
   accountId: string;
   account: GoogleChatAccountConfig;
+  allowUnresolvedSecretRef?: boolean;
 }): {
   credentials?: Record<string, unknown>;
   credentialsFile?: string;
@@ -97,12 +98,18 @@ function resolveCredentialsFromConfig(params: {
   }
 
   if (isSecretRef(account.serviceAccount)) {
+    if (params.allowUnresolvedSecretRef) {
+      return { source: "none" };
+    }
     throw new Error(
       `channels.googlechat.accounts.${accountId}.serviceAccount: unresolved SecretRef "${account.serviceAccount.source}:${account.serviceAccount.provider}:${account.serviceAccount.id}". Resolve this command against an active gateway runtime snapshot before reading it.`,
     );
   }
 
   if (isSecretRef(account.serviceAccountRef)) {
+    if (params.allowUnresolvedSecretRef) {
+      return { source: "none" };
+    }
     throw new Error(
       `channels.googlechat.accounts.${accountId}.serviceAccount: unresolved SecretRef "${account.serviceAccountRef.source}:${account.serviceAccountRef.provider}:${account.serviceAccountRef.id}". Resolve this command against an active gateway runtime snapshot before reading it.`,
     );
@@ -137,16 +144,20 @@ export function resolveGoogleChatAccount(params: {
   const merged = mergeGoogleChatAccountConfig(params.cfg, accountId);
   const accountEnabled = merged.enabled !== false;
   const enabled = baseEnabled && accountEnabled;
-  const credentials = resolveCredentialsFromConfig({ accountId, account: merged });
+  const resolvedAuth = resolveCredentialsFromConfig({
+    accountId,
+    account: merged,
+    allowUnresolvedSecretRef: !enabled,
+  });
 
   return {
     accountId,
     name: merged.name?.trim() || undefined,
     enabled,
     config: merged,
-    credentialSource: credentials.source,
-    credentials: credentials.credentials,
-    credentialsFile: credentials.credentialsFile,
+    credentialSource: resolvedAuth.source,
+    credentials: resolvedAuth.credentials, // secret-scan-ok: parsed configured input
+    credentialsFile: resolvedAuth.credentialsFile,
   };
 }
 

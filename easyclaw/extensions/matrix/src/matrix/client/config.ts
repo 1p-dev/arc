@@ -12,6 +12,7 @@ import {
   normalizeAccountId,
   normalizeOptionalAccountId,
   normalizeResolvedSecretInputString,
+  normalizeSecretInputString,
   ssrfPolicyFromAllowPrivateNetwork,
 } from "../../runtime-api.js";
 import { getMatrixRuntime } from "../../runtime.js";
@@ -55,7 +56,11 @@ function resolveMatrixBaseConfigFieldPath(field: MatrixConfigStringField): strin
 function readMatrixBaseConfigField(
   matrix: ReturnType<typeof resolveMatrixBaseConfig>,
   field: MatrixConfigStringField,
+  options?: { allowUnresolvedSecretRef?: boolean },
 ): string {
+  if (options?.allowUnresolvedSecretRef) {
+    return normalizeSecretInputString(matrix[field]) ?? "";
+  }
   return clean(matrix[field], resolveMatrixBaseConfigFieldPath(field));
 }
 
@@ -64,7 +69,11 @@ function readMatrixAccountConfigField(
   accountId: string,
   account: Partial<Record<MatrixConfigStringField, unknown>>,
   field: MatrixConfigStringField,
+  options?: { allowUnresolvedSecretRef?: boolean },
 ): string {
+  if (options?.allowUnresolvedSecretRef) {
+    return normalizeSecretInputString(account[field]) ?? "";
+  }
   return clean(account[field], resolveMatrixConfigFieldPath(cfg, accountId, field));
 }
 
@@ -240,19 +249,30 @@ export function resolveMatrixConfig(
   const matrix = resolveMatrixBaseConfig(cfg);
   const defaultScopedEnv = resolveScopedMatrixEnvConfig(DEFAULT_ACCOUNT_ID, env);
   const globalEnv = resolveGlobalMatrixEnvConfig(env);
-  const resolvedStrings = resolveMatrixAccountStringValues({
+  const channel = {
+    homeserver: readMatrixBaseConfigField(matrix, "homeserver"),
+    userId: readMatrixBaseConfigField(matrix, "userId"),
+    accessToken: readMatrixBaseConfigField(matrix, "accessToken"), // secret-scan-ok: config reader
+    deviceId: readMatrixBaseConfigField(matrix, "deviceId"),
+    deviceName: readMatrixBaseConfigField(matrix, "deviceName"),
+  };
+  let resolvedStrings = resolveMatrixAccountStringValues({
     accountId: DEFAULT_ACCOUNT_ID,
     scopedEnv: defaultScopedEnv,
-    channel: {
-      homeserver: readMatrixBaseConfigField(matrix, "homeserver"),
-      userId: readMatrixBaseConfigField(matrix, "userId"),
-      accessToken: readMatrixBaseConfigField(matrix, "accessToken"),
-      password: readMatrixBaseConfigField(matrix, "password"),
-      deviceId: readMatrixBaseConfigField(matrix, "deviceId"),
-      deviceName: readMatrixBaseConfigField(matrix, "deviceName"),
-    },
+    channel,
     globalEnv,
   });
+  if (!resolvedStrings.accessToken) {
+    resolvedStrings = resolveMatrixAccountStringValues({
+      accountId: DEFAULT_ACCOUNT_ID,
+      scopedEnv: defaultScopedEnv,
+      channel: {
+        ...channel,
+        password: readMatrixBaseConfigField(matrix, "password"), // secret-scan-ok: config reader
+      },
+      globalEnv,
+    });
+  }
   const initialSyncLimit = clampMatrixInitialSyncLimit(matrix.initialSyncLimit);
   const encryption = matrix.encryption ?? false;
   const allowPrivateNetwork = matrix.allowPrivateNetwork === true ? true : undefined;
@@ -273,35 +293,56 @@ export function resolveMatrixConfigForAccount(
   cfg: CoreConfig,
   accountId: string,
   env: NodeJS.ProcessEnv = process.env,
+  options?: { allowUnresolvedSecretRef?: boolean },
 ): MatrixResolvedConfig {
   const matrix = resolveMatrixBaseConfig(cfg);
   const account = findMatrixAccountConfig(cfg, accountId) ?? {};
   const normalizedAccountId = normalizeAccountId(accountId);
   const scopedEnv = resolveScopedMatrixEnvConfig(normalizedAccountId, env);
   const globalEnv = resolveGlobalMatrixEnvConfig(env);
-  const accountField = (field: MatrixConfigStringField) =>
-    readMatrixAccountConfigField(cfg, normalizedAccountId, account, field);
-  const resolvedStrings = resolveMatrixAccountStringValues({
+  const accountField = (
+    field: MatrixConfigStringField,
+    fieldOptions?: { allowUnresolvedSecretRef?: boolean },
+  ) => readMatrixAccountConfigField(cfg, normalizedAccountId, account, field, fieldOptions);
+  const accountStrings = {
+    homeserver: accountField("homeserver"),
+    userId: accountField("userId"),
+    accessToken: accountField("accessToken"), // secret-scan-ok: config reader
+    deviceId: accountField("deviceId"),
+    deviceName: accountField("deviceName"),
+  };
+  const channel = {
+    homeserver: readMatrixBaseConfigField(matrix, "homeserver"),
+    userId: readMatrixBaseConfigField(matrix, "userId"),
+    accessToken: readMatrixBaseConfigField(matrix, "accessToken"), // secret-scan-ok: config reader
+    deviceId: readMatrixBaseConfigField(matrix, "deviceId"),
+    deviceName: readMatrixBaseConfigField(matrix, "deviceName"),
+  };
+  let resolvedStrings = resolveMatrixAccountStringValues({
     accountId: normalizedAccountId,
-    account: {
-      homeserver: accountField("homeserver"),
-      userId: accountField("userId"),
-      accessToken: accountField("accessToken"),
-      password: accountField("password"),
-      deviceId: accountField("deviceId"),
-      deviceName: accountField("deviceName"),
-    },
+    account: accountStrings,
     scopedEnv,
-    channel: {
-      homeserver: readMatrixBaseConfigField(matrix, "homeserver"),
-      userId: readMatrixBaseConfigField(matrix, "userId"),
-      accessToken: readMatrixBaseConfigField(matrix, "accessToken"),
-      password: readMatrixBaseConfigField(matrix, "password"),
-      deviceId: readMatrixBaseConfigField(matrix, "deviceId"),
-      deviceName: readMatrixBaseConfigField(matrix, "deviceName"),
-    },
+    channel,
     globalEnv,
   });
+  if (!resolvedStrings.accessToken) {
+    const secretOptions = {
+      allowUnresolvedSecretRef: options?.allowUnresolvedSecretRef,
+    };
+    resolvedStrings = resolveMatrixAccountStringValues({
+      accountId: normalizedAccountId,
+      account: {
+        ...accountStrings,
+        password: accountField("password", secretOptions), // secret-scan-ok: config reader
+      },
+      scopedEnv,
+      channel: {
+        ...channel,
+        password: readMatrixBaseConfigField(matrix, "password", secretOptions), // secret-scan-ok: config reader
+      },
+      globalEnv,
+    });
+  }
 
   const accountInitialSyncLimit = clampMatrixInitialSyncLimit(account.initialSyncLimit);
   const initialSyncLimit =

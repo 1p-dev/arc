@@ -181,4 +181,46 @@ describe("resolveIrcAccount", () => {
       registerEmail: "work@example.com",
     });
   });
+
+  it("does not resolve inactive account or NickServ SecretRefs", () => {
+    const disabledAccount = resolveIrcAccount({
+      cfg: asConfig({
+        channels: {
+          irc: {
+            accounts: {
+              disabled: {
+                enabled: false,
+                host: "irc.example.com",
+                nick: "claw",
+                password: { source: "env", provider: "default", id: "IRC_DISABLED_PASSWORD" },
+              },
+            },
+          },
+        },
+      }),
+      accountId: "disabled",
+    });
+    const nickServDisabled = resolveIrcAccount({
+      cfg: asConfig({
+        channels: {
+          irc: {
+            host: "irc.example.com",
+            nick: "claw",
+            nickserv: {
+              enabled: false,
+              password: {
+                source: "env",
+                provider: "default",
+                id: "IRC_DISABLED_NICKSERV_PASSWORD",
+              },
+            },
+          },
+        },
+      }),
+    });
+
+    expect(disabledAccount.enabled).toBe(false);
+    expect(disabledAccount.passwordSource).toBe("none");
+    expect(nickServDisabled.config.nickserv?.enabled).toBe(false);
+  });
 });

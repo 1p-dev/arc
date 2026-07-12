@@ -99,7 +99,9 @@ export function resolveMatrixAccount(params: {
   const base = resolveMatrixAccountConfig({ cfg: params.cfg, accountId });
   const enabled = base.enabled !== false && matrixBase.enabled !== false;
 
-  const resolved = resolveMatrixConfigForAccount(params.cfg, accountId, process.env);
+  const resolved = resolveMatrixConfigForAccount(params.cfg, accountId, process.env, {
+    allowUnresolvedSecretRef: !enabled,
+  });
   const hasHomeserver = Boolean(resolved.homeserver);
   const hasUserId = Boolean(resolved.userId);
   const hasAccessToken = Boolean(resolved.accessToken);

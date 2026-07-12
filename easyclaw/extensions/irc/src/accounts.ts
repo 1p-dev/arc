@@ -57,7 +57,10 @@ function mergeIrcAccountConfig(cfg: CoreConfig, accountId: string): IrcAccountCo
   });
 }
 
-function resolvePassword(accountId: string, merged: IrcAccountConfig) {
+function resolvePassword(accountId: string, merged: IrcAccountConfig, active: boolean) {
+  if (!active) {
+    return { password: "", source: "none" as const };
+  }
   if (accountId === DEFAULT_ACCOUNT_ID) {
     const envPassword = process.env.IRC_PASSWORD?.trim();
     if (envPassword) {
@@ -85,8 +88,15 @@ function resolvePassword(accountId: string, merged: IrcAccountConfig) {
   return { password: "", source: "none" as const };
 }
 
-function resolveNickServConfig(accountId: string, nickserv?: IrcNickServConfig): IrcNickServConfig {
+function resolveNickServConfig(
+  accountId: string,
+  nickserv: IrcNickServConfig | undefined,
+  active: boolean,
+): IrcNickServConfig {
   const base = nickserv ?? {};
+  if (!active) {
+    return base;
+  }
   const envPassword =
     accountId === DEFAULT_ACCOUNT_ID ? process.env.IRC_NICKSERV_PASSWORD?.trim() : undefined;
   const envRegisterEmail =
@@ -166,8 +176,12 @@ export function resolveIrcAccount(params: {
       "OpenClaw"
     ).trim();
 
-    const passwordResolution = resolvePassword(accountId, merged);
-    const nickserv = resolveNickServConfig(accountId, merged.nickserv);
+    const passwordResolution = resolvePassword(accountId, merged, enabled);
+    const nickserv = resolveNickServConfig(
+      accountId,
+      merged.nickserv,
+      enabled && merged.nickserv?.enabled !== false,
+    );
 
     const config: IrcAccountConfig = {
       ...merged,

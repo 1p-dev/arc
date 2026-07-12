@@ -45,4 +45,25 @@ describe("resolveZaloAccount", () => {
     expect(resolved.enabled).toBe(true);
     expect(resolved.config.webhookUrl).toBe("https://top.example.com");
   });
+
+  it("does not resolve a SecretRef token for a disabled account", () => {
+    const resolved = resolveZaloAccount({
+      cfg: {
+        channels: {
+          zalo: {
+            accounts: {
+              disabled: {
+                enabled: false,
+                botToken: { source: "env", provider: "default", id: "ZALO_DISABLED_TOKEN" },
+              } as never,
+            },
+          },
+        },
+      },
+      accountId: "disabled",
+    });
+
+    expect(resolved.enabled).toBe(false);
+    expect(resolved.tokenSource).toBe("none");
+  });
 });

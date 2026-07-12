@@ -82,4 +82,50 @@ describe("resolveSlackAccount allowFrom precedence", () => {
     expect(resolved.config.allowFrom).toBeUndefined();
     expect(resolved.config.dm?.allowFrom).toEqual(["U123"]);
   });
+
+  it("does not resolve SecretRefs for a disabled account", () => {
+    const resolved = resolveSlackAccount({
+      cfg: {
+        channels: {
+          slack: {
+            accounts: {
+              disabled: {
+                enabled: false,
+                botToken: { source: "env", provider: "default", id: "SLACK_DISABLED_BOT" },
+                appToken: { source: "env", provider: "default", id: "SLACK_DISABLED_APP" },
+              } as never,
+            },
+          },
+        },
+      },
+      accountId: "disabled",
+    });
+
+    expect(resolved.enabled).toBe(false);
+    expect(resolved.botTokenSource).toBe("none");
+    expect(resolved.appTokenSource).toBe("none");
+  });
+
+  it("does not resolve an app-token SecretRef in HTTP mode", () => {
+    const resolved = resolveSlackAccount({
+      cfg: {
+        channels: {
+          slack: {
+            mode: "http",
+            botToken: "xoxb-http",
+            signingSecret: "configured-signing-value", // secret-scan-ok: dummy test credential
+            appToken: {
+              source: "env",
+              provider: "default",
+              id: "SLACK_INACTIVE_HTTP_APP_TOKEN",
+            } as never,
+          },
+        },
+      },
+    });
+
+    expect(resolved.enabled).toBe(true);
+    expect(resolved.botTokenSource).toBe("config");
+    expect(resolved.appTokenSource).toBe("none");
+  });
 });
