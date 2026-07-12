@@ -564,35 +564,22 @@ export async function rejectDevicePairing(
   });
 }
 
-export async function removePairedDevices(
-  deviceIds: readonly string[],
-  baseDir?: string,
-): Promise<string[]> {
-  return await withLock(async () => {
-    const state = await loadState(baseDir);
-    const normalizedIds = [...new Set(deviceIds.map(normalizeDeviceId).filter(Boolean))];
-    const removedDeviceIds: string[] = [];
-    for (const deviceId of normalizedIds) {
-      if (!state.pairedByDeviceId[deviceId]) {
-        continue;
-      }
-      delete state.pairedByDeviceId[deviceId];
-      state.revokedDeviceIds.add(deviceId);
-      removedDeviceIds.push(deviceId);
-    }
-    if (removedDeviceIds.length > 0) {
-      await persistState(state, baseDir);
-    }
-    return removedDeviceIds;
-  });
-}
-
 export async function removePairedDevice(
   deviceId: string,
   baseDir?: string,
 ): Promise<{ deviceId: string } | null> {
-  const [removedDeviceId] = await removePairedDevices([deviceId], baseDir);
-  return removedDeviceId ? { deviceId: removedDeviceId } : null;
+  return await withLock(async () => {
+    const state = await loadState(baseDir);
+    const normalized = normalizeDeviceId(deviceId);
+    if (!normalized || !state.pairedByDeviceId[normalized]) {
+      return null;
+    }
+    delete state.pairedByDeviceId[normalized];
+    // [patch:g1] Denylist so a still-open browser cannot silently re-pair.
+    state.revokedDeviceIds.add(normalized);
+    await persistState(state, baseDir);
+    return { deviceId: normalized };
+  });
 }
 
 export async function updatePairedDeviceMetadata(
