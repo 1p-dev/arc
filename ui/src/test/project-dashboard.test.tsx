@@ -231,28 +231,84 @@ describe("ProjectDashboard", () => {
     ];
     expect(prompt).toContain(`Client Launch (${project.id})`);
     expect(prompt).toContain(`Default (${defaultProject.id})`);
-    expect(prompt).toContain("Do not delete or move anything yet");
-    expect(prompt).toContain("explicit confirmation");
-    expect(prompt).toContain("permanently delete");
-    expect(prompt).toContain("Never use raw SQLite");
+    expect(prompt).toContain("Load the delete-project skill");
+    expect(prompt).not.toContain("inventory");
+    expect(prompt).not.toContain("SQLite");
     expect(options).toEqual({ mode: "send" });
   });
 
-  it("prevents a duplicate project title in the edit form", async () => {
+  it("prevents a duplicate project title in the inline editor", async () => {
     state.projects = [
       project,
       { ...defaultProject, id: "project-2", name: "Existing Project" },
     ];
     renderDashboard("/project/edit/agent");
 
-    const nameInput = await screen.findByLabelText("Name");
+    expect(screen.queryByText("Project details")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Edit project name" }));
+    const nameInput = screen.getByLabelText("Project name");
     fireEvent.change(nameInput, { target: { value: " existing project " } });
 
     expect(
       screen.getByText("A project with this name already exists."),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save details" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Save project name" }),
+    ).toBeDisabled();
     expect(state.updateProject).not.toHaveBeenCalled();
+  });
+
+  it("opens header editors on double-click and keeps only one open", () => {
+    renderDashboard();
+
+    fireEvent.doubleClick(screen.getByRole("heading", { name: project.name }));
+    expect(screen.getByLabelText("Project name")).toBeInTheDocument();
+
+    fireEvent.doubleClick(screen.getByText(project.description));
+    expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Project description")).toBeInTheDocument();
+
+    fireEvent.doubleClick(screen.getByRole("heading", { name: project.name }));
+    expect(
+      screen.queryByLabelText("Project description"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Project name")).toBeInTheDocument();
+  });
+
+  it("saves inline project name and description changes", async () => {
+    renderDashboard();
+
+    fireEvent.doubleClick(screen.getByRole("heading", { name: project.name }));
+    fireEvent.change(screen.getByLabelText("Project name"), {
+      target: { value: "Launch Two" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save project name" }),
+    );
+    await waitFor(() =>
+      expect(state.updateProject).toHaveBeenCalledWith(
+        state.gateway,
+        project.id,
+        { name: "Launch Two" },
+      ),
+    );
+
+    fireEvent.doubleClick(screen.getByText(project.description));
+    fireEvent.change(screen.getByLabelText("Project description"), {
+      target: { value: "Second launch" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save project description" }),
+    );
+    await waitFor(() =>
+      expect(state.updateProject).toHaveBeenCalledWith(
+        state.gateway,
+        project.id,
+        { description: "Second launch" },
+      ),
+    );
+    expect(state.refreshProjects).toHaveBeenCalledTimes(2);
   });
 
   it("infinitely reveals large job lists and bulk-moves selected jobs into the project", async () => {

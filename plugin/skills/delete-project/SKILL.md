@@ -1,0 +1,31 @@
+---
+name: delete-project
+description: "Safely decommission an Easy Project through an inspected, itemised and confirmation-gated workflow. Load when the operator asks to delete, remove, merge, retire or clean up a project, including deciding which chats and resources should migrate, be unlinked, be preserved or be permanently deleted. All agents may use it to inspect and prepare a plan; execution requires project-admin-set."
+---
+
+# Delete a project
+
+Delete the project container only after its chats and resources have an explicit outcome. Keep the work logged in the current conversation.
+
+## Available project tools
+
+- Use `project_list` and `project_get` from `project-set` to identify the project and inspect its supported resource types.
+- Use `project_membership`, `project_sessions` and `project_admin` from `project-admin-set` for operator-authorised changes. Run `project_sessions` with `dry_run` before moving batches of chats.
+- Use the resource's own supported delete tool only when the confirmed plan says to destroy that resource permanently. Never substitute raw SQLite or filesystem edits.
+
+If `project-admin-set` is unavailable, prepare the review with the read tools you have, state what remains uninspected, and ask the operator-facing main agent to continue. Do not work around the policy.
+
+## Required workflow
+
+1. Inspect every supported resource type, all project chats and each resource's other project memberships. Treat page counts as hints, not the inventory.
+2. Produce a numbered, itemised proposal. Give every chat and resource exactly one outcome:
+   - migrate to a named destination project;
+   - unlink only from this project because it remains shared elsewhere;
+   - preserve it pending a decision; or
+   - permanently delete it with a named supported tool.
+3. Call out irreversible actions, shared resources, system agents and anything the available tools cannot safely delete. System agents are immutable; passthrough is not project-managed; jobs and scheduled tasks have exactly one project.
+4. Ask for explicit confirmation of that numbered proposal before any write. If the proposal changes, ask again. A request to review deletion is not confirmation to execute it.
+5. Execute only confirmed outcomes, in small verifiable batches. Inspect after each batch. Delete the empty project container last with `project_admin`.
+6. Report an audit summary: what moved, was unlinked, was preserved, was permanently deleted, or failed.
+
+Deleting the container moves any remaining chats and true membership orphans to Default. Treat that as a safety fallback, not as the migration plan.

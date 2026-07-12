@@ -286,4 +286,34 @@ describe("ProjectSelector", () => {
       "Project 20",
     );
   });
+
+  it("orders pinned and unpinned projects by most recent use", async () => {
+    const projects = [
+      { ...project, id: "project-alpha", name: "Alpha" },
+      { ...project, id: "project-beta", name: "Beta" },
+      { ...project, id: "project-gamma", name: "Gamma" },
+      { ...project, id: "project-unused", name: "Unused" },
+    ];
+    localStorage.setItem("aa:pinnedProjectIds", '["project-beta"]');
+    localStorage.setItem(
+      "aa:recentProjectUsage",
+      JSON.stringify({
+        "project-alpha": 100,
+        "project-beta": 200,
+        "project-gamma": 300,
+      }),
+    );
+    state.value = {
+      ...state.value,
+      projects,
+      selectedProject: projects[2],
+      selectedProjectId: projects[2].id,
+    };
+    renderSelector();
+
+    fireEvent.click(screen.getByRole("button", { name: /Gamma/i }));
+    expect(
+      (await screen.findAllByRole("option")).map((option) => option.textContent),
+    ).toEqual(["Beta", "Gamma", "Alpha", "Unused"]);
+  });
 });

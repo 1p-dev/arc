@@ -44,14 +44,6 @@ When the operator says "put X in Y", inspect X's current memberships, make the s
 
 ## Deleting a project
 
-Treat project deletion as a logged, staged operation, not a single tool call:
-
-1. Inspect the project, every supported entity type, all chats, and memberships in other projects.
-2. Give the operator an itemised proposal. Each item must say whether it will move to a named destination, be unlinked only from this project because it is shared, or be permanently deleted with the correct supported tool.
-3. Call out irreversible actions, system agents, shared resources, and anything that cannot be deleted safely with the available tools. Never use raw SQLite or filesystem edits.
-4. Get explicit confirmation of the exact proposal before any write. A general request to review deletion is not confirmation.
-5. Execute confirmed actions in small, verifiable batches. Inspect after each batch and call `project_admin` delete only after the project is empty. Report a complete audit summary.
-
-If an item has no confirmed action, preserve it. The store moves any remaining chats and true membership orphans to Default when the project container is deleted, but that fallback does not replace the review.
+Load `delete-project`. It carries the inspection, itemised-plan, explicit-confirmation and audit workflow. Never collapse deletion into a single `project_admin` call.
 
 If `project-admin-set` is unavailable, you are not the operator-facing agent. Do not work around the policy. Report what you found with `project-set` and ask the operator to make the change through main or the Projects UI.

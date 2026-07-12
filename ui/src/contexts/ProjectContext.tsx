@@ -4,6 +4,7 @@ import { useFeatures, useGateway } from "@/gateway/hooks";
 import { useMonitor } from "@/monitors/hooks";
 import { projectsMonitor } from "@/monitors/instances";
 import { DEFAULT_PROJECT_ID, type Project } from "@/monitors/projects";
+import { recordProjectUsage } from "@/hooks/useRecentProjects";
 
 const STORAGE_KEY = "aa:selectedProjectId";
 
@@ -39,6 +40,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   const setSelectedProjectId = useCallback((id: string) => {
     setSelectedProjectIdState(id);
+    recordProjectUsage(id);
     try { localStorage.setItem(STORAGE_KEY, id); } catch { /* storage unavailable */ }
   }, []);
 

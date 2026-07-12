@@ -30,6 +30,7 @@ import {
   orderProjectsByPinned,
   usePinnedProjects,
 } from "@/hooks/usePinnedProjects";
+import { useRecentProjects } from "@/hooks/useRecentProjects";
 import { PROJECT_EDIT_ROUTE } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 
@@ -57,6 +58,7 @@ export function ProjectSelector({
   const [visibleCount, setVisibleCount] = useState(PROJECT_PAGE_SIZE);
   const [highlightedProjectId, setHighlightedProjectId] = useState("");
   const { pinnedProjectIds, togglePinnedProject } = usePinnedProjects();
+  const recentProjectUsage = useRecentProjects();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -64,7 +66,11 @@ export function ProjectSelector({
   const filteredProjects = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
     const filtered = [];
-    for (const project of orderProjectsByPinned(projects, pinnedProjectIds)) {
+    for (const project of orderProjectsByPinned(
+      projects,
+      pinnedProjectIds,
+      recentProjectUsage,
+    )) {
       const matchesQuery =
         !needle ||
         project.name.toLocaleLowerCase().includes(needle) ||
@@ -72,7 +78,7 @@ export function ProjectSelector({
       if (matchesQuery) filtered.push(project);
     }
     return filtered;
-  }, [pinnedProjectIds, projects, query]);
+  }, [pinnedProjectIds, projects, query, recentProjectUsage]);
   const visibleProjects = filteredProjects.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProjects.length;
   const showSearch = projects.length > PROJECT_PAGE_SIZE;

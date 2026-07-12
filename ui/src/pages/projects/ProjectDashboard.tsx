@@ -13,6 +13,7 @@ import {
   HardDrive,
   Loader2,
   MessageSquare,
+  Pencil,
   Search,
   Workflow,
   X,
@@ -327,22 +328,11 @@ export function ProjectDashboard({ project }: { project: Project }) {
   return (
     <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-6">
-        <header>
-          <div className="min-w-0">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              Manage Project
-            </p>
-            <div className="mt-2 flex items-center gap-2">
-              <h1 className="truncate text-xl font-semibold">{project.name}</h1>
-              {project.id === DEFAULT_PROJECT_ID ? (
-                <Badge variant="secondary">Default</Badge>
-              ) : null}
-            </div>
-            <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-              {project.description || "No description"}
-            </p>
-          </div>
-        </header>
+        <ProjectHeaderEditor
+          project={project}
+          projects={projects}
+          gateway={gateway}
+        />
 
         {activeTab === "overview" ? (
           <ProjectOverview
@@ -358,25 +348,18 @@ export function ProjectDashboard({ project }: { project: Project }) {
             }}
           />
         ) : activeTab === "edit" ? (
-          <div className="space-y-6">
-            <ProjectDetailsEditor
-              project={project}
-              projects={projects}
-              gateway={gateway}
-            />
-            <ProjectMembershipEditor
-              project={project}
-              gateway={gateway}
-              entities={entities}
-              links={links}
-              lockedLinks={lockedLinks}
-              activeType={activeType}
-              onActiveTypeChange={(type) =>
-                navigate(projectEntityEditRoute(type))
-              }
-              onRefresh={refreshLinks}
-            />
-          </div>
+          <ProjectMembershipEditor
+            project={project}
+            gateway={gateway}
+            entities={entities}
+            links={links}
+            lockedLinks={lockedLinks}
+            activeType={activeType}
+            onActiveTypeChange={(type) =>
+              navigate(projectEntityEditRoute(type))
+            }
+            onRefresh={refreshLinks}
+          />
         ) : (
           <ProjectAdvanced
             project={project}
@@ -387,7 +370,6 @@ export function ProjectDashboard({ project }: { project: Project }) {
                 buildProjectDeletionPrompt({
                   project,
                   destination,
-                  chatTotal,
                 }),
                 { mode: "send" },
               )
@@ -531,7 +513,7 @@ function ProjectOverview({
   );
 }
 
-function ProjectDetailsEditor({
+function ProjectHeaderEditor({
   project,
   projects,
   gateway,
@@ -540,11 +522,24 @@ function ProjectDetailsEditor({
   projects: Project[];
   gateway: ReturnType<typeof useGateway>;
 }) {
-  const [seededProjectId, setSeededProjectId] = useState(project.id);
-  const [name, setName] = useState(project.name);
-  const [description, setDescription] = useState(project.description ?? "");
-  const [saving, setSaving] = useState(false);
-  const normalisedName = name.trim().toLocaleLowerCase();
+  const [editingName, setEditingName] = useState(false);
+  const [editingDescription, setEditingDescription] = useState(false);
+  const [nameDraft, setNameDraft] = useState(project.name);
+  const [descriptionDraft, setDescriptionDraft] = useState(
+    project.description ?? "",
+  );
+  const [savingField, setSavingField] = useState<"name" | "description" | null>(
+    null,
+  );
+
+  useEffect(() => {
+    setEditingName(false);
+    setEditingDescription(false);
+    setNameDraft(project.name);
+    setDescriptionDraft(project.description ?? "");
+  }, [project.description, project.id, project.name]);
+
+  const normalisedName = nameDraft.trim().toLocaleLowerCase();
   const duplicateName = Boolean(
     normalisedName &&
       projects.some(
@@ -553,82 +548,232 @@ function ProjectDetailsEditor({
           candidate.name.trim().toLocaleLowerCase() === normalisedName,
       ),
   );
-  if (seededProjectId !== project.id) {
-    setSeededProjectId(project.id);
-    setName(project.name);
-    setDescription(project.description ?? "");
-  }
 
-  const save = async () => {
-    if (!name.trim() || duplicateName) return;
-    setSaving(true);
+  const reportError = (error: unknown) => {
+    toast.error(
+      error instanceof Error && error.message === "project_name_exists"
+        ? "A project with this name already exists."
+        : error instanceof Error
+          ? error.message
+          : "Failed to update project.",
+    );
+  };
+
+  const cancelName = () => {
+    setNameDraft(project.name);
+    setEditingName(false);
+  };
+  const cancelDescription = () => {
+    setDescriptionDraft(project.description ?? "");
+    setEditingDescription(false);
+  };
+
+  const startEditingName = () => {
+    cancelDescription();
+    setNameDraft(project.name);
+    setEditingName(true);
+  };
+
+  const startEditingDescription = () => {
+    cancelName();
+    setDescriptionDraft(project.description ?? "");
+    setEditingDescription(true);
+  };
+
+  const saveName = async () => {
+    const name = nameDraft.trim();
+    if (!name || duplicateName) return;
+    setSavingField("name");
     try {
-      await updateProject(gateway, project.id, {
-        name: name.trim(),
-        description: description.trim(),
-      });
+      await updateProject(gateway, project.id, { name });
       await projectsMonitor.refresh();
-      toast.success("Project details updated.");
+      setEditingName(false);
+      toast.success("Project name updated.");
     } catch (error) {
-      toast.error(
-        error instanceof Error && error.message === "project_name_exists"
-          ? "A project with this name already exists."
-          : error instanceof Error
-            ? error.message
-            : "Failed to update project.",
-      );
+      reportError(error);
     } finally {
-      setSaving(false);
+      setSavingField(null);
+    }
+  };
+
+  const saveDescription = async () => {
+    const description = descriptionDraft.trim();
+    setSavingField("description");
+    try {
+      await updateProject(gateway, project.id, { description });
+      await projectsMonitor.refresh();
+      setEditingDescription(false);
+      toast.success("Project description updated.");
+    } catch (error) {
+      reportError(error);
+    } finally {
+      setSavingField(null);
     }
   };
 
   return (
-    <Card className="p-4">
-      <div className="mb-4">
-        <h2 className="text-base font-semibold">Project details</h2>
-        <p className="text-xs text-muted-foreground">
-          Keep the project easy to identify in selectors and exports.
-        </p>
-      </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto] lg:items-end">
-        <div className="space-y-2">
-          <Label htmlFor="project-dashboard-name">Name</Label>
-          <Input
-            id="project-dashboard-name"
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            aria-invalid={duplicateName}
-            aria-describedby={
-              duplicateName ? "project-dashboard-name-error" : undefined
-            }
-          />
-          {duplicateName ? (
-            <p
-              id="project-dashboard-name-error"
-              className="text-xs text-destructive"
+    <header className="min-w-0">
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        Manage Project
+      </p>
+
+      <div className="mt-2 min-w-0">
+        {editingName ? (
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-1.5">
+              <Input
+                aria-label="Project name"
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void saveName();
+                  if (event.key === "Escape") cancelName();
+                }}
+                aria-invalid={duplicateName}
+                aria-describedby={
+                  duplicateName ? "project-header-name-error" : undefined
+                }
+                className="h-9 min-w-0 flex-1 text-xl font-semibold"
+                autoFocus
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                aria-label="Save project name"
+                disabled={
+                  savingField !== null || !nameDraft.trim() || duplicateName
+                }
+                onClick={() => void saveName()}
+              >
+                {savingField === "name" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                aria-label="Cancel project name edit"
+                disabled={savingField !== null}
+                onClick={cancelName}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+              {project.id === DEFAULT_PROJECT_ID ? (
+                <Badge variant="secondary">Default</Badge>
+              ) : null}
+            </div>
+            {duplicateName ? (
+              <p
+                id="project-header-name-error"
+                className="mt-1 text-xs text-destructive"
+              >
+                A project with this name already exists.
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1
+              className="cursor-text truncate text-xl font-semibold"
+              onDoubleClick={startEditingName}
             >
-              A project with this name already exists.
-            </p>
-          ) : null}
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="project-dashboard-description">Description</Label>
-          <Textarea
-            id="project-dashboard-description"
-            className="min-h-10 resize-none"
-            rows={1}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </div>
-        <Button
-          disabled={saving || !name.trim() || duplicateName}
-          onClick={() => void save()}
-        >
-          {saving ? "Saving..." : "Save details"}
-        </Button>
+              {project.name}
+            </h1>
+            {project.id === DEFAULT_PROJECT_ID ? (
+              <Badge variant="secondary">Default</Badge>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0 text-muted-foreground"
+              aria-label="Edit project name"
+              onClick={startEditingName}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
       </div>
-    </Card>
+
+      <div className="mt-1 min-w-0 max-w-3xl">
+        {editingDescription ? (
+          <div className="flex items-start gap-1.5">
+            <Textarea
+              aria-label="Project description"
+              value={descriptionDraft}
+              onChange={(event) => setDescriptionDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") cancelDescription();
+                if (
+                  event.key === "Enter" &&
+                  (event.ctrlKey || event.metaKey)
+                ) {
+                  event.preventDefault();
+                  void saveDescription();
+                }
+              }}
+              className="min-h-16 flex-1 resize-y text-sm"
+              placeholder="Add a project description"
+              autoFocus
+            />
+            <div className="flex shrink-0 gap-0.5">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label="Save project description"
+                disabled={savingField !== null}
+                onClick={() => void saveDescription()}
+              >
+                {savingField === "description" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Check className="h-4 w-4" />
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+                aria-label="Cancel project description edit"
+                disabled={savingField !== null}
+                onClick={cancelDescription}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-w-0 items-start gap-1.5">
+            <p
+              className="min-w-0 cursor-text text-sm text-muted-foreground"
+              onDoubleClick={startEditingDescription}
+            >
+              {project.description || "No description"}
+            </p>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="-mt-1 h-7 w-7 shrink-0 text-muted-foreground"
+              aria-label="Edit project description"
+              onClick={startEditingDescription}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
+      </div>
+    </header>
   );
 }
 

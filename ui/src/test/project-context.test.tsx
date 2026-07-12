@@ -93,6 +93,9 @@ describe("ProjectProvider", () => {
     act(() => result.current.setSelectedProjectId(DEFAULT_PROJECT_ID));
     expect(result.current.selectedProjectId).toBe(DEFAULT_PROJECT_ID);
     expect(localStorage.getItem("aa:selectedProjectId")).toBe(DEFAULT_PROJECT_ID);
+    expect(
+      JSON.parse(localStorage.getItem("aa:recentProjectUsage") ?? "{}"),
+    ).toMatchObject({ [DEFAULT_PROJECT_ID]: expect.any(Number) });
   });
 
   it("resets a stale stored selection after projects load", async () => {
