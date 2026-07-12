@@ -1,6 +1,6 @@
 ---
 name: projects
-description: "Understand, inspect, switch, create, update, delete, and organise Easy Projects. Load when the operator asks what a project is, which project a chat or entity belongs to, to move agents/workspaces/memories/jobs/flows/scheduled tasks/contact lists between projects, to create or rename a project, or to change the current chat's project. Uses the project-set toolset for inspection/navigation and project-admin-set for operator-only management."
+description: "Understand, inspect, switch, create, update, delete, and organise Easy Projects. Load when the operator asks what a project is, which project a chat or entity belongs to, to move chats or agents/workspaces/memories/jobs/flows/scheduled tasks/contact lists between projects, to create or rename a project, or to change the current chat's project. Uses the project-set toolset for inspection/navigation and project-admin-set for operator-only management."
 metadata:
   openclaw:
     emoji: "📁"
@@ -38,6 +38,7 @@ The operator-facing main agent can load `project-admin-set`. It includes `projec
 
 - `project_admin` creates, updates, or deletes projects.
 - `project_membership` lists, adds, removes, or replaces an entity's memberships. For add/remove, omitting `project` means this chat's current project. `set` replaces the complete list.
+- `project_sessions` inspects or assigns batches of existing chats by exact session key. Use `dry_run` before a large move. The result includes every previous project assignment so the batch can be reversed.
 
 When the operator says "put X in Y", inspect X's current memberships, make the smallest requested change, then inspect again and report the resulting project names. Do not use raw SQLite or filesystem edits.
 

@@ -25,6 +25,7 @@ export {
   setEntityProjects,
   setSystemAgentIds,
   setSessionProjectId,
+  setSessionProjectIds,
   snapshotProjectGraph,
   unlinkEntity,
   updateProject,

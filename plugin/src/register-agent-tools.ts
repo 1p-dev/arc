@@ -79,6 +79,7 @@ import { createSaveMemoryTool } from "./tools/save-memory.js";
 import { createMemorySystemCreateTool } from "./tools/memory-system-create.js";
 import { createProjectListTool } from "./tools/project-list.js";
 import { createProjectMembershipTool } from "./tools/project-membership.js";
+import { createProjectSessionsTool } from "./tools/project-sessions.js";
 import { createProjectGetTool } from "./tools/project-get.js";
 import { createProjectCurrentTool } from "./tools/project-current.js";
 import { createProjectAdminTool } from "./tools/project-admin.js";
@@ -332,6 +333,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createProjectCurrentTool(ctx.sessionKey));
   api.registerTool(() => createProjectAdminTool());
   api.registerTool((ctx: any) => createProjectMembershipTool(ctx.sessionKey));
+  api.registerTool(() => createProjectSessionsTool());
   api.registerTool((_ctx: any) => createWorkspaceListTool());
   api.registerTool((_ctx: any) => createWorkspaceGetTool());
   api.registerTool((_ctx: any) => createWorkspaceDeleteTool());

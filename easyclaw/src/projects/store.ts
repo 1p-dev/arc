@@ -500,14 +500,34 @@ export function reconcileProjectEntityIds(
   return changed;
 }
 
-export function setSessionProjectId(sessionKeyValue: string, projectIdValue: string): void {
-  const sessionKey = nonEmpty(sessionKeyValue, "session_key_required");
+export function setSessionProjectIds(sessionKeyValues: string[], projectIdValue: string): number {
+  const sessionKeys = [...new Set(sessionKeyValues.map((value) => nonEmpty(value, "session_key_required")))];
+  if (sessionKeys.length === 0) throw new Error("session_keys_required");
   const projectId = resolveProjectIdByIdOrName(projectIdValue);
-  getEasyDb().prepare(
+  const db = getEasyDb();
+  const upsert = db.prepare(
     `INSERT INTO session_projects (session_key, project_id, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT(session_key) DO UPDATE SET project_id = excluded.project_id, updated_at = excluded.updated_at`,
-  ).run(sessionKey, projectId, new Date().toISOString());
-  emitProjectsChanged({ action: "session_set", projectId });
+     ON CONFLICT(session_key) DO UPDATE SET project_id = excluded.project_id, updated_at = excluded.updated_at
+     WHERE session_projects.project_id <> excluded.project_id`,
+  );
+  const timestamp = new Date().toISOString();
+  let changed = 0;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const sessionKey of sessionKeys) {
+      changed += Number(upsert.run(sessionKey, projectId, timestamp).changes ?? 0);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  if (changed > 0) emitProjectsChanged({ action: "session_set", projectId });
+  return changed;
+}
+
+export function setSessionProjectId(sessionKeyValue: string, projectIdValue: string): void {
+  setSessionProjectIds([sessionKeyValue], projectIdValue);
 }
 
 export function getSessionProjectId(sessionKeyValue: string): string {

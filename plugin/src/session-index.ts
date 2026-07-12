@@ -1,5 +1,9 @@
 import { DEFAULT_PROJECT_ID, getDb, sqlParams } from "./db.js";
-import { getProject, getSessionProjectId, setSessionProjectId } from "./projects.js";
+import {
+  getProject,
+  getSessionProjectId,
+  setSessionProjectIds as setStoredSessionProjectIds,
+} from "./projects.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -517,25 +521,64 @@ export function sessionIndexSetPinned(
   ).run(...sqlParams(isPinned ? 1 : 0, label ?? null, sessionKey));
 }
 
-export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue: string): void {
-  const sessionKey = sessionKeyValue.trim();
+export type SessionProjectAssignment = {
+  sessionKey: string;
+  previousProjectId: string;
+  projectId: string;
+  changed: boolean;
+};
+
+export function sessionIndexSetProjectIds(
+  sessionKeyValues: string[],
+  projectIdValue: string,
+): SessionProjectAssignment[] {
+  const sessionKeys = [...new Set(sessionKeyValues.map((value) => value.trim()).filter(Boolean))];
   const projectId = projectIdValue.trim();
-  if (!sessionKey) throw new Error("session_key_required");
+  if (sessionKeys.length === 0) throw new Error("session_keys_required");
   if (!projectId) throw new Error("project_id_required");
   if (!getProject(projectId)) throw new Error("project_not_found");
-  setSessionProjectId(sessionKey, projectId);
+  const assignments = sessionKeys.map((sessionKey) => {
+    const previousProjectId = getSessionProjectId(sessionKey);
+    return { sessionKey, previousProjectId, projectId, changed: previousProjectId !== projectId };
+  });
+
+  setStoredSessionProjectIds(sessionKeys, projectId);
   const db = getDb();
   const timestamp = now();
-  const agentId = deriveAgentId(sessionKey);
-
-  db.prepare(
+  const upsert = db.prepare(
     `INSERT INTO session_index (sessionKey, agentId, projectId, createdAt, updatedAt)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        agentId = COALESCE(session_index.agentId, excluded.agentId),
        projectId = excluded.projectId,
        deletedAt = NULL`,
-  ).run(...sqlParams(sessionKey, agentId, projectId, timestamp, timestamp));
+  );
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    for (const sessionKey of sessionKeys) {
+      upsert.run(...sqlParams(sessionKey, deriveAgentId(sessionKey), projectId, timestamp, timestamp));
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    const rollbackGroups = new Map<string, string[]>();
+    for (const assignment of assignments) {
+      const group = rollbackGroups.get(assignment.previousProjectId) ?? [];
+      group.push(assignment.sessionKey);
+      rollbackGroups.set(assignment.previousProjectId, group);
+    }
+    for (const [previousProjectId, keys] of rollbackGroups) {
+      setStoredSessionProjectIds(keys, previousProjectId);
+    }
+    throw error;
+  }
+  return assignments;
+}
+
+export function sessionIndexSetProjectId(sessionKeyValue: string, projectIdValue: string): void {
+  const sessionKey = sessionKeyValue.trim();
+  if (!sessionKey) throw new Error("session_key_required");
+  sessionIndexSetProjectIds([sessionKey], projectIdValue);
 }
 
 export function sessionIndexGetProjectId(sessionKeyValue: string): string {

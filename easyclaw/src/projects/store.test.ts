@@ -35,6 +35,7 @@ import {
   setEntityProjects,
   setSystemAgentIds,
   setSessionProjectId,
+  setSessionProjectIds,
   snapshotProjectGraph,
   unlinkEntity,
   updateProject,
@@ -221,6 +222,25 @@ describe("easy.db Projects store", () => {
     expect(resolveCreationProjectIds({ projectIds: [one.id, "One", two.id] }))
       .toEqual([one.id, two.id]);
     expect(resolveCreationProjectIds({ sessionKey: "missing" })).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("assigns session batches transactionally and emits one change", () => {
+    const project = createProject({ name: "Batch" });
+    const listener = vi.fn();
+    const unsubscribe = onProjectsChanged(listener);
+
+    expect(setSessionProjectIds([
+      "agent:main:aa:one",
+      "agent:main:aa:two",
+      "agent:main:aa:one",
+    ], project.id)).toBe(2);
+    expect(getSessionProjectId("agent:main:aa:one")).toBe(project.id);
+    expect(getSessionProjectId("agent:main:aa:two")).toBe(project.id);
+    expect(setSessionProjectIds(["agent:main:aa:one"], project.id)).toBe(0);
+    expect(() => setSessionProjectIds([], project.id)).toThrow("session_keys_required");
+
+    unsubscribe();
+    expect(listener.mock.calls.map(([event]) => event.action)).toEqual(["session_set"]);
   });
 
   it("emits changes for direct plugin-facing mutations", () => {

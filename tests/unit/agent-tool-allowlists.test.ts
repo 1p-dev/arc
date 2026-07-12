@@ -90,16 +90,20 @@ describe("agent tool allowlists", () => {
       }
       expect(MAIN_EXTRA_TOOLS).toContain("project_admin");
       expect(MAIN_EXTRA_TOOLS).toContain("project_membership");
+      expect(MAIN_EXTRA_TOOLS).toContain("project_sessions");
       expect(COORDINATOR_TOOLS).not.toContain("project_admin");
       expect(COORDINATOR_TOOLS).not.toContain("project_membership");
+      expect(COORDINATOR_TOOLS).not.toContain("project_sessions");
       expect(WORKER_TOOLS).not.toContain("project_admin");
       expect(WORKER_TOOLS).not.toContain("project_membership");
+      expect(WORKER_TOOLS).not.toContain("project_sessions");
       expect(SUPPORT_TOOLS).not.toContain("project_membership");
+      expect(SUPPORT_TOOLS).not.toContain("project_sessions");
       expect(getToolset("project-set")?.tools).toEqual([
         "project_list", "project_get", "project_current",
       ]);
       expect(getToolset("project-admin-set")?.tools).toEqual(expect.arrayContaining([
-        "project_list", "project_get", "project_current", "project_admin", "project_membership",
+        "project_list", "project_get", "project_current", "project_admin", "project_membership", "project_sessions",
       ]));
     });
   });
