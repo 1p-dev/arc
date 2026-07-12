@@ -7,6 +7,12 @@ import { getStateDir, parseAgentIdFromKey } from "./tools/debug-utils.js";
 
 export const TODO_STATUSES = ["pending", "in_progress", "completed", "failed"] as const;
 export type TodoStatus = (typeof TODO_STATUSES)[number];
+export const TODO_TEXT_MARKERS: Readonly<Record<TodoStatus, string>> = {
+  pending: "-",
+  in_progress: "*",
+  completed: "x",
+  failed: "!",
+};
 
 export type ConversationTodoItem = {
   id: string;
@@ -158,18 +164,12 @@ export function renderConversationTodosMarkdown(items: readonly ConversationTodo
   if (items.length === 0) return "No TODOs.";
   return items
     .map((item) => {
-      const checked = item.status === "completed" ? "x" : " ";
-      const suffix =
-        item.status === "in_progress"
-          ? " _(in progress)_"
-          : item.status === "failed"
-            ? " _(failed)_"
-            : "";
+      const marker = TODO_TEXT_MARKERS[item.status];
       const reason =
         item.status === "failed"
-          ? `\n  - Reason: ${escapeMarkdownText(item.reason ?? "")}`
+          ? `\n    Reason: ${escapeMarkdownText(item.reason ?? "")}`
           : "";
-      return `- [${checked}] ${escapeMarkdownText(item.text)}${suffix}${reason}`;
+      return `[${marker}] ${escapeMarkdownText(item.text)}${reason}`;
     })
     .join("\n");
 }

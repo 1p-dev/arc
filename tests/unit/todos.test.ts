@@ -83,7 +83,7 @@ describe("conversation TODO service", () => {
       status: "ok",
       action: "edit",
       revision: 1,
-      markdown: "- [ ] Use the tool _(failed)_\n  - Reason: Dependency unavailable",
+      markdown: "[!] Use the tool\n    Reason: Dependency unavailable",
     });
     expect(await tool.execute("call-2", { action: "view" })).toMatchObject({
       status: "ok",
@@ -130,7 +130,7 @@ describe("conversation TODO service", () => {
         { id: "d", text: "Fourth", status: "failed", reason: "Dependency unavailable" },
       ]),
     ).toBe(
-      "- [x] First\n- [ ] Second _(in progress)_\n- [ ] Third\n- [ ] Fourth _(failed)_\n  - Reason: Dependency unavailable",
+      "[x] First\n[*] Second\n[-] Third\n[!] Fourth\n    Reason: Dependency unavailable",
     );
   });
 });
