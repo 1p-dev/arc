@@ -779,8 +779,8 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // serve low..ultra ("ultra" = maximum reasoning with automatic task
 // delegation, a first-class EffortLevel above max since this work); luna tops
 // out at max. Input window 372k (vs 5.5's 272k), same 128k reserved output.
-// gpt-5.6-terra is the codex `recommended` default (operator decision
-// 2026-07-10). CAVEAT: the coding-harness path still runs the codex-acp ACP
+// gpt-5.6-sol is the codex `recommended` default (operator decision
+// 2026-07-12). CAVEAT: the coding-harness path still runs the codex-acp ACP
 // adapter pinned at ^0.0.44 (latest 1.1.2), whose baked registry rejects the
 // 5.6 ids -- until it catches up, keep an operator route `harness:codex ->
 // openai-codex/gpt-5.5` on live instances so the codex coding harness stays
@@ -791,6 +791,12 @@ const CODEX_56_CONTEXT_TOKENS = 372_000;
 const CODEX: CuratedModel[] = [
   codexRow("gpt-5.5", "GPT-5.5", GPT_55_META),
   {
+    // The codex flagship/default (operator decision 2026-07-12): Sol, the most
+    // capable GPT-5.6 tier. `recommended` drives the picker badge,
+    // flagshipForProvider, and the coding-harness default; the coding-harness
+    // (acpx) path is guarded on live instances by a harness:codex route until
+    // the codex-acp ACP adapter learns the 5.6 ids.
+    recommended: true,
     ...codexRow("gpt-5.6-sol", "GPT-5.6 Sol", {
       releasedAt: "2026-07-09",
       tokenUsage: "high",
@@ -811,13 +817,6 @@ const CODEX: CuratedModel[] = [
     },
   },
   {
-    // The codex flagship/default (operator decision 2026-07-10): Terra, the
-    // balanced everyday tier -- Sol's depth at higher quota burn is opt-in, not
-    // the default. `recommended` drives the picker badge, flagshipForProvider,
-    // and the coding-harness default; the coding-harness (acpx) path is guarded
-    // on live instances by a harness:codex route until the codex-acp ACP
-    // adapter learns the 5.6 ids.
-    recommended: true,
     ...codexRow("gpt-5.6-terra", "GPT-5.6 Terra", {
       releasedAt: "2026-07-09",
       tokenUsage: "average",

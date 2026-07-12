@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
-import { CURATED } from "./curated-models.js";
+import { CURATED, recommendedModelForProvider } from "./curated-models.js";
 import { registerCuratedProviders } from "./register-curated-providers.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
@@ -23,16 +23,21 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
 
   it("resolves the curated flagship of every fixed-connection provider with no config row", () => {
     const registry = discoverModels(discoverAuthStorage(dir), dir);
-    const cases: Array<{ provider: string; rows: readonly { id: string }[] }> = [
-      { provider: "anthropic", rows: CURATED.anthropic },
-      { provider: "openai", rows: CURATED.openai },
-      { provider: "openai-codex", rows: CURATED.codex },
-    ];
-    for (const { provider, rows } of cases) {
-      const flagship = rows[0].id;
-      const model = registry.find(provider, flagship);
+    const cases = [
+      { provider: "anthropic", catalogueProvider: "anthropic" },
+      { provider: "openai", catalogueProvider: "openai" },
+      { provider: "openai-codex", catalogueProvider: "codex" },
+    ] as const;
+    for (const { provider, catalogueProvider } of cases) {
+      const flagship = recommendedModelForProvider(catalogueProvider);
+      expect(flagship).toBeTruthy();
+      const model = registry.find(provider, flagship!);
       expect(model, `${provider}/${flagship} should resolve`).toBeTruthy();
     }
+  });
+
+  it("uses GPT-5.6 Sol as the Codex flagship", () => {
+    expect(recommendedModelForProvider("codex")).toBe("gpt-5.6-sol");
   });
 
   it("resolves claude-opus-4-8 with a calculateCost-safe cost", () => {
