@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { upsertAuthProfile } from "../agents/auth-profiles.js";
 import { discoverAuthStorage, discoverModels } from "../agents/pi-model-discovery.js";
-import { CURATED, recommendedModelForProvider } from "./curated-models.js";
+import { CURATED, recommendedModelForProvider, toModelEntry } from "./curated-models.js";
 import { registerCuratedProviders } from "./register-curated-providers.js";
 
 // Stage 2 acceptance: curated model ids resolve via the per-run ModelRegistry
@@ -36,8 +36,15 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     }
   });
 
-  it("uses GPT-5.6 Sol as the Codex flagship", () => {
-    expect(recommendedModelForProvider("codex")).toBe("gpt-5.6-sol");
+  it("uses GPT-5.6 Terra as the agentic, coding-native Codex flagship", () => {
+    expect(recommendedModelForProvider("codex")).toBe("gpt-5.6-terra");
+    const terra = CURATED.codex.find((model) => model.id === "gpt-5.6-terra");
+    expect(terra).toBeDefined();
+    expect(toModelEntry(terra!).capabilities).toMatchObject({
+      agentic: "native",
+      coding: "native",
+    });
+    expect(terra?.reasoning).toBe(true);
   });
 
   it("resolves claude-opus-4-8 with a calculateCost-safe cost", () => {

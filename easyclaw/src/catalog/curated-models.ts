@@ -749,8 +749,9 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
   contextWindow: CODEX_CONTEXT_TOKENS,
   maxTokens: CODEX_MAX_TOKENS,
   ...meta,
-  // Codex models are coding specialists — graded for the `coding` role so they
-  // feed the coding capability route.
+  // Codex models are strong coders, so they feed the `coding` capability route.
+  // This is not a coding-only restriction: effectiveCapabilities also projects
+  // `agentic: "native"`, the general autonomous-work signal, unless overridden.
   capabilities: { coding: "native" },
   // The Codex/ChatGPT surface advertises low..xhigh for BOTH gpt-5.5 and
   // gpt-5.4 (per-account truth: GET /backend-api/codex/models
@@ -779,7 +780,7 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // serve low..ultra ("ultra" = maximum reasoning with automatic task
 // delegation, a first-class EffortLevel above max since this work); luna tops
 // out at max. Input window 372k (vs 5.5's 272k), same 128k reserved output.
-// gpt-5.6-sol is the codex `recommended` default (operator decision
+// gpt-5.6-terra is the codex `recommended` default (operator decision
 // 2026-07-12). CAVEAT: the coding-harness path still runs the codex-acp ACP
 // adapter pinned at ^0.0.44 (latest 1.1.2), whose baked registry rejects the
 // 5.6 ids -- until it catches up, keep an operator route `harness:codex ->
@@ -791,12 +792,6 @@ const CODEX_56_CONTEXT_TOKENS = 372_000;
 const CODEX: CuratedModel[] = [
   codexRow("gpt-5.5", "GPT-5.5", GPT_55_META),
   {
-    // The codex flagship/default (operator decision 2026-07-12): Sol, the most
-    // capable GPT-5.6 tier. `recommended` drives the picker badge,
-    // flagshipForProvider, and the coding-harness default; the coding-harness
-    // (acpx) path is guarded on live instances by a harness:codex route until
-    // the codex-acp ACP adapter learns the 5.6 ids.
-    recommended: true,
     ...codexRow("gpt-5.6-sol", "GPT-5.6 Sol", {
       releasedAt: "2026-07-09",
       tokenUsage: "high",
@@ -817,12 +812,18 @@ const CODEX: CuratedModel[] = [
     },
   },
   {
+    // The codex flagship/default (operator decision 2026-07-12): Terra, the
+    // balanced middle ground for general agentic work. `recommended` drives
+    // the picker badge, flagshipForProvider, and the coding-harness default;
+    // the coding-harness (acpx) path is guarded on live instances by a
+    // harness:codex route until the codex-acp ACP adapter learns the 5.6 ids.
+    recommended: true,
     ...codexRow("gpt-5.6-terra", "GPT-5.6 Terra", {
       releasedAt: "2026-07-09",
       tokenUsage: "average",
       tagline: "Balanced GPT-5.6 tier for everyday agentic work",
       description:
-        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for everyday agentic coding -- between Sol's depth and Luna's speed. 372k-token input window, reasoning effort low through ultra (ultra adds automatic task delegation). Account default effort is medium.",
+        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for everyday agentic work -- between Sol's depth and Luna's speed. 372k-token input window, reasoning effort low through ultra (ultra adds automatic task delegation). Account default effort is medium.",
     }),
     contextWindow: CODEX_56_CONTEXT_TOKENS,
     // Same ladder as Sol, ultra included; account default_reasoning_level: medium.
@@ -871,11 +872,12 @@ const XAI: CuratedModel[] = [
   {
     id: "grok-4.5",
     name: "Grok 4.5",
-    // NOT `recommended` yet: grok-4.5 went public 9 Jul 2026, but the operator's
-    // xAI account is EU-region and xAI's EU rollout only lands ~Aug 2026
-    // (operator-confirmed 2026-07-09). Verified live against api.x.ai/v1/models on
-    // 2026-07-09: the account's list stops at grok-4.3 + grok-build-0.1 (plus
-    // grok-4.20 snapshots) -- no grok-4.5. So a route TO grok-4.5 would 404 here.
+    // NOT `recommended` yet: the configured xAI account is EU-region. xAI's
+    // launch post says EU availability is expected in mid-July, but a direct
+    // recheck on 2026-07-12 still omitted grok-4.5 from /v1/models and returned
+    // 403 "not available in your region" from both /v1/responses and
+    // /v1/chat/completions. The exact API id IS `grok-4.5`; availability, not
+    // naming or catalogue deployment, is the blocker.
     // grok-4.3 stays the recommended xai default so the route keeps working;
     // promote 4.5 to `recommended: true` (and drop it from 4.3) once the account
     // actually serves it -- re-check with the live /v1/models call.
