@@ -10,10 +10,28 @@ describe("resolveQueueSettings", () => {
     expect(settings.mode).toBe("steer");
   });
 
-  it("defaults external channels to collect (steer stays opt-in there)", () => {
-    for (const channel of ["whatsapp", "slack", "discord", "telegram", undefined]) {
-      expect(resolveQueueSettings({ cfg: emptyCfg, channel }).mode).toBe("collect");
+  it("defaults external DIRECT chats to steer (reply routes back to the same DM)", () => {
+    for (const channel of ["whatsapp", "slack", "discord", "telegram"]) {
+      expect(resolveQueueSettings({ cfg: emptyCfg, channel }).mode).toBe("steer");
     }
+  });
+
+  it("defaults external GROUP/channel chats to collect (ambiguous reply routing)", () => {
+    for (const channel of ["whatsapp", "slack", "telegram"]) {
+      for (const chatType of ["group", "channel"]) {
+        expect(
+          resolveQueueSettings({
+            cfg: emptyCfg,
+            channel,
+            sessionEntry: { chatType } as never,
+          }).mode,
+        ).toBe("collect");
+      }
+    }
+  });
+
+  it("holds (collect) when the origin channel is unknown", () => {
+    expect(resolveQueueSettings({ cfg: emptyCfg, channel: undefined }).mode).toBe("collect");
   });
 
   it("global messages.queue.mode overrides the webchat default", () => {
@@ -21,12 +39,20 @@ describe("resolveQueueSettings", () => {
     expect(resolveQueueSettings({ cfg, channel: "webchat" }).mode).toBe("collect");
   });
 
-  it("per-channel byChannel opts an external channel into steer", () => {
+  it("per-channel byChannel overrides the channel default (both directions)", () => {
     const cfg = {
-      messages: { queue: { byChannel: { telegram: "steer" } } },
+      messages: { queue: { byChannel: { telegram: "collect", slack: "steer" } } },
     } as OpenClawConfig;
-    expect(resolveQueueSettings({ cfg, channel: "telegram" }).mode).toBe("steer");
-    expect(resolveQueueSettings({ cfg, channel: "slack" }).mode).toBe("collect");
+    // telegram DM would default to steer; byChannel forces it back to collect.
+    expect(resolveQueueSettings({ cfg, channel: "telegram" }).mode).toBe("collect");
+    // a slack group would default to collect; byChannel opts it into steer.
+    expect(
+      resolveQueueSettings({
+        cfg,
+        channel: "slack",
+        sessionEntry: { chatType: "group" } as never,
+      }).mode,
+    ).toBe("steer");
   });
 
   it("session entry queueMode overrides channel config", () => {

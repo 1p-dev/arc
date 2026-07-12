@@ -5,6 +5,7 @@ import { resolveModelAuthMode } from "../../agents/model-auth.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import { steerIntoActiveRun } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
+import { appendInjectedUserMessageToTranscript } from "../../gateway/server-methods/chat-transcript-inject.js";
 import {
   resolveAgentIdFromSessionKey,
   resolveSessionFilePath,
@@ -236,7 +237,24 @@ export async function runReplyAgent(params: {
         ? {
             source: "user",
             steerId: opts?.runId,
-            onDrained: steerHooks?.onDrained,
+            // Webchat persists the clean visible user turn in chat.ts on drain.
+            // A channel steer has no such hooks, so the steered copy would be a
+            // hidden custom the model sees but the operator's transcript mirror
+            // never shows. Persist the clean turn here at the drain seam instead
+            // -- same helper + chain-safe timing the webchat path relies on.
+            onDrained:
+              steerHooks?.onDrained ??
+              (() => {
+                const visibleText = (followupRun.summaryLine ?? "").trim();
+                if (!visibleText) {
+                  return;
+                }
+                appendInjectedUserMessageToTranscript({
+                  transcriptPath: followupRun.run.sessionFile,
+                  message: visibleText,
+                  idempotencyKey: followupRun.messageId ?? opts?.runId,
+                });
+              }),
             // A steer the run never drained settles differently by reason:
             // - "ended" (natural end before a seam): the user still wants it
             //   addressed, so requeue it as a followup turn AND kick the drain

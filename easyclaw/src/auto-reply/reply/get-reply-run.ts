@@ -500,6 +500,15 @@ export async function runPreparedReply(
     inlineMode: perMessageQueueMode,
     inlineOptions: perMessageQueueOptions,
   });
+  // A mid-turn steer injects TEXT only, so a message carrying an image/document
+  // would lose the attachment. Keep media messages on the full-run path: fall
+  // back to collect (deferred followup) so the runner injects + persists them.
+  if (
+    hasMediaAttachment &&
+    (resolvedQueue.mode === "steer" || resolvedQueue.mode === "steer-backlog")
+  ) {
+    resolvedQueue.mode = "collect";
+  }
   const {
     abortEmbeddedPiRun,
     isEmbeddedPiRunActive,

@@ -4,13 +4,26 @@ import { normalizeQueueDropPolicy, normalizeQueueMode } from "./normalize.js";
 import { DEFAULT_QUEUE_CAP, DEFAULT_QUEUE_DEBOUNCE_MS, DEFAULT_QUEUE_DROP } from "./state.js";
 import type { QueueMode, QueueSettings, ResolveQueueSettingsParams } from "./types.js";
 
-function defaultQueueModeForChannel(channel?: string): QueueMode {
-  // Claude Code-style mid-turn injection is the default only for webchat (a
-  // single-origin surface, so no cross-channel reply-routing hazard). External
-  // channels stay "collect" until steer's cross-channel routing is addressed;
-  // they can opt in per-channel/session/message. Internal inter-session sends
-  // also use the "webchat" channel and are single-origin, so they inherit it.
-  return channel === "webchat" ? "steer" : "collect";
+function defaultQueueModeForChannel(channel?: string, chatType?: string): QueueMode {
+  // Claude Code-style mid-turn injection (steer) is safe wherever the running
+  // turn's reply routes back to the SAME chat as the incoming message:
+  //  - webchat: single-origin, always steers (internal inter-session sends use
+  //    the "webchat" channel and inherit it).
+  //  - external DIRECT (1:1) chats: single recipient, so a mid-run message
+  //    injects and the reply lands in that same DM -- same guarantee as webchat.
+  // GROUP / channel chats stay "collect": multiple senders and per-message
+  // reply-to threading make a steered message's reply routing ambiguous (whose
+  // message is it replying to?), so hold those until the run ends.
+  if (channel === "webchat") {
+    return "steer";
+  }
+  // Unknown origin (no channel): hold rather than steer -- we can't be sure the
+  // reply routes back to the same place.
+  if (!channel) {
+    return "collect";
+  }
+  const isGroup = chatType === "group" || chatType === "channel";
+  return isGroup ? "collect" : "steer";
 }
 
 /** Resolve per-channel debounce override from debounceMsByChannel map. */
@@ -46,7 +59,7 @@ export function resolveQueueSettings(params: ResolveQueueSettingsParams): QueueS
     normalizeQueueMode(params.sessionEntry?.queueMode) ??
     normalizeQueueMode(providerModeRaw) ??
     normalizeQueueMode(queueCfg?.mode) ??
-    defaultQueueModeForChannel(channelKey);
+    defaultQueueModeForChannel(channelKey, params.sessionEntry?.chatType);
   const debounceRaw =
     params.inlineOptions?.debounceMs ??
     params.sessionEntry?.queueDebounceMs ??
