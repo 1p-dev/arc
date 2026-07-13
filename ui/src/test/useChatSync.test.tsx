@@ -430,6 +430,123 @@ describe("useChatSync", () => {
     expect(JSON.stringify(result.current.messages).match(/durably acknowledged update/g)).toHaveLength(1);
   });
 
+  it("splits the live assistant activity overlay at a durably delivered interruption", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:stream-boundary-after-steer";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "assistant",
+        data: {
+          text: "pre-interruption reasoning",
+          delta: "pre-interruption reasoning",
+        },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "start",
+          name: "context_search",
+          toolCallId: "pre-interruption-tool",
+        },
+      });
+    });
+
+    await act(async () => {
+      await result.current.sendMessage("change direction now");
+    });
+    const steerCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (steerCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "pre-interruption-assistant",
+        messageSeq: 1,
+        message: {
+          role: "assistant",
+          content: [
+            { type: "text", text: "pre-interruption reasoning" },
+            {
+              type: "tool_use",
+              id: "pre-interruption-tool",
+              name: "context_search",
+              input: {},
+            },
+          ],
+          timestamp: Date.now(),
+          __openclaw: { id: "pre-interruption-assistant", seq: 1 },
+        },
+      });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-interruption",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: `change direction now\n<!-- clientId:${idempotencyKey} -->`,
+          timestamp: Date.now(),
+          __openclaw: { id: "durable-interruption", seq: 2 },
+        },
+      });
+    });
+
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+    ]);
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "assistant",
+        data: { text: "new direction", delta: "new direction" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "start",
+          name: "skills_load",
+          toolCallId: "post-interruption-tool",
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages.at(-1)?.content)).toContain("new direction");
+    });
+    const messages = result.current.messages;
+    expect(messages.map((message) => message.role)).toEqual([
+      "assistant",
+      "user",
+      "assistant",
+    ]);
+    expect(JSON.stringify(messages.at(-1)?.content)).toContain("post-interruption-tool");
+    expect(JSON.stringify(messages.at(-1)?.content)).not.toContain("pre-interruption-tool");
+    expect(JSON.stringify(messages.at(-1)?.content)).not.toContain("pre-interruption reasoning");
+  });
+
   it("repairs an unsequenced delivering push through the bounded cursor delta", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:unsequenced-steer-repair";

@@ -148,9 +148,9 @@ interface PendingSend {
    *  gateway-side. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
   preview?: RawChatMessage;
-  /** "delivering" = steered into the RUNNING turn via chat.send; the row is
-   *  server-owned and clears on the gateway's "steered" chat event (or at run
-   *  end). Absent/undefined = waiting in the local queue. */
+  /** "delivering" = steered into the running turn via chat.send and awaiting
+   *  its sequenced transcript row. Routing and run-end events are not delivery
+   *  receipts. Absent/undefined = waiting in the local queue. */
   status?: "delivering";
 }
 
@@ -1817,6 +1817,13 @@ export function useChatSync(
     setPendingSends(next);
   }, []);
 
+  const resetStreamState = useCallback(() => {
+    streamTextRef.current = "";
+    displayedTextRef.current = "";
+    streamToolsRef.current = [];
+    lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
+  }, []);
+
   const acknowledgePendingSendsFromMessages = useCallback((
     messages: RawChatMessage[],
     source: string,
@@ -1833,6 +1840,33 @@ export function useChatSync(
       .map((pending) => pending.id);
     if (acknowledged.length === 0) return;
 
+    const deliveredInterrupts = pendingSendsRef.current
+      .filter((pending) => pending.status === "delivering" && clientIds.has(pending.id))
+      .map((pending) => pending.id);
+    if (deliveredInterrupts.length > 0) {
+      // The live overlay is cumulative for the whole run. Once a durable user
+      // interruption becomes part of the transcript, none of the text or tool
+      // activity collected before that boundary may be appended behind it.
+      // Clear only the overlay accumulators: the run stays active and the next
+      // assistant/tool frame starts a fresh post-interruption activity block.
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = null;
+      }
+      resetStreamState();
+      setStreamingMessage(null);
+      chatDebug.log(
+        "state",
+        "stream-split-at-delivered-interruption",
+        {
+          sessionKey: sessionKeyRef.current ?? undefined,
+          runId: activeRunIdRef.current ?? undefined,
+          data: { source, clientIds: deliveredInterrupts },
+        },
+        deliveredInterrupts.join(","),
+      );
+    }
+
     syncPendingSends(
       pendingSendsRef.current.filter((pending) => !clientIds.has(pending.id)),
     );
@@ -1848,7 +1882,7 @@ export function useChatSync(
     queueMicrotask(() => {
       void pumpSendQueueRef.current?.();
     });
-  }, [syncPendingSends]);
+  }, [resetStreamState, syncPendingSends]);
 
   const setQueuePaused = useCallback((next: boolean) => {
     isQueuePausedRef.current = next;
@@ -1858,13 +1892,6 @@ export function useChatSync(
   const setEditingQueuedId = useCallback((next: string | null) => {
     editingQueuedIdRef.current = next;
     _setEditingQueuedId(next);
-  }, []);
-
-  const resetStreamState = useCallback(() => {
-    streamTextRef.current = "";
-    displayedTextRef.current = "";
-    streamToolsRef.current = [];
-    lastEmittedRef.current = { text: "", toolCount: 0, toolsDone: 0 };
   }, []);
 
   const ingestToolTeamChatEvent = useCallback((payload: AgentEventPayload) => {
