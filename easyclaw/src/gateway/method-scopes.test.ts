@@ -84,6 +84,7 @@ describe("method scope resolution", () => {
   it.each([
     "project.create",
     "project.update",
+    "project.pin.set",
     "project.delete",
     "project.link",
     "project.unlink",

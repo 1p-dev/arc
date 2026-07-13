@@ -10,6 +10,7 @@ import {
   getProject,
   linkEntity,
   listProjectLinks,
+  setProjectPinned,
   stampSessionProject,
   unlinkEntity,
   updateProject,
@@ -33,6 +34,7 @@ class MockGateway {
   token = "device-token"; // secret-scan-ok (test fixture)
   requests: Array<[string, Record<string, unknown>]> = [];
   listPayload: Project[] = [PROJECT];
+  pinnedProjectIds: string[] = [];
   failMessage: string | null = null;
   private statusHandlers = new Set<(status: string) => void>();
   private eventHandlers = new Map<string, Set<(event: unknown) => void>>();
@@ -41,7 +43,12 @@ class MockGateway {
   async request(method: string, params: Record<string, unknown> = {}) {
     this.requests.push([method, params]);
     if (this.failMessage) return { ok: false, error: { message: this.failMessage } };
-    if (method === "project.list") return { ok: true, payload: { projects: this.listPayload } };
+    if (method === "project.list") {
+      return {
+        ok: true,
+        payload: { projects: this.listPayload, pinnedProjectIds: this.pinnedProjectIds },
+      };
+    }
     if (method === "project.get" || method === "project.create" || method === "project.update") {
       return { ok: true, payload: { project: PROJECT } };
     }
@@ -82,6 +89,7 @@ describe("ProjectsMonitor", () => {
     monitor.start(gateway as never);
 
     await vi.waitFor(() => expect(monitor.data?.projects).toEqual([PROJECT]));
+    expect(monitor.data?.pinnedProjectIds).toEqual([]);
     expect(gateway.requests[0]).toEqual(["project.list", {}]);
     monitor.stop();
     expect(gateway.eventUnsubscribe).toHaveBeenCalledWith("projects.updated");
@@ -106,6 +114,28 @@ describe("ProjectsMonitor", () => {
     monitor.stop();
   });
 
+  it("applies pin events directly without another project.list request", async () => {
+    const gateway = new MockGateway();
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+    await vi.waitFor(() => expect(monitor.data?.projects).toEqual([PROJECT]));
+
+    gateway.emit("projects.updated", {
+      action: "pin_set",
+      projectId: PROJECT.id,
+      pinned: true,
+    });
+    expect(monitor.data?.pinnedProjectIds).toEqual([PROJECT.id]);
+    gateway.emit("projects.updated", {
+      action: "pin_set",
+      projectId: PROJECT.id,
+      pinned: false,
+    });
+    expect(monitor.data?.pinnedProjectIds).toEqual([]);
+    expect(gateway.requests.filter(([method]) => method === "project.list")).toHaveLength(1);
+    monitor.stop();
+  });
+
   it("surfaces gateway errors", async () => {
     const gateway = new MockGateway();
     gateway.failMessage = "projects unavailable";
@@ -126,6 +156,7 @@ describe("project RPC helpers", () => {
       name: "Renamed",
       avatar: { kind: "icon", value: "lucide:brain" },
     })).toEqual(PROJECT);
+    await setProjectPinned(gateway as never, PROJECT.id, true);
     await deleteProject(gateway as never, PROJECT.id);
     await linkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
     await unlinkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
@@ -141,6 +172,7 @@ describe("project RPC helpers", () => {
         name: "Renamed",
         avatar: { kind: "icon", value: "lucide:brain" },
       }],
+      ["project.pin.set", { projectId: PROJECT.id, pinned: true }],
       ["project.delete", { projectId: PROJECT.id }],
       ["project.link", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],
       ["project.unlink", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],

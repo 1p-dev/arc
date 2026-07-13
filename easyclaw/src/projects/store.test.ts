@@ -26,6 +26,7 @@ import {
   getSessionProjectId,
   linkEntity,
   listLinksForProject,
+  listPinnedProjectIds,
   listProjects,
   listProjectsForEntity,
   projectMembershipSet,
@@ -34,6 +35,7 @@ import {
   resolveCreationProjectIds,
   resolveProjectIdByIdOrName,
   setEntityProjects,
+  setProjectPinned,
   setSystemAgentIds,
   setSessionProjectId,
   setSessionProjectIds,
@@ -63,9 +65,15 @@ describe("easy.db Projects store", () => {
     expect(listProjects()).toEqual([
       expect.objectContaining({ id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME }),
     ]);
-    createProject({ name: "Persistent" });
+    const persistent = createProject({ name: "Persistent" });
+    expect(setProjectPinned(persistent.id, true)).toBe(true);
+    expect(setProjectPinned(persistent.id, true)).toBe(false);
     closeEasyDb();
     expect(listProjects().map((project) => project.name)).toEqual([DEFAULT_PROJECT_NAME, "Persistent"]);
+    expect(listPinnedProjectIds()).toEqual([persistent.id]);
+    expect(setProjectPinned(persistent.id, false)).toBe(true);
+    expect(listPinnedProjectIds()).toEqual([]);
+    expect(() => setProjectPinned("missing", true)).toThrow("project_not_found");
   });
 
   it("supports CRUD, normalisation, ordering, and the Default Project guards", () => {
@@ -276,12 +284,15 @@ describe("easy.db Projects store", () => {
     const listener = vi.fn();
     const unsubscribe = onProjectsChanged(listener);
     const project = createProject({ name: "Events" });
+    setProjectPinned(project.id, true);
+    setProjectPinned(project.id, true);
     ensureEntityLinked("memory", "memory-1", [project.id]);
     deleteLinksForEntity("memory", "memory-1");
     unsubscribe();
     createProject({ name: "Ignored" });
     expect(listener.mock.calls.map(([event]) => event.action)).toEqual([
       "create",
+      "pin_set",
       "link",
       "delete_links",
     ]);
@@ -300,6 +311,7 @@ describe("easy.db Projects store", () => {
     });
     linkEntity("workspace", "workspace-a", project.id);
     linkEntity("job", "job-a", project.id);
+    setProjectPinned(project.id, true);
     setSessionProjectId("agent:main:aa:backup", project.id);
     const snapshot = exportProjectsBackupState();
 
@@ -312,6 +324,7 @@ describe("easy.db Projects store", () => {
     expect(bulkMembership("workspace")["workspace-a"]).toEqual([project.id]);
     expect(bulkMembership("job")["job-a"]).toEqual([project.id]);
     expect(getSessionProjectId("agent:main:aa:backup")).toBe(project.id);
+    expect(listPinnedProjectIds()).toEqual([project.id]);
     expect(getProject(project.id)?.avatar).toEqual({ kind: "icon", value: "lucide:archive" });
     expect(exportProjectsBackupState()).toEqual(snapshot);
   });
@@ -430,5 +443,12 @@ describe("easy.db Projects store", () => {
       "project_name_exists",
     );
     expect(exportProjectsBackupState()).toEqual(before);
+  });
+
+  it("rejects malformed pin state in a Projects backup", () => {
+    const snapshot = exportProjectsBackupState();
+    snapshot.projects[0]!.pinned = "yes" as never;
+
+    expect(() => restoreProjectsBackupState(snapshot)).toThrow("invalid_project_pinned");
   });
 });

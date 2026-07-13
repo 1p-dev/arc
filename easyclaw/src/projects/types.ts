@@ -72,6 +72,7 @@ export type ProjectLink = {
 export type ProjectsChangedEvent = {
   action: string;
   projectId?: string;
+  pinned?: boolean;
   entityType?: ProjectEntityType;
   entityId?: string;
   projectIds?: string[];
@@ -129,6 +130,8 @@ export type ProjectsBackupState = {
     avatar?: ProjectAvatar;
     /** Legacy field from the short-lived icon-only implementation. */
     icon?: string | null;
+    /** Optional for compatibility with backups created before server-side pinning. */
+    pinned?: boolean;
     createdAt: string;
     updatedAt: string;
   }>;

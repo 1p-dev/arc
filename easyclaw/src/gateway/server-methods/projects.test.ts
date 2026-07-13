@@ -42,6 +42,7 @@ describe("project gateway handlers", () => {
   it("exposes the complete core RPC surface", () => {
     expect(Object.keys(projectsHandlers)).toEqual([
       "project.list",
+      "project.pin.set",
       "project.get",
       "project.create",
       "project.update",
@@ -67,6 +68,15 @@ describe("project gateway handlers", () => {
       payload: { project: { name: "RPC", avatar: { kind: "icon", value: "lucide:bot" } } },
     });
     const projectId = (created.payload as { project: { id: string } }).project.id;
+    expect(await call("project.pin.set", { projectId, pinned: true })).toEqual({
+      ok: true,
+      payload: { ok: true, projectId, pinned: true },
+      error: undefined,
+    });
+    expect(await call("project.list")).toMatchObject({
+      ok: true,
+      payload: { pinnedProjectIds: [projectId] },
+    });
     expect(await call("project.update", {
       projectId,
       avatar: { kind: "icon", value: "lucide:brain" },
@@ -129,6 +139,14 @@ describe("project gateway handlers", () => {
     expect(await call("project.get", {})).toMatchObject({
       ok: false,
       error: { message: "project_id_required" },
+    });
+    expect(await call("project.pin.set", { projectId: DEFAULT_PROJECT_ID })).toMatchObject({
+      ok: false,
+      error: { message: "project_pinned_required" },
+    });
+    expect(await call("project.pin.set", { projectId: "missing", pinned: true })).toMatchObject({
+      ok: false,
+      error: { message: "project_not_found" },
     });
     expect(await call("project.link", {
       projectId: DEFAULT_PROJECT_ID,

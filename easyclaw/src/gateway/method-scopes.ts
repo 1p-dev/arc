@@ -178,6 +178,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.cancel",
     "project.create",
     "project.update",
+    "project.pin.set",
     "project.delete",
     "project.link",
     "project.unlink",

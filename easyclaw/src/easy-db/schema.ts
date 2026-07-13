@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 6;
+const EASY_DB_SCHEMA_VERSION = 7;
 
 function ensureProjectAvatarColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
@@ -17,6 +17,15 @@ function ensureProjectAvatarColumns(db: DatabaseSync): void {
          SET avatar_kind = 'icon', avatar_value = 'lucide:' || icon
        WHERE icon IS NOT NULL AND trim(icon) <> '' AND avatar_kind = 'default'
     `);
+  }
+}
+
+function ensureProjectPinnedColumn(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "is_pinned")) {
+    db.exec(
+      "ALTER TABLE projects ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1))",
+    );
   }
 }
 
@@ -66,6 +75,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       description TEXT,
       avatar_kind TEXT NOT NULL DEFAULT 'default',
       avatar_value TEXT,
+      is_pinned   INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1)),
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL
     );
@@ -129,6 +139,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   `);
 
   ensureProjectAvatarColumns(db);
+  ensureProjectPinnedColumn(db);
 
   db.exec("BEGIN IMMEDIATE");
   try {

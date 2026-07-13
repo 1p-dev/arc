@@ -5,15 +5,19 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  gateway: { status: "connected" },
-  features: { methods: ["project.list"], events: [] } as { methods: string[]; events: string[] } | null,
+  gateway: { status: "connected", request: vi.fn() },
+  features: { methods: ["project.list", "project.pin.set"], events: [] } as { methods: string[]; events: string[] } | null,
   snapshot: { data: null, loading: false, error: null } as {
-    data: { projects: Array<{ id: string; name: string; description: null; createdAt: string; updatedAt: string; counts: { agent: number; workspace: number; memory: number; job: number; flow: number; scheduled_task: number; contact_list: number } }> } | null;
+    data: {
+      projects: Array<{ id: string; name: string; description: null; createdAt: string; updatedAt: string; counts: { agent: number; workspace: number; memory: number; job: number; flow: number; scheduled_task: number; contact_list: number } }>;
+      pinnedProjectIds: string[];
+    } | null;
     loading: boolean;
     error: string | null;
   },
   start: vi.fn(),
   stop: vi.fn(),
+  setPinnedProject: vi.fn(),
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -23,7 +27,11 @@ vi.mock("@/gateway/hooks", () => ({
 
 vi.mock("@/monitors/hooks", () => ({ useMonitor: () => state.snapshot }));
 vi.mock("@/monitors/instances", () => ({
-  projectsMonitor: { start: state.start, stop: state.stop },
+  projectsMonitor: {
+    start: state.start,
+    stop: state.stop,
+    setPinnedProject: state.setPinnedProject,
+  },
 }));
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
@@ -55,10 +63,17 @@ function wrapper({ children }: { children: ReactNode }) {
 
 beforeEach(() => {
   localStorage.clear();
-  state.features = { methods: ["project.list"], events: [] };
-  state.snapshot = { data: { projects: PROJECTS }, loading: false, error: null };
+  state.features = { methods: ["project.list", "project.pin.set"], events: [] };
+  state.snapshot = {
+    data: { projects: PROJECTS, pinnedProjectIds: [SECOND_ID] },
+    loading: false,
+    error: null,
+  };
   state.start.mockClear();
   state.stop.mockClear();
+  state.setPinnedProject.mockClear();
+  state.gateway.request.mockReset();
+  state.gateway.request.mockResolvedValue({ ok: true, payload: { ok: true } });
 });
 
 afterEach(() => localStorage.clear());
@@ -80,6 +95,8 @@ describe("ProjectProvider", () => {
     expect(result.current.enabled).toBe(true);
     expect(result.current.projects).toEqual(PROJECTS);
     expect(result.current.selectedProject?.name).toBe(DEFAULT_PROJECT_NAME);
+    expect(result.current.pinnedProjectIds).toEqual(new Set([SECOND_ID]));
+    expect(result.current.canPinProjects).toBe(true);
     expect(state.start).toHaveBeenCalledWith(state.gateway);
     unmount();
     expect(state.stop).toHaveBeenCalledOnce();
@@ -111,5 +128,40 @@ describe("ProjectProvider", () => {
     const { result } = renderHook(() => useProject(), { wrapper });
     expect(result.current.selectedProjectId).toBe(SECOND_ID);
     expect(result.current.loading).toBe(true);
+  });
+
+  it("optimistically persists project pins through the gateway", async () => {
+    const { result } = renderHook(() => useProject(), { wrapper });
+
+    await act(() => result.current.setProjectPinned(DEFAULT_PROJECT_ID, true));
+
+    expect(state.setPinnedProject).toHaveBeenCalledWith(DEFAULT_PROJECT_ID, true);
+    expect(state.gateway.request).toHaveBeenCalledWith("project.pin.set", {
+      projectId: DEFAULT_PROJECT_ID,
+      pinned: true,
+    });
+  });
+
+  it("rolls an optimistic pin back when the server rejects it", async () => {
+    state.gateway.request.mockResolvedValue({
+      ok: false,
+      error: { message: "pin rejected" },
+    });
+    const { result } = renderHook(() => useProject(), { wrapper });
+
+    let rejection: unknown;
+    await act(async () => {
+      try {
+        await result.current.setProjectPinned(DEFAULT_PROJECT_ID, true);
+      } catch (error) {
+        rejection = error;
+      }
+    });
+
+    expect(rejection).toEqual(expect.objectContaining({ message: "pin rejected" }));
+    expect(state.setPinnedProject.mock.calls).toEqual([
+      [DEFAULT_PROJECT_ID, true],
+      [DEFAULT_PROJECT_ID, false],
+    ]);
   });
 });

@@ -3,7 +3,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useFeatures, useGateway } from "@/gateway/hooks";
 import { useMonitor } from "@/monitors/hooks";
 import { projectsMonitor } from "@/monitors/instances";
-import { DEFAULT_PROJECT_ID, type Project } from "@/monitors/projects";
+import {
+  DEFAULT_PROJECT_ID,
+  setProjectPinned as persistProjectPinned,
+  type Project,
+} from "@/monitors/projects";
 import { recordProjectUsage } from "@/hooks/useRecentProjects";
 
 const STORAGE_KEY = "aa:selectedProjectId";
@@ -19,6 +23,9 @@ interface ProjectContextValue {
   setSelectedProjectId: (id: string) => void;
   selectedProject: Project | null;
   projects: Project[];
+  pinnedProjectIds: Set<string>;
+  canPinProjects: boolean;
+  setProjectPinned: (projectId: string, pinned: boolean) => Promise<void>;
   loading: boolean;
 }
 
@@ -28,9 +35,14 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const gateway = useGateway();
   const features = useFeatures();
   const enabled = features?.methods.includes("project.list") === true;
+  const canPinProjects = features?.methods.includes("project.pin.set") === true;
   const snapshot = useMonitor(projectsMonitor);
   const [selectedProjectId, setSelectedProjectIdState] = useState(initialProjectId);
   const projects = useMemo(() => enabled ? snapshot.data?.projects ?? [] : [], [enabled, snapshot.data?.projects]);
+  const pinnedProjectIds = useMemo(
+    () => new Set(enabled ? snapshot.data?.pinnedProjectIds ?? [] : []),
+    [enabled, snapshot.data?.pinnedProjectIds],
+  );
 
   useEffect(() => {
     if (!enabled) return;
@@ -43,6 +55,18 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     recordProjectUsage(id);
     try { localStorage.setItem(STORAGE_KEY, id); } catch { /* storage unavailable */ }
   }, []);
+
+  const setProjectPinned = useCallback(async (projectId: string, pinned: boolean) => {
+    if (!canPinProjects) throw new Error("project_pinning_unavailable");
+    const previous = pinnedProjectIds.has(projectId);
+    projectsMonitor.setPinnedProject(projectId, pinned);
+    try {
+      await persistProjectPinned(gateway, projectId, pinned);
+    } catch (error) {
+      projectsMonitor.setPinnedProject(projectId, previous);
+      throw error;
+    }
+  }, [canPinProjects, gateway, pinnedProjectIds]);
 
   useEffect(() => {
     if (!enabled || snapshot.data === null) return;
@@ -57,8 +81,20 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     setSelectedProjectId,
     selectedProject: projects.find((project) => project.id === selectedProjectId) ?? null,
     projects,
+    pinnedProjectIds,
+    canPinProjects,
+    setProjectPinned,
     loading: enabled && snapshot.loading,
-  }), [enabled, projects, selectedProjectId, setSelectedProjectId, snapshot.loading]);
+  }), [
+    canPinProjects,
+    enabled,
+    pinnedProjectIds,
+    projects,
+    selectedProjectId,
+    setProjectPinned,
+    setSelectedProjectId,
+    snapshot.loading,
+  ]);
 
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
 }

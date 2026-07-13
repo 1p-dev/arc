@@ -9,6 +9,7 @@ describe("easy.db schema", () => {
     const db = new DatabaseSync(":memory:");
 
     migrateEasyDb(db);
+    migrateEasyDb(db);
 
     const tables = db
       .prepare(
@@ -17,7 +18,7 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "6",
+      value: "7",
     });
     db.close();
   });
@@ -41,8 +42,8 @@ describe("easy.db schema", () => {
     migrateEasyDb(db);
 
     expect(
-      db.prepare("SELECT avatar_kind, avatar_value FROM projects WHERE id = 'legacy'").get(),
-    ).toEqual({ avatar_kind: "icon", avatar_value: "lucide:brain" });
+      db.prepare("SELECT avatar_kind, avatar_value, is_pinned FROM projects WHERE id = 'legacy'").get(),
+    ).toEqual({ avatar_kind: "icon", avatar_value: "lucide:brain", is_pinned: 0 });
     db.close();
   });
 
@@ -89,7 +90,7 @@ describe("easy.db schema", () => {
       name: string;
     }>;
     expect(projectColumns.map((column) => column.name)).toEqual(
-      expect.arrayContaining(["avatar_kind", "avatar_value"]),
+      expect.arrayContaining(["avatar_kind", "avatar_value", "is_pinned"]),
     );
 
     expect(db.prepare("SELECT name FROM projects WHERE id = ?").get(DEFAULT_PROJECT_ID)).toEqual({

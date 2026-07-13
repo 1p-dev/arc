@@ -8,9 +8,11 @@ import {
   getProject,
   linkEntity,
   listLinksForProject,
+  listPinnedProjectIds,
   listProjects,
   reconcileProjectEntityIds,
   resolveCreationProjectIds,
+  setProjectPinned,
   unlinkEntity,
   updateProject,
 } from "../../projects/store.js";
@@ -38,7 +40,21 @@ function editableAvatar(value: unknown): ProjectAvatar | undefined {
 export const projectsHandlers: GatewayRequestHandlers = {
   "project.list": ({ respond }) => {
     try {
-      respond(true, { projects: listProjects() });
+      respond(true, { projects: listProjects(), pinnedProjectIds: listPinnedProjectIds() });
+    } catch (error) {
+      fail(respond, error);
+    }
+  },
+
+  "project.pin.set": ({ params, respond }) => {
+    const projectId = text(params.projectId);
+    if (!projectId) return fail(respond, new Error("project_id_required"));
+    if (typeof params.pinned !== "boolean") {
+      return fail(respond, new Error("project_pinned_required"));
+    }
+    try {
+      setProjectPinned(projectId, params.pinned);
+      respond(true, { ok: true, projectId, pinned: params.pinned });
     } catch (error) {
       fail(respond, error);
     }

@@ -49,6 +49,7 @@ export interface ProjectLink {
 
 export interface ProjectsState {
   projects: Project[];
+  pinnedProjectIds: string[];
 }
 
 type ProjectWire = Omit<Project, "avatar"> & {
@@ -73,7 +74,22 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
   override start(gateway: GatewayClient): void {
     super.start(gateway);
     this.orchestrationUnsub?.();
-    this.orchestrationUnsub = gateway.on("projects.updated", () => this.debouncedRefresh());
+    this.orchestrationUnsub = gateway.on("projects.updated", (event) => {
+      const pinEvent = event as {
+        action?: unknown;
+        projectId?: unknown;
+        pinned?: unknown;
+      };
+      if (
+        pinEvent.action === "pin_set" &&
+        typeof pinEvent.projectId === "string" &&
+        typeof pinEvent.pinned === "boolean"
+      ) {
+        this.setPinnedProject(pinEvent.projectId, pinEvent.pinned);
+        return;
+      }
+      this.debouncedRefresh();
+    });
   }
 
   override stop(): void {
@@ -92,12 +108,28 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
     }, 300);
   }
 
+  setPinnedProject(projectId: string, pinned: boolean): void {
+    this.updateData((current) => {
+      const pinnedProjectIds = new Set(current.pinnedProjectIds);
+      if (pinned) pinnedProjectIds.add(projectId);
+      else pinnedProjectIds.delete(projectId);
+      return { ...current, pinnedProjectIds: [...pinnedProjectIds] };
+    });
+  }
+
   protected async fetchData(gw: GatewayClient): Promise<ProjectsState> {
     const res = await gw.request("project.list", {});
     if (!res.ok || !res.payload) throw new Error(res.error?.message ?? "project.list failed");
+    const payload = res.payload as {
+      projects?: ProjectWire[];
+      pinnedProjectIds?: unknown[];
+    };
     return {
-      projects: ((res.payload as { projects?: ProjectWire[] }).projects ?? [])
-        .map(normalizeProject),
+      projects: (payload.projects ?? []).map(normalizeProject),
+      pinnedProjectIds: [...new Set(
+        (payload.pinnedProjectIds ?? [])
+          .filter((projectId): projectId is string => typeof projectId === "string"),
+      )],
     };
   }
 
@@ -127,6 +159,14 @@ export async function updateProject(gw: GatewayClient, projectId: string, input:
   return normalizeProject(
     (await projectRequest<{ project: ProjectWire }>(gw, "project.update", { projectId, ...input })).project,
   );
+}
+
+export async function setProjectPinned(
+  gw: GatewayClient,
+  projectId: string,
+  pinned: boolean,
+): Promise<void> {
+  await projectRequest<{ ok: true }>(gw, "project.pin.set", { projectId, pinned });
 }
 
 export async function setProjectAvatar(

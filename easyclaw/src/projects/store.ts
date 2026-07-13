@@ -257,6 +257,12 @@ export function listProjects(): Project[] {
   return rows.map(rowToProject);
 }
 
+export function listPinnedProjectIds(): string[] {
+  return (getEasyDb().prepare(
+    "SELECT id FROM projects WHERE is_pinned = 1 ORDER BY created_at, id",
+  ).all() as Array<{ id: string }>).map((row) => row.id);
+}
+
 export function getProject(projectIdValue: string): Project | null {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const row = getEasyDb().prepare(selectProjectsSql("WHERE p.id = ?")).get(projectId) as
@@ -332,6 +338,19 @@ export function updateProject(
   );
   emitProjectsChanged({ action: "update", projectId });
   return getProject(projectId)!;
+}
+
+export function setProjectPinned(projectIdValue: string, pinned: boolean): boolean {
+  const projectId = nonEmpty(projectIdValue, "project_id_required");
+  const db = getEasyDb();
+  requireProject(db, projectId);
+  const next = pinned ? 1 : 0;
+  const result = db.prepare(
+    "UPDATE projects SET is_pinned = ? WHERE id = ? AND is_pinned <> ?",
+  ).run(next, projectId, next);
+  const changed = Number(result.changes ?? 0) > 0;
+  if (changed) emitProjectsChanged({ action: "pin_set", projectId, pinned });
+  return changed;
 }
 
 export function deleteProject(projectIdValue: string): void {
@@ -788,7 +807,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
 export function exportProjectsBackupState(): ProjectsBackupState {
   const db = getEasyDb();
   const projects = db.prepare(
-    `SELECT id, name, description, avatar_kind, avatar_value, created_at, updated_at
+    `SELECT id, name, description, avatar_kind, avatar_value, is_pinned, created_at, updated_at
        FROM projects ORDER BY created_at, id`,
   ).all() as Array<{
     id: string;
@@ -796,6 +815,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
     description: string | null;
     avatar_kind: string;
     avatar_value: string | null;
+    is_pinned: number;
     created_at: string;
     updated_at: string;
   }>;
@@ -818,6 +838,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       name: row.name,
       description: row.description,
       avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
+      pinned: row.is_pinned === 1,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),
@@ -855,6 +876,9 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     projectNames.add(nameKey);
     nonEmpty(project?.createdAt, "project_created_at_required");
     nonEmpty(project?.updatedAt, "project_updated_at_required");
+    if (project.pinned !== undefined && typeof project.pinned !== "boolean") {
+      throw new Error("invalid_project_pinned");
+    }
     avatarFromBackup(project?.avatar, project?.icon);
     projectIds.add(id);
   }
@@ -882,8 +906,8 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     db.exec("DELETE FROM session_projects; DELETE FROM project_links; DELETE FROM projects;");
     const insertProject = db.prepare(
       `INSERT INTO projects
-         (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (id, name, description, avatar_kind, avatar_value, is_pinned, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const project of state.projects) {
       const avatar = avatarFromBackup(project.avatar, project.icon);
@@ -893,6 +917,7 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
         project.description?.trim() || null,
         avatar.kind,
         "value" in avatar ? avatar.value : null,
+        project.pinned === true ? 1 : 0,
         project.createdAt.trim(),
         project.updatedAt.trim(),
       );

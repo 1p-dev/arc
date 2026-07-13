@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
@@ -27,11 +28,8 @@ import {
 } from "@/components/ui/popover";
 import { useProject } from "@/contexts/ProjectContext";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
-import {
-  orderProjectsByPinned,
-  usePinnedProjects,
-} from "@/hooks/usePinnedProjects";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
+import { orderProjectsByPinned } from "@/lib/project-ordering";
 import { PROJECT_MANAGE_ROUTE, PROJECT_ROUTE } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 
@@ -48,6 +46,9 @@ export function ProjectSelector() {
     loading,
     selectedProject,
     selectedProjectId,
+    pinnedProjectIds,
+    canPinProjects,
+    setProjectPinned,
     setSelectedProjectId,
   } = useProject();
   const [open, setOpen] = useState(false);
@@ -57,7 +58,7 @@ export function ProjectSelector() {
   const [visibleCount, setVisibleCount] = useState(PROJECT_PAGE_SIZE);
   const [highlightedProjectId, setHighlightedProjectId] = useState("");
   const [listScrolled, setListScrolled] = useState(false);
-  const { pinnedProjectIds, togglePinnedProject } = usePinnedProjects();
+  const [pendingPinIds, setPendingPinIds] = useState<Set<string>>(() => new Set());
   const recentProjectUsage = useRecentProjects();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -117,7 +118,22 @@ export function ProjectSelector() {
   };
 
   const togglePinned = (projectId: string) => {
-    togglePinnedProject(projectId);
+    if (pendingPinIds.has(projectId)) return;
+    const pinned = pinnedProjectIds.has(projectId);
+    setPendingPinIds((current) => new Set(current).add(projectId));
+    void setProjectPinned(projectId, !pinned)
+      .catch((error) => {
+        toast.error("Could not update project pin", {
+          description: error instanceof Error ? error.message : String(error),
+        });
+      })
+      .finally(() => {
+        setPendingPinIds((current) => {
+          const next = new Set(current);
+          next.delete(projectId);
+          return next;
+        });
+      });
     setVisibleCount(PROJECT_PAGE_SIZE);
   };
 
@@ -253,27 +269,30 @@ export function ProjectSelector() {
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          className={cn(
-                            "flex shrink-0 cursor-pointer items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                            "h-11 w-11 md:h-9 md:w-8",
-                            pinned ? "text-primary" : "text-muted-foreground",
-                          )}
-                          aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
-                          title={`${pinned ? "Unpin" : "Pin"} project`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            togglePinned(project.id);
-                          }}
-                        >
-                          <Pin
+                        {canPinProjects ? (
+                          <button
+                            type="button"
+                            disabled={pendingPinIds.has(project.id)}
                             className={cn(
-                              "h-4 w-4",
-                              pinned ? "fill-current" : null,
+                              "flex shrink-0 cursor-pointer items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60",
+                              "h-11 w-11 md:h-9 md:w-8",
+                              pinned ? "text-primary" : "text-muted-foreground",
                             )}
-                          />
-                        </button>
+                            aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
+                            title={`${pinned ? "Unpin" : "Pin"} project`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              togglePinned(project.id);
+                            }}
+                          >
+                            <Pin
+                              className={cn(
+                                "h-4 w-4",
+                                pinned ? "fill-current" : null,
+                              )}
+                            />
+                          </button>
+                        ) : null}
                       </div>
                     </CommandItem>
                   </div>
