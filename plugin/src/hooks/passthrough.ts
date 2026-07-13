@@ -2,8 +2,17 @@ import * as path from "path";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 
+import { notifySiteAssist } from "../operatorChannel.js";
 import { getVoiceModelOverride } from "../voice-sessions.js";
 import { getStateDir } from "../tools/debug-utils.js";
+
+const PASSTHROUGH_AGENT_ID = "passthrough";
+const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
+const PASSTHROUGH_MODEL_ALERT_DEDUPE_KEY = "system:passthrough-missing-model";
+const PASSTHROUGH_MODEL_ALERT_MESSAGE =
+  "Passthrough has no valid model. Fold indexing and other background services are failing. Fix its model routing now.";
+const PASSTHROUGH_MODEL_ALERT_PROMPT =
+  "Generic passthrough requests with no model specified are failing because the resolved route has no available model. Fix passthrough model routing now: inspect the available models and routing rules, route generic passthrough requests to a working model, save the change, and verify a generic passthrough request succeeds so Fold indexing resumes. Leave requests with an explicitly selected model unchanged.";
 
 /**
  * Install the `before_model_resolve` hook. Two distinct concerns share a
@@ -27,9 +36,6 @@ export function installPassthroughHook(api: OpenClawPluginApi): void {
   // Map of sessionKey → { provider, model } for pending provider tests.
   // Set by the UI via the test session key convention:
   //   agent:passthrough:test:<provider>/<model>
-  const PASSTHROUGH_AGENT_ID = "passthrough";
-  const PASSTHROUGH_TEST_PREFIX = `agent:${PASSTHROUGH_AGENT_ID}:test:`;
-
   // Does the session have an explicit session-level model override (the
   // model-switch tool / composer picker writes sessionEntry.modelOverride)?
   // Cached read-only view, same pattern as getLoadedTools.
@@ -91,5 +97,33 @@ export function installPassthroughHook(api: OpenClawPluginApi): void {
       return undefined;
     }
     return voiceOverride;
+  });
+
+  // The OpenAI-compatible ingress emits this aggregate event only after a
+  // blank-model passthrough request has exhausted every fallback candidate.
+  // Attempt-level failures and explicitly selected models stay silent.
+  api.on("agent_end", async (event: any, ctx: any) => {
+    const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    if (ctx.agentId !== PASSTHROUGH_AGENT_ID) return;
+    if (sessionKey.startsWith(PASSTHROUGH_TEST_PREFIX)) return;
+    if (event.success !== false || event.terminal !== true) return;
+    if (event.failureReason !== "model_not_found" || event.implicitModel !== true) return;
+
+    try {
+      await notifySiteAssist({
+        message: PASSTHROUGH_MODEL_ALERT_MESSAGE,
+        prompt: PASSTHROUGH_MODEL_ALERT_PROMPT,
+        buttonLabel: "Fix with Easy",
+        dedupeKey: PASSTHROUGH_MODEL_ALERT_DEDUPE_KEY,
+        source: {
+          kind: "agent",
+          agentId: PASSTHROUGH_AGENT_ID,
+          sessionKey: sessionKey || undefined,
+        },
+        urgency: "critical",
+      });
+    } catch (error) {
+      api.logger.error(`passthrough: failed to create missing-model alert: ${String(error)}`);
+    }
   });
 }

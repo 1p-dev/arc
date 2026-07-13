@@ -42,15 +42,22 @@ export type OperatorRequestSource =
  *
  * `open_chat`: clicking opens a fresh chat with `agentId` (defaults to the main
  * agent when omitted) and auto-sends `prompt` as the operator's first message.
- * `label` overrides the button text (default "Open chat"). Actions are in-app
- * only -- external channels (Telegram, etc.) have no clickable chat surface.
+ * `site_assist`: clicking opens Easy Support and auto-sends `prompt` in its
+ * continual session. Actions are in-app only because external channels have
+ * no clickable application surface.
  */
-export type OperatorRequestAction = {
-  kind: "open_chat";
-  agentId?: string;
-  prompt: string;
-  label?: string;
-};
+export type OperatorRequestAction =
+  | {
+      kind: "open_chat";
+      agentId?: string;
+      prompt: string;
+      label?: string;
+    }
+  | {
+      kind: "site_assist";
+      prompt: string;
+      label?: string;
+    };
 
 export type OperatorRequest = {
   id: string;
@@ -447,6 +454,8 @@ export type AskOperatorParams = {
    * external channels. See `notifyOpenChat` for the high-level helper.
    */
   action?: OperatorRequestAction;
+  /** At most one pending row may exist for this stable notification key. */
+  dedupeKey?: string;
 };
 
 export type AskOperatorResult = {
@@ -454,6 +463,7 @@ export type AskOperatorResult = {
   token: string;
   notifiedChannels: string[];
   failedChannels: Array<{ channel: string; error: string }>;
+  deduplicated: boolean;
 };
 
 export async function askOperator(params: AskOperatorParams): Promise<AskOperatorResult> {
@@ -481,9 +491,10 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   };
 
   const db = getDb();
-  db.prepare(
-    `INSERT INTO operator_requests (id, token, question, context, source, urgency, channels, status, action, createdAt, deadline)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+  const insert = db.prepare(
+    `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
   ).run(
     ...sqlParams(
       id,
@@ -494,10 +505,31 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       urgency,
       JSON.stringify(channels),
       params.action ? JSON.stringify(params.action) : null,
+      params.dedupeKey ?? null,
       createdAt,
       deadline,
     ),
   );
+
+  if (params.dedupeKey && insert.changes === 0) {
+    const existing = db
+      .prepare(
+        `SELECT id, token FROM operator_requests
+         WHERE dedupeKey = ? AND status = 'pending'
+         LIMIT 1`,
+      )
+      .get(...sqlParams(params.dedupeKey)) as { id: string; token: string } | undefined;
+    if (!existing) {
+      throw new Error(`Failed to resolve pending operator notification: ${params.dedupeKey}`);
+    }
+    return {
+      requestId: existing.id,
+      token: existing.token, // secret-scan-ok: database value, not a literal secret
+      notifiedChannels: [],
+      failedChannels: [],
+      deduplicated: true,
+    };
+  }
 
   // Fan out to configured channels. In-app always "succeeds" because the
   // inbox UI reads from operator_requests directly; no outbound needed.
@@ -581,7 +613,13 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     }
   }
 
-  return { requestId: id, token, notifiedChannels: notified, failedChannels: failed };
+  return {
+    requestId: id,
+    token,
+    notifiedChannels: notified,
+    failedChannels: failed,
+    deduplicated: false,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -601,7 +639,35 @@ export type NotifyOpenChatParams = {
   source?: OperatorRequestSource;
   /** Routing hint; only affects the in-app row's styling. Default: "fyi". */
   urgency?: Urgency;
+  /** Optional stable key that permits only one pending copy of this nudge. */
+  dedupeKey?: string;
 };
+
+type NotifyInAppActionParams = Omit<NotifyOpenChatParams, "agentId">;
+
+export type NotifySiteAssistParams = NotifyInAppActionParams;
+
+export type NotifyInAppActionResult = {
+  requestId: string;
+  token: string;
+  deduplicated: boolean;
+};
+
+async function notifyInAppAction(
+  params: NotifyInAppActionParams,
+  action: OperatorRequestAction,
+): Promise<NotifyInAppActionResult> {
+  const { requestId, token, deduplicated } = await askOperator({
+    question: params.message ?? params.prompt,
+    source: params.source ?? { kind: "agent", agentId: "system" },
+    urgency: params.urgency ?? "fyi",
+    channels: ["in-app"],
+    expectReply: false,
+    action,
+    dedupeKey: params.dedupeKey,
+  });
+  return { requestId, token, deduplicated };
+}
 
 /**
  * Create a one-click "open a chat" notification in the operator's in-app bell.
@@ -620,24 +686,24 @@ export type NotifyOpenChatParams = {
  */
 export async function notifyOpenChat(
   params: NotifyOpenChatParams,
-): Promise<{ requestId: string; token: string }> {
-  const { requestId, token } = await askOperator({
-    question: params.message ?? params.prompt,
-    source: params.source ?? { kind: "agent", agentId: "system" },
-    urgency: params.urgency ?? "fyi",
-    // In-app only: the open-chat action is a UI affordance with no external
-    // equivalent. Skip routing fan-out entirely.
-    channels: ["in-app"],
-    // One-way nudge -- there's nothing to reply to; clicking opens the chat.
-    expectReply: false,
-    action: {
-      kind: "open_chat",
-      agentId: params.agentId,
-      prompt: params.prompt,
-      label: params.buttonLabel,
-    },
+): Promise<NotifyInAppActionResult> {
+  return notifyInAppAction(params, {
+    kind: "open_chat",
+    agentId: params.agentId,
+    prompt: params.prompt,
+    label: params.buttonLabel,
   });
-  return { requestId, token };
+}
+
+/** Create a one-click notification that opens Easy Support with a prompt. */
+export async function notifySiteAssist(
+  params: NotifySiteAssistParams,
+): Promise<NotifyInAppActionResult> {
+  return notifyInAppAction(params, {
+    kind: "site_assist",
+    prompt: params.prompt,
+    label: params.buttonLabel,
+  });
 }
 
 // ---------------------------------------------------------------------------

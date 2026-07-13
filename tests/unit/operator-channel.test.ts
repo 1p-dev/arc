@@ -27,6 +27,7 @@ import {
   registerOperatorSourceCallback,
   formatForChannel,
   findLatestPendingForChannelTarget,
+  notifySiteAssist,
   type OperatorConfig,
 } from "../../plugin/src/operatorChannel.js";
 
@@ -574,6 +575,40 @@ describe("operator-channel: cancel + timeout", () => {
     const result = await timeoutPastDeadline();
     expect(result.timedOut).toBe(0);
     expect(getOperatorRequest(requestId)?.status).toBe("pending");
+  });
+});
+
+describe("operator-channel: deduplicated Site Assist notifications", () => {
+  it("keeps one pending notification and re-arms after dismissal", async () => {
+    configureOperator({}, {});
+    const params = {
+      message: "Passthrough has no valid model.",
+      prompt: "Fix passthrough model routing now.",
+      buttonLabel: "Fix with Easy",
+      dedupeKey: "system:passthrough-missing-model",
+    };
+
+    const first = await notifySiteAssist(params);
+    const duplicate = await notifySiteAssist(params);
+
+    expect(duplicate).toMatchObject({
+      requestId: first.requestId,
+      token: first.token, // secret-scan-ok: generated test value
+      deduplicated: true,
+    });
+    expect(listOperatorRequests({ status: "pending" })).toHaveLength(1);
+    expect(getOperatorRequest(first.requestId)?.action).toEqual({
+      kind: "site_assist",
+      prompt: params.prompt,
+      label: params.buttonLabel,
+    });
+
+    await cancelOperatorRequest({ requestId: first.requestId, reason: "opened_site_assist" });
+    const rearmed = await notifySiteAssist(params);
+
+    expect(rearmed.requestId).not.toBe(first.requestId);
+    expect(rearmed.deduplicated).toBe(false);
+    expect(listOperatorRequests({ status: "pending" })).toHaveLength(1);
   });
 });
 

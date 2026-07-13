@@ -33,6 +33,7 @@ import { sendJson, setSseHeaders, writeDone } from "./http-common.js";
 import { handleGatewayPostJsonEndpoint } from "./http-endpoint-helpers.js";
 import { getHeader, resolveGatewayRequestContext } from "./http-utils.js";
 import { normalizeInputHostnameAllowlist } from "./input-allowlist.js";
+import { reportImplicitPassthroughModelFailure } from "./passthrough-model-alert.js";
 
 type OpenAiHttpOptions = {
   auth: ResolvedGatewayAuth;
@@ -686,10 +687,9 @@ export async function handleOpenAiHttpRequest(
   // must route to the passthrough agent (cheap, tool-less, no system prompt),
   // never main. Default to passthrough here instead of a bogus "openclaw" model
   // id, which parses to no agent and falls through to the main fallback.
-  const model =
-    typeof payload.model === "string" && payload.model.trim()
-      ? payload.model
-      : "agent:passthrough";
+  const requestedModel =
+    typeof payload.model === "string" && payload.model.trim() ? payload.model : undefined;
+  const model = requestedModel ?? "agent:passthrough";
   const user = typeof payload.user === "string" ? payload.user : undefined;
   // Tag for per-client usage attribution (Fold's memory indexer, claw CLI, etc).
   const clientTag = resolveClientUsageTag(req);
@@ -708,7 +708,11 @@ export async function handleOpenAiHttpRequest(
     proxyExtraSystemPrompt = choice.extraSystemPrompt;
   }
 
-  const { sessionKey: resolvedSessionKey, messageChannel } = resolveGatewayRequestContext({
+  const {
+    agentId,
+    sessionKey: resolvedSessionKey,
+    messageChannel,
+  } = resolveGatewayRequestContext({
     req,
     model: routingModel,
     user,
@@ -813,6 +817,13 @@ export async function handleOpenAiHttpRequest(
         },
       });
     } catch (err) {
+      await reportImplicitPassthroughModelFailure({
+        requestedModel,
+        agentId,
+        sessionKey,
+        messageChannel,
+        error: err,
+      });
       const classified = classifyOpenAiHttpError(err);
       logWarn(
         `openai-compat: chat completion failed (status=${classified.status} ` +
@@ -1049,6 +1060,13 @@ export async function handleOpenAiHttpRequest(
         }
       }
     } catch (err) {
+      await reportImplicitPassthroughModelFailure({
+        requestedModel,
+        agentId,
+        sessionKey,
+        messageChannel,
+        error: err,
+      });
       // SSE headers are already flushed, so the HTTP status can't change here.
       // Surface the classified cause in the streamed content + the warn log so
       // the failure is diagnosable instead of an opaque "internal error".

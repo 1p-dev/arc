@@ -1,7 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { HISTORY_CONTEXT_MARKER } from "../auto-reply/reply/history.js";
 import { CURRENT_MESSAGE_MARKER } from "../auto-reply/reply/mentions.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
+import {
+  initializeGlobalHookRunner,
+  resetGlobalHookRunner,
+} from "../plugins/hook-runner-global.js";
+import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
 import { buildAssistantDeltaResult } from "./test-helpers.agent-results.js";
 import {
   agentCommand,
@@ -789,6 +794,54 @@ describe("OpenAI-compatible HTTP API (e2e)", () => {
       expect(genBody.error?.type).toBe("api_error");
       expect(genBody.error?.message).toContain("boom");
     } finally {
+      await server.close({ reason: "test done" });
+    }
+  });
+
+  it("reports a terminal missing model only for implicit passthrough", async () => {
+    const port = await getFreePort();
+    const server = await startServer(port);
+    const terminalAgentEnd = vi.fn();
+    resetGlobalHookRunner();
+    initializeGlobalHookRunner(
+      createMockPluginRegistry([{ hookName: "agent_end", handler: terminalAgentEnd }]),
+    );
+
+    try {
+      const { FailoverError } = await import("../agents/failover-error.js");
+      const missingModel = () =>
+        new FailoverError("Unknown model: missing/example", {
+          reason: "model_not_found",
+          status: 404,
+          provider: "missing",
+          model: "example",
+        });
+
+      agentCommand.mockClear();
+      agentCommand.mockRejectedValueOnce(missingModel());
+      const implicit = await postChatCompletions(port, {
+        messages: [{ role: "user", content: "index this" }],
+      });
+      expect(implicit.status).toBe(404);
+      await implicit.text();
+      expect(terminalAgentEnd).toHaveBeenCalledOnce();
+      expect(terminalAgentEnd.mock.calls[0]?.[0]).toMatchObject({
+        terminal: true,
+        failureReason: "model_not_found",
+        implicitModel: true,
+      });
+
+      terminalAgentEnd.mockClear();
+      agentCommand.mockRejectedValueOnce(missingModel());
+      const explicit = await postChatCompletions(port, {
+        model: "agent:passthrough",
+        messages: [{ role: "user", content: "test this model" }],
+      });
+      expect(explicit.status).toBe(404);
+      await explicit.text();
+      expect(terminalAgentEnd).not.toHaveBeenCalled();
+    } finally {
+      resetGlobalHookRunner();
       await server.close({ reason: "test done" });
     }
   });

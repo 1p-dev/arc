@@ -1675,6 +1675,12 @@ export type PluginHookAgentEndEvent = {
   success: boolean;
   error?: string;
   durationMs?: number;
+  /** True for an aggregate event emitted only after every fallback candidate fails. */
+  terminal?: boolean;
+  /** Normalized terminal failure reason when the caller can classify it. */
+  failureReason?: string;
+  /** The request omitted its model and used the gateway's implicit model route. */
+  implicitModel?: boolean;
 };
 
 // Compaction hooks

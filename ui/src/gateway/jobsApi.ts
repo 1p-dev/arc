@@ -1878,16 +1878,22 @@ export function useJobsApi() {
 }
 
 /**
- * Optional one-click action carried by a request. `open_chat` makes the in-app
- * bell render it as a nudge that opens a fresh chat with `agentId` (default
- * main) and auto-sends `prompt`. Mirrors OperatorRequestAction in the plugin.
+ * Optional one-click action carried by a request. An action opens either a
+ * fresh chat or Easy Support and auto-sends `prompt`. Mirrors
+ * OperatorRequestAction in the plugin.
  */
-export type OperatorRequestAction = {
-  kind: "open_chat";
-  agentId?: string;
-  prompt: string;
-  label?: string;
-};
+export type OperatorRequestAction =
+  | {
+      kind: "open_chat";
+      agentId?: string;
+      prompt: string;
+      label?: string;
+    }
+  | {
+      kind: "site_assist";
+      prompt: string;
+      label?: string;
+    };
 
 export type OperatorRequest = {
   id: string;

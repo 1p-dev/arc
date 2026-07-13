@@ -13,10 +13,16 @@ import {
   useSelectProjectForNavigation,
 } from "@/hooks/useProjectAwareNavigate";
 import { useProject } from "@/contexts/ProjectContext";
+import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 
 /** Open-chat nudge: a notification whose click opens a chat and starts a prompt. */
 function isOpenChatNudge(req: OperatorRequest): boolean {
   return req.action?.kind === "open_chat";
+}
+
+/** Critical nudge whose click opens Easy Support with a repair prompt. */
+function isSiteAssistNudge(req: OperatorRequest): boolean {
+  return req.action?.kind === "site_assist";
 }
 
 const SOUND_SETTING_KEY = "agency-agent:operator-inbox-sound";
@@ -153,6 +159,7 @@ export default function OperatorInbox() {
   const navigate = useNavigate();
   const navigateInProject = useProjectAwareNavigate();
   const selectProjectForNavigation = useSelectProjectForNavigation();
+  const { openWithPrompt } = useSiteAssist();
   const { projects, selectedProjectId } = useProject();
   const api = useJobsApi();
   const { messages, markRead: rawMarkRead, markAllRead: rawMarkAllRead } = useOperatorInbox({
@@ -169,10 +176,11 @@ export default function OperatorInbox() {
   });
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [sendingReplyId, setSendingReplyId] = useState<string | null>(null);
-  // Tracked separately so a new reply-request rings the negative cue while a
-  // new open-chat nudge rings the positive one.
+  // Tracked separately so reply and Site Assist requests ring the negative cue
+  // while a new open-chat nudge rings the positive one.
   const prevReplyCountRef = useRef(0);
   const prevNudgeCountRef = useRef(0);
+  const prevSiteAssistCountRef = useRef(0);
 
   const markRead = useCallback(
     (ids: string[]) => {
@@ -211,11 +219,13 @@ export default function OperatorInbox() {
   const activeMessages = messages.filter(
     (msg) => msg.readBy.length === 0 && !dismissedIdsRef.current.has(msg.id),
   );
-  // Pending requests split by intent: reply-requests (operator_ask -- "answer
-  // me", negative/red) vs open-chat nudges (operator_open_chat -- "want to dig
-  // in?", positive/green). They count toward the bell differently below.
-  const replyRequests = pendingRequests.filter((r) => !isOpenChatNudge(r));
+  // Pending requests split by intent: reply requests and Site Assist repairs
+  // are negative/red; open-chat nudges are positive/green.
+  const replyRequests = pendingRequests.filter(
+    (r) => !isOpenChatNudge(r) && !isSiteAssistNudge(r),
+  );
   const nudgeRequests = pendingRequests.filter(isOpenChatNudge);
+  const siteAssistRequests = pendingRequests.filter(isSiteAssistNudge);
   const effectiveUnread = activeMessages.length + pendingRequests.length;
   const notificationGroups = useMemo(
     () => groupNotificationsByProject(pendingRequests, messages, projects),
@@ -250,7 +260,8 @@ export default function OperatorInbox() {
   // learn). Negative = failure/needs-action messages + pending reply-requests.
   const positiveUnreadCount =
     activeMessages.length - negativeUnreadMessages.length + nudgeRequests.length;
-  const negativeUnread = negativeUnreadMessages.length + replyRequests.length;
+  const negativeUnread =
+    negativeUnreadMessages.length + replyRequests.length + siteAssistRequests.length;
 
   useEffect(() => {
     const nextKnown = new Set(activeMessages.map((msg) => msg.id));
@@ -282,20 +293,31 @@ export default function OperatorInbox() {
   }, [activeMessages, open, soundEnabled]);
 
   // Fire the bell animation + sound when a new operator_request arrives.
-  // A new reply-request (operator_ask) needs the operator to act -> negative
-  // cue; a new open-chat nudge is good-news/informational -> positive cue.
+  // Reply and Site Assist requests need action, so they use the negative cue.
+  // An open-chat nudge stays informational and uses the positive cue.
   useEffect(() => {
     const prevReply = prevReplyCountRef.current;
     const prevNudge = prevNudgeCountRef.current;
+    const prevSiteAssist = prevSiteAssistCountRef.current;
     prevReplyCountRef.current = replyRequests.length;
     prevNudgeCountRef.current = nudgeRequests.length;
+    prevSiteAssistCountRef.current = siteAssistRequests.length;
     const grewReply = replyRequests.length > prevReply;
     const grewNudge = nudgeRequests.length > prevNudge;
-    if (grewReply || grewNudge) {
+    const grewSiteAssist = siteAssistRequests.length > prevSiteAssist;
+    if (grewReply || grewNudge || grewSiteAssist) {
       if (!open) setHasFreshUnread(true);
-      if (soundEnabled) void playAlertSound(grewReply ? "negative" : "positive");
+      if (soundEnabled) {
+        void playAlertSound(grewReply || grewSiteAssist ? "negative" : "positive");
+      }
     }
-  }, [replyRequests.length, nudgeRequests.length, open, soundEnabled]);
+  }, [
+    replyRequests.length,
+    nudgeRequests.length,
+    siteAssistRequests.length,
+    open,
+    soundEnabled,
+  ]);
 
   const submitReply = useCallback(
     async (request: OperatorRequest) => {
@@ -468,6 +490,22 @@ export default function OperatorInbox() {
     [cancelRequest, navigate, openingRequestId, selectProjectForNavigation],
   );
 
+  // Site Assist nudge click: open the continual Easy Support session, force a
+  // fresh send even if this same alert was opened before, then release the
+  // pending dedupe key so a later failure can notify the operator again.
+  const openSiteAssistNudge = useCallback(
+    (req: OperatorRequest) => {
+      const action = req.action;
+      if (action?.kind !== "site_assist" || openingRequestId) return;
+      setOpeningRequestId(req.id);
+      setOpen(false);
+      openWithPrompt(action.prompt, { forceSend: true });
+      void cancelRequest(req.id, "opened_site_assist").catch(() => {});
+      setOpeningRequestId(null);
+    },
+    [cancelRequest, openWithPrompt, openingRequestId],
+  );
+
   const openAlertChat = useCallback(
     async (msg: MailboxAlert) => {
       if (openingMessageId || startingMessageId) return;
@@ -635,6 +673,50 @@ export default function OperatorInbox() {
                 {group.requests.length > 0 ? (
                   <div className="border-b border-border">
                     {group.requests.map((req) => {
+                      // Critical repair nudge: open Easy Support and send the repair
+                      // request. It stays red because background services are down.
+                      if (isSiteAssistNudge(req)) {
+                        const action = req.action!;
+                        return (
+                          <div
+                            key={req.id}
+                            className="px-4 py-3 border-b border-border/50 bg-destructive/5"
+                          >
+                            <div className="flex items-start gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-destructive shrink-0 mt-1.5" />
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs font-semibold text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                                  {req.question}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {req.source.kind} · {timeAgo(req.createdAt)}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    openSiteAssistNudge(req);
+                                  }}
+                                  disabled={openingRequestId === req.id}
+                                  className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/20 disabled:opacity-50"
+                                  title="Open Easy Support and send this repair request"
+                                >
+                                  <MessageSquarePlus className="h-3 w-3" />
+                                  {action.label || "Fix with Easy"}
+                                </button>
+                              </div>
+                              <button
+                                onClick={() => {
+                                  void cancelRequest(req.id);
+                                }}
+                                className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                                title="Dismiss"
+                              >
+                                <X className="w-3 h-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
                 // Open-chat nudge: a one-click "open a chat and start this
                 // prompt" card (green/positive), no reply box.
                 if (isOpenChatNudge(req)) {

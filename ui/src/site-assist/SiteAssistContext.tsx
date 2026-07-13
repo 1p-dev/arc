@@ -191,7 +191,7 @@ interface SiteAssistContextValue {
    *  id from the active definition. */
   openWithPrompt: (
     input: string | { promptId: string },
-    opts?: { mode?: AssistPromptMode },
+    opts?: { mode?: AssistPromptMode; forceSend?: boolean },
   ) => void;
   pendingPrompt: PendingPrompt | null;
   consumePendingPrompt: () => PendingPrompt | null;
@@ -369,7 +369,10 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
   activeDefinitionRef.current = activeDefinition;
 
   const openWithPrompt = useCallback(
-    (input: string | { promptId: string }, opts?: { mode?: AssistPromptMode }) => {
+    (
+      input: string | { promptId: string },
+      opts?: { mode?: AssistPromptMode; forceSend?: boolean },
+    ) => {
       let text: string;
       let mode = opts?.mode;
       if (typeof input === "string") {
@@ -394,6 +397,7 @@ export function SiteAssistProvider({ children }: { children: ReactNode }) {
         const path = `${window.location.pathname}${window.location.search}`;
         const defId = activeDefinitionRef.current.id;
         if (
+          !opts?.forceSend &&
           lastAutoPrompt &&
           lastAutoPrompt.text === text &&
           lastAutoPrompt.defId === defId &&
