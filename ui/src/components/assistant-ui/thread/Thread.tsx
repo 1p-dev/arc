@@ -768,8 +768,8 @@ const Thread = ({
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
       {topLeft != null && (
-        <div className="pointer-events-none absolute left-0 top-0 z-20 flex max-w-[calc(100%_-_0.5rem)]">
-          <div className="pointer-events-auto min-w-0">
+        <div className="relative z-20 flex max-w-[calc(100%_-_0.5rem)] shrink-0 self-start">
+          <div className="min-w-0">
             {topLeft}
           </div>
         </div>
@@ -817,7 +817,6 @@ const Thread = ({
               : compact
                 ? "py-4 px-1"
                 : "p-4 [scrollbar-gutter:stable_both-edges]",
-          topLeft != null && !centered ? "pt-14" : "",
         )}
         style={{ flexGrow: centered ? 0 : 1 }}
         autoScroll={!suppressAutoScroll}
