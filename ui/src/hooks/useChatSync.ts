@@ -1740,6 +1740,35 @@ export function useChatSync(
     setPendingSends(next);
   }, []);
 
+  const acknowledgePendingSendsFromMessages = useCallback((
+    messages: RawChatMessage[],
+    source: string,
+  ) => {
+    const clientIds = new Set(
+      messages
+        .map((message) => message.clientId)
+        .filter((clientId): clientId is string => Boolean(clientId)),
+    );
+    if (clientIds.size === 0) return;
+    const acknowledged = pendingSendsRef.current
+      .filter((pending) => clientIds.has(pending.id))
+      .map((pending) => pending.id);
+    if (acknowledged.length === 0) return;
+
+    syncPendingSends(
+      pendingSendsRef.current.filter((pending) => !clientIds.has(pending.id)),
+    );
+    chatDebug.log(
+      "ui",
+      "send-durably-acknowledged",
+      { sessionKey: sessionKeyRef.current ?? undefined, data: { source } },
+      acknowledged.join(","),
+    );
+    queueMicrotask(() => {
+      void pumpSendQueueRef.current?.();
+    });
+  }, [syncPendingSends]);
+
   const setQueuePaused = useCallback((next: boolean) => {
     isQueuePausedRef.current = next;
     _setIsQueuePaused(next);
@@ -2179,6 +2208,7 @@ export function useChatSync(
         ),
         [...provisionalTeamChatMessagesRef.current.values()],
       );
+      acknowledgePendingSendsFromMessages(msgs, "full-sync");
 
       // Clear force flag if set (e.g. after seeding from SessionContext).
       if (forceNextFetchRef.current) forceNextFetchRef.current = false;
@@ -2414,6 +2444,7 @@ export function useChatSync(
       return null;
     }
   }, [
+    acknowledgePendingSendsFromMessages,
     gateway,
     pollInterval,
     applySessionActivitySnapshot,
@@ -2486,6 +2517,8 @@ export function useChatSync(
       ) return null;
       if (streamGenRef.current !== genBefore) return null;
 
+      acknowledgePendingSendsFromMessages(withAttachments, "delta-sync");
+
       historyCursorRef.current = delta.cursor;
       lastPushedTranscriptSeqRef.current = Math.max(
         lastPushedTranscriptSeqRef.current,
@@ -2528,7 +2561,7 @@ export function useChatSync(
       ) return null;
       return isRunningRef.current ? serverMessagesRef.current : runFullTranscriptSync(key, epoch);
     }
-  }, [gateway, runFullTranscriptSync]);
+  }, [acknowledgePendingSendsFromMessages, gateway, runFullTranscriptSync]);
 
   /** One per-session transcript coordinator. Triggers promote delta -> reset,
    * and every trigger queued before the flight settles is drained serially.
@@ -3377,6 +3410,7 @@ export function useChatSync(
         return;
       }
       const mapped = mapRawChatMessages([event.message as Record<string, unknown>]);
+      acknowledgePendingSendsFromMessages(mapped, "message-push");
       const rawSeq = typeof event.messageSeq === "number" && Number.isFinite(event.messageSeq)
         ? Math.max(0, Math.floor(event.messageSeq))
         : 0;
@@ -3452,7 +3486,7 @@ export function useChatSync(
       unsub();
       void gateway.request("sessions.messages.unsubscribe", { key: sessionKey }).catch(() => {});
     };
-  }, [gateway, scheduleMutationReconcile, sessionKey]);
+  }, [acknowledgePendingSendsFromMessages, gateway, scheduleMutationReconcile, sessionKey]);
 
   // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle
@@ -3654,14 +3688,14 @@ export function useChatSync(
         | { runId?: string; sessionKey?: string; state?: string; abortReason?: string }
         | undefined;
       if (!evt) return;
-      // A mid-run steer settled server-side (drained into the running turn,
-      // or requeued as a followup at run end): clear its queued row and pull
-      // the transcript, which now carries the message at its real position.
+      // A mid-run steer changed routing state. It is not a durability receipt:
+      // a natural run end can emit this before the queued follow-up is written.
+      // Keep the delivery row until the real transcript record arrives, and
+      // use the state event only to repair a dropped message push.
       if (evt.state === "steered") {
         if (evt.sessionKey !== sessionKey || !evt.runId) return;
         if (!pendingSendsRef.current.some((p) => p.id === evt.runId)) return;
-        chatDebug.log("ui", "steer-drained", { sessionKey, runId: evt.runId }, "queued row cleared");
-        syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== evt.runId));
+        chatDebug.log("ui", "steer-routed", { sessionKey, runId: evt.runId }, "awaiting durable row");
         void syncTranscriptDelta("steer-drained");
         return;
       }
@@ -3995,7 +4029,8 @@ export function useChatSync(
   // hold-until-run-end behaviour. chat.send routes into the auto-reply
   // pipeline where queue mode "steer" (webchat default) injects the message
   // at the next tool-call seam; idempotencyKey doubles as the runId the
-  // gateway's "steered" event echoes back to clear the row.
+  // gateway's durable transcript row carries the same client id and clears the
+  // delivery row. The separate "steered" state is only a reconciliation hint.
   const steerSendMidRun = useCallback(async () => {
     if (steerSendBusyRef.current || isQueuePausedRef.current) return;
     const activeKey = sessionKeyRef.current;
@@ -4032,7 +4067,10 @@ export function useChatSync(
     try {
       const res = await gateway.request("chat.send", {
         sessionKey: head.sessionKey,
-        message: head.text,
+        // Preserve the same durable correlation used by idle sends. If the
+        // gateway steers this message, or falls back to a queued follow-up,
+        // the eventual transcript row acknowledges this exact client item.
+        message: appendClientIdMarker(head.text, head.id),
         idempotencyKey: head.id,
       });
       if (!res.ok) {
@@ -4059,6 +4097,11 @@ export function useChatSync(
   const pumpSendQueue = useCallback(async () => {
     if (sendBusyRef.current || isQueuePausedRef.current) return;
 
+    // A reload can restore an item after its transcript row was already
+    // fetched. Retire that item before considering a resend, even when the
+    // gateway's in-memory idempotency cache did not survive the reconnect.
+    acknowledgePendingSendsFromMessages(serverMessagesRef.current, "queue-pump");
+
     if (isRunningRef.current || getActiveAutoContinuationPending()) {
       // Mid-run: deliver into the RUNNING turn via chat.send (queue mode
       // "steer") instead of holding the message until the run ends. The row
@@ -4079,11 +4122,13 @@ export function useChatSync(
       return;
     }
 
-    // Any "delivering" rows surviving to an idle pump are server-owned (the
-    // steer either drained or was requeued as a followup turn at run end);
-    // re-sending them here would duplicate the message.
+    // A delivering row is already accepted by the gateway. Do not resend it,
+    // drop it, or overtake it while idle: the durable transcript row (live push
+    // or cursor repair) is the only delivery acknowledgement and then restarts
+    // this pump. This also preserves FIFO when a steer became a follow-up turn.
     if (pendingSendsRef.current.some((p) => p.status === "delivering")) {
-      syncPendingSends(pendingSendsRef.current.filter((p) => p.status !== "delivering"));
+      void syncTranscriptDelta("idle-delivery-reconcile");
+      return;
     }
 
     // Origin guard (#119): the in-memory queue can briefly hold another
@@ -4117,7 +4162,14 @@ export function useChatSync(
         });
       }
     }
-  }, [getActiveAutoContinuationPending, performSendMessageNow, steerSendMidRun, syncPendingSends]);
+  }, [
+    acknowledgePendingSendsFromMessages,
+    getActiveAutoContinuationPending,
+    performSendMessageNow,
+    steerSendMidRun,
+    syncPendingSends,
+    syncTranscriptDelta,
+  ]);
   pumpSendQueueRef.current = pumpSendQueue;
 
   const sendMessage = useCallback(async (

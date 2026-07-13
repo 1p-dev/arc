@@ -428,6 +428,59 @@ describe("session.message websocket events", () => {
     }
   });
 
+  test("does not publish an id-less transcript notification as a durable message", async () => {
+    const storePath = await createSessionStoreFile();
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId: "sess-main",
+          updatedAt: Date.now(),
+        },
+      },
+      storePath,
+    });
+    const seeded = await appendAssistantMessageToSessionTranscript({
+      sessionKey: "agent:main:main",
+      text: "seed",
+      storePath,
+    });
+    expect(seeded.ok).toBe(true);
+    if (!seeded.ok) {
+      throw new Error(`append failed: ${seeded.reason}`);
+    }
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const ws = await harness.openWs();
+      try {
+        await connectOk(ws, { scopes: ["operator.read"] });
+        await rpcReq(ws, "sessions.messages.subscribe", {
+          key: "agent:main:main",
+        });
+
+        await expectNoMessageWithin({
+          watch: () =>
+            onceMessage(
+              ws,
+              (message) => message.type === "event" && message.event === "session.message",
+              300,
+            ),
+          action: () => {
+            emitSessionTranscriptUpdate({
+              sessionFile: seeded.sessionFile,
+              sessionKey: "agent:main:main",
+              message: { role: "user", content: "legacy synthetic notification" },
+            });
+          },
+        });
+      } finally {
+        ws.close();
+      }
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("includes live usage metadata on session.message and sessions.changed transcript events", async () => {
     const storePath = await createSessionStoreFile();
     const largeUsageSentinel = Array.from(

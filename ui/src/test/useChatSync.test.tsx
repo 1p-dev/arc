@@ -19,6 +19,7 @@ class MockGatewayClient {
   };
   orchestrationEvents: Record<string, unknown>[] = [];
   historyPageGate: Promise<void> | null = null;
+  agentGate: Promise<void> | null = null;
   historyPageGatesBySession = new Map<string, Promise<void>>();
   historyPageRequestsInFlight = 0;
   maxHistoryPageRequestsInFlight = 0;
@@ -165,6 +166,7 @@ class MockGatewayClient {
         return { ok: true, payload: { events, nextCursor: this.orchestrationCursor } };
       }
       case "agent":
+        if (this.agentGate) await this.agentGate;
         return { ok: true, payload: { runId: "run-2" } };
       default:
         return { ok: true, payload: params };
@@ -247,7 +249,36 @@ describe("useChatSync", () => {
     window.localStorage.clear();
   });
 
-  it("steers a follow-up during generation into the running turn and clears it on drain", async () => {
+  it("paints an idle send before the gateway accepts the run", async () => {
+    const gateway = new MockGatewayClient();
+    const accepted = deferred();
+    gateway.agentGate = accepted.promise;
+    const sessionKey = "agent:test:aa:idle-optimistic";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    let send: Promise<void> | undefined;
+    await act(async () => {
+      send = result.current.sendMessage("visible before acceptance");
+      await Promise.resolve();
+    });
+
+    expect(gateway.request).toHaveBeenCalledWith(
+      "agent",
+      expect.objectContaining({ message: expect.stringContaining("visible before acceptance") }),
+    );
+    expect(JSON.stringify(result.current.messages)).toContain("visible before acceptance");
+    expect(result.current.queuedCount).toBe(0);
+
+    accepted.resolve();
+    await act(async () => {
+      await send;
+    });
+  });
+
+  it("keeps a routed follow-up delivering until its durable row arrives", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-1";
     const { result } = renderHook(
@@ -271,7 +302,7 @@ describe("useChatSync", () => {
 
     // Mid-run the message is steered into the RUNNING turn via chat.send --
     // never a fresh `agent` run -- and the row stays visible as delivering
-    // until the gateway confirms the drain.
+    // until the gateway publishes the durable transcript row.
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "chat.send",
@@ -286,8 +317,8 @@ describe("useChatSync", () => {
       expect.objectContaining({ message: expect.stringContaining("follow up") }),
     );
 
-    // The gateway's "steered" event (runId = the send's idempotencyKey)
-    // clears the queued row: pi drained the message into the run.
+    // The routing event can arrive before a natural-end fallback is persisted,
+    // so it must not claim durable delivery by itself.
     const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
     const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
       ?.idempotencyKey;
@@ -295,14 +326,139 @@ describe("useChatSync", () => {
     act(() => {
       gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "steered" });
     });
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
 
-    await waitFor(() => {
-      expect(result.current.queuedCount).toBe(0);
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-follow-up",
+        messageSeq: 1,
+        message: {
+          role: "user",
+          content: `follow up\n<!-- clientId:${idempotencyKey} -->`,
+          timestamp: Date.now(),
+          __openclaw: { id: "durable-follow-up", seq: 1 },
+        },
+      });
     });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
       expect.objectContaining({ message: expect.stringContaining("follow up") }),
     );
+  });
+
+  it("settles a delivering steer from its durable transcript push", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:durable-steer-ack";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("durably acknowledged update");
+    });
+
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    expect(sendCall?.[1]).toMatchObject({
+      message: expect.stringContaining(`<!-- clientId:${idempotencyKey} -->`),
+    });
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+
+    const durableMessage = {
+      role: "user",
+      content: `durably acknowledged update\n<!-- clientId:${idempotencyKey} -->`,
+      timestamp: Date.now(),
+      __openclaw: { id: "durable-steer-message", seq: 1 },
+    };
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-steer-message",
+        messageSeq: 1,
+        message: durableMessage,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.queuedCount).toBe(0);
+    });
+    expect(JSON.stringify(result.current.messages).match(/durably acknowledged update/g)).toHaveLength(1);
+
+    // The compatibility steer-state event and a replayed durable push are both
+    // idempotent once the persisted row has acknowledged the client item.
+    act(() => {
+      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "steered" });
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-steer-message",
+        messageSeq: 1,
+        message: durableMessage,
+      });
+    });
+    expect(result.current.queuedCount).toBe(0);
+    expect(JSON.stringify(result.current.messages).match(/durably acknowledged update/g)).toHaveLength(1);
+  });
+
+  it("settles a delivering steer from a cursor repair when its push is dropped", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:dropped-steer-push";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => {
+      expect(gateway.request).toHaveBeenCalledWith(
+        "chat.history.page",
+        expect.objectContaining({ sessionKey }),
+      );
+    });
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("recover dropped push");
+    });
+
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{
+        role: "user",
+        content: `recover dropped push\n<!-- clientId:${idempotencyKey} -->`,
+        timestamp: Date.now(),
+        __openclaw: { id: "recovered-steer", seq: 1 },
+      }],
+    };
+
+    // No session.message event is emitted. The lightweight routing signal
+    // wakes the bounded cursor repair, which finds the durable row and acks it.
+    act(() => {
+      gateway.emit("chat", { runId: idempotencyKey, sessionKey, state: "steered" });
+    });
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(JSON.stringify(result.current.messages).match(/recover dropped push/g)).toHaveLength(1);
   });
 
   it("steers during the run; Stop parks the delivering message and pauses the queue", async () => {
@@ -2164,6 +2320,13 @@ describe("useChatSync", () => {
       "agent",
       expect.objectContaining({ message: expect.stringContaining("second") }),
     );
+    const steerCall = gateway.request.mock.calls.find(
+      ([method, params]) =>
+        method === "chat.send" &&
+        String((params as { message?: unknown } | undefined)?.message).includes("second"),
+    );
+    const steerId = (steerCall?.[1] as { idempotencyKey?: string } | undefined)?.idempotencyKey;
+    expect(steerId).toBeTruthy();
 
     act(() => {
       gateway.emit("sessions.changed", {
@@ -2173,11 +2336,24 @@ describe("useChatSync", () => {
       });
     });
 
-    // At run end the delivering row is server-owned (drained or requeued as a
-    // followup); the client must not re-send it.
-    await waitFor(() => {
-      expect(result.current.queuedCount).toBe(0);
+    // Run end does not prove that a deferred follow-up was persisted. Keep the
+    // row without re-sending it until the gateway publishes the durable turn.
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-second",
+        messageSeq: 2,
+        message: {
+          role: "user",
+          content: `second\n<!-- clientId:${steerId} -->`,
+          timestamp: Date.now(),
+          __openclaw: { id: "durable-second", seq: 2 },
+        },
+      });
     });
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
       expect.objectContaining({ message: expect.stringContaining("second") }),

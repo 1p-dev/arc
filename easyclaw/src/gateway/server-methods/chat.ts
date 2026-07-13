@@ -30,7 +30,6 @@ import { normalizeInputProvenance, type InputProvenance } from "../../sessions/i
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { type SystemEntryMeta, systemForwardingPolicy } from "../../sessions/system-entry.js";
-import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
 import {
   INTERNAL_MESSAGE_CHANNEL,
@@ -72,7 +71,6 @@ import { CHAT_SEND_SESSION_KEY_MAX_LENGTH } from "../protocol/schema/primitives.
 import { resolveSessionActivity } from "../session-activity.js";
 import {
   loadSessionEntry,
-  readSessionMessages,
   resolveSessionModelRef,
   resolveSessionTranscriptCandidates,
 } from "../session-utils.js";
@@ -340,20 +338,6 @@ async function persistChatSendImages(params: {
  */
 function stripWebchatClientIdMarker(text: string): string {
   return text.replace(/\s*<!--\s*clientId:[A-Za-z0-9_-]+\s*-->\s*$/i, "");
-}
-
-function buildChatSendTranscriptMessage(params: {
-  message: string;
-  savedImages: SavedMedia[];
-  timestamp: number;
-}) {
-  const mediaFields = resolveChatSendTranscriptMediaFields(params.savedImages);
-  return {
-    role: "user" as const,
-    content: params.message,
-    timestamp: params.timestamp,
-    ...mediaFields,
-  };
 }
 
 function resolveChatSendTranscriptMediaFields(savedImages: SavedMedia[]) {
@@ -1647,37 +1631,6 @@ export const chatHandlers: GatewayRequestHandlers = {
         channel: INTERNAL_MESSAGE_CHANNEL,
       });
       const deliveredReplies: Array<{ payload: ReplyPayload; kind: "block" | "final" }> = [];
-      let userTranscriptUpdateEmitted = false;
-      const emitUserTranscriptUpdate = async () => {
-        if (userTranscriptUpdateEmitted) {
-          return;
-        }
-        const { storePath: latestStorePath, entry: latestEntry } = loadSessionEntry(sessionKey);
-        const resolvedSessionId = latestEntry?.sessionId ?? entry?.sessionId;
-        if (!resolvedSessionId) {
-          return;
-        }
-        const transcriptPath = resolveTranscriptPath({
-          sessionId: resolvedSessionId,
-          storePath: latestStorePath,
-          sessionFile: latestEntry?.sessionFile ?? entry?.sessionFile,
-          agentId,
-        });
-        if (!transcriptPath) {
-          return;
-        }
-        userTranscriptUpdateEmitted = true;
-        const persistedImages = await persistedImagesPromise;
-        emitSessionTranscriptUpdate({
-          sessionFile: transcriptPath,
-          sessionKey,
-          message: buildChatSendTranscriptMessage({
-            message: parsedMessage,
-            savedImages: persistedImages,
-            timestamp: now,
-          }),
-        });
-      };
       // Persist the inbound message as a real user turn. The command path runs
       // without starting an agent run, so the embedded runner never writes it.
       // Called BEFORE dispatch for recognised commands so the turn lands ahead
@@ -1708,8 +1661,6 @@ export const chatHandlers: GatewayRequestHandlers = {
         });
         if (persisted.ok) {
           commandTurnPersisted = true;
-          // The append already broadcast the turn; skip the redundant emit.
-          userTranscriptUpdateEmitted = true;
         } else {
           context.logGateway.warn(
             `webchat command turn persist failed: ${persisted.error ?? "unknown error"}`,
@@ -1768,8 +1719,9 @@ export const chatHandlers: GatewayRequestHandlers = {
 
       let agentRunStarted = false;
       let steerAccepted = false;
-      // Tell clients how a mid-turn steer settled. "steered" -> the message was
-      // delivered (or requeued for delivery), so clear the "delivering" row.
+      // Tell clients how a mid-turn steer was routed. "steered" means pi
+      // drained it or the gateway requeued it for a follow-up; only the
+      // subsequently persisted transcript record proves durable delivery.
       // "paused" -> the run was aborted before delivery (user Stop), so revert
       // the row to queued and hold the queue; the user resumes when they want.
       const broadcastSteerState = (state: "steered" | "paused") => {
@@ -1798,12 +1750,9 @@ export const chatHandlers: GatewayRequestHandlers = {
             // Pi owns the single transcript record at the drain seam. Its
             // custom_message carries model-only content plus a clean displayText
             // projection, so no second SessionManager writes into the live chain.
-            onDrained: async () => {
-              await emitUserTranscriptUpdate();
-              broadcastSteered();
-            },
+            onDrained: broadcastSteered,
             // Run ended before the seam. "ended" (natural end): the message was
-            // requeued as a followup turn that delivers it, so clear the row.
+            // requeued as a followup turn; its durable row acknowledges delivery.
             // "aborted" (user Stop): the message was NOT requeued -- tell the
             // client to revert the row to queued and pause, so the user can
             // resume it deliberately.
@@ -1811,7 +1760,6 @@ export const chatHandlers: GatewayRequestHandlers = {
           },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
-            void emitUserTranscriptUpdate();
             const connId = typeof client?.connId === "string" ? client.connId : undefined;
             const wantsToolEvents = hasGatewayClientCap(
               client?.connect?.caps,
@@ -1847,7 +1795,6 @@ export const chatHandlers: GatewayRequestHandlers = {
             // duplicate the message (and at the wrong transcript position).
             if (!steerAccepted) {
               await persistInboundUserTurn();
-              await emitUserTranscriptUpdate();
             }
             const btwReplies = deliveredReplies
               .map((entry) => entry.payload)
@@ -1921,8 +1868,6 @@ export const chatHandlers: GatewayRequestHandlers = {
                 message,
               });
             }
-          } else {
-            void emitUserTranscriptUpdate();
           }
           setGatewayDedupeEntry({
             dedupe: context.dedupe,

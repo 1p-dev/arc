@@ -227,7 +227,11 @@ export async function handleSessionHistoryHttpRequest(
     if (!updatePath || !transcriptCandidates.has(updatePath)) {
       return;
     }
-    if (update.message !== undefined) {
+    if (
+      update.message !== undefined &&
+      typeof update.messageId === "string" &&
+      update.messageId.trim()
+    ) {
       const messageSeq =
         typeof update.messageSeq === "number" &&
         Number.isSafeInteger(update.messageSeq) &&

@@ -18,6 +18,7 @@ import {
 } from "../sessions/input-provenance.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
+import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
@@ -165,20 +166,6 @@ function modelSwitchText(label: string | undefined, thinkingLevel?: string | nul
 // Yield to the event loop every N parsed lines in the async reader, so a large
 // transcript never holds the single-threaded gateway loop for its whole parse.
 const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
-const MID_TURN_CUSTOM_TYPE = "openclaw.mid_turn_message";
-
-function readMidTurnDisplayText(parsed: Record<string, unknown>): string | null {
-  if (parsed.type !== "custom_message" || parsed.customType !== MID_TURN_CUSTOM_TYPE) {
-    return null;
-  }
-  const details =
-    parsed.details && typeof parsed.details === "object" && !Array.isArray(parsed.details)
-      ? (parsed.details as Record<string, unknown>)
-      : undefined;
-  const text = typeof details?.displayText === "string" ? details.displayText.trim() : "";
-  return text || null;
-}
-
 interface TranscriptParseState {
   messages: unknown[];
   messageSeq: number;
@@ -235,7 +222,8 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     return;
   }
 
-  const midTurnDisplayText = readMidTurnDisplayText(parsed as Record<string, unknown>);
+  const midTurnDisplayText =
+    parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
   if (midTurnDisplayText) {
     st.sawConversation = true;
     st.messageSeq += 1;

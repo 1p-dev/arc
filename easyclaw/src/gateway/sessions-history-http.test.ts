@@ -438,6 +438,48 @@ describe("session history HTTP endpoints", () => {
     }
   });
 
+  test("treats an id-less message notification as an invalidation, not a message", async () => {
+    const { sessionFile } = await seedSession({ text: "persisted row" });
+    expect(sessionFile).toBeTruthy();
+    if (!sessionFile) {
+      throw new Error("seeded session did not resolve a transcript");
+    }
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        {
+          headers: {
+            ...AUTH_HEADER,
+            Accept: "text/event-stream",
+          },
+        },
+      );
+      const reader = res.body?.getReader();
+      expect(reader).toBeTruthy();
+      const streamState = { buffer: "" };
+      await readSseEvent(reader!, streamState);
+
+      emitSessionTranscriptUpdate({
+        sessionFile,
+        sessionKey: "agent:main:main",
+        message: { role: "user", content: "legacy synthetic notification" },
+      });
+
+      const update = await readSseEvent(reader!, streamState);
+      expect(update.event).toBe("history");
+      expect(
+        (update.data as { messages?: Array<{ content?: Array<{ text?: string }> }> }).messages?.[0]
+          ?.content?.[0]?.text,
+      ).toBe("persisted row");
+
+      await reader?.cancel();
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("omits an unproven sequence from SSE message updates", async () => {
     const storePath = await createSessionStoreFile();
     await writeSessionStore({

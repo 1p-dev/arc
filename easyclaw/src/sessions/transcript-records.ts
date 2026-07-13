@@ -1,9 +1,27 @@
 /** Transcript record kinds that occupy one positional chat-history sequence slot. */
 export type TranscriptSeqEntryKind = "message" | "compaction" | "model_change" | "thinking_change";
 
-const MID_TURN_MESSAGE_CUSTOM_TYPE = "openclaw.mid_turn_message";
+export const MID_TURN_MESSAGE_CUSTOM_TYPE = "openclaw.mid_turn_message";
 const MODEL_SNAPSHOT_CUSTOM_TYPE = "model-snapshot";
 const THINKING_SNAPSHOT_CUSTOM_TYPE = "thinking-snapshot";
+
+/** Read the clean, user-visible text carried by a mid-turn custom record. */
+export function readDisplayedMidTurnText(entry: unknown): string | null {
+  if (!entry || typeof entry !== "object") {
+    return null;
+  }
+  const record = entry as Record<string, unknown>;
+  if (
+    record.customType !== MID_TURN_MESSAGE_CUSTOM_TYPE ||
+    !record.details ||
+    typeof record.details !== "object" ||
+    Array.isArray(record.details)
+  ) {
+    return null;
+  }
+  const text = (record.details as Record<string, unknown>).displayText;
+  return typeof text === "string" && text.trim() ? text.trim() : null;
+}
 
 /**
  * Classify a parsed transcript record on the one sequence basis shared by
@@ -18,13 +36,7 @@ export function classifyTranscriptSeqEntry(entry: unknown): TranscriptSeqEntryKi
   if (record.message) {
     return "message";
   }
-  if (
-    record.type === "custom_message" &&
-    record.customType === MID_TURN_MESSAGE_CUSTOM_TYPE &&
-    record.details &&
-    typeof record.details === "object" &&
-    typeof (record.details as Record<string, unknown>).displayText === "string"
-  ) {
+  if (record.type === "custom_message" && readDisplayedMidTurnText(record) !== null) {
     return "message";
   }
   if (record.type === "compaction") {

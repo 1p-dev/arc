@@ -9,6 +9,7 @@ import {
   extractTeamChatMessageDescriptors,
 } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
 import {
   getSessionTranscriptSeqForEntry,
   installSessionTranscriptSeqTracker,
@@ -25,9 +26,11 @@ const GUARD_TRUNCATION_SUFFIX =
   "\n\n⚠️ [Content truncated during persistence — original exceeded size limit. " +
   "Use offset/limit parameters or request specific sections for large content.]";
 const RAW_APPEND_MESSAGE = Symbol("openclaw.session.rawAppendMessage");
+const RAW_APPEND_CUSTOM_MESSAGE = Symbol("openclaw.session.rawAppendCustomMessage");
 
 type SessionManagerWithRawAppend = SessionManager & {
   [RAW_APPEND_MESSAGE]?: SessionManager["appendMessage"];
+  [RAW_APPEND_CUSTOM_MESSAGE]?: SessionManager["appendCustomMessageEntry"];
 };
 
 /**
@@ -129,7 +132,12 @@ export function installSessionToolResultGuard(
 } {
   installSessionTranscriptSeqTracker(sessionManager);
   const originalAppend = getRawSessionAppendMessage(sessionManager);
-  (sessionManager as SessionManagerWithRawAppend)[RAW_APPEND_MESSAGE] = originalAppend;
+  const managerWithRawAppend = sessionManager as SessionManagerWithRawAppend;
+  managerWithRawAppend[RAW_APPEND_MESSAGE] = originalAppend;
+  const originalAppendCustomMessage =
+    managerWithRawAppend[RAW_APPEND_CUSTOM_MESSAGE] ??
+    sessionManager.appendCustomMessageEntry.bind(sessionManager);
+  managerWithRawAppend[RAW_APPEND_CUSTOM_MESSAGE] = originalAppendCustomMessage;
   const pendingState = createPendingToolCallState();
   const persistMessage = (message: AgentMessage) => {
     const transformer = opts?.transformMessageForPersistence;
@@ -318,6 +326,38 @@ export function installSessionToolResultGuard(
 
   // Monkey-patch appendMessage with our guarded version.
   sessionManager.appendMessage = guardedAppend as SessionManager["appendMessage"];
+
+  // AgentSession persists steered custom messages through a separate method,
+  // bypassing appendMessage. Publish the clean projection only after the real
+  // custom record has been written, with its durable id/sequence. This keeps
+  // the live feed and paged history on the same identity.
+  const appendCustomMessage: SessionManager["appendCustomMessageEntry"] = (
+    customType,
+    content,
+    display,
+    details,
+  ) => {
+    const timestamp = Date.now();
+    const messageId = originalAppendCustomMessage(customType, content, display, details);
+    const displayText = readDisplayedMidTurnText({ customType, details });
+    const sessionFile = sessionManager.getSessionFile();
+    if (displayText && sessionFile) {
+      const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
+      emitSessionTranscriptUpdate({
+        sessionFile,
+        sessionKey: opts?.sessionKey,
+        message: {
+          role: "user",
+          content: displayText,
+          timestamp,
+        },
+        messageId,
+        ...(messageSeq === undefined ? {} : { messageSeq }),
+      });
+    }
+    return messageId;
+  };
+  sessionManager.appendCustomMessageEntry = appendCustomMessage;
 
   return {
     flushPendingToolResults,

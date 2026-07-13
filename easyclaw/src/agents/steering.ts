@@ -1,4 +1,5 @@
 import { generateSecureUuid } from "../infra/secure-random.js";
+import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { type EmbeddedRunOrigin, steerCustomEmbeddedPiMessage } from "./pi-embedded-runner/runs.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
 
@@ -14,15 +15,16 @@ import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./stee
  * human transcript without opening a second writer on the active parent chain.
  *
  * - source "user": registers a pending steer so drain/lost callbacks fire
- *   (drain -> expose the pi-owned clean projection + clear the UI row; lost ->
- *   requeue as a followup, because pi's steering queue dies with the run).
+ *   (drain -> expose the pi-owned clean projection; lost -> requeue as a
+ *   followup, because pi's steering queue dies with the run). The durable
+ *   transcript projection, not the routing callback, acknowledges the UI row.
  * - source "runtime": internal events (e.g. subagent completion announces);
  *   no drain tracking needed.
  */
 
 export type MidTurnSteerSource = "user" | "runtime";
 
-export const MID_TURN_CUSTOM_TYPE = "openclaw.mid_turn_message";
+export const MID_TURN_CUSTOM_TYPE = MID_TURN_MESSAGE_CUSTOM_TYPE;
 
 export const MID_TURN_USER_HEADER =
   "[Mid-turn message — the user sent this while you were working; it was injected into your current run, not a new turn. Address it as you continue.]";

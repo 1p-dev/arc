@@ -42,6 +42,7 @@ import type {
 import { onSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import {
   classifyTranscriptSeqEntry,
+  readDisplayedMidTurnText,
   type TranscriptSeqEntryKind,
 } from "../sessions/transcript-records.js";
 import {
@@ -207,19 +208,6 @@ function messageRole(message: unknown): string | null {
   return typeof r === "string" ? r : null;
 }
 
-function midTurnDisplayText(parsed: Record<string, unknown>): string | null {
-  if (
-    parsed.type !== "custom_message" ||
-    parsed.customType !== "openclaw.mid_turn_message" ||
-    !parsed.details ||
-    typeof parsed.details !== "object"
-  ) {
-    return null;
-  }
-  const text = (parsed.details as Record<string, unknown>).displayText;
-  return typeof text === "string" && text.trim() ? text.trim() : null;
-}
-
 /**
  * Classify one JSONL line into its indexed item: kind from the shared seq
  * classifier (sessions/transcript-records.ts -- the one place that decides what occupies a
@@ -240,7 +228,8 @@ function classifyLine(
   const kind = classifyTranscriptSeqEntry(parsed);
   if (kind === null) return null;
   if (kind === "message") {
-    const projectedMidTurnText = midTurnDisplayText(parsed);
+    const projectedMidTurnText =
+      parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
     return projectedMidTurnText
       ? { kind, role: "user", timestampMs: toMs(parsed.timestamp) }
       : {
@@ -1396,7 +1385,8 @@ function reconstruct(
     });
   }
 
-  const projectedMidTurnText = midTurnDisplayText(parsed);
+  const projectedMidTurnText =
+    parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
   if (projectedMidTurnText) {
     return {
       role: "user",

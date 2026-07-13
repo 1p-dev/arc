@@ -1022,14 +1022,18 @@ export async function startGatewayServer(
   const transcriptUnsub = minimalTestGateway
     ? null
     : onSessionTranscriptUpdate((update) => {
-        if (update.message !== undefined) {
+        const hasDurableMessage =
+          update.message !== undefined &&
+          typeof update.messageId === "string" &&
+          Boolean(update.messageId.trim());
+        if (hasDurableMessage) {
           void deliverTeamChatTranscriptReply(update).catch((error) => {
             log.warn(`team-chat reply delivery failed: ${String(error)}`);
           });
         }
         const sessionKey =
           update.sessionKey ?? resolveSessionKeyForTranscriptFile(update.sessionFile);
-        if (!sessionKey || update.message === undefined) {
+        if (!sessionKey || !hasDurableMessage) {
           return;
         }
         const messageConnIds = sessionMessageSubscribers.get(sessionKey);

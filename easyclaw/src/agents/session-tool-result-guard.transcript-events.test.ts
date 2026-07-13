@@ -124,4 +124,55 @@ describe("guardSessionManager transcript updates", () => {
     expect(updates).toHaveLength(2);
     expect(updates[1]).not.toHaveProperty("messageSeq");
   });
+
+  it("broadcasts the durable clean projection for a displayed mid-turn custom message", () => {
+    const updates: SessionTranscriptUpdate[] = [];
+    listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-mid-turn-push-"));
+    cleanupPaths.push(dir);
+    const raw = SessionManager.create(dir, dir);
+    raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
+    const sm = guardSessionManager(raw, {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+    });
+
+    const messageId = sm.appendCustomMessageEntry(
+      "openclaw.mid_turn_message",
+      "private model-facing envelope",
+      false,
+      { source: "user", displayText: "clean user text" },
+    );
+
+    expect(updates).toHaveLength(1);
+    expect(updates[0]).toMatchObject({
+      sessionKey: "agent:main:main",
+      messageId,
+      message: {
+        role: "user",
+        content: "clean user text",
+      },
+    });
+    expect(JSON.stringify(updates[0])).not.toContain("private model-facing envelope");
+  });
+
+  it("does not broadcast hidden runtime custom messages as chat rows", () => {
+    const updates: SessionTranscriptUpdate[] = [];
+    listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-hidden-custom-push-"));
+    cleanupPaths.push(dir);
+    const raw = SessionManager.create(dir, dir);
+    raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
+    const sm = guardSessionManager(raw, {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+    });
+    sm.appendCustomMessageEntry("openclaw.mid_turn_message", "runtime-only event", false, {
+      source: "runtime",
+    });
+
+    expect(updates).toEqual([]);
+  });
 });
