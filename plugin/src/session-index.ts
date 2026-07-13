@@ -996,6 +996,32 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
   return row ? rowToSessionIndex(row) : null;
 }
 
+const SESSION_INDEX_KEY_BATCH_SIZE = 400;
+
+function cleanSessionIndexKeys(keys: string[]): string[] {
+  return [...new Set(keys.map((key) => key.trim()).filter(Boolean))];
+}
+
+/** Return non-empty stored titles keyed by exact session key. */
+export function sessionIndexTitlesByKeys(keys: string[]): Record<string, string> {
+  const db = getDb();
+  const clean = cleanSessionIndexKeys(keys);
+  const out: Record<string, string> = {};
+  for (let offset = 0; offset < clean.length; offset += SESSION_INDEX_KEY_BATCH_SIZE) {
+    const batch = clean.slice(offset, offset + SESSION_INDEX_KEY_BATCH_SIZE);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = db.prepare(
+      `SELECT sessionKey, title FROM session_index WHERE sessionKey IN (${placeholders})`,
+    ).all(...sqlParams(...batch)) as { sessionKey: string; title: string | null }[];
+    for (const row of rows) {
+      if (typeof row.title === "string" && row.title.trim()) {
+        out[row.sessionKey] = row.title;
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * Fast batch message-count lookup keyed by sessionKey. Returns only the keys
  * that have an index row; callers default missing keys to 0. Selects two
@@ -1007,14 +1033,14 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
  */
 export function sessionIndexCountsByKeys(keys: string[]): Record<string, number> {
   const db = getDb();
-  const clean = [...new Set(keys.map((k) => k.trim()).filter(Boolean))];
+  const clean = cleanSessionIndexKeys(keys);
   if (clean.length === 0) return {};
   const placeholders = clean.map(() => "?").join(",");
   const rows = db.prepare(
     `SELECT sessionKey, messageCount FROM session_index WHERE sessionKey IN (${placeholders})`,
   ).all(...sqlParams(...clean)) as { sessionKey: string; messageCount: number }[];
   const out: Record<string, number> = {};
-  for (const r of rows) out[r.sessionKey] = Number(r.messageCount ?? 0);
+  for (const row of rows) out[row.sessionKey] = Number(row.messageCount ?? 0);
   return out;
 }
 

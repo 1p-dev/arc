@@ -136,6 +136,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "project.get",
     "project.links.list",
     "project.links.bulk",
+    // Exact-key saved-title lookup used to enrich the read-only sessions tool.
+    "session_index.titles",
   ],
   [WRITE_SCOPE]: [
     "send",

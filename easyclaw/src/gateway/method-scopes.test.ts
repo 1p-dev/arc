@@ -16,6 +16,7 @@ describe("method scope resolution", () => {
     ["sessions.abort", ["operator.write"]],
     ["sessions.messages.subscribe", ["operator.read"]],
     ["sessions.messages.unsubscribe", ["operator.read"]],
+    ["session_index.titles", ["operator.read"]],
     ["system.resources.status", ["operator.read"]],
     ["system.resources.history", ["operator.read"]],
     ["system.resources.events", ["operator.read"]],
@@ -53,14 +54,12 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
 
-  it.each([
-    "project.list",
-    "project.get",
-    "project.links.list",
-    "project.links.bulk",
-  ])("classifies project read method %s", (method) => {
-    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
-  });
+  it.each(["project.list", "project.get", "project.links.list", "project.links.bulk"])(
+    "classifies project read method %s",
+    (method) => {
+      expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.read"]);
+    },
+  );
 
   it("allows a read-only operator to read backups but not write them", () => {
     expect(authorizeOperatorScopesForMethod("backup.export.list", ["operator.read"])).toEqual({

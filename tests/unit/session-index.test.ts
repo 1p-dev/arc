@@ -19,6 +19,7 @@ import {
   sessionIndexOnMessage,
   sessionIndexOnStart,
   sessionIndexRepairSessionIds,
+  sessionIndexTitlesByKeys,
 } from "../../plugin/src/session-index.js";
 import {
   attachSurface,
@@ -183,6 +184,22 @@ describe("sessionIndexList", () => {
 
     expect(rows.map((row) => row.sessionKey).sort()).toEqual([pairKey, workerKey].sort());
     expect(rows.every((row) => row.agentId === "general")).toBe(true);
+  });
+});
+
+describe("sessionIndexTitlesByKeys", () => {
+  it("returns only non-empty saved titles for the requested exact keys", () => {
+    const titledKey = "agent:main:aa:titled";
+    const untitledKey = "agent:main:aa:untitled";
+    insertRow({ sessionKey: titledKey, title: "Saved project title" });
+    insertRow({ sessionKey: untitledKey });
+    insertRow({ sessionKey: "agent:main:aa:not-requested", title: "Do not return" });
+
+    expect(
+      sessionIndexTitlesByKeys([` ${titledKey} `, titledKey, untitledKey, "missing"]),
+    ).toEqual({
+      [titledKey]: "Saved project title",
+    });
   });
 });
 
@@ -363,6 +380,30 @@ describe("session_index.setProject RPC", () => {
     expect(sessionIndexList({ projectId: project.id }).map((row) => row.sessionKey)).toEqual([
       "agent:main:aa:rpc",
     ]);
+  });
+});
+
+describe("session_index.titles RPC", () => {
+  it("returns saved titles in one exact-key batch", async () => {
+    const sessionKey = "agent:main:aa:rpc-title";
+    insertRow({ sessionKey, title: "Saved RPC title" });
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSessionIndexRpcs({
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+
+    let response: { ok: boolean; payload: any } | undefined;
+    await methods.get("session_index.titles")!({
+      params: { sessionKeys: [sessionKey, "missing"] },
+      respond: (ok: boolean, payload: any) => { response = { ok, payload }; },
+    });
+
+    expect(response).toEqual({
+      ok: true,
+      payload: { titles: { [sessionKey]: "Saved RPC title" } },
+    });
   });
 });
 

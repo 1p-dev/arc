@@ -213,6 +213,87 @@ describe("sessions tools", () => {
     expect(cronDetails.sessions?.[0]?.kind).toBe("cron");
   });
 
+  it("sessions_list returns saved and derived titles when requested", async () => {
+    const sessionKey = "agent:main:aa:project-chat";
+    callGatewayMock.mockImplementation(async (opts: unknown) => {
+      const request = opts as { method?: string; params?: Record<string, unknown> };
+      if (request.method === "sessions.list") {
+        expect(request.params).toMatchObject({ includeDerivedTitles: true });
+        return {
+          path: "/tmp/sessions.db",
+          sessions: [
+            {
+              key: sessionKey,
+              kind: "direct",
+              sessionId: "project-chat-session",
+              derivedTitle: "Derived from the first user message",
+            },
+          ],
+        };
+      }
+      if (request.method === "session_index.titles") {
+        expect(request.params).toEqual({ sessionKeys: [sessionKey] });
+        return { titles: { [sessionKey]: "Saved project title" } };
+      }
+      return {};
+    });
+
+    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
+    expect(tool).toBeDefined();
+    if (!tool) {
+      throw new Error("missing sessions_list tool");
+    }
+
+    const result = await tool.execute("call-title-1", { includeDerivedTitles: true });
+    expect(result.details).toMatchObject({
+      sessions: [
+        {
+          key: sessionKey,
+          title: "Saved project title",
+          derivedTitle: "Derived from the first user message",
+        },
+      ],
+    });
+  });
+
+  it("sessions_list keeps derived titles when saved-title lookup is unavailable", async () => {
+    const sessionKey = "agent:main:aa:core-only-chat";
+    callGatewayMock.mockImplementation(async (opts: unknown) => {
+      const request = opts as { method?: string };
+      if (request.method === "sessions.list") {
+        return {
+          path: "/tmp/sessions.db",
+          sessions: [
+            {
+              key: sessionKey,
+              kind: "direct",
+              sessionId: "core-only-session",
+              derivedTitle: "Gateway fallback title",
+            },
+          ],
+        };
+      }
+      if (request.method === "session_index.titles") {
+        throw new Error("unknown method");
+      }
+      return {};
+    });
+
+    const tool = createOpenClawTools().find((candidate) => candidate.name === "oc_sessions_list");
+    expect(tool).toBeDefined();
+    if (!tool) {
+      throw new Error("missing sessions_list tool");
+    }
+
+    const result = await tool.execute("call-title-2", { includeDerivedTitles: true });
+    expect(result.details).toMatchObject({
+      sessions: [{ key: sessionKey, derivedTitle: "Gateway fallback title" }],
+    });
+    expect(
+      (result.details as { sessions: Array<{ title?: string }> }).sessions[0]?.title,
+    ).toBeUndefined();
+  });
+
   it("sessions_list resolves transcriptPath from agent state dir for multi-store listings", async () => {
     callGatewayMock.mockImplementation(async (opts: unknown) => {
       const request = opts as { method?: string };
