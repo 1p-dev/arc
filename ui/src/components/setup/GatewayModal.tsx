@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { EasyLoader } from "@/components/EasyLoader";
 import { ErrorInfoBox, getErrorInfo, INSTANCE_UNAVAILABLE } from "./setupErrors";
 
@@ -83,6 +84,8 @@ interface GatewayModalProps {
   onCancel?: () => void;
   /** Stuck/reconnect escape — wipes the saved gateway and reloads to login. */
   onEscape?: () => void;
+  /** Hide the blocking card while leaving the current page available to read. */
+  onDismiss?: () => void;
   escapeLabel?: string;
 }
 
@@ -91,6 +94,7 @@ export function GatewayModal({
   error,
   onCancel,
   onEscape,
+  onDismiss,
   escapeLabel = "Sign in again",
 }: GatewayModalProps) {
   const stage = useElapsedStage(phase);
@@ -155,29 +159,44 @@ export function GatewayModal({
           </div>
 
           {/* Footer affordances */}
-          {(onCancel || onEscape) && (
+          {(onCancel || onDismiss || onEscape) && (
             <div>
+              {onDismiss && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  onClick={onDismiss}
+                  className="w-full"
+                >
+                  Continue reading
+                </Button>
+              )}
               {onCancel && (
-                <div>
-                  <button
+                <div className={onDismiss ? "pt-3" : ""}>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="lg"
                     onClick={onCancel}
-                    className="px-4 py-2 rounded-lg border border-border text-sm font-medium hover:bg-accent transition-colors"
+                    className="w-full"
                   >
                     Cancel
-                  </button>
+                  </Button>
                 </div>
               )}
               {onEscape && (
                 <Reveal show={showEscape}>
-                  <div className={onCancel ? "pt-3" : ""}>
-                    <button
+                  <div className={onCancel || onDismiss ? "pt-3" : ""}>
+                    <Button
                       type="button"
+                      variant="link"
+                      size="lg"
                       onClick={onEscape}
-                      className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
+                      className="w-full text-muted-foreground hover:text-foreground"
                     >
                       {escapeLabel}
-                    </button>
+                    </Button>
                   </div>
                 </Reveal>
               )}

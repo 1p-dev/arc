@@ -87,7 +87,7 @@ const App = () => (
         <PageSubtitleProvider>
         <SiteAssistProvider>
         <ReadinessProvider>
-        <ConnectionManager />
+        <ConnectionManager>
         <SetupGate>
         <OnboardingGate>
           <NotesProvider>
@@ -184,6 +184,7 @@ const App = () => (
           </NotesProvider>
         </OnboardingGate>
         </SetupGate>
+        </ConnectionManager>
         </ReadinessProvider>
         </SiteAssistProvider>
         </PageSubtitleProvider>

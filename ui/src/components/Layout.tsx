@@ -15,6 +15,7 @@ import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
+import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
 import { colorToHslTriplet } from "@/lib/brand-color";
 import { setPendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { GatewayContext } from "@/gateway/store";
@@ -1161,6 +1162,7 @@ export default function Layout() {
   const navigate = useNavigate();
   const location = useLocation();
   const isMobile = useIsMobile();
+  const offlineReadingMode = useOfflineReadingMode();
   // When the mobile chat/preview switcher is showing the Preview full-screen,
   // hide the bottom tab bar and drop its reserved padding so the preview owns
   // the whole viewport. (Set by ChatArtifactWorkspace via an external store -- it
@@ -1174,8 +1176,12 @@ export default function Layout() {
   // drops its bar reservation and safe-area inset when keyboardOpen, so the
   // composer sits flush on the keyboard with no empty band.
   const keyboardOpen = useKeyboardOpen();
-  const hideBottomBar = mobilePreviewActive || (isMobile && keyboardOpen);
+  const hideBottomBar =
+    offlineReadingMode || mobilePreviewActive || (isMobile && keyboardOpen);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // Continue-reading mode removes every navigation surface. Close an open
+  // mobile drawer during render so it cannot reappear when Easy recovers.
+  if (offlineReadingMode && mobileMenuOpen) setMobileMenuOpen(false);
 
   const agents = useAgentList();
   useJobHealthCheck();
@@ -1626,7 +1632,10 @@ export default function Layout() {
         // CSS var consumed by floating UI (ChatWidget FAB, scroll-to-bottom,
         // etc.) so they lift above the bottom-tab nav on mobile and sit
         // flush with the page edge on desktop.
-        ["--mobile-fab-bottom" as string]: isMobile ? `${BOTTOM_TAB_BAR_HEIGHT_PX + 16}px` : "1.5rem",
+        ["--mobile-fab-bottom" as string]:
+          isMobile && !offlineReadingMode
+            ? `${BOTTOM_TAB_BAR_HEIGHT_PX + 16}px`
+            : "1.5rem",
       }}
     >
       {/*
@@ -1711,7 +1720,7 @@ export default function Layout() {
           )}
         </button>
           <div ref={topbarLeftRef} className="min-w-0 flex items-center gap-2">
-            <SidebarRestoreButton />
+            {offlineReadingMode ? null : <SidebarRestoreButton />}
             {showBackButton && (
               <button
                 onClick={() => { resetChat(); if (location.pathname !== "/" || location.search) navigate("/"); }}
@@ -1959,7 +1968,7 @@ export default function Layout() {
         {/* Bottom row: sidebar (left) + main content (right). The sidebar
             is replaced by a BottomTabBar + MobileMenuSheet on phones (<md). */}
         <div className="flex flex-1 min-h-0 overflow-hidden">
-          {!isMobile && <Sidebar />}
+          {!isMobile && !offlineReadingMode ? <Sidebar /> : null}
           <div className="flex-1 flex flex-col min-w-0 relative">
         {isOnSearch && (
           <div className="shrink-0 border-b border-border bg-card z-20 flex justify-center px-6 py-2 overflow-x-auto scrollbar-none">
@@ -2031,7 +2040,7 @@ export default function Layout() {
               ? undefined
               : keyboardOpen
                 ? "0px"
-                : mobilePreviewActive
+                : hideBottomBar
                   ? "env(safe-area-inset-bottom)"
                   : `calc(env(safe-area-inset-bottom) + ${BOTTOM_TAB_BAR_HEIGHT_PX}px)`,
             // Site-assist squeeze: only the content area narrows; the
@@ -2063,14 +2072,14 @@ export default function Layout() {
         </div>
         {/* Mobile-only shell: tab bar at the bottom + nav drawer for the
             secondary nav, settings, and recent chats. */}
-        {isMobile && (
+        {isMobile && !offlineReadingMode ? (
           <>
             {/* Kept mounted while previewing so it can slide down (and bounce
                 back) rather than vanish. */}
             <BottomTabBar onOpenMenu={() => setMobileMenuOpen(true)} collapsed={hideBottomBar} />
             <MobileMenuSheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen} />
           </>
-        )}
+        ) : null}
       </div>
     </SidebarCollapseProvider>
   );

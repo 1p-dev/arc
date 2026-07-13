@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
+import { toast } from "sonner";
+import { OfflineReadingModeContext } from "@/contexts/OfflineReadingModeContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isConfigured, loadConfig } from "@/gateway/settings";
 import { useReadiness } from "./OnboardingGate";
@@ -14,7 +17,7 @@ import { GatewayModal, type ConnectionPhase } from "./GatewayModal";
  * Returns null whenever the app should be interactive instead — i.e. when the
  * gates are showing the login form, provider setup, or the app itself.
  */
-export function ConnectionManager() {
+export function ConnectionManager({ children }: { children?: ReactNode }) {
   const gateway = useGateway();
   const { status, error } = useGatewayStatus();
   const { loading, hasModels } = useReadiness();
@@ -66,21 +69,119 @@ export function ConnectionManager() {
   // dismisses the panel -- everything else holds it (see useStablePhase).
   const recovered = status === "connected" && !loading && hasModels !== null;
 
+  // Only a page that has already reached the usable app can be revealed behind
+  // the connection card. Initial connection/setup still needs the blocking
+  // surface because there is no useful page underneath it yet.
+  const appWasReadyRef = useRef(false);
+  if (recovered) appWasReadyRef.current = true;
+
+  // Dismissal lasts for one outage only. Reset during render on genuine
+  // recovery so a later outage shows its warning card without a stale frame.
+  const [overlayDismissed, setOverlayDismissed] = useState(false);
+  if (recovered && overlayDismissed) setOverlayDismissed(false);
+
   // State buffering, kept out of the UI: a 500ms buffer absorbs early bounces
   // (connecting/error flaps) so the panel doesn't jump, and once shown it stays
   // put until a real reconnection -- it is never torn down by a transient blip.
   const phase = useStablePhase(rawPhase, recovered);
-  if (!phase) return null;
+  const activePhase = recovered ? null : phase;
+  const offlineReadingMode =
+    activePhase !== null && overlayDismissed && appWasReadyRef.current;
+  useGatewayDowntimeToast(offlineReadingMode);
 
   // Affordances: an in-progress first connect gets an immediate Cancel back to
   // the login form; a dropped/verifying connection relies on the escalation
-  // "Sign in again" escape that appears a few seconds in. Both clear the saved
-  // gateway so SetupGate falls back to the form.
-  const onCancel = phase === "connecting" ? () => cancelToLogin(gateway) : undefined;
-  const onEscape = phase === "connecting" ? undefined : escapeToLogin;
+  // "Sign in again" escape that appears a few seconds in. A page that was
+  // previously usable can also hide the card immediately and keep reading;
+  // the persistent toast then carries the unavailable state until recovery.
+  const onCancel = activePhase === "connecting" ? () => cancelToLogin(gateway) : undefined;
+  const onEscape =
+    activePhase !== null && activePhase !== "connecting" ? escapeToLogin : undefined;
+  const onDismiss =
+    activePhase !== null && appWasReadyRef.current
+      ? () => setOverlayDismissed(true)
+      : undefined;
+
+  let connectionSurface: ReactNode = null;
+  if (activePhase !== null) {
+    connectionSurface = overlayDismissed ? (
+      <OfflineViewportFrame />
+    ) : (
+      <GatewayModal
+        phase={activePhase}
+        error={displayError}
+        onCancel={onCancel}
+        onEscape={onEscape}
+        onDismiss={onDismiss}
+      />
+    );
+  }
 
   return (
-    <GatewayModal phase={phase} error={displayError} onCancel={onCancel} onEscape={onEscape} />
+    <OfflineReadingModeContext.Provider value={offlineReadingMode}>
+      {children}
+      {connectionSurface}
+    </OfflineReadingModeContext.Provider>
+  );
+}
+
+const GATEWAY_DOWNTIME_TOAST = "gateway-downtime";
+
+/** Visual-only outage warning that leaves the revealed page fully interactive. */
+function OfflineViewportFrame() {
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="offline-viewport-frame"
+      className="pointer-events-none fixed inset-0 z-[10000] border-[12px] border-destructive"
+    />
+  );
+}
+
+/** Keep one non-dismissible warning visible while the blocking card is hidden. */
+function useGatewayDowntimeToast(show: boolean): void {
+  useEffect(() => {
+    if (!show) {
+      toast.dismiss(GATEWAY_DOWNTIME_TOAST);
+      return;
+    }
+
+    toast.custom(() => <GatewayDowntimeToast />, {
+      id: GATEWAY_DOWNTIME_TOAST,
+      duration: Number.POSITIVE_INFINITY,
+      dismissible: false,
+      unstyled: true,
+      classNames: {
+        toast: "!border-0 !bg-transparent !p-0 !shadow-none",
+      },
+    });
+  }, [show]);
+
+  useEffect(
+    () => () => {
+      toast.dismiss(GATEWAY_DOWNTIME_TOAST);
+    },
+    [],
+  );
+}
+
+function GatewayDowntimeToast() {
+  return (
+    <div
+      role="alert"
+      className="flex w-[min(360px,86vw)] items-start gap-3 rounded-lg border border-border bg-background p-4 shadow-lg shadow-black/10 dark:shadow-black/30"
+    >
+      <TriangleAlert
+        aria-hidden="true"
+        className="mt-0.5 h-5 w-5 shrink-0 text-amber-500"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium text-foreground">Easy is currently offline</div>
+        <div className="mt-0.5 text-sm text-muted-foreground">
+          You can read this page, but links and actions will not work until Easy is back online.
+        </div>
+      </div>
+    </div>
   );
 }
 
