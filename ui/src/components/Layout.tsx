@@ -1,4 +1,4 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Cog, ChevronLeft, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake, VolumeX, MoreVertical } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Cog, ChevronLeft, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAgentList, usePinnedSessions, renameSession, useSystemResources } from "@/monitors/hooks";
@@ -35,6 +35,7 @@ import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
+import { useAlertAttention } from "@/hooks/use-alert-attention";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileMenuSheet from "./mobile/MobileMenuSheet";
 import { HeaderMenuScrim } from "./HeaderMenuScrim";
@@ -727,6 +728,79 @@ function ProviderStatusTabLabel({
   );
 }
 
+function ProviderAlertMuteControl({
+  providerName,
+  alertStateKey,
+  muteMode,
+  onMuteUntilChange,
+  onMuteForever,
+  onUnmute,
+}: {
+  providerName: string;
+  alertStateKey: string | null;
+  muteMode: ProviderAlertMuteMode;
+  onMuteUntilChange: () => void;
+  onMuteForever: () => void;
+  onUnmute: () => void;
+}) {
+  const muted = muteMode !== "none";
+  const stateLabel = muteMode === "forever"
+    ? "muted forever"
+    : muteMode === "state"
+      ? "muted until its state changes"
+      : "unmuted";
+
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          className={`inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+            muted
+              ? "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"
+              : alertStateKey
+                ? "text-destructive hover:bg-destructive/10"
+                : "text-muted-foreground/60 hover:bg-accent hover:text-foreground"
+          }`}
+          aria-label={`${providerName} alerts: ${stateLabel}`}
+          title={`${providerName} alerts: ${stateLabel}`}
+        >
+          {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="center" sideOffset={4} className="z-[650] min-w-48">
+        {muted ? (
+          <>
+            <DropdownMenuItem onSelect={onUnmute} className="gap-2">
+              <Volume2 className="h-4 w-4" />
+              Unmute alerts
+            </DropdownMenuItem>
+            {muteMode === "state" && (
+              <DropdownMenuItem onSelect={onMuteForever} className="gap-2">
+                <VolumeX className="h-4 w-4" />
+                Mute forever
+              </DropdownMenuItem>
+            )}
+          </>
+        ) : (
+          <>
+            {alertStateKey && (
+              <DropdownMenuItem onSelect={onMuteUntilChange} className="gap-2">
+                <VolumeX className="h-4 w-4" />
+                Mute until change
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuItem onSelect={onMuteForever} className="gap-2">
+              <VolumeX className="h-4 w-4" />
+              Mute forever
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /** A stable alert signature. Usage percentage ticks stay in the same red state;
  * recovery, a new error, or a new cooldown produces a different state. */
 export function headerChipAlertStateKey(
@@ -809,31 +883,21 @@ function ProviderStatusTab({
   chip,
   cooled,
   alertStateKey,
-  alertMuteMode,
   nowTick,
   onClose,
   onOpenDetails,
-  onMuteUntilChange,
-  onMuteForever,
-  onUnmuteAlert,
 }: {
   chip: HeaderChip;
   cooled: ProviderAccountCooldown | null;
   alertStateKey: string | null;
-  alertMuteMode: ProviderAlertMuteMode;
   nowTick: number;
   onClose: () => void;
   onOpenDetails: () => void;
-  onMuteUntilChange: () => void;
-  onMuteForever: () => void;
-  onUnmuteAlert: () => void;
 }) {
   const gw = useGateway();
   const providerError = chip.provider?.error?.trim() || null;
   const signedOut = providerError === "Signed out";
-  const alertMuted = alertMuteMode !== "none";
   const showAlertNotice = Boolean(providerError || cooled || alertStateKey);
-  const showMuteCard = Boolean(alertStateKey || alertMuteMode === "forever");
   const statusId = providerStatusId(chip);
   const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
 
@@ -847,12 +911,8 @@ function ProviderStatusTab({
         <AccountSummary account={chip.account} onOpenDetails={onOpenDetails} />
       )}
 
-      {(showAlertNotice || showMuteCard) && (
-        <div
-          className={`mx-3 mb-2 mt-2 grid items-stretch gap-2 ${
-            showAlertNotice && showMuteCard ? "grid-cols-2" : "grid-cols-1"
-          }`}
-        >
+      {showAlertNotice && (
+        <div className="mx-3 mb-2 mt-2">
           {providerError ? (
             <div className="h-full rounded-md border border-[hsl(var(--destructive)/0.3)] bg-[hsl(var(--destructive)/0.1)] px-2.5 py-2 text-[11px] leading-snug text-[hsl(var(--destructive))]">
               <div className="flex items-start gap-2.5">
@@ -915,53 +975,6 @@ function ProviderStatusTab({
             </div>
           ) : null}
 
-          {showMuteCard && (
-            <div
-              className={`flex h-full flex-col justify-between gap-3 rounded-md border px-2.5 py-2 text-[11px] ${
-                alertMuted
-                  ? "border-border bg-muted/60 text-muted-foreground"
-                  : "border-destructive/25 bg-destructive/5 text-foreground"
-              }`}
-              aria-live="polite"
-            >
-              <span className="flex min-w-0 items-start gap-2">
-                <VolumeX className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  {alertMuteMode === "forever"
-                    ? "Provider alerts muted until you unmute them."
-                    : alertMuteMode === "state"
-                      ? "Alert muted until this provider changes state."
-                      : "Choose how long to mute this provider alert."}
-                </span>
-              </span>
-              {alertMuted ? (
-                <button
-                  type="button"
-                  onClick={onUnmuteAlert}
-                  className="inline-flex h-8 w-fit shrink-0 items-center rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
-                >
-                  Unmute alerts
-                </button>
-              ) : (
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={onMuteUntilChange}
-                    className="inline-flex h-8 items-center rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
-                  >
-                    Mute until change
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onMuteForever}
-                    className="inline-flex h-8 items-center rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
-                  >
-                    Mute forever
-                  </button>
-                </span>
-              )}
-            </div>
-          )}
         </div>
       )}
 
@@ -1111,18 +1124,31 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
       ),
     [chips, cooldowns],
   );
-  const { alertCount, mutedAlertCount } = useMemo(() => {
+  const { alertCount, mutedAlertCount, activeAlertKeys } = useMemo(() => {
     let active = 0;
     let muted = 0;
+    const nextActiveAlertKeys: string[] = [];
     for (const chip of chips) {
       const stateKey = alertStates[chip.key] ?? null;
       if (!stateKey) continue;
       if (isProviderAlertMuted(alertMutes, chip.key, stateKey)) muted += 1;
-      else active += 1;
+      else {
+        active += 1;
+        nextActiveAlertKeys.push(JSON.stringify([chip.key, stateKey]));
+      }
     }
-    return { alertCount: active, mutedAlertCount: muted };
+    return {
+      alertCount: active,
+      mutedAlertCount: muted,
+      activeAlertKeys: nextActiveAlertKeys,
+    };
   }, [alertMutes, alertStates, chips]);
   const hasProviderAlert = alertCount > 0;
+  const providerAlertsReady = providerData !== null && accounts !== null;
+  const {
+    acknowledge: acknowledgeProviderAlerts,
+    shouldAnimate: shouldAnimateProviderAlert,
+  } = useAlertAttention(activeAlertKeys, { ready: providerAlertsReady, selected: open });
   const anyCooldown = chips.some((chip) => cooldownForChip(cooldowns, chip.profileId));
   const detailsChip = detailsChipKey
     ? (chips.find((chip) => chip.key === detailsChipKey) ?? null)
@@ -1137,9 +1163,9 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
 
   useEffect(() => {
     setAlertMutes((current) =>
-      reconcileProviderAlertMutes(current, alertStates, providerData !== null && accounts !== null),
+      reconcileProviderAlertMutes(current, alertStates, providerAlertsReady),
     );
-  }, [accounts, alertStates, providerData]);
+  }, [alertStates, providerAlertsReady]);
 
   useEffect(() => {
     saveProviderAlertMutes(alertMutes);
@@ -1206,16 +1232,20 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
   }, []);
 
   const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen) acknowledgeProviderAlerts();
+  }, [acknowledgeProviderAlerts]);
 
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           <button
             type="button"
             className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition-all ${
               hasProviderAlert
-                ? "status-alert-pulse border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+                ? `${shouldAnimateProviderAlert ? "alert-bell-flash " : ""}border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90`
                 : "topbar-frost"
             } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black`}
             aria-label={
@@ -1233,7 +1263,13 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                   : "System and provider status"
             }
           >
-            <Activity className="h-5 w-5 group-data-[state=open]:text-black" />
+            <Activity
+              className={`h-5 w-5 group-data-[state=open]:text-black ${
+                hasProviderAlert
+                  ? `text-destructive-foreground ${shouldAnimateProviderAlert ? "alert-bell-icon-flash" : ""}`
+                  : ""
+              }`}
+            />
             <span
               aria-hidden
               className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
@@ -1262,7 +1298,7 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                   <Cog className="h-4 w-4" />
                 </button>
               </div>
-              <div className="flex items-center gap-1">
+              <div className="flex items-end gap-1">
                 {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
                   <button
                     type="button"
@@ -1278,7 +1314,7 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                 <TabsList
                   ref={tabsListRef}
                   onScroll={updateTabScroll}
-                  className="min-w-0 flex-1 justify-start"
+                  className="min-w-0 flex-1 items-end justify-start"
                   aria-label="System and provider status"
                 >
                   {tabs.map((tab) => {
@@ -1288,31 +1324,57 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                       : "none";
                     const tabMuted = tabMuteMode !== "none";
                     return (
-                      <TabsTrigger
+                      <div
                         key={tab.value}
-                        value={tab.value}
-                        data-status-tab-value={tab.value}
-                        aria-label={`${tab.title}, ${tab.chip ? formatHeaderChipValue(tab.chip) : "status"}`}
-                        title={
-                          tabMuteMode === "forever"
-                            ? `${tab.title}: alerts muted forever`
-                            : tabMuted
-                              ? `${tab.title}: alert muted until state changes`
-                              : tab.title
-                        }
-                        className="relative min-h-11 shrink-0 px-3 py-1 text-xs"
+                        role="presentation"
+                        className="flex shrink-0 flex-col items-center gap-0.5"
                       >
-                        <ProviderStatusTabLabel tab={tab} />
-                        {tabMuted ? (
-                          <VolumeX
-                            className="absolute right-1 top-1 h-2.5 w-2.5 text-muted-foreground"
-                            role="img"
-                            aria-label="Alert muted"
-                          />
-                        ) : tabAlertState ? (
-                          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
-                        ) : null}
-                      </TabsTrigger>
+                        <div className="flex h-7 items-center justify-center">
+                          {tab.chip ? (
+                            <ProviderAlertMuteControl
+                              providerName={tab.title}
+                              alertStateKey={tabAlertState}
+                              muteMode={tabMuteMode}
+                              onMuteUntilChange={() => {
+                                if (!tabAlertState) return;
+                                setAlertMutes((current) =>
+                                  withProviderAlertMute(current, tab.chip.key, tabAlertState),
+                                );
+                              }}
+                              onMuteForever={() => {
+                                setAlertMutes((current) =>
+                                  withProviderAlertMuteForever(current, tab.chip.key),
+                                );
+                              }}
+                              onUnmute={() => {
+                                setAlertMutes((current) =>
+                                  withoutProviderAlertMute(current, tab.chip.key),
+                                );
+                              }}
+                            />
+                          ) : (
+                            <span aria-hidden className="h-7 w-7" />
+                          )}
+                        </div>
+                        <TabsTrigger
+                          value={tab.value}
+                          data-status-tab-value={tab.value}
+                          aria-label={`${tab.title}, ${tab.chip ? formatHeaderChipValue(tab.chip) : "status"}${
+                            tabMuteMode === "forever"
+                              ? ", alerts muted forever"
+                              : tabMuted
+                                ? ", alerts muted until state changes"
+                                : ""
+                          }`}
+                          title={tab.title}
+                          className="relative min-h-11 px-3 py-1 text-xs"
+                        >
+                          <ProviderStatusTabLabel tab={tab} />
+                          {!tabMuted && tabAlertState ? (
+                            <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
+                          ) : null}
+                        </TabsTrigger>
+                      </div>
                     );
                   })}
                 </TabsList>
@@ -1353,11 +1415,18 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                             className="min-h-11 gap-3"
                           >
                             <ProviderStatusTabLabel tab={tab} align="start" />
-                            {tabMuted ? (
-                              <VolumeX className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-hidden />
-                            ) : tabAlertState ? (
-                              <span className="ml-auto h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
-                            ) : null}
+                            {tab.chip && (
+                              <span className="ml-auto inline-flex items-center gap-2">
+                                {!tabMuted && tabAlertState && (
+                                  <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
+                                )}
+                                {tabMuted ? (
+                                  <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-label="Alerts muted" />
+                                ) : (
+                                  <Volume2 className="h-3.5 w-3.5 text-muted-foreground/60" aria-label="Alerts unmuted" />
+                                )}
+                              </span>
+                            )}
                           </DropdownMenuItem>
                         );
                       })}
@@ -1377,30 +1446,8 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                         chip={chip}
                         cooled={cooldownForChip(cooldowns, chip.profileId)}
                         alertStateKey={alertStates[chip.key] ?? null}
-                        alertMuteMode={getProviderAlertMuteMode(
-                          alertMutes,
-                          chip.key,
-                          alertStates[chip.key] ?? null,
-                        )}
                         nowTick={nowTick}
                         onClose={() => setOpen(false)}
-                        onMuteUntilChange={() => {
-                          const stateKey = alertStates[chip.key] ?? null;
-                          if (!stateKey) return;
-                          setAlertMutes((current) =>
-                            withProviderAlertMute(current, chip.key, stateKey),
-                          );
-                        }}
-                        onMuteForever={() => {
-                          setAlertMutes((current) =>
-                            withProviderAlertMuteForever(current, chip.key),
-                          );
-                        }}
-                        onUnmuteAlert={() => {
-                          setAlertMutes((current) =>
-                            withoutProviderAlertMute(current, chip.key),
-                          );
-                        }}
                         onOpenDetails={() => {
                           setOpen(false);
                           setDetailsChipKey(chip.key);
@@ -1985,10 +2032,9 @@ export default function Layout() {
         // the content fills in behind it. A back-out easing gives a small
         // overshoot "bounce" when Chat reveals it again (invisible on the way
         // out). The bottom tab bar slides down at the same time.
-        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} group/header relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
+        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} group/header peer/header relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
         style={{ background: topbarBackground }}
       >
-        <HeaderMenuScrim />
         {offlineReadingMode ? null : (
           <div className="flex h-full min-w-0 -translate-x-1 shrink items-center md:w-[calc(var(--sidebar-user-width)_-_2.5rem)] md:-translate-x-3 md:shrink-0">
             <ProjectSelector />
@@ -2209,6 +2255,7 @@ export default function Layout() {
           </div>
           </div>
         </header>
+        <HeaderMenuScrim />
         {/* Bottom row: sidebar (left) + main content (right). The sidebar
             is replaced by a BottomTabBar + MobileMenuSheet on phones (<md). */}
         <div className="flex flex-1 min-h-0 overflow-hidden">

@@ -280,27 +280,55 @@
     background-color: hsl(var(--foreground) / 0.16);
   }
 
-  @keyframes status-alert-breathe {
-    0%, 100% {
-      background-color: hsl(var(--destructive));
-      box-shadow: 0 0 0 0 hsl(var(--destructive) / 0.08);
+  @keyframes resource-number-roll-in {
+    0% {
+      opacity: 0;
+      transform: translateY(80%) scale(0.62);
     }
-    50% {
-      background-color: hsl(var(--destructive) / 0.82);
-      box-shadow: 0 0 0 3px hsl(var(--destructive) / 0.14);
+    58% {
+      opacity: 1;
+      transform: translateY(-5%) scale(1.16);
+    }
+    78% {
+      transform: translateY(1%) scale(0.96);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
   }
 
-  .status-alert-pulse {
-    animation: status-alert-breathe 2.4s ease-in-out infinite;
+  @keyframes resource-number-roll-out {
+    from {
+      opacity: 1;
+      transform: translateY(0) scaleY(1);
+    }
+    to {
+      opacity: 0.2;
+      transform: translateY(-110%) scaleY(0.82);
+    }
   }
 
-  .status-alert-pulse[data-state="open"] {
-    animation: none;
+  .resource-number-roll-in {
+    animation: resource-number-roll-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .resource-number-roll-out {
+    animation: resource-number-roll-out 180ms cubic-bezier(0.4, 0, 1, 1) both;
+  }
+
+  @keyframes resource-number-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .status-alert-pulse {
+    .resource-number-roll-in {
+      animation: resource-number-fade-in 100ms ease-out both;
+    }
+
+    .resource-number-roll-out {
+      display: none;
       animation: none;
     }
   }
@@ -548,19 +576,15 @@
 @keyframes alert-bell-flash {
   0%, 100% {
     box-shadow: 0 0 0 0 hsl(var(--destructive) / 0);
-    transform: scale(1);
   }
   25% {
     box-shadow: 0 0 0 4px hsl(var(--destructive) / 0.2);
-    transform: scale(1.08);
   }
   50% {
     box-shadow: 0 0 0 10px hsl(var(--destructive) / 0.08);
-    transform: scale(1.01);
   }
   75% {
     box-shadow: 0 0 0 4px hsl(var(--destructive) / 0.24);
-    transform: scale(1.06);
   }
 }
 
@@ -594,6 +618,13 @@
 .alert-bell-icon-flash {
   transform-origin: 50% 10%;
   animation: alert-bell-icon-flash 0.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alert-bell-flash,
+  .alert-bell-icon-flash {
+    animation: none;
+  }
 }
 
 /* Plyr video player -- workspace overrides */

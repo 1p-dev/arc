@@ -11,6 +11,9 @@ const state = vi.hoisted(() => ({
     selectedProject: null,
     selectedProjectId: "project-1",
     setSelectedProjectId: vi.fn(),
+    pinnedProjectIds: new Set<string>(),
+    canPinProjects: true,
+    setProjectPinned: vi.fn(),
     loading: true,
   } as Record<string, unknown>,
 }));
@@ -82,6 +85,14 @@ beforeEach(() => {
     selectedProject: project,
     selectedProjectId: project.id,
     setSelectedProjectId: vi.fn(),
+    pinnedProjectIds: new Set<string>(),
+    canPinProjects: true,
+    setProjectPinned: vi.fn(async (projectId: string, pinned: boolean) => {
+      const next = new Set(state.value.pinnedProjectIds as Set<string>);
+      if (pinned) next.add(projectId);
+      else next.delete(projectId);
+      state.value = { ...state.value, pinnedProjectIds: next };
+    }),
     loading: false,
   };
 });
@@ -93,10 +104,10 @@ function LocationProbe() {
 function renderSelector(includeLocation = false) {
   return render(
     <MemoryRouter>
-      <header className="group/header">
-        <HeaderMenuScrim />
+      <header className="group/header peer/header">
         <ProjectSelector />
       </header>
+      <HeaderMenuScrim />
       {includeLocation ? <LocationProbe /> : null}
     </MemoryRouter>,
   );
@@ -144,12 +155,13 @@ describe("ProjectSelector", () => {
     const scrim = screen.getByTestId("header-menu-scrim");
     expect(scrim).toHaveClass(
       "top-[var(--topbar-height)]",
-      "bg-black/[0.16]",
+      "z-[45]",
+      "bg-black/10",
       "opacity-0",
       "delay-100",
-      "group-has-[[data-state=open]]/header:opacity-100",
-      "group-has-[[data-state=open]]/header:pointer-events-auto",
-      "group-has-[[data-state=open]]/header:delay-0",
+      "peer-has-[[data-state=open]]/header:opacity-100",
+      "peer-has-[[data-state=open]]/header:pointer-events-auto",
+      "peer-has-[[data-state=open]]/header:delay-0",
     );
     expect(scrim.className).not.toContain("backdrop-blur");
 
@@ -551,7 +563,7 @@ describe("ProjectSelector", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("persists pinned projects and keeps them at the start of the list", async () => {
+  it("persists pinned projects through the server context and keeps them first", async () => {
     const projects = Array.from({ length: 25 }, (_, index) => ({
       ...project,
       id: `project-${index + 1}`,
@@ -588,7 +600,8 @@ describe("ProjectSelector", () => {
       expect(separator).toHaveClass("h-2", "bg-muted/30");
     }
     expect(state.value.setSelectedProjectId).not.toHaveBeenCalled();
-    expect(localStorage.getItem("aa:pinnedProjectIds")).toBe('["project-20"]');
+    expect(state.value.setProjectPinned).toHaveBeenCalledWith("project-20", true);
+    expect(localStorage.getItem("aa:pinnedProjectIds")).toBeNull();
 
     firstRender.unmount();
     renderSelector();
@@ -605,7 +618,7 @@ describe("ProjectSelector", () => {
       { ...project, id: "project-gamma", name: "Gamma" },
       { ...project, id: "project-unused", name: "Unused" },
     ];
-    localStorage.setItem("aa:pinnedProjectIds", '["project-beta"]');
+    localStorage.setItem("aa:pinnedProjectIds", '["project-alpha"]');
     localStorage.setItem(
       "aa:recentProjectUsage",
       JSON.stringify({
@@ -619,6 +632,7 @@ describe("ProjectSelector", () => {
       projects,
       selectedProject: projects[2],
       selectedProjectId: projects[2].id,
+      pinnedProjectIds: new Set(["project-beta"]),
     };
     renderSelector();
 
@@ -626,5 +640,21 @@ describe("ProjectSelector", () => {
     expect(
       (await screen.findAllByRole("option")).map((option) => option.textContent),
     ).toEqual(["Beta", "Alpha", "Unused"]);
+    expect(localStorage.getItem("aa:pinnedProjectIds")).toBe('["project-alpha"]');
+  });
+
+  it("hides pin actions when the connected gateway lacks server pinning", async () => {
+    state.value = {
+      ...state.value,
+      projects: [project, { ...project, id: "project-2", name: "Second" }],
+      canPinProjects: false,
+    };
+
+    renderSelector();
+    fireEvent.click(getPickerTrigger("Client Launch"));
+
+    await screen.findByRole("option", { name: "Second" });
+    expect(screen.queryByRole("button", { name: "Pin Second" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit Second" })).toBeInTheDocument();
   });
 });

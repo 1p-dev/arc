@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone } from "@/monitors/system-resources";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import { useAlertAttention } from "@/hooks/use-alert-attention";
+import { RollingNumber } from "./RollingNumber";
 import { SystemResourcesPanel } from "./SystemResourcesPanel";
 
 /** Near-max threshold: a value at or beyond 90% of its ceiling blinks red. */
@@ -31,10 +33,32 @@ export function SystemResourcesChip() {
   const { data } = useSystemResources();
   const [open, setOpen] = useState(false);
 
+  const snapshot = data?.snapshot ?? null;
+  const resourcesReady = Boolean(data?.available && snapshot);
+  const cpuPct = snapshot?.cpu.percent ?? null;
+  const memPct = snapshot?.memory.fraction !== null && snapshot?.memory.fraction !== undefined
+    ? snapshot.memory.fraction * 100
+    : null;
+  const tone = snapshot ? pressureTone(snapshot.state) : null;
+  const memNearMax = memPct !== null && memPct >= NEAR_MAX_PCT;
+  const cpuNearMax = cpuPct !== null && cpuPct >= NEAR_MAX_PCT;
+  const activeAlertKeys = [
+    tone === "bad" && snapshot ? `pressure:${snapshot.state}` : null,
+    memNearMax ? "memory:near-max" : null,
+    cpuNearMax ? "cpu:near-max" : null,
+  ].filter((value): value is string => value !== null);
+  const {
+    acknowledge: acknowledgeResourceAlerts,
+    shouldAnimate: shouldAnimateResourceAlert,
+  } = useAlertAttention(activeAlertKeys, { ready: resourcesReady, selected: open });
+  const handleOpenChange = useCallback((nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen) acknowledgeResourceAlerts();
+  }, [acknowledgeResourceAlerts]);
+
   // No data (older gateway / not connected), monitor disabled on the server,
   // or no snapshot yet -- render nothing at all, keeping the topbar clean.
-  const snapshot = data?.snapshot ?? null;
-  if (!data || !data.available || !snapshot) return null;
+  if (!data || !data.available || !snapshot || tone === null) return null;
 
   // Stale when EITHER side says so: the server's flag catches a wedged
   // sampler, the client comparison catches a dead poll/WS path. Recomputed on
@@ -42,22 +66,15 @@ export function SystemResourcesChip() {
   // cycle), so no dedicated timer is needed in an always-mounted component.
   const stale =
     data.stale || isStale(data.lastReceivedAtMs, snapshot.sampleIntervalMs, Date.now());
-  const tone = pressureTone(snapshot.state);
-
-  const cpuPct = snapshot.cpu.percent;
-  const memPct = snapshot.memory.fraction !== null ? snapshot.memory.fraction * 100 : null;
-  const memNearMax = memPct !== null && memPct >= NEAR_MAX_PCT;
-  const cpuNearMax = cpuPct !== null && cpuPct >= NEAR_MAX_PCT;
-
   const memStr = compactBytes(snapshot.memory.workingSetBytes);
   const cpuStr = cpuPct === null ? "–" : `${Math.round(cpuPct)}%`;
   const memPctStr = memPct === null ? "–" : `${Math.round(memPct)}%`;
-  const resourceAlert = tone === "bad" || memNearMax || cpuNearMax;
+  const resourceAlert = activeAlertKeys.length > 0;
 
   // Memory is the compact readout. CPU remains in the title and full panel; if
   // it reaches its ceiling, the whole button turns red so the alert is visible.
   const memClass = memNearMax
-    ? "text-destructive-foreground animate-pulse"
+    ? `text-destructive-foreground ${shouldAnimateResourceAlert ? "animate-pulse" : ""}`
     : open
       ? "text-foreground"
       : resourceAlert
@@ -66,7 +83,7 @@ export function SystemResourcesChip() {
           ? "text-[hsl(var(--status-warn))]"
           : "text-[hsl(var(--topbar-icon-color))]";
   const percentClass = memNearMax || cpuNearMax
-    ? `${resourceAlert ? "text-destructive-foreground" : "text-destructive"} animate-pulse`
+    ? `${resourceAlert ? "text-destructive-foreground" : "text-destructive"} ${shouldAnimateResourceAlert ? "animate-pulse" : ""}`
     : open
       ? "text-foreground"
       : "text-[hsl(var(--topbar-icon-color))]";
@@ -76,24 +93,26 @@ export function SystemResourcesChip() {
     : `Resources: memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
           className={`group relative flex h-10 w-10 flex-col items-center justify-center gap-0.5 rounded-xl transition-all select-none ${
             resourceAlert
-              ? "border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+              ? `${shouldAnimateResourceAlert ? "alert-bell-flash " : ""}border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90`
               : "topbar-frost"
           } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black ${stale ? "opacity-60" : ""}`}
           title={title}
           aria-label="System resources"
         >
-          <span className={`text-[10px] font-bold tabular-nums tracking-tight leading-none ${memClass} group-data-[state=open]:text-black`}>
-            {stale ? "MEM" : memStr}
-          </span>
-          <span className={`text-[10px] font-bold tabular-nums tracking-tight leading-none ${percentClass} group-data-[state=open]:text-black`}>
-            {stale ? "·" : memPctStr}
-          </span>
+          <RollingNumber
+            value={stale ? "MEM" : memStr}
+            className={`text-[10px] font-bold tabular-nums tracking-tight ${memClass} group-data-[state=open]:text-black`}
+          />
+          <RollingNumber
+            value={stale ? "·" : memPctStr}
+            className={`text-[10px] font-bold tabular-nums tracking-tight ${percentClass} group-data-[state=open]:text-black`}
+          />
           <span
             aria-hidden
             className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"

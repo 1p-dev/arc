@@ -1,15 +1,16 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { SystemResourcesChip } from "@/components/system-resources/SystemResourcesChip";
+import { RollingNumber } from "@/components/system-resources/RollingNumber";
 import { SystemStatusSummary } from "@/components/system-resources/SystemStatusSummary";
 import type { ResourceSnapshot } from "@/monitors/system-resources";
 
-function resourceSnapshot(): ResourceSnapshot {
+function resourceSnapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
   return {
     v: 1,
     atMs: Date.now(),
@@ -26,6 +27,7 @@ function resourceSnapshot(): ResourceSnapshot {
     activity: { activeTasks: 2, queuedTasks: 1 },
     topProcesses: [],
     projectedMsToLimit: null,
+    ...overrides,
   };
 }
 
@@ -40,6 +42,7 @@ class MockGatewayClient {
   };
 
   private statusSubs = new Set<(status: string, error?: string) => void>();
+  private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
 
   request = vi.fn(async (method: string) => {
     switch (method) {
@@ -60,8 +63,16 @@ class MockGatewayClient {
     }
   });
 
-  on() {
-    return () => {};
+  on(event: string, handler: (payload: unknown) => void) {
+    let handlers = this.eventSubs.get(event);
+    if (!handlers) {
+      handlers = new Set();
+      this.eventSubs.set(event, handlers);
+    }
+    handlers.add(handler);
+    return () => {
+      handlers?.delete(handler);
+    };
   }
 
   onStatus(handler: (status: string, error?: string) => void) {
@@ -69,6 +80,10 @@ class MockGatewayClient {
     return () => {
       this.statusSubs.delete(handler);
     };
+  }
+
+  emit(event: string, payload: unknown) {
+    for (const handler of this.eventSubs.get(event) ?? []) handler(payload);
   }
 }
 
@@ -107,6 +122,46 @@ describe("SystemResourcesChip", () => {
     expect(getByText("725M").className).not.toContain("animate-pulse");
     expect(getByText("38%").className).not.toContain("animate-pulse");
     expect(getByLabelText("System resources").className).toContain("topbar-frost");
+
+    act(() => {
+      gateway.emit("system.resources.pressure", {
+        snapshot: resourceSnapshot({ atMs: Date.now() + 10_000, state: "high" }),
+        previous: "ok",
+      });
+    });
+    await waitFor(() => {
+      expect(getByLabelText("System resources").className).toContain("alert-bell-flash");
+      expect(getByLabelText("System resources").className).toContain("bg-destructive");
+    });
+
+    fireEvent.click(getByLabelText("System resources"));
+    await waitFor(() => {
+      expect(getByLabelText("System resources").className).not.toContain("alert-bell-flash");
+    });
+
+    fireEvent.click(getByLabelText("System resources"));
+    await waitFor(() => {
+      expect(getByLabelText("System resources").className).not.toContain("alert-bell-flash");
+      expect(getByLabelText("System resources").className).toContain("bg-destructive");
+    });
+  });
+});
+
+describe("RollingNumber", () => {
+  it("rolls the previous value out and the next value in", () => {
+    const { getByText, queryByText, rerender } = render(
+      <RollingNumber value="725M" />,
+    );
+
+    expect(getByText("725M").className).not.toContain("resource-number-roll-in");
+
+    rerender(<RollingNumber value="740M" />);
+    expect(getByText("725M").className).toContain("resource-number-roll-out");
+    expect(getByText("740M").className).toContain("resource-number-roll-in");
+
+    fireEvent.animationEnd(getByText("740M"));
+    expect(queryByText("725M")).toBeNull();
+    expect(getByText("740M")).toBeTruthy();
   });
 });
 

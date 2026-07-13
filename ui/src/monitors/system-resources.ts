@@ -201,6 +201,22 @@ export function appendRingPoint(
   return next.length > RECENT_RING_CAP ? next.slice(next.length - RECENT_RING_CAP) : next;
 }
 
+/** Merge a history seed with points received while that request was in flight.
+ * Live points win on identical timestamps, and the result remains ordered and
+ * capped like the normal ring. */
+export function mergeResourceHistory(
+  history: SystemResourcesRingPoint[],
+  live: SystemResourcesRingPoint[],
+): SystemResourcesRingPoint[] {
+  const byTimestamp = new Map<number, SystemResourcesRingPoint>();
+  for (const point of history) byTimestamp.set(point.atMs, point);
+  for (const point of live) byTimestamp.set(point.atMs, point);
+  const merged = [...byTimestamp.values()].sort((a, b) => a.atMs - b.atMs);
+  return merged.length > RECENT_RING_CAP
+    ? merged.slice(merged.length - RECENT_RING_CAP)
+    : merged;
+}
+
 // ---------------------------------------------------------------------------
 // Monitor
 // ---------------------------------------------------------------------------
@@ -215,34 +231,14 @@ interface HistorySamplesPayload {
 }
 
 export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState> {
+  private historyGeneration = 0;
+
   protected async fetchData(gw: GatewayClient): Promise<SystemResourcesState> {
     const res = await gw.request("system.resources.status", {});
     if (!res.ok || !res.payload) {
       throw new Error(res.error?.message ?? "system.resources.status failed");
     }
     const payload = res.payload as SystemResourcesStatusPayload;
-
-    // Sparkline ring: carried across refreshes; seeded from raw history once
-    // (first load and after a reconnect, when the base class nulls the data).
-    let recent = this.data?.recent ?? [];
-    if (recent.length === 0 && payload.snapshot) {
-      try {
-        const hist = await gw.request("system.resources.history", {
-          fromMs: Date.now() - RECENT_RING_WINDOW_MS,
-          resolution: 0,
-        });
-        if (hist.ok && hist.payload) {
-          recent = ((hist.payload as HistorySamplesPayload).samples ?? []).map((s) => ({
-            atMs: s.atMs,
-            cpuPercent: s.cpuPercent,
-            memUsedBytes: s.memUsedBytes,
-            memLimitBytes: s.memLimitBytes,
-          }));
-        }
-      } catch {
-        // Seeding is best-effort -- the ring still grows one point per poll.
-      }
-    }
 
     return {
       available: payload.available,
@@ -252,9 +248,44 @@ export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState
         typeof payload.agentsRunning === "number" && Number.isFinite(payload.agentsRunning)
           ? Math.max(0, Math.floor(payload.agentsRunning))
           : 0,
-      recent: appendRingPoint(recent, payload.snapshot),
+      recent: appendRingPoint(this.data?.recent ?? [], payload.snapshot),
       lastReceivedAtMs: Date.now(),
     };
+  }
+
+  protected onDataLoaded(
+    data: SystemResourcesState,
+    previous: SystemResourcesState | null,
+    gw: GatewayClient,
+  ): void {
+    // The live status is already visible. Seed the five-minute graph in the
+    // background only for a fresh baseline, so history latency never delays
+    // the compact header indicator.
+    if (previous?.snapshot || !data.snapshot) return;
+    const generation = ++this.historyGeneration;
+    void this.seedHistory(gw, generation);
+  }
+
+  private async seedHistory(gw: GatewayClient, generation: number): Promise<void> {
+    try {
+      const hist = await gw.request("system.resources.history", {
+        fromMs: Date.now() - RECENT_RING_WINDOW_MS,
+        resolution: 0,
+      });
+      if (generation !== this.historyGeneration || !hist.ok || !hist.payload) return;
+      const history = ((hist.payload as HistorySamplesPayload).samples ?? []).map((sample) => ({
+        atMs: sample.atMs,
+        cpuPercent: sample.cpuPercent,
+        memUsedBytes: sample.memUsedBytes,
+        memLimitBytes: sample.memLimitBytes,
+      }));
+      this.updateData((current) => ({
+        ...current,
+        recent: mergeResourceHistory(history, current.recent),
+      }));
+    } catch {
+      // History is optional. The ring still grows from live polls and events.
+    }
   }
 
   protected eventNames(): string[] {

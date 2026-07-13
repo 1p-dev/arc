@@ -9,6 +9,7 @@ import { useSystemResources } from "@/monitors/hooks";
 import {
   appendRingPoint,
   isStale,
+  mergeResourceHistory,
   pressureTone,
   RECENT_RING_CAP,
   SystemResourcesMonitor,
@@ -62,6 +63,10 @@ class MockGatewayClient {
     snapshot: makeSnapshot(),
   };
   statusFails = false;
+  historyResponse: Promise<{
+    ok: true;
+    payload: { resolution: number; samples: typeof HISTORY_SAMPLES };
+  }> | null = null;
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: string, error?: string) => void>();
@@ -74,7 +79,8 @@ class MockGatewayClient {
         }
         return { ok: true, payload: this.statusPayload };
       case "system.resources.history":
-        return { ok: true, payload: { resolution: 0, samples: HISTORY_SAMPLES } };
+        return this.historyResponse
+          ?? { ok: true, payload: { resolution: 0, samples: HISTORY_SAMPLES } };
       default:
         return { ok: true, payload: {} };
     }
@@ -121,7 +127,7 @@ describe("SystemResourcesMonitor", () => {
     const monitor = new SystemResourcesMonitor();
     monitor.start(gateway as never);
 
-    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+    await vi.waitFor(() => expect(monitor.data?.recent).toHaveLength(3));
     const data = monitor.data!;
     expect(data.available).toBe(true);
     expect(data.stale).toBe(false);
@@ -138,6 +144,32 @@ describe("SystemResourcesMonitor", () => {
     );
   });
 
+  it("publishes the live snapshot before a slow history seed completes", async () => {
+    const gateway = new MockGatewayClient();
+    let releaseHistory!: () => void;
+    gateway.historyResponse = new Promise((resolve) => {
+      releaseHistory = () => resolve({
+        ok: true,
+        payload: { resolution: 0, samples: HISTORY_SAMPLES },
+      });
+    });
+    const monitor = new SystemResourcesMonitor();
+    monitor.start(gateway as never);
+
+    await vi.waitFor(() => expect(monitor.data?.snapshot?.atMs).toBe(1_000_000));
+    expect(monitor.data?.recent.map((point) => point.atMs)).toEqual([1_000_000]);
+    expect(gateway.request).toHaveBeenCalledWith("system.resources.history", expect.anything());
+
+    releaseHistory();
+    await vi.waitFor(() => {
+      expect(monitor.data?.recent.map((point) => point.atMs)).toEqual([
+        980_000,
+        990_000,
+        1_000_000,
+      ]);
+    });
+  });
+
   it("surfaces the RPC error message when status fails", async () => {
     const gateway = new MockGatewayClient();
     gateway.statusFails = true;
@@ -152,7 +184,7 @@ describe("SystemResourcesMonitor", () => {
     const gateway = new MockGatewayClient();
     const monitor = new SystemResourcesMonitor();
     monitor.start(gateway as never);
-    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+    await vi.waitFor(() => expect(monitor.data?.recent).toHaveLength(3));
 
     gateway.emit("system.resources.pressure", {
       snapshot: makeSnapshot({ atMs: 1_010_000, state: "high" }),
@@ -183,7 +215,7 @@ describe("SystemResourcesMonitor", () => {
     const gateway = new MockGatewayClient();
     const monitor = new SystemResourcesMonitor();
     monitor.start(gateway as never);
-    await vi.waitFor(() => expect(monitor.data).not.toBeNull());
+    await vi.waitFor(() => expect(monitor.data?.recent).toHaveLength(3));
 
     gateway.emitStatus("disconnected");
     expect(monitor.data).toBeNull();
@@ -254,6 +286,25 @@ describe("appendRingPoint", () => {
   it("returns the ring unchanged for a null snapshot", () => {
     const ring = [{ atMs: 1, cpuPercent: null, memUsedBytes: null, memLimitBytes: null }];
     expect(appendRingPoint(ring, null)).toBe(ring);
+  });
+});
+
+describe("mergeResourceHistory", () => {
+  it("keeps live points received during seeding and lets them win duplicates", () => {
+    const history: SystemResourcesRingPoint[] = [
+      { atMs: 10, cpuPercent: 1, memUsedBytes: 10, memLimitBytes: 100 },
+      { atMs: 20, cpuPercent: 2, memUsedBytes: 20, memLimitBytes: 100 },
+    ];
+    const live: SystemResourcesRingPoint[] = [
+      { atMs: 20, cpuPercent: 22, memUsedBytes: 22, memLimitBytes: 100 },
+      { atMs: 30, cpuPercent: 3, memUsedBytes: 30, memLimitBytes: 100 },
+    ];
+
+    expect(mergeResourceHistory(history, live)).toEqual([
+      history[0],
+      live[0],
+      live[1],
+    ]);
   });
 });
 
