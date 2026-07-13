@@ -37,11 +37,17 @@ export function SystemResourcesPanel({
   snapshot,
   recent,
   stale,
+  agentsRunning,
+  activeJobs,
+  scheduledTasks,
   onClose,
 }: {
   snapshot: ResourceSnapshot;
   recent: SystemResourcesRingPoint[];
   stale: boolean;
+  agentsRunning: number;
+  activeJobs: number;
+  scheduledTasks: number;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -151,6 +157,18 @@ export function SystemResourcesPanel({
           <span className="tabular-nums text-foreground">
             {activity.activeTasks} active · {activity.queuedTasks} queued
           </span>
+        </div>
+        <div className="px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">Agents running</span>
+          <span className="tabular-nums text-foreground">{agentsRunning}</span>
+        </div>
+        <div className="px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">Jobs</span>
+          <span className="tabular-nums text-foreground">{activeJobs} active</span>
+        </div>
+        <div className="px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">Scheduled tasks</span>
+          <span className="tabular-nums text-foreground">{scheduledTasks} enabled</span>
         </div>
       </div>
 

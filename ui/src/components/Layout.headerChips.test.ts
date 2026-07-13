@@ -108,7 +108,7 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
 });
 
 describe("consolidated header status", () => {
-  it("puts System first and keeps every provider account as a tab", () => {
+  it("keeps every provider account as its own tab", () => {
     const providers = [
       claudeSnap({ profileId: "anthropic:default" }),
       claudeSnap({ profileId: "anthropic:work" }),
@@ -125,8 +125,8 @@ describe("consolidated header status", () => {
     const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null });
     const tabs = buildHeaderStatusTabs(chips);
 
-    expect(tabs.map((tab) => tab.label)).toEqual(["System", "Claude 1", "Claude 2", "Grok"]);
-    expect(tabs.slice(1).map((tab) => tab.chip?.key)).toEqual([
+    expect(tabs.map((tab) => tab.label)).toEqual(["Claude 1", "Claude 2", "Grok"]);
+    expect(tabs.map((tab) => tab.chip.key)).toEqual([
       "anthropic:default",
       "anthropic:work",
       "Grok",

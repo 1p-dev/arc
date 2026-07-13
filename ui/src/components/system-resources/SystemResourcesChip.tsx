@@ -29,7 +29,13 @@ export function compactBytes(bytes: number): string {
  * resource detail. The monitor is capability-gated, so older gateways render
  * no button rather than a dead indicator.
  */
-export function SystemResourcesChip() {
+export function SystemResourcesChip({
+  activeJobs,
+  scheduledTasks,
+}: {
+  activeJobs: number;
+  scheduledTasks: number;
+}) {
   const { data } = useSystemResources();
   const [open, setOpen] = useState(false);
 
@@ -128,6 +134,9 @@ export function SystemResourcesChip() {
           snapshot={snapshot}
           recent={data.recent}
           stale={stale}
+          agentsRunning={data.agentsRunning ?? 0}
+          activeJobs={activeJobs}
+          scheduledTasks={scheduledTasks}
           onClose={() => setOpen(false)}
         />
       </PopoverContent>

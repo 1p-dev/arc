@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { SystemResourcesChip } from "@/components/system-resources/SystemResourcesChip";
 import { RollingNumber } from "@/components/system-resources/RollingNumber";
-import { SystemStatusSummary } from "@/components/system-resources/SystemStatusSummary";
 import type { ResourceSnapshot } from "@/monitors/system-resources";
 
 function resourceSnapshot(overrides: Partial<ResourceSnapshot> = {}): ResourceSnapshot {
@@ -91,7 +90,7 @@ function renderChip(gateway: MockGatewayClient) {
   return render(
     <GatewayContext.Provider value={gateway as never}>
       <MemoryRouter>
-        <SystemResourcesChip />
+        <SystemResourcesChip activeJobs={3} scheduledTasks={7} />
       </MemoryRouter>
     </GatewayContext.Provider>,
   );
@@ -138,6 +137,14 @@ describe("SystemResourcesChip", () => {
     await waitFor(() => {
       expect(getByLabelText("System resources").className).not.toContain("alert-bell-flash");
     });
+    expect(getByText("Tasks")).toBeTruthy();
+    expect(getByText("2 active · 1 queued")).toBeTruthy();
+    expect(getByText("Agents running")).toBeTruthy();
+    expect(getByText("4")).toBeTruthy();
+    expect(getByText("Jobs")).toBeTruthy();
+    expect(getByText("3 active")).toBeTruthy();
+    expect(getByText("Scheduled tasks")).toBeTruthy();
+    expect(getByText("7 enabled")).toBeTruthy();
 
     fireEvent.click(getByLabelText("System resources"));
     await waitFor(() => {
@@ -162,30 +169,6 @@ describe("RollingNumber", () => {
     fireEvent.animationEnd(getByText("740M"));
     expect(queryByText("725M")).toBeNull();
     expect(getByText("740M")).toBeTruthy();
-  });
-});
-
-describe("SystemStatusSummary", () => {
-  it("shows compact levels and activity without graphs or a Resources link", () => {
-    const { container, getByText, queryByText } = render(
-      <SystemStatusSummary
-        snapshot={resourceSnapshot()}
-        stale={false}
-        agentsRunning={4}
-        activeJobs={3}
-        scheduledTasks={7}
-      />,
-    );
-
-    expect(getByText("724.8 MB · 38%")).toBeTruthy();
-    expect(getByText("12%")).toBeTruthy();
-    expect(getByText("2 active · 1 queued")).toBeTruthy();
-    expect(getByText("Agents running")).toBeTruthy();
-    expect(getByText("4")).toBeTruthy();
-    expect(getByText("3 active")).toBeTruthy();
-    expect(getByText("7 enabled")).toBeTruthy();
-    expect(queryByText(/Open Resources page/i)).toBeNull();
-    expect(container.querySelector("svg")).toBeNull();
   });
 });
 

@@ -29,12 +29,12 @@ describe("header status tab scrolling", () => {
         viewportLeft: 100,
         viewportRight: 400,
         items: [
-          { value: "system", left: 80, right: 150 },
-          { value: "provider:one", left: 150, right: 260 },
-          { value: "provider:two", left: 360, right: 450 },
+          { value: "provider:one", left: 80, right: 150 },
+          { value: "provider:two", left: 150, right: 260 },
+          { value: "provider:three", left: 360, right: 450 },
         ],
       }),
-    ).toEqual(["system", "provider:two"]);
+    ).toEqual(["provider:one", "provider:three"]);
   });
 
   it("does not treat one-pixel rounding as a hidden tab", () => {
@@ -42,7 +42,7 @@ describe("header status tab scrolling", () => {
       getHiddenHorizontalItemValues({
         viewportLeft: 100,
         viewportRight: 400,
-        items: [{ value: "system", left: 99.5, right: 400.5 }],
+        items: [{ value: "provider:one", left: 99.5, right: 400.5 }],
       }),
     ).toEqual([]);
   });

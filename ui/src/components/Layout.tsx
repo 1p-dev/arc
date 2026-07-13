@@ -1,28 +1,24 @@
-import { Search, ArrowLeft, SlidersHorizontal, Check, X, Bot, Cog, ChevronLeft, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Check, X, Bot, ChevronLeft, ChevronRight, ChevronDown, Activity, ExternalLink, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
 import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useAgentList, useSystemResources } from "@/monitors/hooks";
-import { isStale } from "@/monitors/system-resources";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, clearAccountCooldown, type HeaderStats, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
+import { useAgentList } from "@/monitors/hooks";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
 import type { ProviderAccountCooldown } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { toast } from "sonner";
 import { useVisiblePolling } from "@/gateway/useVisiblePolling";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
-import { useSession } from "@/contexts/SessionContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
 import { colorToHslTriplet } from "@/lib/brand-color";
-import { setPendingChatPrompt } from "@/lib/pendingChatPrompt";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
 import { PluginBanner } from "./setup/PluginBanner";
 import { PressureBanner } from "./system-resources/PressureBanner";
 import { SystemResourcesChip } from "./system-resources/SystemResourcesChip";
-import { SystemStatusSummary } from "./system-resources/SystemStatusSummary";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
@@ -206,7 +202,15 @@ function AccountStatusLine({ account }: { account: ProviderAccount }) {
  *  when the email is absent), the branded plan tier as a badge, org name, and
  *  the status line. The raw rate tier is intentionally not shown -- the plan
  *  tier ("Max 20x", "Pro", ...) conveys it in human terms. */
-function AccountSummary({ account, onOpenDetails }: { account: ProviderAccount; onOpenDetails: () => void }) {
+function AccountSummary({
+  account,
+  heading,
+  onOpenDetails,
+}: {
+  account: ProviderAccount;
+  heading: string;
+  onOpenDetails: () => void;
+}) {
   const tier = planTierLabel(account);
   const verified = !!account.email && detailFlag(account, "emailVerified");
   // Never render a blank identity row: fall back to the plan tier when a
@@ -219,8 +223,11 @@ function AccountSummary({ account, onOpenDetails }: { account: ProviderAccount; 
       type="button"
       onClick={onOpenDetails}
       title="View full account details"
-      className="w-full text-left px-3 pb-2 border-b border-border hover:bg-accent/40 transition-colors group"
+      className="group w-full border-b border-border px-3 pb-2 pt-3 text-left transition-colors hover:bg-accent/40"
     >
+      <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+        {heading}
+      </div>
       <div className="flex items-center gap-1.5">
         {/* ChatGPT exposes emailVerified via details; Claude doesn't. */}
         {verified && (
@@ -351,164 +358,6 @@ function useSessionTokenUsage(providerContains: string): SessionTokenUsage | nul
   useVisiblePolling(doFetch, status === "connected", TOKEN_USAGE_POLL_INTERVAL_MS);
 
   return data;
-}
-
-interface ClientUsageWindow {
-  totalTokens: number;
-  calls: number;
-}
-
-interface GatewayClientUsage {
-  tag: string;
-  activeNow: boolean;
-  callsPerMin: number;
-  hour: ClientUsageWindow;
-  day: ClientUsageWindow;
-}
-
-// Poll fast while any client is actively calling the gateway (so the brain
-// pulses and the counts climb live), slowly when idle. useVisiblePolling
-// restarts its interval when the cadence changes and suspends on a hidden tab.
-const CLIENT_USAGE_POLL_ACTIVE_MS = 4_000;
-const CLIENT_USAGE_POLL_IDLE_MS = 30_000;
-
-// Seeds a new chat from the gateway-clients dropdown's "Explain this to me"
-// button. Points the agent at the skill so the explanation stays accurate as
-// the feature evolves, rather than freezing an explanation in the UI.
-const EXPLAIN_GATEWAY_CLIENTS_PROMPT =
-  "Load the `easy-gateway-usage` skill and explain to me, in plain language, what the " +
-  "Gateway clients section in the header Status panel is showing. Cover: what the OpenAI-compatible " +
-  "completions gateway is and how external clients (like Fold's memory indexer) use it, how " +
-  "per-client call/token usage is tracked, what Fold (memory) is spending tokens on, and how " +
-  "this relates to the provider tabs in the same panel. Link to the relevant settings/provider pages where useful.";
-
-/** Friendly header + optional description for a gateway client tag. Fold (the
- *  memory indexer) gets a bespoke label + blurb; other callers (claw CLI, voice
- *  bot, ad-hoc API clients) fall back to their capitalised tag. */
-function describeGatewayClient(tag: string): { label: string; description?: string } {
-  if (tag === "fold") {
-    return {
-      label: "Fold (memory)",
-      description:
-        "Fold (memory) uses your LLM to understand the relationships between your memory items. That work consumes tokens.",
-    };
-  }
-  // Other callers are keyed by their raw User-Agent; show it as-is.
-  return { label: tag === "unknown" ? "Unidentified client" : tag };
-}
-
-/**
- * Per-client activity on the gateway's OpenAI-compatible HTTP endpoint, from its
- * in-memory counters (`usage.clients`). Each external caller (Fold's memory
- * indexer, the claw CLI, the voice bot, ...) tags its LLM calls, so this returns
- * one entry per client with rolling 1h / 24h call+token windows and a live
- * "active now" flag. Sorted Fold-first, then by 24h tokens.
- */
-function useGatewayClients(): GatewayClientUsage[] | null {
-  const gw = useGateway();
-  const { status } = useGatewayStatus();
-  const [data, setData] = useState<GatewayClientUsage[] | null>(null);
-  const fetchRef = useRef(0);
-
-  const doFetch = useCallback(() => {
-    if (status !== "connected") return;
-    const id = ++fetchRef.current;
-    void (async () => {
-      const res = await gw.request("usage.clients", {});
-      if (id !== fetchRef.current || !res.ok) return;
-      const raw =
-        (res.payload as {
-          clients?: Array<{
-            tag?: string;
-            activeNow?: boolean;
-            callsPerMin?: number;
-            hour?: { totalTokens?: number; calls?: number };
-            day?: { totalTokens?: number; calls?: number };
-          }>;
-        })?.clients ?? [];
-      const clients: GatewayClientUsage[] = raw
-        .filter((c): c is typeof c & { tag: string } => typeof c.tag === "string" && !!c.tag)
-        .map((c) => ({
-          tag: c.tag,
-          activeNow: !!c.activeNow,
-          callsPerMin: c.callsPerMin ?? 0,
-          hour: { totalTokens: c.hour?.totalTokens ?? 0, calls: c.hour?.calls ?? 0 },
-          day: { totalTokens: c.day?.totalTokens ?? 0, calls: c.day?.calls ?? 0 },
-        }))
-        .sort((a, b) => {
-          if ((a.tag === "fold") !== (b.tag === "fold")) return a.tag === "fold" ? -1 : 1;
-          return b.day.totalTokens - a.day.totalTokens;
-        });
-      setData(clients);
-    })();
-  }, [gw, status]);
-
-  useEffect(() => {
-    doFetch();
-  }, [doFetch]);
-
-  const anyActive = !!data?.some((c) => c.activeNow);
-  const interval = anyActive ? CLIENT_USAGE_POLL_ACTIVE_MS : CLIENT_USAGE_POLL_IDLE_MS;
-  useVisiblePolling(doFetch, status === "connected", interval);
-
-  return data;
-}
-
-/** Dropdown body listing each gateway client's recent activity. Mirrors the
- *  token-window layout of the provider chips so the panel reads consistently;
- *  Fold gets a bespoke header + description, other clients show their tag. */
-function GatewayClientsPanel({ clients }: { clients: GatewayClientUsage[] }) {
-  if (clients.length === 0) {
-    return (
-      <div className="px-3 py-3">
-        <p className="text-xs text-muted-foreground">
-          No clients have called the gateway's LLM endpoint yet. Activity from Fold (memory) and
-          other API clients will appear here.
-        </p>
-      </div>
-    );
-  }
-  return (
-    <div className="divide-y divide-border">
-      {clients.map((client) => {
-        const { label, description } = describeGatewayClient(client.tag);
-        return (
-          <div key={client.tag} className="px-3 py-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">{label}</span>
-              <span
-                className={`text-[10px] tabular-nums font-medium ${client.activeNow ? "text-[hsl(var(--brand-icon))]" : "text-muted-foreground"}`}
-              >
-                {client.activeNow ? `active · ${client.callsPerMin}/min` : "idle"}
-              </span>
-            </div>
-            {(
-              [
-                { label: "Last hour", bucket: client.hour },
-                { label: "Last 24 hours", bucket: client.day },
-              ] as const
-            ).map(({ label: winLabel, bucket }) => (
-              <div key={winLabel} className="flex flex-col gap-0.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-foreground">{winLabel}</span>
-                  <span className="text-xs tabular-nums font-semibold text-foreground">
-                    {bucket.totalTokens > 0 ? formatTokenCount(bucket.totalTokens) : "—"}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                  <span>tokens</span>
-                  <span className="tabular-nums">
-                    {bucket.calls} call{bucket.calls === 1 ? "" : "s"}
-                  </span>
-                </div>
-              </div>
-            ))}
-            {description && <p className="text-[10px] text-muted-foreground/70">{description}</p>}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 /** Map a header dropdown name to the gateway provider id its account lives
@@ -643,17 +492,22 @@ export type HeaderStatusTab = {
   value: string;
   label: string;
   title: string;
-  chip: HeaderChip | null;
+  chip: HeaderChip;
 };
 
-/** System is always first. Repeated provider families keep one tab per account,
- * with a short numeric suffix so no account disappears into an aggregate. */
+const STATUS_TAB_WIDTH_PX = 72;
+const STATUS_TAB_GAP_PX = 6;
+const STATUS_PANEL_MIN_WIDTH_PX = 256;
+const STATUS_PANEL_HORIZONTAL_CHROME_PX = 26;
+
+/** Repeated provider families keep one tab per account, with a short numeric
+ * suffix so no account disappears into an aggregate. */
 export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
   const totals = new Map<HeaderChip["family"], number>();
   for (const chip of chips) totals.set(chip.family, (totals.get(chip.family) ?? 0) + 1);
 
   const seen = new Map<HeaderChip["family"], number>();
-  const providerTabs = chips.map((chip): HeaderStatusTab => {
+  return chips.map((chip): HeaderStatusTab => {
     const index = (seen.get(chip.family) ?? 0) + 1;
     seen.set(chip.family, index);
     const label = (totals.get(chip.family) ?? 0) > 1 ? `${chip.family} ${index}` : chip.family;
@@ -665,8 +519,6 @@ export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
       chip,
     };
   });
-
-  return [{ value: "system", label: "System", title: "System", chip: null }, ...providerTabs];
 }
 
 /** The compact value shown beside the original provider glyph in a status tab. */
@@ -705,19 +557,30 @@ function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
 function ProviderStatusTabLabel({
   tab,
   align = "center",
+  showName = true,
 }: {
   tab: HeaderStatusTab;
   align?: "center" | "start";
+  showName?: boolean;
 }) {
-  if (!tab.chip) return <span>{tab.label}</span>;
   return (
     <span
       className={`flex min-w-0 flex-col gap-1 leading-none ${
         align === "start" ? "items-start" : "items-center"
       }`}
     >
-      <span className="max-w-24 truncate text-[10px] font-semibold">{tab.label}</span>
-      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tabular-nums tracking-tight">
+      {showName ? (
+        <span className="max-w-20 truncate text-[10px] font-medium text-muted-foreground">
+          {tab.label}
+        </span>
+      ) : null}
+      <span
+        className={`inline-flex tabular-nums tracking-tight ${
+          showName
+            ? "items-center gap-1.5 text-[11px] font-bold"
+            : "flex-col items-center gap-1 text-[11px] font-semibold"
+        }`}
+      >
         <ProviderStatusGlyph family={tab.chip.family} />
         <span>{formatHeaderChipValue(tab.chip)}</span>
       </span>
@@ -765,7 +628,7 @@ function ProviderAlertMuteControl({
           {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" sideOffset={4} className="z-[650] min-w-48">
+      <DropdownMenuContent arrow align="center" className="z-[650] min-w-48">
         {muted ? (
           <>
             <DropdownMenuItem onSelect={onUnmute} className="gap-2">
@@ -897,15 +760,20 @@ function ProviderStatusTab({
   const showAlertNotice = Boolean(providerError || cooled || alertStateKey);
   const statusId = providerStatusId(chip);
   const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
+  const panelTitle = providerPanelLabel(chip.provider?.displayName ?? chip.family);
 
   return (
     <div>
-      <div className="px-3 pt-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-        {providerPanelLabel(chip.provider?.displayName ?? chip.family)}
-      </div>
-
-      {chip.account && (chip.account.email || chip.account.planLabel) && (
-        <AccountSummary account={chip.account} onOpenDetails={onOpenDetails} />
+      {chip.account && (chip.account.email || chip.account.planLabel) ? (
+        <AccountSummary
+          account={chip.account}
+          heading={panelTitle}
+          onOpenDetails={onOpenDetails}
+        />
+      ) : (
+        <div className="px-3 pt-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+          {panelTitle}
+        </div>
       )}
 
       {showAlertNotice && (
@@ -1001,97 +869,15 @@ function ProviderStatusTab({
   );
 }
 
-function HeaderSystemTab({
-  stats,
-  clients,
-  onClose,
-}: {
-  stats: HeaderStats;
-  clients: GatewayClientUsage[];
-  onClose: () => void;
-}) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { resetChat } = useSession();
-  const { data } = useSystemResources();
-  const snapshot = data?.snapshot ?? null;
-  const stale =
-    !!data &&
-    !!snapshot &&
-    (data.stale || isStale(data.lastReceivedAtMs, snapshot.sampleIntervalMs, Date.now()));
-  const clientsActive = clients.filter((client) => client.activeNow).length;
-
-  return (
-    <div>
-      <SystemStatusSummary
-        snapshot={data?.available ? snapshot : null}
-        stale={stale}
-        agentsRunning={data?.agentsRunning ?? 0}
-        activeJobs={stats.runsActive}
-        scheduledTasks={stats.scheduledTasksEnabled}
-      />
-
-      <div className="border-t border-border">
-        <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-1.5">
-          <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-            <Plug className="h-3 w-3" />
-            Gateway clients
-          </span>
-          <span className="text-[10px] text-muted-foreground">
-            {clientsActive > 0 ? `${clientsActive} active` : "Idle"}
-          </span>
-        </div>
-        <GatewayClientsPanel clients={clients} />
-      </div>
-
-      <button
-        type="button"
-        onClick={() => {
-          onClose();
-          navigate("/search?scope=sessions&agent=passthrough");
-        }}
-        className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        title="View the passthrough conversations"
-      >
-        <span className="flex items-center gap-1.5">
-          <MessageSquare className="h-3.5 w-3.5" />
-          View conversations
-        </span>
-        <ChevronRight className="h-3 w-3" />
-      </button>
-
-      <button
-        type="button"
-        onClick={() => {
-          onClose();
-          setPendingChatPrompt(EXPLAIN_GATEWAY_CLIENTS_PROMPT);
-          resetChat();
-          if (location.pathname !== "/" || location.search) navigate("/");
-        }}
-        className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-        title="Open a chat that explains this"
-      >
-        <span className="flex items-center gap-1.5">
-          <MessageCircleQuestion className="h-3.5 w-3.5" />
-          Explain this to me
-        </span>
-        <ChevronRight className="h-3 w-3" />
-      </button>
-
-    </div>
-  );
-}
-
-function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
+function HeaderStatusIndicator() {
   const navigate = useNavigate();
   const { data: providerData } = useProviderUsage();
   const { data: accounts } = useProviderAccounts();
   const cooldowns = useProviderCooldowns();
   const ollamaTokens = useSessionTokenUsage("ollama");
   const grokTokens = useSessionTokenUsage("xai");
-  const clients = useGatewayClients() ?? [];
   const [open, setOpen] = useState(false);
-  const [selectedTab, setSelectedTab] = useState("system");
+  const [selectedTab, setSelectedTab] = useState<string | null>(null);
   const [detailsChipKey, setDetailsChipKey] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [alertMutes, setAlertMutes] = useState<ProviderAlertMutes>(loadProviderAlertMutes);
@@ -1110,7 +896,17 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
     [accounts, grokTokens, ollamaTokens, providerData?.providers],
   );
   const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
-  const activeTab = tabs.some((tab) => tab.value === selectedTab) ? selectedTab : "system";
+  const tabStripWidth =
+    tabs.length * STATUS_TAB_WIDTH_PX +
+    Math.max(0, tabs.length - 1) * STATUS_TAB_GAP_PX;
+  const statusPanelWidth = Math.max(
+    STATUS_PANEL_MIN_WIDTH_PX,
+    tabStripWidth + STATUS_PANEL_HORIZONTAL_CHROME_PX,
+  );
+  const activeTab =
+    selectedTab && tabs.some((tab) => tab.value === selectedTab)
+      ? selectedTab
+      : (tabs[0]?.value ?? "");
   const alertStates = useMemo<ProviderAlertStates>(
     () =>
       Object.fromEntries(
@@ -1247,17 +1043,17 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
             } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black`}
             aria-label={
               hasProviderAlert
-                ? `System and provider status (${alertCount} provider alert${alertCount === 1 ? "" : "s"})`
+                ? `Provider status (${alertCount} alert${alertCount === 1 ? "" : "s"})`
                 : mutedAlertCount > 0
-                  ? `System and provider status (${mutedAlertCount} provider alert${mutedAlertCount === 1 ? "" : "s"} muted)`
-                : "System and provider status"
+                  ? `Provider status (${mutedAlertCount} alert${mutedAlertCount === 1 ? "" : "s"} muted)`
+                : "Provider status"
             }
             title={
               hasProviderAlert
                 ? "Provider alert: open status"
                 : mutedAlertCount > 0
                   ? "Provider alerts muted: open status"
-                  : "System and provider status"
+                  : "Provider status"
             }
           >
             <Activity
@@ -1276,32 +1072,18 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
         <PopoverContent
           align="end"
           sideOffset={HEADER_POPOVER_SIDE_OFFSET}
-          className="z-[600] flex max-h-[calc(100vh-5rem)] w-[min(35.7rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-t-none p-0"
+          style={{ width: `min(${statusPanelWidth}px, calc(100vw - 2rem))` }}
+          className="z-[600] flex max-h-[calc(100vh-5rem)] w-auto max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-t-none p-0"
         >
-          <Tabs value={activeTab} onValueChange={setSelectedTab} className="flex min-h-0 flex-col">
+          <Tabs value={activeTab} onValueChange={setSelectedTab} className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div className="shrink-0 border-b border-border px-3 pt-3 pb-2.5">
-              <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-foreground">Status</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    navigate("/settings/providers");
-                  }}
-                  className="rounded-md p-1 text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground"
-                  title="Manage providers"
-                  aria-label="Manage providers"
-                >
-                  <Cog className="h-4 w-4" />
-                </button>
-              </div>
               <div className="flex items-end gap-1">
                 {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
                   <button
                     type="button"
                     onClick={() => scrollTabs(-1)}
                     disabled={!tabScroll.canScrollLeft}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                    className="mb-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
                     aria-label="Scroll status tabs left"
                     title="Scroll tabs left"
                   >
@@ -1312,13 +1094,15 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                   ref={tabsListRef}
                   onScroll={updateTabScroll}
                   className="min-w-0 flex-1 items-end justify-start"
-                  aria-label="System and provider status"
+                  aria-label="Provider status"
                 >
                   {tabs.map((tab) => {
-                    const tabAlertState = tab.chip ? (alertStates[tab.chip.key] ?? null) : null;
-                    const tabMuteMode = tab.chip
-                      ? getProviderAlertMuteMode(alertMutes, tab.chip.key, tabAlertState)
-                      : "none";
+                    const tabAlertState = alertStates[tab.chip.key] ?? null;
+                    const tabMuteMode = getProviderAlertMuteMode(
+                      alertMutes,
+                      tab.chip.key,
+                      tabAlertState,
+                    );
                     const tabMuted = tabMuteMode !== "none";
                     return (
                       <div
@@ -1327,36 +1111,32 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                         className="flex shrink-0 flex-col items-center gap-0.5"
                       >
                         <div className="flex h-7 items-center justify-center">
-                          {tab.chip ? (
-                            <ProviderAlertMuteControl
-                              providerName={tab.title}
-                              alertStateKey={tabAlertState}
-                              muteMode={tabMuteMode}
-                              onMuteUntilChange={() => {
-                                if (!tabAlertState) return;
-                                setAlertMutes((current) =>
-                                  withProviderAlertMute(current, tab.chip.key, tabAlertState),
-                                );
-                              }}
-                              onMuteForever={() => {
-                                setAlertMutes((current) =>
-                                  withProviderAlertMuteForever(current, tab.chip.key),
-                                );
-                              }}
-                              onUnmute={() => {
-                                setAlertMutes((current) =>
-                                  withoutProviderAlertMute(current, tab.chip.key),
-                                );
-                              }}
-                            />
-                          ) : (
-                            <span aria-hidden className="h-7 w-7" />
-                          )}
+                          <ProviderAlertMuteControl
+                            providerName={tab.title}
+                            alertStateKey={tabAlertState}
+                            muteMode={tabMuteMode}
+                            onMuteUntilChange={() => {
+                              if (!tabAlertState) return;
+                              setAlertMutes((current) =>
+                                withProviderAlertMute(current, tab.chip.key, tabAlertState),
+                              );
+                            }}
+                            onMuteForever={() => {
+                              setAlertMutes((current) =>
+                                withProviderAlertMuteForever(current, tab.chip.key),
+                              );
+                            }}
+                            onUnmute={() => {
+                              setAlertMutes((current) =>
+                                withoutProviderAlertMute(current, tab.chip.key),
+                              );
+                            }}
+                          />
                         </div>
                         <TabsTrigger
                           value={tab.value}
                           data-status-tab-value={tab.value}
-                          aria-label={`${tab.title}, ${tab.chip ? formatHeaderChipValue(tab.chip) : "status"}${
+                          aria-label={`${tab.title}, ${formatHeaderChipValue(tab.chip)}${
                             tabMuteMode === "forever"
                               ? ", alerts muted forever"
                               : tabMuted
@@ -1364,13 +1144,22 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                                 : ""
                           }`}
                           title={tab.title}
-                          className="relative min-h-11 px-3 py-1 text-xs"
+                          className="relative min-h-12 w-[4.5rem] rounded-xl bg-muted/40 px-1.5 py-1.5 text-xs shadow-none ring-1 ring-inset ring-border/40 hover:bg-muted/70 hover:ring-border/70 data-[state=active]:bg-primary/10 data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:ring-primary/35"
                         >
-                          <ProviderStatusTabLabel tab={tab} />
+                          <ProviderStatusTabLabel tab={tab} showName={false} />
                           {!tabMuted && tabAlertState ? (
                             <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
                           ) : null}
                         </TabsTrigger>
+                        <div className="flex h-3.5 items-center justify-center" aria-hidden>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-opacity ${
+                              activeTab === tab.value
+                                ? "text-primary opacity-100"
+                                : "opacity-0"
+                            }`}
+                          />
+                        </div>
                       </div>
                     );
                   })}
@@ -1380,7 +1169,7 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                     type="button"
                     onClick={() => scrollTabs(1)}
                     disabled={!tabScroll.canScrollRight}
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                    className="mb-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
                     aria-label="Scroll status tabs right"
                     title="Scroll tabs right"
                   >
@@ -1392,7 +1181,7 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                     <DropdownMenuTrigger asChild>
                       <button
                         type="button"
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        className="mb-4 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                         aria-label="Show hidden status tabs"
                         title="More status tabs"
                       >
@@ -1401,10 +1190,9 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="z-[650] min-w-44">
                       {hiddenTabs.map((tab) => {
-                        const tabAlertState = tab.chip ? (alertStates[tab.chip.key] ?? null) : null;
-                        const tabMuted = tab.chip
-                          ? getProviderAlertMuteMode(alertMutes, tab.chip.key, tabAlertState) !== "none"
-                          : false;
+                        const tabAlertState = alertStates[tab.chip.key] ?? null;
+                        const tabMuted =
+                          getProviderAlertMuteMode(alertMutes, tab.chip.key, tabAlertState) !== "none";
                         return (
                           <DropdownMenuItem
                             key={tab.value}
@@ -1412,18 +1200,16 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
                             className="min-h-11 gap-3"
                           >
                             <ProviderStatusTabLabel tab={tab} align="start" />
-                            {tab.chip && (
-                              <span className="ml-auto inline-flex items-center gap-2">
-                                {!tabMuted && tabAlertState && (
-                                  <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
-                                )}
-                                {tabMuted ? (
-                                  <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-label="Alerts muted" />
-                                ) : (
-                                  <Volume2 className="h-3.5 w-3.5 text-muted-foreground/60" aria-label="Alerts unmuted" />
-                                )}
-                              </span>
-                            )}
+                            <span className="ml-auto inline-flex items-center gap-2">
+                              {!tabMuted && tabAlertState && (
+                                <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
+                              )}
+                              {tabMuted ? (
+                                <VolumeX className="h-3.5 w-3.5 text-muted-foreground" aria-label="Alerts muted" />
+                              ) : (
+                                <Volume2 className="h-3.5 w-3.5 text-muted-foreground/60" aria-label="Alerts unmuted" />
+                              )}
+                            </span>
                           </DropdownMenuItem>
                         );
                       })}
@@ -1433,33 +1219,34 @@ function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
               </div>
             </div>
 
-            <div className="min-h-0 overflow-y-auto">
-              {tabs.map((tab) => {
-                const chip = tab.chip;
-                return (
-                  <TabsContent key={tab.value} value={tab.value} className="mt-0">
-                    {chip ? (
-                      <ProviderStatusTab
-                        chip={chip}
-                        cooled={cooldownForChip(cooldowns, chip.profileId)}
-                        alertStateKey={alertStates[chip.key] ?? null}
-                        nowTick={nowTick}
-                        onClose={() => setOpen(false)}
-                        onOpenDetails={() => {
-                          setOpen(false);
-                          setDetailsChipKey(chip.key);
-                        }}
-                      />
-                    ) : (
-                      <HeaderSystemTab
-                        stats={stats}
-                        clients={clients}
-                        onClose={() => setOpen(false)}
-                      />
-                    )}
-                  </TabsContent>
-                );
-              })}
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {tabs.map((tab) => (
+                <TabsContent key={tab.value} value={tab.value} className="mt-0">
+                  <ProviderStatusTab
+                    chip={tab.chip}
+                    cooled={cooldownForChip(cooldowns, tab.chip.profileId)}
+                    alertStateKey={alertStates[tab.chip.key] ?? null}
+                    nowTick={nowTick}
+                    onClose={() => setOpen(false)}
+                    onOpenDetails={() => {
+                      setOpen(false);
+                      setDetailsChipKey(tab.chip.key);
+                    }}
+                  />
+                </TabsContent>
+              ))}
+            </div>
+            <div className="shrink-0 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  navigate("/settings/providers");
+                }}
+                className="w-full px-3 py-2 text-left text-xs font-medium text-primary transition-colors hover:bg-accent"
+              >
+                Manage providers →
+              </button>
             </div>
           </Tabs>
         </PopoverContent>
@@ -2113,11 +1900,14 @@ export default function Layout() {
               <span className="text-xs font-bold tracking-wider">{initials}</span>
             )}
           </button>
-          {/* Status consolidates system activity, gateway clients, and every
-              provider usage panel. Resources remains a separate quick read. */}
+          {/* Provider status and resource activity stay available as separate
+              compact header controls. */}
           <div className="flex items-center gap-1.5 md:gap-4 text-sm">
-            <HeaderStatusIndicator stats={stats} />
-            <SystemResourcesChip />
+            <HeaderStatusIndicator />
+            <SystemResourcesChip
+              activeJobs={stats.runsActive}
+              scheduledTasks={stats.scheduledTasksEnabled}
+            />
           </div>
           </div>
         </header>
