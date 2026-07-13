@@ -82,7 +82,11 @@ beforeEach(() => {
   };
 });
 
-function renderSelector(props?: { collapsed?: boolean; mobile?: boolean }) {
+function renderSelector(props?: {
+  collapsed?: boolean;
+  mobile?: boolean;
+  onNavigate?: () => void;
+}) {
   return render(
     <MemoryRouter>
       <ProjectSelector {...props} />
@@ -106,6 +110,7 @@ describe("ProjectSelector", () => {
   });
 
   it("expands the project picker inline in the mobile menu", async () => {
+    const onNavigate = vi.fn();
     const secondProject = {
       ...project,
       id: "project-2",
@@ -117,7 +122,7 @@ describe("ProjectSelector", () => {
       selectedProject: project,
       selectedProjectId: project.id,
     };
-    renderSelector({ mobile: true });
+    renderSelector({ mobile: true, onNavigate });
 
     const trigger = screen.getByRole("button", { name: /Client Launch/i });
     fireEvent.click(trigger);
@@ -125,16 +130,96 @@ describe("ProjectSelector", () => {
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(trigger.querySelector(".lucide-chevron-down")).not.toBeNull();
     const search = await screen.findByPlaceholderText("Search projects...");
-    expect(search.closest("#mobile-project-picker")).not.toBeNull();
+    expect(search.closest("#mobile-project-picker")).toHaveClass(
+      "w-full",
+      "rounded-b-xl",
+      "border-t-0",
+    );
+    expect(search.closest("#mobile-project-picker")).not.toHaveClass(
+      "rounded-lg",
+      "mx-1",
+    );
+    expect(trigger).toHaveClass("rounded-t-xl");
+    expect(trigger).toHaveClass("rounded-b-none");
+    expect(trigger).not.toHaveClass("rounded-xl");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    const secondProjectOption = screen.getByRole("option", {
+      name: "Second Project",
+    });
+    expect(secondProjectOption).toHaveAttribute("data-selected", "false");
+    fireEvent.pointerMove(secondProjectOption);
+    expect(secondProjectOption).toHaveAttribute("data-selected", "true");
+    fireEvent.pointerLeave(secondProjectOption);
+    expect(secondProjectOption).toHaveAttribute("data-selected", "false");
+    fireEvent.pointerMove(secondProjectOption);
+    fireEvent.focus(search);
+    expect(secondProjectOption).toHaveAttribute("data-selected", "false");
+    const searchHeader = screen.getByTestId("project-search-header");
+    const list = screen.getByRole("listbox");
+    expect(searchHeader).not.toHaveClass(
+      "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
+    );
+    expect(searchHeader).toHaveClass("w-full");
+    Object.defineProperty(list, "scrollTop", {
+      configurable: true,
+      value: 12,
+      writable: true,
+    });
+    fireEvent.scroll(list);
+    expect(searchHeader).toHaveClass(
+      "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
+      "transition-shadow",
+      "duration-200",
+    );
+    list.scrollTop = 0;
+    fireEvent.scroll(list);
+    expect(searchHeader).not.toHaveClass(
+      "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
+    );
+    const mobileControls = screen
+      .getByRole("button", { name: "Edit Second Project" })
+      .closest("[data-project-row-controls]");
+    expect(mobileControls).toHaveClass("opacity-100");
+    expect(mobileControls).not.toHaveClass("opacity-0");
+    expect(
+      screen.getByRole("button", { name: "Edit Second Project" }),
+    ).toHaveClass("h-11", "w-11");
 
     fireEvent.click(screen.getByRole("option", { name: "Second Project" }));
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
       secondProject.id,
     );
+    expect(onNavigate).toHaveBeenCalledOnce();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(
       screen.queryByPlaceholderText("Search projects..."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("dismisses the mobile menu when a row is opened for editing", async () => {
+    const onNavigate = vi.fn();
+    const secondProject = {
+      ...project,
+      id: "project-2",
+      name: "Second Project",
+    };
+    state.value = {
+      ...state.value,
+      projects: [project, secondProject],
+    };
+    renderSelector({ mobile: true, onNavigate });
+
+    fireEvent.click(screen.getByRole("button", { name: /Client Launch/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit Second Project" }),
+    );
+
+    expect(onNavigate).toHaveBeenCalledOnce();
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
+      secondProject.id,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Edit Second Project" }),
     ).not.toBeInTheDocument();
   });
 
@@ -181,15 +266,20 @@ describe("ProjectSelector", () => {
     expect(
       await screen.findByPlaceholderText("Search projects..."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Project 20")).toBeInTheDocument();
-    expect(screen.queryByText("Project 21")).not.toBeInTheDocument();
+    expect(screen.getByText("Project 21")).toBeInTheDocument();
+    expect(screen.queryByText("Project 22")).not.toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Project 02" })).toHaveClass(
       "cursor-pointer",
       "rounded-none",
       "w-full",
     );
-    expect(screen.getByRole("option", { name: "Project 02" }).parentElement).toHaveClass(
+    expect(
+      screen.getByRole("option", { name: "Project 02" }).parentElement,
+    ).toHaveClass(
       "w-full",
+      "after:inset-x-3",
+      "after:border-dashed",
+      "after:border-border/40",
     );
     expect(screen.getByRole("option", { name: "Project 02" })).not.toHaveAttribute(
       "title",
@@ -197,6 +287,14 @@ describe("ProjectSelector", () => {
     expect(
       screen.getByRole("button", { name: "Pin Project 02" }),
     ).toHaveClass("cursor-pointer");
+    const desktopControls = screen
+      .getByRole("button", { name: "Edit Project 02" })
+      .closest("[data-project-row-controls]");
+    expect(desktopControls).toHaveClass(
+      "opacity-0",
+      "group-hover:opacity-100",
+      "group-focus-within:opacity-100",
+    );
     expect(
       screen
         .getByRole("option", { name: "Project 02" })
@@ -218,12 +316,12 @@ describe("ProjectSelector", () => {
     await waitFor(() =>
       expect(screen.getByText("Project 21")).toBeInTheDocument(),
     );
-    expect(screen.getByText("Project 40")).toBeInTheDocument();
+    expect(screen.getByText("Project 41")).toBeInTheDocument();
     expect(screen.getByRole("option", { name: longProjectName })).toHaveAttribute(
       "title",
       longProjectName,
     );
-    expect(screen.queryByText("Project 41")).not.toBeInTheDocument();
+    expect(screen.queryByText("Project 42")).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Next project page" }),
     ).not.toBeInTheDocument();
@@ -249,7 +347,7 @@ describe("ProjectSelector", () => {
     expect(searchInput).toHaveValue("");
     expect(searchInput).toHaveFocus();
     expect(
-      screen.getByRole("option", { name: /Project 01/ }),
+      screen.getByRole("option", { name: /Project 02/ }),
     ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Clear project search" }),
@@ -260,8 +358,8 @@ describe("ProjectSelector", () => {
     renderSelector();
     const trigger = screen.getByRole("button", { name: /Client Launch/i });
     fireEvent.click(trigger);
-    const manageButton = await screen.findByText("Manage Project");
-    const panel = manageButton.closest('[role="dialog"]');
+    const createButton = await screen.findByText("Create Project");
+    const panel = createButton.closest('[role="dialog"]');
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(trigger).toHaveClass("bg-sidebar-accent");
     expect(trigger).toHaveClass("px-2.5", "py-1.5", "text-sm", "font-normal");
@@ -269,18 +367,19 @@ describe("ProjectSelector", () => {
     expect(trigger.querySelector(".lucide-chevron-right")).not.toBeNull();
     expect(panel).toHaveAttribute("data-align", "start");
     expect(panel).toHaveClass("max-h-[90dvh]", "w-96");
-    expect(manageButton.parentElement).toHaveClass("grid-cols-2");
+    expect(createButton.parentElement).not.toHaveClass("grid-cols-2");
+    expect(createButton).toHaveClass("w-full");
     expect(panel?.querySelector("[cmdk-root]")).toHaveClass("rounded-none");
-    expect(manageButton).toHaveClass("cursor-pointer");
-    expect(screen.getByText("Create Project")).toHaveClass("cursor-pointer");
-    const projectOption = screen.getByRole("option", { name: "Client Launch" });
+    expect(createButton).toHaveClass("cursor-pointer");
+    expect(
+      screen.queryByRole("button", { name: "Manage Project" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "Client Launch" }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("listbox")).toHaveClass("w-full");
-    expect(projectOption).toHaveClass("w-full");
-    expect(projectOption.parentElement).toHaveClass("w-full");
-    fireEvent.pointerMove(projectOption);
-    expect(projectOption).toHaveAttribute("data-selected", "true");
-    fireEvent.mouseEnter(manageButton.parentElement!);
-    expect(projectOption).toHaveAttribute("data-selected", "false");
+    expect(screen.getByText("No projects found.")).toBeInTheDocument();
+    fireEvent.mouseEnter(createButton.parentElement!);
     expect(
       screen.queryByPlaceholderText("Search projects..."),
     ).not.toBeInTheDocument();
@@ -302,7 +401,7 @@ describe("ProjectSelector", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Project 01/i }));
     expect((await screen.findAllByRole("option"))[0]).toHaveTextContent(
-      "Project 01",
+      "Project 02",
     );
     fireEvent.click(screen.getByRole("button", { name: "Pin Project 20" }));
 
@@ -313,9 +412,15 @@ describe("ProjectSelector", () => {
       name: "Unpin Project 20",
     });
     expect(unpinButton).toHaveClass("text-primary");
-    expect(unpinButton).toHaveClass("w-9");
+    expect(unpinButton).toHaveClass("w-8");
     expect(unpinButton.closest('[role="option"]')).toHaveClass("pr-0");
     expect(unpinButton.querySelector("svg")).toHaveClass("fill-current");
+    expect(screen.getAllByTestId("pinned-projects-separator")).toHaveLength(1);
+    for (const separator of screen.getAllByTestId(
+      "pinned-projects-separator",
+    )) {
+      expect(separator).toHaveClass("h-2", "bg-muted/30");
+    }
     expect(state.value.setSelectedProjectId).not.toHaveBeenCalled();
     expect(localStorage.getItem("aa:pinnedProjectIds")).toBe('["project-20"]');
 
@@ -327,7 +432,7 @@ describe("ProjectSelector", () => {
     );
   });
 
-  it("orders pinned and unpinned projects by most recent use", async () => {
+  it("omits the selected project, then orders pinned and unpinned projects by recent use", async () => {
     const projects = [
       { ...project, id: "project-alpha", name: "Alpha" },
       { ...project, id: "project-beta", name: "Beta" },
@@ -354,6 +459,6 @@ describe("ProjectSelector", () => {
     fireEvent.click(screen.getByRole("button", { name: /Gamma/i }));
     expect(
       (await screen.findAllByRole("option")).map((option) => option.textContent),
-    ).toEqual(["Beta", "Gamma", "Alpha", "Unused"]);
+    ).toEqual(["Beta", "Alpha", "Unused"]);
   });
 });

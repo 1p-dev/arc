@@ -1,12 +1,11 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import {
-  Check,
   ChevronDown,
   ChevronRight,
   FolderKanban,
+  Pencil,
   Pin,
   Plus,
-  Settings,
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -32,18 +31,21 @@ import {
   usePinnedProjects,
 } from "@/hooks/usePinnedProjects";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
-import { PROJECT_EDIT_ROUTE } from "@/lib/project-routes";
+import { PROJECT_MANAGE_ROUTE, PROJECT_ROUTE } from "@/lib/project-routes";
 import { DEFAULT_PROJECT_NAME } from "@/monitors/projects";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
+const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
 
 export function ProjectSelector({
   collapsed = false,
   mobile = false,
+  onNavigate,
 }: {
   collapsed?: boolean;
   mobile?: boolean;
+  onNavigate?: () => void;
 }) {
   const navigate = useNavigate();
   const {
@@ -59,6 +61,7 @@ export function ProjectSelector({
   const [query, setQuery] = useState("");
   const [visibleCount, setVisibleCount] = useState(PROJECT_PAGE_SIZE);
   const [highlightedProjectId, setHighlightedProjectId] = useState("");
+  const [listScrolled, setListScrolled] = useState(false);
   const { pinnedProjectIds, togglePinnedProject } = usePinnedProjects();
   const recentProjectUsage = useRecentProjects();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -73,6 +76,7 @@ export function ProjectSelector({
       pinnedProjectIds,
       recentProjectUsage,
     )) {
+      if (project.id === selectedProjectId) continue;
       const matchesQuery =
         !needle ||
         project.name.toLocaleLowerCase().includes(needle) ||
@@ -80,7 +84,13 @@ export function ProjectSelector({
       if (matchesQuery) filtered.push(project);
     }
     return filtered;
-  }, [pinnedProjectIds, projects, query, recentProjectUsage]);
+  }, [
+    pinnedProjectIds,
+    projects,
+    query,
+    recentProjectUsage,
+    selectedProjectId,
+  ]);
   const visibleProjects = filteredProjects.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProjects.length;
   const showSearch = mobile || projects.length > PROJECT_PAGE_SIZE;
@@ -103,6 +113,7 @@ export function ProjectSelector({
     setQuery("");
     setVisibleCount(PROJECT_PAGE_SIZE);
     setHighlightedProjectId("");
+    setListScrolled(false);
   };
 
   const togglePinned = (projectId: string) => {
@@ -114,18 +125,28 @@ export function ProjectSelector({
     <>
       <Command
         shouldFilter={false}
-        value={highlightedProjectId}
+        value={highlightedProjectId || NO_PROJECT_HIGHLIGHT}
         onValueChange={setHighlightedProjectId}
         className="h-auto min-h-0 flex-1 rounded-none"
       >
         {showSearch ? (
-          <div className="relative">
+          <div
+            data-testid="project-search-header"
+            className={cn(
+              "relative z-10 w-full bg-popover transition-shadow duration-200",
+              listScrolled &&
+                "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
+            )}
+            onMouseEnter={() => setHighlightedProjectId("")}
+          >
             <CommandInput
               ref={searchInputRef}
               value={query}
+              onFocus={() => setHighlightedProjectId("")}
               onValueChange={(value) => {
                 setQuery(value);
                 setVisibleCount(PROJECT_PAGE_SIZE);
+                setListScrolled(false);
               }}
               className={query ? "pr-11" : undefined}
               placeholder="Search projects..."
@@ -139,6 +160,7 @@ export function ProjectSelector({
                 onClick={() => {
                   setQuery("");
                   setVisibleCount(PROJECT_PAGE_SIZE);
+                  setListScrolled(false);
                   searchInputRef.current?.focus();
                 }}
               >
@@ -160,6 +182,7 @@ export function ProjectSelector({
             )}
             onScroll={(event) => {
               const list = event.currentTarget;
+              setListScrolled(list.scrollTop > 0);
               if (
                 canLoadMore &&
                 list.scrollHeight - list.scrollTop - list.clientHeight <= 200
@@ -168,50 +191,99 @@ export function ProjectSelector({
             }}
           >
             <CommandEmpty>No projects found.</CommandEmpty>
-            {visibleProjects.map((project) => {
+            {visibleProjects.map((project, index) => {
               const pinned = pinnedProjectIds.has(project.id);
+              const previousPinned =
+                index > 0 &&
+                pinnedProjectIds.has(visibleProjects[index - 1].id);
+              const separatesPinnedGroup =
+                index > 0 && (pinned !== previousPinned);
+              const nextProject = visibleProjects[index + 1];
+              const showRowDivider =
+                nextProject !== undefined &&
+                pinned === pinnedProjectIds.has(nextProject.id);
               return (
-                <div
-                  key={project.id}
-                  className="min-h-11 w-full border-b border-border/60 last:border-b-0"
-                >
-                  <CommandItem
-                    value={project.id}
-                    onSelect={() => {
-                      setSelectedProjectId(project.id);
-                      close();
-                    }}
-                    title={project.name.length > 40 ? project.name : undefined}
-                    className="min-h-11 min-w-0 w-full cursor-pointer rounded-none py-0 pl-3 pr-0"
+                <Fragment key={project.id}>
+                  {separatesPinnedGroup ? (
+                    <div
+                      data-testid="pinned-projects-separator"
+                      className="h-2 w-full bg-muted/30"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <div
+                    className={cn(
+                      "relative min-h-11 w-full",
+                      showRowDivider &&
+                        "after:pointer-events-none after:absolute after:inset-x-3 after:bottom-0 after:border-b after:border-dashed after:border-border/40",
+                    )}
                   >
-                    <span className="min-w-0 flex-1 truncate">
-                      {project.name}
-                    </span>
-                    {project.id === selectedProjectId ? (
-                      <Check className="h-4 w-4 shrink-0 text-brand-icon" />
-                    ) : null}
-                    <button
-                      type="button"
-                      className={cn(
-                        "flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                        pinned ? "text-primary" : "text-muted-foreground",
-                      )}
-                      aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
-                      title={`${pinned ? "Unpin" : "Pin"} project`}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        togglePinned(project.id);
+                    <CommandItem
+                      value={project.id}
+                      onPointerLeave={() => setHighlightedProjectId("")}
+                      onSelect={() => {
+                        setSelectedProjectId(project.id);
+                        close();
+                        onNavigate?.();
                       }}
+                      title={project.name.length > 40 ? project.name : undefined}
+                      className="group min-h-11 min-w-0 w-full cursor-pointer rounded-none py-0 pl-3 pr-0"
                     >
-                      <Pin
+                      <span className="min-w-0 flex-1 truncate">
+                        {project.name}
+                      </span>
+                      <div
+                        data-project-row-controls
                         className={cn(
-                          "h-4 w-4",
-                          pinned ? "fill-current" : null,
+                          "flex shrink-0 items-center",
+                          mobile
+                            ? "opacity-100"
+                            : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100",
                         )}
-                      />
-                    </button>
-                  </CommandItem>
-                </div>
+                      >
+                        <button
+                          type="button"
+                          className={cn(
+                            "flex shrink-0 cursor-pointer items-center justify-center rounded-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            mobile ? "h-11 w-11" : "h-9 w-8",
+                          )}
+                          aria-label={`Edit ${project.name}`}
+                          title="Manage project"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setSelectedProjectId(project.id);
+                            close();
+                            navigate(PROJECT_MANAGE_ROUTE);
+                            onNavigate?.();
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          className={cn(
+                            "flex shrink-0 cursor-pointer items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                            mobile ? "h-11 w-11" : "h-9 w-8",
+                            pinned ? "text-primary" : "text-muted-foreground",
+                          )}
+                          aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
+                          title={`${pinned ? "Unpin" : "Pin"} project`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            togglePinned(project.id);
+                          }}
+                        >
+                          <Pin
+                            className={cn(
+                              "h-4 w-4",
+                              pinned ? "fill-current" : null,
+                            )}
+                          />
+                        </button>
+                      </div>
+                    </CommandItem>
+                  </div>
+                </Fragment>
               );
             })}
             {canLoadMore ? (
@@ -227,23 +299,12 @@ export function ProjectSelector({
       </Command>
 
       <div
-        className="grid shrink-0 grid-cols-2 border-t border-border"
+        className="shrink-0 border-t border-border"
         onMouseEnter={() => setHighlightedProjectId("")}
       >
         <button
           type="button"
-          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
-          onClick={() => {
-            close();
-            navigate(PROJECT_EDIT_ROUTE);
-          }}
-        >
-          <Settings className="h-4 w-4 text-muted-foreground" />
-          Manage Project
-        </button>
-        <button
-          type="button"
-          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 border-l border-border px-3 text-sm hover:bg-accent"
+          className="flex min-h-11 w-full min-w-0 cursor-pointer items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
           onClick={() => {
             close();
             setCreateOpen(true);
@@ -265,7 +326,10 @@ export function ProjectSelector({
         collapsed
           ? "mx-auto h-11 w-11 justify-center rounded-full"
           : mobile
-            ? "min-h-12 w-full gap-3 rounded-xl px-3 text-[15px] font-medium"
+            ? cn(
+                "min-h-12 w-full gap-3 px-3 text-[15px] font-medium",
+                open ? "rounded-t-xl rounded-b-none" : "rounded-xl",
+              )
             : "w-full gap-2 rounded-l-full px-2.5 py-1.5 text-sm font-normal",
       )}
       title={
@@ -315,7 +379,7 @@ export function ProjectSelector({
           {open ? (
             <div
               id="mobile-project-picker"
-              className="mx-1 mb-1 flex min-h-0 flex-col overflow-hidden rounded-lg border border-border bg-popover"
+              className="flex min-h-0 w-full flex-col overflow-hidden rounded-b-xl border border-t-0 border-border bg-popover"
             >
               {projectPicker}
             </div>
@@ -324,7 +388,7 @@ export function ProjectSelector({
         <CreateProjectDialog
           open={createOpen}
           onOpenChange={setCreateOpen}
-          onCreated={() => navigate(PROJECT_EDIT_ROUTE)}
+          onCreated={() => navigate(PROJECT_ROUTE)}
         />
       </>
     );
@@ -360,7 +424,7 @@ export function ProjectSelector({
       <CreateProjectDialog
         open={createOpen}
         onOpenChange={setCreateOpen}
-        onCreated={() => navigate(PROJECT_EDIT_ROUTE)}
+        onCreated={() => navigate(PROJECT_ROUTE)}
       />
     </>
   );

@@ -154,12 +154,12 @@ function LocationProbe() {
   );
 }
 
-function renderDashboard(path = "/project/edit", currentProject = project) {
+function renderDashboard(path = "/project", currentProject = project) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route
-          path="/project/edit/*"
+          path="/project/*"
           element={
             <>
               <ProjectDashboard project={currentProject} />
@@ -189,10 +189,10 @@ describe("ProjectDashboard", () => {
 
   it("gives dashboard and membership tabs canonical routes", async () => {
     renderDashboard();
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/project/edit/agent",
+        "/project/manage",
       ),
     );
 
@@ -202,20 +202,34 @@ describe("ProjectDashboard", () => {
     });
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/project/edit/job",
+        "/project/manage/job",
       ),
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     await waitFor(() =>
       expect(screen.getByLabelText("Current project route")).toHaveTextContent(
-        "/project/edit",
+        "/project",
+      ),
+    );
+  });
+
+  it.each([
+    ["/project/edit", "/project"],
+    ["/project/edit/job", "/project/manage/job"],
+    ["/project/edit/advanced", "/project/advanced"],
+  ])("redirects the legacy route %s to %s", async (legacy, canonical) => {
+    renderDashboard(legacy);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        canonical,
       ),
     );
   });
 
   it("opens a logged assistant review before project deletion", async () => {
-    renderDashboard("/project/edit/advanced");
+    renderDashboard("/project/advanced");
 
     expect(
       screen.getByRole("heading", { name: "Delete project" }),
@@ -242,7 +256,7 @@ describe("ProjectDashboard", () => {
       project,
       { ...defaultProject, id: "project-2", name: "Existing Project" },
     ];
-    renderDashboard("/project/edit/agent");
+    renderDashboard("/project/manage");
 
     expect(screen.queryByText("Project details")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Project name")).not.toBeInTheDocument();
@@ -277,7 +291,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("keeps the Default Project name immutable while allowing description editing", () => {
-    renderDashboard("/project/edit", defaultProject);
+    renderDashboard("/project", defaultProject);
 
     const heading = screen.getByRole("heading", { name: "Default Project" });
     expect(screen.queryByRole("button", { name: "Edit project name" })).not.toBeInTheDocument();
@@ -324,7 +338,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("infinitely reveals large job lists and bulk-moves selected jobs into the project", async () => {
-    renderDashboard("/project/edit/job");
+    renderDashboard("/project/manage/job");
 
     expect(
       await screen.findByPlaceholderText("Search jobs..."),

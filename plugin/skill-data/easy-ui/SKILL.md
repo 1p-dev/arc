@@ -30,7 +30,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Project** | `/project/edit` | Manages the **currently selected** project through Overview, Edit, and Advanced tabs. Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, or create projects from the pinned sidebar project selector; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
+| **Project** | `/project` | Manages the **currently selected** project through Overview (`/project`), Manage (`/project/manage`), and Advanced (`/project/advanced`). Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, or create projects from the pinned sidebar project selector; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
 | **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system. Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
 | **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |

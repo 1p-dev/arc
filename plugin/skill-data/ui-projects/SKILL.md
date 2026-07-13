@@ -1,6 +1,6 @@
 ---
 name: ui-projects
-description: "The Manage Project page (/project/edit): a project groups one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists -- and the selected project scopes the whole app. The page manages the currently selected project through Overview, Edit, and Advanced tabs; Advanced starts a logged, confirmation-gated assistant deletion review. Switching, pinning, and creating projects is done from the pinned sidebar project selector. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
+description: "The Manage Project page (/project): a project groups one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists -- and the selected project scopes the whole app. The page manages the currently selected project through Overview, Manage, and Advanced tabs; Advanced starts a logged, confirmation-gated assistant deletion review. Switching, pinning, and creating projects is done from the pinned sidebar project selector. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -8,17 +8,17 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Manage Project (/project/edit)
+# Manage Project (/project)
 
 A project is the box round one initiative's work -- everything that belongs together, kept together. Each project groups its **agents**, **workspaces**, **memories**, **jobs**, **flows**, **scheduled tasks**, and **contact lists**, so the rest of Easy shows just that work instead of the whole instance.
 
-**Switching between projects happens in the sidebar, not on this page.** A **pinned project selector** at the top of the sidebar switches the active project (search it; pin favourites to the top), and its menu also **creates** a new project or jumps here to **edit** the current one. The selected project scopes the whole app -- the agent, workspace, memory, job, flow, scheduled-task, contact-list and chat lists, search, and the dashboard all narrow to it -- and anything the operator creates while it is selected joins it by default.
+**Switching between projects happens in the sidebar, not on this page.** A **pinned project selector** at the top of the sidebar switches the active project. Search the list, pin favourites into the separated group at the top, use a row's pencil to open that project on the Manage tab, or create a project from the footer. Row controls appear on hover on desktop and remain visible on mobile. The selected project scopes the whole app -- the agent, workspace, memory, job, flow, scheduled-task, contact-list and chat lists, search, and the dashboard all narrow to it -- and anything the operator creates while it is selected joins it by default.
 
-**`/project/edit` manages the *currently selected* project** -- there is no separate all-projects list, and no per-project URL. It is a dashboard with three top-level tabs:
+**`/project` manages the *currently selected* project** -- there is no separate all-projects list, and no per-project URL. It is a dashboard with three top-level tabs, each with its own route:
 
-- **Overview** -- headline counts (chats, agents, jobs, automations), the project's recent chats, and a list of each kind of item with its count.
-- **Edit** -- the project's name and description, plus a membership editor: per kind, search and bulk-add or bulk-remove items (jobs and scheduled tasks are **Move here**, since each lives in one project at a time); items carried by every project show as locked.
-- **Advanced** -- deletion safety. It shows the current impact, asks for a proposed migration destination, and starts a logged Site Assist review. The assistant inventories every chat and resource, proposes migrate/unlink/permanently-delete actions, and must get explicit confirmation before any write. The project itself is deleted last.
+- **Overview** (`/project`) -- headline counts (chats, agents, jobs, automations), the project's recent chats, and a list of each kind of item with its count.
+- **Manage** (`/project/manage`) -- the project's name and description, plus a membership editor: per kind, search and bulk-add or bulk-remove items (jobs and scheduled tasks are **Move here**, since each lives in one project at a time); items carried by every project show as locked.
+- **Advanced** (`/project/advanced`) -- deletion safety. It shows the current impact, asks for a proposed migration destination, and starts a logged Site Assist review. The assistant inventories every chat and resource, proposes migrate/unlink/permanently-delete actions, and must get explicit confirmation before any write. The project itself is deleted last.
 
 Talk to the operator about "your projects" and "the work in this one", not links and entity ids.
 

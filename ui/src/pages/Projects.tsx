@@ -17,7 +17,7 @@ const PROJECTS_ASSIST_DEF = defineAssist({
       "Projects can be switched off on a gateway, in which case the page and tools are unavailable.",
   },
   summary:
-    "Manage the currently selected project: review recent chats and metrics, edit its details, update " +
+    "Manage the currently selected project: review recent chats and metrics, manage its details, update " +
     "agents, workspaces, memory spaces, jobs, flows, scheduled tasks, and contact lists. The sidebar project " +
     "selector switches the active project and scopes the whole app; its menu can also create a project. " +
     "Advanced starts a logged, confirmation-gated assistant workflow for deleting the current project.",

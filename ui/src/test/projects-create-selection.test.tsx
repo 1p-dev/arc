@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   selectProject: vi.fn(),
   createProject: vi.fn(),
   refreshProjects: vi.fn(),
+  projects: [] as Array<Record<string, unknown>>,
   gateway: { status: "connected" },
 }));
 
@@ -39,7 +40,7 @@ vi.mock("react-router-dom", async () => {
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({
     enabled: true,
-    projects: [project],
+    projects: state.projects,
     selectedProject: project,
     selectedProjectId: project.id,
     setSelectedProjectId: state.selectProject,
@@ -79,6 +80,7 @@ beforeEach(() => {
     name: "Launch",
   });
   state.refreshProjects.mockResolvedValue(undefined);
+  state.projects = [project];
 });
 
 describe("Project selector actions", () => {
@@ -90,10 +92,13 @@ describe("Project selector actions", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Current Project/i }));
+    const createButton = await screen.findByRole("button", {
+      name: "Create Project",
+    });
     expect(
-      await screen.findByRole("button", { name: "Manage Project" }),
-    ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Create Project" }));
+      screen.queryByRole("button", { name: "Manage Project" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(createButton);
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Launch" },
@@ -108,7 +113,29 @@ describe("Project selector actions", () => {
     );
     expect(state.refreshProjects).toHaveBeenCalledOnce();
     expect(state.selectProject).toHaveBeenCalledWith("project-new");
-    expect(state.navigate).toHaveBeenCalledWith("/project/edit");
+    expect(state.navigate).toHaveBeenCalledWith("/project");
+  });
+
+  it("selects a row before opening it for management", async () => {
+    const secondProject = {
+      ...project,
+      id: "project-2",
+      name: "Second Project",
+    };
+    state.projects = [project, secondProject];
+    render(
+      <MemoryRouter>
+        <ProjectSelector />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Current Project/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit Second Project" }),
+    );
+
+    expect(state.selectProject).toHaveBeenCalledWith(secondProject.id);
+    expect(state.navigate).toHaveBeenCalledWith("/project/manage");
   });
 
   it("prevents creating a project with a duplicate title", async () => {

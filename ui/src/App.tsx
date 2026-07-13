@@ -31,7 +31,7 @@ import { SiteAssistProvider } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
 import SiteAssistPanel from "./site-assist/SiteAssistPanel";
 import { lazyWithRetry } from "./lib/lazyWithRetry";
-import { PROJECT_EDIT_ROUTE } from "./lib/project-routes";
+import { PROJECT_ROUTE } from "./lib/project-routes";
 // Route pages are lazy-loaded so each one (and its heavy deps — recharts on
 // Usage, the Plate editor on notes, the xlsx/mammoth/plyr file viewers under
 // workspaces) ships as its own chunk rather than bloating the initial bundle.
@@ -136,13 +136,10 @@ const App = () => (
                     <Route path="/search" element={<SearchPage />} />
                     <Route path="/workspaces" element={<WorkspaceSelector />} />
                     <Route path="/workspaces/:workspaceId" element={<WorkspaceFiles />} />
-                    <Route
-                      path={`${PROJECT_EDIT_ROUTE}/*`}
-                      element={<Projects />}
-                    />
+                    <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
                     <Route
                       path="/projects/*"
-                      element={<Navigate to={PROJECT_EDIT_ROUTE} replace />}
+                      element={<Navigate to={PROJECT_ROUTE} replace />}
                     />
                     <Route path="/cron" element={<CronJobs />} />
                     <Route path="/cron/:jobId" element={<CronJobs />} />

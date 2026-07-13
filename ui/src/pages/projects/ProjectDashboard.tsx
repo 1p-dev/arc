@@ -54,8 +54,9 @@ import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
 import {
   PROJECT_ADVANCED_ROUTE,
-  PROJECT_EDIT_ROUTE,
-  projectEntityEditRoute,
+  PROJECT_MANAGE_ROUTE,
+  PROJECT_ROUTE,
+  projectEntityManageRoute,
 } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import { useAgentList, useMemorySystemList } from "@/monitors/hooks";
@@ -76,7 +77,7 @@ const ENTITY_PAGE_SIZE = 20;
 const RECENT_CHAT_LIMIT = 8;
 
 type EntityItem = { id: string; name: string };
-type DashboardTab = "overview" | "edit" | "advanced";
+type DashboardTab = "overview" | "manage" | "advanced";
 
 const SECTIONS: Array<{
   type: ProjectEntityType;
@@ -131,21 +132,32 @@ export function ProjectDashboard({ project }: { project: Project }) {
   const { jobs: scheduledTasks } = useCronJobs();
   const { flows } = useFlows();
   const routeSegments = routePath.split("/").filter(Boolean);
-  const activeTab: DashboardTab =
-    routeSegments.length === 0 || routeSegments[0] === "overview"
+  const legacyEditRoute = routeSegments[0] === "edit";
+  const activeTab: DashboardTab = legacyEditRoute
+    ? routeSegments.length === 1
+      ? "overview"
+      : routeSegments[1] === "advanced"
+        ? "advanced"
+        : "manage"
+    : routeSegments.length === 0 || routeSegments[0] === "overview"
       ? "overview"
       : routeSegments[0] === "advanced"
         ? "advanced"
-        : "edit";
-  const activeType: ProjectEntityType = isProjectEntityType(routeSegments[0])
-    ? routeSegments[0]
+        : routeSegments[0] === "manage"
+          ? "manage"
+          : "overview";
+  const typeSegment = routeSegments[1];
+  const activeType: ProjectEntityType = isProjectEntityType(typeSegment)
+    ? typeSegment
     : "agent";
   const canonicalRoute =
     activeTab === "overview"
       ? ""
       : activeTab === "advanced"
         ? "advanced"
-        : activeType;
+        : activeType === "agent"
+          ? "manage"
+          : `manage/${activeType}`;
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [contactLists, setContactLists] = useState<EntityItem[]>([]);
   const [links, setLinks] =
@@ -160,10 +172,10 @@ export function ProjectDashboard({ project }: { project: Project }) {
     if (routePath === canonicalRoute) return;
     navigate(
       activeTab === "overview"
-        ? PROJECT_EDIT_ROUTE
+        ? PROJECT_ROUTE
         : activeTab === "advanced"
           ? PROJECT_ADVANCED_ROUTE
-          : projectEntityEditRoute(activeType),
+          : projectEntityManageRoute(activeType),
       { replace: true },
     );
   }, [activeTab, activeType, canonicalRoute, navigate, routePath]);
@@ -301,8 +313,8 @@ export function ProjectDashboard({ project }: { project: Project }) {
   );
 
   const tabs: Array<{ id: DashboardTab; label: string; route: string }> = [
-    { id: "overview", label: "Overview", route: PROJECT_EDIT_ROUTE },
-    { id: "edit", label: "Edit", route: projectEntityEditRoute(activeType) },
+    { id: "overview", label: "Overview", route: PROJECT_ROUTE },
+    { id: "manage", label: "Manage", route: PROJECT_MANAGE_ROUTE },
     { id: "advanced", label: "Advanced", route: PROJECT_ADVANCED_ROUTE },
   ];
   const stickyHeader = (
@@ -344,10 +356,10 @@ export function ProjectDashboard({ project }: { project: Project }) {
               navigate(`/chat/${key.replaceAll(":", "/")}`)
             }
             onManageType={(type) => {
-              navigate(projectEntityEditRoute(type));
+              navigate(projectEntityManageRoute(type));
             }}
           />
-        ) : activeTab === "edit" ? (
+        ) : activeTab === "manage" ? (
           <ProjectMembershipEditor
             project={project}
             gateway={gateway}
@@ -356,7 +368,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
             lockedLinks={lockedLinks}
             activeType={activeType}
             onActiveTypeChange={(type) =>
-              navigate(projectEntityEditRoute(type))
+              navigate(projectEntityManageRoute(type))
             }
             onRefresh={refreshLinks}
           />
