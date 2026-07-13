@@ -317,6 +317,7 @@ const NANO_BASELINE = [
   "nano-tool-naming",         // oc_ prefix rule
   "nano-narration",           // one-sentence narration before tool calls
   "nano-good-citizen",        // rate-limit, respect shared systems
+  "nano-hosting",             // hosted data prohibitions + disk-capacity preflight
   "nano-boundaries",          // read freely / ask first / never exfiltrate
   "nano-anti-ai-voice",       // voice rules -- don't sound like AI (applies everywhere)
   "nano-silent-reply",        // NO_REPLY convention for group/channel/auto messages (every agent)
@@ -361,14 +362,17 @@ const SECURITY = ["nano-agent-security"];
  * Because the force-loaded render is plain prompt text (no per-skill
  * header), the kernel appears to the LLM as ordinary system prompt
  * material rather than "a skill it was given". Sandboxed agents do NOT
- * inherit the full nano baseline -- their operating contract lives in
- * `sandbox-agent-core`, plus `nano-silent-reply` (added explicitly so
- * customer-facing bots honour the NO_REPLY convention). Individual sandboxed
- * agents can override this
- * list via their own prompt-config.json so different customer-facing
- * bots can have different core instructions.
+ * inherit the full nano baseline: their operating contract is the sandbox
+ * kernel plus a small required nano set. Per-agent prompt config can customise
+ * the rest, but cannot remove SANDBOX_REQUIRED.
  */
-const SANDBOX_FORCE = ["sandbox-agent-core", "sandbox-remember", "nano-silent-reply", "nano-todo"];
+const SANDBOX_REQUIRED = ["nano-hosting", "nano-todo"];
+const SANDBOX_FORCE = [
+  "sandbox-agent-core",
+  "sandbox-remember",
+  "nano-silent-reply",
+  ...SANDBOX_REQUIRED,
+];
 
 /**
  * Default force-loaded skills per agent role/id.
@@ -672,9 +676,9 @@ function stripDeprecatedForceLoadedToolNames(forceLoaded: string[]): string[] {
 
 /**
  * Resolve the default force-loaded skills for an agent, respecting the
- * sandbox flag. Sandboxed agents get ONLY `sandbox-agent-core`; they do
- * not inherit agent-core or nano-agent-security. Non-sandboxed agents fall
- * through to the per-role default via getDefaultForceLoadedSkills.
+ * sandbox flag. Sandboxed agents get the dedicated SANDBOX_FORCE set; they
+ * do not inherit the full nano baseline or nano-agent-security. Non-sandboxed
+ * agents fall through to the per-role default via getDefaultForceLoadedSkills.
  */
 export function getDefaultForceLoadedSkillsForAgent(
   agentId: string,
@@ -698,16 +702,19 @@ function mergeBaselineNanoSkills(forceLoaded: string[]): string[] {
  *  also keeps prompt-config.json files honest.
  */
 export function getEffectiveSkillsConfig(config: PromptConfig, agentId: string, isSandbox: boolean = false): SkillsConfig {
+  if (agentId === "passthrough") {
+    return { forceLoaded: [], hinted: [] };
+  }
   const skills = config.skills ?? { forceLoaded: [], hinted: [] };
-  // Sandboxed agents: force-loaded defaults to ONLY `sandbox-agent-core`
-  // (the kernel prompt), never agent-core or nano-agent-security. Hinted list
-  // is empty -- hints leak platform internals to the customer-facing LLM.
+  // Sandboxed agents use the dedicated kernel set, never the full nano
+  // baseline or nano-agent-security. Hints stay empty because they leak
+  // platform internals to the customer-facing LLM.
   const defaultForce = isSandbox
     ? getDefaultForceLoadedSkillsForAgent(agentId, true)
     : getDefaultForceLoadedSkills(agentId);
   const defaultHints = isSandbox ? [] : getDefaultHintedSkills(agentId);
   const resolvedForce = skills.forceLoaded.length > 0
-    ? (isSandbox ? [...new Set([...skills.forceLoaded, "nano-todo"])] : mergeBaselineNanoSkills(skills.forceLoaded))
+    ? (isSandbox ? [...new Set([...skills.forceLoaded, ...SANDBOX_REQUIRED])] : mergeBaselineNanoSkills(skills.forceLoaded))
     : defaultForce;
   return {
     forceLoaded: resolvedForce.filter((s) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(s)),

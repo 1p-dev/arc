@@ -65,13 +65,23 @@ describe("prompt-config role inference", () => {
     }
   });
 
+  it("force-loads the hosted-server guard for every active role except passthrough", () => {
+    for (const role of ["main", "coordinator", "coder", "writer", "general", "sandbox"]) {
+      expect(getDefaultForceLoadedSkills(role)).toContain("nano-hosting");
+    }
+    expect(getDefaultForceLoadedSkills("passthrough")).toEqual([]);
+  });
+
   it("adds the TODO skill and tool to existing persisted overrides", () => {
     const config = {
       version: 2 as const,
       skills: { forceLoaded: ["sandbox-agent-core"], hinted: [] },
       tools: { forceLoaded: ["read"], hinted: [] },
-    };
+    } as Parameters<typeof getEffectiveSkillsConfig>[0];
     expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-todo");
+    expect(getEffectiveSkillsConfig(config, "support-bot", true).forceLoaded).toContain("nano-hosting");
+    expect(getEffectiveSkillsConfig(config, "main", false).forceLoaded).toContain("nano-hosting");
+    expect(getEffectiveSkillsConfig(config, "passthrough", false).forceLoaded).toEqual([]);
     expect(getEffectiveToolsConfig(config, "support-bot", true).forceLoaded).toContain("todo");
     expect(getEffectiveToolsConfig(config, "main", false).forceLoaded).toContain("todo");
   });
