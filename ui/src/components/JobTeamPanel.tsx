@@ -107,12 +107,6 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
   const [resolvedKey, setResolvedKey] = useState<string | null>(null);
   const [history, setHistory] = useState<RichChatMessage[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
-  // "Talk to worker" gating: a worker session's composer is locked until the
-  // operator explicitly clicks the takeover button. Per-session because each
-  // worker is a separate conversation -- clicking takeover on one shouldn't
-  // unlock the others. State lives in-memory; navigating away and back
-  // re-locks the composer (deliberate -- guards against accidental typing).
-  const [takenOver, setTakenOver] = useState<Set<string>>(new Set());
 
   // Sort: coordinator first; active workers next; idle next; terminal last.
   // Within each bucket, most-recently-active first. Declared early because
@@ -497,43 +491,15 @@ export default function JobTeamPanel({ jobId, workspaces, agentMap, coordinatorA
             Loading session...
           </div>
         ) : resolvedKey ? (
-          <>
-            <ChatArtifactWorkspace
-              key={resolvedKey}
-              agentName={parseAgentIdFromKey(resolvedKey) ?? selected.agentId ?? coordinatorAgentId}
-              sessionKey={resolvedKey}
-              initialMessages={history}
-              placeholder={`Message ${agentMap.get(selected.agentId)?.name ?? selected.agentId}...`}
-              jobId={jobId}
-              workspaces={workspaces}
-            />
-            {/*
-              Worker composer takeover gate. Backend already detects operator
-              engagement (real user message in the worker's transcript) and
-              tells the coordinator + orchestrator to back off. This overlay
-              is a UI guardrail: prevents accidental typing into a running
-              worker until the operator deliberately opts in. Coordinator
-              sessions are exempt -- they exist to be chatted with.
-              Click "Talk to worker" -> composer unlocks for this view. The
-              ~140px height covers the composer + its surrounding padding;
-              the rest of the chat (history) stays interactive behind.
-            */}
-            {selected.kind === "worker" && !takenOver.has(resolvedKey) && (
-              <div className="absolute inset-x-0 bottom-0 z-30 bg-background/85 backdrop-blur-sm border-t border-border pt-3 pb-4 px-4 flex flex-col items-center gap-2">
-                <p className="text-xs text-muted-foreground text-center max-w-md">
-                  This worker is running a task. Sending a message will pause the
-                  coordinator's recovery actions on this task while you chat.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setTakenOver((prev) => new Set(prev).add(resolvedKey))}
-                  className="inline-flex items-center justify-center px-3 py-1.5 text-sm font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-ring transition-colors"
-                >
-                  Talk to worker
-                </button>
-              </div>
-            )}
-          </>
+          <ChatArtifactWorkspace
+            key={resolvedKey}
+            agentName={parseAgentIdFromKey(resolvedKey) ?? selected.agentId ?? coordinatorAgentId}
+            sessionKey={resolvedKey}
+            initialMessages={history}
+            placeholder={`Message ${agentMap.get(selected.agentId)?.name ?? selected.agentId}...`}
+            jobId={jobId}
+            workspaces={workspaces}
+          />
         ) : (
           <div className="h-full flex items-center justify-center text-sm text-muted-foreground">
             Session not resolvable.
