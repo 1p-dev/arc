@@ -94,19 +94,37 @@ describe("project avatar hosted assets", () => {
 
   it("uploads and serves WebP bytes through the existing authenticated avatar route", async () => {
     const project = createProject({ name: "HTTP" });
+    const path = `/__avatars__/projects/${project.id}.webp`;
+    const preflightResponse = new CaptureResponse();
+
+    expect(await handleProjectAvatarHttpRequest(
+      api(),
+      request("OPTIONS", path, undefined, {
+        origin: "https://ui.example.invalid",
+        "access-control-request-method": "PUT",
+        "access-control-request-headers": "authorization,content-type",
+      }),
+      preflightResponse as unknown as ServerResponse,
+    )).toBe(true);
+    expect(preflightResponse.statusCode).toBe(204);
+    expect(preflightResponse.headers["Access-Control-Allow-Origin"]).toBe("*");
+    expect(preflightResponse.headers["Access-Control-Allow-Methods"]).toContain("PUT");
+    expect(preflightResponse.headers["Access-Control-Allow-Headers"]).toContain("Authorization");
+
     const uploadResponse = new CaptureResponse();
 
     expect(await handleProjectAvatarHttpRequest(
       api(),
       request(
         "PUT",
-        `/__avatars__/projects/${project.id}.webp`,
+        path,
         WEBP,
         { "content-type": "image/webp", "content-length": String(WEBP.length) },
       ),
       uploadResponse as unknown as ServerResponse,
     )).toBe(true);
     expect(uploadResponse.statusCode).toBe(200);
+    expect(uploadResponse.headers["Access-Control-Allow-Origin"]).toBe("*");
     expect(JSON.parse(uploadResponse.body.toString())).toMatchObject({
       project: { id: project.id, avatar: { kind: "image" } },
     });
@@ -118,6 +136,7 @@ describe("project avatar hosted assets", () => {
       imageResponse as unknown as ServerResponse,
     );
     expect(imageResponse.statusCode).toBe(200);
+    expect(imageResponse.headers["Access-Control-Allow-Origin"]).toBe("*");
     expect(imageResponse.headers["Content-Type"]).toBe("image/webp");
     expect(imageResponse.headers["Cache-Control"]).toContain("immutable");
     expect(imageResponse.body).toEqual(WEBP);
@@ -175,6 +194,7 @@ describe("project avatar hosted assets", () => {
       iconResponse as unknown as ServerResponse,
     );
     expect(iconResponse.statusCode).toBe(200);
+    expect(iconResponse.headers["Access-Control-Allow-Origin"]).toBe("*");
     expect(iconResponse.body.toString()).toContain("<svg");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });

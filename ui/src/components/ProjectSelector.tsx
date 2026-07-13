@@ -5,6 +5,7 @@ import {
   Pencil,
   Pin,
   Plus,
+  Settings,
   X,
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
@@ -300,12 +301,24 @@ export function ProjectSelector({
       </Command>
 
       <div
-        className="shrink-0 border-t border-border"
+        className="grid shrink-0 grid-cols-2 border-t border-border"
         onMouseEnter={() => setHighlightedProjectId("")}
       >
         <button
           type="button"
-          className="flex min-h-11 w-full min-w-0 cursor-pointer items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
+          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 px-3 text-sm hover:bg-accent"
+          onClick={() => {
+            close();
+            navigate(PROJECT_MANAGE_ROUTE);
+            onNavigate?.();
+          }}
+        >
+          <Settings className="h-4 w-4 text-muted-foreground" />
+          Manage Project
+        </button>
+        <button
+          type="button"
+          className="flex min-h-11 min-w-0 cursor-pointer items-center justify-center gap-2 border-l border-border px-3 text-sm hover:bg-accent"
           onClick={() => {
             close();
             setCreateOpen(true);

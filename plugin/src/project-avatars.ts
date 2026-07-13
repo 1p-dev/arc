@@ -18,6 +18,11 @@ const PROJECT_ID_PATTERN = /^[a-zA-Z0-9-]{1,128}$/;
 const ICON_REF_PATTERN = /^(mdi|ph|tabler):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const ICONIFY_API = "https://api.iconify.design";
 const ICON_SEARCH_LIMIT = 48;
+const PROJECT_ASSET_CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, HEAD, PUT, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type",
+} as const;
 
 const POPULAR_ICON_REFS = [
   "mdi:briefcase-outline",
@@ -301,6 +306,7 @@ function sendBuffer(
   cacheControl: string,
 ): void {
   res.writeHead(200, {
+    ...PROJECT_ASSET_CORS_HEADERS,
     "Content-Type": contentType,
     "Content-Length": data.length,
     "Cache-Control": cacheControl,
@@ -327,6 +333,7 @@ async function readAvatarBody(req: IncomingMessage): Promise<Buffer> {
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   const data = Buffer.from(JSON.stringify(payload));
   res.writeHead(status, {
+    ...PROJECT_ASSET_CORS_HEADERS,
     "Content-Type": "application/json; charset=utf-8",
     "Content-Length": data.length,
     "Cache-Control": "no-store",
@@ -348,6 +355,11 @@ export async function handleProjectAvatarHttpRequest(
   const avatarMatch = /^\/__avatars__\/projects\/([a-zA-Z0-9-]{1,128})\.webp\/?$/.exec(url.pathname);
   if (avatarMatch) {
     const projectId = avatarMatch[1]!;
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, PROJECT_ASSET_CORS_HEADERS);
+      res.end();
+      return true;
+    }
     try {
       if (req.method === "PUT") {
         const contentType = String(req.headers["content-type"] ?? "").split(";", 1)[0]?.trim();
@@ -365,11 +377,12 @@ export async function handleProjectAvatarHttpRequest(
       }
       const data = await readProjectAvatarImage(projectId);
       if (!data) {
-        res.writeHead(404).end();
+        res.writeHead(404, PROJECT_ASSET_CORS_HEADERS).end();
         return true;
       }
       if (req.method === "HEAD") {
         res.writeHead(200, {
+          ...PROJECT_ASSET_CORS_HEADERS,
           "Content-Type": "image/webp",
           "Content-Length": data.length,
           "Cache-Control": "public, max-age=31536000, immutable",
@@ -388,6 +401,11 @@ export async function handleProjectAvatarHttpRequest(
 
   const iconMatch = /^\/__avatars__\/project-icons\/(mdi|ph|tabler)\/([a-z0-9]+(?:-[a-z0-9]+)*)\.svg\/?$/.exec(url.pathname);
   if (!iconMatch) return false;
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, PROJECT_ASSET_CORS_HEADERS);
+    res.end();
+    return true;
+  }
   if (req.method !== "GET" && req.method !== "HEAD") {
     sendJson(res, 405, { error: "method_not_allowed" });
     return true;
@@ -398,6 +416,7 @@ export async function handleProjectAvatarHttpRequest(
     const data = await fs.readFile(projectIconPath(iconRef));
     if (req.method === "HEAD") {
       res.writeHead(200, {
+        ...PROJECT_ASSET_CORS_HEADERS,
         "Content-Type": "image/svg+xml; charset=utf-8",
         "Content-Length": data.length,
         "Cache-Control": "public, max-age=31536000, immutable",
@@ -408,7 +427,7 @@ export async function handleProjectAvatarHttpRequest(
     }
   } catch (error) {
     api.logger.warn(`[project-icon] serve failed: ${error instanceof Error ? error.message : String(error)}`);
-    res.writeHead(404).end();
+    res.writeHead(404, PROJECT_ASSET_CORS_HEADERS).end();
   }
   return true;
 }

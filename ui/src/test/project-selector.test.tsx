@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -83,14 +83,19 @@ beforeEach(() => {
   };
 });
 
+function LocationProbe() {
+  return <output data-testid="location">{useLocation().pathname}</output>;
+}
+
 function renderSelector(props?: {
   collapsed?: boolean;
   mobile?: boolean;
   onNavigate?: () => void;
-}) {
+}, includeLocation = false) {
   return render(
     <MemoryRouter>
       <ProjectSelector {...props} />
+      {includeLocation ? <LocationProbe /> : null}
     </MemoryRouter>,
   );
 }
@@ -267,6 +272,20 @@ describe("ProjectSelector", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("opens the current project's Manage page and dismisses the mobile menu", async () => {
+    const onNavigate = vi.fn();
+    renderSelector({ mobile: true, onNavigate }, true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Client Launch/i }));
+    fireEvent.click(await screen.findByRole("button", { name: "Manage Project" }));
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/project/manage");
+    expect(onNavigate).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("button", { name: "Manage Project" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("uses the selected project as the accessible label when collapsed", () => {
     renderSelector({ collapsed: true });
     expect(
@@ -411,13 +430,12 @@ describe("ProjectSelector", () => {
     expect(trigger.querySelector(".lucide-chevron-right")).not.toBeNull();
     expect(panel).toHaveAttribute("data-align", "start");
     expect(panel).toHaveClass("max-h-[90dvh]", "w-96");
-    expect(createButton.parentElement).not.toHaveClass("grid-cols-2");
-    expect(createButton).toHaveClass("w-full");
+    expect(createButton.parentElement).toHaveClass("grid", "grid-cols-2");
     expect(panel?.querySelector("[cmdk-root]")).toHaveClass("rounded-none");
     expect(createButton).toHaveClass("cursor-pointer");
     expect(
-      screen.queryByRole("button", { name: "Manage Project" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Manage Project" }),
+    ).toHaveClass("cursor-pointer");
     expect(
       screen.queryByRole("option", { name: "Client Launch" }),
     ).not.toBeInTheDocument();
