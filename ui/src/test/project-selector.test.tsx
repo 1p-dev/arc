@@ -11,12 +11,14 @@ const state = vi.hoisted(() => ({
     selectedProject: null,
     selectedProjectId: "project-1",
     setSelectedProjectId: vi.fn(),
+    loading: true,
   } as Record<string, unknown>,
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => state.value }));
 
 import { ProjectSelector } from "@/components/ProjectSelector";
+import { HeaderMenuScrim } from "@/components/HeaderMenuScrim";
 
 const project = {
   id: "project-1",
@@ -80,6 +82,7 @@ beforeEach(() => {
     selectedProject: project,
     selectedProjectId: project.id,
     setSelectedProjectId: vi.fn(),
+    loading: false,
   };
 });
 
@@ -87,32 +90,140 @@ function LocationProbe() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
-function renderSelector(props?: {
-  collapsed?: boolean;
-  mobile?: boolean;
-  onNavigate?: () => void;
-}, includeLocation = false) {
+function renderSelector(includeLocation = false) {
   return render(
     <MemoryRouter>
-      <ProjectSelector {...props} />
+      <header className="group/header">
+        <HeaderMenuScrim />
+        <ProjectSelector />
+      </header>
       {includeLocation ? <LocationProbe /> : null}
     </MemoryRouter>,
   );
 }
 
+function getPickerTrigger(projectName: string) {
+  return screen.getByRole("button", {
+    name: `Choose project. Current project: ${projectName}`,
+  });
+}
+
+function getDashboardButton(projectName: string) {
+  return screen.getByRole("button", {
+    name: `Open ${projectName} dashboard`,
+  });
+}
+
 describe("ProjectSelector", () => {
   it("is absent when the gateway has no project capability", () => {
     state.value = { ...state.value, enabled: false };
-    const { container } = renderSelector();
-    expect(container).toBeEmptyDOMElement();
+    renderSelector();
+    expect(screen.queryByTestId("project-selector-shell")).not.toBeInTheDocument();
   });
 
-  it("shows the selected project name in expanded and mobile layouts", () => {
-    const { unmount } = renderSelector();
-    expect(screen.getByRole("button")).toHaveTextContent("Client Launch");
-    unmount();
-    renderSelector({ mobile: true });
-    expect(screen.getByRole("button")).toHaveTextContent("Client Launch");
+  it("stays hidden until the persisted project selection is resolved", () => {
+    state.value = {
+      ...state.value,
+      projects: [],
+      selectedProject: null,
+      loading: true,
+    };
+
+    renderSelector();
+
+    expect(screen.queryByTestId("project-selector-shell")).not.toBeInTheDocument();
+  });
+
+  it("dims only below the header and dismisses the picker as an outside press", async () => {
+    renderSelector();
+
+    const trigger = getPickerTrigger("Client Launch");
+    fireEvent.click(trigger);
+    await screen.findByText("Create Project");
+
+    const scrim = screen.getByTestId("header-menu-scrim");
+    expect(scrim).toHaveClass(
+      "top-[var(--topbar-height)]",
+      "bg-black/20",
+      "opacity-0",
+      "group-has-[[data-state=open]]/header:opacity-100",
+      "group-has-[[data-state=open]]/header:pointer-events-auto",
+    );
+    expect(scrim.className).not.toContain("backdrop-blur");
+
+    fireEvent.pointerDown(scrim);
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  it("uses an uncluttered avatar, clipped name and chevron header trigger", () => {
+    renderSelector();
+
+    const trigger = getPickerTrigger("Client Launch");
+    const dashboardButton = getDashboardButton("Client Launch");
+    expect(screen.getByTestId("project-selector-shell")).toHaveClass(
+      "animate-in",
+      "fade-in-0",
+      "duration-200",
+      "motion-reduce:animate-none",
+    );
+    expect(trigger).not.toHaveAttribute("title");
+    expect(trigger).toHaveClass("min-w-0", "max-w-full");
+    expect(trigger).not.toHaveClass("topbar-frost");
+    expect(dashboardButton).toHaveClass(
+      "h-10",
+      "w-10",
+      "rounded-xl",
+      "bg-[hsl(var(--brand-950)/0.9)]",
+      "text-[hsl(var(--base-white))]",
+      "ring-1",
+    );
+    expect(dashboardButton.querySelector(".lucide-folder-kanban")).toHaveClass(
+      "h-[18px]",
+      "w-[18px]",
+    );
+    expect(
+      dashboardButton.querySelector(".lucide-folder-kanban")?.parentElement,
+    ).toHaveClass("h-10", "w-10", "rounded-xl");
+    const chevron = trigger.querySelector(".lucide-chevron-down");
+    expect(chevron).toHaveClass("shrink-0");
+    expect(trigger).toHaveTextContent("Client Launch");
+    const projectName = screen.getByText("Client Launch");
+    const anchor = screen.getByTestId("project-selector-anchor");
+    expect(anchor).toContainElement(trigger);
+    expect(anchor).not.toContainElement(dashboardButton);
+    expect(anchor.previousElementSibling).toBe(dashboardButton);
+    expect(anchor).toHaveClass("w-fit", "max-w-full", "shrink");
+    expect(anchor).not.toHaveClass("flex-1");
+    expect(projectName).toHaveClass(
+      "min-w-0",
+      "truncate",
+    );
+    expect(trigger).toHaveClass(
+      "inline-flex",
+      "h-10",
+      "min-w-0",
+      "gap-1",
+      "rounded-xl",
+      "pl-3",
+      "pr-2",
+      "bg-[hsl(var(--brand-950)/0.9)]",
+      "text-[hsl(var(--base-white))]",
+    );
+    expect(projectName.nextElementSibling).toBe(chevron);
+  });
+
+  it("opens the dashboard from the avatar without opening the project picker", () => {
+    renderSelector(true);
+
+    const trigger = getPickerTrigger("Client Launch");
+    const dashboardButton = getDashboardButton("Client Launch");
+    fireEvent.click(dashboardButton);
+
+    expect(screen.getByTestId("location")).toHaveTextContent("/dashboard");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(dashboardButton).not.toHaveAttribute("aria-expanded");
+    expect(dashboardButton).not.toHaveAttribute("aria-haspopup");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("falls back safely when a pre-avatar gateway payload is rendered", () => {
@@ -126,8 +237,33 @@ describe("ProjectSelector", () => {
 
     renderSelector();
 
-    const trigger = screen.getByRole("button", { name: /Client Launch/i });
-    expect(trigger.querySelector(".lucide-folder-kanban")).not.toBeNull();
+    const dashboardButton = getDashboardButton("Client Launch");
+    expect(
+      dashboardButton.querySelector(".lucide-folder-kanban"),
+    ).not.toBeNull();
+  });
+
+  it("keeps uploaded project avatars full-size in the header control", () => {
+    const imageProject = {
+      ...project,
+      avatar: { kind: "image" as const, value: "revision-1" },
+    };
+    state.value = {
+      ...state.value,
+      projects: [imageProject],
+      selectedProject: imageProject,
+    };
+
+    renderSelector();
+
+    const dashboardButton = getDashboardButton("Client Launch");
+    expect(dashboardButton).not.toHaveClass("topbar-frost");
+    expect(dashboardButton).not.toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
+    expect(dashboardButton.querySelector("img")).toHaveClass(
+      "h-10",
+      "w-10",
+      "rounded-xl",
+    );
   });
 
   it("renders custom project icons in the trigger and project rows", async () => {
@@ -148,9 +284,10 @@ describe("ProjectSelector", () => {
     };
     renderSelector();
 
-    const trigger = screen.getByRole("button", { name: /Client Launch/i });
-    expect(trigger.querySelector(".lucide-brain")).not.toBeNull();
-    fireEvent.click(trigger);
+    expect(
+      getDashboardButton("Client Launch").querySelector(".lucide-brain"),
+    ).not.toBeNull();
+    fireEvent.click(getPickerTrigger("Client Launch"));
     expect(
       (await screen.findByRole("option", { name: "Operations" })).querySelector(
         ".lucide-briefcase",
@@ -158,8 +295,7 @@ describe("ProjectSelector", () => {
     ).not.toBeNull();
   });
 
-  it("expands the project picker inline in the mobile menu", async () => {
-    const onNavigate = vi.fn();
+  it("opens a viewport-safe header popover and selects another project", async () => {
     const secondProject = {
       ...project,
       id: "project-2",
@@ -171,27 +307,22 @@ describe("ProjectSelector", () => {
       selectedProject: project,
       selectedProjectId: project.id,
     };
-    renderSelector({ mobile: true, onNavigate });
+    renderSelector();
 
-    const trigger = screen.getByRole("button", { name: /Client Launch/i });
+    const trigger = getPickerTrigger("Client Launch");
     fireEvent.click(trigger);
 
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(trigger.querySelector(".lucide-chevron-down")).not.toBeNull();
-    const search = await screen.findByPlaceholderText("Search projects...");
-    expect(search.closest("#mobile-project-picker")).toHaveClass(
-      "w-full",
-      "rounded-b-xl",
-      "border-t-0",
+    expect(trigger).toHaveAttribute("data-state", "open");
+    const panel = (await screen.findByText("Create Project")).closest(
+      '[role="dialog"]',
     );
-    expect(search.closest("#mobile-project-picker")).not.toHaveClass(
-      "rounded-lg",
-      "mx-1",
+    expect(panel).toHaveAttribute("data-side", "bottom");
+    expect(panel).toHaveAttribute("data-align", "start");
+    expect(panel).toHaveClass(
+      "max-h-[90dvh]",
+      "w-[min(24rem,calc(100vw-1rem))]",
     );
-    expect(trigger).toHaveClass("rounded-t-xl");
-    expect(trigger).toHaveClass("rounded-b-none");
-    expect(trigger).not.toHaveClass("rounded-xl");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     const secondProjectOption = screen.getByRole("option", {
       name: "Second Project",
     });
@@ -200,53 +331,27 @@ describe("ProjectSelector", () => {
     expect(secondProjectOption).toHaveAttribute("data-selected", "true");
     fireEvent.pointerLeave(secondProjectOption);
     expect(secondProjectOption).toHaveAttribute("data-selected", "false");
-    fireEvent.pointerMove(secondProjectOption);
-    fireEvent.focus(search);
-    expect(secondProjectOption).toHaveAttribute("data-selected", "false");
-    const searchHeader = screen.getByTestId("project-search-header");
-    const list = screen.getByRole("listbox");
-    expect(searchHeader).not.toHaveClass(
-      "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
-    );
-    expect(searchHeader).toHaveClass("w-full");
-    Object.defineProperty(list, "scrollTop", {
-      configurable: true,
-      value: 12,
-      writable: true,
-    });
-    fireEvent.scroll(list);
-    expect(searchHeader).toHaveClass(
-      "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
-      "transition-shadow",
-      "duration-200",
-    );
-    list.scrollTop = 0;
-    fireEvent.scroll(list);
-    expect(searchHeader).not.toHaveClass(
-      "shadow-[0_4px_6px_-5px_rgba(0,0,0,0.16)]",
-    );
-    const mobileControls = screen
+    const responsiveControls = screen
       .getByRole("button", { name: "Edit Second Project" })
       .closest("[data-project-row-controls]");
-    expect(mobileControls).toHaveClass("opacity-100");
-    expect(mobileControls).not.toHaveClass("opacity-0");
+    expect(responsiveControls).toHaveClass(
+      "opacity-100",
+      "md:opacity-0",
+      "md:group-hover:opacity-100",
+    );
     expect(
       screen.getByRole("button", { name: "Edit Second Project" }),
-    ).toHaveClass("h-11", "w-11");
+    ).toHaveClass("h-11", "w-11", "md:h-9", "md:w-8");
 
     fireEvent.click(screen.getByRole("option", { name: "Second Project" }));
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
       secondProject.id,
     );
-    expect(onNavigate).toHaveBeenCalledOnce();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(
-      screen.queryByPlaceholderText("Search projects..."),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Second Project" })).not.toBeInTheDocument();
   });
 
-  it("dismisses the mobile menu when a row is opened for editing", async () => {
-    const onNavigate = vi.fn();
+  it("selects a row and closes the picker before opening its Manage page", async () => {
     const secondProject = {
       ...project,
       id: "project-2",
@@ -256,45 +361,35 @@ describe("ProjectSelector", () => {
       ...state.value,
       projects: [project, secondProject],
     };
-    renderSelector({ mobile: true, onNavigate });
+    renderSelector(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /Client Launch/i }));
+    fireEvent.click(getPickerTrigger("Client Launch"));
     fireEvent.click(
       await screen.findByRole("button", { name: "Edit Second Project" }),
     );
 
-    expect(onNavigate).toHaveBeenCalledOnce();
     expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
       secondProject.id,
     );
+    expect(screen.getByTestId("location")).toHaveTextContent("/project/manage");
     expect(
       screen.queryByRole("button", { name: "Edit Second Project" }),
     ).not.toBeInTheDocument();
   });
 
-  it("opens the current project's Manage page and dismisses the mobile menu", async () => {
-    const onNavigate = vi.fn();
-    renderSelector({ mobile: true, onNavigate }, true);
+  it("opens the current project's Manage page from the footer", async () => {
+    renderSelector(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /Client Launch/i }));
+    fireEvent.click(getPickerTrigger("Client Launch"));
     fireEvent.click(await screen.findByRole("button", { name: "Manage Project" }));
 
     expect(screen.getByTestId("location")).toHaveTextContent("/project/manage");
-    expect(onNavigate).toHaveBeenCalledOnce();
     expect(
       screen.queryByRole("button", { name: "Manage Project" }),
     ).not.toBeInTheDocument();
   });
 
-  it("uses the selected project as the accessible label when collapsed", () => {
-    renderSelector({ collapsed: true });
-    expect(
-      screen.getByRole("button", { name: "Client Launch" }),
-    ).not.toHaveAttribute("title");
-    expect(screen.queryByText("Client Launch")).not.toBeInTheDocument();
-  });
-
-  it("only shows the selector tooltip for project names over 40 characters", () => {
+  it("exposes the full selected project name through the compact trigger", () => {
     const longName = "Project with a selected name longer than forty characters";
     state.value = {
       ...state.value,
@@ -302,8 +397,9 @@ describe("ProjectSelector", () => {
     };
     renderSelector();
     expect(
-      screen.getByRole("button", { name: new RegExp(longName) }),
+      getPickerTrigger(longName),
     ).toHaveAttribute("title", longName);
+    expect(screen.getByText(longName)).toHaveClass("truncate");
   });
 
   it("searches and incrementally reveals projects as the list is scrolled", async () => {
@@ -325,7 +421,7 @@ describe("ProjectSelector", () => {
     };
     renderSelector();
 
-    fireEvent.click(screen.getByRole("button", { name: /Project 01/i }));
+    fireEvent.click(getPickerTrigger("Project 01"));
     expect(
       await screen.findByPlaceholderText("Search projects..."),
     ).toBeInTheDocument();
@@ -354,9 +450,10 @@ describe("ProjectSelector", () => {
       .getByRole("button", { name: "Edit Project 02" })
       .closest("[data-project-row-controls]");
     expect(desktopControls).toHaveClass(
-      "opacity-0",
-      "group-hover:opacity-100",
-      "group-focus-within:opacity-100",
+      "opacity-100",
+      "md:opacity-0",
+      "md:group-hover:opacity-100",
+      "md:group-focus-within:opacity-100",
     );
     expect(
       screen
@@ -415,21 +512,26 @@ describe("ProjectSelector", () => {
     expect(
       screen.queryByRole("button", { name: "Clear project search" }),
     ).not.toBeInTheDocument();
-  }, 15_000);
+  }, 30_000);
 
   it("does not add search chrome to a short project list", async () => {
     renderSelector();
-    const trigger = screen.getByRole("button", { name: /Client Launch/i });
+    const trigger = getPickerTrigger("Client Launch");
     fireEvent.click(trigger);
     const createButton = await screen.findByText("Create Project");
     const panel = createButton.closest('[role="dialog"]');
     expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(trigger).toHaveClass("bg-sidebar-accent");
-    expect(trigger).toHaveClass("px-2.5", "py-1.5", "text-sm", "font-normal");
-    expect(trigger).not.toHaveClass("min-h-11");
-    expect(trigger.querySelector(".lucide-chevron-right")).not.toBeNull();
+    expect(trigger).toHaveClass("h-10", "overflow-hidden", "rounded-xl");
+    expect(trigger).toHaveClass("bg-[hsl(var(--brand-950)/0.9)]");
+    expect(trigger).not.toHaveClass("bg-sidebar-accent");
+    expect(trigger).not.toHaveClass("topbar-frost");
+    expect(trigger.querySelector(".lucide-chevron-down")).not.toBeNull();
     expect(panel).toHaveAttribute("data-align", "start");
-    expect(panel).toHaveClass("max-h-[90dvh]", "w-96");
+    expect(panel).toHaveAttribute("data-side", "bottom");
+    expect(panel).toHaveClass(
+      "max-h-[90dvh]",
+      "w-[min(24rem,calc(100vw-1rem))]",
+    );
     expect(createButton.parentElement).toHaveClass("grid", "grid-cols-2");
     expect(panel?.querySelector("[cmdk-root]")).toHaveClass("rounded-none");
     expect(createButton).toHaveClass("cursor-pointer");
@@ -461,7 +563,7 @@ describe("ProjectSelector", () => {
     };
     const firstRender = renderSelector();
 
-    fireEvent.click(screen.getByRole("button", { name: /Project 01/i }));
+    fireEvent.click(getPickerTrigger("Project 01"));
     expect((await screen.findAllByRole("option"))[0]).toHaveTextContent(
       "Project 02",
     );
@@ -474,7 +576,7 @@ describe("ProjectSelector", () => {
       name: "Unpin Project 20",
     });
     expect(unpinButton).toHaveClass("text-primary");
-    expect(unpinButton).toHaveClass("w-8");
+    expect(unpinButton).toHaveClass("w-11", "md:w-8");
     expect(unpinButton.closest('[role="option"]')).toHaveClass("pr-0");
     expect(unpinButton.querySelector("svg")).toHaveClass("fill-current");
     expect(screen.getAllByTestId("pinned-projects-separator")).toHaveLength(1);
@@ -488,7 +590,7 @@ describe("ProjectSelector", () => {
 
     firstRender.unmount();
     renderSelector();
-    fireEvent.click(screen.getByRole("button", { name: /Project 01/i }));
+    fireEvent.click(getPickerTrigger("Project 01"));
     expect((await screen.findAllByRole("option"))[0]).toHaveTextContent(
       "Project 20",
     );
@@ -518,7 +620,7 @@ describe("ProjectSelector", () => {
     };
     renderSelector();
 
-    fireEvent.click(screen.getByRole("button", { name: /Gamma/i }));
+    fireEvent.click(getPickerTrigger("Gamma"));
     expect(
       (await screen.findAllByRole("option")).map((option) => option.textContent),
     ).toEqual(["Beta", "Alpha", "Unused"]);

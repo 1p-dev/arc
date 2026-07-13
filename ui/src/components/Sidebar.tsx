@@ -5,7 +5,12 @@ import { Activity, Archive, BarChart3, Bell, Bot, Brain, Briefcase, Bug, CheckSq
 import { useActiveFlowRunCount } from "@/hooks/useFlowRuns";
 import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
-import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
+import {
+  SIDEBAR_MAX_WIDTH,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_WIDTH_STORAGE_KEY,
+  useSidebarCollapse,
+} from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useHelpUrl, openHelp } from "@/hooks/use-help-url";
@@ -26,7 +31,6 @@ import { clearAllDeviceTokens } from "@/gateway/device-identity";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { sessionTitle, cleanTitle } from "@/components/session-helpers";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
-import { ProjectSelector } from "@/components/ProjectSelector";
 import { useProject } from "@/contexts/ProjectContext";
 import { PROJECT_ROUTE } from "@/lib/project-routes";
 import {
@@ -1034,14 +1038,6 @@ const developmentNavItems: NavItem[] = [
 ];
 
 const OPEN_MENU_KEY = "aa:openMenu";
-// We keep ±20% range so users can still resize, but bump the default to
-// match the design. Persisted values from older builds (typically ~256)
-// fall outside the new clamp and gracefully reset to the new default.
-const SIDEBAR_WIDTH_KEY = "aa:sidebarWidth";
-const SIDEBAR_DEFAULT_WIDTH = 260;
-const SIDEBAR_MIN_WIDTH = 220;
-const SIDEBAR_MAX_WIDTH = 340;
-
 function AccountMenuContent({
   side,
   align,
@@ -1079,15 +1075,17 @@ function AccountMenuContent({
 }
 
 export default function Sidebar() {
-  const { overrideHidden, previewActive, requestHide, requestShow } = useSidebarCollapse();
+  const {
+    overrideHidden,
+    previewActive,
+    requestHide,
+    requestShow,
+    sidebarWidth,
+    setSidebarWidth,
+  } = useSidebarCollapse();
   const activeFlowRunCount = useActiveFlowRunCount();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
-    if (saved) { const n = parseInt(saved, 10); if (n >= SIDEBAR_MIN_WIDTH && n <= SIDEBAR_MAX_WIDTH) return n; }
-    return SIDEBAR_DEFAULT_WIDTH;
-  });
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const touchStartX = useRef<number | null>(null);
 
@@ -1120,14 +1118,14 @@ export default function Sidebar() {
       document.removeEventListener("mouseup", onUp);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      localStorage.setItem(SIDEBAR_WIDTH_KEY, String(latestWidthRef.current));
+      localStorage.setItem(SIDEBAR_WIDTH_STORAGE_KEY, String(latestWidthRef.current));
       dragRef.current = null;
     };
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     document.addEventListener("mousemove", onMove);
     document.addEventListener("mouseup", onUp);
-  }, []);
+  }, [setSidebarWidth]);
 
   // Accordion: only one menu section open at a time.
   // Value is the menu key (e.g. "/jobs", "/agents", "manage", "dev") or null.
@@ -1513,12 +1511,10 @@ export default function Sidebar() {
           topContent, so exactly one copy of each exists. */}
       {collapsed && !mobileOpen ? (
         <div className="pt-2 shrink-0">
-          <ProjectSelector collapsed />
           {navSection}
         </div>
       ) : (
         <div className="pt-2 pl-3 shrink-0 space-y-1">
-          <ProjectSelector />
           {newChatRow}
         </div>
       )}

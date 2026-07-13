@@ -17,7 +17,7 @@ The file spaces agents work in -- somewhere to keep documents, data, and the out
 
 Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.
 
-**Project scope.** When Projects is switched on and a project is picked in the sidebar selector, the list shows only that project's workspaces and a workspace you create here joins that project; the empty state offers to add existing ones or switch back to Default. Which projects a workspace belongs to is managed with the `projects` skill.
+**Project scope.** When Projects is switched on and a project is picked from the dark project-name selector in the header, the list shows only that project's workspaces and a workspace you create here joins that project; the empty state offers to add existing ones or switch back to Default Project. Which projects a workspace belongs to is managed with the `projects` skill.
 
 ## Acting on this area
 

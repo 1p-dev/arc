@@ -1,6 +1,6 @@
 ---
 name: ui-projects
-description: "The Manage Project page (/project): a project groups one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists -- and the selected project scopes the whole app. The page manages the currently selected project through Overview, Manage, and Advanced tabs; Advanced starts a logged, confirmation-gated assistant deletion review. Switching, pinning, and creating projects is done from the pinned sidebar project selector. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
+description: "The Manage Project page (/project): a project groups one initiative's work -- its agents, workspaces, memories, jobs, flows, scheduled tasks, and contact lists -- and the selected project scopes the whole app. The page manages the currently selected project through Overview, Manage, and Advanced tabs; Advanced starts a logged, confirmation-gated assistant deletion review. Switching, pinning, and creating projects is done from the global header project selector. The project tools list, read, and switch the current chat's project; the projects skill carries the model. Feature-gated -- may be off on a gateway."
 parent: ui-assistant
 metadata:
   openclaw:
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 A project is the box round one initiative's work -- everything that belongs together, kept together. Each project groups its **agents**, **workspaces**, **memories**, **jobs**, **flows**, **scheduled tasks**, and **contact lists**, so the rest of Easy shows just that work instead of the whole instance.
 
-**Switching between projects happens in the sidebar, not on this page.** A **pinned project selector** at the top of the sidebar switches the active project. Search the list, pin favourites into the separated group at the top, use a row's pencil to open that project on the Manage tab, or create a project from the footer. Row controls appear on hover on desktop and remain visible on mobile. The selected project scopes the whole app -- the agent, workspace, memory, job, flow, scheduled-task, contact-list and chat lists, search, and the dashboard all narrow to it -- and anything the operator creates while it is selected joins it by default.
+**Switching between projects happens in the global header, not on this page.** The current project's avatar opens the Dashboard. The dark clipped-name and chevron control beside it opens the project selector; the avatar itself does not. Search the list, pin favourites into the separated group at the top, use a row's pencil to open that project on the Manage tab, or manage/create projects from the footer. Row controls appear on hover on desktop and remain visible on mobile. The selected project scopes the whole app -- the agent, workspace, memory, job, flow, scheduled-task, contact-list and chat lists, search, and the dashboard all narrow to it -- and anything the operator creates while it is selected joins it by default.
 
 **`/project` manages the *currently selected* project** -- there is no separate all-projects list, and no per-project URL. It is a dashboard with three top-level tabs, each with its own route:
 
@@ -25,14 +25,14 @@ Talk to the operator about "your projects" and "the work in this one", not links
 ## Acting on this area
 
 - **See what's there.** The `project_list` tool lists the operator's projects with a count of each kind of item; the `project_get` tool reads one project and what it holds. Use these to answer "what's in the Client X project" or "which projects do I have".
-- **Switch this chat.** The `project_current` tool reads or moves *this chat's* project -- which changes what this conversation creates and searches. It does not touch the operator's sidebar selection, so say when you have moved the chat rather than assuming the sidebar followed.
+- **Switch this chat.** The `project_current` tool reads or moves *this chat's* project -- which changes what this conversation creates and searches. It does not touch the operator's global header selection, so say when you have moved the chat rather than assuming the UI followed.
 - **Change a project itself.** Creating and renaming a project, and editing which items belong to it, are operator-facing admin actions -- the `project_admin` tool (create / rename / delete) and the `project_membership` tool (add / remove / replace an item's projects). Deletion must follow the logged, confirmation-gated process in the `projects` skill; never collapse it into an immediate `project_admin` call. These tools are **operator/main only**; if they are not available to you, inspect with the tools above and hand the change to the operator or the page rather than working round it.
 
 The page reflects membership changes live, so prefer making the change over describing it, and lead with what the operator wants done rather than reciting what they can already see.
 
 ## Feature-gated
 
-Projects can be **switched off** on a gateway. When it is off there is no sidebar selector and the page reads "Projects are not available on this gateway" -- the project tools will not be there either. Don't promise project scoping on an instance that doesn't have it.
+Projects can be **switched off** on a gateway. When it is off there is no header selector and the page reads "Projects are not available on this gateway" -- the project tools will not be there either. Don't promise project scoping on an instance that doesn't have it.
 
 ## Related places
 

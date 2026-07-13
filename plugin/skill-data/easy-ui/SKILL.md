@@ -9,11 +9,11 @@ disable-model-invocation: true
 
 # The Easy interface
 
-The Easy UI is a single-page web app. The left sidebar holds navigation and the recent session list; the main area shows whichever page is active. The whole UI updates live over a persistent connection — you rarely need to refresh.
+The Easy UI is a single-page web app. The global header holds project scope, search and status controls; the left sidebar holds navigation and recent sessions; the main area shows the active page. The whole UI updates live over a persistent connection, so you rarely need to refresh.
 
-## Sidebar layout
+## Header and sidebar layout
 
-The sidebar is grouped into top-level entries, a **Manage** expander, and an **Advanced** expander. When projects are enabled, a pinned **project selector** sits at the top of the sidebar — it switches the active project and scopes the app's entity lists to that project (anything new you create inherits it). Below the nav sits an **agent scope switcher** (choose "All agents" or one agent — it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and the recent chat sessions, grouped by day.
+When projects are enabled, the global header shows the current project's avatar followed by a dark clipped-name and chevron control. The avatar opens the Dashboard; only the name control opens the project picker. Choosing there switches the active project and scopes the app's entity lists to that project; anything new you create inherits it. The sidebar is grouped into top-level entries, a **Manage** expander, and an **Advanced** expander. Below the sidebar nav sits an **agent scope switcher** (choose "All agents" or one agent; it filters the recent-chats list to that agent and, on a new chat, aims **New chat** at them) and recent chats grouped by day.
 
 ### Top level
 
@@ -30,7 +30,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Project** | `/project` | Manages the **currently selected** project through Overview (`/project`), Manage (`/project/manage`), and Advanced (`/project/advanced`). Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, or create projects from the pinned sidebar project selector; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
+| **Project** | `/project` | Manages the **currently selected** project through Overview (`/project`), Manage (`/project/manage`), and Advanced (`/project/advanced`). Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, manage, or create projects from the dark project-name selector in the header; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
 | **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system. Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
 | **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |

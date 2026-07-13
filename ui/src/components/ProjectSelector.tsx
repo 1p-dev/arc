@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
-  ChevronRight,
   Pencil,
   Pin,
   Plus,
@@ -22,6 +21,7 @@ import {
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
@@ -33,25 +33,19 @@ import {
 } from "@/hooks/usePinnedProjects";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
 import { PROJECT_MANAGE_ROUTE, PROJECT_ROUTE } from "@/lib/project-routes";
-import { DEFAULT_PROJECT_NAME } from "@/monitors/projects";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
 const NO_PROJECT_HIGHLIGHT = "__no_project_highlight__";
+const PROJECT_HEADER_DARK_CLASS =
+  "bg-[hsl(var(--brand-950)/0.9)] text-[hsl(var(--base-white))] shadow-sm ring-1 ring-[hsl(var(--base-white)/0.1)]";
 
-export function ProjectSelector({
-  collapsed = false,
-  mobile = false,
-  onNavigate,
-}: {
-  collapsed?: boolean;
-  mobile?: boolean;
-  onNavigate?: () => void;
-}) {
+export function ProjectSelector() {
   const navigate = useNavigate();
   const {
     enabled,
     projects,
+    loading,
     selectedProject,
     selectedProjectId,
     setSelectedProjectId,
@@ -94,7 +88,7 @@ export function ProjectSelector({
   ]);
   const visibleProjects = filteredProjects.slice(0, visibleCount);
   const canLoadMore = visibleCount < filteredProjects.length;
-  const showSearch = mobile || projects.length > PROJECT_PAGE_SIZE;
+  const showSearch = projects.length > PROJECT_PAGE_SIZE;
   const loadMore = useCallback(() => {
     setVisibleCount((current) =>
       Math.min(current + PROJECT_PAGE_SIZE, filteredProjects.length),
@@ -107,7 +101,12 @@ export function ProjectSelector({
     open && contentReady && canLoadMore,
   );
 
-  if (!enabled) return null;
+  if (!enabled || loading || !selectedProject) return null;
+
+  const triggerProject = selectedProject;
+  const headerAvatarUsesIconBox =
+    triggerProject.avatar?.kind !== "image" &&
+    triggerProject.avatar?.kind !== "initials";
 
   const close = () => {
     setOpen(false);
@@ -176,10 +175,7 @@ export function ProjectSelector({
           <CommandList
             ref={listRef}
             className={cn(
-              "scrollbar-none min-w-0 w-full overflow-y-auto [&_[cmdk-list-sizer]]:w-full",
-              mobile
-                ? "max-h-[55dvh] flex-1"
-                : "max-h-[calc(90dvh-5.5rem)]",
+              "scrollbar-none min-w-0 w-full max-h-[calc(90dvh-5.5rem)] overflow-y-auto [&_[cmdk-list-sizer]]:w-full",
             )}
             onScroll={(event) => {
               const list = event.currentTarget;
@@ -225,7 +221,6 @@ export function ProjectSelector({
                       onSelect={() => {
                         setSelectedProjectId(project.id);
                         close();
-                        onNavigate?.();
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
                       className="group min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none py-0 pl-3 pr-0"
@@ -238,16 +233,14 @@ export function ProjectSelector({
                         data-project-row-controls
                         className={cn(
                           "flex shrink-0 items-center",
-                          mobile
-                            ? "opacity-100"
-                            : "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100",
+                          "opacity-100 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:group-focus-within:opacity-100",
                         )}
                       >
                         <button
                           type="button"
                           className={cn(
                             "flex shrink-0 cursor-pointer items-center justify-center rounded-none text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                            mobile ? "h-11 w-11" : "h-9 w-8",
+                            "h-11 w-11 md:h-9 md:w-8",
                           )}
                           aria-label={`Edit ${project.name}`}
                           title="Manage project"
@@ -256,7 +249,6 @@ export function ProjectSelector({
                             setSelectedProjectId(project.id);
                             close();
                             navigate(PROJECT_MANAGE_ROUTE);
-                            onNavigate?.();
                           }}
                         >
                           <Pencil className="h-4 w-4" />
@@ -265,7 +257,7 @@ export function ProjectSelector({
                           type="button"
                           className={cn(
                             "flex shrink-0 cursor-pointer items-center justify-center rounded-none hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                            mobile ? "h-11 w-11" : "h-9 w-8",
+                            "h-11 w-11 md:h-9 md:w-8",
                             pinned ? "text-primary" : "text-muted-foreground",
                           )}
                           aria-label={`${pinned ? "Unpin" : "Pin"} ${project.name}`}
@@ -310,7 +302,6 @@ export function ProjectSelector({
           onClick={() => {
             close();
             navigate(PROJECT_MANAGE_ROUTE);
-            onNavigate?.();
           }}
         >
           <Settings className="h-4 w-4 text-muted-foreground" />
@@ -332,83 +323,53 @@ export function ProjectSelector({
   );
 
   const trigger = (
-    <button
-      type="button"
-      className={cn(
-        "flex items-center text-sidebar-foreground transition-colors",
-        open ? "bg-sidebar-accent" : "hover:bg-sidebar-accent",
-        collapsed
-          ? "mx-auto h-11 w-11 justify-center rounded-full"
-          : mobile
-            ? cn(
-                "min-h-12 w-full gap-3 px-3 text-[15px] font-medium",
-                open ? "rounded-t-xl rounded-b-none" : "rounded-xl",
-              )
-            : "w-full gap-2 rounded-l-full px-2.5 py-1.5 text-sm font-normal",
-      )}
-      title={
-        selectedProject && selectedProject.name.length > 40
-          ? selectedProject.name
-          : undefined
-      }
-      aria-label={collapsed ? (selectedProject?.name ?? "Project") : undefined}
-      aria-expanded={open}
-      aria-controls={mobile ? "mobile-project-picker" : undefined}
-      onClick={
-        mobile
-          ? () => {
-              const nextOpen = !open;
-              setOpen(nextOpen);
-              setContentReady(nextOpen);
-              if (!nextOpen) {
-                setQuery("");
-                setVisibleCount(PROJECT_PAGE_SIZE);
-                setHighlightedProjectId("");
-              }
-            }
-          : undefined
-      }
+    <div
+      data-testid="project-selector-shell"
+      className="flex h-full min-w-0 flex-1 animate-in items-center gap-2 overflow-hidden fade-in-0 duration-200 motion-reduce:animate-none"
     >
-      {selectedProject ? (
-        <ProjectAvatar project={selectedProject} size="md" />
-      ) : null}
-      {!collapsed ? (
-        <span className="min-w-0 flex-1 truncate text-left">
-          {selectedProject?.name ?? DEFAULT_PROJECT_NAME}
-        </span>
-      ) : null}
-      {!collapsed ? (
-        mobile && open ? (
-          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-        )
-      ) : null}
-    </button>
-  );
-
-  if (mobile) {
-    return (
-      <>
-        <div className={cn("overflow-hidden rounded-xl", open && "bg-muted/20")}>
-          {trigger}
-          {open ? (
-            <div
-              id="mobile-project-picker"
-              className="flex min-h-0 w-full flex-col overflow-hidden rounded-b-xl border border-t-0 border-border bg-popover"
+      <button
+        type="button"
+        data-testid="project-dashboard-button"
+        className={cn(
+          "flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          headerAvatarUsesIconBox && PROJECT_HEADER_DARK_CLASS,
+        )}
+        title="Dashboard"
+        aria-label={`Open ${triggerProject.name} dashboard`}
+        onClick={() => {
+          close();
+          navigate("/dashboard");
+        }}
+      >
+        <ProjectAvatar project={triggerProject} size="header" tone="inherit" />
+      </button>
+      <PopoverAnchor asChild>
+        <span
+          data-testid="project-selector-anchor"
+          className="inline-flex w-fit min-w-0 max-w-full shrink"
+        >
+          <PopoverTrigger asChild>
+            <button
+              type="button"
+              data-testid="project-selector-trigger"
+              className={cn(
+                "group inline-flex h-10 min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-xl pl-3 pr-2 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                PROJECT_HEADER_DARK_CLASS,
+              )}
+              title={triggerProject.name.length > 40 ? triggerProject.name : undefined}
+              aria-label={`Choose project. Current project: ${triggerProject.name}`}
+              aria-expanded={open}
             >
-              {projectPicker}
-            </div>
-          ) : null}
-        </div>
-        <CreateProjectDialog
-          open={createOpen}
-          onOpenChange={setCreateOpen}
-          onCreated={() => navigate(PROJECT_ROUTE)}
-        />
-      </>
-    );
-  }
+              <span className="min-w-0 truncate text-left text-sm font-medium">
+                {triggerProject.name}
+              </span>
+              <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
+            </button>
+          </PopoverTrigger>
+        </span>
+      </PopoverAnchor>
+    </div>
+  );
 
   return (
     <>
@@ -421,18 +382,18 @@ export function ProjectSelector({
             setQuery("");
             setVisibleCount(PROJECT_PAGE_SIZE);
             setHighlightedProjectId("");
+            setListScrolled(false);
           }
         }}
       >
-        <PopoverTrigger asChild>
-          {trigger}
-        </PopoverTrigger>
+        {trigger}
         <PopoverContent
-          side="right"
+          side="bottom"
           align="start"
           arrow
+          collisionPadding={8}
           onOpenAutoFocus={() => setContentReady(true)}
-          className="flex max-h-[90dvh] w-96 flex-col overflow-hidden p-0 shadow-lg"
+          className="flex max-h-[90dvh] w-[min(24rem,calc(100vw-1rem))] flex-col overflow-hidden p-0 shadow-lg"
         >
           {projectPicker}
         </PopoverContent>

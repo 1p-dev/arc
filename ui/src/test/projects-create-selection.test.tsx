@@ -91,13 +91,13 @@ describe("Project selector actions", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Current Project/i }));
+    fireEvent.click(screen.getByTestId("project-selector-trigger"));
     const createButton = await screen.findByRole("button", {
       name: "Create Project",
     });
     expect(
-      screen.queryByRole("button", { name: "Manage Project" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Manage Project" }),
+    ).toBeInTheDocument();
     fireEvent.click(createButton);
 
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -129,7 +129,7 @@ describe("Project selector actions", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Current Project/i }));
+    fireEvent.click(screen.getByTestId("project-selector-trigger"));
     fireEvent.click(
       await screen.findByRole("button", { name: "Edit Second Project" }),
     );
@@ -145,7 +145,7 @@ describe("Project selector actions", () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /Current Project/i }));
+    fireEvent.click(screen.getByTestId("project-selector-trigger"));
     fireEvent.click(
       await screen.findByRole("button", { name: "Create Project" }),
     );

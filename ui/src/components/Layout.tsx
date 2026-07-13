@@ -31,13 +31,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
-import { EasyWordmark } from "./EasyWordmark";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileMenuSheet from "./mobile/MobileMenuSheet";
+import { HeaderMenuScrim } from "./HeaderMenuScrim";
+import { ProjectSelector } from "./ProjectSelector";
 import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
 import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
@@ -1527,8 +1528,17 @@ export default function Layout() {
     "/usage": { title: "Usage", subtitle: usageSubtitle },
   };
 
-  const { activeSession, resetChat, chatTitle, setChatTitle } = useSession();
-  const { settings: siteSettings, initials, derivedAvatarUrl, siteLogoUrl, userAvatarUrl, topbarLogoUrl, ready: siteReady } = useSiteSettings();
+  const {
+    activeSession,
+    chatTitle,
+    setChatTitle,
+  } = useSession();
+  const {
+    settings: siteSettings,
+    initials,
+    derivedAvatarUrl,
+    userAvatarUrl,
+  } = useSiteSettings();
   // Same precedence as the Sidebar user-card: uploaded avatar (hosted
   // /__branding__/user-avatar.png, or the optimistic just-cropped dataURL)
   // wins, then the Gravatar derived from userName, then initials. Two failure
@@ -1638,11 +1648,10 @@ export default function Layout() {
   }, [siteSettings.topbarIconColor, frostIconAutoTriplet]);
 
   const topbarBg = siteSettings.topbarColor || "hsl(var(--brand-950))";
-  // Founder request: the company's primary colour (the Topbar colour) fills the
-  // bar from the left edge (over the sidebar, "where the line stops" ~= the
-  // default sidebar width) and fades into the secondary colour (the Accent
-  // colour) toward the content side. Both are operator-chosen.
-  const topbarBackground = `linear-gradient(to right, ${topbarBg} 0px, ${topbarBg} 264px, hsl(var(--brand-icon)) 560px)`;
+  // The primary topbar colour follows the operator's persisted sidebar width,
+  // then fades into the accent over the same 296px span as the original design.
+  // This keeps the topbar's visual split aligned with the draggable sidebar seam.
+  const topbarBackground = `linear-gradient(to right, ${topbarBg} 0px, ${topbarBg} var(--sidebar-user-width), hsl(var(--brand-icon)) calc(var(--sidebar-user-width) + 296px))`;
   const topbarIsDark = useMemo(() => {
     const color = siteSettings.topbarColor?.trim();
     if (!color) return true; // default navy is dark
@@ -1952,8 +1961,8 @@ export default function Layout() {
       }}
     >
       {/*
-       * Figma: the topbar spans the full viewport width with the Easy
-       * wordmark on the far left, centered pill search, and the right
+       * Figma: the topbar spans the full viewport width with the project
+       * selector on the far left, centered pill search, and the right
        * cluster (notes / inbox / task chip / usage). The sidebar lives
        * BELOW the topbar (top:92px in Figma's Frame 38), so we structure
        * the layout as column [header | row [sidebar | main]] rather than
@@ -1966,8 +1975,7 @@ export default function Layout() {
        * the same out-of-the-box. We compute a relative luminance for
        * the chosen color and toggle the `topbar-dark` / `topbar-light`
        * class — that swaps the CSS variables driving icon + text
-       * contrast (defined in index.css) so a white wordmark stays
-       * readable on a dark color and flips to dark on a light color.
+       * contrast (defined in index.css) so header controls remain readable.
        */}
       <header
         ref={topbarHeaderRef}
@@ -1977,62 +1985,16 @@ export default function Layout() {
         // the content fills in behind it. A back-out easing gives a small
         // overshoot "bounce" when Chat reveals it again (invisible on the way
         // out). The bottom tab bar slides down at the same time.
-        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
+        className={`${topbarIsDark ? "topbar-dark" : "topbar-light"} group/header relative h-[var(--topbar-height)] shrink-0 border-b border-border flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
         style={{ background: topbarBackground }}
       >
-        {/*
-         * Topbar logo. Sized against the 64px topbar token: max-h 40px
-         * leaves 24px of vertical gutter (12px top + 12px bottom), and
-         * the wrapping button gets overflow-hidden so a tall upload
-         * can't bleed past the topbar border. If your uploaded logo is
-         * dark on transparent, upload a light variant to Settings ->
-         * Branding -> "Topbar logo" so it reads on the navy bar.
-         */}
-        <button
-          type="button"
-          onClick={() => { resetChat(); if (location.pathname !== "/" || location.search) navigate("/"); }}
-          className="shrink-0 mr-2 md:mr-4 flex items-center cursor-pointer rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-ring h-full overflow-hidden"
-          title="Home"
-        >
-          {!siteReady ? (
-            // Hold the slot blank until settings hydrate so we don't flash the
-            // wordmark and then swap in the logo on every load.
-            <span className="inline-block h-[28px] md:h-[40px]" aria-hidden />
-          ) : (topbarLogoUrl || siteLogoUrl || siteSettings.topbarLogoDataUrl || siteSettings.siteLogoDataUrl) ? (
-            <img
-              // Prefer the hosted dedicated topbar wordmark, then the hosted site
-              // logo, then any legacy inline dataURL still present on an older
-              // gateway (the dataURLs are no longer sent on the wire).
-              src={topbarLogoUrl ?? siteLogoUrl ?? siteSettings.topbarLogoDataUrl ?? siteSettings.siteLogoDataUrl}
-              alt={siteSettings.siteName}
-              style={{ "--logo-scale": String(siteSettings.logoScale ?? 1) } as React.CSSProperties}
-              className="max-h-[calc(28px*var(--logo-scale))] md:max-h-[calc(40px*var(--logo-scale))] max-w-[calc(160px*var(--logo-scale))] md:max-w-[calc(260px*var(--logo-scale))] w-auto h-auto object-contain animate-logo-pop"
-              draggable={false}
-              onError={(e) => {
-                // Forward-only fallback chain: topbar wordmark → hosted site logo →
-                // legacy inline dataURL (older gateways only). Advance by where we
-                // currently are (compared against the resolved absolute src), so a
-                // failed source is never re-selected — a plain "first that differs"
-                // walk would ping-pong between two failing hosted URLs forever.
-                const abs = (u?: string) => { try { return u ? new URL(u, window.location.href).href : undefined; } catch { return u; } };
-                const cur = e.currentTarget.src;
-                let next: string | undefined;
-                if (topbarLogoUrl && cur === abs(topbarLogoUrl)) next = siteLogoUrl ?? siteSettings.siteLogoDataUrl;
-                else if (siteLogoUrl && cur === abs(siteLogoUrl)) next = siteSettings.siteLogoDataUrl;
-                if (next && abs(next) !== cur) e.currentTarget.src = next;
-              }}
-            />
-          ) : siteSettings.siteName.trim().toLowerCase() !== "easy" ? (
-            /* No logo but a company name is set — show the name as the wordmark. */
-            <span className="text-[18px] md:text-[24px] font-extrabold tracking-tight text-white truncate max-w-[160px] md:max-w-[260px]">
-              {siteSettings.siteName}
-            </span>
-          ) : (
-            /* Text fallback at the same visual scale as a real wordmark. */
-            <EasyWordmark className="text-[18px] md:text-[24px]" />
-          )}
-        </button>
-          <div ref={topbarLeftRef} className="min-w-0 flex items-center gap-2">
+        <HeaderMenuScrim />
+        {offlineReadingMode ? null : (
+          <div className="flex h-full min-w-0 -translate-x-1 shrink items-center md:w-[calc(var(--sidebar-user-width)_-_2.5rem)] md:-translate-x-3 md:shrink-0">
+            <ProjectSelector />
+          </div>
+        )}
+        <div ref={topbarLeftRef} className="flex min-w-0 items-center gap-2">
             {offlineReadingMode ? null : <SidebarRestoreButton />}
             {showJobsBackButton && (
               <button
@@ -2194,7 +2156,7 @@ export default function Layout() {
           <div className="flex-1" />
           {/* Right cluster wrapped so the overflow guard can measure its
               extent; the inner gap mirrors the header's own. */}
-          <div ref={topbarRightRef} className="flex items-center gap-3 md:gap-4 shrink-0 self-stretch">
+          <div ref={topbarRightRef} className="flex items-center gap-1.5 md:gap-4 shrink-0 self-stretch">
           <button
             onClick={() => navigate("/search")}
             title="Search"
@@ -2203,7 +2165,9 @@ export default function Layout() {
           >
             <Search className="w-4 h-4" />
           </button>
-          <NotesButton />
+          <div className="hidden md:block">
+            <NotesButton />
+          </div>
           <OperatorInbox />
           {/*
            * Mobile-only user avatar. Desktop already shows the same avatar in
@@ -2237,7 +2201,7 @@ export default function Layout() {
           </button>
           {/* Status consolidates system activity, gateway clients, and every
               provider usage panel. Resources remains a separate quick read. */}
-          <div className="hidden md:flex items-center gap-3 md:gap-4 text-sm">
+          <div className="flex items-center gap-1.5 md:gap-4 text-sm">
             <HeaderStatusIndicator stats={stats} />
             <SystemResourcesChip />
           </div>

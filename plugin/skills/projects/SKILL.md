@@ -20,7 +20,7 @@ Projects are organisation, not a security boundary. Access rules still come from
 - System-tagged agents are implicitly present in every project and cannot be changed through project membership. Passthrough is implicitly available only in Default Project and is not project-managed.
 - A contact list belongs to projects; individual contacts do not. A flow's identity is `<workspaceId>::<flowName>`.
 - Removing an entity's final membership moves it to Default Project. Deleting a project moves chats and true membership orphans to Default Project.
-- Switching a chat with `project_current` changes that chat's inheritance and project-aware search. It does not change the operator's sidebar selection.
+- Switching a chat with `project_current` changes that chat's inheritance and project-aware search. It does not change the operator's global header selection.
 
 ## Inspect and navigate
 

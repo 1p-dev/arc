@@ -13,6 +13,7 @@ import type { Project } from "@/monitors/projects";
 const SIZE_CLASSES = {
   sm: "h-4 w-4 rounded-[3px] text-[7px]",
   md: "h-5 w-5 rounded text-[9px]",
+  header: "h-10 w-10 rounded-xl text-sm",
   lg: "h-10 w-10 rounded-lg text-sm",
   xl: "h-20 w-20 rounded-2xl text-2xl",
 } as const;
@@ -20,10 +21,12 @@ const SIZE_CLASSES = {
 export function ProjectAvatar({
   project,
   size = "md",
+  tone = "brand",
   className,
 }: {
   project: Pick<Project, "id" | "name" | "avatar">;
   size?: keyof typeof SIZE_CLASSES;
+  tone?: "brand" | "inherit";
   className?: string;
 }) {
   const avatar = project.avatar ?? { kind: "default" as const };
@@ -36,6 +39,7 @@ export function ProjectAvatar({
     SIZE_CLASSES[size],
     className,
   );
+  const headerGlyphClass = "h-[18px] w-[18px] shrink-0";
 
   if (avatar.kind === "image" && !imageFailed) {
     const src = getProjectAvatarImageUrl({ ...project, avatar });
@@ -72,14 +76,30 @@ export function ProjectAvatar({
   if (avatar.kind === "icon") {
     if (avatar.value.startsWith("lucide:")) {
       const Icon = getProjectIconOption(avatar.value.slice(7)).icon;
-      return <Icon className={cn(baseClass, "text-brand-icon")} aria-hidden="true" />;
+      const glyph = (
+        <Icon
+          className={cn(
+            size === "header" ? headerGlyphClass : baseClass,
+            tone === "inherit" ? "text-current" : "text-brand-icon",
+          )}
+          aria-hidden="true"
+        />
+      );
+      return size === "header" ? (
+        <span aria-hidden="true" className={baseClass}>
+          {glyph}
+        </span>
+      ) : glyph;
     }
     const iconUrl = getProjectIconAssetUrl(avatar.value);
     if (iconUrl) {
-      return (
+      const glyph = (
         <span
           aria-hidden="true"
-          className={cn(baseClass, "bg-brand-icon")}
+          className={cn(
+            size === "header" ? headerGlyphClass : baseClass,
+            tone === "inherit" ? "bg-current" : "bg-brand-icon",
+          )}
           style={{
             WebkitMaskImage: `url("${iconUrl}")`,
             maskImage: `url("${iconUrl}")`,
@@ -92,9 +112,27 @@ export function ProjectAvatar({
           }}
         />
       );
+      return size === "header" ? (
+        <span aria-hidden="true" className={baseClass}>
+          {glyph}
+        </span>
+      ) : glyph;
     }
   }
 
   const DefaultIcon = getProjectIconOption(null).icon;
-  return <DefaultIcon className={cn(baseClass, "text-brand-icon")} aria-hidden="true" />;
+  const defaultGlyph = (
+    <DefaultIcon
+      className={cn(
+        size === "header" ? headerGlyphClass : baseClass,
+        tone === "inherit" ? "text-current" : "text-brand-icon",
+      )}
+      aria-hidden="true"
+    />
+  );
+  return size === "header" ? (
+    <span aria-hidden="true" className={baseClass}>
+      {defaultGlyph}
+    </span>
+  ) : defaultGlyph;
 }

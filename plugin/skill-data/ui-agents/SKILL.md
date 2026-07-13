@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 The grid of every agent on the instance -- the default team and any the operator has built. Cards sort by recent use, filter by tag (draggable tag tabs), and search by name. Clicking a card opens that agent's detail page; the "+" opens Forge to build a new one. The grid is live, so an agent you create or change appears without a refresh.
 
-**Project scope.** When Projects is switched on and a project is picked in the sidebar selector, this grid shows only that project's agents, and the empty state offers to add existing agents to the project or switch back to Default. Which project an agent belongs to is managed with the `projects` skill and its project tools.
+**Project scope.** When Projects is switched on and a project is picked from the dark project-name selector in the header, this grid shows only that project's agents, and the empty state offers to add existing agents to the project or switch back to Default Project. Which project an agent belongs to is managed with the `projects` skill and its project tools.
 
 ## What you can do here
 

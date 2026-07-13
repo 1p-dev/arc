@@ -14,13 +14,19 @@ The shell that stays on screen around whatever page is open. It has no route of 
 
 | Region | Skill | What it holds |
 |---|---|---|
-| Top bar | the `ui-header` skill | logo/home, search, chat pin/rename, the usage chips and signed-in account, notes/inbox/jobs shortcuts |
-| Left sidebar | -- (here) | the project selector (when projects are on), the main navigation, the agent scope switcher, and recent chats (below) |
+| Top bar | the `ui-header` skill | project identity and selector, search, chat pin/rename, usage and account chips, notes/inbox shortcuts |
+| Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
 | Mobile bar | -- (here) | on a narrow screen the sidebar and profile collapse into the top bar; the same items, folded |
+
+## Project selector
+
+The current project's avatar sits at the left of the top bar and opens the Dashboard. Beside it, the dark clipped-name and chevron control opens a searchable menu of the other projects; the avatar does not open the menu. The current project is already represented in the header, so it is omitted from the list. Each row has pencil and pin controls, shown on hover on desktop and permanently on mobile; pinned favourites form a separated group at the top. The pencil selects that project and opens `/project/manage`. The footer opens the current project's Manage page or creates a project. The selector only appears when projects are enabled. The active project scopes the whole app, and the browser remembers the choice. For the project model and membership editing, use the `projects` skill and the Manage Project page.
+
+On desktop the project identity occupies the same width the operator set with the sidebar's draggable edge. Its left edge follows the sidebar rows, while contextual back, pin and chat-title controls begin at the draggable seam. The topbar colour transition follows it.
 
 ## The sidebar
 
-**The project selector** is pinned at the very top, above New chat: a button showing the active project behind a folder mark (it reads **Default Project** until you pick another). Its searchable menu lists the other projects and switches the active project on click; the current project is already named by the selector, so it is omitted from the list. Each row has pencil and pin controls, shown on hover on desktop and permanently on mobile; pinned favourites form a separated group at the top. The pencil selects that project and opens its Manage tab at `/project/manage`. Selecting or editing a project also dismisses the mobile Menu sheet. The footer only offers **Create Project**. On the collapsed icon rail the selector shrinks to just the mark. It only shows when projects are turned on for the site -- a capability the operator can leave off entirely, in which case there is no selector and nothing is project-scoped. The active project scopes the whole app at once: the agent gallery, workspaces, memories, jobs and search all narrow to what lives in it, and anything you make while it is selected is filed there. The pick is remembered per browser, so you land back in the same project next visit. The **agent scope switcher** further down (by the chat list) is a finer filter nested inside this one -- it narrows the recent chats to a single agent within the current project, never across projects. For what a project groups and how to create or manage them, lean on the `projects` skill; the Manage Project page is where you manage its membership.
+The **agent scope switcher** by the chat list is a finer filter nested inside the selected project. It narrows recent chats to one agent within the current project, never across projects.
 
 The left navigation, grouped:
 

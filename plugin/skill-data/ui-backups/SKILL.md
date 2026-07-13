@@ -10,9 +10,9 @@ disable-model-invocation: true
 
 # Backups -- Export / Import (/backups)
 
-Where the operator moves a coherent project, selected project resources or global skills in and out of the instance as zip archives. Project-linked tabs default to the project selected in the main sidebar, but the operator can choose another project or All projects without changing the sidebar. Talk about "exporting and importing your project and its resources", not snapshots, graphs or manifests.
+Where the operator moves a coherent project, selected project resources or global skills in and out of the instance as zip archives. Project-linked tabs default to the project selected in the global header, but the operator can choose another project or All projects without changing the global selection. Talk about "exporting and importing your project and its resources", not snapshots, graphs or manifests.
 
-The project model itself -- what a project groups, why jobs and scheduled tasks each belong to exactly one project, how membership and the Default fallback behave, and why the sidebar project is not the same as a chat's project -- belongs to the `projects` skill; send anyone who needs that depth there rather than re-teaching scope on this page. When Projects is turned off for the instance there is effectively one Default project, so the scope picker and Project Bundle just reflect that; export and import otherwise behave exactly as described.
+The project model itself -- what a project groups, why jobs and scheduled tasks each belong to exactly one project, how membership and the Default fallback behave, and why the global UI project is not the same as a chat's project -- belongs to the `projects` skill; send anyone who needs that depth there rather than re-teaching scope on this page. When Projects is turned off for the instance there is effectively one Default Project, so the scope picker and Project Bundle just reflect that; export and import otherwise behave exactly as described.
 
 ## What each tab does
 
