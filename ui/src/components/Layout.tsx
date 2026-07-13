@@ -1753,7 +1753,7 @@ export default function Layout() {
   // and site-assist squeeze stay aligned, then cap the pill to the clear space
   // between the left and right header clusters.
   const SEARCH_MIN_PX = 180;
-  const SEARCH_MAX_PX = 320; // matches the pill's max-w-xs cap
+  const SEARCH_MAX_PX = 384; // matches the pill's max-w-sm cap
   const topbarHeaderRef = useRef<HTMLElement>(null);
   const topbarLeftRef = useRef<HTMLDivElement>(null);
   const topbarRightRef = useRef<HTMLDivElement>(null);
@@ -2036,7 +2036,7 @@ export default function Layout() {
           {/* The search stays in the header while following the measured centre
               of the main content column. Its width remains collision-capped. */}
           <div
-            className={`absolute -translate-x-1/2 max-w-xs pointer-events-none transition-[left,width] duration-200 ease-out ${searchSlotPx === null ? "w-full" : ""} ${searchCollapsed ? "hidden" : ""}`}
+            className={`absolute -translate-x-1/2 max-w-sm pointer-events-none transition-[left,width] duration-200 ease-out ${searchSlotPx === null ? "w-full" : ""} ${searchCollapsed ? "hidden" : ""}`}
             style={{
               left: searchCenterPx ?? "50%",
               width: searchSlotPx === null
