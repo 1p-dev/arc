@@ -146,8 +146,10 @@ describe("ProjectSelector", () => {
       "top-[var(--topbar-height)]",
       "bg-black/20",
       "opacity-0",
+      "delay-100",
       "group-has-[[data-state=open]]/header:opacity-100",
       "group-has-[[data-state=open]]/header:pointer-events-auto",
+      "group-has-[[data-state=open]]/header:delay-0",
     );
     expect(scrim.className).not.toContain("backdrop-blur");
 
