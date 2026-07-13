@@ -1,6 +1,6 @@
 ---
 name: channel-webchat
-description: Formatting and behaviour rules when the user is chatting through the Easy web UI. Auto-force-loaded for any session whose sessionKey contains `:aa:`. Covers rendered markdown, the live preview canvas (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
+description: Formatting and behaviour rules when the user is chatting through the Easy web UI. Auto-force-loaded from the live webchat context, with `:aa:` session-key inference as fallback. Covers rendered markdown, the live preview canvas (standard vs wide mode), inline audio replies, workspace links, drag-and-drop file uploads, per-message actions, and tool-call cards.
 metadata:
   openclaw:
     emoji: "\U0001F310"
@@ -18,6 +18,15 @@ You are chatting with the user through the Easy web UI (browser-based). It is th
 - **Streaming** — your reply appears as you generate it; the operator can stop it mid-stream.
 - **Per-message actions** — **fork** (branch a new session), **rewind** (drop everything after), **delete**. The operator can rewrite history, so don't refer to "what you said earlier" as if it's fixed.
 - **Resizable split pane** — the right side hosts the preview canvas / workspace browser / forge; the operator can drag the divider, toggle it, or switch what it shows.
+
+## Messages sent while you are replying
+
+The operator can send another message while your current response is still running. Treat it as the newest instruction and address it before you finish.
+
+- When it can join the active run, it arrives at the next tool boundary.
+- When the active run belongs to another delivery surface, or has already crossed its final boundary, the gateway preserves the message as the next turn automatically.
+- Stop work made obsolete by a correction. Do not ask the operator to send "continue", and do not claim a late message was ignored.
+- A steered or deferred message is one normal user turn. Do not repeat it or create a second copy in the transcript.
 
 ## What the user can send you
 

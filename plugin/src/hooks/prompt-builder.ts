@@ -23,7 +23,7 @@ import { readAgentEntryFile } from "../config-write.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "../tools-prompt-builder.js";
 import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-builder.js";
 import { detectPromptSource } from "../prompt-source.js";
-import { extractGatewayChannelFromSessionKey } from "../session-key-channel.js";
+import { resolveGatewayChannelForPrompt } from "../session-key-channel.js";
 import { buildSurfaceContext } from "../surface-presence.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
@@ -107,6 +107,20 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
   const buildPromptForTurn = async (_event: any, ctx: any) => {
     const agentId = ctx.agentId ?? "unknown";
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
+    const gatewayChannel = resolveGatewayChannelForPrompt({
+      sessionKey,
+      channelId: ctx.channelId,
+      messageProvider: ctx.messageProvider,
+    });
+    const detectedPromptSource = detectPromptSource(sessionKey);
+    const promptSource =
+      gatewayChannel === "webchat"
+        ? "webchat"
+        : gatewayChannel === "voice-call"
+          ? "voice"
+          : gatewayChannel
+            ? "channel"
+            : detectedPromptSource;
     const event = _event as { messages?: unknown[]; extraSystemPrompt?: string; phase?: "tools" | "context" };
     const isFirstTurn = !event.messages || event.messages.length === 0;
 
@@ -380,12 +394,11 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // Channel skill: auto-force-load `channel-<name>` so the agent knows
       // how to format its reply for the transport this session is bound to
       // (webchat / voice / telegram / slack / ...). Source-of-truth for the
-      // mapping lives in detectPromptSource + extractGatewayChannelFromSessionKey.
+      // mapping prefers the hook's live channel context and falls back to the
+      // session key for older callers that do not provide it.
       // Missing skills (e.g. `channel-discord` if not authored yet) degrade
       // silently — readSkillContent returns empty and the loop skips.
       try {
-        const promptSource = detectPromptSource(sessionKey);
-        const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
         // Voice is deliberately NOT auto-force-loaded here. Injecting
         // channel-voice into the base prompt mutates the prompt prefix when a
         // call starts or ends mid-session (busting the provider prompt cache
@@ -394,16 +407,16 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         // the first-turn voice context line both say to `skills_load`
         // channel-voice, so the skill body arrives as an appended tool
         // result and the prefix stays byte-stable.
-        const channelSkillNames: string[] = gatewayChannel
-          ? [`channel-${gatewayChannel}`]
-          : promptSource === "webchat"
-            ? // Webchat also rides the site-assist behaviour skill by default:
-              // panel messages carry a "Site context" block (operator URL,
-              // surface markers, coverage, ui-* skills) and ui-assistant is
-              // how the agent reads and acts on it. Loaded unconditionally
-              // for webchat (stable prompt prefix); revisit when a proper
-              // surface-detection/swap system lands (planning/site-assist).
-              [`channel-${promptSource}`, "ui-assistant"]
+        const channelSkillNames: string[] = promptSource === "webchat"
+          ? // Webchat also rides the site-assist behaviour skill by default:
+            // panel messages carry a "Site context" block (operator URL,
+            // surface markers, coverage, ui-* skills) and ui-assistant is
+            // how the agent reads and acts on it. Loaded unconditionally
+            // for webchat (stable prompt prefix); revisit when a proper
+            // surface-detection/swap system lands (planning/site-assist).
+            ["channel-webchat", "ui-assistant"]
+          : gatewayChannel && gatewayChannel !== "voice-call"
+            ? [`channel-${gatewayChannel}`]
             : [];
         const alreadyLoaded = new Set(skillsVisibility.forceLoaded.map(s => s.name));
         for (const channelSkillName of channelSkillNames) {
@@ -540,16 +553,13 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // itself even when ROLE.md is empty or doesn't carry an identity anchor.
     const agentFriendlyName = agentEntry?.identity?.name ?? agentEntry?.name ?? agentId;
     const runtimeFooter = (() => {
-      const source = detectPromptSource(sessionKey);
-      const gatewayChannel = extractGatewayChannelFromSessionKey(sessionKey);
-      // `source` is the coarse bucket (webchat / voice / subagent / channel / unknown).
+      // `promptSource` is the coarse bucket (webchat / voice / subagent / channel / unknown).
       // `channel` is the specific transport when we can derive it (telegram, slack,
       // email, ...) or falls back to the source bucket so the field is never empty.
-      const channel = gatewayChannel
-        ?? (source === "webchat" || source === "voice" ? source : source);
+      const channel = gatewayChannel ?? promptSource;
       const tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
       const now = new Date().toISOString();
-      return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${source}\` | channel=\`${channel}\` | tz=\`${tz}\` | now=\`${now}\``;
+      return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\` | tz=\`${tz}\` | now=\`${now}\``;
     })();
 
     // Whether to build a complete custom systemPrompt (the new default) or

@@ -3,12 +3,20 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearActiveEmbeddedRun,
+  setActiveEmbeddedRun,
+} from "../../agents/pi-embedded-runner/runs.js";
+import {
+  __testingPendingSteers,
+  flushPendingMidTurnSteersForSession,
+} from "../../agents/steering-pending.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, saveSessionStore } from "../../config/sessions.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import type { TemplateContext } from "../templating.js";
-import type { FollowupRun, QueueSettings } from "./queue.js";
+import { enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
 import { createMockTypingController } from "./test-helpers.js";
 
 const runEmbeddedPiAgentMock = vi.fn();
@@ -17,6 +25,20 @@ const runWithModelFallbackMock = vi.fn();
 const runtimeErrorMock = vi.fn();
 
 vi.mock("../../agents/model-fallback.js", () => ({
+  isPrePromptFailoverError: (error: unknown) => {
+    if (!error || typeof error !== "object") {
+      return false;
+    }
+    const candidate = error as { code?: unknown; reason?: unknown };
+    return (
+      candidate.code === "dev_forced_rate_limit" ||
+      (candidate.code === "model_resolution" && candidate.reason === "model_not_found")
+    );
+  },
+  resolveFallbackRetryPrompt: (params: { body: string; isFallbackRetry: boolean }) =>
+    params.isFallbackRetry
+      ? "Continue where you left off. The previous model attempt failed or timed out."
+      : params.body,
   runWithModelFallback: (params: {
     provider: string;
     model: string;
@@ -90,6 +112,7 @@ beforeEach(() => {
   runWithModelFallbackMock.mockClear();
   runtimeErrorMock.mockClear();
   loadCronStoreMock.mockClear();
+  vi.mocked(enqueueFollowupRun).mockReset();
   // Default: no cron jobs in store.
   loadCronStoreMock.mockResolvedValue({ version: 1, jobs: [] });
   resetSystemEventsForTest();
@@ -106,6 +129,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  __testingPendingSteers.reset();
   resetSystemEventsForTest();
 });
 
@@ -214,6 +238,178 @@ describe("runReplyAgent onAgentRunStart", () => {
     expect(onAgentRunStart).toHaveBeenCalledTimes(1);
     expect(onAgentRunStart).toHaveBeenCalledWith("run-started");
     expect(result).toMatchObject({ text: "ok" });
+  });
+});
+
+describe("runReplyAgent deferred webchat steering", () => {
+  const sessionId = "session-deferred-webchat";
+
+  function createActiveHandle(origin: { provider: string; accountId: string; to: string }) {
+    return {
+      queueMessage: vi.fn(async () => undefined),
+      steerCustom: vi.fn((message: object) => message),
+      isStreaming: vi.fn(() => true),
+      isCompacting: vi.fn(() => false),
+      abort: vi.fn(),
+      origin,
+    };
+  }
+
+  function createDeferredRun() {
+    const typing = createMockTypingController();
+    const onAccepted = vi.fn();
+    const onDrained = vi.fn();
+    const onLost = vi.fn();
+    const onAgentRunStart = vi.fn();
+    const abortController = new AbortController();
+    const followupRun = {
+      prompt: "new direction",
+      summaryLine: "new direction",
+      messageId: "client-run-deferred",
+      enqueuedAt: Date.now(),
+      originatingChannel: "webchat",
+      originatingTo: "webchat:main",
+      originatingAccountId: "primary",
+      run: {
+        agentId: "main",
+        agentDir: "/tmp/agent",
+        sessionId,
+        sessionKey: "agent:main:main",
+        messageProvider: "webchat",
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        config: {},
+        skillsSnapshot: {},
+        provider: "anthropic",
+        model: "claude",
+        thinkLevel: "low",
+        verboseLevel: "off",
+        elevatedLevel: "off",
+        bashElevated: {
+          enabled: false,
+          allowed: false,
+          defaultLevel: "off",
+        },
+        timeoutMs: 1_000,
+        blockReplyBreak: "message_end",
+      },
+    } as unknown as FollowupRun;
+    const sessionCtx = {
+      Provider: "webchat",
+      Surface: "webchat",
+      OriginatingChannel: "webchat",
+      OriginatingTo: "webchat:main",
+      AccountId: "primary",
+      MessageSid: "client-run-deferred",
+    } as unknown as TemplateContext;
+
+    return {
+      abortController,
+      onAccepted,
+      onAgentRunStart,
+      onDrained,
+      onLost,
+      run: () =>
+        runReplyAgent({
+          commandBody: "new direction",
+          followupRun,
+          queueKey: "agent:main:main",
+          resolvedQueue: { mode: "steer", debounceMs: 0, cap: 20 },
+          shouldSteer: true,
+          shouldFollowup: false,
+          isActive: true,
+          isStreaming: true,
+          opts: {
+            runId: "client-run-deferred",
+            abortSignal: abortController.signal,
+            onAgentRunStart,
+            midTurnSteer: { onAccepted, onDrained, onLost },
+          },
+          typing,
+          sessionCtx,
+          defaultModel: "anthropic/claude",
+          resolvedVerboseLevel: "off",
+          isNewSession: false,
+          blockStreamingEnabled: false,
+          resolvedBlockStreamingBreak: "message_end",
+          shouldInjectGroupIntro: false,
+          typingMode: "instant",
+        }),
+    };
+  }
+
+  function runQueuedFollowupImmediately() {
+    vi.mocked(enqueueFollowupRun).mockImplementation(
+      (_key, queued, _settings, _dedupeMode, runFollowup, restartIfIdle) => {
+        expect(restartIfIdle).toBe(true);
+        if (!runFollowup) {
+          return false;
+        }
+        void runFollowup(queued);
+        return true;
+      },
+    );
+    runEmbeddedPiAgentMock.mockResolvedValue({
+      payloads: [{ text: "handled" }],
+      meta: { agentMeta: {} },
+    });
+  }
+
+  it("keeps an origin-mismatched webchat dispatch alive through its queued run", async () => {
+    runQueuedFollowupImmediately();
+    const handle = createActiveHandle({
+      provider: "telegram",
+      accountId: "primary",
+      to: "telegram:123",
+    });
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    const deferred = createDeferredRun();
+
+    try {
+      await deferred.run();
+
+      expect(handle.steerCustom).not.toHaveBeenCalled();
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      expect(deferred.onAccepted).not.toHaveBeenCalled();
+      expect(deferred.onAgentRunStart).toHaveBeenCalledWith("client-run-deferred");
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          runId: "client-run-deferred",
+          abortSignal: deferred.abortController.signal,
+        }),
+      );
+    } finally {
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    }
+  });
+
+  it("keeps a final-seam lost steer alive through its replacement run", async () => {
+    runQueuedFollowupImmediately();
+    const handle = createActiveHandle({
+      provider: "webchat",
+      accountId: "primary",
+      to: "webchat:main",
+    });
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    const deferred = createDeferredRun();
+
+    try {
+      const resultPromise = deferred.run();
+      await vi.waitFor(() => {
+        expect(deferred.onAccepted).toHaveBeenCalledTimes(1);
+        expect(__testingPendingSteers.size()).toBe(1);
+      });
+
+      flushPendingMidTurnSteersForSession(sessionId, undefined, false);
+      await resultPromise;
+
+      expect(deferred.onLost).toHaveBeenCalledWith("ended");
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      expect(deferred.onAgentRunStart).toHaveBeenCalledWith("client-run-deferred");
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+    } finally {
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    }
   });
 });
 

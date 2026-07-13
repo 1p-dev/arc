@@ -1152,6 +1152,7 @@ describe("chat directive tag stripping for non-streaming final payloads", () => 
         timestamp: expect.any(Number),
       },
     });
+    expect(readTranscriptMessages().filter((message) => message.role === "user")).toHaveLength(0);
   });
 
   it("adds persisted media paths to the user transcript update", async () => {

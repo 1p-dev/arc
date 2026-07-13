@@ -137,8 +137,9 @@ export function createFollowupRunner(params: {
   };
 
   return async (queued: FollowupRun) => {
+    let deferredError: unknown;
     try {
-      const runId = crypto.randomUUID();
+      const runId = queued.deferredDispatch?.runId ?? crypto.randomUUID();
       const shouldSurfaceToControlUi = isInternalMessageChannel(
         resolveOriginMessageProvider({
           originatingChannel: queued.originatingChannel,
@@ -171,6 +172,7 @@ export function createFollowupRunner(params: {
       // before session.prompt) never persisted the turn, so the real task is
       // kept in that case.
       let promptPersistedByFailedAttempt = false;
+      let deferredRunStarted = false;
       try {
         const fallbackResult = await runWithModelFallback({
           cfg: queued.run.config,
@@ -198,6 +200,10 @@ export function createFollowupRunner(params: {
             const authProfile = resolveRunAuthProfile(queued.run, provider);
             let attemptCompactionCount = 0;
             try {
+              if (!deferredRunStarted) {
+                deferredRunStarted = true;
+                queued.deferredDispatch?.onAgentRunStart?.(runId);
+              }
               const result = await runEmbeddedPiAgent({
                 allowGatewaySubagentBinding: true,
                 sessionId: queued.run.sessionId,
@@ -246,6 +252,7 @@ export function createFollowupRunner(params: {
                 bashElevated: queued.run.bashElevated,
                 timeoutMs: queued.run.timeoutMs,
                 runId,
+                abortSignal: queued.deferredDispatch?.abortSignal,
                 allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
                 blockReplyBreak: queued.run.blockReplyBreak,
                 bootstrapPromptWarningSignaturesSeen,
@@ -284,6 +291,9 @@ export function createFollowupRunner(params: {
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         defaultRuntime.error?.(`Followup agent failed before reply: ${message}`);
+        if (queued.deferredDispatch) {
+          throw err;
+        }
         return;
       }
 
@@ -408,6 +418,11 @@ export function createFollowupRunner(params: {
       }
 
       await sendFollowupPayloads(finalPayloads, queued);
+    } catch (err) {
+      deferredError = err;
+      if (!queued.deferredDispatch) {
+        throw err;
+      }
     } finally {
       // Both signals are required for the typing controller to clean up.
       // The main inbound dispatch path calls markDispatchIdle() from the
@@ -418,6 +433,7 @@ export function createFollowupRunner(params: {
       // indefinitely until the TTL expires).
       typing.markRunComplete();
       typing.markDispatchIdle();
+      queued.deferredDispatch?.settle(deferredError);
     }
   };
 }

@@ -55,6 +55,26 @@ export function extractGatewayChannelFromSessionKey(sessionKey: string): string 
   return KNOWN_GATEWAY_CHANNELS.has(raw) ? raw : undefined;
 }
 
+/**
+ * Resolve the transport for the current prompt build.
+ *
+ * Shared sessions such as `agent:main:main` do not encode a transport in
+ * their key. The prompt hook does receive the live delivery context, though,
+ * so prefer it and retain session-key inference as the legacy fallback.
+ */
+export function resolveGatewayChannelForPrompt(params: {
+  sessionKey: string;
+  channelId?: unknown;
+  messageProvider?: unknown;
+}): string | undefined {
+  for (const candidate of [params.channelId, params.messageProvider]) {
+    if (typeof candidate !== "string") continue;
+    const channel = candidate.trim().toLowerCase();
+    if (KNOWN_GATEWAY_CHANNELS.has(channel)) return channel;
+  }
+  return extractGatewayChannelFromSessionKey(params.sessionKey);
+}
+
 export function isKnownGatewayChannel(value: string): boolean {
   return KNOWN_GATEWAY_CHANNELS.has(value.trim().toLowerCase());
 }

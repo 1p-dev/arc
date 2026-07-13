@@ -94,6 +94,45 @@ function createAsyncReplySpy() {
   return vi.fn(async () => {});
 }
 
+describe("createFollowupRunner deferred dispatch", () => {
+  it("preserves the client run lifecycle and settles after the queued run", async () => {
+    const abortController = new AbortController();
+    const onAgentRunStart = vi.fn();
+    const settle = vi.fn();
+    const onBlockReply = vi.fn(async () => {});
+    runEmbeddedPiAgentMock.mockResolvedValueOnce({
+      payloads: [{ text: "handled" }],
+      meta: { agentMeta: {} },
+    });
+    const runner = createFollowupRunner({
+      opts: { onBlockReply },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "anthropic/claude-opus-4-5",
+    });
+    const queued = createQueuedRun({
+      deferredDispatch: {
+        runId: "client-run-1",
+        abortSignal: abortController.signal,
+        onAgentRunStart,
+        settle,
+      },
+    });
+
+    await runner(queued);
+
+    expect(onAgentRunStart).toHaveBeenCalledWith("client-run-1");
+    expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        runId: "client-run-1",
+        abortSignal: abortController.signal,
+      }),
+    );
+    expect(onBlockReply).toHaveBeenCalledWith(expect.objectContaining({ text: "handled" }));
+    expect(settle).toHaveBeenCalledWith(undefined);
+  });
+});
+
 describe("createFollowupRunner compaction", () => {
   it("adds verbose auto-compaction notice and tracks count", async () => {
     const storePath = path.join(

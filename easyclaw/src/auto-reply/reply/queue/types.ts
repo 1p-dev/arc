@@ -48,6 +48,16 @@ export type FollowupRun = {
   originatingThreadId?: string | number;
   /** Chat type for context-aware threading (e.g., DM vs channel). */
   originatingChatType?: string;
+  /**
+   * Keeps an RPC-owned dispatch alive when its message has to wait in the
+   * followup queue. Channel messages are fire-and-forget and leave this unset.
+   */
+  deferredDispatch?: {
+    runId?: string;
+    abortSignal?: AbortSignal;
+    onAgentRunStart?: (runId: string) => void;
+    settle: (error?: unknown) => void;
+  };
   run: {
     agentId: string;
     agentDir: string;

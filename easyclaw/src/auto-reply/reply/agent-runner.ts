@@ -67,6 +67,41 @@ import type { TypingController } from "./typing.js";
 
 const BLOCK_REPLY_SEND_TIMEOUT_MS = 15_000;
 
+function createDeferredDispatchFollowup(params: {
+  followupRun: FollowupRun;
+  opts: GetReplyOptions;
+}): { completion: Promise<void>; followupRun: FollowupRun } {
+  let settled = false;
+  let resolveCompletion!: () => void;
+  let rejectCompletion!: (error: unknown) => void;
+  const completion = new Promise<void>((resolve, reject) => {
+    resolveCompletion = resolve;
+    rejectCompletion = reject;
+  });
+  return {
+    completion,
+    followupRun: {
+      ...params.followupRun,
+      deferredDispatch: {
+        runId: params.opts.runId,
+        abortSignal: params.opts.abortSignal,
+        onAgentRunStart: params.opts.onAgentRunStart,
+        settle: (error) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          if (error === undefined) {
+            resolveCompletion();
+          } else {
+            rejectCompletion(error);
+          }
+        },
+      },
+    },
+  };
+}
+
 export async function runReplyAgent(params: {
   commandBody: string;
   followupRun: FollowupRun;
@@ -226,6 +261,22 @@ export async function runReplyAgent(params: {
     // only applies to the pure path.
     const pureSteer = !shouldFollowup;
     const steerHooks = pureSteer ? opts?.midTurnSteer : undefined;
+    let resolveSteerSettlement: (() => void) | undefined;
+    let rejectSteerSettlement: ((error: unknown) => void) | undefined;
+    const steerSettlement = steerHooks
+      ? new Promise<void>((resolve, reject) => {
+          resolveSteerSettlement = resolve;
+          rejectSteerSettlement = reject;
+        })
+      : undefined;
+    const settleSteer = async (callback: () => void | Promise<void>) => {
+      try {
+        await callback();
+        resolveSteerSettlement?.();
+      } catch (error) {
+        rejectSteerSettlement?.(error);
+      }
+    };
     const steered = steerIntoActiveRun(
       followupRun.run.sessionId,
       // The steered copy is hidden, so fold the inbound "untrusted metadata"
@@ -246,7 +297,9 @@ export async function runReplyAgent(params: {
               }),
               threadId: sessionCtx.MessageThreadId,
             },
-            onDrained: steerHooks?.onDrained,
+            onDrained: steerHooks
+              ? () => settleSteer(async () => await steerHooks.onDrained?.())
+              : undefined,
             // A steer the run never drained settles differently by reason:
             // - "ended" (natural end before a seam): the user still wants it
             //   addressed, so requeue it as a followup turn AND kick the drain
@@ -256,20 +309,30 @@ export async function runReplyAgent(params: {
             //   stop. Do NOT requeue or restart -- the client holds the message
             //   in its paused queue and resumes it when the user chooses.
             onLost: async (reason) => {
-              // Webchat keeps an accepted-but-undrained send in its paused
-              // client queue on Stop. External channels have no such owner, so
-              // an aborted channel steer must be requeued instead of dropped.
-              if (reason === "ended" || !steerHooks) {
-                enqueueFollowupRun(
-                  queueKey,
-                  followupRun,
-                  resolvedQueue,
-                  "message-id",
-                  queuedRunFollowupTurn,
-                  true,
-                );
-              }
-              await steerHooks?.onLost?.(reason);
+              await settleSteer(async () => {
+                // Webchat keeps an accepted-but-undrained send in its paused
+                // client queue on Stop. External channels have no such owner, so
+                // an aborted channel steer must be requeued instead of dropped.
+                if (reason === "ended" || !steerHooks) {
+                  const deferred = steerHooks
+                    ? createDeferredDispatchFollowup({ followupRun, opts: opts! })
+                    : undefined;
+                  const enqueued = enqueueFollowupRun(
+                    queueKey,
+                    deferred?.followupRun ?? followupRun,
+                    resolvedQueue,
+                    "message-id",
+                    queuedRunFollowupTurn,
+                    true,
+                  );
+                  await steerHooks?.onLost?.(reason);
+                  if (enqueued && deferred) {
+                    await deferred.completion;
+                  }
+                  return;
+                }
+                await steerHooks?.onLost?.(reason);
+              });
             },
           }
         : {
@@ -290,6 +353,7 @@ export async function runReplyAgent(params: {
       steerHooks?.onAccepted?.();
       await touchActiveSessionEntry();
       typing.cleanup();
+      await steerSettlement;
       return undefined;
     }
   }
@@ -307,13 +371,20 @@ export async function runReplyAgent(params: {
   }
 
   if (activeRunQueueAction === "enqueue-followup") {
-    enqueueFollowupRun(
+    // A rejected webchat steer still belongs to the chat.send RPC. Keep that
+    // dispatch alive until its queued turn finishes, otherwise chat.ts mistakes
+    // the early return for a command, appends a sibling user record, and closes
+    // the client run before the followup can reply.
+    const deferred = opts?.midTurnSteer
+      ? createDeferredDispatchFollowup({ followupRun, opts })
+      : undefined;
+    const enqueued = enqueueFollowupRun(
       queueKey,
-      followupRun,
+      deferred?.followupRun ?? followupRun,
       resolvedQueue,
       "message-id",
       queuedRunFollowupTurn,
-      false,
+      Boolean(deferred),
     );
     // Re-check liveness after enqueue so a stale active snapshot cannot leave
     // the followup queue idle if the original run already finished.
@@ -322,6 +393,9 @@ export async function runReplyAgent(params: {
     }
     await touchActiveSessionEntry();
     typing.cleanup();
+    if (enqueued && deferred) {
+      await deferred.completion;
+    }
     return undefined;
   }
 
