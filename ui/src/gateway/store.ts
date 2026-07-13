@@ -1,7 +1,7 @@
 import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
-import { RefreshCw, TriangleAlert, X } from "lucide-react";
-import { toast } from "sonner";
+import { RefreshCw } from "lucide-react";
+import { CUSTOM_TOAST_OPTIONS, ToastCard, toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, saveConfig, isConfigured, getSidecarUrl, resolveGatewayUrl, isDirectMode } from "./settings";
 import { createSidecarApi } from "./sidecarApi";
@@ -154,132 +154,68 @@ function ReloadCountdownToast({ reconnectedAt }: { reconnectedAt: string }) {
   }, [secondsLeft]);
 
   return createElement(
-    "div",
+    ToastCard,
     {
       role: "status",
-      // Click anywhere on the toast to reload now. The inner buttons reload too;
-      // hardReload's re-entry guard collapses the bubbled double-trigger.
-      onClick: () => hardReload(),
-      className:
-        "relative flex w-[min(360px,86vw)] items-start gap-3 overflow-hidden rounded-lg " +
-        "border border-border bg-background p-4 pr-9 shadow-lg cursor-pointer",
-    },
-    createElement(RefreshCw, { className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500" }),
-    createElement(
-      "div",
-      { className: "flex-1 min-w-0" },
-      createElement(
-        "div",
-        { className: "text-sm font-medium text-foreground" },
-        "A newer version is ready",
-      ),
-      createElement(
-        "div",
-        { className: "text-sm text-muted-foreground tabular-nums" },
+      tone: "warning",
+      icon: createElement(RefreshCw),
+      title: "A newer version is ready",
+      description: createElement(
+        "span",
+        { className: "tabular-nums" },
         secondsLeft > 0
           ? `Reloading this page in ${secondsLeft} s · ${reconnectedAt}`
           : `Reloading… · ${reconnectedAt}`,
       ),
-      createElement(
-        "button",
-        {
-          type: "button",
-          onClick: () => hardReload(),
-          className:
-            "mt-2.5 inline-flex items-center gap-1.5 rounded-md bg-destructive px-3 py-1.5 " +
-            "text-xs font-medium text-destructive-foreground hover:bg-destructive/90 transition-colors",
-        },
-        createElement(RefreshCw, { className: "w-3.5 h-3.5" }),
-        "Reload now",
-      ),
-    ),
-    // Pinned top-right so it never shifts. Closing reloads too -- the stale
-    // bundle has to go, so there is no cancel.
-    createElement(
-      "button",
-      {
-        type: "button",
-        "aria-label": "Reload now",
+      onClick: () => hardReload(),
+      action: {
+        label: "Reload now",
+        icon: createElement(RefreshCw),
         onClick: () => hardReload(),
-        className:
-          "absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md " +
-          "text-muted-foreground hover:bg-muted hover:text-foreground transition-colors",
+        variant: "destructive",
       },
-      createElement(X, { className: "w-3.5 h-3.5" }),
-    ),
-    // Depleting progress bar along the bottom edge.
-    createElement("div", {
-      className: "absolute bottom-0 left-0 h-0.5 bg-destructive/70",
-      style: {
-        width: barCollapsed ? "0%" : "100%",
-        transition: `width ${RELOAD_COUNTDOWN_SECONDS}s linear`,
-      },
-    }),
+      // This is deliberately a close-shaped reload control, not a dismissal:
+      // the stale bundle must be replaced whichever way the user exits.
+      closeAction: { label: "Reload now", onClick: () => hardReload() },
+      progress: createElement("div", {
+        className: "absolute bottom-0 left-0 h-0.5 bg-destructive/70",
+        style: {
+          width: barCollapsed ? "0%" : "100%",
+          transition: `width ${RELOAD_COUNTDOWN_SECONDS}s linear`,
+        },
+      }),
+    },
   );
 }
 
-// Rendered `unstyled` so sonner doesn't wrap our card in its own toast chrome.
-// We own the whole card at a fixed width so the layout never reflows. On a stale
-// UI build we render the auto-reload countdown (ReloadCountdownToast); otherwise
-// a plain notice that never auto-dismisses. `restartConfirmed` picks the copy:
-// a bootedAtMs-verified restart says "restarted"; the no-marker fallback keeps
-// the vaguer "reconnected" so we never claim a restart we can't prove.
+// Ordinary restart notices use the shared Sonner surface. Only a stale UI build
+// needs the enhanced ToastCard variant for its action and progress indicator.
+// `restartConfirmed` picks the copy: a bootedAtMs-verified restart says
+// "restarted"; the no-marker fallback stays deliberately vague.
 function showGatewayReconnectedToast(
   reconnectedAt: string,
   uiStale: boolean,
   restartConfirmed: boolean,
 ): void {
-  toast.custom(
-    (id) =>
-      uiStale
-        ? createElement(ReloadCountdownToast, { reconnectedAt })
-        : createElement(
-            "div",
-            {
-              role: "status",
-              // Click anywhere on the toast to dismiss it; the X stops propagation.
-              onClick: () => toast.dismiss(id),
-              className:
-                "relative flex w-[min(360px,86vw)] items-start gap-3 rounded-lg border border-border " +
-                "bg-background p-4 pr-9 shadow-lg cursor-pointer",
-            },
-            createElement(TriangleAlert, {
-              className: "w-5 h-5 shrink-0 mt-0.5 text-amber-500",
-            }),
-            createElement(
-              "div",
-              { className: "flex-1 min-w-0" },
-              createElement(
-                "div",
-                { className: "text-sm font-medium text-foreground" },
-                restartConfirmed ? "Gateway restarted" : "Gateway reconnected",
-              ),
-              createElement(
-                "div",
-                { className: "text-sm text-muted-foreground" },
-                restartConfirmed
-                  ? `The gateway restarted and is back online. · ${reconnectedAt}`
-                  : `The live connection is back. · ${reconnectedAt}`,
-              ),
-            ),
-            createElement(
-              "button",
-              {
-                type: "button",
-                "aria-label": "Dismiss",
-                onClick: (e: { stopPropagation: () => void }) => {
-                  e.stopPropagation();
-                  toast.dismiss(id);
-                },
-                className:
-                  "absolute right-1.5 top-1.5 inline-flex h-6 w-6 items-center justify-center rounded-md " +
-                  "text-muted-foreground hover:bg-muted hover:text-foreground transition-colors",
-              },
-              createElement(X, { className: "w-3.5 h-3.5" }),
-            ),
-          ),
-    { id: GATEWAY_CONN_TOAST, duration: Number.POSITIVE_INFINITY, unstyled: true },
-  );
+  if (!uiStale) {
+    toast.warning(restartConfirmed ? "Gateway restarted" : "Gateway reconnected", {
+      id: GATEWAY_CONN_TOAST,
+      duration: Number.POSITIVE_INFINITY,
+      dismissible: true,
+      closeButton: true,
+      description: restartConfirmed
+        ? `The gateway restarted and is back online. · ${reconnectedAt}`
+        : `The live connection is back. · ${reconnectedAt}`,
+    });
+    return;
+  }
+
+  toast.custom(() => createElement(ReloadCountdownToast, { reconnectedAt }), {
+    ...CUSTOM_TOAST_OPTIONS,
+    id: GATEWAY_CONN_TOAST,
+    duration: Number.POSITIVE_INFINITY,
+    dismissible: false,
+  });
 }
 
 // bootedAtMs reported by the gateway process on the previous connect. Primed

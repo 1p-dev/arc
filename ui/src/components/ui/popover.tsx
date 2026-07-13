@@ -29,10 +29,14 @@ const PopoverContent = React.forwardRef<
       {arrow && (
         <PopoverPrimitive.Arrow asChild width={20} height={10}>
           <svg viewBox="0 -2 20 12" className="relative z-10 block !-my-px">
-            {/* filled triangle — extends 2px past base to cover content border */}
             <polygon points="0,-2 10,10 20,-2" fill="hsl(var(--popover))" />
-            {/* only the two angled sides get a border stroke */}
-            <polyline points="0,0 10,10 20,0" fill="none" stroke="hsl(var(--border))" strokeWidth="1" strokeLinejoin="round" />
+            <polyline
+              points="0,0 10,10 20,0"
+              fill="none"
+              stroke="hsl(var(--border))"
+              strokeWidth="1"
+              strokeLinejoin="round"
+            />
           </svg>
         </PopoverPrimitive.Arrow>
       )}

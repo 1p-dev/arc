@@ -25,6 +25,7 @@ import { useAgentsMonitor } from "@/monitors/hooks";
 import type { AgentEntry } from "@/monitors/agents";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 
 // Module-level stable reference: passing a fresh `[remarkGfm]` array
 // literal to ReactMarkdown every render defeats its internal memoisation
@@ -591,87 +592,79 @@ export default function Jobs() {
     );
   }
 
-  const stickyHeader = (
-      /*
-       * Figma Job Detail tab strip — pill style inside a rounded card.
-       * Active tab = navy filled pill (rounded-lg) with white text.
-       * Inactive tabs = transparent with muted-foreground text, hover
-       * shows soft gray bg. The whole strip sits inside a `bg-card`
-       * rounded container with breathing room around the pills (per
-       * the Figma's grouped-controls look).
-       */
-      <div className="bg-card rounded-lg border border-border px-2 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none">
-        {visibleTabs.map((tab) => {
-          const isActive = activeTab === tab;
-          const count = tab === "Tasks" ? tasks.length : tab === "Messages" ? messages.length : tab === "Activity" ? activities.length : null;
-          return (
-            <button
-              key={tab}
-              onClick={() => selectTab(tab)}
-              className={`flex items-center gap-1.5 px-4 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap ${
-                isActive
-                  ? "bg-sidebar-primary text-sidebar-primary-foreground hover:bg-sidebar-primary/90 shadow-sm"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent"
-              }`}
-            >
-              {tab}
-              {count != null && (
-                <span className={`text-[11px] px-1.5 py-px rounded-full font-medium ${
-                  isActive ? "bg-white/15 text-white" : "bg-muted text-muted-foreground"
-                }`}>
-                  {count}
-                </span>
-              )}
-            </button>
-          );
-        })}
-        <div className="flex items-center gap-2 ml-auto shrink-0 pb-px">
-          {/* Single derived state badge -- Working / Needs input / Recovering
-              / Needs attention / Paused / Completed / Archived. Shared with
-              the job list (lib/jobState.ts). */}
-          <JobStateBadge job={job} workerLastActiveAt={workerLastActiveAt} />
-          {job.agents && job.agents.length > 0 && (
-            <div className="flex items-center -space-x-2">
-              {job.agents.slice(0, 5).map((id) => {
-                const agent = agentMap.get(id);
-                const avatarUrl = getAgentAvatarUrl(agent ?? { id });
-                return (
-                  <button
-                    key={id}
-                    className="w-8 h-8 rounded-full border-2 border-card bg-muted flex items-center justify-center overflow-hidden hover:ring-2 hover:ring-primary/40 hover:z-10 transition-all"
-                    title={agent?.name ?? id}
-                    onClick={() => navigate(`/agents/${id}`)}
-                  >
-                    <img
-                      src={avatarUrl}
-                      alt={agent?.name ?? id}
-                      onError={handleAvatarError(agent ?? { id })}
-                      className="w-full h-full object-cover"
-                    />
-                  </button>
-                );
-              })}
-              {job.agents.length > 5 && (
-                <div className="w-8 h-8 rounded-full border-2 border-card bg-muted flex items-center justify-center">
-                  <span className="text-[10px] font-semibold text-muted-foreground">+{job.agents.length - 5}</span>
-                </div>
-              )}
+  const deleteJob = async () => {
+    const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.`);
+    if (!confirmed) return;
+    const ok = await api.deleteJob(job.id);
+    if (ok) navigate("/jobs");
+  };
+
+  const renderJobHeaderActions = () => (
+    <div className="flex items-center gap-2 pb-px">
+      {/* Single derived state badge -- Working / Needs input / Recovering
+          / Needs attention / Paused / Completed / Archived. Shared with
+          the job list (lib/jobState.ts). */}
+      <JobStateBadge job={job} workerLastActiveAt={workerLastActiveAt} />
+      {job.agents && job.agents.length > 0 && (
+        <div className="flex items-center -space-x-2">
+          {job.agents.slice(0, 5).map((id) => {
+            const agent = agentMap.get(id);
+            const avatarUrl = getAgentAvatarUrl(agent ?? { id });
+            return (
+              <button
+                key={id}
+                className="w-8 h-8 rounded-full border-2 border-card bg-muted flex items-center justify-center overflow-hidden hover:ring-2 hover:ring-primary/40 hover:z-10 transition-all"
+                title={agent?.name ?? id}
+                onClick={() => navigate(`/agents/${id}`)}
+              >
+                <img
+                  src={avatarUrl}
+                  alt={agent?.name ?? id}
+                  onError={handleAvatarError(agent ?? { id })}
+                  className="w-full h-full object-cover"
+                />
+              </button>
+            );
+          })}
+          {job.agents.length > 5 && (
+            <div className="w-8 h-8 rounded-full border-2 border-card bg-muted flex items-center justify-center">
+              <span className="text-[10px] font-semibold text-muted-foreground">+{job.agents.length - 5}</span>
             </div>
           )}
-          <JobDotsMenu
-            job={job}
-            agentMap={agentMap}
-            onDelete={async () => {
-              const confirmed = window.confirm(`Delete job "${job.title}"?\n\nThis removes the job and all its tasks, runs, messages, and activity.`);
-              if (!confirmed) return;
-              const ok = await api.deleteJob(job.id);
-              if (ok) {
-                navigate("/jobs");
-              }
-            }}
-          />
         </div>
-      </div>
+      )}
+    </div>
+  );
+
+  const stickyHeader = (
+    <ResponsiveTabHeader
+      className="pr-4"
+      actions={renderJobHeaderActions()}
+      persistentActions={(
+        <JobDotsMenu
+          job={job}
+          agentMap={agentMap}
+          workerLastActiveAt={workerLastActiveAt}
+          onDelete={() => void deleteJob()}
+        />
+      )}
+    >
+      {visibleTabs.map((tab) => {
+        const count = tab === "Tasks" ? tasks.length : tab === "Messages" ? messages.length : tab === "Activity" ? activities.length : null;
+        return (
+          <ResponsiveTab
+            key={tab}
+            active={activeTab === tab}
+            onClick={() => selectTab(tab)}
+          >
+            {tab}
+            {count != null && (
+              <span className="text-[11px] tabular-nums opacity-70">{count}</span>
+            )}
+          </ResponsiveTab>
+        );
+      })}
+    </ResponsiveTabHeader>
   );
 
   const coordinatorContent = (() => {

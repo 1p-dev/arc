@@ -1,13 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Brain,
-  ChevronLeft,
-  ChevronRight,
   Cloud,
   Database,
   FolderOpen,
-  LayoutGrid,
   Loader2,
   Pin,
   Plus,
@@ -38,6 +35,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
+import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
 import PageShell from "@/components/PageShell";
 import ConnectStorageButton from "@/components/ConnectStorageButton";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
@@ -46,6 +44,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
+import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
@@ -75,6 +74,58 @@ function relativeTime(iso: string): string {
   if (hours < 24) return `${hours}h ago`;
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
+}
+
+function WorkspaceRemoteControl({
+  remote,
+  busy,
+  disconnecting,
+  onDisconnect,
+  className,
+}: {
+  remote: WorkspaceRemote;
+  busy: boolean;
+  disconnecting: boolean;
+  onDisconnect: (remote: WorkspaceRemote) => void;
+  className?: string;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer",
+            className,
+          )}
+        >
+          <Cloud className="h-3 w-3" />
+          {providerLabel(remote.provider)}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-56 p-3 space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-semibold text-foreground">{providerLabel(remote.provider)}</span>
+        </div>
+        <div className="space-y-1 text-xs text-muted-foreground">
+          {remote.label && <div>{remote.label}</div>}
+          <div>Remote: <span className="text-foreground">{remote.remoteName}</span></div>
+          <div>Connected: <span className="text-foreground">{relativeTime(remote.createdAt)}</span></div>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="destructive"
+          className="w-full h-7 text-xs"
+          disabled={busy}
+          onClick={() => onDisconnect(remote)}
+        >
+          <Unplug className="h-3 w-3" />
+          {disconnecting ? "Disconnecting..." : "Disconnect"}
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
 }
 // Create workspace dialog
 
@@ -183,20 +234,43 @@ function CreateWorkspaceDialog({ open, onOpenChange, onCreated, existingNames }:
 
 function FoldOverviewSkeleton() {
   return (
-    <div className="rounded-lg border border-border bg-card p-4 flex items-center gap-3">
-      <Skeleton className="w-10 h-10 rounded-lg shrink-0" />
-      <div className="flex-1 min-w-0 space-y-2">
-        <div className="flex items-center gap-2">
-          <Skeleton className="h-4 w-10" />
-          <Skeleton className="h-3.5 w-24" />
-        </div>
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-3.5 w-20" />
-          <Skeleton className="h-3.5 w-16" />
-          <Skeleton className="h-3.5 w-16" />
-        </div>
+    <div className="flex min-w-0 items-center gap-3">
+      <Skeleton className="h-9 w-9 shrink-0 rounded-lg" />
+      <div className="min-w-0 flex-1 space-y-2">
+        <Skeleton className="h-3.5 w-20" />
+        <Skeleton className="h-3 w-full max-w-44" />
       </div>
-      <Skeleton className="h-8 w-20 rounded-xl shrink-0" />
+    </div>
+  );
+}
+
+function AnimatedHeight({ children }: { children: ReactNode }) {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+
+    const updateHeight = () => {
+      const nextHeight = content.getBoundingClientRect().height;
+      setHeight((current) => (
+        current !== undefined && Math.abs(current - nextHeight) < 0.5 ? current : nextHeight
+      ));
+    };
+
+    updateHeight();
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      className="overflow-hidden transition-[height] duration-100 ease-out motion-reduce:transition-none"
+      style={{ height }}
+    >
+      <div ref={contentRef}>{children}</div>
     </div>
   );
 }
@@ -210,23 +284,37 @@ function FoldOverviewCard({
   foldStatus: FoldStatus | null;
   foldProjects: FoldProject[];
 }) {
-  if (!foldStatus?.configured) return null;
+  if (!foldStatus?.configured) {
+    return (
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted">
+          <Brain className="h-4 w-4 text-muted-foreground" />
+        </div>
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-foreground">Fold</div>
+          <div className="mt-0.5 text-xs text-muted-foreground">
+            {foldStatus ? "Not configured" : "Unavailable"}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const totalMemories = foldProjects.reduce((sum, p) => sum + (p.memory_count ?? 0), 0);
   const attached = workspaces.filter((ws) => ws.foldProjectId).length;
   const unattached = workspaces.filter((ws) => !ws.foldProjectId).length;
 
   return (
-    <div className="rounded-lg border border-brand-icon/30 bg-brand-icon/12 p-3 flex items-center gap-3 overflow-hidden">
-      <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-brand-icon/12 shrink-0">
+    <div className="flex min-w-0 items-center gap-3">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-icon/12">
         <Brain className="h-4.5 w-4.5 text-brand-icon" />
       </div>
-      <div className="flex-1 min-w-0">
+      <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-foreground">Fold</span>
-          <span className="text-xs text-muted-foreground hidden sm:inline">semantic indexing</span>
+          <span className="text-xs font-semibold text-foreground">Fold</span>
+          <span className="hidden text-xs text-muted-foreground sm:inline">semantic indexing</span>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-0.5 text-xs text-muted-foreground">
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Database className="h-3 w-3" />
             {foldProjects.length} project{foldProjects.length !== 1 ? "s" : ""}
@@ -283,6 +371,9 @@ const WORKSPACES_ASSIST_DEF = defineAssist({
 export default function WorkspaceSelector() {
   useAssistDefinition(WORKSPACES_ASSIST_DEF, "page");
   const navigate = useNavigate();
+  const connectStorageButtonRef = useRef<HTMLButtonElement>(null);
+  const pageScrollRef = useRef<HTMLDivElement | null>(null);
+  const workspaceSentinelRef = useRef<HTMLDivElement | null>(null);
   const api = useJobsApi();
   const { status } = useGatewayStatus();
   const { query: headerQuery } = useHeaderSearch();
@@ -303,24 +394,13 @@ export default function WorkspaceSelector() {
   const [foldLoading, setFoldLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
-  const [page, setPage] = useState(0);
   const [disconnectingRemoteId, setDisconnectingRemoteId] = useState<string | null>(null);
   // search when the local input is empty so URL `?q=` deep links still
   // work without having to bypass the header context.
   const [localSearch, setLocalSearch] = useState("");
   const search = localSearch.trim() || headerQuery;
-
-  // Reset page when search changes
-  const prevSearchRef = useRef(search);
-  useEffect(() => {
-    if (prevSearchRef.current !== search) {
-      prevSearchRef.current = search;
-      setPage(0);
-    }
-  }, [search]);
-
-  useEffect(() => setPage(0), [selectedProjectId]);
 
   // ── Data loading ──
 
@@ -418,6 +498,61 @@ export default function WorkspaceSelector() {
 
   const hasFilters = !!(search || typeFilter !== "all");
 
+  // Keep the first visible batch in the same render when the list scope
+  // changes, so rows from the previous filter never flash under the new tab.
+  const revealScope = `${selectedProjectId}\u0000${typeFilter}\u0000${search}`;
+  const [revealState, setRevealState] = useState(() => ({
+    scope: revealScope,
+    count: PAGE_SIZE,
+  }));
+  if (revealState.scope !== revealScope) {
+    setRevealState({ scope: revealScope, count: PAGE_SIZE });
+  }
+  const visibleCount = revealState.scope === revealScope ? revealState.count : PAGE_SIZE;
+
+  // Pinned workspaces remain fully visible; the main list is progressively
+  // revealed in local batches because all workspace data is already loaded.
+  const pinnedWorkspaces = filteredWorkspaces.filter((ws) => ws.isPinned);
+  const otherWorkspaces = filteredWorkspaces.filter((ws) => !ws.isPinned);
+  const visibleOtherWorkspaces = otherWorkspaces.slice(0, visibleCount);
+  const hasMoreWorkspaces = visibleCount < otherWorkspaces.length;
+  const revealMoreWorkspaces = useCallback(() => {
+    if (visibleCount >= otherWorkspaces.length) return;
+    setRevealState((current) => {
+      const currentCount = current.scope === revealScope ? current.count : PAGE_SIZE;
+      const nextCount = Math.min(currentCount + PAGE_SIZE, otherWorkspaces.length);
+      if (current.scope === revealScope && current.count === nextCount) return current;
+      return { scope: revealScope, count: nextCount };
+    });
+  }, [otherWorkspaces.length, revealScope, visibleCount]);
+
+  // `visibleCount` changes the callback identity after every batch. That
+  // deliberately re-arms the observer when the sentinel is still visible,
+  // allowing compact rows to keep filling a tall viewport reliably.
+  useInfiniteSentinel(
+    workspaceSentinelRef,
+    pageScrollRef,
+    revealMoreWorkspaces,
+    hasMoreWorkspaces,
+  );
+
+  // Local batches are synchronous, so a visible sentinel should never sit
+  // waiting for another observer edge. Recheck its geometry after each batch
+  // and keep revealing until it moves beyond the preload margin or is gone.
+  useEffect(() => {
+    if (!hasMoreWorkspaces) return;
+    const frame = window.requestAnimationFrame(() => {
+      const root = pageScrollRef.current;
+      const sentinel = workspaceSentinelRef.current;
+      if (!root || !sentinel) return;
+      const rootBottom = root.getBoundingClientRect().bottom;
+      if (sentinel.getBoundingClientRect().top <= rootBottom + 300) {
+        revealMoreWorkspaces();
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [hasMoreWorkspaces, revealMoreWorkspaces, visibleCount]);
+
   // ── Handlers ──
 
   const disconnectRemote = async (remote: WorkspaceRemote) => {
@@ -488,105 +623,78 @@ export default function WorkspaceSelector() {
     );
   }
 
-  const stickyHeader = (
-    <div className="py-3 flex flex-wrap items-center gap-2 sm:gap-3">
-      <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto scrollbar-none">
-        {typeFilters.map((tf) => {
-          const isActive = typeFilter === tf.value;
-          return (
-            <button
-              key={tf.value}
-              type="button"
-              onClick={() => { setTypeFilter(tf.value); setPage(0); }}
-              className={cn(
-                "shrink-0 px-3 sm:px-4 py-1.5 rounded-full text-sm font-semibold transition-colors",
-                isActive
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground hover:bg-muted",
-              )}
-            >
-              {tf.label}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3 ml-auto min-w-0">
-        {remotes.length === 0 ? (
-          <span className="hidden sm:inline text-xs font-semibold text-muted-foreground">No cloud remotes connected</span>
-        ) : (
-          <div className="flex items-center gap-1.5">
-            {remotes.map((remote) => (
-              <Popover key={remote.id}>
-                <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/60 px-3 py-1 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground transition-colors cursor-pointer"
-                  >
-                    <Cloud className="h-3 w-3" />
-                    {providerLabel(remote.provider)}
-                  </button>
-                </PopoverTrigger>
-                <PopoverContent align="start" className="w-56 p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-foreground">{providerLabel(remote.provider)}</span>
-                  </div>
-                  <div className="space-y-1 text-xs text-muted-foreground">
-                    {remote.label && <div>{remote.label}</div>}
-                    <div>Remote: <span className="text-foreground">{remote.remoteName}</span></div>
-                    <div>Connected: <span className="text-foreground">{relativeTime(remote.createdAt)}</span></div>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    className="w-full h-7 text-xs"
-                    disabled={Boolean(disconnectingRemoteId)}
-                    onClick={() => void disconnectRemote(remote)}
-                  >
-                    <Unplug className="h-3 w-3" />
-                    {disconnectingRemoteId === remote.id ? "Disconnecting..." : "Disconnect"}
-                  </Button>
-                </PopoverContent>
-              </Popover>
-            ))}
-          </div>
-        )}
-        <span className="hidden sm:inline text-xs font-semibold text-foreground">
-          {workspaces.length} Workspace{workspaces.length === 1 ? "" : "s"}
-        </span>
-        <div className="hidden md:block">
-          <ConnectStorageButton onConnected={() => void load()} />
-        </div>
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          className="shrink-0 inline-flex items-center gap-2 px-3 sm:px-5 h-10 sm:h-auto sm:py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors shadow-sm"
-          aria-label="New workspace"
-        >
-          <Plus className="h-4 w-4" strokeWidth={2.5} />
-          <span className="hidden sm:inline">New workspace</span>
-          <span className="sm:hidden">New</span>
-        </button>
-        <button
-          type="button"
-          className="hidden sm:inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand-icon/10 text-brand-icon hover:bg-brand-icon/20 transition-colors"
-          title="Grid view"
-          aria-label="Grid view"
-        >
-          <LayoutGrid className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
+  const inlineWorkspaceActions = (
+    <>
+      <ConnectStorageButton
+        buttonRef={connectStorageButtonRef}
+        onConnected={() => void load()}
+        className="gap-1.5 px-3 py-1 text-xs font-medium shadow-none [&>svg]:h-3 [&>svg]:w-3"
+      />
+      <button
+        type="button"
+        onClick={() => setShowCreate(true)}
+        className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:bg-primary/90 transition-colors"
+        aria-label="New workspace"
+      >
+        <Plus className="h-3 w-3" strokeWidth={2.5} />
+        <span>New workspace</span>
+      </button>
+    </>
   );
 
-  // Partition into PINNED and ALL — uses the server-side `ws.isPinned`
-  // flag wired to api.pinWorkspace; the same source of truth as the
-  // pin toggle action on each row.
-  const pinnedWorkspaces = filteredWorkspaces.filter((ws) => ws.isPinned);
-  const otherWorkspaces = filteredWorkspaces.filter((ws) => !ws.isPinned);
-  const otherPaged = otherWorkspaces.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const otherTotalPages = Math.max(1, Math.ceil(otherWorkspaces.length / PAGE_SIZE));
+  const collapsedWorkspaceActions = (
+    <TabHeaderOverflow
+      label="Workspace actions"
+      open={mobileActionsOpen}
+      onOpenChange={setMobileActionsOpen}
+    >
+      <div className="space-y-1">
+        <button
+          type="button"
+          onClick={() => {
+            setMobileActionsOpen(false);
+            connectStorageButtonRef.current?.click();
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors"
+        >
+          <Cloud className="h-3.5 w-3.5" />
+          Connect storage
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileActionsOpen(false);
+            setShowCreate(true);
+          }}
+          className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground hover:bg-accent transition-colors"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          New workspace
+        </button>
+      </div>
+    </TabHeaderOverflow>
+  );
+
+  const stickyHeader = (
+    <ResponsiveTabHeader
+      actions={inlineWorkspaceActions}
+      collapsedActions={collapsedWorkspaceActions}
+      actionsClassName="gap-2 sm:gap-3"
+      onActionsCollapsedChange={(collapsed) => {
+        if (!collapsed) setMobileActionsOpen(false);
+      }}
+    >
+      {typeFilters.map((tf) => (
+        <ResponsiveTab
+          key={tf.value}
+          active={typeFilter === tf.value}
+          onClick={() => setTypeFilter(tf.value)}
+        >
+          {tf.label}
+        </ResponsiveTab>
+      ))}
+    </ResponsiveTabHeader>
+  );
 
   const renderWorkspaceRow = (ws: NamedWorkspace) => {
     const linkedAgent = ws.agentId ? agentById.get(ws.agentId) : null;
@@ -677,18 +785,72 @@ export default function WorkspaceSelector() {
   };
 
   return (
-    <PageShell stickyHeader={stickyHeader} maxWidth="full">
+    <PageShell
+      stickyHeader={stickyHeader}
+      fullBleedHeader
+      maxWidth="full"
+      scrollRef={pageScrollRef}
+    >
       <div className="space-y-6">
-        {/* Local Figma search bar — full pill with brand-icon magnifier. */}
-        <div className="relative">
-          <SearchIcon className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-brand-icon" />
-          <input
-            type="text"
-            value={localSearch}
-            onChange={(e) => setLocalSearch(e.target.value)}
-            placeholder="Search workspaces.."
-            className="w-full h-11 rounded-full border border-border bg-card pl-11 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
-          />
+        <div className="rounded-lg border border-border bg-card p-4">
+          <AnimatedHeight>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[minmax(18rem,1.5fr)_minmax(7rem,0.45fr)_minmax(14rem,1fr)_minmax(16rem,1.1fr)] xl:items-stretch">
+              <div className="min-w-0 sm:col-span-2 xl:col-span-1 xl:flex xl:flex-col xl:justify-center">
+                <label htmlFor="workspace-search" className="text-xs font-semibold text-foreground">
+                  Search workspaces
+                </label>
+                <div className="relative mt-1.5">
+                  <SearchIcon className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-icon" />
+                  <input
+                    id="workspace-search"
+                    type="search"
+                    value={localSearch}
+                    onChange={(e) => setLocalSearch(e.target.value)}
+                    placeholder="Search by name or description"
+                    className="h-10 w-full rounded-lg border border-border bg-background pl-10 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20"
+                  />
+                </div>
+              </div>
+
+              <div className="min-w-0 xl:flex xl:flex-col xl:justify-center xl:border-l xl:border-border xl:pl-4">
+                <div className="text-xs font-semibold text-muted-foreground">Workspaces</div>
+                <div className="mt-0.5 text-2xl font-semibold tabular-nums text-foreground">
+                  {workspaces.length}
+                </div>
+              </div>
+
+              <div className="min-w-0 sm:border-l sm:border-border sm:pl-4 xl:flex xl:flex-col xl:justify-center">
+                <div className="text-xs font-semibold text-foreground">Connected storage</div>
+                {remotes.length > 0 ? (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                    {remotes.map((remote) => (
+                      <WorkspaceRemoteControl
+                        key={remote.id}
+                        remote={remote}
+                        busy={Boolean(disconnectingRemoteId)}
+                        disconnecting={disconnectingRemoteId === remote.id}
+                        onDisconnect={(value) => void disconnectRemote(value)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-1 text-xs text-muted-foreground">No cloud drives connected</div>
+                )}
+              </div>
+
+              <div className="min-w-0 sm:col-span-2 sm:border-t sm:border-border sm:pt-4 xl:col-span-1 xl:flex xl:flex-col xl:justify-center xl:border-l xl:border-t-0 xl:pl-4 xl:pt-0">
+                {foldLoading ? (
+                  <FoldOverviewSkeleton />
+                ) : (
+                  <FoldOverviewCard
+                    workspaces={workspaces}
+                    foldStatus={foldStatus}
+                    foldProjects={foldProjects}
+                  />
+                )}
+              </div>
+            </div>
+          </AnimatedHeight>
         </div>
 
         {/* Loading skeleton */}
@@ -718,12 +880,6 @@ export default function WorkspaceSelector() {
           <ProjectScopedEmptyState icon={FolderOpen} noun="workspaces" />
         )}
 
-        {/* Fold overview — kept as a small banner above the grid for surfaces with Fold configured. */}
-        {foldLoading && !(loading && workspaces.length === 0) && <FoldOverviewSkeleton />}
-        {!foldLoading && (
-          <FoldOverviewCard workspaces={workspaces} foldStatus={foldStatus} foldProjects={foldProjects} />
-        )}
-
         {!loading && filteredWorkspaces.length > 0 && (
           <>
             {pinnedWorkspaces.length > 0 && (
@@ -737,36 +893,22 @@ export default function WorkspaceSelector() {
 
             <section className="space-y-3">
               <div className="text-[11px] font-bold uppercase tracking-wider text-foreground">All workspaces</div>
-              {otherPaged.length === 0 ? (
+              {visibleOtherWorkspaces.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
                   {pinnedWorkspaces.length > 0 ? "All workspaces are pinned above." : "No workspaces to show."}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                  {otherPaged.map(renderWorkspaceRow)}
+                  {visibleOtherWorkspaces.map(renderWorkspaceRow)}
                 </div>
               )}
 
-              {otherTotalPages > 1 && (
-                <div className="flex items-center justify-center gap-4 pt-2">
-                  <button
-                    onClick={() => setPage((p) => Math.max(0, p - 1))}
-                    disabled={page === 0}
-                    className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-border bg-card hover:bg-accent text-muted-foreground disabled:opacity-40 transition-colors"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {page + 1} / {otherTotalPages}
-                  </span>
-                  <button
-                    onClick={() => setPage((p) => Math.min(otherTotalPages - 1, p + 1))}
-                    disabled={page >= otherTotalPages - 1}
-                    className="inline-flex items-center justify-center w-9 h-9 rounded-full border border-border bg-card hover:bg-accent text-muted-foreground disabled:opacity-40 transition-colors"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                </div>
+              {hasMoreWorkspaces && (
+                <div
+                  ref={workspaceSentinelRef}
+                  aria-hidden="true"
+                  className="h-px"
+                />
               )}
             </section>
           </>

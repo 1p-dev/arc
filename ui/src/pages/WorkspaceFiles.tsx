@@ -23,6 +23,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 
 type WorkspaceTab = "files" | "cloud" | "knowledge" | "projects";
 
@@ -291,9 +292,8 @@ export default function WorkspaceFiles() {
         </div>
 
         {/* Tabs — same underline style as the Automations hub */}
-        <div className="flex items-center border-b border-border overflow-x-auto scrollbar-none">
+        <ResponsiveTabHeader className="bg-transparent px-0 sm:px-0">
           {WORKSPACE_TABS.filter((t) => projectsEnabled || t.key !== "projects").map((t) => {
-            const isActive = tab === t.key;
             const badge =
               t.key === "cloud" && failingMounts > 0
                 ? <span className="text-destructive">{failingMounts}</span>
@@ -301,20 +301,17 @@ export default function WorkspaceFiles() {
                   ? <span className="text-muted-foreground">{mountCount}</span>
                   : null;
             return (
-              <button
+              <ResponsiveTab
                 key={t.key}
-                type="button"
+                active={tab === t.key}
                 onClick={() => setTab(t.key)}
-                className={`shrink-0 flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-                  isActive ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"
-                }`}
               >
                 {t.label}
                 {badge}
-              </button>
+              </ResponsiveTab>
             );
           })}
-        </div>
+        </ResponsiveTabHeader>
 
         {/* Files — kept mounted (hidden) across tab switches so browse state,
             selection, and the preview pane survive a trip to another tab. */}

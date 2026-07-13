@@ -11,6 +11,7 @@ import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FlaskConical } from "lucide-react";
 import PageShell from "@/components/PageShell";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import FlowRunsTable from "@/pages/flows/FlowRunsTable";
 import FlowLibraryTable from "@/pages/flows/FlowLibraryTable";
@@ -98,24 +99,20 @@ export default function FlowRuns() {
     <PageShell maxWidth="full"
       fullBleedHeader
       stickyHeader={
-        <div className="flex items-center gap-1.5 px-6 py-3 overflow-x-auto scrollbar-none">
+        <ResponsiveTabHeader>
           {TAB_ORDER.map((value) => {
             const isActive = tab === value;
             return (
-              <button
+              <ResponsiveTab
                 key={value}
+                active={isActive}
                 onClick={() => setTab(value)}
-                className={`px-4 py-1.5 rounded-full text-sm font-semibold transition-colors whitespace-nowrap ${
-                  isActive
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                }`}
               >
                 {TAB_LABELS[value]}
-              </button>
+              </ResponsiveTab>
             );
           })}
-        </div>
+        </ResponsiveTabHeader>
       }
     >
       <div className="mb-4 flex items-start gap-2.5 rounded-lg border border-[hsl(var(--status-info)/0.3)] bg-[hsl(var(--status-info)/0.1)] px-4 py-2.5">

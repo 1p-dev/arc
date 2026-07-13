@@ -325,7 +325,7 @@ export default function SystemResources() {
 
   if (connected && features && !capable) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="space-y-6">
           <PageHeader
             icon={Cpu}
@@ -352,7 +352,7 @@ export default function SystemResources() {
   // sample…" forever — a misleading loading state for a real configuration.
   if (connected && capable && data && !data.available) {
     return (
-      <PageShell>
+      <PageShell maxWidth="full">
         <div className="space-y-6">
           <PageHeader
             icon={Cpu}
@@ -377,7 +377,7 @@ export default function SystemResources() {
   // ---- happy path ----------------------------------------------------------
 
   return (
-    <PageShell>
+    <PageShell maxWidth="full">
       <div className="space-y-6">
         <PageHeader
           icon={Cpu}

@@ -12,6 +12,7 @@ import { deriveJobState, isActiveJobStateKey, isActuallyRunning } from "@/lib/jo
 import { JobStateBadge } from "@/components/JobStateBadge";
 import { useProject } from "@/contexts/ProjectContext";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 
 /*
  * Jobs list — Figma `Desktop JOBS / All-jobs` frame.
@@ -334,55 +335,34 @@ export default function JobSelector() {
   }
 
   const stickyHeader = (
-    <div className="pt-4 pb-4">
-      <div className="flex items-center gap-1.5">
-        {visibleTabs.map((tab) => {
-          const isActive = filter === tab.key;
-          const count = tabCounts[tab.key];
-          const isEmpty = count === 0;
-          // Empty + not-currently-selected -> mute the chip (lower contrast,
-          // dim count pill, suppress hover lift). Still clickable so the
-          // operator can confirm "nothing here" rather than wondering why
-          // a tab is missing.
-          const baseClasses = isActive
-            ? "bg-primary text-primary-foreground shadow-sm"
-            : isEmpty
-              ? "text-muted-foreground/50 hover:text-muted-foreground hover:bg-accent/50"
-              : "text-muted-foreground hover:text-foreground hover:bg-accent";
-          return (
-            <button
-              key={tab.key}
-              onClick={() => { setFilter(tab.key); setPage(0); }}
-              className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full text-sm font-medium transition-colors ${baseClasses}`}
-            >
-              {tab.label}
-              <span
-                className={`text-[11px] px-1.5 py-px rounded-full font-medium ${
-                  isActive
-                    ? "bg-white/15 text-primary-foreground"
-                    : isEmpty
-                      ? "bg-muted/40 text-muted-foreground/60"
-                      : "bg-muted text-muted-foreground"
-                }`}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
-        {total > 0 && (
-          <span className="ml-auto text-xs text-muted-foreground">
-            {total} job{total !== 1 ? "s" : ""}
-          </span>
-        )}
-      </div>
-    </div>
+    <ResponsiveTabHeader
+      actions={total > 0 ? (
+        <span className="text-xs text-muted-foreground">
+          {total} job{total !== 1 ? "s" : ""}
+        </span>
+      ) : undefined}
+    >
+      {visibleTabs.map((tab) => {
+        const count = tabCounts[tab.key];
+        return (
+          <ResponsiveTab
+            key={tab.key}
+            active={filter === tab.key}
+            muted={count === 0}
+            onClick={() => { setFilter(tab.key); setPage(0); }}
+          >
+            {tab.label}
+            <span className="text-[11px] tabular-nums opacity-70">{count}</span>
+          </ResponsiveTab>
+        );
+      })}
+    </ResponsiveTabHeader>
   );
 
   /* ------------------------ Two-column All view ------------------------ */
   if (filter === "all" && !search && activeNow.length > 0) {
     return (
-      <PageShell maxWidth="full" stickyHeader={stickyHeader}>
+      <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* LEFT — ACTIVE NOW */}
           <div className="space-y-3">
@@ -412,7 +392,7 @@ export default function JobSelector() {
 
   /* --------------------- Single-column filtered view -------------------- */
   return (
-    <PageShell maxWidth="full" stickyHeader={stickyHeader}>
+    <PageShell maxWidth="full" stickyHeader={stickyHeader} fullBleedHeader>
       <div className="space-y-3">
         {visibleJobs.length === 0 && !loading && (() => {
           // Tab-aware friendly empty state. Search beats the tab message --

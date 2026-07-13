@@ -1,36 +1,187 @@
 /* eslint-disable react-refresh/only-export-components */
+import type { ComponentProps, KeyboardEvent, MouseEvent, ReactNode } from "react";
+import { X } from "lucide-react";
 import { useTheme } from "next-themes";
-import { Toaster as Sonner, toast } from "sonner";
+import { Toaster as Sonner, toast, type ExternalToast } from "sonner";
+import { Button, type ButtonProps } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
-type ToasterProps = React.ComponentProps<typeof Sonner>;
+type ToasterProps = ComponentProps<typeof Sonner>;
+type ToastTone = "default" | "warning" | "destructive";
+
+interface ToastCardAction {
+  label: ReactNode;
+  onClick: () => void;
+  icon?: ReactNode;
+  variant?: ButtonProps["variant"];
+}
+
+interface ToastCardControl {
+  label: string;
+  onClick: () => void;
+}
+
+interface ToastCardProps {
+  title: ReactNode;
+  description?: ReactNode;
+  icon?: ReactNode;
+  tone?: ToastTone;
+  role?: "alert" | "status";
+  action?: ToastCardAction;
+  closeAction?: ToastCardControl;
+  onClick?: () => void;
+  progress?: ReactNode;
+  descriptionClassName?: string;
+  className?: string;
+}
+
+const toneClassNames: Record<ToastTone, string> = {
+  default: "text-muted-foreground",
+  warning: "text-amber-500",
+  destructive: "text-destructive",
+};
+
+/**
+ * Removes Sonner's own surface when a notification needs richer content.
+ * ToastCard then supplies the same visual surface as ordinary Sonner toasts.
+ */
+const CUSTOM_TOAST_OPTIONS = {
+  unstyled: true,
+  classNames: {
+    toast: "!border-0 !bg-transparent !p-0 !shadow-none",
+  },
+} satisfies ExternalToast;
+
+/** Shared surface for enhanced notifications with actions, controls or progress. */
+function ToastCard({
+  title,
+  description,
+  icon,
+  tone = "default",
+  role = "status",
+  action,
+  closeAction,
+  onClick,
+  progress,
+  descriptionClassName,
+  className,
+}: ToastCardProps) {
+  const runControl = (event: MouseEvent<HTMLButtonElement>, callback: () => void) => {
+    event.stopPropagation();
+    callback();
+  };
+
+  const activateFromKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!onClick || event.target !== event.currentTarget) return;
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    onClick();
+  };
+
+  return (
+    <div
+      role={role}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={activateFromKeyboard}
+      className={cn(
+        "relative flex w-[min(360px,86vw)] items-start gap-3 overflow-hidden rounded-lg border border-border bg-background p-4 text-foreground shadow-lg shadow-black/10 dark:shadow-black/30",
+        (closeAction || onClick) && "pr-10",
+        onClick && "cursor-pointer",
+        className,
+      )}
+    >
+      {icon ? (
+        <div
+          aria-hidden="true"
+          className={cn("mt-0.5 shrink-0 [&>svg]:h-5 [&>svg]:w-5", toneClassNames[tone])}
+        >
+          {icon}
+        </div>
+      ) : null}
+
+      <div className="min-w-0 flex-1">
+        <div className="text-sm font-medium text-foreground">{title}</div>
+        {description ? (
+          <div className={cn("mt-0.5 text-sm text-muted-foreground", descriptionClassName)}>
+            {description}
+          </div>
+        ) : null}
+        {action ? (
+          <Button
+            type="button"
+            variant={action.variant ?? "default"}
+            size="sm"
+            className="mt-3 h-8 rounded-md px-3 text-xs"
+            onClick={(event) => runControl(event, action.onClick)}
+          >
+            {action.icon}
+            {action.label}
+          </Button>
+        ) : null}
+      </div>
+
+      {closeAction ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="square"
+          aria-label={closeAction.label}
+          className="absolute right-1.5 top-1.5 h-7 w-7 rounded-md text-muted-foreground shadow-none hover:bg-muted hover:text-foreground"
+          onClick={(event) => runControl(event, closeAction.onClick)}
+        >
+          <X />
+        </Button>
+      ) : null}
+
+      {progress}
+    </div>
+  );
+}
+
+function dismissCloseableToastFromSurface(event: MouseEvent<HTMLDivElement>): void {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (window.getSelection()?.toString()) return;
+  if (target.closest("button, a, input, textarea, select, [role='button'], [contenteditable='true']")) {
+    return;
+  }
+
+  const toastElement = target.closest("[data-sonner-toast]");
+  toastElement?.querySelector<HTMLButtonElement>("[data-close-button]")?.click();
+}
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme = "system" } = useTheme();
 
   return (
-    <Sonner
-      theme={theme as ToasterProps["theme"]}
-      // Always lay toasts out at their real height. With the default collapsed
-      // stack, a taller-than-assumed toast (e.g. the gateway-reconnected one with
-      // a Reload button) jumps to its true position on hover. expand avoids that.
-      expand
-      // Top-right, away from the composer and the scroll-to-bottom pill: the
-      // default bottom-right sat directly over the lower-right chat controls
-      // (#125). Global so every status notice keeps clear of the input area.
-      position="top-right"
-      className="toaster group"
-      toastOptions={{
-        classNames: {
-          toast:
-            "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
-          description: "group-[.toast]:text-muted-foreground",
-          actionButton: "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
-          cancelButton: "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
-        },
-      }}
-      {...props}
-    />
+    <div className="contents" onClick={dismissCloseableToastFromSurface}>
+      <Sonner
+        theme={theme as ToasterProps["theme"]}
+        // Always lay toasts out at their real height. With the default collapsed
+        // stack, a taller notification jumps to its true position on hover.
+        expand
+        // Top-right keeps notifications clear of the composer and chat controls.
+        position="top-right"
+        className="toaster group"
+        toastOptions={{
+          classNames: {
+            toast:
+              "group toast group-[.toaster]:rounded-lg group-[.toaster]:border group-[.toaster]:border-border group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:shadow-lg group-[.toaster]:shadow-black/10 dark:group-[.toaster]:shadow-black/30",
+            description: "group-[.toast]:text-muted-foreground",
+            closeButton:
+              "group-[.toast]:border-border group-[.toast]:bg-background group-[.toast]:text-muted-foreground group-[.toast]:shadow-sm",
+            actionButton:
+              "group-[.toast]:rounded-md group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
+            cancelButton:
+              "group-[.toast]:rounded-md group-[.toast]:bg-muted group-[.toast]:text-muted-foreground",
+          },
+        }}
+        {...props}
+      />
+    </div>
   );
 };
 
-export { Toaster, toast };
+export { CUSTOM_TOAST_OPTIONS, ToastCard, Toaster, toast };
+export type { ToastCardAction, ToastCardControl, ToastCardProps };

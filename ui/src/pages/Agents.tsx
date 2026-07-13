@@ -1,4 +1,4 @@
-import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, ChevronDown, FolderOpen, Users } from "lucide-react";
+import { MessageCircle, Loader2, Plus, ChevronLeft, ChevronRight, FolderOpen, Users } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { RowActionsContextMenu, type RowAction } from "@/components/RowActionsMenu";
@@ -21,6 +21,7 @@ import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
+import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -146,39 +147,21 @@ function TabPill({
   isDragging?: boolean;
 }) {
   return (
-    <button
+    <ResponsiveTab
+      active={active}
       onClick={onClick}
-      className={`inline-flex items-center gap-1 sm:gap-1.5 rounded-full px-2 sm:px-3 py-1 sm:py-1.5 text-xs sm:text-[13px] font-medium transition-colors whitespace-nowrap ${
+      className={`-mb-px gap-1.5 px-0 py-3 text-sm sm:px-0 sm:py-3 sm:text-sm ${
         active
-          ? "bg-primary text-primary-foreground shadow-sm"
-          : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-      } ${isDragging ? "opacity-70 shadow-md" : ""}`}
+          ? "border-brand-icon font-bold text-foreground"
+          : "border-transparent font-medium text-muted-foreground hover:text-foreground"
+      } ${isDragging ? "bg-card opacity-70 shadow-md" : ""}`}
     >
       {label}
-      <span className={`text-[10px] sm:text-[11px] tabular-nums ${active ? "text-primary-foreground/70" : "text-muted-foreground/50"}`}>
+      <span className={`text-[10px] tabular-nums ${active ? "text-brand-icon" : "text-muted-foreground/50"}`}>
         {count}
       </span>
-    </button>
+    </ResponsiveTab>
   );
-}
-// Overflow detection hook
-
-function useOverflow(deps: unknown[]) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [overflowing, setOverflowing] = useState(false);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const check = () => setOverflowing(el.scrollWidth > el.clientWidth + 2);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
-
-  return { containerRef, overflowing };
 }
 // Main page
 
@@ -195,8 +178,7 @@ export default function Agents() {
   const { tags: allTags, refetch: refetchTags } = useAllTags();
   const [activeTab, setActiveTab] = useState("All");
   const [page, setPage] = useState(0);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef<HTMLDivElement>(null);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   // Stops a context-menu-dismissing click from also opening the card's agent.
   const menuClosedAtRef = useRef(0);
 
@@ -230,20 +212,6 @@ export default function Agents() {
     return map;
   }, [sorted]);
 
-  // Full tab list for the overflow dropdown
-  const allTabItems = useMemo(() => {
-    const items: { key: string; label: string; count: number }[] = [
-      { key: "All", label: "All", count: sorted.length },
-    ];
-    for (const t of allTags) {
-      items.push({ key: t.tag, label: t.tag, count: tagCountFromAgents.get(t.tag) ?? (projectsEnabled ? 0 : t.agentCount) });
-    }
-    if (untaggedCount > 0) {
-      items.push({ key: "Untagged", label: "Untagged", count: untaggedCount });
-    }
-    return items;
-  }, [sorted.length, allTags, untaggedCount, tagCountFromAgents, projectsEnabled]);
-
   // Filter by active tab
   const visible = useMemo(() => {
     if (activeTab === "All") return sorted;
@@ -274,19 +242,6 @@ export default function Agents() {
     if (!allTags.some((t) => t.tag === activeTab)) setActiveTab("All");
   }, [allTags, activeTab]);
 
-  // Overflow detection
-  const { containerRef, overflowing } = useOverflow([allTags, sorted.length, untaggedCount]);
-
-  // Close "more" dropdown on outside click
-  useEffect(() => {
-    if (!moreOpen) return;
-    const handler = (e: MouseEvent) => {
-      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [moreOpen]);
-
   // Drag reorder handler
   const handleTabDragEnd = useCallback(
     (result: DropResult) => {
@@ -299,6 +254,17 @@ export default function Agents() {
     [allTags, gw, refetchTags],
   );
 
+  const startNewAgent = useCallback(async () => {
+    const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
+    resetChat();
+    try {
+      await gw.request("forge.session.activate", { sessionKey });
+    } catch {
+      // Best effort. The forge page also retries activation on mount.
+    }
+    navigate(`/chat/${sessionKey.replaceAll(":", "/")}?forge=gallery`);
+  }, [gw, navigate, resetChat]);
+
   return (
     <PageShell maxWidth="full">
       <div className="space-y-6">
@@ -310,9 +276,43 @@ export default function Agents() {
       />
 
       {/* Tab bar */}
-      <div className="flex items-center gap-3">
+      <ResponsiveTabHeader
+        className="bg-transparent px-0 sm:px-0"
+        actions={(
+          <button
+            type="button"
+            onClick={() => void startNewAgent()}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
+          >
+            <Plus className="h-3.5 w-3.5" strokeWidth={2.5} />
+            New agent
+          </button>
+        )}
+        collapsedActions={(
+          <TabHeaderOverflow
+            label="Agent actions"
+            open={mobileActionsOpen}
+            onOpenChange={setMobileActionsOpen}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setMobileActionsOpen(false);
+                void startNewAgent();
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              New agent
+            </button>
+          </TabHeaderOverflow>
+        )}
+        onActionsCollapsedChange={(collapsed) => {
+          if (!collapsed) setMobileActionsOpen(false);
+        }}
+      >
         <DragDropContext onDragEnd={handleTabDragEnd}>
-          <div ref={containerRef} className="flex items-center gap-1 sm:gap-2 overflow-hidden min-w-0 flex-1">
+          <div className="flex items-stretch gap-5 sm:gap-8">
             {/* Fixed: All tab */}
             <TabPill active={activeTab === "All"} label="All" count={sorted.length} onClick={() => setActiveTab("All")} />
 
@@ -322,7 +322,7 @@ export default function Agents() {
                 <div
                   ref={provided.innerRef}
                   {...provided.droppableProps}
-                  className="flex items-center gap-2"
+                  className="flex items-center gap-5 sm:gap-8"
                 >
                   {allTags.map((t, index) => (
                     <Draggable key={t.tag} draggableId={t.tag} index={index}>
@@ -354,56 +354,7 @@ export default function Agents() {
             )}
           </div>
         </DragDropContext>
-
-        {/* Overflow dropdown */}
-        {overflowing && (
-          <div className="relative shrink-0" ref={moreRef}>
-            <button
-              onClick={() => setMoreOpen(!moreOpen)}
-              className="inline-flex items-center gap-1 rounded-full px-2 sm:px-2.5 py-1 sm:py-1.5 text-xs sm:text-[13px] font-medium bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-            >
-              More
-              <ChevronDown className={`w-3 h-3 sm:w-3.5 sm:h-3.5 transition-transform ${moreOpen ? "rotate-180" : ""}`} />
-            </button>
-            {moreOpen && (
-              <div className="absolute right-0 top-full mt-1.5 z-50 w-48 rounded-lg border border-border bg-popover shadow-lg py-1">
-                {allTabItems.map((item) => (
-                  <button
-                    key={item.key}
-                    onClick={() => { setActiveTab(item.key); setMoreOpen(false); }}
-                    className={`w-full flex items-center justify-between px-3 py-1.5 text-xs transition-colors ${
-                      activeTab === item.key
-                        ? "text-primary bg-primary/5 font-medium"
-                        : "text-foreground hover:bg-accent/50"
-                    }`}
-                  >
-                    <span className="truncate">{item.label}</span>
-                    <span className="text-[10px] text-muted-foreground/50 tabular-nums ml-2">{item.count}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        <button
-          onClick={async () => {
-            const sessionKey = `agent:main:aa:${crypto.randomUUID()}`;
-            resetChat();
-            try {
-              await gw.request("forge.session.activate", { sessionKey });
-            } catch {
-              // Best effort. The forge page also retries activation on mount.
-            }
-            navigate(`/chat/${sessionKey.replaceAll(":", "/")}?forge=gallery`);
-          }}
-          className="inline-flex items-center gap-1 sm:gap-2 px-2.5 sm:px-5 py-1.5 sm:py-2.5 text-xs sm:text-sm font-semibold rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0 shadow-sm"
-        >
-          <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4" strokeWidth={2.5} />
-          <span className="hidden sm:inline">New Agent</span>
-          <span className="sm:hidden">New</span>
-        </button>
-      </div>
+      </ResponsiveTabHeader>
 
       {loading && agents.length === 0 && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground py-8 justify-center">

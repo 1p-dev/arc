@@ -6,6 +6,7 @@ import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import PageShell from "@/components/PageShell";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { BrandingSettingsForm } from "@/components/branding/BrandingSettingsForm";
 import { loadConfig, saveConfig, defaultConfig } from "@/gateway/settings";
 import { useGateway, useGatewayStatus, useServerInfo } from "@/gateway/hooks";
@@ -414,24 +415,20 @@ export default function Settings() {
   const documentsByType = Object.entries(searchStatus?.documents?.byType ?? {});
   const recentRuns = searchStatus?.runs?.recent ?? [];
   const stickyHeader = (
-    <div className="flex items-center border-b border-border bg-card px-2 sm:px-4 overflow-x-auto scrollbar-none">
+    <ResponsiveTabHeader>
       {settingsTabs.filter(isTabVisible).map((tab) => {
         const isActive = activeTab === tab;
         return (
-          <button
+          <ResponsiveTab
             key={tab}
+            active={isActive}
             onClick={() => setActiveTab(tab)}
-            className={`shrink-0 flex items-center gap-1.5 px-2.5 sm:px-4 py-2 sm:py-2.5 text-xs sm:text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${
-              isActive
-                ? "border-primary text-primary"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
           >
             {TAB_LABELS[tab] ?? tab}
-          </button>
+          </ResponsiveTab>
         );
       })}
-    </div>
+    </ResponsiveTabHeader>
   );
 
   return (

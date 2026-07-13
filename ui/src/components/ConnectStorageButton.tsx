@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Cloud, Database, Loader2, Server, TerminalSquare, X } from "lucide-react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { useJobsApi } from "@/gateway/jobsApi";
 import { useOAuthConnect } from "@/hooks/useOAuthConnect";
 import { providerLabel } from "@/components/workspace/cloudMountPaths";
 import FormConnectModal from "@/components/workspace/FormConnectModal";
+import { cn } from "@/lib/utils";
 
 interface ConnectStorageButtonProps {
   /** Legacy: tie the remote to a specific job. */
@@ -26,6 +27,7 @@ interface ConnectStorageButtonProps {
    */
   onRemoteConnected?: (remote: WorkspaceRemote) => void;
   className?: string;
+  buttonRef?: Ref<HTMLButtonElement>;
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +243,7 @@ function ServicePickerModal({
 // Main button — the trigger that opens the service-picker modal.
 // ---------------------------------------------------------------------------
 
-export default function ConnectStorageButton({ jobId, onConnected, onRemoteConnected, className }: ConnectStorageButtonProps) {
+export default function ConnectStorageButton({ jobId, onConnected, onRemoteConnected, className, buttonRef }: ConnectStorageButtonProps) {
   const api = useJobsApi();
   const { connect } = useOAuthConnect();
   const [open, setOpen] = useState(false);
@@ -340,9 +342,13 @@ export default function ConnectStorageButton({ jobId, onConnected, onRemoteConne
   return (
     <>
       <button
+        ref={buttonRef}
         type="button"
         onClick={() => setOpen(true)}
-        className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50 ${className ?? ""}`}
+        className={cn(
+          "inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground font-semibold text-sm hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-50",
+          className,
+        )}
         disabled={Boolean(connecting)}
       >
         {connecting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Cloud className="h-4 w-4" />}

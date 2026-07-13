@@ -161,9 +161,9 @@
     --accent-foreground: 40 10% 94%;
     --destructive: 0 62% 30%;
     --destructive-foreground: 40 10% 94%;
-    /* Nudged toward the card surface (220 18% 10%) so default panel
-       borders read softer; inputs keep the stronger tone. */
-    --border: 220 12% 16%;
+    /* Keep default borders close to the card surface so dark-mode panels
+       have a deeper, quieter outline; inputs retain the stronger tone. */
+    --border: 220 12% 12%;
     --input: 220 12% 18%;
     --ring: 197 100% 50%;
     --sidebar-background: 220 18% 8%;
@@ -172,7 +172,7 @@
     --sidebar-primary-foreground: 220 20% 10%;
     --sidebar-accent: 220 12% 14%;
     --sidebar-accent-foreground: 40 10% 94%;
-    --sidebar-border: 220 12% 16%;
+    --sidebar-border: 220 12% 12%;
     --sidebar-ring: 197 100% 50%;
     --highlight: oklch(0.852 0.199 91.936);
     --brand: oklch(0.707 0.165 254.624);

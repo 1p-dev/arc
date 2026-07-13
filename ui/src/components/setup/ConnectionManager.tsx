@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { TriangleAlert } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/components/ui/sonner";
 import { OfflineReadingModeContext } from "@/contexts/OfflineReadingModeContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { isConfigured, loadConfig } from "@/gateway/settings";
@@ -146,14 +145,13 @@ function useGatewayDowntimeToast(show: boolean): void {
       return;
     }
 
-    toast.custom(() => <GatewayDowntimeToast />, {
+    toast.warning("Easy is currently offline", {
       id: GATEWAY_DOWNTIME_TOAST,
       duration: Number.POSITIVE_INFINITY,
       dismissible: false,
-      unstyled: true,
-      classNames: {
-        toast: "!border-0 !bg-transparent !p-0 !shadow-none",
-      },
+      closeButton: false,
+      description:
+        "You can read this page, but links and actions will not work until Easy is back online.",
     });
   }, [show]);
 
@@ -162,26 +160,6 @@ function useGatewayDowntimeToast(show: boolean): void {
       toast.dismiss(GATEWAY_DOWNTIME_TOAST);
     },
     [],
-  );
-}
-
-function GatewayDowntimeToast() {
-  return (
-    <div
-      role="alert"
-      className="flex w-[min(360px,86vw)] items-start gap-3 rounded-lg border border-border bg-background p-4 shadow-lg shadow-black/10 dark:shadow-black/30"
-    >
-      <TriangleAlert
-        aria-hidden="true"
-        className="mt-0.5 h-5 w-5 shrink-0 text-amber-500"
-      />
-      <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-foreground">Easy is currently offline</div>
-        <div className="mt-0.5 text-sm text-muted-foreground">
-          You can read this page, but links and actions will not work until Easy is back online.
-        </div>
-      </div>
-    </div>
   );
 }
 

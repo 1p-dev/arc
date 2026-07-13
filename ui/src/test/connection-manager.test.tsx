@@ -1,6 +1,5 @@
 /** @vitest-environment jsdom */
 
-import type { ReactElement } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionManager } from "@/components/setup/ConnectionManager";
@@ -17,7 +16,7 @@ const mocks = vi.hoisted(() => ({
     disconnect: vi.fn(),
   },
   toast: {
-    custom: vi.fn(),
+    warning: vi.fn(),
     dismiss: vi.fn(),
   },
 }));
@@ -39,7 +38,7 @@ vi.mock("@/components/setup/OnboardingGate", () => ({
   }),
 }));
 
-vi.mock("sonner", () => ({ toast: mocks.toast }));
+vi.mock("sonner", () => ({ Toaster: () => null, toast: mocks.toast }));
 
 function settleConnectionCard(): void {
   act(() => {
@@ -74,7 +73,7 @@ describe("ConnectionManager", () => {
     mocks.hasModels = true;
     mocks.gateway.connect.mockReset();
     mocks.gateway.disconnect.mockReset();
-    mocks.toast.custom.mockReset();
+    mocks.toast.warning.mockReset();
     mocks.toast.dismiss.mockReset();
   });
 
@@ -104,34 +103,16 @@ describe("ConnectionManager", () => {
       "border-[12px]",
       "border-destructive",
     );
-    expect(mocks.toast.custom).toHaveBeenCalledTimes(1);
-
-    const [renderToast, options] = mocks.toast.custom.mock.calls[0] as [
-      () => ReactElement,
-      Record<string, unknown>,
-    ];
-    expect(options).toMatchObject({
-      id: "gateway-downtime",
-      duration: Number.POSITIVE_INFINITY,
-      dismissible: false,
-      unstyled: true,
-      classNames: {
-        toast: "!border-0 !bg-transparent !p-0 !shadow-none",
-      },
-    });
-
-    render(renderToast());
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveClass(
-      "rounded-lg",
-      "bg-background",
-      "shadow-lg",
-      "shadow-black/10",
-      "dark:shadow-black/30",
-    );
-    expect(alert).toHaveTextContent("Easy is currently offline");
-    expect(alert).toHaveTextContent(
-      "You can read this page, but links and actions will not work until Easy is back online.",
+    expect(mocks.toast.warning).toHaveBeenCalledWith(
+      "Easy is currently offline",
+      expect.objectContaining({
+        id: "gateway-downtime",
+        duration: Number.POSITIVE_INFINITY,
+        dismissible: false,
+        closeButton: false,
+        description:
+          "You can read this page, but links and actions will not work until Easy is back online.",
+      }),
     );
 
     mocks.toast.dismiss.mockClear();
@@ -160,6 +141,6 @@ describe("ConnectionManager", () => {
     expect(screen.getByRole("heading", { name: "Connecting" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Continue reading" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-    expect(mocks.toast.custom).not.toHaveBeenCalled();
+    expect(mocks.toast.warning).not.toHaveBeenCalled();
   });
 });
