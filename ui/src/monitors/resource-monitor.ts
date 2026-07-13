@@ -52,6 +52,18 @@ export abstract class ResourceMonitor<T> {
     payload: unknown,
   ): T | null;
 
+  /**
+   * Runs after a successful fetch has been published. Subclasses can use this
+   * for best-effort enrichment that must not hold up the primary state.
+   */
+  protected onDataLoaded(_data: T, _previous: T | null, _gw: GatewayClient): void {}
+
+  /** Publish a derived update from asynchronous, best-effort enrichment. */
+  protected updateData(update: (current: T) => T): void {
+    if (this._data === null) return;
+    this.setData(update(this._data));
+  }
+
   // -- lifecycle ------------------------------------------------------------
 
   start(gateway: GatewayClient): void {
@@ -143,7 +155,9 @@ export abstract class ResourceMonitor<T> {
     this._error = null;
     try {
       const data = await this.fetchData(gw);
+      const previous = this._data;
       this.setData(data);
+      this.onDataLoaded(data, previous, gw);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this._error = message;
