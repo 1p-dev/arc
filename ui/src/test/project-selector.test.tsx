@@ -144,7 +144,7 @@ describe("ProjectSelector", () => {
     const scrim = screen.getByTestId("header-menu-scrim");
     expect(scrim).toHaveClass(
       "top-[var(--topbar-height)]",
-      "bg-black/20",
+      "bg-black/[0.16]",
       "opacity-0",
       "delay-100",
       "group-has-[[data-state=open]]/header:opacity-100",
