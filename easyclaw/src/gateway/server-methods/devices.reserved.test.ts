@@ -12,8 +12,9 @@ const mocks = vi.hoisted(() => ({
   summarizeDeviceTokens: vi.fn(() => ({})),
 }));
 
-vi.mock("../../infra/device-identity.js", () => ({
-  loadOrCreateDeviceIdentity: mocks.loadOrCreateDeviceIdentity,
+vi.mock("../../infra/canonical-gateway-device.js", () => ({
+  EASY_INTERNAL_NETWORK_DEVICE_NAME: "Easy Internal Network",
+  resolveCanonicalGatewayDeviceIdentity: mocks.loadOrCreateDeviceIdentity,
 }));
 
 vi.mock("../../infra/device-pairing.js", () => ({
@@ -66,7 +67,15 @@ describe("reserved gateway device", () => {
     mocks.listDevicePairing.mockResolvedValue({
       pending: [],
       paired: [
-        { deviceId: RESERVED_DEVICE_ID, tokens: {}, createdAtMs: 1, approvedAtMs: 1 },
+        {
+          deviceId: RESERVED_DEVICE_ID,
+          displayName: "node",
+          platform: "linux",
+          deviceFamily: "server",
+          tokens: {},
+          createdAtMs: 1,
+          approvedAtMs: 1,
+        },
         { deviceId: "browser-device", tokens: {}, createdAtMs: 1, approvedAtMs: 1 },
       ],
     });
@@ -78,12 +87,21 @@ describe("reserved gateway device", () => {
       {
         pending: [],
         paired: [
-          expect.objectContaining({ deviceId: RESERVED_DEVICE_ID, reserved: true }),
+          expect.objectContaining({
+            deviceId: RESERVED_DEVICE_ID,
+            displayName: "Easy Internal Network",
+            reserved: true,
+          }),
           expect.objectContaining({ deviceId: "browser-device", reserved: false }),
         ],
       },
       undefined,
     );
+    const payload = respond.mock.calls[0]?.[1] as {
+      paired: Array<Record<string, unknown>>;
+    };
+    expect(payload.paired[0]).not.toHaveProperty("platform");
+    expect(payload.paired[0]).not.toHaveProperty("deviceFamily");
   });
 
   it("refuses to remove the reserved gateway identity", async () => {

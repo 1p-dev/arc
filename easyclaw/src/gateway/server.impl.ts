@@ -36,6 +36,7 @@ import { resolveConfigPath } from "../config/paths.js";
 import { applyPluginAutoEnable } from "../config/plugin-auto-enable.js";
 import { resolveMainSessionKey } from "../config/sessions.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
+import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import {
   ensureControlUiAssetsBuilt,
   isPackageProvenControlUiRootSync,
@@ -616,6 +617,16 @@ export async function startGatewayServer(
     });
     log.warn(
       `gateway: matrix install path warning:\n${lines.map((entry) => `- ${entry}`).join("\n")}`,
+    );
+  }
+
+  // The canonical key is the reserved "Easy Internal Network" device shown
+  // in Settings. Reconcile it on every boot so fresh and upgraded tenants are
+  // ready before plugin registration can start coordinator work.
+  const canonicalGatewayPairing = await ensureCanonicalGatewayDevicePairing();
+  if (canonicalGatewayPairing.changed) {
+    log.info(
+      `gateway: reconciled Easy Internal Network pairing (created=${canonicalGatewayPairing.created} revocationCleared=${canonicalGatewayPairing.revocationCleared} pendingCleared=${canonicalGatewayPairing.pendingRequestsCleared})`,
     );
   }
 

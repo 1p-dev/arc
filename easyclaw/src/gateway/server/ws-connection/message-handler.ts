@@ -2,6 +2,10 @@ import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import type { WebSocket } from "ws";
 import { loadConfig } from "../../../config/config.js";
+import {
+  EASY_INTERNAL_NETWORK_DEVICE_NAME,
+  isCanonicalGatewayDeviceId,
+} from "../../../infra/canonical-gateway-device.js";
 import { verifyDeviceBootstrapToken } from "../../../infra/device-bootstrap.js";
 import {
   deriveDeviceIdFromPublicKey,
@@ -714,6 +718,7 @@ export function attachGatewayWsMessageHandler(params: {
             resolvedAuth.mode,
           );
         if (device && devicePublicKey && !skipPairing) {
+          const isInternalNetworkDevice = isCanonicalGatewayDeviceId(device.id);
           const formatAuditList = (items: string[] | undefined): string => {
             if (!items || items.length === 0) {
               return "<none>";
@@ -740,9 +745,11 @@ export function attachGatewayWsMessageHandler(params: {
             );
           };
           const clientPairingMetadata = {
-            displayName: connectParams.client.displayName,
-            platform: connectParams.client.platform,
-            deviceFamily: connectParams.client.deviceFamily,
+            displayName: isInternalNetworkDevice
+              ? EASY_INTERNAL_NETWORK_DEVICE_NAME
+              : connectParams.client.displayName,
+            platform: isInternalNetworkDevice ? undefined : connectParams.client.platform,
+            deviceFamily: isInternalNetworkDevice ? undefined : connectParams.client.deviceFamily,
             clientId: connectParams.client.id,
             clientMode: connectParams.client.mode,
             role,
@@ -750,7 +757,10 @@ export function attachGatewayWsMessageHandler(params: {
             remoteIp: reportedClientIp,
           };
           const clientAccessMetadata = {
-            displayName: connectParams.client.displayName,
+            displayName: isInternalNetworkDevice
+              ? EASY_INTERNAL_NETWORK_DEVICE_NAME
+              : connectParams.client.displayName,
+            ...(isInternalNetworkDevice ? { platform: undefined, deviceFamily: undefined } : {}),
             clientId: connectParams.client.id,
             clientMode: connectParams.client.mode,
             role,
@@ -878,9 +888,9 @@ export function attachGatewayWsMessageHandler(params: {
             }
           } else {
             const claimedPlatform = connectParams.client.platform;
-            const pairedPlatform = paired.platform;
+            const pairedPlatform = isInternalNetworkDevice ? undefined : paired.platform;
             const claimedDeviceFamily = connectParams.client.deviceFamily;
-            const pairedDeviceFamily = paired.deviceFamily;
+            const pairedDeviceFamily = isInternalNetworkDevice ? undefined : paired.deviceFamily;
             const metadataPinning = resolvePinnedClientMetadata({
               claimedPlatform,
               claimedDeviceFamily,

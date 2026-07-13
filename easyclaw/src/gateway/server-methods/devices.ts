@@ -1,4 +1,8 @@
 import {
+  EASY_INTERNAL_NETWORK_DEVICE_NAME,
+  resolveCanonicalGatewayDeviceIdentity,
+} from "../../infra/canonical-gateway-device.js";
+import {
   approveDevicePairing,
   getPairedDevice,
   listDevicePairing,
@@ -10,7 +14,6 @@ import {
   rotateDeviceToken,
   summarizeDeviceTokens,
 } from "../../infra/device-pairing.js";
-import { loadOrCreateDeviceIdentity } from "../../infra/device-identity.js";
 import { normalizeDeviceAuthScopes } from "../../shared/device-auth.js";
 import { resolveMissingRequestedScope } from "../../shared/operator-scope-compat.js";
 import {
@@ -30,7 +33,7 @@ const DEVICE_TOKEN_ROTATION_DENIED_MESSAGE = "device token rotation denied";
 const RESERVED_DEVICE_MUTATION_DENIED_MESSAGE = "reserved system device cannot be revoked";
 
 function resolveReservedGatewayDeviceId(): string {
-  return loadOrCreateDeviceIdentity().deviceId;
+  return resolveCanonicalGatewayDeviceIdentity().deviceId;
 }
 
 function isReservedGatewayDevice(deviceId: string, reservedDeviceId: string): boolean {
@@ -42,10 +45,25 @@ function redactPairedDevice(
   reservedDeviceId: string,
 ) {
   const { tokens, approvedScopes: _approvedScopes, ...rest } = device;
+  const reserved = isReservedGatewayDevice(device.deviceId, reservedDeviceId);
+  if (reserved) {
+    const {
+      displayName: _displayName,
+      platform: _platform,
+      deviceFamily: _deviceFamily,
+      ...stableRest
+    } = rest;
+    return {
+      ...stableRest,
+      displayName: EASY_INTERNAL_NETWORK_DEVICE_NAME,
+      tokens: summarizeDeviceTokens(tokens), // secret-scan-ok -- summaries omit token values
+      reserved: true,
+    };
+  }
   return {
     ...rest,
     tokens: summarizeDeviceTokens(tokens),
-    reserved: isReservedGatewayDevice(device.deviceId, reservedDeviceId),
+    reserved: false,
   };
 }
 

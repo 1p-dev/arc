@@ -48,10 +48,11 @@ describe("loopback gateway fallback", () => {
       url: "ws://127.0.0.1:18789",
       token: "test-token",
       clientName: "gateway-client",
-      platform: "node",
+      clientDisplayName: "Easy Internal Network",
       mode: "backend",
       role: "operator",
     });
+    expect(gateway.options).not.toHaveProperty("platform");
     expect(gateway.options).not.toHaveProperty("deviceIdentity");
     expect(gateway.start).toHaveBeenCalledOnce();
 

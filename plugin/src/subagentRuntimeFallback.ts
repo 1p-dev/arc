@@ -159,8 +159,8 @@ export class LoopbackGatewayClient {
         token: this.options.token, // secret-scan-ok
         requestTimeoutMs: this.options.requestTimeoutMs,
         clientName: "gateway-client",
+        clientDisplayName: "Easy Internal Network",
         clientVersion: "0.1.0",
-        platform: "node",
         mode: "backend",
         role: "operator",
         scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals"],

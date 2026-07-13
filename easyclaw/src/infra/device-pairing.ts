@@ -2,6 +2,10 @@ import { randomUUID } from "node:crypto";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
 import {
+  deriveDeviceIdFromPublicKey,
+  normalizeDevicePublicKeyBase64Url,
+} from "./device-identity.js";
+import {
   createAsyncLock,
   pruneExpiredPending,
   readJsonFile,
@@ -78,6 +82,14 @@ export type PairedDevice = {
 export type DevicePairingList = {
   pending: DevicePairingPendingRequest[];
   paired: PairedDevice[];
+};
+
+export type ReconcileReservedDevicePairingResult = {
+  device: PairedDevice;
+  created: boolean;
+  changed: boolean;
+  revocationCleared: boolean;
+  pendingRequestsCleared: number;
 };
 
 export type ApproveDevicePairingResult =
@@ -350,6 +362,105 @@ function scopesWithinApprovedDeviceBaseline(params: {
     role: params.role,
     requestedScopes: params.scopes,
     allowedScopes: params.approvedScopes,
+  });
+}
+
+/**
+ * Reconcile a gateway-owned device identity without opening an auto-pair path
+ * for user devices. The caller must supply a device ID that matches the public
+ * key; only gateway startup calls this with its private on-disk identity.
+ */
+export async function reconcileReservedDevicePairing(params: {
+  deviceId: string;
+  publicKey: string;
+  displayName: string;
+  clientId: string;
+  clientMode: string;
+  role: string;
+  scopes: string[];
+  cachedToken?: string;
+  baseDir?: string;
+}): Promise<ReconcileReservedDevicePairingResult> {
+  const deviceId = normalizeDeviceId(params.deviceId);
+  const publicKey = normalizeDevicePublicKeyBase64Url(params.publicKey);
+  if (!deviceId || !publicKey || deriveDeviceIdFromPublicKey(publicKey) !== deviceId) {
+    throw new Error("reserved device identity does not match its public key");
+  }
+  const displayName = params.displayName.trim();
+  const clientId = params.clientId.trim();
+  const clientMode = params.clientMode.trim();
+  const role = normalizeRole(params.role);
+  const requiredScopes = normalizeDeviceAuthScopes(params.scopes);
+  if (!displayName || !clientId || !clientMode || !role || requiredScopes.length === 0) {
+    throw new Error("reserved device pairing metadata is incomplete");
+  }
+
+  return await withLock(async () => {
+    const state = await loadState(params.baseDir);
+    const existing = state.pairedByDeviceId[deviceId];
+    const now = Date.now();
+    const tokens = existing?.tokens ? { ...existing.tokens } : {}; // secret-scan-ok -- pairing token map
+    const existingToken = tokens[role]; // secret-scan-ok -- existing stored credential
+    const cachedToken = params.cachedToken?.trim(); // secret-scan-ok -- local cached credential
+    const tokenScopes = normalizeDeviceAuthScopes([
+      ...(existingToken?.scopes ?? []),
+      ...requiredScopes,
+    ]);
+    tokens[role] = {
+      ...existingToken,
+      token: existingToken?.token?.trim() || cachedToken || newToken(), // secret-scan-ok -- generated or existing credential
+      role,
+      scopes: tokenScopes,
+      createdAtMs: existingToken?.createdAtMs ?? now,
+      revokedAtMs: undefined,
+    };
+
+    const scopes = normalizeDeviceAuthScopes([...(existing?.scopes ?? []), ...requiredScopes]);
+    const approvedScopes = normalizeDeviceAuthScopes([
+      ...(existing?.approvedScopes ?? existing?.scopes ?? []),
+      ...requiredScopes,
+    ]);
+    const device: PairedDevice = {
+      ...existing,
+      deviceId,
+      publicKey,
+      displayName,
+      // This identity is shared by several internal callers. Their host
+      // metadata is diagnostic, not part of the identity's approval boundary.
+      platform: undefined,
+      deviceFamily: undefined,
+      clientId,
+      clientMode,
+      role,
+      roles: mergeRoles(existing?.roles, existing?.role, role),
+      scopes,
+      approvedScopes,
+      tokens,
+      createdAtMs: existing?.createdAtMs ?? now,
+      approvedAtMs: existing?.approvedAtMs ?? now,
+    };
+
+    let pendingRequestsCleared = 0;
+    for (const [requestId, pending] of Object.entries(state.pendingById)) {
+      if (normalizeDeviceId(pending.deviceId) === deviceId) {
+        delete state.pendingById[requestId];
+        pendingRequestsCleared += 1;
+      }
+    }
+    const revocationCleared = state.revokedDeviceIds.delete(deviceId);
+    const recordChanged = JSON.stringify(existing ?? null) !== JSON.stringify(device);
+    const changed = recordChanged || revocationCleared || pendingRequestsCleared > 0;
+    if (changed) {
+      state.pairedByDeviceId[deviceId] = device;
+      await persistState(state, params.baseDir);
+    }
+    return {
+      device,
+      created: !existing,
+      changed,
+      revocationCleared,
+      pendingRequestsCleared,
+    };
   });
 }
 

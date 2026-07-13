@@ -50,7 +50,7 @@ const PAGE_SIZE = 15;
 const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 
 function deviceLabel(d: PairedDevice): string {
-  if (d.reserved) return d.displayName || "Easy system device";
+  if (d.reserved) return d.displayName || "Easy Internal Network";
   return d.displayName || d.platform || `Device ${d.deviceId.slice(0, 8)}`;
 }
 
