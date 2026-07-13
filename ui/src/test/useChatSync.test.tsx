@@ -547,6 +547,161 @@ describe("useChatSync", () => {
     expect(JSON.stringify(messages.at(-1)?.content)).not.toContain("pre-interruption reasoning");
   });
 
+  it("keeps a completed live tool result when the durable call arrives first", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:durable-tool-call-before-result";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "start",
+          name: "context_search",
+          toolCallId: "completed-tool",
+          args: { query: "tool ordering" },
+        },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "context_search",
+          toolCallId: "completed-tool",
+          result: "search complete",
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("search complete");
+    });
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-tool-call",
+        messageSeq: 1,
+        message: {
+          role: "assistant",
+          content: [
+            {
+              type: "toolCall",
+              id: "completed-tool",
+              name: "context_search",
+              arguments: { query: "tool ordering" },
+            },
+          ],
+          timestamp: Date.now(),
+          __openclaw: { id: "durable-tool-call", seq: 1 },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      const durable = result.current.messages.find(
+        (message) => message.messageId === "durable-tool-call",
+      );
+      expect(JSON.stringify(durable?.content)).toContain("search complete");
+    });
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "durable-tool-result",
+        messageSeq: 2,
+        message: {
+          role: "toolResult",
+          toolCallId: "completed-tool",
+          toolName: "context_search",
+          content: "search complete",
+          timestamp: Date.now(),
+          __openclaw: { id: "durable-tool-result", seq: 2 },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      const durableCall = result.current.messages.find(
+        (message) => message.messageId === "durable-tool-call",
+      );
+      expect(durableCall?.content).toHaveLength(1);
+      expect(result.current.messages).toContainEqual(
+        expect.objectContaining({
+          role: "toolResult",
+          toolCallId: "completed-tool",
+        }),
+      );
+    });
+  });
+
+  it("marks a live tool complete even when its result has no payload", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:empty-tool-result";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "start",
+          name: "empty_result_tool",
+          toolCallId: "empty-result-tool",
+        },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "empty_result_tool",
+          toolCallId: "empty-result-tool",
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.messages[0]?.content).toEqual([
+        expect.objectContaining({
+          type: "tool_use",
+          id: "empty-result-tool",
+        }),
+        expect.objectContaining({
+          type: "tool_result",
+          tool_use_id: "empty-result-tool",
+          content: "",
+        }),
+      ]);
+    });
+  });
+
   it("repairs an unsequenced delivering push through the bounded cursor delta", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:unsequenced-steer-repair";

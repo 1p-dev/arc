@@ -82,13 +82,13 @@ function useMessageSegments(message: MessageState) {
         toolCallId: part.toolCallId,
         args: (part.args ?? {}) as Record<string, unknown>,
         result: part.result,
-        isRunning: !part.result && !part.isError && isRunning,
+        isRunning: part.result === undefined && !part.isError && isRunning,
       });
     } else if (part.type === "tool-call" && part.toolName === "todo") {
       segments.push({
         kind: "todo",
         result: part.result,
-        isRunning: !part.result && !part.isError && isRunning,
+        isRunning: part.result === undefined && !part.isError && isRunning,
       });
     } else if (part.type === "tool-call") {
       const actPart: ActivityPart = {
@@ -98,7 +98,7 @@ function useMessageSegments(message: MessageState) {
         args: part.args as Record<string, unknown> | undefined,
         result: part.result,
         isError: part.isError,
-        isRunning: !part.result && !part.isError && isRunning,
+        isRunning: part.result === undefined && !part.isError && isRunning,
       };
       const last = segments[segments.length - 1];
       if (last?.kind === "activity") {

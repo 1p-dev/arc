@@ -1264,11 +1264,15 @@ function buildStreamingMessage(
       name: tool.toolName,
       input: tool.args,
     });
-    if (tool.done && tool.result != null) {
+    if (tool.done) {
       blocks.push({
         type: "tool_result",
         tool_use_id: tool.toolCallId,
-        content: typeof tool.result === "string" ? tool.result : JSON.stringify(tool.result),
+        content: tool.result == null
+          ? ""
+          : typeof tool.result === "string"
+            ? tool.result
+            : JSON.stringify(tool.result),
         is_error: tool.isError,
       });
     }
@@ -4623,6 +4627,7 @@ export function useChatSync(
       .map((b) => b.text)
       .join("");
     const streamToolUseBlocks = streamBlocks.filter((b) => b.type === "tool_use");
+    const streamToolResultBlocks = streamBlocks.filter((b) => b.type === "tool_result");
 
     // If the overlay is empty (no text, no tools), skip it entirely
     if (!streamText && streamToolUseBlocks.length === 0) {
@@ -4668,24 +4673,41 @@ export function useChatSync(
       // Collect text from ALL server assistant messages (merged later by
       // convertToThreadMessages) to properly dedup the overlay.
       let allAssistantText = "";
-      const allToolIds = new Set<string>();
+      const allToolCallIds = new Set<string>();
+      const allToolResultIds = new Set<string>();
       for (const msg of transformedServer) {
-        if (msg.role !== "assistant") continue;
+        if (msg.role === "toolResult" && msg.toolCallId) {
+          allToolResultIds.add(msg.toolCallId);
+        }
         const blocks: ChatContentBlock[] = typeof msg.content === "string"
           ? [{ type: "text", text: msg.content }]
           : Array.isArray(msg.content)
             ? msg.content as ChatContentBlock[]
             : [];
         for (const b of blocks) {
-          if (b.type === "text" && b.text) allAssistantText += b.text;
-          if ((b.type === "tool_use" || b.type === "toolCall") && b.id) allToolIds.add(b.id);
+          if (msg.role === "assistant" && b.type === "text" && b.text) {
+            allAssistantText += b.text;
+          }
+          if ((b.type === "tool_use" || b.type === "toolCall") && b.id) {
+            allToolCallIds.add(b.id);
+          }
+          if (b.type === "tool_result" && b.tool_use_id) {
+            allToolResultIds.add(b.tool_use_id);
+          }
         }
       }
 
-      // Check if the overlay is fully contained (text + tools already in server)
+      // A durable tool call and its durable result arrive as separate rows.
+      // Keep the completed live result until the result row itself is present;
+      // seeing only the call does not mean the whole overlay is contained.
       const textContained = !streamText || (allAssistantText && allAssistantText.includes(streamText));
-      const toolsContained = streamToolUseBlocks.every((b) => b.id && allToolIds.has(b.id));
-      if (textContained && toolsContained) {
+      const toolCallsContained = streamToolUseBlocks.every(
+        (b) => b.id && allToolCallIds.has(b.id),
+      );
+      const toolResultsContained = streamToolResultBlocks.every(
+        (b) => b.tool_use_id && allToolResultIds.has(b.tool_use_id),
+      );
+      if (textContained && toolCallsContained && toolResultsContained) {
         chatDebug.log("state", "merge:dedup", undefined,
           `server=${transformedServer.length} (overlay fully contained)`);
         return transformedServer;
@@ -4695,12 +4717,12 @@ export function useChatSync(
       // in the server message (dedup by tool_use id, skip text if contained).
       const newBlocks: ChatContentBlock[] = [];
       for (const block of streamBlocks) {
-        if (block.type === "tool_use" && block.id && allToolIds.has(block.id)) {
+        if (block.type === "tool_use" && block.id && allToolCallIds.has(block.id)) {
           continue; // tool already in server
         }
         if (block.type === "tool_result") {
           const refId = block.tool_use_id;
-          if (refId && allToolIds.has(refId)) continue;
+          if (refId && allToolResultIds.has(refId)) continue;
         }
         if (block.type === "text") {
           if (block.text && allAssistantText && allAssistantText.includes(block.text)) continue;
