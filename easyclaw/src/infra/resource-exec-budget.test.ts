@@ -56,15 +56,35 @@ describe("exec memory admission", () => {
     expect(exhausted.allowed).toBe(false);
     if (!exhausted.allowed) {
       expect(exhausted.reason).toContain("Command not started");
+      expect(exhausted.reason).toContain("protected exec budget");
+      expect(exhausted.reason).toContain("not a report of free system memory");
       expect(exhausted.reason).toContain("other commands");
     }
+  });
+
+  it("admits a second command within the protected pool on a 4 GiB instance", () => {
+    const params = {
+      containerLimitBytes: 4 * GIB,
+      containerWorkingSetBytes: 0.8 * GIB,
+    };
+    const first = reserveExecMemoryBudget(params);
+    expect(first.allowed && first.budget?.memoryLimitBytes).toBe(Math.floor(4 * GIB * 0.4));
+
+    const second = reserveExecMemoryBudget(params);
+    expect(second.allowed && second.budget?.memoryLimitBytes).toBe(
+      Math.floor(4 * GIB * 0.5) - Math.floor(4 * GIB * 0.4),
+    );
+    expect(second.allowed && second.budget?.nodeHeapMiB).toBe(153);
+
+    const exhausted = reserveExecMemoryBudget(params);
+    expect(exhausted.allowed).toBe(false);
   });
 
   it("reserves 25% or 1 GiB for Easy and never inflates unsafe headroom to the floor", () => {
     const exactFloor = decide({ containerWorkingSetBytes: 4 * GIB });
     expect(exactFloor.allowed && exactFloor.budget?.memoryLimitBytes).toBe(512 * MIB);
 
-    const tooBusy = decide({ containerWorkingSetBytes: 4.1 * GIB });
+    const tooBusy = decide({ containerWorkingSetBytes: 4.2 * GIB });
     expect(tooBusy.allowed).toBe(false);
 
     const small = decide({

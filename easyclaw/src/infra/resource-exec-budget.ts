@@ -8,7 +8,7 @@ export const DEFAULT_EXEC_MEMORY_FRACTION = 0.4;
 export const DEFAULT_EXEC_AGGREGATE_MEMORY_FRACTION = 0.5;
 export const DEFAULT_EXEC_RESERVE_FRACTION = 0.25;
 export const DEFAULT_EXEC_MIN_RESERVE_MIB = 1024;
-export const DEFAULT_EXEC_MEMORY_MIN_MIB = 512;
+export const DEFAULT_EXEC_MEMORY_MIN_MIB = 384;
 export const DEFAULT_EXEC_MEMORY_SAMPLE_MS = 500;
 const EXEC_NODE_HEADROOM_MIB = 256;
 
@@ -154,8 +154,9 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
       availableBytes,
       minimumBytes,
       reason:
-        `Command not started: Easy can safely allocate only ${mib(availableBytes)} MiB ` +
-        `of the required ${resolved.minMemoryMiB} MiB command minimum. ` +
+        `Command not started: ${mib(availableBytes)} MiB remains in Easy's protected exec ` +
+        `budget, below the ${resolved.minMemoryMiB} MiB command minimum. ` +
+        "This is an admission limit, not a report of free system memory. " +
         "Wait for other commands to finish or reduce memory load, then try again.",
     };
   }

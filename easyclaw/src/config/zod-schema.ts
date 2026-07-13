@@ -704,7 +704,7 @@ export const OpenClawSchema = z
         }
         if (
           val.exec?.maxMemoryMiB !== undefined &&
-          (val.exec.minMemoryMiB ?? 512) > val.exec.maxMemoryMiB
+          (val.exec.minMemoryMiB ?? 384) > val.exec.maxMemoryMiB
         ) {
           ctx.addIssue({
             code: z.ZodIssueCode.custom,
