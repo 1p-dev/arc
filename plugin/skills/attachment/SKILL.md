@@ -13,6 +13,8 @@ Files have landed in the workspace, often a zip or other bundle. Don't just unpa
 
 A very common intent: they want to turn these files into a **memory space / knowledge base** they (and their agents) can search later. Offer that explicitly -- it's usually the highest-value path and the platform is built for it.
 
+Before inspecting any upload, apply `nano-hosting`. If the user's description indicates that it may contain prohibited data, do not open, list or scan it; load `hosting-data-policy` and follow its confirm-before-removal path.
+
 ## Step 1 -- size it up, don't unpack yet
 
 Before you ask or act, take a quick look so you can talk about it sensibly:
