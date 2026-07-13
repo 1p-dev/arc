@@ -590,14 +590,13 @@ describe("readSessionMessages", () => {
 
 // Switch-marker dividers: a squiggle only on a VALUE change after conversation
 // has begun; a simultaneous model+effort change folds into ONE model divider
-// that carries the level. The plugin's paged reader
-// (plugin/src/message-offset-index.ts) implements the same semantics — keep
-// its tests (tests/unit/message-offset-index.test.ts) in lockstep with these.
+// that carries the level. The gateway's paged reader implements the same
+// semantics; keep its chat-history-index tests in lockstep with these.
 //
 // Seq numbering: every marker RECORD consumes one seq slot even when its
 // display item is suppressed or folded away — the same basis as the paged
-// index and the mutation resolvers (plugin transcript-seq.ts). The seq pins
-// below guard that parity: a reader that skips suppressed markers when
+// index and mutation resolvers through sessions/transcript-records.ts. The seq
+// pins below guard that parity: a reader that skips suppressed markers when
 // numbering makes the UI's fork/rewind/delete seqs resolve off-target.
 describe("readSessionMessages switch-marker dividers", () => {
   let tmpDir: string;

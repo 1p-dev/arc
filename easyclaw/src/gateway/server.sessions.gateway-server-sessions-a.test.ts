@@ -396,7 +396,7 @@ describe("gateway server sessions", () => {
     );
     expect(created.payload?.runStarted).toBe(true);
     expect(created.payload?.runId).toBeTruthy();
-    expect(created.payload?.messageSeq).toBe(1);
+    expect(created.payload).not.toHaveProperty("messageSeq");
 
     ws.close();
   });
@@ -1576,10 +1576,7 @@ describe("gateway server sessions", () => {
     expect(waitCallCountAtSnapshotClear).toEqual([1]);
     expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).not.toHaveBeenCalled();
 
-    const store = loadSessionStore(storePath) as Record<
-      string,
-      { sessionId?: string }
-    >;
+    const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
     expect(store["agent:main:main"]?.sessionId).toBe("sess-main");
     const filesAfterResetAttempt = await fs.readdir(dir);
     expect(filesAfterResetAttempt.some((f) => f.startsWith("sess-main.jsonl.reset."))).toBe(false);
@@ -1618,10 +1615,7 @@ describe("gateway server sessions", () => {
     );
     expect(browserSessionTabMocks.closeTrackedBrowserTabsForSessions).not.toHaveBeenCalled();
 
-    const store = loadSessionStore(storePath) as Record<
-      string,
-      { sessionId?: string }
-    >;
+    const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
     expect(store["agent:main:discord:group:dev"]?.sessionId).toBe("sess-active");
     const filesAfterDeleteAttempt = await fs.readdir(dir);
     expect(filesAfterDeleteAttempt.some((f) => f.startsWith("sess-active.jsonl.deleted."))).toBe(
@@ -1717,10 +1711,7 @@ describe("gateway server sessions", () => {
     expect(deleted.ok).toBe(true);
     expect(deleted.payload?.deleted).toBe(true);
 
-    const store = loadSessionStore(storePath) as Record<
-      string,
-      { sessionId?: string }
-    >;
+    const store = loadSessionStore(storePath) as Record<string, { sessionId?: string }>;
     expect(store["agent:main:discord:group:dev"]).toBeUndefined();
 
     ws.close();

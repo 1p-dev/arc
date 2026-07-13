@@ -41,6 +41,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/session-transcript$/,
+        replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/session-transcript.ts"),
+      },
+      {
         find: /^openclaw\/plugin-sdk$/,
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/index.js"),
       },

@@ -10,6 +10,10 @@ import {
 } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import {
+  getSessionTranscriptSeqForEntry,
+  installSessionTranscriptSeqTracker,
+} from "../sessions/transcript-seq.js";
+import {
   HARD_MAX_TOOL_RESULT_CHARS,
   truncateToolResultMessage,
 } from "./pi-embedded-runner/tool-result-truncation.js";
@@ -123,6 +127,7 @@ export function installSessionToolResultGuard(
   clearPendingToolResults: () => void;
   getPendingIds: () => string[];
 } {
+  installSessionTranscriptSeqTracker(sessionManager);
   const originalAppend = getRawSessionAppendMessage(sessionManager);
   (sessionManager as SessionManagerWithRawAppend)[RAW_APPEND_MESSAGE] = originalAppend;
   const pendingState = createPendingToolCallState();
@@ -239,11 +244,16 @@ export function installSessionToolResultGuard(
           sessionManager as { getSessionFile?: () => string | null }
         ).getSessionFile?.();
         if (sessionFile) {
+          const messageId = typeof adjacentResult === "string" ? adjacentResult : undefined;
+          const messageSeq = messageId
+            ? getSessionTranscriptSeqForEntry(sessionManager, messageId)
+            : undefined;
           emitSessionTranscriptUpdate({
             sessionFile,
             sessionKey: opts?.sessionKey,
             message: adjacent,
-            messageId: typeof adjacentResult === "string" ? adjacentResult : undefined,
+            ...(messageId ? { messageId } : {}),
+            ...(messageSeq === undefined ? {} : { messageSeq }),
           });
         }
       }
@@ -286,11 +296,16 @@ export function installSessionToolResultGuard(
       sessionManager as { getSessionFile?: () => string | null }
     ).getSessionFile?.();
     if (sessionFile) {
+      const messageId = typeof result === "string" ? result : undefined;
+      const messageSeq = messageId
+        ? getSessionTranscriptSeqForEntry(sessionManager, messageId)
+        : undefined;
       emitSessionTranscriptUpdate({
         sessionFile,
         sessionKey: opts?.sessionKey,
         message: finalMessage,
-        messageId: typeof result === "string" ? result : undefined,
+        ...(messageId ? { messageId } : {}),
+        ...(messageSeq === undefined ? {} : { messageSeq }),
       });
     }
 

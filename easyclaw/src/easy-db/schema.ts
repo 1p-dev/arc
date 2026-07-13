@@ -1,8 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 5;
+const EASY_DB_SCHEMA_VERSION = 6;
 
 function ensureProjectAvatarColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
@@ -22,8 +21,9 @@ function ensureProjectAvatarColumns(db: DatabaseSync): void {
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
-  const rows = db.prepare(
-    `SELECT project_id, entity_type, entity_id, created_at
+  const rows = db
+    .prepare(
+      `SELECT project_id, entity_type, entity_id, created_at
        FROM project_links
       WHERE entity_type IN ('job', 'scheduled_task')
       ORDER BY entity_type,
@@ -31,7 +31,8 @@ function repairSingleProjectLinks(db: DatabaseSync): void {
                CASE WHEN project_id = ? THEN 1 ELSE 0 END,
                created_at DESC,
                project_id`,
-  ).all(DEFAULT_PROJECT_ID) as Array<{
+    )
+    .all(DEFAULT_PROJECT_ID) as Array<{
     project_id: string;
     entity_type: string;
     entity_id: string;
@@ -91,6 +92,40 @@ export function migrateEasyDb(db: DatabaseSync): void {
     );
 
     CREATE INDEX IF NOT EXISTS idx_session_projects_project ON session_projects(project_id);
+
+    -- Disposable gateway-owned byte-offset cache for bounded chat-history paging.
+    -- Transcript JSONL files remain authoritative; these rows can always rebuild.
+    CREATE TABLE IF NOT EXISTS chat_history_index (
+      sessionId      TEXT PRIMARY KEY,
+      transcriptPath TEXT NOT NULL,
+      schemaVersion  INTEGER NOT NULL,
+      lineage        TEXT,
+      fileSize       INTEGER NOT NULL,
+      mtimeMs        REAL NOT NULL,
+      mtimeNs        TEXT,
+      ctimeNs        TEXT,
+      birthtimeNs    TEXT,
+      fileDev        TEXT,
+      fileIno        TEXT,
+      prefixDigest   TEXT,
+      tailChecksum   TEXT,
+      itemCount      INTEGER NOT NULL DEFAULT 0,
+      updatedAt      TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS chat_history_offsets (
+      sessionId   TEXT NOT NULL,
+      seq         INTEGER NOT NULL,
+      byteStart   INTEGER NOT NULL,
+      byteLen     INTEGER NOT NULL,
+      kind        TEXT NOT NULL,
+      role        TEXT,
+      timestampMs INTEGER,
+      PRIMARY KEY (sessionId, seq)
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chat_history_index_path
+      ON chat_history_index(transcriptPath);
   `);
 
   ensureProjectAvatarColumns(db);
@@ -114,9 +149,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
     `INSERT OR IGNORE INTO projects (id, name, description, created_at, updated_at)
      VALUES (?, ?, NULL, ?, ?)`,
   ).run(DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME, now, now);
-  db.prepare(
-    "UPDATE projects SET name = ?, updated_at = ? WHERE id = ? AND name <> ?",
-  ).run(DEFAULT_PROJECT_NAME, now, DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME);
+  db.prepare("UPDATE projects SET name = ?, updated_at = ? WHERE id = ? AND name <> ?").run(
+    DEFAULT_PROJECT_NAME,
+    now,
+    DEFAULT_PROJECT_ID,
+    DEFAULT_PROJECT_NAME,
+  );
   db.prepare(
     `INSERT INTO easy_meta (key, value) VALUES ('schema_version', ?)
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

@@ -1,0 +1,193 @@
+import fs from "node:fs";
+import path from "node:path";
+import { readHistoryPage } from "../chat-history-index.js";
+import {
+  ErrorCodes,
+  errorShape,
+  formatValidationErrors,
+  validateChatHistoryPageParams,
+} from "../protocol/index.js";
+import { loadSessionEntry, resolveSessionTranscriptCandidates } from "../session-utils.js";
+import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+
+const DEFAULT_PAGE_LIMIT = 50;
+const MAX_SESSION_RESOLUTION_ATTEMPTS = 3;
+
+type ResolvedHistorySource = {
+  sessionId: string;
+  filePath: string;
+};
+
+type HistorySourceErrorCode = "session_not_found" | "transcript_not_found";
+
+type HistorySourceResolution =
+  | { source: ResolvedHistorySource }
+  | { error: HistorySourceErrorCode; message: string };
+
+type HistoryPageParams = {
+  sessionKey: string;
+  limit?: number;
+  before?: number;
+  after?: number;
+  afterSessionId?: string;
+  afterLineage?: string;
+};
+
+function resolveHistorySource(sessionKey: string): HistorySourceResolution {
+  const { storePath, entry } = loadSessionEntry(sessionKey);
+  const sessionId = entry?.sessionId?.trim();
+  if (!sessionId) {
+    return { error: "session_not_found", message: `No session for ${sessionKey}` };
+  }
+
+  const filePath = resolveSessionTranscriptCandidates(
+    sessionId,
+    storePath,
+    entry?.sessionFile,
+  ).find((candidate) => fs.existsSync(candidate));
+  if (!filePath) {
+    return {
+      error: "transcript_not_found",
+      message: "Could not locate transcript file.",
+    };
+  }
+
+  return {
+    source: {
+      sessionId,
+      filePath: path.resolve(filePath),
+    },
+  };
+}
+
+function isSameHistorySource(left: ResolvedHistorySource, right: ResolvedHistorySource): boolean {
+  return left.sessionId === right.sessionId && left.filePath === right.filePath;
+}
+
+function respondSourceError(
+  respond: RespondFn,
+  resolution: Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>,
+): void {
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, resolution.message, {
+      details: { reason: resolution.error },
+    }),
+  );
+}
+
+export const chatHistoryPageHandlers: GatewayRequestHandlers = {
+  "chat.history.page": async ({ params, respond }) => {
+    if (!validateChatHistoryPageParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.history.page params: ${formatValidationErrors(validateChatHistoryPageParams.errors)}`,
+        ),
+      );
+      return;
+    }
+
+    const {
+      sessionKey,
+      limit = DEFAULT_PAGE_LIMIT,
+      before,
+      after,
+      afterSessionId,
+      afterLineage,
+    } = params as HistoryPageParams;
+    let lastResolutionError:
+      | Exclude<HistorySourceResolution, { source: ResolvedHistorySource }>
+      | undefined;
+    let sourceChangedDuringRead = false;
+
+    for (let attempt = 0; attempt < MAX_SESSION_RESOLUTION_ATTEMPTS; attempt += 1) {
+      const resolved = resolveHistorySource(sessionKey);
+      if (!("source" in resolved)) {
+        lastResolutionError = resolved;
+        continue;
+      }
+
+      const source = resolved.source;
+      const sessionChanged = afterSessionId !== undefined && afterSessionId !== source.sessionId;
+      let page: ReturnType<typeof readHistoryPage>;
+      try {
+        page = readHistoryPage(
+          source.sessionId,
+          source.filePath,
+          sessionChanged
+            ? { limit, after: Number.MAX_SAFE_INTEGER }
+            : {
+                limit,
+                ...(before !== undefined ? { before } : {}),
+                ...(after !== undefined ? { after } : {}),
+                ...(afterLineage !== undefined ? { afterLineage } : {}),
+              },
+        );
+      } catch (error) {
+        const confirmedAfterError = resolveHistorySource(sessionKey);
+        if (
+          "source" in confirmedAfterError &&
+          isSameHistorySource(source, confirmedAfterError.source)
+        ) {
+          throw error;
+        }
+        if (!("source" in confirmedAfterError)) {
+          lastResolutionError = confirmedAfterError;
+        }
+        sourceChangedDuringRead = true;
+        continue;
+      }
+
+      // A session key can be repointed while its page is being read. Never
+      // return content until both identifiers still resolve to the same file.
+      const confirmed = resolveHistorySource(sessionKey);
+      if (!("source" in confirmed)) {
+        lastResolutionError = confirmed;
+        sourceChangedDuringRead = true;
+        continue;
+      }
+      if (!isSameHistorySource(source, confirmed.source)) {
+        sourceChangedDuringRead = true;
+        continue;
+      }
+
+      respond(true, {
+        sessionKey,
+        sessionId: source.sessionId,
+        messages: page.messages,
+        hasMore: page.hasMore,
+        oldestSeq: page.oldestSeq,
+        totalCount: page.totalCount,
+        latestSeq: page.latestSeq,
+        lineage: page.lineage,
+        throughSeq: page.throughSeq,
+        rev: page.rev,
+        resetRequired: sessionChanged || page.resetRequired,
+        ...(sessionChanged
+          ? { resetReason: "session_changed" }
+          : page.resetReason
+            ? { resetReason: page.resetReason }
+            : {}),
+      });
+      return;
+    }
+
+    if (!sourceChangedDuringRead && lastResolutionError) {
+      respondSourceError(respond, lastResolutionError);
+      return;
+    }
+
+    respond(
+      false,
+      undefined,
+      errorShape(ErrorCodes.UNAVAILABLE, "Session changed while reading history; retry.", {
+        retryable: true,
+        details: { reason: "session_changed_during_read" },
+      }),
+    );
+  },
+};

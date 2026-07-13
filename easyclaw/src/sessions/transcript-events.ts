@@ -3,6 +3,7 @@ export type SessionTranscriptUpdate = {
   sessionKey?: string;
   message?: unknown;
   messageId?: string;
+  messageSeq?: number;
 };
 
 type SessionTranscriptListener = (update: SessionTranscriptUpdate) => void;
@@ -17,7 +18,7 @@ export function onSessionTranscriptUpdate(listener: SessionTranscriptListener): 
 }
 
 export function emitSessionTranscriptUpdate(update: string | SessionTranscriptUpdate): void {
-  const normalized =
+  const normalized: SessionTranscriptUpdate =
     typeof update === "string"
       ? { sessionFile: update }
       : {
@@ -25,6 +26,7 @@ export function emitSessionTranscriptUpdate(update: string | SessionTranscriptUp
           sessionKey: update.sessionKey,
           message: update.message,
           messageId: update.messageId,
+          messageSeq: update.messageSeq,
         };
   const trimmed = normalized.sessionFile.trim();
   if (!trimmed) {
@@ -38,6 +40,9 @@ export function emitSessionTranscriptUpdate(update: string | SessionTranscriptUp
     ...(normalized.message !== undefined ? { message: normalized.message } : {}),
     ...(typeof normalized.messageId === "string" && normalized.messageId.trim()
       ? { messageId: normalized.messageId.trim() }
+      : {}),
+    ...(Number.isSafeInteger(normalized.messageSeq) && (normalized.messageSeq ?? 0) > 0
+      ? { messageSeq: normalized.messageSeq }
       : {}),
   };
   for (const listener of SESSION_TRANSCRIPT_LISTENERS) {

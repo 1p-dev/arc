@@ -1,10 +1,27 @@
 import { describe, expect, it } from "vitest";
-
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { migrateEasyDb } from "./schema.js";
 
 describe("easy.db schema", () => {
+  it("creates the disposable gateway chat-history cache", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+
+    migrateEasyDb(db);
+
+    const tables = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'chat_history_%' ORDER BY name",
+      )
+      .all();
+    expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
+    expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
+      value: "6",
+    });
+    db.close();
+  });
+
   it("migrates the temporary project icon column into the avatar reference", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
@@ -23,9 +40,9 @@ describe("easy.db schema", () => {
 
     migrateEasyDb(db);
 
-    expect(db.prepare(
-      "SELECT avatar_kind, avatar_value FROM projects WHERE id = 'legacy'",
-    ).get()).toEqual({ avatar_kind: "icon", avatar_value: "lucide:brain" });
+    expect(
+      db.prepare("SELECT avatar_kind, avatar_value FROM projects WHERE id = 'legacy'").get(),
+    ).toEqual({ avatar_kind: "icon", avatar_value: "lucide:brain" });
     db.close();
   });
 
@@ -68,7 +85,9 @@ describe("easy.db schema", () => {
 
     migrateEasyDb(db);
 
-    const projectColumns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+    const projectColumns = db.prepare("PRAGMA table_info(projects)").all() as Array<{
+      name: string;
+    }>;
     expect(projectColumns.map((column) => column.name)).toEqual(
       expect.arrayContaining(["avatar_kind", "avatar_value"]),
     );
@@ -77,17 +96,30 @@ describe("easy.db schema", () => {
       name: DEFAULT_PROJECT_NAME,
     });
 
-    expect(db.prepare(
-      "SELECT project_id FROM project_links WHERE entity_type = 'job' AND entity_id = 'job-1'",
-    ).all()).toEqual([{ project_id: "one" }]);
-    expect(db.prepare(
-      "SELECT project_id FROM project_links WHERE entity_type = 'scheduled_task' AND entity_id = 'task-1'",
-    ).all()).toEqual([{ project_id: "two" }]);
-    expect(db.prepare(
-      "SELECT project_id FROM project_links WHERE entity_type = 'workspace' AND entity_id = 'workspace-1' ORDER BY project_id",
-    ).all()).toEqual([{ project_id: "one" }, { project_id: "two" }]);
-    expect(() => insertLink.run("two", "job", "job-1", "2026-04-01"))
-      .toThrow(/UNIQUE constraint failed/);
+    expect(
+      db
+        .prepare(
+          "SELECT project_id FROM project_links WHERE entity_type = 'job' AND entity_id = 'job-1'",
+        )
+        .all(),
+    ).toEqual([{ project_id: "one" }]);
+    expect(
+      db
+        .prepare(
+          "SELECT project_id FROM project_links WHERE entity_type = 'scheduled_task' AND entity_id = 'task-1'",
+        )
+        .all(),
+    ).toEqual([{ project_id: "two" }]);
+    expect(
+      db
+        .prepare(
+          "SELECT project_id FROM project_links WHERE entity_type = 'workspace' AND entity_id = 'workspace-1' ORDER BY project_id",
+        )
+        .all(),
+    ).toEqual([{ project_id: "one" }, { project_id: "two" }]);
+    expect(() => insertLink.run("two", "job", "job-1", "2026-04-01")).toThrow(
+      /UNIQUE constraint failed/,
+    );
     db.close();
   });
 });

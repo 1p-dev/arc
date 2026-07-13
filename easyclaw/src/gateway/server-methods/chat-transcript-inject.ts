@@ -1,5 +1,9 @@
 import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import {
+  getSessionTranscriptSeqForEntry,
+  installSessionTranscriptSeqTracker,
+} from "../../sessions/transcript-seq.js";
 
 type AppendMessageArg = Parameters<SessionManager["appendMessage"]>[0];
 
@@ -89,11 +93,14 @@ export function appendInjectedAssistantMessageToTranscript(params: {
     // IMPORTANT: Use SessionManager so the entry is attached to the current leaf via parentId.
     // Raw jsonl appends break the parent chain and can hide compaction summaries from context.
     const sessionManager = SessionManager.open(params.transcriptPath);
+    installSessionTranscriptSeqTracker(sessionManager);
     const messageId = sessionManager.appendMessage(messageBody);
+    const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
     emitSessionTranscriptUpdate({
       sessionFile: params.transcriptPath,
       message: messageBody,
       messageId,
+      ...(messageSeq === undefined ? {} : { messageSeq }),
     });
     return { ok: true, messageId, message: messageBody };
   } catch (err) {
@@ -134,11 +141,14 @@ export function appendInjectedUserMessageToTranscript(params: {
 
   try {
     const sessionManager = SessionManager.open(params.transcriptPath);
+    installSessionTranscriptSeqTracker(sessionManager);
     const messageId = sessionManager.appendMessage(messageBody);
+    const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
     emitSessionTranscriptUpdate({
       sessionFile: params.transcriptPath,
       message: messageBody,
       messageId,
+      ...(messageSeq === undefined ? {} : { messageSeq }),
     });
     return { ok: true, messageId, message: messageBody };
   } catch (err) {

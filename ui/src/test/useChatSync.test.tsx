@@ -19,15 +19,84 @@ class MockGatewayClient {
   };
   orchestrationEvents: Record<string, unknown>[] = [];
   historyPageGate: Promise<void> | null = null;
+  historyPageGatesBySession = new Map<string, Promise<void>>();
+  historyPageRequestsInFlight = 0;
+  maxHistoryPageRequestsInFlight = 0;
+  targetedMessageSubscriptionsSupported = true;
+  activitySupported = true;
 
   private eventSubs = new Map<string, Set<(payload: unknown) => void>>();
   private statusSubs = new Set<(status: string, error?: string) => void>();
   private orchestrationCursor = 0;
 
+  private historyPage(params: Record<string, unknown>) {
+    const all = ((this.historyPayload.messages as Record<string, unknown>[] | undefined) ?? []);
+    const sessionKey = typeof params.sessionKey === "string" ? params.sessionKey : "test";
+    const sessionId = typeof this.historyPayload.sessionId === "string"
+      ? this.historyPayload.sessionId
+      : `session:${sessionKey}`;
+    const lineage = Object.prototype.hasOwnProperty.call(this.historyPayload, "lineage")
+      ? (typeof this.historyPayload.lineage === "string" ? this.historyPayload.lineage : null)
+      : `lineage:${sessionId}`;
+    const seqOf = (message: Record<string, unknown>, index: number) => {
+      const raw = (message.__openclaw as { seq?: unknown } | undefined)?.seq;
+      return typeof raw === "number" && Number.isFinite(raw) ? Math.floor(raw) : index + 1;
+    };
+    const rows = all.map((message, index) => ({ message, seq: seqOf(message, index) }));
+    const latestSeq = rows.reduce((max, row) => Math.max(max, row.seq), 0);
+    const totalCount = latestSeq;
+    const limit = typeof params.limit === "number" ? Math.max(1, Math.floor(params.limit)) : 50;
+    const after = typeof params.after === "number" ? Math.max(0, Math.floor(params.after)) : null;
+    const before = typeof params.before === "number" ? Math.max(1, Math.floor(params.before)) : null;
+    const sessionChanged = typeof params.afterSessionId === "string" && params.afterSessionId !== sessionId;
+    const lineageChanged = typeof params.afterLineage === "string" && params.afterLineage !== lineage;
+
+    let selected = rows;
+    if (after != null) selected = rows.filter((row) => row.seq > after).slice(0, limit);
+    else if (before != null) selected = rows.filter((row) => row.seq < before).slice(-limit);
+    else selected = rows.slice(-limit);
+
+    const resetRequired = sessionChanged || lineageChanged || this.historyPayload.resetRequired === true;
+    if (resetRequired) selected = [];
+    const lastSelectedSeq = selected.at(-1)?.seq;
+    const firstSelectedSeq = selected.at(0)?.seq;
+    const hasMore = after != null
+      ? (lastSelectedSeq ?? after) < latestSeq
+      : firstSelectedSeq != null && firstSelectedSeq > 1;
+
+    return {
+      sessionId,
+      messages: selected.map((row) => row.message),
+      hasMore,
+      oldestSeq: firstSelectedSeq ?? null,
+      latestSeq,
+      totalCount,
+      lineage,
+      throughSeq: after != null ? (lastSelectedSeq ?? after) : latestSeq,
+      rev: typeof this.historyPayload.rev === "string"
+        ? this.historyPayload.rev
+        : JSON.stringify(all),
+      resetRequired,
+      ...(resetRequired
+        ? {
+            resetReason: sessionChanged
+              ? "session_changed"
+              : lineageChanged
+                ? "history_rewritten"
+                : (this.historyPayload.resetReason ?? "test_reset"),
+          }
+        : {}),
+    };
+  }
+
   request = vi.fn(async (method: string, params: Record<string, unknown> = {}) => {
     switch (method) {
       case "chat.abort":
         return { ok: true, payload: { aborted: true } };
+      case "sessions.messages.subscribe":
+        return this.targetedMessageSubscriptionsSupported
+          ? { ok: true, payload: { subscribed: true } }
+          : { ok: false, error: { message: "method unavailable" } };
       case "chat.history":
         return { ok: true, payload: this.historyPayload };
       // Production fetchHistory() (since the paged refactor) calls chat.history.page
@@ -35,10 +104,27 @@ class MockGatewayClient {
       // legacy chat.history above when the paged call is NOT ok. Mock both off the
       // same historyPayload so tests that seed history/activity exercise the real
       // path instead of getting the empty default payload.
-      case "chat.history.page":
-        if (this.historyPageGate) await this.historyPageGate;
-        return { ok: true, payload: { messages: (this.historyPayload.messages as unknown[]) ?? [] } };
+      case "chat.history.page": {
+        this.historyPageRequestsInFlight += 1;
+        this.maxHistoryPageRequestsInFlight = Math.max(
+          this.maxHistoryPageRequestsInFlight,
+          this.historyPageRequestsInFlight,
+        );
+        try {
+          const sessionGate = typeof params.sessionKey === "string"
+            ? this.historyPageGatesBySession.get(params.sessionKey)
+            : undefined;
+          if (sessionGate) await sessionGate;
+          else if (this.historyPageGate) await this.historyPageGate;
+          return { ok: true, payload: this.historyPage(params) };
+        } finally {
+          this.historyPageRequestsInFlight -= 1;
+        }
+      }
       case "chat.activity":
+        if (!this.activitySupported) {
+          return { ok: false, error: { message: "method unavailable" } };
+        }
         return {
           ok: true,
           payload: {
@@ -46,7 +132,22 @@ class MockGatewayClient {
             activeRunId: this.historyPayload.activeRunId ?? null,
             queuedRunPending: this.historyPayload.queuedRunPending ?? false,
             autoContinuationPending: this.historyPayload.autoContinuationPending ?? null,
-            sessionActivity: this.historyPayload.sessionActivity ?? null,
+            sessionActivity: this.historyPayload.sessionActivity ?? {
+              state: this.historyPayload.autoContinuationPending
+                ? "tool_continuation"
+                : this.historyPayload.queuedRunPending
+                  ? "queued"
+                  : this.historyPayload.status === "running"
+                    ? "running"
+                    : "idle",
+              active: Boolean(
+                this.historyPayload.autoContinuationPending ||
+                this.historyPayload.queuedRunPending ||
+                this.historyPayload.status === "running"
+              ),
+              activeRunId: this.historyPayload.activeRunId ?? null,
+              autoContinuationPending: this.historyPayload.autoContinuationPending ?? null,
+            },
             providerOverride: this.historyPayload.providerOverride ?? null,
             modelOverride: this.historyPayload.modelOverride ?? null,
           },
@@ -114,6 +215,33 @@ function createWrapper(gateway: MockGatewayClient) {
   };
 }
 
+function seedPausedQueue(sessionKey: string, messages: Array<{ id: string; text: string }>) {
+  window.localStorage.setItem(
+    `agency-agent:chat-queue:${sessionKey}`,
+    JSON.stringify({
+      version: 1,
+      paused: true,
+      pending: messages.map((message) => ({ ...message, sessionKey })),
+    }),
+  );
+}
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function historyRows(prefix: string, count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    role: "assistant",
+    content: `${prefix} ${index + 1}`,
+    __openclaw: { id: `${prefix}-${index + 1}`, seq: index + 1 },
+  }));
+}
+
 describe("useChatSync", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -177,7 +305,7 @@ describe("useChatSync", () => {
     );
   });
 
-  it("steers during the run; a stop hands the delivering message to the gateway requeue", async () => {
+  it("steers during the run; Stop parks the delivering message and pauses the queue", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-2";
     const { result } = renderHook(
@@ -215,19 +343,18 @@ describe("useChatSync", () => {
       expect(gateway.request).toHaveBeenCalledWith("chat.abort", expect.anything());
     });
 
-    // The aborted run never drained the steer -- the GATEWAY requeues it as a
-    // followup turn (onLost); the client must not re-send it as a fresh
-    // `agent` run (that would double-deliver).
-    await waitFor(() => {
-      expect(result.current.queuedCount).toBe(0);
-    });
+    // Stop deliberately preserves the undrained steer as a paused local row.
+    // It must not auto-restart as a fresh agent run.
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBeUndefined();
+    expect(result.current.isQueuePaused).toBe(true);
     expect(gateway.request).not.toHaveBeenCalledWith(
       "agent",
       expect.objectContaining({ message: expect.stringContaining("after stop") }),
     );
   });
 
-  it("holds queued messages while paused and sends them when resumed", async () => {
+  it("treats a deliberate new send as resuming a paused queue", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-3";
     const { result } = renderHook(
@@ -245,16 +372,6 @@ describe("useChatSync", () => {
       await result.current.sendMessage("send later");
     });
 
-    expect(result.current.queuedCount).toBe(1);
-    expect(gateway.request).not.toHaveBeenCalledWith(
-      "agent",
-      expect.objectContaining({ message: expect.stringContaining("send later") }),
-    );
-
-    act(() => {
-      result.current.resumeQueue();
-    });
-
     await waitFor(() => {
       expect(gateway.request).toHaveBeenCalledWith(
         "agent",
@@ -269,19 +386,14 @@ describe("useChatSync", () => {
   it("reorders queued messages before resuming", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:session-4";
+    seedPausedQueue(sessionKey, [
+      { id: "queue-first", text: "first" },
+      { id: "queue-second", text: "second" },
+    ]);
     const { result } = renderHook(
       () => useChatSync(sessionKey, { agentId: "test" }),
       { wrapper: createWrapper(gateway) },
     );
-
-    act(() => {
-      result.current.pauseQueue();
-    });
-
-    await act(async () => {
-      await result.current.sendMessage("first");
-      await result.current.sendMessage("second");
-    });
 
     const [firstQueued, secondQueued] = result.current.queuedMessages;
     expect(firstQueued).toBeDefined();
@@ -300,24 +412,9 @@ describe("useChatSync", () => {
     });
   });
 
-  it("restores queued messages from local storage after remount", async () => {
+  it("restores queued messages from local storage", async () => {
     const sessionKey = "agent:test:aa:session-5";
-    const firstGateway = new MockGatewayClient();
-    const firstRender = renderHook(
-      () => useChatSync(sessionKey, { agentId: "test" }),
-      { wrapper: createWrapper(firstGateway) },
-    );
-
-    act(() => {
-      firstRender.result.current.pauseQueue();
-    });
-
-    await act(async () => {
-      await firstRender.result.current.sendMessage("persist me");
-    });
-
-    expect(firstRender.result.current.queuedCount).toBe(1);
-    firstRender.unmount();
+    seedPausedQueue(sessionKey, [{ id: "persisted-row", text: "persist me" }]);
 
     const secondGateway = new MockGatewayClient();
     const secondRender = renderHook(
@@ -924,6 +1021,647 @@ describe("useChatSync", () => {
     }
   });
 
+  it("does not replay chat history in the former five-second idle window", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:quiet-cursor-heartbeat";
+      renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const initialPages = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page");
+      // One bounded initial page plus one metadata-sized delta that closes the
+      // targeted-subscription setup gap.
+      expect(initialPages).toHaveLength(2);
+      expect(initialPages[0]?.[1]).not.toHaveProperty("after");
+      expect(initialPages[1]?.[1]).toEqual(expect.objectContaining({ after: 0 }));
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+      ).toHaveLength(2);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(51_000);
+      });
+      const pagesAfterHeartbeat = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page");
+      expect(pagesAfterHeartbeat).toHaveLength(3);
+      expect(pagesAfterHeartbeat[2]?.[1]).toEqual(expect.objectContaining({ after: 0 }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not abort a quiet run that chat.activity keeps confirming", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      gateway.historyPayload = {
+        messages: [],
+        status: "running",
+        activeRunId: "run-quiet-confirmed",
+      };
+      const sessionKey = "agent:test:aa:quiet-confirmed-run";
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(result.current.isRunning).toBe(true);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(11 * 60_000);
+      });
+
+      expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length,
+      ).toBeGreaterThan(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not turn a failed activity probe into a 15-second history loop", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      gateway.activitySupported = false;
+      const sessionKey = "agent:test:aa:activity-unavailable";
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      act(() => {
+        gateway.emit("sessions.changed", {
+          sessionKey,
+          phase: "start",
+          runId: "run-without-activity-rpc",
+        });
+      });
+      expect(result.current.isRunning).toBe(true);
+      const pageCountBefore = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page").length;
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50_000);
+      });
+
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+      ).toHaveLength(pageCountBefore);
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.activity").length,
+      ).toBeGreaterThan(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("treats ordinary message index events as push-only signals", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:message-push-only";
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const pageCountBefore = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page").length;
+
+      gateway.orchestrationEvents.push({
+        type: "session_index.updated",
+        entityId: sessionKey,
+        payload: { action: "message" },
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_500);
+      });
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+      ).toHaveLength(pageCountBefore);
+
+      act(() => {
+        gateway.emit("session.message", {
+          sessionKey,
+          messageSeq: 1,
+          message: {
+            role: "assistant",
+            content: "Persisted once, pushed once.",
+            __openclaw: { id: "push-only-1", seq: 1 },
+          },
+        });
+      });
+      expect(JSON.stringify(result.current.messages)).toContain("Persisted once, pushed once");
+      expect(
+        gateway.request.mock.calls.filter(([method]) => method === "chat.history.page"),
+      ).toHaveLength(pageCountBefore);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("uses a bounded message delta when an older gateway has no targeted push", async () => {
+    vi.useFakeTimers();
+    try {
+      const gateway = new MockGatewayClient();
+      gateway.targetedMessageSubscriptionsSupported = false;
+      const sessionKey = "agent:test:aa:legacy-message-delta";
+      renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      const pageCountBefore = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page").length;
+      gateway.historyPayload = {
+        messages: [{
+          role: "assistant",
+          content: "Recovered through the cursor fallback.",
+          __openclaw: { id: "legacy-delta-1", seq: 1 },
+        }],
+        status: null,
+        activeRunId: null,
+      };
+      gateway.orchestrationEvents.push({
+        type: "session_index.updated",
+        entityId: sessionKey,
+        payload: { action: "message" },
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_900);
+      });
+      const pageCalls = gateway.request.mock.calls
+        .filter(([method]) => method === "chat.history.page");
+      expect(pageCalls).toHaveLength(pageCountBefore + 1);
+      expect(pageCalls.at(-1)?.[1]).toEqual(expect.objectContaining({ after: 0 }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resets instead of merging a rewrite plus growth from a lineage-less pager", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:legacy-rewrite-growth";
+    gateway.historyPayload = {
+      messages: [{
+        role: "assistant",
+        content: "Original first row.",
+        __openclaw: { id: "legacy-row-1", seq: 1 },
+      }],
+      status: null,
+      activeRunId: null,
+      lineage: null,
+      rev: "legacy-revision-1",
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    gateway.historyPayload = {
+      messages: [
+        {
+          role: "assistant",
+          content: "Rewritten first row.",
+          __openclaw: { id: "legacy-row-1", seq: 1 },
+        },
+        {
+          role: "assistant",
+          content: "New second row.",
+          __openclaw: { id: "legacy-row-2", seq: 2 },
+        },
+      ],
+      status: null,
+      activeRunId: null,
+      lineage: null,
+      rev: "legacy-revision-2",
+    };
+    act(() => gateway.emitStatus("connected"));
+
+    await waitFor(() => {
+      const rendered = JSON.stringify(result.current.messages);
+      expect(rendered).toContain("Rewritten first row.");
+      expect(rendered).not.toContain("Original first row.");
+      expect(rendered).toContain("New second row.");
+    });
+    const reconnectPages = gateway.request.mock.calls
+      .filter(([method]) => method === "chat.history.page")
+      .slice(2);
+    expect(reconnectPages.some(([, params]) => !("after" in params))).toBe(true);
+  });
+
+  it("loads prior history when the first snapshot races a run starting in another browser", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:open-mid-run";
+    const initialGate = deferred();
+    gateway.historyPageGate = initialGate.promise;
+    gateway.historyPayload = {
+      messages: [{
+        role: "assistant",
+        content: "History that existed before this browser joined.",
+        __openclaw: { id: "prior-history", seq: 1 },
+      }],
+      status: "running",
+      activeRunId: "run-started-elsewhere",
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBe(1));
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "run-started-elsewhere",
+      });
+    });
+    expect(result.current.isRunning).toBe(true);
+    await act(async () => {
+      initialGate.resolve();
+    });
+    gateway.historyPageGate = null;
+
+    await waitFor(() => {
+      expect(result.current.isLoadingHistory).toBe(false);
+      expect(JSON.stringify(result.current.messages)).toContain(
+        "History that existed before this browser joined.",
+      );
+    });
+    expect(
+      gateway.request.mock.calls.filter(([method]) => method === "chat.history.page").length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("serialises reconnect bursts and performs one bounded rewrite reset", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:serialised-reconnect";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const initialPageCount = gateway.request.mock.calls
+      .filter(([method]) => method === "chat.history.page").length;
+
+    let releaseHistory: (() => void) | undefined;
+    gateway.historyPageGate = new Promise<void>((resolve) => {
+      releaseHistory = resolve;
+    });
+    act(() => {
+      gateway.emitStatus("connected");
+      gateway.emitStatus("connected");
+      gateway.emitStatus("connected");
+    });
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBe(1));
+    expect(gateway.maxHistoryPageRequestsInFlight).toBe(1);
+
+    gateway.historyPayload = {
+      messages: [{
+        role: "assistant",
+        content: "Authoritative rewritten row.",
+        __openclaw: { id: "rewritten-1", seq: 1 },
+      }],
+      status: null,
+      activeRunId: null,
+      lineage: "lineage-after-rewrite",
+    };
+    await act(async () => {
+      releaseHistory?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    gateway.historyPageGate = null;
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("Authoritative rewritten row");
+    });
+    const pageCalls = gateway.request.mock.calls
+      .filter(([method]) => method === "chat.history.page");
+    expect(gateway.maxHistoryPageRequestsInFlight).toBe(1);
+    // One delta from the reconnect burst, one coalesced follow-up, then one
+    // recent-window reset after the server proves the lineage changed.
+    expect(pageCalls.length - initialPageCount).toBeLessThanOrEqual(3);
+    expect(pageCalls.slice(initialPageCount).filter(([, params]) =>
+      !("after" in (params as Record<string, unknown>)),
+    )).toHaveLength(1);
+  });
+
+  it("drops disconnected older pages when an oversized delta resets the recent window", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:oversized-delta";
+    gateway.historyPayload = {
+      messages: historyRows("row", 300),
+      status: null,
+      activeRunId: null,
+    };
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" &&
+      (params as Record<string, unknown>).before === 126,
+    )).toHaveLength(1);
+
+    gateway.historyPayload = {
+      messages: historyRows("row", 500),
+      status: null,
+      activeRunId: null,
+    };
+    act(() => gateway.emitStatus("connected"));
+
+    await waitFor(() => {
+      expect(result.current.messages.at(-1)?.messageId).toBe("row-500");
+      expect(result.current.messages[0]?.messageId).toBe("row-326");
+    });
+    await act(async () => {
+      await result.current.loadOlder();
+    });
+    expect(gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" &&
+      (params as Record<string, unknown>).before === 326,
+    )).toHaveLength(1);
+  });
+
+  it("detaches an old session coordinator without blocking or overwriting the new chat", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionA = "agent:test:aa:epoch-a";
+    const sessionB = "agent:test:aa:epoch-b";
+    let releaseA: (() => void) | undefined;
+    gateway.historyPageGatesBySession.set(sessionA, new Promise<void>((resolve) => {
+      releaseA = resolve;
+    }));
+
+    const { result, rerender } = renderHook(
+      ({ activeSession }: { activeSession: string }) =>
+        useChatSync(activeSession, { agentId: "test" }),
+      {
+        initialProps: { activeSession: sessionA },
+        wrapper: createWrapper(gateway),
+      },
+    );
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBe(1));
+
+    gateway.historyPayload = {
+      messages: [{
+        role: "assistant",
+        content: "Only chat B may apply this row.",
+        __openclaw: { id: "chat-b-row", seq: 1 },
+      }],
+      status: null,
+      activeRunId: null,
+    };
+    rerender({ activeSession: sessionB });
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("Only chat B may apply this row");
+    });
+    expect(gateway.maxHistoryPageRequestsInFlight).toBe(2);
+    expect(gateway.request.mock.calls).toContainEqual([
+      "chat.history.page",
+      expect.objectContaining({ sessionKey: sessionB }),
+    ]);
+
+    await act(async () => {
+      releaseA?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(JSON.stringify(result.current.messages)).toContain("Only chat B may apply this row");
+    expect(result.current.messages).toHaveLength(1);
+  });
+
+  it("keeps a new session's older-page lock when the old session finishes late", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionA = "agent:test:aa:older-flight-a";
+    const sessionB = "agent:test:aa:older-flight-b";
+    gateway.historyPayload = {
+      messages: historyRows("chat-a", 200),
+      status: null,
+      activeRunId: null,
+    };
+
+    const { result, rerender } = renderHook(
+      ({ activeSession }: { activeSession: string }) =>
+        useChatSync(activeSession, { agentId: "test" }),
+      {
+        initialProps: { activeSession: sessionA },
+        wrapper: createWrapper(gateway),
+      },
+    );
+    await waitFor(() => {
+      expect(result.current.isLoadingHistory).toBe(false);
+      expect(result.current.hasMoreOlder).toBe(true);
+    });
+
+    const gateA = deferred();
+    gateway.historyPageGatesBySession.set(sessionA, gateA.promise);
+    let loadA!: Promise<number>;
+    act(() => {
+      loadA = result.current.loadOlder();
+    });
+    await waitFor(() => {
+      expect(gateway.request.mock.calls.filter(([method, params]) =>
+        method === "chat.history.page" &&
+        (params as Record<string, unknown>).sessionKey === sessionA &&
+        "before" in (params as Record<string, unknown>),
+      )).toHaveLength(1);
+    });
+
+    gateway.historyPayload = {
+      messages: historyRows("chat-b", 200),
+      status: null,
+      activeRunId: null,
+    };
+    rerender({ activeSession: sessionB });
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("chat-b 200");
+      expect(result.current.hasMoreOlder).toBe(true);
+    });
+
+    const gateB = deferred();
+    gateway.historyPageGatesBySession.set(sessionB, gateB.promise);
+    let loadB!: Promise<number>;
+    act(() => {
+      loadB = result.current.loadOlder();
+    });
+    const olderCallsForB = () => gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" &&
+      (params as Record<string, unknown>).sessionKey === sessionB &&
+      "before" in (params as Record<string, unknown>),
+    );
+    await waitFor(() => expect(olderCallsForB()).toHaveLength(1));
+
+    await act(async () => {
+      gateA.resolve();
+      await loadA;
+    });
+
+    let blockedLoad = -1;
+    await act(async () => {
+      blockedLoad = await result.current.loadOlder();
+    });
+    expect(blockedLoad).toBe(0);
+    expect(olderCallsForB()).toHaveLength(1);
+
+    await act(async () => {
+      gateB.resolve();
+      await loadB;
+    });
+    await waitFor(() => expect(result.current.messages).toHaveLength(200));
+    const ids = result.current.messages.map((message) => message.messageId);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.every((id) => id?.startsWith("chat-b-"))).toBe(true);
+  });
+
+  it("keeps the terminal sync promise pending until a third queued repair drains", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:three-job-drain";
+    const onRunComplete = vi.fn();
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test", onRunComplete }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-three-job-drain",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+    });
+
+    const deltaCalls = () => gateway.request.mock.calls.filter(([method, params]) =>
+      method === "chat.history.page" && "after" in (params as Record<string, unknown>),
+    );
+    const initialDeltaCalls = deltaCalls().length;
+    const firstGate = deferred();
+    gateway.historyPageGate = firstGate.promise;
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "run-three-job-drain",
+        stream: "lifecycle",
+        data: { phase: "end" },
+      });
+    });
+    await waitFor(() => expect(deltaCalls()).toHaveLength(initialDeltaCalls + 1));
+
+    const secondGate = deferred();
+    gateway.historyPageGate = secondGate.promise;
+    await act(async () => {
+      gateway.emitStatus("connected");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      firstGate.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(deltaCalls()).toHaveLength(initialDeltaCalls + 2));
+    expect(onRunComplete).not.toHaveBeenCalled();
+
+    const thirdGate = deferred();
+    gateway.historyPageGate = thirdGate.promise;
+    await act(async () => {
+      gateway.emitStatus("connected");
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      secondGate.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(deltaCalls()).toHaveLength(initialDeltaCalls + 3));
+    expect(onRunComplete).not.toHaveBeenCalled();
+
+    gateway.historyPageGate = null;
+    await act(async () => {
+      thirdGate.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(onRunComplete).toHaveBeenCalledTimes(1));
+  });
+
+  it("re-subscribes to targeted message bodies before reconnect catch-up", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:targeted-reconnect";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    const subscriptionsBefore = gateway.request.mock.calls.filter(([method, params]) =>
+      method === "sessions.messages.subscribe" &&
+      (params as Record<string, unknown>).key === sessionKey,
+    ).length;
+
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+    await waitFor(() => {
+      const calls = gateway.request.mock.calls;
+      let subscribeIndex = -1;
+      let pageIndex = -1;
+      calls.forEach(([method, params], index) => {
+        if (
+          method === "sessions.messages.subscribe" &&
+          (params as Record<string, unknown>).key === sessionKey
+        ) subscribeIndex = index;
+        if (method === "chat.history.page") pageIndex = index;
+      });
+      expect(subscribeIndex).toBeGreaterThanOrEqual(0);
+      expect(pageIndex).toBeGreaterThan(subscribeIndex);
+    });
+    expect(gateway.request.mock.calls.filter(([method, params]) =>
+      method === "sessions.messages.subscribe" &&
+      (params as Record<string, unknown>).key === sessionKey,
+    ).length).toBeGreaterThan(subscriptionsBefore);
+  });
+
   it("renders an accepted outgoing card, then receives the reply as an ordinary queued turn", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:main:aa:live-team-chat";
@@ -1278,6 +2016,15 @@ describe("useChatSync", () => {
 
     const pageCallsBeforeAuthoritativeRemoval = gateway.request.mock.calls
       .filter(([method]) => method === "chat.history.page").length;
+    // Empty history alone is not proof that a persisted push vanished: an
+    // in-flight page can be stale. A lineage change is the server's explicit
+    // proof of a rewrite and promotes this delta to one authoritative reset.
+    gateway.historyPayload = {
+      messages: [],
+      status: null,
+      activeRunId: null,
+      lineage: "lineage-after-authoritative-rewrite",
+    };
     act(() => {
       gateway.emitStatus("connected");
     });
@@ -1557,19 +2304,14 @@ describe("useChatSync", () => {
       const gateway = new MockGatewayClient();
       const chatA = "agent:test:aa:origin-chat-a";
       const chatB = "agent:test:aa:other-chat-b";
+      seedPausedQueue(chatA, [{ id: "origin-row", text: "bound to chat A" }]);
 
       const { result, rerender } = renderHook(
         ({ sessionKey }: { sessionKey: string }) => useChatSync(sessionKey, { agentId: "test" }),
         { wrapper: createWrapper(gateway), initialProps: { sessionKey: chatA } },
       );
 
-      // Chat A is not ready (queue paused), so the send queues.
-      act(() => {
-        result.current.pauseQueue();
-      });
-      await act(async () => {
-        await result.current.sendMessage("bound to chat A");
-      });
+      // Chat A restores a deliberately parked row.
       expect(result.current.queuedCount).toBe(1);
 
       // Switch to chat B (same hook instance -- the mid-send chat-switch shape).

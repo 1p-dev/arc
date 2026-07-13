@@ -6,8 +6,10 @@
  *   The subscription filters by `sessionKey` (not `runId`) so that follow-up
  *   runs from the gateway are picked up immediately without waiting for a poll.
  *
- * Tier 2 -- Periodic re-fetch: polls `chat.history` every N seconds to catch
- *   messages added by other agents or sessions.
+ * Tier 2 -- Cursor convergence: persisted `session.message` pushes update the
+ *   thread immediately. Reconnects, structural events, and a quiet heartbeat
+ *   use a server-issued lineage cursor to fetch only missing rows, promoting to
+ *   one bounded recent-window reset only when the server proves a rewrite.
  *
  * Together these give live updates to any open chat window.
  *
@@ -101,7 +103,7 @@ export interface RunCompleteInfo {
 export interface UseChatSyncOptions {
   /** Seed messages from SessionContext to avoid a redundant first fetch. */
   initialMessages?: RawChatMessage[];
-  /** Polling interval in ms. Default 8000. */
+  /** Quiet cursor-heartbeat interval in ms. Default 60000. */
   pollIntervalMs?: number;
   /** Agent ID for the gateway request. */
   agentId?: string;
@@ -234,11 +236,10 @@ export interface UseChatSyncResult {
 // Constants
 // ---------------------------------------------------------------------------
 
-// Backstop heartbeat interval. The WebSocket carries all live changes -- new
-// messages (agent stream events) and mutations (session_index.updated:
-// delete/rewind/fork/append) -- plus an immediate reconcile on reconnect, so
-// this periodic fetch is just a safety net for silently-dropped events and
-// should be mostly inert. (Was 8s, which re-downloaded the whole transcript.)
+// Backstop heartbeat interval. Targeted WebSocket events carry durable message
+// bodies, while the session-index feed signals structural mutations. Reconnects
+// reconcile immediately, so this cursor request is only a safety net for a
+// silently dropped event and should normally return metadata only.
 const DEFAULT_POLL_INTERVAL = 60_000;
 const POLL_BACKOFF_MAX = 120_000;
 const QUEUE_STORAGE_VERSION = 1;
@@ -249,15 +250,15 @@ const MUTATION_RECONCILE_DELAY_MS = 300;
 const RUNNING_APPEND_RECONCILE_DELAY_MS = 600;
 const ACTIVITY_RECONCILE_DELAY_MS = 1_250;
 const ACTIVITY_RECONCILE_SILENCE_MS = 3_500;
+const WATCHDOG_ACTIVITY_PROBE_INTERVAL_MS = 15_000;
 const LIVE_TEAM_CHAT_MESSAGE_PREFIX = "live-team-chat:";
 /** Page size for server-backed load-older (chat.history.page). */
 const OLDER_PAGE_SIZE = 100;
 
-/** How many recent messages the initial load + each poll pulls via `chat.history`.
+/** How many recent messages the initial load or a proven structural reset pulls.
  *  The thread only renders the last INITIAL_WINDOW (50); older history is virtual-
  *  paged in on demand via chat.history.page (load-older). 175 gives a comfortable
- *  scroll buffer above the window without re-downloading the whole transcript
- *  (was 500 -- the source of the multi-hundred-KB poll payloads). */
+ *  scroll buffer while keeping the exceptional reset bounded. */
 const HISTORY_FETCH_LIMIT = 175;
 
 /** Characters revealed per animation frame (~60fps = ~16ms per frame). */
@@ -348,6 +349,8 @@ function normalizeModelFallback(value: unknown): SessionModelFallback | null {
 
 interface FetchHistoryResult {
   messages: RawChatMessage[];
+  /** Server-issued transcript cursor. Null only on the legacy chat.history path. */
+  cursor: TranscriptCursor | null;
   /** Server-reported session run status (e.g. "running", "done", null). */
   status: string | null;
   /** Run ID of the currently active run, if any. */
@@ -366,6 +369,57 @@ interface FetchHistoryResult {
   autoContinuationPending: AutoContinuationPendingInfo | null;
   /** Gateway-owned summary of the current user-visible session state. */
   sessionActivity: SessionActivityInfo | null;
+}
+
+interface TranscriptCursor {
+  sessionId: string;
+  /** Opaque append-lineage token. A change means the transcript was rewritten. */
+  lineage: string | null;
+  /** Opaque equality token for the exact transcript state. */
+  rev: string | null;
+  /** Highest raw transcript seq, including rows suppressed by the UI mapper. */
+  latestSeq: number;
+  totalCount: number;
+}
+
+interface HistoryPagePayload {
+  sessionId?: unknown;
+  messages?: unknown;
+  hasMore?: unknown;
+  totalCount?: unknown;
+  latestSeq?: unknown;
+  rev?: unknown;
+  lineage?: unknown;
+  throughSeq?: unknown;
+  resetRequired?: unknown;
+  resetReason?: unknown;
+}
+
+type TranscriptDeltaResult =
+  | { mode: "noop"; cursor: TranscriptCursor }
+  | { mode: "append"; cursor: TranscriptCursor; messages: RawChatMessage[] }
+  | { mode: "reset"; reason: string }
+  | { mode: "unsupported" };
+
+type TranscriptSyncMode = "delta" | "reset";
+
+interface PendingTranscriptSync {
+  epoch: number;
+  sessionKey: string;
+  mode: TranscriptSyncMode;
+  reasons: Set<string>;
+}
+
+interface TranscriptSyncFlight {
+  epoch: number;
+  sessionKey: string;
+  promise: Promise<RawChatMessage[] | null>;
+}
+
+interface OlderPageFlight {
+  epoch: number;
+  sessionKey: string;
+  id: number;
 }
 
 interface AutoContinuationPendingInfo {
@@ -570,13 +624,117 @@ function hasToolsLoadContinuationCandidate(tools: ActiveTool[]): boolean {
   return tools.some((tool) => tool.toolName === "tools_load" && !tool.isError);
 }
 
+function transcriptCursorFromPage(payload: HistoryPagePayload): TranscriptCursor | null {
+  const sessionId = typeof payload.sessionId === "string" ? payload.sessionId : "";
+  const latestSeq = typeof payload.latestSeq === "number" && Number.isFinite(payload.latestSeq)
+    ? Math.max(0, Math.floor(payload.latestSeq))
+    : null;
+  const totalCount = typeof payload.totalCount === "number" && Number.isFinite(payload.totalCount)
+    ? Math.max(0, Math.floor(payload.totalCount))
+    : null;
+  if (!sessionId || latestSeq == null || totalCount == null) return null;
+  return {
+    sessionId,
+    lineage: typeof payload.lineage === "string" && payload.lineage ? payload.lineage : null,
+    rev: typeof payload.rev === "string" ? payload.rev : null,
+    latestSeq,
+    totalCount,
+  };
+}
+
+function cursorsShareHistory(
+  left: TranscriptCursor,
+  right: TranscriptCursor,
+): boolean {
+  if (left.sessionId !== right.sessionId) return false;
+  if (left.lineage !== null || right.lineage !== null) {
+    return left.lineage !== null && left.lineage === right.lineage;
+  }
+  // Legacy pagers have no lineage proof. Their exact revision is the only safe
+  // boundary for an older-page request that raced a transcript change.
+  return left.rev !== null && left.rev === right.rev;
+}
+
+/** Read only rows added after the server-issued raw seq cursor. The lineage
+ * token makes the server, rather than the browser, decide whether a delta is
+ * safe after a rewrite. Older pagers without lineage keep a conservative
+ * compatibility path and request a reset whenever the metadata is ambiguous. */
+async function fetchTranscriptDelta(
+  gw: GatewayClient,
+  sessionKey: string,
+  cursor: TranscriptCursor,
+): Promise<TranscriptDeltaResult> {
+  const params: Record<string, unknown> = {
+    sessionKey,
+    after: cursor.latestSeq,
+    limit: HISTORY_FETCH_LIMIT,
+    afterSessionId: cursor.sessionId,
+  };
+  if (cursor.lineage) params.afterLineage = cursor.lineage;
+
+  const res = await gw.request("chat.history.page", params);
+  if (!res.ok || !res.payload) return { mode: "unsupported" };
+  const payload = res.payload as HistoryPagePayload;
+  const nextCursor = transcriptCursorFromPage(payload);
+  if (!nextCursor) return { mode: "unsupported" };
+
+  if (payload.resetRequired === true) {
+    return {
+      mode: "reset",
+      reason: typeof payload.resetReason === "string" ? payload.resetReason : "server-reset",
+    };
+  }
+  if (nextCursor.sessionId !== cursor.sessionId) {
+    return { mode: "reset", reason: "session-changed" };
+  }
+  if (cursor.lineage && nextCursor.lineage !== cursor.lineage) {
+    return { mode: "reset", reason: "history-rewritten" };
+  }
+  if (!cursor.lineage && nextCursor.rev !== cursor.rev) {
+    // A legacy cursor has no append-lineage proof. A changed revision may be a
+    // clean append, a rewrite plus growth, or a rolling upgrade that has just
+    // started issuing lineage tokens. Replace the bounded window rather than
+    // merging rows across an unproved boundary.
+    return { mode: "reset", reason: "legacy-ambiguous-change" };
+  }
+  if (nextCursor.latestSeq < cursor.latestSeq || nextCursor.totalCount < cursor.totalCount) {
+    return { mode: "reset", reason: "cursor-ahead" };
+  }
+  if (nextCursor.rev && cursor.rev && nextCursor.rev === cursor.rev) {
+    return { mode: "noop", cursor: nextCursor };
+  }
+
+  const hasMore = payload.hasMore === true;
+  const throughSeq = typeof payload.throughSeq === "number" && Number.isFinite(payload.throughSeq)
+    ? Math.max(0, Math.floor(payload.throughSeq))
+    : hasMore
+      ? null
+      : nextCursor.latestSeq;
+  if (hasMore || throughSeq == null || throughSeq < nextCursor.latestSeq) {
+    // Never jump a raw cursor over a truncated or suppressed page. A bounded
+    // recent-window reset is cheaper and safer than guessing from visible rows.
+    return { mode: "reset", reason: "delta-too-large" };
+  }
+
+  const raw = Array.isArray(payload.messages)
+    ? payload.messages.filter(
+        (message): message is Record<string, unknown> =>
+          Boolean(message) && typeof message === "object" && !Array.isArray(message),
+      )
+    : [];
+
+  return {
+    mode: "append",
+    cursor: nextCursor,
+    messages: mapRawChatMessages(raw),
+  };
+}
+
 /**
  * Load the recent history window + run-state for a session. Messages come from
  * the byte-offset paged path (chat.history.page, O(page)); run-state and the
- * model override come from the cheap chat.activity (a tail read). This avoids
- * the whole-transcript read that core chat.history does, which froze the
- * single-threaded gateway on large chats. Falls back to the legacy chat.history
- * when the paged RPC is unavailable (older gateway/plugin).
+ * model override come from the cheap chat.activity snapshot. Falls back to
+ * chat.history when the paged RPC is unavailable on an older gateway.
  */
 async function fetchHistory(
   gw: GatewayClient,
@@ -589,12 +747,18 @@ async function fetchHistory(
   ]);
   const roundTripMs = Date.now() - t0;
 
-  // Paged path unavailable (older gateway/plugin) -> legacy whole-transcript read.
+  // Paged path unavailable on an older gateway -> legacy chat.history read.
   if (!pageRes.ok || !pageRes.payload) {
     return fetchHistoryLegacy(gw, sessionKey);
   }
 
-  const raw = (pageRes.payload as { messages?: Record<string, unknown>[] }).messages ?? [];
+  const pagePayload = pageRes.payload as HistoryPagePayload;
+  const raw = Array.isArray(pagePayload.messages)
+    ? pagePayload.messages.filter(
+        (message): message is Record<string, unknown> =>
+          Boolean(message) && typeof message === "object" && !Array.isArray(message),
+      )
+    : [];
   const act = (actRes.ok ? actRes.payload : null) as {
     status?: string;
     activeRunId?: string;
@@ -630,6 +794,7 @@ async function fetchHistory(
 
   return {
     messages: mapRawChatMessages(raw),
+    cursor: transcriptCursorFromPage(pagePayload),
     status,
     activeRunId,
     queuedRunPending,
@@ -643,10 +808,9 @@ async function fetchHistory(
 }
 
 /**
- * Legacy whole-transcript history loader (chat.history). Fallback for gateways
- * without the paged chat.history.page RPC. NOTE: core chat.history reads the
- * whole transcript regardless of `limit`, so this is the slow path we avoid on
- * modern gateways.
+ * Legacy history loader (chat.history). Fallback for gateways without the
+ * paged chat.history.page RPC. Older gateways may read the whole transcript
+ * regardless of `limit`, so this remains the compatibility slow path.
  */
 async function fetchHistoryLegacy(
   gw: GatewayClient,
@@ -660,6 +824,7 @@ async function fetchHistoryLegacy(
       `${roundTripMs}ms · request failed`);
     return {
       messages: [],
+      cursor: null,
       status: null,
       activeRunId: null,
       queuedRunPending: false,
@@ -708,6 +873,7 @@ async function fetchHistoryLegacy(
   const messages = mapRawChatMessages(raw);
   return {
     messages,
+    cursor: null,
     status,
     activeRunId,
     queuedRunPending,
@@ -834,6 +1000,97 @@ function sameOrCollidingTranscriptMessage(left: RawChatMessage, right: RawChatMe
   return leftIsPreview !== rightIsPreview && collidingTeamChatId(left, right);
 }
 
+function maxTranscriptSeq(message: RawChatMessage): number | null {
+  let max: number | null = null;
+  for (const seq of message.transcriptSeqs ?? []) {
+    if (max == null || seq > max) max = seq;
+  }
+  for (const seq of message.coveredSeqs ?? []) {
+    if (max == null || seq > max) max = seq;
+  }
+  return max;
+}
+
+/** Upsert durable transcript rows by id/seq while retaining optimistic and
+ * injected client rows. Incoming rows replace equal ids as well: a structural
+ * reset may carry an in-place edit whose id did not change. */
+function upsertTranscriptMessages(
+  current: RawChatMessage[],
+  incoming: RawChatMessage[],
+): RawChatMessage[] {
+  if (incoming.length === 0) return current;
+  let next = [...current];
+  for (const message of incoming) {
+    let index = next.findIndex((candidate) => sameTranscriptMessage(candidate, message));
+    if (index < 0) {
+      index = next.findIndex((candidate) => sameOrCollidingTranscriptMessage(candidate, message));
+    }
+    if (index >= 0) {
+      const existingIsDurable = !next[index].messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX);
+      const incomingIsPreview = message.messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX) === true;
+      if (existingIsDurable && incomingIsPreview) continue;
+      next[index] = message;
+      continue;
+    }
+
+    const seq = maxTranscriptSeq(message);
+    if (seq == null) {
+      next.push(message);
+      continue;
+    }
+    const insertAt = next.findIndex((candidate) => {
+      const candidateSeq = maxTranscriptSeq(candidate);
+      return candidateSeq != null && candidateSeq > seq;
+    });
+    if (insertAt >= 0) next.splice(insertAt, 0, message);
+    else {
+      const firstClientRow = next.findIndex((candidate) => {
+        const id = candidate.messageId ?? "";
+        return id.startsWith("client:") || id.startsWith("error:");
+      });
+      if (firstClientRow >= 0) next.splice(firstClientRow, 0, message);
+      else next.push(message);
+    }
+  }
+
+  const durableIndexes = next
+    .map((message, index) => (maxTranscriptSeq(message) == null ? -1 : index))
+    .filter((index) => index >= 0);
+  const excess = durableIndexes.length - HISTORY_FETCH_LIMIT;
+  if (excess > 0) {
+    const remove = new Set(durableIndexes.slice(0, excess));
+    next = next.filter((_, index) => !remove.has(index));
+  }
+  return next;
+}
+
+function mergeTranscriptDelta(
+  current: RawChatMessage[],
+  incoming: RawChatMessage[],
+): RawChatMessage[] {
+  if (incoming.length === 0) return current;
+  const incomingClientIds = new Set<string>();
+  const incomingUserTexts = new Set<string>();
+  const persistedErrorRunIds = new Set<string>();
+  for (const message of incoming) {
+    if (message.clientId) incomingClientIds.add(message.clientId);
+    if (message.role === "user") {
+      const text = messageText(message);
+      if (text) incomingUserTexts.add(text);
+    }
+    const runId = message.system?.data?.runId;
+    if (message.system && typeof runId === "string") persistedErrorRunIds.add(runId);
+  }
+  const retained = current.filter((message) => {
+    const id = message.messageId ?? "";
+    if (id.startsWith("error:")) return !persistedErrorRunIds.has(id.slice("error:".length));
+    if (!id.startsWith("client:")) return true;
+    if (incomingClientIds.has(id.slice("client:".length))) return false;
+    return message.role !== "user" || !incomingUserTexts.has(messageText(message));
+  });
+  return upsertTranscriptMessages(retained, incoming);
+}
+
 function upsertTeamChatMessages(
   current: RawChatMessage[],
   incoming: RawChatMessage[],
@@ -895,7 +1152,7 @@ function mapToolTeamChatMessages(
   return mapRawChatMessages(raw).filter((message) => Boolean(message.teamChat));
 }
 
-interface PushedTeamChatMessage {
+interface PushedTranscriptMessage {
   message: RawChatMessage;
   version: number;
 }
@@ -1350,13 +1607,30 @@ export function useChatSync(
   olderMessagesRef.current = olderMessages;
   const serverMessagesRef = useRef<RawChatMessage[]>(serverMessages);
   serverMessagesRef.current = serverMessages;
-  const pushedTeamChatMessagesRef = useRef<Map<string, PushedTeamChatMessage>>(new Map());
-  const pushedTeamChatVersionRef = useRef(0);
+  const pushedTranscriptMessagesRef = useRef<Map<string, PushedTranscriptMessage>>(new Map());
+  const pushedTranscriptVersionRef = useRef(0);
   const provisionalTeamChatMessagesRef = useRef<Map<string, RawChatMessage>>(new Map());
   const terminalTeamChatReconcileRef = useRef(false);
   const historyFetchSequenceRef = useRef(0);
   const latestAppliedHistoryFetchRef = useRef(0);
-  const loadingOlderRef = useRef(false);
+  const historyCursorRef = useRef<TranscriptCursor | null>(null);
+  const transcriptSyncEpochRef = useRef(0);
+  const transcriptSyncEpochKeyRef = useRef(sessionKey);
+  const transcriptSyncInFlightRef = useRef<TranscriptSyncFlight | null>(null);
+  const pendingTranscriptSyncRef = useRef<PendingTranscriptSync | null>(null);
+  const requestTranscriptSyncRef = useRef<((
+    mode: TranscriptSyncMode,
+    reason: string,
+  ) => Promise<RawChatMessage[] | null>) | null>(null);
+  const targetedMessageSubscriptionSupportedRef = useRef<boolean | null>(null);
+  const lastPushedTranscriptSeqRef = useRef(0);
+  if (transcriptSyncEpochKeyRef.current !== sessionKey) {
+    transcriptSyncEpochKeyRef.current = sessionKey;
+    transcriptSyncEpochRef.current += 1;
+    pendingTranscriptSyncRef.current = null;
+  }
+  const loadingOlderRef = useRef<OlderPageFlight | null>(null);
+  const olderPageFlightIdRef = useRef(0);
   // Session-level model override from gateway (provider/model)
   const [modelOverride, setModelOverride] = useState<string | null>(null);
   const [sessionThinkingLevel, setSessionThinkingLevel] = useState<string | null>(null);
@@ -1368,8 +1642,9 @@ export function useChatSync(
   const [isRunning, _setIsRunning] = useState(false);
   const isRunningRef = useRef(false);
   const setIsRunning = useCallback((v: boolean) => {
+    const wasRunning = isRunningRef.current;
     isRunningRef.current = v;
-    if (v) runAdoptedAtRef.current = Date.now();
+    if (v && !wasRunning) runAdoptedAtRef.current = Date.now();
     _setIsRunning(v);
   }, []);
   const streamTextRef = useRef("");           // Full target text from gateway
@@ -1398,6 +1673,8 @@ export function useChatSync(
   // reset naturally on the per-session remount.
   const everInjectedRunFailureRef = useRef<Set<string>>(new Set());
   const lastWsEventRef = useRef(0);  // timestamp of last WebSocket event for this session
+  const lastWatchdogActivityProbeAtRef = useRef(0);
+  const lastGatewayActiveConfirmationRef = useRef(0);
   const lastRunClearedAtRef = useRef(0);  // when we last cleared isRunning (prevents fetch bounce)
   const runAdoptedAtRef = useRef(0);  // when isRunning became true (for stale-run detection)
   const cancelRunCoreRef = useRef<(() => Promise<void>) | null>(null);
@@ -1422,6 +1699,7 @@ export function useChatSync(
   const queuedSendGraceUntilRef = useRef(0);
   const queuePumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mutationReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduledMutationSyncRef = useRef<{ mode: TranscriptSyncMode; reasons: Set<string> } | null>(null);
   const activityReconcileTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [editingQueuedId, _setEditingQueuedId] = useState<string | null>(null);
   const editingQueuedIdRef = useRef<string | null>(null);
@@ -1610,6 +1888,7 @@ export function useChatSync(
     repliedInHistory?: boolean,
   ): boolean => {
     const key = logSessionKey ?? sessionKeyRef.current ?? undefined;
+    if (activity.active) lastGatewayActiveConfirmationRef.current = Date.now();
 
     if (activity.state === "tool_continuation" && activity.active) {
       const pending = activity.autoContinuationPending ?? { kind: "tools_load" };
@@ -1699,6 +1978,7 @@ export function useChatSync(
       if (queuePumpTimerRef.current) clearTimeout(queuePumpTimerRef.current);
       if (autoContinuationTimerRef.current) clearTimeout(autoContinuationTimerRef.current);
       if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
+      scheduledMutationSyncRef.current = null;
       if (activityReconcileTimerRef.current) clearTimeout(activityReconcileTimerRef.current);
     };
   }, []);
@@ -1708,13 +1988,20 @@ export function useChatSync(
   useEffect(() => {
     setOlderMessages([]);
     setSessionModelFallback(null);
-    pushedTeamChatMessagesRef.current.clear();
-    pushedTeamChatVersionRef.current = 0;
+    pushedTranscriptMessagesRef.current.clear();
+    pushedTranscriptVersionRef.current = 0;
     provisionalTeamChatMessagesRef.current.clear();
     terminalTeamChatReconcileRef.current = false;
     historyFetchSequenceRef.current = 0;
     latestAppliedHistoryFetchRef.current = 0;
-    loadingOlderRef.current = false;
+    historyCursorRef.current = null;
+    pendingTranscriptSyncRef.current = null;
+    targetedMessageSubscriptionSupportedRef.current = null;
+    lastPushedTranscriptSeqRef.current = 0;
+    scheduledMutationSyncRef.current = null;
+    lastWatchdogActivityProbeAtRef.current = 0;
+    lastGatewayActiveConfirmationRef.current = 0;
+    loadingOlderRef.current = null;
     clearAutoContinuationPending("session-change", sessionKey ?? undefined);
     if (activityReconcileTimerRef.current) {
       clearTimeout(activityReconcileTimerRef.current);
@@ -1765,54 +2052,109 @@ export function useChatSync(
   }, [sessionKey, pendingSends, isQueuePaused, editingQueuedId]);
 
   // -------------------------------------------------------------------------
-  // Tier 2: Periodic re-fetch
+  // Tier 2: Cursor-based transcript convergence
   // -------------------------------------------------------------------------
 
-  const doFetch = useCallback(async () => {
-    const key = sessionKeyRef.current;
-    if (!key || gateway.status !== "connected") return;
+  const runFullTranscriptSync = useCallback(async (
+    expectedKey?: string,
+    expectedEpoch?: number,
+    discardOlderPages = false,
+  ): Promise<RawChatMessage[] | null> => {
+    const key = expectedKey ?? sessionKeyRef.current;
+    const epoch = expectedEpoch ?? transcriptSyncEpochRef.current;
+    if (
+      !key ||
+      gateway.status !== "connected" ||
+      sessionKeyRef.current !== key ||
+      transcriptSyncEpochRef.current !== epoch
+    ) return null;
 
     const fetchSequence = historyFetchSequenceRef.current + 1;
     historyFetchSequenceRef.current = fetchSequence;
     // Snapshot the generation counter before the async fetch so we can
     // detect if a new sendMessage() fired while we were waiting.
     const genBefore = streamGenRef.current;
-    const pushedVersionBeforeFetch = pushedTeamChatVersionRef.current;
+    const pushedVersionBeforeFetch = pushedTranscriptVersionRef.current;
     const reconcileTerminalPreviews = terminalTeamChatReconcileRef.current;
 
     try {
       const result = await fetchHistory(gateway, key);
-      if (!isMountedRef.current) return;
+      if (
+        !isMountedRef.current ||
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return null;
 
       // Rebuild attachment blocks from the persisted attachment manifest.
       const fetchedMsgs = await injectPersistedAttachments(result.messages, gateway);
-      if (!isMountedRef.current) return;
-      if (sessionKeyRef.current !== key) return;
-
-      // If a new run started while we were fetching, the server data is
-      // stale and would overwrite the optimistic user message. Skip before
-      // mutating any pushed/provisional reconciliation state as well.
-      if (streamGenRef.current !== genBefore) {
+      if (
+        !isMountedRef.current ||
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return null;
+      // A new run can start while the recent page is in flight. The transcript
+      // body and cursor are still useful, and the merge below preserves the
+      // optimistic row plus any concurrent durable pushes. Only the activity
+      // snapshot is stale: applying that could clear the new run.
+      const runtimeStateStale = streamGenRef.current !== genBefore;
+      if (runtimeStateStale) {
         chatDebug.log("fetch", "fetch-stale-gen", { sessionKey: key },
-          `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
-        return;
+          `gen was ${genBefore}, now ${streamGenRef.current} -- applying transcript only`);
       }
       if (fetchSequence < latestAppliedHistoryFetchRef.current) {
         chatDebug.log("fetch", "fetch-stale-order", { sessionKey: key },
           `fetch ${fetchSequence} completed after ${latestAppliedHistoryFetchRef.current} -- skipping`);
-        return;
+        return null;
       }
       latestAppliedHistoryFetchRef.current = fetchSequence;
+      const previousCursor = historyCursorRef.current;
+      const structuralReset = Boolean(
+        previousCursor &&
+        (
+          !result.cursor ||
+          previousCursor.sessionId !== result.cursor.sessionId ||
+          previousCursor.lineage !== result.cursor.lineage ||
+          result.cursor.latestSeq < previousCursor.latestSeq ||
+          (
+            previousCursor.lineage === null &&
+            result.cursor.lineage === null &&
+            previousCursor.rev !== result.cursor.rev &&
+            result.cursor.latestSeq <= previousCursor.latestSeq
+          )
+        )
+      );
+      historyCursorRef.current = result.cursor;
+      if ((structuralReset || discardOlderPages) && olderMessagesRef.current.length > 0) {
+        // Older pages either belong to the previous transcript lineage or no
+        // longer touch the bounded recent window after an oversized delta.
+        // Keeping them would reintroduce rewritten rows or strand an unloaded
+        // gap that loadOlder could no longer reach.
+        olderMessagesRef.current = [];
+        setOlderMessages([]);
+      }
+      if (result.cursor) {
+        lastPushedTranscriptSeqRef.current =
+          pushedTranscriptVersionRef.current === pushedVersionBeforeFetch
+            ? result.cursor.latestSeq
+            : Math.max(lastPushedTranscriptSeqRef.current, result.cursor.latestSeq);
+      }
 
       // A session.message push can race an older history request. Retain typed
       // rows that the in-flight response has not caught up with yet; once the
       // authoritative page contains the same id/seq, retire the pushed copy.
-      for (const [id, pushed] of pushedTeamChatMessagesRef.current) {
+      for (const [id, pushed] of pushedTranscriptMessagesRef.current) {
+        const pushedSeq = maxTranscriptSeq(pushed.message);
+        const responseCoversPush = Boolean(
+          result.cursor && pushedSeq != null && result.cursor.latestSeq >= pushedSeq,
+        );
         if (
           fetchedMsgs.some((message) => sameTranscriptMessage(message, pushed.message)) ||
-          pushed.version <= pushedVersionBeforeFetch
+          (
+            pushed.version <= pushedVersionBeforeFetch &&
+            (structuralReset || responseCoversPush)
+          )
         ) {
-          pushedTeamChatMessagesRef.current.delete(id);
+          pushedTranscriptMessagesRef.current.delete(id);
         }
       }
       for (const [id, provisional] of provisionalTeamChatMessagesRef.current) {
@@ -1831,9 +2173,9 @@ export function useChatSync(
         terminalTeamChatReconcileRef.current = false;
       }
       const msgs = upsertTeamChatMessages(
-        upsertTeamChatMessages(
+        upsertTranscriptMessages(
           fetchedMsgs,
-          [...pushedTeamChatMessagesRef.current.values()].map((entry) => entry.message),
+          [...pushedTranscriptMessagesRef.current.values()].map((entry) => entry.message),
         ),
         [...provisionalTeamChatMessagesRef.current.values()],
       );
@@ -1895,8 +2237,20 @@ export function useChatSync(
         const merged = clientOrphans.length > 0
           ? [...msgs, ...clientOrphans]
           : msgs;
-        // Skip update if nothing actually changed (same count + same IDs)
-        if (merged.length === prev.length && merged.every((m, i) => m.messageId === prev[i]?.messageId)) {
+        // A matching server revision proves the transcript body is unchanged.
+        // When rev moved, replace equal ids too: rewrites can edit content in
+        // place without changing message identity.
+        const sameRevision = Boolean(
+          previousCursor?.rev &&
+          result.cursor?.rev &&
+          previousCursor.sessionId === result.cursor.sessionId &&
+          previousCursor.rev === result.cursor.rev,
+        );
+        if (
+          sameRevision &&
+          merged.length === prev.length &&
+          merged.every((m, i) => m.messageId === prev[i]?.messageId)
+        ) {
           return prev;
         }
         chatDebug.log("fetch", "fetch-merged", { sessionKey: key },
@@ -1904,6 +2258,14 @@ export function useChatSync(
         lastMsgCountRef.current = merged.length;
         return merged;
       });
+
+      if (runtimeStateStale) {
+        // The page may predate a run that started while it was loading. Keep
+        // the history/cursor repair, but leave model and lifecycle state to the
+        // newer WebSocket event or the next activity snapshot.
+        pollBackoffRef.current = pollInterval;
+        return msgs;
+      }
 
       // Update session-level model override from server
       setModelOverride(result.modelOverride);
@@ -1971,13 +2333,6 @@ export function useChatSync(
           clearAutoContinuationPending("history-continuation-recovered", key);
           queuedSendGraceUntilRef.current = 0;
         }
-      }
-
-      // Server confirms run is still active -- reset the stale-run
-      // watchdog so it doesn't auto-abort a healthy long-running call
-      // that just hasn't emitted streaming events recently.
-      if (serverRunning && isRunningRef.current) {
-        lastWsEventRef.current = Date.now();
       }
 
       if (
@@ -2052,9 +2407,11 @@ export function useChatSync(
 
       // Reset backoff on success
       pollBackoffRef.current = pollInterval;
+      return msgs;
     } catch {
       // Back off on failure
       pollBackoffRef.current = Math.min(pollBackoffRef.current * 2, POLL_BACKOFF_MAX);
+      return null;
     }
   }, [
     gateway,
@@ -2068,9 +2425,221 @@ export function useChatSync(
     setIsRunning,
   ]);
 
-  const reconcileSessionActivity = useCallback(async (reason: string) => {
+  const runDeltaTranscriptSync = useCallback(async (
+    expectedKey?: string,
+    expectedEpoch?: number,
+  ): Promise<RawChatMessage[] | null> => {
+    const key = expectedKey ?? sessionKeyRef.current;
+    const epoch = expectedEpoch ?? transcriptSyncEpochRef.current;
+    if (
+      !key ||
+      gateway.status !== "connected" ||
+      sessionKeyRef.current !== key ||
+      transcriptSyncEpochRef.current !== epoch
+    ) return null;
+    const cursor = historyCursorRef.current;
+    // Old gateways have no raw cursor. Live appends are already delivered as
+    // session.message; wait until the terminal/idle seam before paying for the
+    // compatibility reset.
+    if (!cursor) {
+      return isRunningRef.current ? serverMessagesRef.current : runFullTranscriptSync(key, epoch);
+    }
+
+    const genBefore = streamGenRef.current;
+    const pushedVersionBeforeFetch = pushedTranscriptVersionRef.current;
+    try {
+      const delta = await fetchTranscriptDelta(gateway, key, cursor);
+      if (
+        !isMountedRef.current ||
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return null;
+      if (streamGenRef.current !== genBefore) {
+        chatDebug.log("fetch", "delta-stale-gen", { sessionKey: key },
+          `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
+        return null;
+      }
+      if (delta.mode === "unsupported") {
+        return isRunningRef.current ? serverMessagesRef.current : runFullTranscriptSync(key, epoch);
+      }
+      if (delta.mode === "reset") {
+        chatDebug.log("fetch", "delta-reset", { sessionKey: key, data: { reason: delta.reason } }, delta.reason);
+        return runFullTranscriptSync(key, epoch, delta.reason === "delta-too-large");
+      }
+
+      if (delta.mode === "noop" || delta.messages.length === 0) {
+        historyCursorRef.current = delta.cursor;
+        lastPushedTranscriptSeqRef.current = Math.max(
+          lastPushedTranscriptSeqRef.current,
+          delta.cursor.latestSeq,
+        );
+        chatDebug.log("perf", "delta:noop", { sessionKey: key, data: { rev: delta.cursor.rev } },
+          `seq=${delta.cursor.latestSeq}`);
+        return serverMessagesRef.current;
+      }
+
+      const withAttachments = await injectPersistedAttachments(delta.messages, gateway);
+      if (
+        !isMountedRef.current ||
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return null;
+      if (streamGenRef.current !== genBefore) return null;
+
+      historyCursorRef.current = delta.cursor;
+      lastPushedTranscriptSeqRef.current = Math.max(
+        lastPushedTranscriptSeqRef.current,
+        delta.cursor.latestSeq,
+      );
+      for (const message of withAttachments) {
+        if (!message.messageId) continue;
+        const pushed = pushedTranscriptMessagesRef.current.get(message.messageId);
+        if (!pushed || pushed.version <= pushedVersionBeforeFetch) {
+          pushedTranscriptMessagesRef.current.delete(message.messageId);
+        }
+        for (const [id, provisional] of provisionalTeamChatMessagesRef.current) {
+          if (
+            sameTranscriptMessage(message, provisional) ||
+            sameTeamChatMessage(message, provisional) ||
+            collidingTeamChatId(message, provisional)
+          ) {
+            provisionalTeamChatMessagesRef.current.delete(id);
+          }
+        }
+      }
+
+      const mergedDelta = mergeTranscriptDelta(serverMessagesRef.current, withAttachments);
+      const concurrentPushes = [...pushedTranscriptMessagesRef.current.values()]
+        .filter((entry) => entry.version > pushedVersionBeforeFetch)
+        .map((entry) => entry.message);
+      const next = mergeTranscriptDelta(mergedDelta, concurrentPushes);
+      serverMessagesRef.current = next;
+      lastMsgCountRef.current = next.length;
+      setServerMessages(next);
+      chatDebug.log("fetch", "delta-applied", {
+        sessionKey: key,
+        data: { added: withAttachments.length, latestSeq: delta.cursor.latestSeq },
+      }, `${withAttachments.length} rows -> seq ${delta.cursor.latestSeq}`);
+      return next;
+    } catch {
+      if (
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return null;
+      return isRunningRef.current ? serverMessagesRef.current : runFullTranscriptSync(key, epoch);
+    }
+  }, [gateway, runFullTranscriptSync]);
+
+  /** One per-session transcript coordinator. Triggers promote delta -> reset,
+   * and every trigger queued before the flight settles is drained serially.
+   * Callers therefore never observe completion before their requested repair,
+   * while the single flight prevents concurrent copies of the same window. */
+  const requestTranscriptSync = useCallback((
+    mode: TranscriptSyncMode,
+    reason: string,
+  ): Promise<RawChatMessage[] | null> => {
+    const sessionKey = sessionKeyRef.current;
+    const epoch = transcriptSyncEpochRef.current;
+    if (!sessionKey) return Promise.resolve(null);
+    const pending = pendingTranscriptSyncRef.current;
+    if (pending && pending.epoch === epoch && pending.sessionKey === sessionKey) {
+      if (mode === "reset") pending.mode = "reset";
+      pending.reasons.add(reason);
+    } else {
+      pendingTranscriptSyncRef.current = {
+        epoch,
+        sessionKey,
+        mode,
+        reasons: new Set([reason]),
+      };
+    }
+    const activeFlight = transcriptSyncInFlightRef.current;
+    if (
+      activeFlight &&
+      activeFlight.epoch === epoch &&
+      activeFlight.sessionKey === sessionKey
+    ) return activeFlight.promise;
+
+    const promise = (async () => {
+      let latest: RawChatMessage[] | null = null;
+      try {
+        while (
+          sessionKeyRef.current === sessionKey &&
+          transcriptSyncEpochRef.current === epoch
+        ) {
+          const job = pendingTranscriptSyncRef.current;
+          if (!job || job.epoch !== epoch || job.sessionKey !== sessionKey) break;
+          pendingTranscriptSyncRef.current = null;
+          chatDebug.log("fetch", "sync-drain", {
+            sessionKey,
+            data: { mode: job.mode, reasons: [...job.reasons] },
+          }, `${job.mode}: ${[...job.reasons].join(", ")}`);
+          latest = job.mode === "reset"
+            ? await runFullTranscriptSync(sessionKey, epoch)
+            : await runDeltaTranscriptSync(sessionKey, epoch);
+        }
+        return latest;
+      } finally {
+        if (transcriptSyncInFlightRef.current?.promise === promise) {
+          transcriptSyncInFlightRef.current = null;
+        }
+        const trailing = pendingTranscriptSyncRef.current;
+        if (
+          trailing &&
+          trailing.epoch === epoch &&
+          trailing.sessionKey === sessionKey &&
+          sessionKeyRef.current === sessionKey &&
+          transcriptSyncEpochRef.current === epoch
+        ) {
+          queueMicrotask(() => {
+            if (
+              sessionKeyRef.current !== sessionKey ||
+              transcriptSyncEpochRef.current !== epoch ||
+              transcriptSyncInFlightRef.current
+            ) return;
+            void requestTranscriptSyncRef.current?.(trailing.mode, "coordinator-trailing");
+          });
+        }
+      }
+    })();
+    transcriptSyncInFlightRef.current = { epoch, sessionKey, promise };
+    return promise;
+  }, [runDeltaTranscriptSync, runFullTranscriptSync]);
+  requestTranscriptSyncRef.current = requestTranscriptSync;
+
+  const doFetch = useCallback(
+    () => requestTranscriptSync("reset", "full-reconcile"),
+    [requestTranscriptSync],
+  );
+
+  const syncTranscriptDelta = useCallback(
+    (reason: string) => requestTranscriptSync("delta", reason),
+    [requestTranscriptSync],
+  );
+
+  const ensureTargetedMessageSubscription = useCallback(async (key: string) => {
+    let supported = false;
+    try {
+      const result = await gateway.request("sessions.messages.subscribe", { key });
+      const payload = result.payload as { subscribed?: unknown } | undefined;
+      supported = result.ok && payload?.subscribed !== false;
+    } catch {
+      supported = false;
+    }
+    if (isMountedRef.current && sessionKeyRef.current === key) {
+      targetedMessageSubscriptionSupportedRef.current = supported;
+    }
+    return supported;
+  }, [gateway]);
+
+  const reconcileSessionActivity = useCallback(async (
+    reason: string,
+    syncTranscriptWhenActive = false,
+    syncTranscriptOnFailure = true,
+  ) => {
     const key = sessionKeyRef.current;
     if (!key || gateway.status !== "connected") return;
+    const epoch = transcriptSyncEpochRef.current;
     // Snapshot the run generation before the async fetch. If a new send fires
     // while this reconcile is in flight, the snapshot we are about to apply is
     // stale and must not clobber the fresh optimistic run state (mirrors the
@@ -2079,14 +2648,20 @@ export function useChatSync(
     const genBefore = streamGenRef.current;
     try {
       const activity = await fetchSessionActivity(gateway, key);
-      if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+      if (
+        !isMountedRef.current ||
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return;
       if (streamGenRef.current !== genBefore) {
         chatDebug.log("state", "activity-reconcile-stale-gen", { sessionKey: key, data: { reason } },
           `gen was ${genBefore}, now ${streamGenRef.current} -- skipping`);
         return;
       }
       if (!activity) {
-        await doFetch();
+        if (syncTranscriptOnFailure) {
+          await syncTranscriptDelta(`${reason}-activity-unavailable`);
+        }
         return;
       }
 
@@ -2102,11 +2677,24 @@ export function useChatSync(
         key,
         historyEndsWithAssistantText(serverMessagesRef.current),
       );
-      await doFetch();
+      // A healthy active snapshot is the whole answer to a watchdog probe.
+      // Pull the transcript only at an inactive/terminal seam; live durable
+      // appends arrive through session.message meanwhile.
+      if (!activity.active || syncTranscriptWhenActive) {
+        await syncTranscriptDelta(
+          activity.active ? `${reason}-active-gap-check` : `${reason}-inactive`,
+        );
+      }
     } catch {
-      await doFetch();
+      if (
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return;
+      if (syncTranscriptOnFailure) {
+        await syncTranscriptDelta(`${reason}-error`);
+      }
     }
-  }, [applySessionActivitySnapshot, doFetch, gateway]);
+  }, [applySessionActivitySnapshot, gateway, syncTranscriptDelta]);
 
   const scheduleActivityReconcile = useCallback((delayMs: number, reason: string) => {
     if (activityReconcileTimerRef.current) clearTimeout(activityReconcileTimerRef.current);
@@ -2116,55 +2704,13 @@ export function useChatSync(
     }, delayMs);
   }, [reconcileSessionActivity]);
 
-  useEffect(() => {
-    if (!sessionKey || gateway.status !== "connected" || !restoreNeedsPumpRef.current) return;
-    restoreNeedsPumpRef.current = false;
-    void doFetch().finally(() => {
-      queueMicrotask(() => {
-        void pumpSendQueueRef.current?.();
-      });
-    });
-  }, [sessionKey, gateway.status, doFetch]);
-
-  // --- Rev-cursor heartbeat (the inert backstop) ---
-  // The WebSocket carries all live changes (stream + session_index.updated), so
-  // this periodic probe just asks the indexed history-page for the transcript's
-  // current `rev` -- its `fileSize:mtimeMs` change key -- via a tiny `after`
-  // request (limit 1). Unchanged rev => nothing happened => noop (a few bytes,
-  // not the whole transcript). Changed rev => adopt it and run ONE full reconcile
-  // via doFetch (which also refreshes run status). Falls back to a plain doFetch
-  // against a gateway that doesn't yet return `rev`.
-  const knownRevRef = useRef<string | null>(null);
+  // --- Cursor heartbeat (the inert backstop) ---
+  // The same conditional delta path repairs a dropped push, reconnect gap or
+  // hidden-tab interval. An unchanged cursor is metadata-only; append-only work
+  // returns new rows; a server-declared rewrite promotes to one bounded reset.
   const heartbeat = useCallback(async () => {
-    const key = sessionKeyRef.current;
-    if (!key || gateway.status !== "connected") return;
-    // Highest transcript seq we currently hold (the forward cursor).
-    let ourLatest = 0;
-    for (const m of serverMessagesRef.current) {
-      if (!m.transcriptSeqs) continue;
-      for (const s of m.transcriptSeqs) if (s > ourLatest) ourLatest = s;
-    }
-    try {
-      const res = await gateway.request("chat.history.page", { sessionKey: key, after: ourLatest, limit: 1 });
-      if (!isMountedRef.current) return;
-      const rev = res.ok && res.payload ? (res.payload as { rev?: string }).rev : undefined;
-      if (typeof rev !== "string") {
-        // Gateway without rev support (not yet deployed) -- full reconcile.
-        await doFetch();
-        return;
-      }
-      if (rev === knownRevRef.current) {
-        chatDebug.log("perf", "heartbeat:noop", { sessionKey: key }, `rev=${rev} unchanged`);
-        return;
-      }
-      chatDebug.log("perf", "heartbeat:changed", { sessionKey: key },
-        `rev ${knownRevRef.current ?? "none"} -> ${rev}, reconciling`);
-      knownRevRef.current = rev;
-      await doFetch();
-    } catch {
-      // ignore -- next heartbeat retries; the WS covers live changes meanwhile
-    }
-  }, [gateway, doFetch]);
+    await syncTranscriptDelta("heartbeat");
+  }, [syncTranscriptDelta]);
 
   const schedulePoll = useCallback(() => {
     if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
@@ -2195,19 +2741,39 @@ export function useChatSync(
     // The seed lost the race; ignore it. `initialMessages` is therefore NOT a
     // dependency of this effect.
     if (serverMessagesRef.current.length > 0) lastMsgCountRef.current = serverMessagesRef.current.length;
-    void doFetch().then(() => {
-      if (!isMountedRef.current) return;
+    const key = sessionKey;
+    let cancelled = false;
+    void (async () => {
+      // Start the authoritative snapshot immediately so a lifecycle event that
+      // lands during subscription setup invalidates it through the generation
+      // guard. Once both operations settle, one metadata-sized cursor delta
+      // closes the pre-subscription gap.
+      await Promise.all([
+        ensureTargetedMessageSubscription(key),
+        doFetch(),
+      ]);
+      if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
+      await syncTranscriptDelta("initial-message-subscribe-catch-up");
+      if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
       setIsLoadingHistory(false);
       schedulePoll();
-    });
+      if (restoreNeedsPumpRef.current) {
+        restoreNeedsPumpRef.current = false;
+        queueMicrotask(() => {
+          if (sessionKeyRef.current !== key) return;
+          void pumpSendQueueRef.current?.();
+        });
+      }
+    })();
 
     return () => {
+      cancelled = true;
       if (pollTimerRef.current) {
         clearTimeout(pollTimerRef.current);
         pollTimerRef.current = null;
       }
     };
-  }, [sessionKey, schedulePoll, doFetch]);
+  }, [sessionKey, schedulePoll, doFetch, ensureTargetedMessageSubscription, syncTranscriptDelta]);
 
   // Visibility-aware polling: pause when tab is hidden
   useEffect(() => {
@@ -2218,27 +2784,44 @@ export function useChatSync(
           pollTimerRef.current = null;
         }
       } else {
-        // Tab visible again -- immediate fetch then resume
-        void doFetch().then(() => {
-          if (isMountedRef.current) schedulePoll();
+        // Tab visible again -- repair both lifecycle and transcript gaps, then
+        // resume the quiet cursor heartbeat.
+        const key = sessionKeyRef.current;
+        if (!key) return;
+        void reconcileSessionActivity("visibility-return", true).then(() => {
+          if (isMountedRef.current && sessionKeyRef.current === key) schedulePoll();
         });
       }
     };
     document.addEventListener("visibilitychange", handler);
     return () => document.removeEventListener("visibilitychange", handler);
-  }, [doFetch, schedulePoll]);
+  }, [reconcileSessionActivity, schedulePoll]);
 
-  const scheduleMutationReconcile = useCallback((delayMs: number, reason: string) => {
+  const scheduleMutationReconcile = useCallback((
+    delayMs: number,
+    reason: string,
+    mode: TranscriptSyncMode = "delta",
+  ) => {
+    const scheduled = scheduledMutationSyncRef.current;
+    if (scheduled) {
+      if (mode === "reset") scheduled.mode = "reset";
+      scheduled.reasons.add(reason);
+    } else {
+      scheduledMutationSyncRef.current = { mode, reasons: new Set([reason]) };
+    }
     if (mutationReconcileTimerRef.current) clearTimeout(mutationReconcileTimerRef.current);
     mutationReconcileTimerRef.current = setTimeout(() => {
       mutationReconcileTimerRef.current = null;
+      const job = scheduledMutationSyncRef.current;
+      scheduledMutationSyncRef.current = null;
+      if (!job) return;
       chatDebug.log("fetch", "mutation-reconcile", {
         sessionKey: sessionKeyRef.current ?? undefined,
-        data: { reason, delayMs },
-      }, reason);
-      void doFetch();
+        data: { mode: job.mode, reasons: [...job.reasons], delayMs },
+      }, [...job.reasons].join(", "));
+      void requestTranscriptSync(job.mode, [...job.reasons].join(","));
     }, delayMs);
-  }, [doFetch]);
+  }, [requestTranscriptSync]);
 
   // Unified compaction signal -- the server fires chat.compaction.start /
   // .end from the embedded runner's before/after compaction hooks, which BOTH
@@ -2262,41 +2845,85 @@ export function useChatSync(
       // Clear the indicator and pull fresh history so the new compaction divider
       // + reply land in the thread without a reload.
       setStreamingMessage(null);
-      void doFetch();
+      scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "compaction-end", "reset");
       return;
     }
 
-    // Transcript mutations from ANY browser (delete / rewind / fork / append)
-    // broadcast session_index.updated over the shared WS. React live so remote
-    // edits land immediately rather than waiting for the slow backstop -- this is
-    // what lets the periodic poll go inert. During an active run, append events
-    // are still useful as a missed-lifecycle recovery signal; delay that fetch
-    // briefly so it does not fight the live stream, but do not drop it.
+    // session_index.updated is a coarse metadata feed, polled every 2.5s. Normal
+    // runtime rows arrive through the targeted session.message push and must not
+    // turn this signal into a 175-row fetch. Only structural actions reset the
+    // recent window; append-like and unknown actions use the bounded delta path.
     if (event.type === "session_index.updated") {
       const action = (event.payload as { action?: string } | undefined)?.action;
-      if (action === "append_message" && (isRunningRef.current || getActiveAutoContinuationPending())) {
-        scheduleMutationReconcile(RUNNING_APPEND_RECONCILE_DELAY_MS, "append-during-run");
+      if (action === "message") {
+        // New gateways deliver persisted bodies through a targeted push. If an
+        // older gateway rejects that method, retain correctness with the same
+        // bounded cursor delta instead of falling back to a recent-window load.
+        if (targetedMessageSubscriptionSupportedRef.current !== true) {
+          scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "message-push-unavailable");
+        }
         return;
       }
-      scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, action ?? "session-index-updated");
+      if (action === "session_start") {
+        scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "session-index-start");
+        return;
+      }
+      if (action === "session_end") {
+        scheduleActivityReconcile(ACTIVITY_RECONCILE_DELAY_MS, "session-index-end");
+        scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "session-index-end");
+        return;
+      }
+      if (action === "message_delete" || action === "rewind" || action === "after_compaction") {
+        scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, action, "reset");
+        return;
+      }
+      if (
+        action === "pin" ||
+        action === "unpin" ||
+        action === "project" ||
+        action === "title" ||
+        action === "kind"
+      ) {
+        return;
+      }
+      const delay = action === "append_message"
+        ? RUNNING_APPEND_RECONCILE_DELAY_MS
+        : MUTATION_RECONCILE_DELAY_MS;
+      scheduleMutationReconcile(delay, action ?? "session-index-updated");
+      if (action === "append_message") {
+        // Explicit append RPCs can be the only terminal signal after a run
+        // owned by another connection. Pair the bounded delta with a small
+        // gateway-owned activity snapshot so stale local run state converges.
+        scheduleActivityReconcile(delay, "session-index-append");
+      }
       return;
     }
-  }, [doFetch, getActiveAutoContinuationPending, scheduleMutationReconcile]));
+  }, [scheduleActivityReconcile, scheduleMutationReconcile]));
 
-  // Gateway reconnection: immediate re-fetch on reconnect
+  // Gateway reconnection: repair both the lifecycle snapshot and any transcript
+  // gap. The transcript request is cursor-bounded, not a recent-window replay.
   useEffect(() => {
     const unsub = gateway.onStatus((status) => {
-      if (status === "connected" && sessionKeyRef.current) {
-        void doFetch().then(() => {
-          if (isMountedRef.current) schedulePoll();
+      const key = sessionKeyRef.current;
+      if (status === "connected" && key) {
+        void (async () => {
+          // Listener registration survives reconnect in the UI process, but
+          // the gateway's targeted registry belongs to the new connection.
+          // Subscribe first, then close the pre-subscription gap by cursor.
+          await ensureTargetedMessageSubscription(key);
+          if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+          await reconcileSessionActivity("gateway-reconnect", true);
+          if (!isMountedRef.current || sessionKeyRef.current !== key) return;
+          schedulePoll();
           queueMicrotask(() => {
+            if (sessionKeyRef.current !== key) return;
             void pumpSendQueueRef.current?.();
           });
-        });
+        })();
       }
     });
     return unsub;
-  }, [gateway, doFetch, schedulePoll]);
+  }, [ensureTargetedMessageSubscription, gateway, reconcileSessionActivity, schedulePoll]);
 
   // Stale-run watchdog: when the UI believes a run is active but the stream
   // goes quiet, reconcile against `chat.activity`, the gateway-owned session
@@ -2304,7 +2931,8 @@ export function useChatSync(
   // guess: activity decides whether the UI remains active, adopts a missed run,
   // or clears to waiting/failed/stopped.
   //
-  // - After a short silence: read `chat.activity` and then reconcile history.
+  // - After a short silence: read `chat.activity`; only an inactive seam then
+  //   runs a bounded transcript delta.
   // - After 10 min silence: the LLM call is likely hung (Anthropic HTTP
   //   request hanging, network issue, etc.). The gateway's abort controller
   //   won't expire for hours (48h default timeout), so the server will keep
@@ -2328,22 +2956,35 @@ export function useChatSync(
 
       const sessionKey = sessionKeyRef.current;
 
-      if (silenceMs >= STALE_ABORT_THRESHOLD_MS) {
-        // Hung run: no streaming activity for 10+ minutes AND the server
-        // reconcile hasn't confirmed the run is still active. The gateway's
-        // abort controller has a multi-hour timeout so it will never clean
-        // itself up. Abort from the client side.
+      const gatewayUnconfirmedMs =
+        now - (lastGatewayActiveConfirmationRef.current || silenceSince);
+      if (
+        silenceMs >= STALE_ABORT_THRESHOLD_MS &&
+        gatewayUnconfirmedMs >= STALE_ABORT_THRESHOLD_MS
+      ) {
+        // Hung run: neither the stream nor a gateway activity snapshot has
+        // confirmed progress for 10+ minutes. Abort from the client side.
         chatDebug.log("state", "stale-run-abort", { sessionKey },
-          `No streaming data for ${Math.round(silenceMs / 1000)}s, aborting hung run`);
+          `No stream or activity confirmation for ${Math.round(gatewayUnconfirmedMs / 1000)}s, aborting hung run`);
         void cancelRunCoreRef.current?.();
         return;
       }
 
       // Shorter silence: reconcile with the gateway-owned session activity in
       // case the stream slipped but the session has moved on.
+      if (
+        now - lastWatchdogActivityProbeAtRef.current <
+        WATCHDOG_ACTIVITY_PROBE_INTERVAL_MS
+      ) {
+        return;
+      }
+      lastWatchdogActivityProbeAtRef.current = now;
       chatDebug.log("state", "stale-run-watchdog", { sessionKey },
         `No WS activity for ${Math.round(silenceMs / 1000)}s, reconciling activity`);
-      void reconcileSessionActivity("stale-run-watchdog");
+      // The 60-second cursor heartbeat already repairs transcript gaps. If the
+      // activity method itself is unavailable, do not turn this 15-second state
+      // probe into another history polling loop.
+      void reconcileSessionActivity("stale-run-watchdog", false, false);
     }, WATCHDOG_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [reconcileSessionActivity]);
@@ -2455,7 +3096,7 @@ export function useChatSync(
           if (streamTextRef.current || streamToolsRef.current.length > 0) {
             chatDebug.log("state", "flush-prev-run", { sessionKey, runId: activeRunIdRef.current },
               `Flushing prev run text(${streamTextRef.current.length}) tools(${streamToolsRef.current.length})`);
-            void doFetch();
+            void syncTranscriptDelta("new-run-flush-previous");
           }
           resetStreamState();
           activeRunIdRef.current = p.runId;
@@ -2650,14 +3291,15 @@ export function useChatSync(
               void pumpSendQueueRef.current?.();
             });
           }
-          // Fetch authoritative server version, then clear streaming overlay.
+          // Converge the authoritative tail, then clear the streaming overlay.
           // Guard: if a new run started while we were fetching, don't wipe
           // the new streaming message.
           const gen = streamGenRef.current;
-          chatDebug.log("fetch", "post-run-fetch-start", { sessionKey, runId: completedRunId },
+          chatDebug.log("fetch", "post-run-sync-start", { sessionKey, runId: completedRunId },
             `gen=${gen}`);
-          void doFetch().then(() => {
+          void syncTranscriptDelta(`lifecycle-${phase}`).then((messages) => {
             if (!isMountedRef.current) return;
+            if (sessionKeyRef.current !== sessionKey) return;
             if (streamGenRef.current !== gen) {
               chatDebug.log("state", "post-run-fetch-stale", { sessionKey, runId: completedRunId },
                 `gen was ${gen}, now ${streamGenRef.current} -- skipping overlay clear`);
@@ -2674,25 +3316,18 @@ export function useChatSync(
             setStreamingMessage(null);
             resetStreamState();
 
-            // Fire onRunComplete after we have authoritative messages
+            // Fire onRunComplete from the snapshot this sync just applied. The
+            // old path fetched the same 175-row page a second time here.
             if (onRunCompleteRef.current && sessionKey && completedRunId) {
-              // Read the latest serverMessages via a state snapshot
-              // (setServerMessages won't have flushed yet, but doFetch
-              // just updated them).  Use a micro-task to let state settle.
-              queueMicrotask(() => {
-                // Re-read from the DOM-scheduled state isn't reliable,
-                // so we just pass the messages we fetched.
-                fetchHistory(gateway, sessionKey).then((result) => {
-                  chatDebug.log("fetch", "run-complete-callback", { sessionKey, runId: completedRunId },
-                    `${result.messages.length} messages`);
-                  onRunCompleteRef.current?.({
-                    sessionKey,
-                    runId: completedRunId,
-                    messages: result.messages,
-                    success: runSuccess,
-                    error: runErrorText,
-                  });
-                }).catch(() => {});
+              const authoritativeMessages = messages ?? serverMessagesRef.current;
+              chatDebug.log("fetch", "run-complete-callback", { sessionKey, runId: completedRunId },
+                `${authoritativeMessages.length} messages`);
+              onRunCompleteRef.current({
+                sessionKey,
+                runId: completedRunId,
+                messages: authoritativeMessages,
+                success: runSuccess,
+                error: runErrorText,
               });
             }
           });
@@ -2705,7 +3340,6 @@ export function useChatSync(
     sessionKey,
     gateway,
     clearAutoContinuationPending,
-    doFetch,
     emitStreamingMsg,
     getActiveAutoContinuationPending,
     ingestToolTeamChatEvent,
@@ -2715,6 +3349,7 @@ export function useChatSync(
     scheduleActivityReconcile,
     setIsRunning,
     startAnimation,
+    syncTranscriptDelta,
   ]);
 
   // A viewer can attach after a run started (including a Telegram-originated
@@ -2729,28 +3364,43 @@ export function useChatSync(
     });
   }, [gateway, ingestToolTeamChatEvent, sessionKey]);
 
-  // Typed transcript appends are already broadcast durably by the gateway.
-  // Consume team-chat rows directly so cards appear while the containing agent
-  // turn is still running; the normal history fetch remains the backstop.
+  // Typed transcript appends are already broadcast after persistence by the
+  // gateway. Consume every row once; the cursor delta is only a repair path for
+  // dropped/gapped pushes, not a reason to replay the recent window.
   useEffect(() => {
     if (!sessionKey) return;
 
-    return gateway.on("session.message", (raw: unknown) => {
-      const event = raw as { sessionKey?: unknown; message?: unknown };
+    const unsub = gateway.on("session.message", (raw: unknown) => {
+      const event = raw as { sessionKey?: unknown; message?: unknown; messageSeq?: unknown };
       if (event.sessionKey !== sessionKey) return;
       if (!event.message || typeof event.message !== "object" || Array.isArray(event.message)) {
         return;
       }
-      const mapped = mapRawChatMessages([event.message as Record<string, unknown>])
-        .filter((message) => Boolean(message.teamChat));
-      if (mapped.length === 0) return;
+      const mapped = mapRawChatMessages([event.message as Record<string, unknown>]);
+      const rawSeq = typeof event.messageSeq === "number" && Number.isFinite(event.messageSeq)
+        ? Math.max(0, Math.floor(event.messageSeq))
+        : 0;
+      const cursor = historyCursorRef.current;
+      if (cursor && rawSeq > 0) {
+        const observedThrough = Math.max(cursor.latestSeq, lastPushedTranscriptSeqRef.current);
+        if (rawSeq > observedThrough + 1) {
+          scheduleMutationReconcile(MUTATION_RECONCILE_DELAY_MS, "session-message-gap");
+        }
+        // Push sequence is a gap hint only. The pager owns the authoritative
+        // cursor and lineage, so an out-of-order or legacy push can never make
+        // the browser skip raw transcript rows.
+        lastPushedTranscriptSeqRef.current = Math.max(observedThrough, rawSeq);
+      }
 
+      const pushVersions = new Map<string, number>();
       for (const message of mapped) {
-        if (message.messageId) {
-          pushedTeamChatVersionRef.current += 1;
-          pushedTeamChatMessagesRef.current.set(message.messageId, {
+        const pushKey = message.messageId ?? (rawSeq > 0 ? `seq:${rawSeq}` : null);
+        if (pushKey) {
+          pushedTranscriptVersionRef.current += 1;
+          pushVersions.set(pushKey, pushedTranscriptVersionRef.current);
+          pushedTranscriptMessagesRef.current.set(pushKey, {
             message,
-            version: pushedTeamChatVersionRef.current,
+            version: pushedTranscriptVersionRef.current,
           });
         }
         for (const [id, provisional] of provisionalTeamChatMessagesRef.current) {
@@ -2763,9 +3413,46 @@ export function useChatSync(
         }
       }
       lastWsEventRef.current = Date.now();
-      setServerMessages((prev) => upsertTeamChatMessages(prev, mapped));
+      if (mapped.length === 0) return;
+
+      // Paint the persisted row synchronously. Attachment hydration is an
+      // optional second pass; ordinary text/tool pushes must never wait on a
+      // promise before becoming visible or before a terminal callback reads
+      // the current transcript snapshot.
+      const immediate = mergeTranscriptDelta(serverMessagesRef.current, mapped);
+      serverMessagesRef.current = immediate;
+      lastMsgCountRef.current = immediate.length;
+      setServerMessages(immediate);
+
+      void injectPersistedAttachments(mapped, gateway).then((withAttachments) => {
+        if (!isMountedRef.current || sessionKeyRef.current !== sessionKey) return;
+        if (withAttachments === mapped) return;
+        const stillCurrent: RawChatMessage[] = [];
+        for (const message of withAttachments) {
+          const pushKey = message.messageId ?? (rawSeq > 0 ? `seq:${rawSeq}` : null);
+          if (!pushKey) {
+            stillCurrent.push(message);
+            continue;
+          }
+          const expectedVersion = pushVersions.get(pushKey);
+          const pushed = pushedTranscriptMessagesRef.current.get(pushKey);
+          if (!pushed || pushed.version !== expectedVersion) continue;
+          pushedTranscriptMessagesRef.current.set(pushKey, { ...pushed, message });
+          stillCurrent.push(message);
+        }
+        if (stillCurrent.length === 0) return;
+        const next = mergeTranscriptDelta(serverMessagesRef.current, stillCurrent);
+        serverMessagesRef.current = next;
+        lastMsgCountRef.current = next.length;
+        setServerMessages(next);
+      }).catch(() => {});
     });
-  }, [gateway, sessionKey]);
+
+    return () => {
+      unsub();
+      void gateway.request("sessions.messages.unsubscribe", { key: sessionKey }).catch(() => {});
+    };
+  }, [gateway, scheduleMutationReconcile, sessionKey]);
 
   // -------------------------------------------------------------------------
   // Layer 2: sessions.changed events -- independent signal for run lifecycle
@@ -2926,8 +3613,9 @@ export function useChatSync(
             });
           }
           const gen = streamGenRef.current;
-          void doFetch().then(() => {
+          void syncTranscriptDelta(`sessions-${evt.phase}`).then(() => {
             if (!isMountedRef.current) return;
+            if (sessionKeyRef.current !== sessionKey) return;
             if (streamGenRef.current !== gen) return;
             if (continuationPending && getActiveAutoContinuationPending()) return;
             setStreamingMessage(null);
@@ -2942,13 +3630,13 @@ export function useChatSync(
     sessionKey,
     gateway,
     clearAutoContinuationPending,
-    doFetch,
     getActiveAutoContinuationPending,
     injectRunFailure,
     markAutoContinuationPending,
     resetStreamState,
     scheduleActivityReconcile,
     setIsRunning,
+    syncTranscriptDelta,
   ]);
 
   // -------------------------------------------------------------------------
@@ -2974,7 +3662,7 @@ export function useChatSync(
         if (!pendingSendsRef.current.some((p) => p.id === evt.runId)) return;
         chatDebug.log("ui", "steer-drained", { sessionKey, runId: evt.runId }, "queued row cleared");
         syncPendingSends(pendingSendsRef.current.filter((p) => p.id !== evt.runId));
-        void doFetch();
+        void syncTranscriptDelta("steer-drained");
         return;
       }
       // The run was stopped before this steer was delivered. Don't drop the
@@ -3024,8 +3712,9 @@ export function useChatSync(
       // Reconcile with the authoritative transcript (pulls the persisted abort
       // notice / cleaned aborted message). Guard against a newer run starting.
       const gen = streamGenRef.current;
-      void doFetch().then(() => {
+      void syncTranscriptDelta("chat-aborted").then(() => {
         if (!isMountedRef.current) return;
+        if (sessionKeyRef.current !== sessionKey) return;
         if (streamGenRef.current !== gen) return;
         setStreamingMessage(null);
         resetStreamState();
@@ -3033,7 +3722,7 @@ export function useChatSync(
     });
 
     return unsub;
-  }, [sessionKey, gateway, clearAutoContinuationPending, doFetch, resetStreamState, setIsRunning, syncPendingSends]);
+  }, [sessionKey, gateway, clearAutoContinuationPending, resetStreamState, setIsRunning, setQueuePaused, syncPendingSends, syncTranscriptDelta]);
 
   // Slash commands have no command layer on the `agent` gateway method, so we
   // route them through `chat.send`: it intercepts the command server-side and
@@ -3117,9 +3806,9 @@ export function useChatSync(
       resetStreamState();
       queuedSendGraceUntilRef.current = 0;
       setIsRunning(false);
-      void doFetch();
+      void syncTranscriptDelta("slash-command-complete");
     }
-  }, [gateway, doFetch, resetStreamState, setIsRunning]);
+  }, [gateway, resetStreamState, setIsRunning, syncTranscriptDelta]);
 
   const performSendMessageNow = useCallback(async (pending: PendingSend) => {
     // Send to the ORIGIN session, never the live one (#119). If the user
@@ -3295,9 +3984,9 @@ export function useChatSync(
     await gateway.request("chat.abort", runId ? { sessionKey: key, runId } : { sessionKey: key });
     // Only fetch if no new run started while we were awaiting the abort
     if (streamGenRef.current === gen) {
-      void doFetch();
+      void syncTranscriptDelta("local-abort-complete");
     }
-  }, [gateway, clearAutoContinuationPending, setIsRunning, resetStreamState, doFetch]);
+  }, [gateway, clearAutoContinuationPending, setIsRunning, resetStreamState, syncTranscriptDelta]);
   cancelRunCoreRef.current = cancelRunCore;
 
   // Mid-run delivery: steer the queue head into the running turn. Only the
@@ -3786,18 +4475,60 @@ export function useChatSync(
   // front; the window slices from the end, so it must grow to reveal them).
   const loadOlder = useCallback(async (): Promise<number> => {
     const key = sessionKeyRef.current;
-    if (!key || gateway.status !== "connected" || loadingOlderRef.current) return 0;
+    if (!key || gateway.status !== "connected") return 0;
+    const epoch = transcriptSyncEpochRef.current;
+    const activeFlight = loadingOlderRef.current;
+    if (activeFlight?.sessionKey === key && activeFlight.epoch === epoch) return 0;
+    const flight: OlderPageFlight = {
+      epoch,
+      sessionKey: key,
+      id: olderPageFlightIdRef.current + 1,
+    };
+    olderPageFlightIdRef.current = flight.id;
+    loadingOlderRef.current = flight;
+    const cursorAtStart = historyCursorRef.current;
     const oldest = minTranscriptSeq([...olderMessagesRef.current, ...serverMessagesRef.current]);
-    if (oldest == null || oldest <= 1) return 0; // already at the start of history
-    loadingOlderRef.current = true;
+    if (oldest == null || oldest <= 1) {
+      if (loadingOlderRef.current === flight) loadingOlderRef.current = null;
+      return 0; // already at the start of history
+    }
     try {
       const res = await gateway.request("chat.history.page", {
         sessionKey: key,
         before: oldest,
         limit: OLDER_PAGE_SIZE,
       });
-      if (!res.ok || !res.payload || !isMountedRef.current || sessionKeyRef.current !== key) return 0;
-      const rawPage = (res.payload as { messages?: Record<string, unknown>[] }).messages ?? [];
+      if (
+        !res.ok ||
+        !res.payload ||
+        !isMountedRef.current ||
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch
+      ) return 0;
+      const payload = res.payload as HistoryPagePayload;
+      const responseCursor = transcriptCursorFromPage(payload);
+      if (
+        responseCursor &&
+        (
+          (cursorAtStart && !cursorsShareHistory(cursorAtStart, responseCursor)) ||
+          (
+            historyCursorRef.current &&
+            !cursorsShareHistory(historyCursorRef.current, responseCursor)
+          )
+        )
+      ) {
+        // A rewrite landed while this page was in flight. Do not splice rows
+        // from two histories together; the coordinator will replace the tail
+        // and invalidate any previously loaded older pages once.
+        void requestTranscriptSync("reset", "load-older-lineage-changed");
+        return 0;
+      }
+      const rawPage = Array.isArray(payload.messages)
+        ? payload.messages.filter(
+            (message): message is Record<string, unknown> =>
+              Boolean(message) && typeof message === "object" && !Array.isArray(message),
+          )
+        : [];
       const mapped = mapRawChatMessages(rawPage);
       if (mapped.length === 0) {
         // An empty older page means the server found nothing renderable below
@@ -3825,20 +4556,44 @@ export function useChatSync(
         return 0;
       }
       const withAttachments = await injectPersistedAttachments(mapped, gateway);
-      if (!isMountedRef.current || sessionKeyRef.current !== key) return 0;
+      if (
+        !isMountedRef.current ||
+        sessionKeyRef.current !== key ||
+        transcriptSyncEpochRef.current !== epoch ||
+        (
+          responseCursor !== null &&
+          historyCursorRef.current !== null &&
+          !cursorsShareHistory(responseCursor, historyCursorRef.current)
+        )
+      ) return 0;
       // De-dup against everything already loaded (older + polled tail).
       const have = new Set(
         [...olderMessagesRef.current, ...serverMessagesRef.current].map((m) => m.messageId).filter(Boolean),
       );
       const fresh = withAttachments.filter((m) => !m.messageId || !have.has(m.messageId));
-      if (fresh.length > 0) setOlderMessages((prev) => [...fresh, ...prev]);
+      if (fresh.length > 0) {
+        setOlderMessages((prev) => {
+          // Recheck inside the state transaction. A session reset or another
+          // completed page may have changed the ref after the network guard.
+          const currentIds = new Set(
+            [...prev, ...serverMessagesRef.current].map((message) => message.messageId).filter(Boolean),
+          );
+          const stillFresh = fresh.filter(
+            (message) => !message.messageId || !currentIds.has(message.messageId),
+          );
+          if (stillFresh.length === 0) return prev;
+          const next = [...stillFresh, ...prev];
+          olderMessagesRef.current = next;
+          return next;
+        });
+      }
       return fresh.length;
     } catch {
       return 0; // best-effort; the user can retry by scrolling again
     } finally {
-      loadingOlderRef.current = false;
+      if (loadingOlderRef.current === flight) loadingOlderRef.current = null;
     }
-  }, [gateway]);
+  }, [gateway, requestTranscriptSync]);
 
   const messages = mergedMessages;
 

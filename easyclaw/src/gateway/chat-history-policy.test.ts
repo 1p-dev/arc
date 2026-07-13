@@ -1,0 +1,123 @@
+import { describe, expect, test } from "vitest";
+import {
+  CHAT_HISTORY_OVERSIZED_PLACEHOLDER,
+  CHAT_HISTORY_TEXT_MAX_CHARS,
+  buildOversizedChatHistoryPlaceholder,
+  sanitizeChatHistoryMessages,
+} from "./chat-history-policy.js";
+
+describe("chat history policy", () => {
+  test("applies envelope, display and silent-reply policy in one pass", () => {
+    const unchanged = {
+      role: "assistant",
+      content: [{ type: "text", text: "plain reply" }],
+    };
+    const input = [
+      unchanged,
+      {
+        role: "user",
+        content: "[WhatsApp 2026-01-24 13:36] hello [[reply_to_current]]\n[message_id: 7b8b]",
+        usage: { input: 9 },
+      },
+      {
+        role: "assistant",
+        content: [{ type: "text", text: " NO_REPLY " }],
+      },
+      {
+        role: "assistant",
+        text: "visible text",
+        content: "NO_REPLY",
+      },
+    ];
+
+    const result = sanitizeChatHistoryMessages(input) as Array<Record<string, unknown>>;
+
+    expect(result).toHaveLength(3);
+    expect(result[0]).toBe(unchanged);
+    expect(result[1]).toMatchObject({ role: "user", content: "hello " });
+    expect(result[1]).not.toHaveProperty("usage");
+    expect(result[2]).toMatchObject({
+      role: "assistant",
+      text: "visible text",
+      content: "NO_REPLY",
+    });
+  });
+
+  test("bounds content and retains only safe assistant accounting metadata", () => {
+    const longText = "x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS + 1);
+    const [message] = sanitizeChatHistoryMessages([
+      {
+        role: "assistant",
+        details: { internal: true },
+        usage: {
+          input: 12,
+          output: Number.POSITIVE_INFINITY,
+          ignored: 99,
+          cost: { total: 0.25, ignored: 1 },
+        },
+        cost: { total: 0.5, ignored: 1 },
+        content: [
+          { type: "text", text: `${longText} [[audio_as_voice]]` },
+          { type: "tool_use", partialJson: longText, arguments: longText },
+          { type: "thinking", thinking: longText, thinkingSignature: "secret" },
+          { type: "image", data: "abcd", mediaType: "image/png" },
+        ],
+      },
+    ]) as Array<Record<string, unknown>>;
+
+    expect(message).not.toHaveProperty("details");
+    expect(message.usage).toEqual({ input: 12, cost: { total: 0.25 } });
+    expect(message.cost).toEqual({ total: 0.5 });
+
+    const content = message.content as Array<Record<string, unknown>>;
+    expect(content[0]?.text).toBe(`${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`);
+    expect(content[1]?.partialJson).toBe(
+      `${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`,
+    );
+    expect(content[1]?.arguments).toBe(
+      `${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`,
+    );
+    expect(content[2]?.thinking).toBe(
+      `${"x".repeat(CHAT_HISTORY_TEXT_MAX_CHARS)}\n...(truncated)...`,
+    );
+    expect(content[2]).not.toHaveProperty("thinkingSignature");
+    expect(content[3]).toEqual({
+      type: "image",
+      mediaType: "image/png",
+      omitted: true,
+      bytes: 4,
+    });
+  });
+
+  test("builds bounded placeholders without losing cursor identity", () => {
+    const placeholder = buildOversizedChatHistoryPlaceholder({
+      message: {
+        role: "toolResult",
+        timestamp: 123,
+        __openclaw: { id: "message-id", seq: 7, unsafe: "x".repeat(1_000) },
+      },
+      seq: 8,
+      bytes: 999_999,
+    });
+
+    expect(placeholder).toEqual({
+      role: "assistant",
+      timestamp: 123,
+      content: [{ type: "text", text: CHAT_HISTORY_OVERSIZED_PLACEHOLDER }],
+      __openclaw: {
+        id: "message-id",
+        seq: 8,
+        truncated: true,
+        reason: "oversized",
+        bytes: 999_999,
+      },
+    });
+
+    const withoutTimestamp = buildOversizedChatHistoryPlaceholder({
+      message: { role: "toolResult" },
+      seq: 9,
+    });
+    expect(withoutTimestamp.role).toBe("assistant");
+    expect(withoutTimestamp).not.toHaveProperty("timestamp");
+  });
+});

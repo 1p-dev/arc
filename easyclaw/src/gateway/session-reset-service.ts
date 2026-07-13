@@ -21,6 +21,7 @@ import {
   normalizeAgentId,
   parseAgentSessionKey,
 } from "../routing/session-key.js";
+import { dropIndexBestEffort } from "./chat-history-index.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import {
   archiveSessionTranscripts,
@@ -61,13 +62,15 @@ export function archiveSessionTranscriptsForSession(params: {
   if (!params.sessionId) {
     return [];
   }
-  return archiveSessionTranscripts({
+  const archived = archiveSessionTranscripts({
     sessionId: params.sessionId,
     storePath: params.storePath,
     sessionFile: params.sessionFile,
     agentId: params.agentId,
     reason: params.reason,
   });
+  dropIndexBestEffort(params.sessionId);
+  return archived;
 }
 
 export async function emitSessionUnboundLifecycleEvent(params: {

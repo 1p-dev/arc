@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
+import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { testState } from "./test-helpers.mocks.js";
 import {
   createGatewaySuiteHarness,
@@ -40,6 +41,7 @@ async function seedSession(params?: { text?: string }) {
     },
     storePath,
   });
+  let sessionFile: string | undefined;
   if (params?.text) {
     const appended = await appendAssistantMessageToSessionTranscript({
       sessionKey: "agent:main:main",
@@ -47,8 +49,11 @@ async function seedSession(params?: { text?: string }) {
       storePath,
     });
     expect(appended.ok).toBe(true);
+    if (appended.ok) {
+      sessionFile = appended.sessionFile;
+    }
   }
-  return { storePath };
+  return { storePath, sessionFile };
 }
 
 async function readSseEvent(
@@ -208,6 +213,62 @@ describe("session history HTTP endpoints", () => {
     }
   });
 
+  test("caps an omitted limit at the 1000-message compatibility window", async () => {
+    const { storePath } = await seedSession();
+    const seeded = await appendAssistantMessageToSessionTranscript({
+      sessionKey: "agent:main:main",
+      text: "bootstrap",
+      storePath,
+    });
+    expect(seeded.ok).toBe(true);
+    if (!seeded.ok) {
+      throw new Error(`append failed: ${seeded.reason}`);
+    }
+
+    const entries = Array.from({ length: 1001 }, (_, index) => {
+      const seq = index + 1;
+      return {
+        type: "message",
+        id: `message-${seq}`,
+        parentId: index === 0 ? null : `message-${seq - 1}`,
+        timestamp: "2026-07-13T10:00:00.000Z",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: `message ${seq}` }],
+          timestamp: "2026-07-13T10:00:00.000Z",
+        },
+      };
+    });
+    await fs.writeFile(
+      seeded.sessionFile,
+      `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`,
+      "utf8",
+    );
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        { headers: AUTH_HEADER },
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        items?: Array<{ content?: Array<{ text?: string }>; __openclaw?: { seq?: number } }>;
+        messages?: Array<{ __openclaw?: { seq?: number } }>;
+        nextCursor?: string;
+        hasMore?: boolean;
+      };
+      expect(body.items).toHaveLength(1000);
+      expect(body.messages).toHaveLength(1000);
+      expect(body.items?.[0]?.content?.[0]?.text).toBe("message 2");
+      expect(body.messages?.at(-1)?.__openclaw?.seq).toBe(1001);
+      expect(body.hasMore).toBe(true);
+      expect(body.nextCursor).toBe("2");
+    } finally {
+      await harness.close();
+    }
+  });
+
   test("streams bounded history windows over SSE", async () => {
     const { storePath } = await seedSession({ text: "first message" });
     const second = await appendAssistantMessageToSessionTranscript({
@@ -253,6 +314,54 @@ describe("session history HTTP endpoints", () => {
         (nextEvent.data as { messages?: Array<{ content?: Array<{ text?: string }> }> })
           .messages?.[0]?.content?.[0]?.text,
       ).toBe("third message");
+
+      await reader?.cancel();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("rereads structural SSE updates through the indexed history window", async () => {
+    const { sessionFile } = await seedSession({ text: "before rewrite" });
+    expect(sessionFile).toBeTruthy();
+    if (!sessionFile) {
+      throw new Error("seeded session did not resolve a transcript");
+    }
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history?limit=1`,
+        {
+          headers: {
+            ...AUTH_HEADER,
+            Accept: "text/event-stream",
+          },
+        },
+      );
+      const reader = res.body?.getReader();
+      expect(reader).toBeTruthy();
+      const streamState = { buffer: "" };
+      const initial = await readSseEvent(reader!, streamState);
+      expect(initial.event).toBe("history");
+
+      const transcript = await fs.readFile(sessionFile, "utf8");
+      await fs.writeFile(
+        sessionFile,
+        transcript.replace("before rewrite", "after structural rewrite"),
+        "utf8",
+      );
+      emitSessionTranscriptUpdate({
+        sessionFile,
+        sessionKey: "agent:main:main",
+      });
+
+      const rewritten = await readSseEvent(reader!, streamState);
+      expect(rewritten.event).toBe("history");
+      expect(
+        (rewritten.data as { messages?: Array<{ content?: Array<{ text?: string }> }> })
+          .messages?.[0]?.content?.[0]?.text,
+      ).toBe("after structural rewrite");
 
       await reader?.cancel();
     } finally {
@@ -322,6 +431,70 @@ describe("session history HTTP endpoints", () => {
         id: appended.ok ? appended.messageId : undefined,
         seq: 2,
       });
+
+      await reader?.cancel();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("omits an unproven sequence from SSE message updates", async () => {
+    const storePath = await createSessionStoreFile();
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId: "sess-main",
+          updatedAt: Date.now(),
+        },
+      },
+      storePath,
+    });
+    const seeded = await appendAssistantMessageToSessionTranscript({
+      sessionKey: "agent:main:main",
+      text: "first message",
+      storePath,
+    });
+    expect(seeded.ok).toBe(true);
+    if (!seeded.ok) {
+      throw new Error(`append failed: ${seeded.reason}`);
+    }
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:${harness.port}/sessions/${encodeURIComponent("agent:main:main")}/history`,
+        {
+          headers: {
+            ...AUTH_HEADER,
+            Accept: "text/event-stream",
+          },
+        },
+      );
+      const reader = res.body?.getReader();
+      expect(reader).toBeTruthy();
+      const streamState = { buffer: "" };
+      await readSseEvent(reader!, streamState);
+
+      emitSessionTranscriptUpdate({
+        sessionFile: seeded.sessionFile,
+        sessionKey: "agent:main:main",
+        messageId: "unproven-message",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "unproven update" }],
+        },
+      });
+
+      const messageEvent = await readSseEvent(reader!, streamState);
+      expect(messageEvent.event).toBe("message");
+      expect(messageEvent.data).not.toHaveProperty("messageSeq");
+      const meta = (
+        messageEvent.data as {
+          message?: { __openclaw?: { id?: string; seq?: number } };
+        }
+      ).message?.__openclaw;
+      expect(meta).toMatchObject({ id: "unproven-message" });
+      expect(meta).not.toHaveProperty("seq");
 
       await reader?.cancel();
     } finally {

@@ -8,12 +8,12 @@ import { agentHandlers } from "./server-methods/agent.js";
 import { agentsHandlers } from "./server-methods/agents.js";
 import { browserHandlers } from "./server-methods/browser.js";
 import { channelsHandlers } from "./server-methods/channels.js";
+import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
 import { chatHandlers } from "./server-methods/chat.js";
 import { configHandlers } from "./server-methods/config.js";
 import { connectHandlers } from "./server-methods/connect.js";
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronHandlers } from "./server-methods/cron.js";
-import { webhookHandlers } from "./server-methods/webhooks.js";
 import { deviceHandlers } from "./server-methods/devices.js";
 import { doctorHandlers } from "./server-methods/doctor.js";
 import { examplePromptsHandlers } from "./server-methods/example-prompts.js";
@@ -23,15 +23,15 @@ import { logsHandlers } from "./server-methods/logs.js";
 import { modelsHandlers } from "./server-methods/models.js";
 import { nodePendingHandlers } from "./server-methods/nodes-pending.js";
 import { nodeHandlers } from "./server-methods/nodes.js";
-import { providersHandlers } from "./server-methods/providers.js";
 import { projectsHandlers } from "./server-methods/projects.js";
+import { providersHandlers } from "./server-methods/providers.js";
 import { pushHandlers } from "./server-methods/push.js";
 import { routingHandlers } from "./server-methods/routing.js";
 import { sendHandlers } from "./server-methods/send.js";
 import { sessionsHandlers } from "./server-methods/sessions.js";
 import { skillsHandlers } from "./server-methods/skills.js";
-import { systemHandlers } from "./server-methods/system.js";
 import { systemResourcesHandlers } from "./server-methods/system-resources.js";
+import { systemHandlers } from "./server-methods/system.js";
 import { talkHandlers } from "./server-methods/talk.js";
 import { toolsCatalogHandlers } from "./server-methods/tools-catalog.js";
 import { ttsHandlers } from "./server-methods/tts.js";
@@ -40,9 +40,11 @@ import { updateHandlers } from "./server-methods/update.js";
 import { usageHandlers } from "./server-methods/usage.js";
 import { voicewakeHandlers } from "./server-methods/voicewake.js";
 import { webHandlers } from "./server-methods/web.js";
+import { webhookHandlers } from "./server-methods/webhooks.js";
 import { wizardHandlers } from "./server-methods/wizard.js";
 
 const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "update.run"]);
+const UNSHADOWABLE_CORE_METHODS = new Set(["chat.history.page"]);
 function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["client"]) {
   if (!client?.connect) {
     return null;
@@ -79,6 +81,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...healthHandlers,
   ...channelsHandlers,
   ...chatHandlers,
+  ...chatHistoryPageHandlers,
   ...cronHandlers,
   ...webhookHandlers,
   ...deviceHandlers,
@@ -146,7 +149,9 @@ export async function handleGatewayRequest(
       return;
     }
   }
-  const handler = opts.extraHandlers?.[req.method] ?? coreGatewayHandlers[req.method];
+  const handler = UNSHADOWABLE_CORE_METHODS.has(req.method)
+    ? coreGatewayHandlers[req.method]
+    : (opts.extraHandlers?.[req.method] ?? coreGatewayHandlers[req.method]);
   if (!handler) {
     respond(
       false,

@@ -3,9 +3,9 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
-import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
-import { readHistoryPage } from "../../plugin/src/message-offset-index.js";
-import { classifySeqKind } from "../../plugin/src/transcript-seq.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { readHistoryPage } from "../../easyclaw/src/gateway/chat-history-index.js";
+import { classifyTranscriptSeqEntry } from "openclaw/plugin-sdk/session-transcript";
 import {
   extractCoherentPath,
   indexTranscript,
@@ -15,7 +15,7 @@ import {
 
 // The mutation resolvers (chat.fork / chat.rewind / chat.deleteMessage) MUST
 // number `seq` with the same basis as the paged history index the UI reads
-// (chat.history.page / message-offset-index.ts): message, compaction, and
+// (chat.history.page / gateway chat-history-index.ts): message, compaction, and
 // model/effort switch markers each take one slot; everything else takes none.
 // Regression under test (operator bug 2026-07-07, introduced by 5a00bcdd in
 // v0.3.61): the paged index started counting switch markers so dividers render,
@@ -29,13 +29,13 @@ const SESSION = "test-session";
 
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "transcript-tree-"));
-  setDbPathForTests(nodePath.join(tmpDir, "test.db"));
+  setEasyDbPathForTests(nodePath.join(tmpDir, "easy.db"));
   transcriptPath = nodePath.join(tmpDir, "transcript.jsonl");
 });
 
 afterEach(() => {
-  closeDb();
-  setDbPathForTests(null);
+  closeEasyDb();
+  setEasyDbPathForTests(null);
   try { nodeFs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
 });
 
@@ -112,19 +112,21 @@ function operatorShapedTranscript(): void {
   ]);
 }
 
-describe("classifySeqKind", () => {
+describe("classifyTranscriptSeqEntry", () => {
   it("counts messages, compactions, and all four switch-marker shapes; nothing else", () => {
-    expect(classifySeqKind(msg("a", null, "user", "x"))).toBe("message");
-    expect(classifySeqKind({ type: "compaction", id: "c" })).toBe("compaction");
-    expect(classifySeqKind(piModel("a", null, "m"))).toBe("model_change");
-    expect(classifySeqKind(snapModel("a", null, "m"))).toBe("model_change");
-    expect(classifySeqKind(piThinking("a", null, "low"))).toBe("thinking_change");
-    expect(classifySeqKind(snapThinking("a", null, "low"))).toBe("thinking_change");
-    expect(classifySeqKind({ type: "session", id: "s" })).toBeNull();
-    expect(classifySeqKind({ type: "custom", customType: "openclaw:prompt-error" })).toBeNull();
-    expect(classifySeqKind({ type: "custom_message", data: {} })).toBeNull();
+    expect(classifyTranscriptSeqEntry(msg("a", null, "user", "x"))).toBe("message");
+    expect(classifyTranscriptSeqEntry({ type: "compaction", id: "c" })).toBe("compaction");
+    expect(classifyTranscriptSeqEntry(piModel("a", null, "m"))).toBe("model_change");
+    expect(classifyTranscriptSeqEntry(snapModel("a", null, "m"))).toBe("model_change");
+    expect(classifyTranscriptSeqEntry(piThinking("a", null, "low"))).toBe("thinking_change");
+    expect(classifyTranscriptSeqEntry(snapThinking("a", null, "low"))).toBe("thinking_change");
+    expect(classifyTranscriptSeqEntry({ type: "session", id: "s" })).toBeNull();
     expect(
-      classifySeqKind({
+      classifyTranscriptSeqEntry({ type: "custom", customType: "openclaw:prompt-error" }),
+    ).toBeNull();
+    expect(classifyTranscriptSeqEntry({ type: "custom_message", data: {} })).toBeNull();
+    expect(
+      classifyTranscriptSeqEntry({
         type: "custom_message",
         customType: "openclaw.mid_turn_message",
         display: false,
@@ -132,16 +134,16 @@ describe("classifySeqKind", () => {
       }),
     ).toBe("message");
     expect(
-      classifySeqKind({
+      classifyTranscriptSeqEntry({
         type: "custom_message",
         customType: "openclaw.mid_turn_message",
         display: false,
         details: {},
       }),
     ).toBeNull();
-    expect(classifySeqKind({ type: "model_change_v2" })).toBeNull();
-    expect(classifySeqKind(null)).toBeNull();
-    expect(classifySeqKind("text")).toBeNull();
+    expect(classifyTranscriptSeqEntry({ type: "model_change_v2" })).toBeNull();
+    expect(classifyTranscriptSeqEntry(null)).toBeNull();
+    expect(classifyTranscriptSeqEntry("text")).toBeNull();
   });
 });
 

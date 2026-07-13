@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION, SessionManager } from "@mariozechner/pi-coding-agent";
 import { emitSessionTranscriptUpdate } from "../../sessions/transcript-events.js";
+import {
+  getSessionTranscriptSeqForEntry,
+  installSessionTranscriptSeqTracker,
+} from "../../sessions/transcript-seq.js";
 import { parseSessionThreadInfo } from "./delivery-info.js";
 import {
   resolveDefaultSessionStorePath,
@@ -211,9 +215,17 @@ export async function appendAssistantMessageToSessionTranscript(params: {
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
   } as Parameters<SessionManager["appendMessage"]>[0];
   const sessionManager = SessionManager.open(sessionFile);
+  installSessionTranscriptSeqTracker(sessionManager);
   const messageId = sessionManager.appendMessage(message);
+  const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
 
-  emitSessionTranscriptUpdate({ sessionFile, sessionKey, message, messageId });
+  emitSessionTranscriptUpdate({
+    sessionFile,
+    sessionKey,
+    message,
+    messageId,
+    ...(messageSeq === undefined ? {} : { messageSeq }),
+  });
   return { ok: true, sessionFile, messageId };
 }
 

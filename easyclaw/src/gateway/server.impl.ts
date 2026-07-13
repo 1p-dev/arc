@@ -159,12 +159,7 @@ import { resolveHookClientIpConfig } from "./server/hooks.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { loadGatewayTlsRuntime } from "./server/tls.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
-import {
-  attachOpenClawTranscriptMeta,
-  loadGatewaySessionRow,
-  loadSessionEntry,
-  readSessionMessages,
-} from "./session-utils.js";
+import { attachOpenClawTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import {
   ensureGatewayStartupAuth,
   mergeGatewayAuthConfig,
@@ -1037,24 +1032,54 @@ export async function startGatewayServer(
         if (!sessionKey || update.message === undefined) {
           return;
         }
-        const connIds = new Set<string>();
-        for (const connId of sessionEventSubscribers.getAll()) {
-          connIds.add(connId);
-        }
-        for (const connId of sessionMessageSubscribers.get(sessionKey)) {
-          connIds.add(connId);
-        }
-        if (connIds.size === 0) {
+        const messageConnIds = sessionMessageSubscribers.get(sessionKey);
+        const sessionEventConnIds = sessionEventSubscribers.getAll();
+        if (messageConnIds.size === 0 && sessionEventConnIds.size === 0) {
           return;
         }
-        const { entry, storePath } = loadSessionEntry(sessionKey);
-        const messageSeq = entry?.sessionId
-          ? readSessionMessages(entry.sessionId, storePath, entry.sessionFile).length
-          : undefined;
+        const messageSeq = update.messageSeq;
         const sessionRow = loadGatewaySessionRow(sessionKey);
         const sessionSnapshot = sessionRow
           ? {
-              session: sessionRow,
+              session: {
+                key: sessionRow.key,
+                spawnedBy: sessionRow.spawnedBy,
+                kind: sessionRow.kind,
+                label: sessionRow.label,
+                displayName: sessionRow.displayName,
+                channel: sessionRow.channel,
+                subject: sessionRow.subject,
+                groupChannel: sessionRow.groupChannel,
+                space: sessionRow.space,
+                chatType: sessionRow.chatType,
+                updatedAt: sessionRow.updatedAt,
+                sessionId: sessionRow.sessionId,
+                systemSent: sessionRow.systemSent,
+                abortedLastRun: sessionRow.abortedLastRun,
+                thinkingLevel: sessionRow.thinkingLevel,
+                fastMode: sessionRow.fastMode,
+                verboseLevel: sessionRow.verboseLevel,
+                reasoningLevel: sessionRow.reasoningLevel,
+                elevatedLevel: sessionRow.elevatedLevel,
+                sendPolicy: sessionRow.sendPolicy,
+                inputTokens: sessionRow.inputTokens, // secret-scan-ok: usage count
+                outputTokens: sessionRow.outputTokens, // secret-scan-ok: usage count
+                totalTokens: sessionRow.totalTokens, // secret-scan-ok: usage count
+                totalTokensFresh: sessionRow.totalTokensFresh,
+                estimatedCostUsd: sessionRow.estimatedCostUsd,
+                status: sessionRow.status,
+                startedAt: sessionRow.startedAt,
+                endedAt: sessionRow.endedAt,
+                runtimeMs: sessionRow.runtimeMs,
+                parentSessionKey: sessionRow.parentSessionKey,
+                responseUsage: sessionRow.responseUsage,
+                modelProvider: sessionRow.modelProvider,
+                model: sessionRow.model,
+                contextTokens: sessionRow.contextTokens, // secret-scan-ok: context size
+                lastChannel: sessionRow.lastChannel,
+                lastTo: sessionRow.lastTo,
+                lastAccountId: sessionRow.lastAccountId,
+              },
               updatedAt: sessionRow.updatedAt ?? undefined,
               sessionId: sessionRow.sessionId,
               kind: sessionRow.kind,
@@ -1088,24 +1113,25 @@ export async function startGatewayServer(
         // do. Without this, every inbound channel message (e.g. Telegram) leaks
         // its untrusted-metadata block into the chat bubble live, until a reload
         // re-fetches the stripped chat.history. See #128.
-        const message = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
-          ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
-          ...(typeof messageSeq === "number" ? { seq: messageSeq } : {}),
-        });
-        broadcastToConnIds(
-          "session.message",
-          {
-            sessionKey,
-            message,
-            ...(typeof update.messageId === "string" ? { messageId: update.messageId } : {}),
-            ...(typeof messageSeq === "number" ? { messageSeq } : {}),
-            ...sessionSnapshot,
-          },
-          connIds,
-          { dropIfSlow: true },
-        );
+        if (messageConnIds.size > 0) {
+          const message = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
+            ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
+            ...(typeof messageSeq === "number" ? { seq: messageSeq } : {}),
+          });
+          broadcastToConnIds(
+            "session.message",
+            {
+              sessionKey,
+              message,
+              ...(typeof update.messageId === "string" ? { messageId: update.messageId } : {}),
+              ...(typeof messageSeq === "number" ? { messageSeq } : {}),
+              ...sessionSnapshot,
+            },
+            messageConnIds,
+            { dropIfSlow: true },
+          );
+        }
 
-        const sessionEventConnIds = sessionEventSubscribers.getAll();
         if (sessionEventConnIds.size > 0) {
           broadcastToConnIds(
             "sessions.changed",

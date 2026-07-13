@@ -9,7 +9,6 @@ import { createSearchIndexerSink } from "./search-indexer.js";
 import { createDomainEventStoreSink } from "./store.js";
 import { createWorkspaceSyncSink } from "./workspace-sync.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "./publishers.js";
-import { scheduleRefreshByPath } from "../message-offset-index.js";
 import { bootTimeSync } from "../boot/boot-profiler.js";
 
 // Recursive watchers on skill / session trees consume one kernel inotify
@@ -25,7 +24,6 @@ const WATCH_IGNORED: RegExp[] = [
 let initialized = false;
 let watcherInstance: { stop: () => void; stats: () => WorkspaceWatcherStats } | null = null;
 let skillWatchers: ChokidarWatcher[] = [];
-let sessionWatcher: ChokidarWatcher | null = null;
 
 export function initializePluginEvents(api: OpenClawPluginApi): void {
   if (initialized) return;
@@ -61,10 +59,7 @@ export function initializePluginEvents(api: OpenClawPluginApi): void {
   // Watch agent config for changes
   bootTimeSync("events:agent-config-watcher", () => startAgentConfigWatcher(api.logger));
 
-  // Watch session transcripts to keep the chat-history byte-offset index warm.
-  bootTimeSync("events:session-watcher", () => startSessionTranscriptWatcher(api.logger));
 }
-
 export function getReindexSchedulerStats(): WorkspaceWatcherStats | null {
   return watcherInstance?.stats() ?? null;
 }
@@ -167,53 +162,5 @@ function startAgentConfigWatcher(logger?: OpenClawPluginApi["logger"]): void {
     logger?.info?.(`[events] watching agent config: ${configPath}`);
   } catch (err) {
     logger?.warn?.(`[events] failed to watch agent config: ${err instanceof Error ? err.message : String(err)}`);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Session transcript watcher -- keeps the chat-history byte-offset index warm
-// ---------------------------------------------------------------------------
-
-function startSessionTranscriptWatcher(logger?: OpenClawPluginApi["logger"]): void {
-  // Sessions live under <stateDir>/agents/<agentId>/sessions/<file>.jsonl.
-  // Resolve stateDir the way openclaw does (OPENCLAW_STATE_DIR wins, else
-  // $HOME/.openclaw) so k8s (/data/state) and bare-metal both watch the right
-  // tree. The index self-heals on read regardless, so this watcher is a warm-up
-  // optimisation, not a correctness dependency.
-  const homeDir = process.env.HOME || process.env.USERPROFILE || "";
-  const stateDir = process.env.OPENCLAW_STATE_DIR?.trim() || nodePath.join(homeDir, ".openclaw");
-  const agentsRoot = nodePath.join(stateDir, "agents");
-  if (!fs.existsSync(agentsRoot)) return;
-
-  try {
-    const watcher = chokidar.watch(agentsRoot, {
-      ignored: WATCH_IGNORED,
-      ignoreInitial: true,
-      persistent: true,
-      awaitWriteFinish: false,
-    });
-    watcher.on("all", (eventType: string, changedPath: string) => {
-      if (eventType === "ready" || eventType === "raw" || eventType === "error") return;
-      if (!changedPath.endsWith(".jsonl")) return;
-      // Only transcript files: <agentId>/sessions/<file>.jsonl
-      const rel = nodePath.relative(agentsRoot, changedPath);
-      if (!rel.includes(`${nodePath.sep}sessions${nodePath.sep}`) && !rel.includes("/sessions/")) return;
-      // The module debounces per-session (10s), so calling on every write is fine.
-      try {
-        scheduleRefreshByPath(changedPath);
-      } catch {
-        // Best-effort; the next read self-heals the index.
-      }
-    });
-    watcher.on("error", (err: unknown) => {
-      const message = err instanceof Error ? err.message : String(err);
-      logger?.warn?.(`[events] session transcript watcher error: ${message}`);
-    });
-    sessionWatcher = watcher;
-    logger?.info?.(`[events] watching session transcripts: ${agentsRoot}`);
-  } catch (err) {
-    logger?.warn?.(
-      `[events] failed to watch session transcripts: ${err instanceof Error ? err.message : String(err)}`,
-    );
   }
 }

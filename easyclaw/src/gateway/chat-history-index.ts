@@ -1,0 +1,1804 @@
+/**
+ * Chat history byte-offset index — fast backward pagination over session
+ * transcripts, stored in the gateway-owned easy.db.
+ *
+ * Why this exists: `chat.history` (and the gateway's `readSessionMessages`)
+ * read and parse the ENTIRE JSONL transcript on every call, regardless of
+ * `limit`. This index maps each emitted item's positional `seq` to the byte
+ * range of its JSONL line, so a page can be served with bounded per-row reads
+ * instead of loading the whole transcript. Work is O(page), not O(file), and
+ * steady-state memory is bounded independently of transcript size.
+ *
+ * Design contract ("its own world"):
+ *  - The FILE is the only source of truth. The index is derived and disposable.
+ *  - Change detection uses an exact descriptor snapshot: size, nanosecond
+ *    mtime/ctime/birthtime, device, and inode. Page reads validate the same
+ *    descriptor and path identity before and after reading.
+ *  - Growth preserves lineage only after either a trusted gateway certificate
+ *    chain extends an exact cached SHA-256 state while its suffix bytes are
+ *    verified, or the fallback hashes every byte of the complete old prefix.
+ *    Shrink, rewrite, replacement, incomplete-line growth, or any ambiguous
+ *    snapshot rotates lineage through a full rebuild.
+ *  - Missing / stale / corrupt / schema-bumped index → rebuild on next access.
+ *
+ * What counts as a seq item is decided by the shared classifier in
+ * sessions/transcript-records.ts (skip blank/unparseable lines; message, compaction, and
+ * model/effort switch markers each take one seq, incrementing per emitted
+ * item). The mutation resolvers (transcript-tree.ts: fork/rewind/delete)
+ * number with the SAME classifier, so the seqs this index hands the UI stay
+ * resolvable when the UI hands them back. Fixture tests pin this equivalence.
+ */
+
+import { createHash, randomUUID, type Hash } from "node:crypto";
+import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
+import type { SQLInputValue } from "node:sqlite";
+import { getEasyDb } from "../easy-db/database.js";
+import type {
+  SessionTranscriptAppendCertificate,
+  SessionTranscriptMutation,
+  TranscriptFileSnapshot,
+} from "../sessions/transcript-mutations.js";
+import { onSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
+import {
+  classifyTranscriptSeqEntry,
+  type TranscriptSeqEntryKind,
+} from "../sessions/transcript-records.js";
+import {
+  CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES,
+  buildOversizedChatHistoryPlaceholder,
+  getMaxChatHistoryMessagesBytes,
+  sanitizeChatHistoryMessages,
+} from "./chat-history-policy.js";
+
+function sqlParams(...values: unknown[]): SQLInputValue[] {
+  return values.map((value) => (value === undefined ? null : value)) as SQLInputValue[];
+}
+
+// v2 (2026-07-05): model/thinking switch markers are indexed as first-class
+// items so the paged reader surfaces the wavy dividers exactly like the core
+// chat.history reader — bumping the version forces a full rebuild, which is
+// what makes existing sessions' markers appear retroactively.
+// v4 (2026-07-13): persist an append-lineage UUID plus a digest and exact file
+// snapshot. Existing indexes rebuild once so every live cursor has an
+// unambiguous, cryptographically verified transcript identity.
+const SCHEMA_VERSION = 4;
+const SNAPSHOT_RETRIES = 3;
+const DIGEST_ALGORITHM = "sha256";
+const MAX_CERTIFICATES_PER_PATH = 256;
+const MAX_MUTATION_PATHS = 128;
+const MAX_HASH_STATES = 64;
+const MAX_HISTORY_PAGE_LIMIT = 1000;
+const ORPHAN_SWEEP_BATCH_SIZE = 16;
+const ORPHAN_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
+
+const NL = 0x0a; // \n
+const CR = 0x0d; // \r
+
+export type OffsetItemKind = TranscriptSeqEntryKind;
+
+interface IndexHeader {
+  sessionId: string;
+  transcriptPath: string;
+  schemaVersion: number;
+  lineage: string | null;
+  fileSize: number;
+  mtimeMs: number;
+  mtimeNs: string | null;
+  ctimeNs: string | null;
+  birthtimeNs: string | null;
+  fileDev: string | null;
+  fileIno: string | null;
+  prefixDigest: string | null;
+  tailChecksum: string | null;
+  itemCount: number;
+}
+
+interface FileSnapshot {
+  size: number;
+  mtimeMs: number;
+  mtimeNs: string;
+  ctimeNs: string;
+  birthtimeNs: string;
+  dev: string;
+  ino: string;
+}
+
+interface TranscriptMutationRing {
+  epoch: string;
+  certificates: SessionTranscriptAppendCertificate[];
+}
+
+interface CachedHashState {
+  key: string;
+  sessionId: string;
+  path: string;
+  state: Hash;
+}
+
+interface MessageOffsetRuntimeCache {
+  version: 2;
+  epoch?: string;
+  mutationRings: Map<string, TranscriptMutationRing>;
+  hashStates: Map<string, CachedHashState>;
+  invalidatedPaths: Map<string, true>;
+  certifiedAppendHits: number;
+  fallbackPrefixBytesHashed: number;
+  nextOrphanSweepAt?: number;
+  orphanSweepCursorSessionId?: string;
+}
+
+const runtimeCacheGlobal = globalThis as typeof globalThis & {
+  __easyGatewayMessageOffsetRuntimeCache?: MessageOffsetRuntimeCache;
+};
+
+function runtimeCache(): MessageOffsetRuntimeCache {
+  const existing = runtimeCacheGlobal.__easyGatewayMessageOffsetRuntimeCache;
+  if (existing?.version === 2) return existing;
+  const created: MessageOffsetRuntimeCache = {
+    version: 2,
+    mutationRings: new Map(),
+    hashStates: new Map(),
+    invalidatedPaths: new Map(),
+    certifiedAppendHits: 0,
+    fallbackPrefixBytesHashed: 0,
+  };
+  runtimeCacheGlobal.__easyGatewayMessageOffsetRuntimeCache = created;
+  return created;
+}
+
+class TranscriptChangedError extends Error {
+  constructor(message = "Transcript changed while it was being read") {
+    super(message);
+    this.name = "TranscriptChangedError";
+  }
+}
+
+export interface HistoryPage {
+  /** Gateway-shaped messages (same shape `readSessionMessages` produces),
+   * oldest-first. Reads and response bytes are bounded before leaving here. */
+  messages: unknown[];
+  /** True when there are older items before the first returned one. */
+  hasMore: boolean;
+  /** seq of the oldest returned item (the cursor for the next older page). */
+  oldestSeq: number | null;
+  /** Total emitted items in the transcript. */
+  totalCount: number;
+  /** Highest seq in the transcript (the forward cursor / `after` value). Equals
+   *  totalCount since seqs are 1..itemCount, but named for the client's intent. */
+  latestSeq: number;
+  /** Opaque identity for the current append-only history lineage. It remains
+   *  stable across proven appends and rotates whenever the index must rebuild. */
+  lineage: string | null;
+  /** Highest raw seq inspected for this response. Forward callers advance this
+   *  cursor even when every inspected record is suppressed from rendering. */
+  throughSeq: number;
+  /** True when a forward cursor no longer belongs to this transcript lineage. */
+  resetRequired: boolean;
+  resetReason?: "history_rewritten" | "cursor_ahead";
+  /** Invalidation token derived from the exact file snapshot. Client passes its
+   *  known rev as a heartbeat; an unchanged rev means the descriptor identity
+   *  and high-resolution timestamps are unchanged. */
+  rev: string;
+}
+
+// ---------------------------------------------------------------------------
+// Scan — mirror of readSessionMessages, with byte offsets
+// ---------------------------------------------------------------------------
+
+function toMs(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const t = Date.parse(v);
+    return Number.isFinite(t) ? t : null;
+  }
+  return null;
+}
+
+function messageTimestampMs(message: unknown): number | null {
+  if (!message || typeof message !== "object") return null;
+  const m = message as Record<string, unknown>;
+  return toMs(m.timestamp) ?? toMs(m.createdAt) ?? toMs(m.created_at);
+}
+
+function messageRole(message: unknown): string | null {
+  if (!message || typeof message !== "object") return null;
+  const r = (message as Record<string, unknown>).role;
+  return typeof r === "string" ? r : null;
+}
+
+function midTurnDisplayText(parsed: Record<string, unknown>): string | null {
+  if (
+    parsed.type !== "custom_message" ||
+    parsed.customType !== "openclaw.mid_turn_message" ||
+    !parsed.details ||
+    typeof parsed.details !== "object"
+  ) {
+    return null;
+  }
+  const text = (parsed.details as Record<string, unknown>).displayText;
+  return typeof text === "string" && text.trim() ? text.trim() : null;
+}
+
+/**
+ * Classify one JSONL line into its indexed item: kind from the shared seq
+ * classifier (sessions/transcript-records.ts -- the one place that decides what occupies a
+ * seq slot), plus the role/timestamp this index stores per row. Returns null
+ * for non-items. Shared by the full scan and the streaming rebuild so the two
+ * can never disagree about what counts as an item.
+ */
+function classifyLine(
+  text: string,
+): { kind: OffsetItemKind; role: string | null; timestampMs: number | null } | null {
+  if (!text.trim()) return null;
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const kind = classifyTranscriptSeqEntry(parsed);
+  if (kind === null) return null;
+  if (kind === "message") {
+    const projectedMidTurnText = midTurnDisplayText(parsed);
+    return projectedMidTurnText
+      ? { kind, role: "user", timestampMs: toMs(parsed.timestamp) }
+      : {
+          kind,
+          role: messageRole(parsed.message),
+          timestampMs: messageTimestampMs(parsed.message),
+        };
+  }
+  // compaction + model/effort switch markers all render as system items.
+  return { kind, role: "system", timestampMs: toMs(parsed.timestamp) };
+}
+
+interface BigIntStatLike {
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  birthtimeNs: bigint;
+  dev: bigint;
+  ino: bigint;
+}
+
+function toFileSnapshot(stat: BigIntStatLike): FileSnapshot {
+  if (stat.size > BigInt(Number.MAX_SAFE_INTEGER)) {
+    throw new Error("Transcript is too large to index safely");
+  }
+  return {
+    size: Number(stat.size),
+    mtimeMs: Number(stat.mtimeNs) / 1_000_000,
+    mtimeNs: stat.mtimeNs.toString(),
+    ctimeNs: stat.ctimeNs.toString(),
+    birthtimeNs: stat.birthtimeNs.toString(),
+    dev: stat.dev.toString(),
+    ino: stat.ino.toString(),
+  };
+}
+
+function snapshotFd(fd: number): FileSnapshot {
+  return toFileSnapshot(fstatSync(fd, { bigint: true }));
+}
+
+function snapshotPath(transcriptPath: string): FileSnapshot {
+  return toFileSnapshot(statSync(transcriptPath, { bigint: true }));
+}
+
+function snapshotsEqual(a: FileSnapshot, b: FileSnapshot): boolean {
+  return (
+    a.size === b.size &&
+    a.mtimeNs === b.mtimeNs &&
+    a.ctimeNs === b.ctimeNs &&
+    a.birthtimeNs === b.birthtimeNs &&
+    a.dev === b.dev &&
+    a.ino === b.ino
+  );
+}
+
+function certificateSnapshotsEqual(a: TranscriptFileSnapshot, b: TranscriptFileSnapshot): boolean {
+  return (
+    a.size === b.size &&
+    a.mtimeNs === b.mtimeNs &&
+    a.ctimeNs === b.ctimeNs &&
+    a.birthtimeNs === b.birthtimeNs &&
+    a.dev === b.dev &&
+    a.ino === b.ino
+  );
+}
+
+function fileMatchesCertificateSnapshot(
+  file: FileSnapshot,
+  certificate: TranscriptFileSnapshot,
+): boolean {
+  return (
+    file.size === certificate.size &&
+    file.mtimeNs === certificate.mtimeNs &&
+    file.ctimeNs === certificate.ctimeNs &&
+    file.birthtimeNs === certificate.birthtimeNs &&
+    file.dev === certificate.dev &&
+    file.ino === certificate.ino
+  );
+}
+
+function headerCertificateSnapshot(header: IndexHeader): TranscriptFileSnapshot | null {
+  if (
+    header.mtimeNs === null ||
+    header.ctimeNs === null ||
+    header.birthtimeNs === null ||
+    header.fileDev === null ||
+    header.fileIno === null
+  ) {
+    return null;
+  }
+  return {
+    size: header.fileSize,
+    mtimeNs: header.mtimeNs,
+    ctimeNs: header.ctimeNs,
+    birthtimeNs: header.birthtimeNs,
+    dev: header.fileDev,
+    ino: header.fileIno,
+  };
+}
+
+function isValidCertificateSnapshot(
+  snapshot: TranscriptFileSnapshot | null | undefined,
+): snapshot is TranscriptFileSnapshot {
+  return (
+    snapshot !== null &&
+    snapshot !== undefined &&
+    typeof snapshot === "object" &&
+    Number.isSafeInteger(snapshot.size) &&
+    snapshot.size >= 0 &&
+    [snapshot.mtimeNs, snapshot.ctimeNs, snapshot.birthtimeNs, snapshot.dev, snapshot.ino].every(
+      (value) => typeof value === "string" && /^\d+$/.test(value),
+    )
+  );
+}
+
+function isStrictAppendCertificate(certificate: SessionTranscriptAppendCertificate): boolean {
+  return (
+    certificate.kind === "append" &&
+    typeof certificate.path === "string" &&
+    certificate.path.length > 0 &&
+    typeof certificate.epoch === "string" &&
+    certificate.epoch.length > 0 &&
+    Number.isSafeInteger(certificate.generation) &&
+    certificate.generation > 0 &&
+    isValidCertificateSnapshot(certificate.from) &&
+    isValidCertificateSnapshot(certificate.to) &&
+    certificate.byteStart === certificate.from.size &&
+    certificate.byteEnd === certificate.to.size &&
+    certificate.byteEnd > certificate.byteStart &&
+    certificate.from.dev === certificate.to.dev &&
+    certificate.from.ino === certificate.to.ino &&
+    certificate.from.birthtimeNs === certificate.to.birthtimeNs &&
+    /^[a-f0-9]{64}$/.test(certificate.appendSha256) &&
+    typeof certificate.entryId === "string" &&
+    certificate.entryId.length > 0 &&
+    typeof certificate.entryType === "string" &&
+    certificate.entryType.length > 0
+  );
+}
+
+function cloneCertificate(
+  certificate: SessionTranscriptAppendCertificate,
+  transcriptPath: string,
+): SessionTranscriptAppendCertificate {
+  return {
+    ...certificate,
+    path: transcriptPath,
+    from: { ...certificate.from },
+    to: { ...certificate.to },
+  };
+}
+
+function certificatesEqual(
+  left: SessionTranscriptAppendCertificate,
+  right: SessionTranscriptAppendCertificate,
+): boolean {
+  return (
+    left.path === right.path &&
+    left.epoch === right.epoch &&
+    left.generation === right.generation &&
+    certificateSnapshotsEqual(left.from, right.from) &&
+    certificateSnapshotsEqual(left.to, right.to) &&
+    left.byteStart === right.byteStart &&
+    left.byteEnd === right.byteEnd &&
+    left.appendSha256 === right.appendSha256 &&
+    left.entryId === right.entryId &&
+    left.entryType === right.entryType
+  );
+}
+
+function evictHashStatesForPath(state: MessageOffsetRuntimeCache, transcriptPath: string): void {
+  for (const [key, entry] of state.hashStates) {
+    if (entry.path === transcriptPath) state.hashStates.delete(key);
+  }
+}
+
+function clearTrustedPath(state: MessageOffsetRuntimeCache, transcriptPath: string): void {
+  state.mutationRings.delete(transcriptPath);
+  evictHashStatesForPath(state, transcriptPath);
+}
+
+function invalidatePersistedIndexesForPath(transcriptPath: string): boolean {
+  try {
+    const db = getEasyDb();
+    const rows = db
+      .prepare(`SELECT sessionId FROM chat_history_index WHERE transcriptPath = ?`)
+      .all(transcriptPath) as { sessionId: string }[];
+    const sessionIds = rows.map((row) => row.sessionId);
+    if (sessionIds.length === 0) return true;
+    inTransaction(() => {
+      const deleteOffsets = db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`);
+      const deleteHeader = db.prepare(`DELETE FROM chat_history_index WHERE sessionId = ?`);
+      for (const sessionId of sessionIds) {
+        deleteOffsets.run(sessionId);
+        deleteHeader.run(sessionId);
+      }
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function markPathInvalidated(state: MessageOffsetRuntimeCache, transcriptPath: string): void {
+  clearTrustedPath(state, transcriptPath);
+  if (invalidatePersistedIndexesForPath(transcriptPath)) {
+    state.invalidatedPaths.delete(transcriptPath);
+    return;
+  }
+
+  // A transient DB failure cannot be allowed to turn the exact-snapshot check
+  // back into authority. Keep a runtime rebuild marker. If failures accumulate,
+  // an all-index drop is the bounded fail-safe; a failed all-drop retains every
+  // marker rather than sacrificing correctness for the memory cap.
+  state.invalidatedPaths.delete(transcriptPath);
+  state.invalidatedPaths.set(transcriptPath, true);
+  if (state.invalidatedPaths.size <= MAX_MUTATION_PATHS) return;
+  try {
+    inTransaction(() => {
+      const db = getEasyDb();
+      db.prepare(`DELETE FROM chat_history_offsets`).run();
+      db.prepare(`DELETE FROM chat_history_index`).run();
+    });
+    state.invalidatedPaths.clear();
+    state.mutationRings.clear();
+    state.hashStates.clear();
+  } catch {
+    // Retain the markers and retry persistence on later invalidations.
+  }
+}
+
+function observeMutationEpoch(state: MessageOffsetRuntimeCache, epoch: string): void {
+  if (state.epoch === undefined) {
+    state.epoch = epoch;
+    return;
+  }
+  if (state.epoch === epoch) return;
+  // The gateway creates a fresh epoch at process start. Hash states and
+  // certificates never bridge that trust boundary; the next growth therefore
+  // performs the persisted full-prefix proof before it can seed a new state.
+  state.epoch = epoch;
+  state.mutationRings.clear();
+  state.hashStates.clear();
+}
+
+function trimMutationPaths(state: MessageOffsetRuntimeCache): void {
+  while (state.mutationRings.size > MAX_MUTATION_PATHS) {
+    const oldestPath = state.mutationRings.keys().next().value as string | undefined;
+    if (oldestPath === undefined) return;
+    state.mutationRings.delete(oldestPath);
+    evictHashStatesForPath(state, oldestPath);
+  }
+}
+
+/**
+ * Record the gateway's trusted mutation stream. This is only an optimisation:
+ * malformed, missing, duplicated, restarted, invalidated, or discontinuous
+ * streams discard their trust state and leave the full SHA-256 proof as the
+ * source of correctness.
+ */
+export function recordSessionTranscriptMutation(mutation: SessionTranscriptMutation): void {
+  if (
+    !mutation ||
+    typeof mutation.path !== "string" ||
+    mutation.path.length === 0 ||
+    typeof mutation.epoch !== "string" ||
+    mutation.epoch.length === 0
+  ) {
+    return;
+  }
+
+  const transcriptPath = resolvePath(mutation.path);
+  const state = runtimeCache();
+  observeMutationEpoch(state, mutation.epoch);
+
+  if (mutation.kind === "invalidate") {
+    markPathInvalidated(state, transcriptPath);
+    return;
+  }
+  if (mutation.kind !== "append") {
+    clearTrustedPath(state, transcriptPath);
+    return;
+  }
+  if (!isStrictAppendCertificate(mutation)) {
+    clearTrustedPath(state, transcriptPath);
+    return;
+  }
+
+  const certificate = cloneCertificate(mutation, transcriptPath);
+  const ring = state.mutationRings.get(transcriptPath);
+  if (!ring) {
+    state.mutationRings.set(transcriptPath, {
+      epoch: certificate.epoch,
+      certificates: [certificate],
+    });
+    trimMutationPaths(state);
+    return;
+  }
+
+  const last = ring.certificates.at(-1);
+  if (last && certificate.generation === last.generation && certificatesEqual(last, certificate)) {
+    // Exact duplicate delivery is harmless and must not create a gap.
+    state.mutationRings.delete(transcriptPath);
+    state.mutationRings.set(transcriptPath, ring);
+    return;
+  }
+
+  if (
+    ring.epoch !== certificate.epoch ||
+    !last ||
+    certificate.generation !== last.generation + 1 ||
+    !certificateSnapshotsEqual(last.to, certificate.from)
+  ) {
+    // A gap/conflict means the stored Hash state cannot certify continuity.
+    // Keep the newest certificate as a possible successor to the full proof
+    // performed on the next read, but discard every old trust anchor now.
+    clearTrustedPath(state, transcriptPath);
+    state.mutationRings.set(transcriptPath, {
+      epoch: certificate.epoch,
+      certificates: [certificate],
+    });
+    trimMutationPaths(state);
+    return;
+  }
+
+  ring.certificates.push(certificate);
+  if (ring.certificates.length > MAX_CERTIFICATES_PER_PATH) {
+    ring.certificates.splice(0, ring.certificates.length - MAX_CERTIFICATES_PER_PATH);
+  }
+  state.mutationRings.delete(transcriptPath);
+  state.mutationRings.set(transcriptPath, ring);
+  trimMutationPaths(state);
+}
+
+/** Narrow diagnostics used by adversarial unit tests; no transcript content or
+ *  paths leave this module. */
+export function getMessageOffsetIndexCacheStatsForTests(): {
+  mutationPaths: number;
+  certificates: number;
+  hashStates: number;
+  certifiedAppendHits: number;
+  fallbackPrefixBytesHashed: number;
+} {
+  const state = runtimeCache();
+  let certificates = 0;
+  for (const ring of state.mutationRings.values()) certificates += ring.certificates.length;
+  return {
+    mutationPaths: state.mutationRings.size,
+    certificates,
+    hashStates: state.hashStates.size,
+    certifiedAppendHits: state.certifiedAppendHits,
+    fallbackPrefixBytesHashed: state.fallbackPrefixBytesHashed,
+  };
+}
+
+function snapshotFields(
+  snapshot: FileSnapshot,
+): Pick<
+  IndexHeader,
+  "fileSize" | "mtimeMs" | "mtimeNs" | "ctimeNs" | "birthtimeNs" | "fileDev" | "fileIno"
+> {
+  return {
+    fileSize: snapshot.size,
+    mtimeMs: snapshot.mtimeMs,
+    mtimeNs: snapshot.mtimeNs,
+    ctimeNs: snapshot.ctimeNs,
+    birthtimeNs: snapshot.birthtimeNs,
+    fileDev: snapshot.dev,
+    fileIno: snapshot.ino,
+  };
+}
+
+function headerHasStableIdentity(header: IndexHeader): boolean {
+  return (
+    header.schemaVersion === SCHEMA_VERSION &&
+    header.lineage !== null &&
+    header.prefixDigest !== null &&
+    header.mtimeNs !== null &&
+    header.ctimeNs !== null &&
+    header.birthtimeNs !== null &&
+    header.fileDev !== null &&
+    header.fileIno !== null
+  );
+}
+
+function headerMatchesSnapshot(header: IndexHeader, snapshot: FileSnapshot): boolean {
+  return (
+    headerHasStableIdentity(header) &&
+    header.fileSize === snapshot.size &&
+    header.mtimeNs === snapshot.mtimeNs &&
+    header.ctimeNs === snapshot.ctimeNs &&
+    header.birthtimeNs === snapshot.birthtimeNs &&
+    header.fileDev === snapshot.dev &&
+    header.fileIno === snapshot.ino
+  );
+}
+
+function hashStateKey(header: IndexHeader): string | null {
+  const snapshot = headerCertificateSnapshot(header);
+  if (!snapshot || header.lineage === null || header.prefixDigest === null) return null;
+  return JSON.stringify([
+    header.sessionId,
+    resolvePath(header.transcriptPath),
+    header.lineage,
+    header.prefixDigest,
+    snapshot.size,
+    snapshot.mtimeNs,
+    snapshot.ctimeNs,
+    snapshot.birthtimeNs,
+    snapshot.dev,
+    snapshot.ino,
+  ]);
+}
+
+function rememberHashState(header: IndexHeader, hash: Hash): void {
+  const key = hashStateKey(header);
+  if (key === null) return;
+  const state = runtimeCache();
+  const transcriptPath = resolvePath(header.transcriptPath);
+  for (const [existingKey, entry] of state.hashStates) {
+    if (existingKey !== key && entry.sessionId === header.sessionId) {
+      state.hashStates.delete(existingKey);
+    }
+  }
+  state.hashStates.delete(key);
+  state.hashStates.set(key, {
+    key,
+    sessionId: header.sessionId,
+    path: transcriptPath,
+    state: hash.copy(),
+  });
+  while (state.hashStates.size > MAX_HASH_STATES) {
+    const oldestKey = state.hashStates.keys().next().value as string | undefined;
+    if (oldestKey === undefined) break;
+    state.hashStates.delete(oldestKey);
+  }
+}
+
+function cachedHashState(header: IndexHeader): Hash | null {
+  const key = hashStateKey(header);
+  if (key === null) return null;
+  const state = runtimeCache();
+  const entry = state.hashStates.get(key);
+  if (!entry) return null;
+  const hash = entry.state.copy();
+  if (hash.copy().digest("hex") !== header.prefixDigest) {
+    state.hashStates.delete(key);
+    return null;
+  }
+  state.hashStates.delete(key);
+  state.hashStates.set(key, entry);
+  return hash;
+}
+
+function certifiedAppendChain(
+  header: IndexHeader,
+  snapshot: FileSnapshot,
+): SessionTranscriptAppendCertificate[] | null {
+  const anchor = headerCertificateSnapshot(header);
+  if (!anchor) return null;
+  const transcriptPath = resolvePath(header.transcriptPath);
+  const state = runtimeCache();
+  const ring = state.mutationRings.get(transcriptPath);
+  if (!ring || ring.epoch !== state.epoch) return null;
+
+  const start = ring.certificates.findIndex((certificate) =>
+    certificateSnapshotsEqual(certificate.from, anchor),
+  );
+  if (start < 0) return null;
+
+  const chain: SessionTranscriptAppendCertificate[] = [];
+  let expected = anchor;
+  let previousGeneration: number | null = null;
+  for (let index = start; index < ring.certificates.length; index += 1) {
+    const certificate = ring.certificates[index];
+    if (
+      !isStrictAppendCertificate(certificate) ||
+      certificate.path !== transcriptPath ||
+      certificate.epoch !== ring.epoch ||
+      (previousGeneration !== null && certificate.generation !== previousGeneration + 1) ||
+      !certificateSnapshotsEqual(certificate.from, expected)
+    ) {
+      return null;
+    }
+    chain.push(certificate);
+    expected = certificate.to;
+    previousGeneration = certificate.generation;
+    if (fileMatchesCertificateSnapshot(snapshot, expected)) return chain;
+    if (expected.size >= snapshot.size) return null;
+  }
+  return null;
+}
+
+function tryCertifiedGrowthHash(
+  header: IndexHeader,
+  fd: number,
+  snapshot: FileSnapshot,
+  chunk: Buffer,
+): Hash | null {
+  const cumulativeHash = cachedHashState(header);
+  if (!cumulativeHash) return null;
+  const chain = certifiedAppendChain(header, snapshot);
+  if (!chain) return null;
+
+  for (const certificate of chain) {
+    const appendHash = createHash(DIGEST_ALGORITHM);
+    let position = certificate.byteStart;
+    while (position < certificate.byteEnd) {
+      const length = Math.min(chunk.length, certificate.byteEnd - position);
+      readExact(fd, chunk, 0, length, position);
+      const slice = chunk.subarray(0, length);
+      appendHash.update(slice);
+      cumulativeHash.update(slice);
+      position += length;
+    }
+    if (appendHash.digest("hex") !== certificate.appendSha256) {
+      clearTrustedPath(runtimeCache(), resolvePath(header.transcriptPath));
+      return null;
+    }
+  }
+
+  return cumulativeHash;
+}
+
+function assertStableSnapshot(fd: number, transcriptPath: string, expected: FileSnapshot): void {
+  let fdSnapshot: FileSnapshot;
+  let pathSnapshot: FileSnapshot;
+  try {
+    fdSnapshot = snapshotFd(fd);
+    pathSnapshot = snapshotPath(transcriptPath);
+  } catch {
+    throw new TranscriptChangedError();
+  }
+  if (!snapshotsEqual(fdSnapshot, expected) || !snapshotsEqual(pathSnapshot, expected)) {
+    throw new TranscriptChangedError();
+  }
+}
+
+function readExact(
+  fd: number,
+  out: Buffer,
+  outOffset: number,
+  length: number,
+  position: number,
+): void {
+  let consumed = 0;
+  while (consumed < length) {
+    const bytesRead = readSync(
+      fd,
+      out,
+      outOffset + consumed,
+      length - consumed,
+      position + consumed,
+    );
+    if (bytesRead <= 0) throw new TranscriptChangedError("Transcript ended during a stable read");
+    consumed += bytesRead;
+  }
+}
+
+function isRetryableSnapshotError(error: unknown): boolean {
+  if (error instanceof TranscriptChangedError) return true;
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "ENOENT" || code === "ESTALE";
+}
+
+function withStableFile<T>(
+  transcriptPath: string,
+  read: (fd: number, snapshot: FileSnapshot) => T,
+): T {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
+    let fd: number | null = null;
+    try {
+      fd = openSync(transcriptPath, "r");
+      const snapshot = snapshotFd(fd);
+      const result = read(fd, snapshot);
+      assertStableSnapshot(fd, transcriptPath, snapshot);
+      return result;
+    } catch (error) {
+      if (!isRetryableSnapshotError(error)) throw error;
+      lastError = error;
+    } finally {
+      if (fd !== null) closeSync(fd);
+    }
+  }
+  throw lastError instanceof TranscriptChangedError
+    ? lastError
+    : new TranscriptChangedError("Transcript did not remain stable after repeated reads");
+}
+
+// ---------------------------------------------------------------------------
+// Header persistence
+// ---------------------------------------------------------------------------
+
+function getHeader(sessionId: string): IndexHeader | null {
+  const row = getEasyDb()
+    .prepare(
+      `SELECT sessionId, transcriptPath, schemaVersion, lineage, fileSize, mtimeMs,
+              mtimeNs, ctimeNs, birthtimeNs, fileDev, fileIno, prefixDigest,
+              tailChecksum, itemCount
+         FROM chat_history_index WHERE sessionId = ?`,
+    )
+    .get(sessionId) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    sessionId: row.sessionId as string,
+    transcriptPath: row.transcriptPath as string,
+    schemaVersion: Number(row.schemaVersion),
+    lineage: typeof row.lineage === "string" && row.lineage ? row.lineage : null,
+    fileSize: Number(row.fileSize),
+    mtimeMs: Number(row.mtimeMs),
+    mtimeNs: typeof row.mtimeNs === "string" ? row.mtimeNs : null,
+    ctimeNs: typeof row.ctimeNs === "string" ? row.ctimeNs : null,
+    birthtimeNs: typeof row.birthtimeNs === "string" ? row.birthtimeNs : null,
+    fileDev: typeof row.fileDev === "string" ? row.fileDev : null,
+    fileIno: typeof row.fileIno === "string" ? row.fileIno : null,
+    prefixDigest:
+      typeof row.prefixDigest === "string" && row.prefixDigest ? row.prefixDigest : null,
+    tailChecksum: (row.tailChecksum as string) ?? null,
+    itemCount: Number(row.itemCount),
+  };
+}
+
+function writeHeader(h: IndexHeader): void {
+  getEasyDb()
+    .prepare(
+      `INSERT INTO chat_history_index
+         (sessionId, transcriptPath, schemaVersion, lineage, fileSize, mtimeMs,
+          mtimeNs, ctimeNs, birthtimeNs, fileDev, fileIno, prefixDigest,
+          tailChecksum, itemCount, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(sessionId) DO UPDATE SET
+         transcriptPath = excluded.transcriptPath,
+         schemaVersion  = excluded.schemaVersion,
+         lineage        = excluded.lineage,
+         fileSize       = excluded.fileSize,
+         mtimeMs        = excluded.mtimeMs,
+         mtimeNs        = excluded.mtimeNs,
+         ctimeNs        = excluded.ctimeNs,
+         birthtimeNs    = excluded.birthtimeNs,
+         fileDev        = excluded.fileDev,
+         fileIno        = excluded.fileIno,
+         prefixDigest   = excluded.prefixDigest,
+         tailChecksum   = excluded.tailChecksum,
+         itemCount      = excluded.itemCount,
+         updatedAt      = excluded.updatedAt`,
+    )
+    .run(
+      ...sqlParams(
+        h.sessionId,
+        h.transcriptPath,
+        h.schemaVersion,
+        h.lineage,
+        h.fileSize,
+        h.mtimeMs,
+        h.mtimeNs,
+        h.ctimeNs,
+        h.birthtimeNs,
+        h.fileDev,
+        h.fileIno,
+        h.prefixDigest,
+        h.tailChecksum,
+        h.itemCount,
+        new Date().toISOString(),
+      ),
+    );
+}
+
+/** Drop a session's derived history index entirely. */
+export function dropIndex(sessionId: string): void {
+  const db = getEasyDb();
+  inTransaction(() => {
+    db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
+    db.prepare(`DELETE FROM chat_history_index WHERE sessionId = ?`).run(sessionId);
+  });
+  const state = runtimeCache();
+  for (const [key, entry] of state.hashStates) {
+    if (entry.sessionId === sessionId) state.hashStates.delete(key);
+  }
+}
+
+/** Cache cleanup must never make a session lifecycle operation fail. */
+export function dropIndexBestEffort(sessionId: string | undefined): void {
+  if (!sessionId) return;
+  try {
+    dropIndex(sessionId);
+  } catch {
+    // The transcript remains authoritative; a later read can rebuild or retry.
+  }
+}
+
+/**
+ * Bound cleanup for indexes whose authoritative transcript disappeared outside
+ * a gateway lifecycle method. Existing transcript paths are deliberately kept:
+ * a retained file may still be reachable through another session store.
+ */
+function pruneMissingIndexesBestEffort(force = false): void {
+  const state = runtimeCache();
+  const now = Date.now();
+  if (!force && (state.nextOrphanSweepAt ?? 0) > now) return;
+  state.nextOrphanSweepAt = now + ORPHAN_SWEEP_INTERVAL_MS;
+
+  try {
+    const db = getEasyDb();
+    const cursor = state.orphanSweepCursorSessionId ?? "";
+    const selectBatch = (afterSessionId: string) =>
+      db
+        .prepare(
+          `SELECT sessionId, transcriptPath FROM chat_history_index
+             WHERE sessionId > ? ORDER BY sessionId ASC LIMIT ?`,
+        )
+        .all(...sqlParams(afterSessionId, ORPHAN_SWEEP_BATCH_SIZE)) as Array<{
+        sessionId: string;
+        transcriptPath: string;
+      }>;
+
+    let rows = selectBatch(cursor);
+    if (rows.length === 0 && cursor) {
+      state.orphanSweepCursorSessionId = undefined;
+      rows = selectBatch("");
+    }
+    if (rows.length === 0) return;
+
+    const last = rows.at(-1);
+    state.orphanSweepCursorSessionId =
+      rows.length < ORPHAN_SWEEP_BATCH_SIZE ? undefined : last?.sessionId;
+    for (const row of rows) {
+      if (!existsSync(row.transcriptPath)) dropIndex(row.sessionId);
+    }
+  } catch {
+    // This is maintenance for disposable rows; history reads remain authoritative.
+  }
+}
+
+/** Test-only deterministic entry point for the bounded orphan sweep. */
+export function pruneMissingChatHistoryIndexesForTests(): void {
+  pruneMissingIndexesBestEffort(true);
+}
+
+// ---------------------------------------------------------------------------
+// Build / extend / validate
+// ---------------------------------------------------------------------------
+
+function inTransaction<T>(fn: () => T): T {
+  const db = getEasyDb();
+  db.exec("BEGIN");
+  try {
+    const out = fn();
+    db.exec("COMMIT");
+    return out;
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* ignore */
+    }
+    throw err;
+  }
+}
+
+const REBUILD_CHUNK_BYTES = 1 << 18; // 256 KB
+
+/**
+ * Rebuild the whole index by STREAMING the file in fixed chunks — never
+ * loading the whole transcript into memory. Peak JS memory is one chunk plus
+ * the current line (bounded by the largest single message, not the file).
+ * All DB writes happen inside one transaction, so the old index is swapped for
+ * the new one atomically: readers see the old index until COMMIT, never a
+ * half-built one.
+ */
+function buildFull(
+  sessionId: string,
+  transcriptPath: string,
+  fd: number,
+  snapshot: FileSnapshot,
+): IndexHeader {
+  const db = getEasyDb();
+  const lineage = randomUUID();
+  let itemCount = 0;
+  let tailChecksum: string | null = null;
+  const prefixHash = createHash(DIGEST_ALGORITHM);
+
+  const header = inTransaction(() => {
+    db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
+    const insertStmt = db.prepare(
+      `INSERT OR REPLACE INTO chat_history_offsets
+         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+
+    const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
+    let carry: Buffer = Buffer.alloc(0);
+    let carryStart = 0;
+    let filePos = 0;
+    let lastLine: Buffer | null = null;
+
+    const emit = (lineView: Buffer, byteStart: number) => {
+      let end = lineView.length;
+      if (end > 0 && lineView[end - 1] === CR) end -= 1;
+      if (end <= 0) return;
+      const info = classifyLine(lineView.toString("utf8", 0, end));
+      if (!info) return;
+      itemCount += 1;
+      insertStmt.run(
+        ...sqlParams(sessionId, itemCount, byteStart, end, info.kind, info.role, info.timestampMs),
+      );
+      lastLine = Buffer.from(lineView.subarray(0, end));
+    };
+
+    while (filePos < snapshot.size) {
+      const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
+      readExact(fd, chunk, 0, length, filePos);
+      const slice = chunk.subarray(0, length);
+      prefixHash.update(slice);
+      const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
+      const bufStart = carry.length ? carryStart : filePos;
+
+      let lineStart = 0;
+      let nl: number;
+      while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
+        emit(buf.subarray(lineStart, nl), bufStart + lineStart);
+        lineStart = nl + 1;
+      }
+      carry = Buffer.from(buf.subarray(lineStart));
+      carryStart = bufStart + lineStart;
+      filePos += length;
+    }
+    if (carry.length) emit(carry, carryStart);
+
+    assertStableSnapshot(fd, transcriptPath, snapshot);
+    tailChecksum = lastLine ? createHash("sha1").update(lastLine).digest("hex") : null;
+    const next: IndexHeader = {
+      sessionId,
+      transcriptPath,
+      schemaVersion: SCHEMA_VERSION,
+      lineage,
+      ...snapshotFields(snapshot),
+      prefixDigest: prefixHash.copy().digest("hex"),
+      tailChecksum,
+      itemCount,
+    };
+    writeHeader(next);
+    return next;
+  });
+
+  rememberHashState(header, prefixHash);
+  return header;
+}
+
+function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): IndexHeader | null {
+  if (header.prefixDigest === null || snapshot.size <= header.fileSize) return null;
+
+  // The normal writer path presents a strict snapshot/range/hash certificate
+  // chain. When the exact old Hash state is still in the bounded LRU, verify
+  // only those appended ranges and extend a copy of that state. Any cache miss,
+  // stream gap, restart, invalidation, or certificate mismatch falls back to
+  // the complete persisted SHA-256 prefix proof below.
+  const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
+  if (header.fileSize > 0) {
+    const lastPrefixByte = Buffer.alloc(1);
+    readExact(fd, lastPrefixByte, 0, 1, header.fileSize - 1);
+    if (lastPrefixByte[0] !== NL) return null;
+  }
+  const lastGrowthByte = Buffer.alloc(1);
+  readExact(fd, lastGrowthByte, 0, 1, snapshot.size - 1);
+  if (lastGrowthByte[0] !== NL) return null;
+
+  let prefixHash = tryCertifiedGrowthHash(header, fd, snapshot, chunk);
+  const suffixAlreadyHashed = prefixHash !== null;
+  if (!prefixHash) {
+    prefixHash = createHash(DIGEST_ALGORITHM);
+    let position = 0;
+    while (position < header.fileSize) {
+      const length = Math.min(REBUILD_CHUNK_BYTES, header.fileSize - position);
+      readExact(fd, chunk, 0, length, position);
+      prefixHash.update(chunk.subarray(0, length));
+      runtimeCache().fallbackPrefixBytesHashed += length;
+      position += length;
+    }
+    if (prefixHash.copy().digest("hex") !== header.prefixDigest) return null;
+    rememberHashState(header, prefixHash);
+  }
+
+  let next: IndexHeader | null = null;
+  inTransaction(() => {
+    const insertStmt = getEasyDb().prepare(
+      `INSERT OR REPLACE INTO chat_history_offsets
+         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    let itemCount = header.itemCount;
+    let carry: Buffer = Buffer.alloc(0);
+    let carryStart = header.fileSize;
+    let filePos = header.fileSize;
+    let lastLine: Buffer | null = null;
+
+    const emit = (lineView: Buffer, byteStart: number) => {
+      let end = lineView.length;
+      if (end > 0 && lineView[end - 1] === CR) end -= 1;
+      if (end <= 0) return;
+      const info = classifyLine(lineView.toString("utf8", 0, end));
+      if (!info) return;
+      itemCount += 1;
+      insertStmt.run(
+        ...sqlParams(
+          header.sessionId,
+          itemCount,
+          byteStart,
+          end,
+          info.kind,
+          info.role,
+          info.timestampMs,
+        ),
+      );
+      lastLine = Buffer.from(lineView.subarray(0, end));
+    };
+
+    while (filePos < snapshot.size) {
+      const length = Math.min(REBUILD_CHUNK_BYTES, snapshot.size - filePos);
+      readExact(fd, chunk, 0, length, filePos);
+      const slice = chunk.subarray(0, length);
+      if (!suffixAlreadyHashed) prefixHash.update(slice);
+      const buf = carry.length ? Buffer.concat([carry, slice]) : slice;
+      const bufStart = carry.length ? carryStart : filePos;
+
+      let lineStart = 0;
+      let nl: number;
+      while ((nl = buf.indexOf(NL, lineStart)) !== -1) {
+        emit(buf.subarray(lineStart, nl), bufStart + lineStart);
+        lineStart = nl + 1;
+      }
+      carry = Buffer.from(buf.subarray(lineStart));
+      carryStart = bufStart + lineStart;
+      filePos += length;
+    }
+    if (carry.length) emit(carry, carryStart);
+
+    assertStableSnapshot(fd, header.transcriptPath, snapshot);
+    const tailChecksum = lastLine
+      ? createHash("sha1").update(lastLine).digest("hex")
+      : header.tailChecksum;
+    next = {
+      ...header,
+      ...snapshotFields(snapshot),
+      prefixDigest: prefixHash.copy().digest("hex"),
+      tailChecksum,
+      itemCount,
+    };
+    writeHeader(next);
+  });
+
+  if (next === null) throw new Error("Append index transaction did not produce a header");
+  rememberHashState(next, prefixHash);
+  if (suffixAlreadyHashed) runtimeCache().certifiedAppendHits += 1;
+  return next;
+}
+
+function missingHeader(sessionId: string, transcriptPath: string): IndexHeader {
+  return {
+    sessionId,
+    transcriptPath,
+    schemaVersion: SCHEMA_VERSION,
+    lineage: null,
+    fileSize: 0,
+    mtimeMs: 0,
+    mtimeNs: null,
+    ctimeNs: null,
+    birthtimeNs: null,
+    fileDev: null,
+    fileIno: null,
+    prefixDigest: null,
+    tailChecksum: null,
+    itemCount: 0,
+  };
+}
+
+/** Ensure the index for this session reflects the current file. Returns the
+ *  validated header (itemCount 0 if the file is missing/empty). */
+function ensureFresh(sessionId: string, transcriptPath: string): IndexHeader {
+  const normalizedPath = resolvePath(transcriptPath);
+  if (!existsSync(transcriptPath)) {
+    dropIndex(sessionId);
+    runtimeCache().invalidatedPaths.delete(normalizedPath);
+    return missingHeader(sessionId, transcriptPath);
+  }
+
+  try {
+    return withStableFile(transcriptPath, (fd, snapshot) => {
+      if (runtimeCache().invalidatedPaths.has(normalizedPath)) {
+        const rebuilt = buildFull(sessionId, transcriptPath, fd, snapshot);
+        runtimeCache().invalidatedPaths.delete(normalizedPath);
+        return rebuilt;
+      }
+      const header = getHeader(sessionId);
+
+      if (
+        header &&
+        header.transcriptPath === transcriptPath &&
+        headerMatchesSnapshot(header, snapshot)
+      ) {
+        return header;
+      }
+
+      if (
+        header &&
+        header.transcriptPath === transcriptPath &&
+        headerHasStableIdentity(header) &&
+        snapshot.size > header.fileSize
+      ) {
+        const extended = appendExtend(header, fd, snapshot);
+        if (extended) return extended;
+      }
+
+      // Shrink, replacement, same-size mutation, schema upgrade, incomplete
+      // line growth, or failed prefix proof are all new lineages.
+      return buildFull(sessionId, transcriptPath, fd, snapshot);
+    });
+  } catch (error) {
+    if (isRetryableSnapshotError(error) && !existsSync(transcriptPath)) {
+      dropIndex(sessionId);
+      return missingHeader(sessionId, transcriptPath);
+    }
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reconstruct a stored line back into a gateway-shaped message
+// ---------------------------------------------------------------------------
+
+function attachOpenClawMeta(message: unknown, meta: Record<string, unknown>): unknown {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return message;
+  const rec = message as Record<string, unknown>;
+  const existing =
+    rec.__openclaw && typeof rec.__openclaw === "object" && !Array.isArray(rec.__openclaw)
+      ? (rec.__openclaw as Record<string, unknown>)
+      : {};
+  return { ...rec, __openclaw: { ...existing, ...meta } };
+}
+
+/** Extract the comparable value off a marker line — provider/modelId for
+ *  model markers, thinkingLevel for thinking markers — from either record
+ *  shape (pi-native or the runner's custom snapshot). */
+function parseMarkerValue(
+  text: string,
+  kind: OffsetItemKind,
+): { provider?: string; modelId?: string; level?: string } | null {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const data =
+    parsed.type === "custom" && parsed.data && typeof parsed.data === "object"
+      ? (parsed.data as Record<string, unknown>)
+      : parsed;
+  if (kind === "model_change") {
+    return {
+      provider: typeof data.provider === "string" ? data.provider : undefined,
+      modelId: typeof data.modelId === "string" ? data.modelId : undefined,
+    };
+  }
+  return { level: typeof data.thinkingLevel === "string" ? data.thinkingLevel : undefined };
+}
+
+function reconstruct(
+  text: string,
+  seq: number,
+  kind: OffsetItemKind,
+  opts?: { thinkingLevel?: string },
+): unknown | null {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+
+  if (kind === "compaction" || parsed.type === "compaction") {
+    const ts = typeof parsed.timestamp === "string" ? Date.parse(parsed.timestamp) : Number.NaN;
+    return {
+      role: "system",
+      content: [{ type: "text", text: "Compaction" }],
+      timestamp: Number.isFinite(ts) ? ts : null,
+      __openclaw: {
+        kind: "compaction",
+        id: typeof parsed.id === "string" ? parsed.id : undefined,
+        seq,
+      },
+    };
+  }
+
+  if (kind === "model_change") {
+    const data =
+      parsed.type === "custom" && parsed.data && typeof parsed.data === "object"
+        ? (parsed.data as Record<string, unknown>)
+        : parsed;
+    const provider = typeof data.provider === "string" ? data.provider : undefined;
+    const modelId = typeof data.modelId === "string" ? data.modelId : undefined;
+    if (!provider && !modelId) return null;
+    const ts =
+      toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
+    // Text format mirrors the core reader's modelSwitchText (session-utils.fs.ts).
+    const level = opts?.thinkingLevel;
+    const label = modelId ?? provider;
+    return {
+      role: "system",
+      content: [
+        {
+          type: "text",
+          text: level ? `Switched to ${label} · effort ${level}` : `Switched to ${label}`,
+        },
+      ],
+      timestamp: ts ?? Date.now(),
+      __openclaw: {
+        kind: "model_change",
+        id: typeof parsed.id === "string" ? parsed.id : undefined,
+        seq,
+        ...(provider ? { provider } : {}),
+        ...(modelId ? { modelId } : {}),
+        ...(level ? { thinkingLevel: level } : {}),
+      },
+    };
+  }
+
+  if (kind === "thinking_change") {
+    const data =
+      parsed.type === "custom" && parsed.data && typeof parsed.data === "object"
+        ? (parsed.data as Record<string, unknown>)
+        : parsed;
+    const level = typeof data.thinkingLevel === "string" ? data.thinkingLevel : undefined;
+    if (!level) return null;
+    const ts =
+      toMs(parsed.timestamp) ?? (typeof data.timestamp === "number" ? data.timestamp : null);
+    return {
+      role: "system",
+      content: [{ type: "text", text: `Effort → ${level}` }],
+      timestamp: ts ?? Date.now(),
+      __openclaw: {
+        kind: "thinking_level_change",
+        id: typeof parsed.id === "string" ? parsed.id : undefined,
+        seq,
+        thinkingLevel: level,
+      },
+    };
+  }
+
+  if (parsed.message) {
+    return attachOpenClawMeta(parsed.message, {
+      ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
+      seq,
+    });
+  }
+
+  const projectedMidTurnText = midTurnDisplayText(parsed);
+  if (projectedMidTurnText) {
+    return {
+      role: "user",
+      content: projectedMidTurnText,
+      timestamp: toMs(parsed.timestamp) ?? Date.now(),
+      __openclaw: {
+        ...(typeof parsed.id === "string" ? { id: parsed.id } : {}),
+        seq,
+      },
+    };
+  }
+
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Public read API
+// ---------------------------------------------------------------------------
+
+type OffsetRow = {
+  seq: number;
+  byteStart: number;
+  byteLen: number;
+  kind: OffsetItemKind;
+  role: string | null;
+  timestampMs: number | null;
+};
+
+type ReadSeqRangeResult = {
+  messages: unknown[];
+  firstSeq: number | null;
+  lastSeq: number | null;
+  budgetLimited: boolean;
+};
+
+function isOffsetItemKind(value: unknown): value is OffsetItemKind {
+  return (
+    value === "message" ||
+    value === "compaction" ||
+    value === "model_change" ||
+    value === "thinking_change"
+  );
+}
+
+function isValidOffsetRow(row: OffsetRow, fileSize: number, expectedSeq?: number): boolean {
+  const seq = Number(row.seq);
+  const byteStart = Number(row.byteStart);
+  const byteLen = Number(row.byteLen);
+  return (
+    Number.isSafeInteger(seq) &&
+    seq >= 1 &&
+    (expectedSeq === undefined || seq === expectedSeq) &&
+    Number.isSafeInteger(byteStart) &&
+    byteStart >= 0 &&
+    Number.isSafeInteger(byteLen) &&
+    byteLen > 0 &&
+    byteStart <= fileSize &&
+    byteLen <= fileSize - byteStart &&
+    isOffsetItemKind(row.kind)
+  );
+}
+
+function rejectCorruptOffsets(sessionId: string): never {
+  dropIndex(sessionId);
+  throw new TranscriptChangedError("Chat history offset index was incomplete or corrupt");
+}
+
+function historyJsonBytes(value: unknown): number {
+  try {
+    return Buffer.byteLength(JSON.stringify(value), "utf8");
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
+function oversizedHistoryPlaceholder(row: OffsetRow): Record<string, unknown> {
+  return buildOversizedChatHistoryPlaceholder({
+    message: {
+      role: row.role,
+      ...(row.timestampMs !== null ? { timestamp: row.timestampMs } : {}),
+    },
+    seq: Number(row.seq),
+    bytes: Number(row.byteLen),
+  });
+}
+
+/** Read + reconstruct a contiguous seq range without allocating the byte span
+ * between its first and last rows. Backward pages retain the newest suffix;
+ * forward pages retain the oldest prefix. */
+function readSeqRange(
+  header: IndexHeader,
+  startSeq: number,
+  endSeq: number,
+  direction: "forward" | "backward",
+): ReadSeqRangeResult {
+  const { sessionId, transcriptPath } = header;
+  const rows = getEasyDb()
+    .prepare(
+      `SELECT seq, byteStart, byteLen, kind, role, timestampMs FROM chat_history_offsets
+         WHERE sessionId = ? AND seq BETWEEN ? AND ? ORDER BY seq ASC`,
+    )
+    .all(...sqlParams(sessionId, startSeq, endSeq)) as OffsetRow[];
+
+  return withStableFile(transcriptPath, (fd, snapshot) => {
+    if (!headerMatchesSnapshot(header, snapshot)) throw new TranscriptChangedError();
+    const expectedRowCount = endSeq - startSeq + 1;
+    if (
+      rows.length !== expectedRowCount ||
+      rows.some((row, index) => !isValidOffsetRow(row, snapshot.size, startSeq + index))
+    ) {
+      rejectCorruptOffsets(sessionId);
+    }
+
+    const db = getEasyDb();
+    const maxPageBytes = getMaxChatHistoryMessagesBytes();
+    const maxMessageBytes = Math.min(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES, maxPageBytes);
+    const readRowText = (row: OffsetRow): string | null => {
+      if (!isValidOffsetRow(row, snapshot.size)) rejectCorruptOffsets(sessionId);
+      if (Number(row.byteLen) > maxMessageBytes) return null;
+      const buf = Buffer.alloc(Number(row.byteLen));
+      readExact(fd, buf, 0, buf.length, Number(row.byteStart));
+      return buf.toString("utf8");
+    };
+    const rowAt = (seq: number): OffsetRow | undefined => {
+      const row = db
+        .prepare(
+          `SELECT seq, kind, byteStart, byteLen, role, timestampMs FROM chat_history_offsets
+             WHERE sessionId = ? AND seq = ?`,
+        )
+        .get(...sqlParams(sessionId, seq)) as OffsetRow | undefined;
+      if (row && !isValidOffsetRow(row, snapshot.size, seq)) rejectCorruptOffsets(sessionId);
+      return row;
+    };
+    const prevMarkerRow = (kind: OffsetItemKind, beforeSeq: number): OffsetRow | undefined => {
+      const row = db
+        .prepare(
+          `SELECT seq, kind, byteStart, byteLen, role, timestampMs FROM chat_history_offsets
+             WHERE sessionId = ? AND kind = ? AND seq < ? ORDER BY seq DESC LIMIT 1`,
+        )
+        .get(...sqlParams(sessionId, kind, beforeSeq)) as OffsetRow | undefined;
+      if (row && !isValidOffsetRow(row, snapshot.size)) rejectCorruptOffsets(sessionId);
+      return row;
+    };
+    const hasMessageBefore = (seq: number): boolean =>
+      Boolean(
+        db
+          .prepare(
+            `SELECT 1 AS hit FROM chat_history_offsets
+               WHERE sessionId = ? AND kind = 'message' AND seq < ? LIMIT 1`,
+          )
+          .get(...sqlParams(sessionId, seq)),
+      );
+    const markerValueAt = (row: OffsetRow) => {
+      const text = readRowText(row);
+      return text === null ? null : parseMarkerValue(text, row.kind);
+    };
+
+    const renderMemo = new Map<number, boolean>();
+    const markerRenders = (row: OffsetRow): boolean => {
+      const seq = Number(row.seq);
+      const cached = renderMemo.get(seq);
+      if (cached !== undefined) return cached;
+      let renders = false;
+      const prev = prevMarkerRow(row.kind, seq);
+      if (prev && hasMessageBefore(seq)) {
+        const prevVal = markerValueAt(prev);
+        const curVal = markerValueAt(row);
+        if (row.kind === "model_change") {
+          renders =
+            Boolean(curVal && (curVal.provider || curVal.modelId)) &&
+            (!prevVal ||
+              prevVal.provider !== curVal?.provider ||
+              prevVal.modelId !== curVal?.modelId);
+        } else {
+          renders = Boolean(curVal?.level) && (!prevVal || prevVal.level !== curVal?.level);
+        }
+      }
+      renderMemo.set(seq, renders);
+      return renders;
+    };
+
+    const selectedRows = direction === "forward" ? rows : [...rows].reverse();
+    const selectedMessages: Array<{ seq: number; message: unknown }> = [];
+    let outputBytes = 2;
+    let firstProcessedSeq: number | null = null;
+    let lastProcessedSeq: number | null = null;
+    let budgetLimited = false;
+    const markProcessed = (seq: number) => {
+      firstProcessedSeq = firstProcessedSeq === null ? seq : Math.min(firstProcessedSeq, seq);
+      lastProcessedSeq = lastProcessedSeq === null ? seq : Math.max(lastProcessedSeq, seq);
+    };
+
+    for (const row of selectedRows) {
+      let stampLevel: string | undefined;
+      if (row.kind === "model_change" || row.kind === "thinking_change") {
+        if (!markerRenders(row)) {
+          markProcessed(Number(row.seq));
+          continue;
+        }
+        if (row.kind === "thinking_change") {
+          const before = rowAt(Number(row.seq) - 1);
+          const after = rowAt(Number(row.seq) + 1);
+          if (
+            (before?.kind === "model_change" && markerRenders(before)) ||
+            (after?.kind === "model_change" && markerRenders(after))
+          ) {
+            markProcessed(Number(row.seq));
+            continue;
+          }
+        } else {
+          const next = rowAt(Number(row.seq) + 1);
+          if (next?.kind === "thinking_change") stampLevel = markerValueAt(next)?.level;
+          if (!stampLevel) {
+            const prevThink = prevMarkerRow("thinking_change", Number(row.seq));
+            if (prevThink) stampLevel = markerValueAt(prevThink)?.level;
+          }
+        }
+      }
+
+      const text = readRowText(row);
+      let message =
+        text === null
+          ? oversizedHistoryPlaceholder(row)
+          : reconstruct(
+              text,
+              Number(row.seq),
+              row.kind,
+              stampLevel ? { thinkingLevel: stampLevel } : undefined,
+            );
+      if (message != null) {
+        message = sanitizeChatHistoryMessages([message])[0] ?? null;
+      }
+      if (message != null && historyJsonBytes(message) > maxMessageBytes) {
+        message = oversizedHistoryPlaceholder(row);
+      }
+      if (message != null) {
+        const messageBytes = historyJsonBytes(message) + (selectedMessages.length > 0 ? 1 : 0);
+        if (outputBytes + messageBytes > maxPageBytes) {
+          budgetLimited = true;
+          break;
+        }
+        outputBytes += messageBytes;
+        selectedMessages.push({ seq: Number(row.seq), message });
+      }
+      markProcessed(Number(row.seq));
+    }
+
+    if (selectedMessages.length > 0 && direction === "backward") selectedMessages.reverse();
+    return {
+      messages: selectedMessages.map((entry) => entry.message),
+      firstSeq: firstProcessedSeq,
+      lastSeq: lastProcessedSeq,
+      budgetLimited,
+    };
+  });
+}
+
+/**
+ * Read history. Self-heals the index first, then either:
+ *  - backward page (default / `before`): oldest-first page ending at `before-1`,
+ *    for load-older;
+ *  - forward delta (`after`): items with seq > after (the new tail since the
+ *    client's last-known latestSeq), for the rev-cursor heartbeat.
+ *
+ * Always returns `rev` (the index's exact file-snapshot key) and
+ * `latestSeq`, so a heartbeat can compare `rev` and skip the body when nothing
+ * changed.
+ */
+type HistoryPageOptions = { limit: number; before?: number; after?: number; afterLineage?: string };
+
+function readHistoryPageOnce(
+  sessionId: string,
+  transcriptPath: string,
+  opts: HistoryPageOptions,
+): HistoryPage {
+  const requestedLimit = Number.isFinite(opts.limit) ? Math.floor(opts.limit) : 1;
+  const limit = Math.min(MAX_HISTORY_PAGE_LIMIT, Math.max(1, requestedLimit));
+  const header = ensureFresh(sessionId, transcriptPath);
+  const total = header.itemCount;
+  // `rev` is opaque to clients and includes the exact snapshot identity.
+  const meta = {
+    totalCount: total,
+    latestSeq: total,
+    lineage: header.lineage,
+    throughSeq: total,
+    resetRequired: false,
+    rev: [
+      header.fileSize,
+      header.mtimeNs ?? header.mtimeMs,
+      header.ctimeNs ?? "",
+      header.birthtimeNs ?? "",
+      header.fileDev ?? "",
+      header.fileIno ?? "",
+      header.prefixDigest ?? "",
+    ].join(":"),
+  };
+
+  if (opts.after != null) {
+    const after = Math.max(0, Math.floor(opts.after));
+    if (opts.afterLineage != null && opts.afterLineage !== header.lineage) {
+      return {
+        messages: [],
+        hasMore: false,
+        oldestSeq: null,
+        ...meta,
+        resetRequired: true,
+        resetReason: "history_rewritten",
+      };
+    }
+    if (after > total) {
+      return {
+        messages: [],
+        hasMore: false,
+        oldestSeq: null,
+        ...meta,
+        resetRequired: true,
+        resetReason: "cursor_ahead",
+      };
+    }
+  }
+
+  if (total === 0) {
+    return { messages: [], hasMore: false, oldestSeq: null, ...meta };
+  }
+
+  // Forward delta: new items since the client's `after` seq. Empty when the
+  // client is current (an in-place edit with no new seq still bumps `rev`, so
+  // the client reconciles off that, not off this empty delta).
+  if (opts.after != null) {
+    const after = Math.max(0, Math.floor(opts.after));
+    if (after >= total) {
+      return { messages: [], hasMore: false, oldestSeq: null, ...meta };
+    }
+    const startSeq = after + 1;
+    const endSeq = Math.min(total, after + limit);
+    const { messages, firstSeq, lastSeq, budgetLimited } = readSeqRange(
+      header,
+      startSeq,
+      endSeq,
+      "forward",
+    );
+    return {
+      messages,
+      hasMore: budgetLimited || endSeq < total,
+      oldestSeq: messages.length > 0 ? firstSeq : null,
+      ...meta,
+      throughSeq: lastSeq ?? after,
+    };
+  }
+
+  // Backward page (load-older), ending at before-1.
+  let endSeq = opts.before && opts.before > 0 ? Math.min(opts.before - 1, total) : total;
+  if (endSeq < 1) {
+    return { messages: [], hasMore: false, oldestSeq: null, ...meta };
+  }
+  let startSeq = Math.max(1, endSeq - limit + 1);
+  let { messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward");
+  // A window can render nothing while real older messages still exist below it:
+  // switch markers occupy seqs but are suppressed unless they mark a change
+  // (baseline/duplicate markers, and the whole session-open marker prefix,
+  // render nothing). Keep walking older so we NEVER return a spuriously-empty
+  // page — an empty page must mean "genuinely no renderable content below
+  // `before`", which is the invariant the client's load-older floor relies on
+  // to stop. Without this a session that opens with model/effort markers (i.e.
+  // essentially every session) strands the top-of-chat spinner re-requesting
+  // the all-suppressed [1..K] prefix forever.
+  while (messages.length === 0 && !budgetLimited && startSeq > 1) {
+    endSeq = startSeq - 1;
+    startSeq = Math.max(1, endSeq - limit + 1);
+    ({ messages, firstSeq, budgetLimited } = readSeqRange(header, startSeq, endSeq, "backward"));
+  }
+  if (messages.length === 0) {
+    // Reached seq 1 with nothing renderable: the true start of history.
+    return { messages: [], hasMore: false, oldestSeq: null, ...meta };
+  }
+  return {
+    messages,
+    hasMore: budgetLimited || startSeq > 1,
+    oldestSeq: firstSeq,
+    ...meta,
+  };
+}
+
+export function readHistoryPage(
+  sessionId: string,
+  transcriptPath: string,
+  opts: HistoryPageOptions,
+): HistoryPage {
+  pruneMissingIndexesBestEffort();
+  let lastError: unknown;
+  for (let attempt = 0; attempt < SNAPSHOT_RETRIES; attempt += 1) {
+    try {
+      return readHistoryPageOnce(sessionId, transcriptPath, opts);
+    } catch (error) {
+      if (!isRetryableSnapshotError(error)) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new TranscriptChangedError("Transcript did not remain stable while reading history");
+}
+
+// The gateway consumes its transcript mutation stream directly.
+onSessionTranscriptMutation(recordSessionTranscriptMutation);

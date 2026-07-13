@@ -62,6 +62,7 @@ import {
   type ChatEvent,
   ChatEventSchema,
   ChatHistoryParamsSchema,
+  ChatHistoryPageParamsSchema,
   type ChatInjectParams,
   ChatInjectParamsSchema,
   ChatSendParamsSchema,
@@ -544,6 +545,7 @@ export const validateExecApprovalsNodeSetParams = ajv.compile<ExecApprovalsNodeS
 export const validateLogsTailParams = ajv.compile<LogsTailParams>(LogsTailParamsSchema);
 export const validateChatActivityParams = ajv.compile(ChatActivityParamsSchema);
 export const validateChatHistoryParams = ajv.compile(ChatHistoryParamsSchema);
+export const validateChatHistoryPageParams = ajv.compile(ChatHistoryPageParamsSchema);
 export const validateChatSendParams = ajv.compile(ChatSendParamsSchema);
 export const validateChatAbortParams = ajv.compile<ChatAbortParams>(ChatAbortParamsSchema);
 export const validateChatInjectParams = ajv.compile<ChatInjectParams>(ChatInjectParamsSchema);
@@ -695,6 +697,7 @@ export {
   LogsTailResultSchema,
   ChatActivityParamsSchema,
   ChatHistoryParamsSchema,
+  ChatHistoryPageParamsSchema,
   ChatSendParamsSchema,
   ChatInjectParamsSchema,
   UpdateRunParamsSchema,

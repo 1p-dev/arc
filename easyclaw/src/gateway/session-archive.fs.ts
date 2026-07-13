@@ -12,6 +12,7 @@ import {
   resolveSessionTranscriptPathInDir,
 } from "../config/sessions/paths.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
+import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 
 export type ArchiveFileReason = SessionArchiveReason;
 
@@ -73,6 +74,7 @@ export function archiveFileOnDisk(filePath: string, reason: ArchiveFileReason): 
   const ts = formatSessionArchiveTimestamp();
   const archived = `${filePath}.${reason}.${ts}`;
   fs.renameSync(filePath, archived);
+  invalidateSessionTranscriptMutation({ path: filePath, reason: "replace" });
   return archived;
 }
 

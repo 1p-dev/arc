@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { CompactionEntry, SessionEntry } from "@mariozechner/pi-coding-agent";
 import { SessionManager } from "@mariozechner/pi-coding-agent";
+import { invalidateSessionTranscriptMutation } from "../../sessions/transcript-mutations.js";
 import { log } from "./logger.js";
 
 /**
@@ -193,6 +194,7 @@ export async function truncateSessionAfterCompaction(params: {
   try {
     await fs.writeFile(tmpFile, content, "utf-8");
     await fs.rename(tmpFile, sessionFile);
+    invalidateSessionTranscriptMutation({ path: sessionFile, reason: "truncate" });
   } catch (err) {
     // Clean up temp file on failure
     try {

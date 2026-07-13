@@ -141,17 +141,16 @@ const BASE_METHODS = [
   "browser.request",
   // WebChat WebSocket-native chat methods
   "chat.history",
+  "chat.history.page",
   "chat.abort",
   "chat.send",
 ];
 
 export function listGatewayMethods(): string[] {
   const channelMethods = listChannelPlugins().flatMap((plugin) => plugin.gatewayMethods ?? []);
-  return Array.from(new Set([
-    ...BASE_METHODS,
-    ...Object.keys(projectsHandlers),
-    ...channelMethods,
-  ]));
+  return Array.from(
+    new Set([...BASE_METHODS, ...Object.keys(projectsHandlers), ...channelMethods]),
+  );
 }
 
 export const GATEWAY_EVENTS = [

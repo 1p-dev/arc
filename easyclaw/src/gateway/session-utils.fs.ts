@@ -17,9 +17,10 @@ import {
   normalizeInputProvenance,
 } from "../sessions/input-provenance.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
+import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
+import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
-import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
 import { stripEnvelope } from "./chat-sanitize.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
 
@@ -153,8 +154,8 @@ function readThinkingMarker(parsed: Record<string, unknown>): string | null {
 /**
  * Divider text for a model switch. Carries the effective effort level when
  * known so the one squiggle tells the whole story ("Switched to X · effort
- * high") — the paged reader (plugin message-offset-index.ts) emits the exact
- * same text; keep them in lockstep.
+ * high") — the gateway's indexed reader emits the exact same text; keep them
+ * in lockstep.
  */
 function modelSwitchText(label: string | undefined, thinkingLevel?: string | null): string {
   const base = `Switched to ${label}`;
@@ -167,10 +168,7 @@ const TRANSCRIPT_PARSE_YIELD_EVERY = 1000;
 const MID_TURN_CUSTOM_TYPE = "openclaw.mid_turn_message";
 
 function readMidTurnDisplayText(parsed: Record<string, unknown>): string | null {
-  if (
-    parsed.type !== "custom_message" ||
-    parsed.customType !== MID_TURN_CUSTOM_TYPE
-  ) {
+  if (parsed.type !== "custom_message" || parsed.customType !== MID_TURN_CUSTOM_TYPE) {
     return null;
   }
   const details =
@@ -289,9 +287,9 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
   //
   // Numbering: every marker RECORD consumes one seq slot, whether or not a
   // divider is emitted -- the same basis as the paged byte-offset index
-  // (plugin message-offset-index.ts) and the mutation resolvers (plugin
-  // transcript-tree.ts, via their shared transcript-seq.ts classifier). The
-  // UI sends these seqs back to chat.fork/rewind/deleteMessage, so a
+  // and transcript mutation resolvers, all via the shared classifier in
+  // sessions/transcript-records.ts. The UI sends these seqs back to
+  // chat.fork/rewind/deleteMessage, so a
   // suppressed or display-folded marker must keep its slot: only the emitted
   // ITEM folds away, never the number.
   const isModelMarkerRecord =
@@ -585,6 +583,7 @@ export function archiveFileOnDisk(filePath: string, reason: ArchiveFileReason): 
   const ts = formatSessionArchiveTimestamp();
   const archived = `${filePath}.${reason}.${ts}`;
   fs.renameSync(filePath, archived);
+  invalidateSessionTranscriptMutation({ path: filePath, reason: "replace" });
   return archived;
 }
 

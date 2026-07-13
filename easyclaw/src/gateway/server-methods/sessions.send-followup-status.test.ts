@@ -81,7 +81,8 @@ describe("sessions.send completed subagent follow-up status", () => {
     });
 
     const broadcastToConnIds = vi.fn();
-    const respond = vi.fn() as unknown as RespondFn;
+    const respondMock = vi.fn();
+    const respond = respondMock as unknown as RespondFn;
     const context = {
       chatAbortControllers: new Map(),
       broadcastToConnIds,
@@ -101,16 +102,16 @@ describe("sessions.send completed subagent follow-up status", () => {
       isWebchatConnect: () => false,
     });
 
-    expect(respond).toHaveBeenCalledWith(
+    expect(respondMock).toHaveBeenCalledWith(
       true,
       expect.objectContaining({
         runId: "run-new",
         status: "started",
-        messageSeq: 1,
       }),
       undefined,
       undefined,
     );
+    expect(respondMock.mock.calls[0]?.[1]).not.toHaveProperty("messageSeq");
     expect(replaceSubagentRunAfterSteerMock).toHaveBeenCalledWith({
       previousRunId: "run-old",
       nextRunId: "run-new",

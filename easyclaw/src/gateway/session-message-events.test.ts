@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { appendAssistantMessageToSessionTranscript } from "../config/sessions/transcript.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
+import { loadGatewaySessionRow } from "./session-utils.js";
 import { testState } from "./test-helpers.mocks.js";
 import {
   connectOk,
@@ -17,6 +18,7 @@ import {
 installGatewayTestHooks();
 
 const cleanupDirs: string[] = [];
+const OPENCLAW_META_KEY = "__openclaw" as const;
 
 afterEach(async () => {
   await Promise.all(
@@ -53,64 +55,163 @@ async function expectNoMessageWithin(params: {
 }
 
 describe("session.message websocket events", () => {
-  test("only sends transcript events to subscribed operator clients", async () => {
+  test("sends message bodies only to targeted subscribers while preserving broad metadata", async () => {
     const storePath = await createSessionStoreFile();
+    const largeSessionSentinel = Array.from(
+      { length: 100 },
+      (_, index) => `do-not-broadcast-${index}`,
+    );
     await writeSessionStore({
       entries: {
         main: {
           sessionId: "sess-main",
           updatedAt: Date.now(),
+          totalTokens: 23,
+          totalTokensFresh: true,
+          contextTokens: 100,
+          modelProvider: "openai",
+          model: "gpt-5.4",
+          loadedSkills: largeSessionSentinel,
+        },
+        worker: {
+          sessionId: "sess-worker",
+          updatedAt: Date.now(),
         },
       },
       storePath,
     });
+    const seeded = await appendAssistantMessageToSessionTranscript({
+      sessionKey: "agent:main:main",
+      text: "seed",
+      storePath,
+    });
+    expect(seeded.ok).toBe(true);
+    if (!seeded.ok) {
+      throw new Error(`append failed: ${seeded.reason}`);
+    }
+    const transcriptPath = seeded.sessionFile;
 
     const harness = await createGatewaySuiteHarness();
     try {
-      const subscribedWs = await harness.openWs();
-      const unsubscribedWs = await harness.openWs();
-      const nodeWs = await harness.openWs();
+      expect(loadGatewaySessionRow("agent:main:main")?.loadedSkills).toEqual(largeSessionSentinel);
+      const broadWs = await harness.openWs();
+      const firstTargetedWs = await harness.openWs();
+      const secondTargetedWs = await harness.openWs();
+      const otherSessionWs = await harness.openWs();
       try {
-        await connectOk(subscribedWs, { scopes: ["operator.read"] });
-        await rpcReq(subscribedWs, "sessions.subscribe");
-        await connectOk(unsubscribedWs, { scopes: ["operator.read"] });
-        await connectOk(nodeWs, { role: "node", scopes: [] });
+        await connectOk(broadWs, { scopes: ["operator.read"] });
+        await rpcReq(broadWs, "sessions.subscribe");
+        await connectOk(firstTargetedWs, { scopes: ["operator.read"] });
+        await rpcReq(firstTargetedWs, "sessions.messages.subscribe", {
+          key: "agent:main:main",
+        });
+        await connectOk(secondTargetedWs, { scopes: ["operator.read"] });
+        await rpcReq(secondTargetedWs, "sessions.messages.subscribe", {
+          key: "agent:main:main",
+        });
+        await connectOk(otherSessionWs, { scopes: ["operator.read"] });
+        await rpcReq(otherSessionWs, "sessions.messages.subscribe", {
+          key: "agent:main:worker",
+        });
 
-        const subscribedEvent = onceMessage(
-          subscribedWs,
+        const firstTargetedEvent = onceMessage(
+          firstTargetedWs,
           (message) =>
             message.type === "event" &&
             message.event === "session.message" &&
             (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
               "agent:main:main",
         );
-        const appended = await appendAssistantMessageToSessionTranscript({
+        const secondTargetedEvent = onceMessage(
+          secondTargetedWs,
+          (message) =>
+            message.type === "event" &&
+            message.event === "session.message" &&
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
+              "agent:main:main",
+        );
+        const metadataEvent = onceMessage(
+          broadWs,
+          (message) =>
+            message.type === "event" &&
+            message.event === "sessions.changed" &&
+            (message.payload as { phase?: string; sessionKey?: string } | undefined)?.phase ===
+              "message" &&
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
+              "agent:main:main",
+        );
+
+        const broadBodyEvent = onceMessage(
+          broadWs,
+          (message) => message.type === "event" && message.event === "session.message",
+          300,
+        );
+        const otherSessionBodyEvent = onceMessage(
+          otherSessionWs,
+          (message) => message.type === "event" && message.event === "session.message",
+          300,
+        );
+        emitSessionTranscriptUpdate({
+          sessionFile: transcriptPath,
           sessionKey: "agent:main:main",
-          text: "subscribed only",
-          storePath,
+          message: { role: "assistant", content: "targeted only" },
+          messageId: "targeted-only",
+          messageSeq: 1,
         });
-        expect(appended.ok).toBe(true);
-        await expect(subscribedEvent).resolves.toBeTruthy();
-        await expectNoMessageWithin({
-          watch: () =>
-            onceMessage(
-              unsubscribedWs,
-              (message) => message.type === "event" && message.event === "session.message",
-              300,
-            ),
+        const [firstTargetedMessage, secondTargetedMessage, metadataMessage] = await Promise.all([
+          firstTargetedEvent,
+          secondTargetedEvent,
+          metadataEvent,
+        ]);
+        expect(metadataMessage.payload).not.toHaveProperty("message");
+        for (const event of [firstTargetedMessage, secondTargetedMessage, metadataMessage]) {
+          expect(JSON.stringify(event.payload)).not.toContain("do-not-broadcast-");
+        }
+        await expect(broadBodyEvent).rejects.toThrow();
+        await expect(otherSessionBodyEvent).rejects.toThrow();
+
+        const firstTargetedClosed = new Promise<void>((resolve) => {
+          firstTargetedWs.once("close", () => resolve());
         });
-        await expectNoMessageWithin({
-          watch: () =>
-            onceMessage(
-              nodeWs,
-              (message) => message.type === "event" && message.event === "session.message",
-              300,
-            ),
+        firstTargetedWs.close();
+        await firstTargetedClosed;
+
+        const survivingTargetEvent = onceMessage(
+          secondTargetedWs,
+          (message) =>
+            message.type === "event" &&
+            message.event === "session.message" &&
+            (message.payload as { messageId?: string } | undefined)?.messageId ===
+              "after-peer-disconnect",
+        );
+        const survivingMetadataEvent = onceMessage(
+          broadWs,
+          (message) =>
+            message.type === "event" &&
+            message.event === "sessions.changed" &&
+            (message.payload as { messageId?: string } | undefined)?.messageId ===
+              "after-peer-disconnect",
+        );
+        emitSessionTranscriptUpdate({
+          sessionFile: transcriptPath,
+          sessionKey: "agent:main:main",
+          message: { role: "assistant", content: "still subscribed" },
+          messageId: "after-peer-disconnect",
+          messageSeq: 2,
+        });
+        const [survivingTargetMessage, survivingMetadataMessage] = await Promise.all([
+          survivingTargetEvent,
+          survivingMetadataEvent,
+        ]);
+        expect(survivingMetadataMessage.payload).not.toHaveProperty("message");
+        expect(survivingTargetMessage.payload).toMatchObject({
+          messageId: "after-peer-disconnect",
         });
       } finally {
-        subscribedWs.close();
-        unsubscribedWs.close();
-        nodeWs.close();
+        broadWs.close();
+        firstTargetedWs.close();
+        secondTargetedWs.close();
+        otherSessionWs.close();
       }
     } finally {
       await harness.close();
@@ -134,7 +235,9 @@ describe("session.message websocket events", () => {
       const ws = await harness.openWs();
       try {
         await connectOk(ws, { scopes: ["operator.read"] });
-        await rpcReq(ws, "sessions.subscribe");
+        await rpcReq(ws, "sessions.messages.subscribe", {
+          key: "agent:main:main",
+        });
 
         const appendPromise = appendAssistantMessageToSessionTranscript({
           sessionKey: "agent:main:main",
@@ -163,13 +266,88 @@ describe("session.message websocket events", () => {
         expect(
           (
             event.payload as {
-              message?: { __openclaw?: { id?: string; seq?: number } };
+              message?: { [OPENCLAW_META_KEY]?: { id?: string; seq?: number } };
             }
-          ).message?.__openclaw,
+          ).message?.[OPENCLAW_META_KEY],
         ).toMatchObject({
           id: appended.ok ? appended.messageId : undefined,
           seq: 1,
         });
+      } finally {
+        ws.close();
+      }
+    } finally {
+      await harness.close();
+    }
+  });
+
+  test("uses raw sequence slots when suppressed markers precede a visible append", async () => {
+    const storePath = await createSessionStoreFile();
+    await writeSessionStore({
+      entries: {
+        main: {
+          sessionId: "sess-main",
+          updatedAt: Date.now(),
+        },
+      },
+      storePath,
+    });
+    const transcriptPath = path.join(path.dirname(storePath), "sess-main.jsonl");
+    await fs.writeFile(
+      transcriptPath,
+      [
+        JSON.stringify({ type: "session", version: 3, id: "sess-main" }),
+        JSON.stringify({
+          type: "custom",
+          customType: "model-snapshot",
+          id: "model-marker",
+          parentId: null,
+          timestamp: new Date().toISOString(),
+          data: { provider: "openai", modelId: "gpt-5.4" },
+        }),
+        JSON.stringify({
+          type: "custom",
+          customType: "thinking-snapshot",
+          id: "thinking-marker",
+          parentId: "model-marker",
+          timestamp: new Date().toISOString(),
+          data: { thinkingLevel: "high" },
+        }),
+      ].join("\n") + "\n",
+      "utf-8",
+    );
+
+    const harness = await createGatewaySuiteHarness();
+    try {
+      const ws = await harness.openWs();
+      try {
+        await connectOk(ws, { scopes: ["operator.read"] });
+        await rpcReq(ws, "sessions.messages.subscribe", {
+          key: "agent:main:main",
+        });
+
+        const eventPromise = onceMessage(
+          ws,
+          (message) =>
+            message.type === "event" &&
+            message.event === "session.message" &&
+            (message.payload as { sessionKey?: string } | undefined)?.sessionKey ===
+              "agent:main:main",
+        );
+        const appended = await appendAssistantMessageToSessionTranscript({
+          sessionKey: "agent:main:main",
+          text: "after suppressed markers",
+          storePath,
+        });
+        expect(appended.ok).toBe(true);
+
+        const event = await eventPromise;
+        expect((event.payload as { messageSeq?: number }).messageSeq).toBe(3);
+        expect(
+          (event.payload as { message?: { [OPENCLAW_META_KEY]?: { seq?: number } } }).message?.[
+            OPENCLAW_META_KEY
+          ]?.seq,
+        ).toBe(3);
       } finally {
         ws.close();
       }
@@ -195,7 +373,9 @@ describe("session.message websocket events", () => {
       const ws = await harness.openWs();
       try {
         await connectOk(ws, { scopes: ["operator.read"] });
-        await rpcReq(ws, "sessions.subscribe");
+        await rpcReq(ws, "sessions.messages.subscribe", {
+          key: "agent:main:main",
+        });
 
         const eventPromise = onceMessage(
           ws,
@@ -250,6 +430,10 @@ describe("session.message websocket events", () => {
 
   test("includes live usage metadata on session.message and sessions.changed transcript events", async () => {
     const storePath = await createSessionStoreFile();
+    const largeUsageSentinel = Array.from(
+      { length: 100 },
+      (_, index) => `usage-do-not-broadcast-${index}`,
+    );
     await writeSessionStore({
       entries: {
         main: {
@@ -260,6 +444,9 @@ describe("session.message websocket events", () => {
           contextTokens: 123_456,
           totalTokens: 0,
           totalTokensFresh: false,
+          status: "running",
+          startedAt: 123,
+          loadedSkills: largeUsageSentinel,
         },
       },
       storePath,
@@ -294,6 +481,9 @@ describe("session.message websocket events", () => {
       try {
         await connectOk(ws, { scopes: ["operator.read"] });
         await rpcReq(ws, "sessions.subscribe");
+        await rpcReq(ws, "sessions.messages.subscribe", {
+          key: "agent:main:main",
+        });
 
         const messageEventPromise = onceMessage(
           ws,
@@ -319,6 +509,7 @@ describe("session.message websocket events", () => {
           sessionKey: "agent:main:main",
           message: transcriptMessage,
           messageId: "msg-usage",
+          messageSeq: 1,
         });
 
         const [messageEvent, changedEvent] = await Promise.all([
@@ -335,6 +526,16 @@ describe("session.message websocket events", () => {
           estimatedCostUsd: 0.0042,
           modelProvider: "openai",
           model: "gpt-5.4",
+          status: "running",
+          startedAt: 123,
+          session: {
+            totalTokens: 2_400,
+            contextTokens: 123_456,
+            modelProvider: "openai",
+            model: "gpt-5.4",
+            status: "running",
+            startedAt: 123,
+          },
         });
         expect(changedEvent.payload).toMatchObject({
           sessionKey: "agent:main:main",
@@ -347,7 +548,23 @@ describe("session.message websocket events", () => {
           estimatedCostUsd: 0.0042,
           modelProvider: "openai",
           model: "gpt-5.4",
+          status: "running",
+          startedAt: 123,
+          session: {
+            totalTokens: 2_400,
+            contextTokens: 123_456,
+            modelProvider: "openai",
+            model: "gpt-5.4",
+            status: "running",
+            startedAt: 123,
+          },
         });
+        for (const event of [messageEvent, changedEvent]) {
+          expect(JSON.stringify(event.payload)).not.toContain("usage-do-not-broadcast-");
+          expect((event.payload as { session?: unknown }).session).not.toHaveProperty(
+            "loadedSkills",
+          );
+        }
       } finally {
         ws.close();
       }
@@ -441,12 +658,13 @@ describe("session.message websocket events", () => {
               300,
             ),
           action: async () => {
-            const hiddenAppend = await appendAssistantMessageToSessionTranscript({
+            emitSessionTranscriptUpdate({
+              sessionFile: storePath,
               sessionKey: "agent:main:main",
-              text: "hidden after unsubscribe",
-              storePath,
+              message: { role: "assistant", content: "hidden after unsubscribe" },
+              messageId: "hidden-after-unsubscribe",
+              messageSeq: 3,
             });
-            expect(hiddenAppend.ok).toBe(true);
           },
         });
       } finally {

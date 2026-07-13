@@ -28,7 +28,10 @@ import * as fs from "node:fs/promises";
 import * as readline from "node:readline";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { classifySeqKind, type SeqEntryKind } from "./transcript-seq.js";
+import {
+  classifyTranscriptSeqEntry,
+  type TranscriptSeqEntryKind,
+} from "openclaw/plugin-sdk/session-transcript";
 
 const NEWLINE = 0x0a;
 
@@ -41,11 +44,11 @@ export interface EntryMeta {
   isMessage: boolean;
   /** Seq-item kind (shared basis with the paged history index), or null for
    *  records that take no seq slot. */
-  seqKind: SeqEntryKind | null;
+  seqKind: TranscriptSeqEntryKind | null;
   /** Occupies one `seq` slot -- numbered identically to chat.history.page
-   *  (message, compaction, or model/effort switch marker; see
-   *  transcript-seq.ts). The seqs the UI sends to fork/rewind/delete come
-   *  from that index, so this MUST count the same records. */
+   *  (message, compaction, or model/effort switch marker). The classifier is
+   *  gateway-owned and shared through the session-transcript SDK seam, so the
+   *  seqs the UI sends to fork/rewind/delete count the same records. */
   isSeqEntry: boolean;
   /** Assistant entry carrying at least one toolCall block. */
   hasToolCall: boolean;
@@ -106,7 +109,7 @@ export async function indexTranscript(sourceFile: string): Promise<TranscriptInd
       : parsed?.message && typeof parsed.message.role === "string"
         ? parsed.message.role
         : null;
-    const seqKind = classifySeqKind(parsed);
+    const seqKind = classifyTranscriptSeqEntry(parsed);
     const isMessage = seqKind === "message";
     const isSeqEntry = seqKind !== null;
     let hasToolCall = false;
@@ -163,10 +166,10 @@ export interface CoherentPathResult {
 }
 
 /**
- * Resolve a transcript `seq` (numbered by the shared classifier in
- * transcript-seq.ts, file order -- the same numbering chat.history.page hands
- * the UI) to its entry and walk it to the root. `cutoffSeq === Infinity`
- * selects the whole session up to its current tip.
+ * Resolve a transcript `seq` using the shared gateway classifier in file
+ * order -- the same numbering chat.history.page hands the UI -- then walk it
+ * to the root. `cutoffSeq === Infinity` selects the whole session up to its
+ * current tip.
  */
 export function resolveCoherentPath(index: TranscriptIndex, cutoffSeq: number): CoherentPathResult {
   let seq = 0;

@@ -31,6 +31,31 @@ export const ChatHistoryParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+const ChatHistoryPageBaseProperties = {
+  sessionKey: NonEmptyString,
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 })),
+};
+
+export const ChatHistoryPageParamsSchema = Type.Union([
+  Type.Object(ChatHistoryPageBaseProperties, { additionalProperties: false }),
+  Type.Object(
+    {
+      ...ChatHistoryPageBaseProperties,
+      before: Type.Integer({ minimum: 1 }),
+    },
+    { additionalProperties: false },
+  ),
+  Type.Object(
+    {
+      ...ChatHistoryPageBaseProperties,
+      after: Type.Integer({ minimum: 0 }),
+      afterSessionId: Type.Optional(NonEmptyString),
+      afterLineage: Type.Optional(NonEmptyString),
+    },
+    { additionalProperties: false },
+  ),
+]);
+
 export const ChatActivityParamsSchema = Type.Object(
   {
     sessionKey: NonEmptyString,

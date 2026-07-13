@@ -209,7 +209,7 @@ describe("gateway server chat", () => {
       });
       expect(res.ok).toBe(true);
       expect(res.payload?.runId).toBe("idem-sessions-send-1");
-      expect(res.payload?.messageSeq).toBe(1);
+      expect(res.payload).not.toHaveProperty("messageSeq");
     } finally {
       testState.sessionStorePath = undefined;
       await fs.rm(dir, { recursive: true, force: true });
@@ -236,7 +236,7 @@ describe("gateway server chat", () => {
       });
       expect(res.ok).toBe(true);
       expect(res.payload?.runId).toBe("idem-sessions-steer-1");
-      expect(res.payload?.messageSeq).toBe(1);
+      expect(res.payload).not.toHaveProperty("messageSeq");
     } finally {
       testState.sessionStorePath = undefined;
       await fs.rm(dir, { recursive: true, force: true });

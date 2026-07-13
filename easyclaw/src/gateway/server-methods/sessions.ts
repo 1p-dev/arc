@@ -3,17 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@mariozechner/pi-coding-agent";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
-import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import {
   abortEmbeddedPiRun,
   isEmbeddedPiRunActive,
   waitForEmbeddedPiRunEnd,
 } from "../../agents/pi-embedded-runner/runs.js";
+import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { loadConfig } from "../../config/config.js";
-import { enqueueSystemEvent } from "../../infra/system-events.js";
-import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
-import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
 import {
   loadSessionStore,
   resolveMainSessionKey,
@@ -23,11 +20,15 @@ import {
   SessionStore,
   updateSessionStore,
 } from "../../config/sessions.js";
+import { enqueueSystemEvent } from "../../infra/system-events.js";
 import {
   normalizeAgentId,
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
+import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
+import { dropIndexBestEffort } from "../chat-history-index.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import {
   ErrorCodes,
@@ -385,7 +386,7 @@ async function handleSessionSend(params: {
   if (!key) {
     return;
   }
-  const { entry, canonicalKey, storePath } = loadSessionEntry(key);
+  const { entry, canonicalKey } = loadSessionEntry(key);
   if (!entry?.sessionId) {
     params.respond(
       false,
@@ -413,7 +414,6 @@ async function handleSessionSend(params: {
     interruptedActiveRun = interruptResult.interrupted;
   }
 
-  const messageSeq = readSessionMessages(entry.sessionId, storePath, entry.sessionFile).length + 1;
   let sendAcked = false;
   let sendPayload: unknown;
   let sendCached = false;
@@ -448,7 +448,6 @@ async function handleSessionSend(params: {
           true,
           {
             ...(payload && typeof payload === "object" ? payload : {}),
-            messageSeq,
             ...(interruptedActiveRun ? { interruptedActiveRun: true } : {}),
           },
           undefined,
@@ -735,11 +734,6 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     let runPayload: Record<string, unknown> | undefined;
     let runError: unknown;
     let runMeta: Record<string, unknown> | undefined;
-    const messageSeq = initialMessage
-      ? readSessionMessages(created.entry.sessionId, target.storePath, created.entry.sessionFile)
-          .length + 1
-      : undefined;
-
     if (initialMessage) {
       await chatHandlers["chat.send"]({
         req,
@@ -778,7 +772,6 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         entry: created.entry,
         runStarted,
         ...(runPayload ? runPayload : {}),
-        ...(runStarted && typeof messageSeq === "number" ? { messageSeq } : {}),
         ...(runError ? { runError } : {}),
       },
       undefined,
@@ -1070,6 +1063,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
 
     // Drop the binding cache so the next session-key lookup re-derives.
     clearSessionTranscriptKeyCache();
+    if (previousSessionId !== newSessionId) {
+      dropIndexBestEffort(previousSessionId);
+    }
 
     respond(
       true,
@@ -1211,6 +1207,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
             reason: "deleted",
           })
         : [];
+    if (deleted) {
+      dropIndexBestEffort(sessionId);
+    }
     if (deleted) {
       const emitLifecycleHooks = p.emitLifecycleHooks !== false;
       await emitSessionUnboundLifecycleEvent({

@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,10 +11,14 @@ import {
 import { guardSessionManager } from "./session-tool-result-guard-wrapper.js";
 
 const listeners: Array<() => void> = [];
+const cleanupPaths: string[] = [];
 
 afterEach(() => {
   while (listeners.length > 0) {
     listeners.pop()?.();
+  }
+  while (cleanupPaths.length > 0) {
+    fs.rmSync(cleanupPaths.pop()!, { recursive: true, force: true });
   }
 });
 
@@ -48,5 +55,73 @@ describe("guardSessionManager transcript updates", () => {
         role: "assistant",
       },
     });
+    expect(updates[0]).not.toHaveProperty("messageSeq");
+  });
+
+  it("omits messageSeq after an external message creates a transcript gap", () => {
+    const updates: SessionTranscriptUpdate[] = [];
+    listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-session-seq-gap-"));
+    cleanupPaths.push(dir);
+    const sm = SessionManager.create(dir, dir);
+    sm.appendMessage({ role: "user", content: "seed", timestamp: 1 });
+    sm.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "seeded" }],
+      api: "openai-responses",
+      provider: "openclaw",
+      model: "test",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: 2,
+    });
+    const sessionFile = sm.getSessionFile();
+    if (!sessionFile) {
+      throw new Error("persisted SessionManager did not create a session file");
+    }
+
+    const guarded = guardSessionManager(sm, {
+      agentId: "main",
+      sessionKey: "agent:main:worker",
+    });
+    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (
+      message: AgentMessage,
+    ) => void;
+
+    appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "before gap" }],
+      timestamp: 3,
+    } as AgentMessage);
+    expect(updates[0]).toMatchObject({ messageSeq: 3 });
+
+    fs.appendFileSync(
+      sessionFile,
+      `${JSON.stringify({
+        type: "message",
+        id: "external-message",
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        message: { role: "user", content: "external", timestamp: 4 },
+      })}\n`,
+      "utf8",
+    );
+
+    appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "after gap" }],
+      timestamp: 5,
+    } as AgentMessage);
+
+    expect(updates).toHaveLength(2);
+    expect(updates[1]).not.toHaveProperty("messageSeq");
   });
 });

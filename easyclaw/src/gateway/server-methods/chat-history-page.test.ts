@@ -1,0 +1,475 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  loadSessionEntry: vi.fn(),
+  readHistoryPage: vi.fn(),
+  resolveSessionTranscriptCandidates: vi.fn(),
+}));
+
+vi.mock("../session-utils.js", () => ({
+  loadSessionEntry: mocks.loadSessionEntry,
+  resolveSessionTranscriptCandidates: mocks.resolveSessionTranscriptCandidates,
+}));
+
+vi.mock("../chat-history-index.js", () => ({
+  readHistoryPage: mocks.readHistoryPage,
+}));
+
+import { chatHistoryPageHandlers } from "./chat-history-page.js";
+
+let directory: string;
+let transcriptPath: string;
+
+function handlerOptions(params: Record<string, unknown>, respond = vi.fn()) {
+  return {
+    req: { id: "history-page", type: "req", method: "chat.history.page", params },
+    params,
+    client: null,
+    isWebchatConnect: () => false,
+    respond,
+    context: {} as never,
+  } as const;
+}
+
+function historySource(sessionId: string, sessionFile: string) {
+  return {
+    storePath: path.join(directory, "sessions.json"),
+    entry: { sessionId, sessionFile },
+  };
+}
+
+function historyPage(overrides: Record<string, unknown> = {}) {
+  return {
+    messages: [],
+    hasMore: false,
+    oldestSeq: null,
+    totalCount: 0,
+    latestSeq: 0,
+    lineage: "lineage",
+    throughSeq: 0,
+    rev: "rev",
+    resetRequired: false,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  directory = fs.mkdtempSync(path.join(os.tmpdir(), "history-page-handler-"));
+  transcriptPath = path.join(directory, "session.jsonl");
+  fs.writeFileSync(transcriptPath, "{}\n", "utf8");
+  mocks.loadSessionEntry.mockReset().mockReturnValue({
+    storePath: path.join(directory, "sessions.json"),
+    entry: { sessionId: "session-one", sessionFile: transcriptPath },
+  });
+  mocks.resolveSessionTranscriptCandidates.mockReset().mockReturnValue([transcriptPath]);
+  mocks.readHistoryPage.mockReset().mockReturnValue({
+    messages: [{ role: "user", content: "hello", __openclaw: { seq: 1 } }],
+    hasMore: false,
+    oldestSeq: 1,
+    totalCount: 1,
+    latestSeq: 1,
+    lineage: "lineage-one",
+    throughSeq: 1,
+    rev: "rev-one",
+    resetRequired: false,
+  });
+});
+
+afterEach(() => {
+  fs.rmSync(directory, { recursive: true, force: true });
+});
+
+describe("chat.history.page", () => {
+  it("serves the core pager response contract", async () => {
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions({ sessionKey: "agent:main:main", limit: 25 }, respond),
+    );
+
+    expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
+      limit: 25,
+    });
+    expect(respond).toHaveBeenCalledWith(true, {
+      sessionKey: "agent:main:main",
+      sessionId: "session-one",
+      messages: [{ role: "user", content: "hello", __openclaw: { seq: 1 } }],
+      hasMore: false,
+      oldestSeq: 1,
+      totalCount: 1,
+      latestSeq: 1,
+      lineage: "lineage-one",
+      throughSeq: 1,
+      rev: "rev-one",
+      resetRequired: false,
+    });
+    expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns current metadata without a body when the session id changed", async () => {
+    const respond = vi.fn();
+    mocks.readHistoryPage.mockReturnValueOnce({
+      messages: [],
+      hasMore: false,
+      oldestSeq: null,
+      totalCount: 4,
+      latestSeq: 4,
+      lineage: "replacement-lineage",
+      throughSeq: 4,
+      rev: "replacement-rev",
+      resetRequired: true,
+      resetReason: "cursor_ahead",
+    });
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          after: 9,
+          afterSessionId: "old-session",
+          afterLineage: "old-lineage",
+        },
+        respond,
+      ),
+    );
+
+    expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
+      limit: 50,
+      after: Number.MAX_SAFE_INTEGER,
+    });
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        messages: [],
+        sessionId: "session-one",
+        resetRequired: true,
+        resetReason: "session_changed",
+      }),
+    );
+  });
+
+  it("uses the core error envelope when the session does not exist", async () => {
+    const respond = vi.fn();
+    mocks.loadSessionEntry.mockReturnValue({ storePath: undefined, entry: undefined });
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions({ sessionKey: "agent:main:missing" }, respond),
+    );
+
+    expect(mocks.readHistoryPage).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        details: { reason: "session_not_found" },
+      }),
+    );
+  });
+
+  it("discards an old page when the session rolls over during the read", async () => {
+    const oldTranscriptPath = path.join(directory, "old-transcript.jsonl");
+    fs.writeFileSync(oldTranscriptPath, "{}\n", "utf8");
+    mocks.loadSessionEntry
+      .mockReset()
+      .mockReturnValueOnce(historySource("old-session", oldTranscriptPath))
+      .mockReturnValueOnce(historySource("replacement-session", transcriptPath))
+      .mockReturnValue(historySource("replacement-session", transcriptPath));
+    mocks.resolveSessionTranscriptCandidates
+      .mockReset()
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
+        sessionFile,
+      ]);
+    mocks.readHistoryPage
+      .mockReset()
+      .mockReturnValueOnce(
+        historyPage({
+          messages: [{ role: "user", content: "stale body", __openclaw: { seq: 1 } }],
+          oldestSeq: 1,
+          totalCount: 1,
+          latestSeq: 1,
+          throughSeq: 1,
+        }),
+      )
+      .mockReturnValue(
+        historyPage({
+          totalCount: 2,
+          latestSeq: 2,
+          throughSeq: 2,
+          lineage: "replacement-lineage",
+          rev: "replacement-rev",
+          resetRequired: true,
+          resetReason: "cursor_ahead",
+        }),
+      );
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          after: 0,
+          afterSessionId: "old-session",
+        },
+        respond,
+      ),
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        sessionId: "replacement-session",
+        messages: [],
+        totalCount: 2,
+        latestSeq: 2,
+        resetRequired: true,
+        resetReason: "session_changed",
+      }),
+    );
+    expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(4);
+    expect(mocks.resolveSessionTranscriptCandidates).toHaveBeenCalledTimes(4);
+    expect(mocks.readHistoryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards a page when the transcript path is repointed under the same session id", async () => {
+    const oldTranscriptPath = path.join(directory, "old-transcript.jsonl");
+    fs.writeFileSync(oldTranscriptPath, "{}\n", "utf8");
+    mocks.loadSessionEntry
+      .mockReset()
+      .mockReturnValueOnce(historySource("session-one", oldTranscriptPath))
+      .mockReturnValueOnce(historySource("session-one", transcriptPath))
+      .mockReturnValue(historySource("session-one", transcriptPath));
+    mocks.resolveSessionTranscriptCandidates
+      .mockReset()
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
+        sessionFile,
+      ]);
+    mocks.readHistoryPage
+      .mockReset()
+      .mockReturnValueOnce(
+        historyPage({
+          messages: [{ role: "user", content: "stale body", __openclaw: { seq: 1 } }],
+          oldestSeq: 1,
+          totalCount: 1,
+          latestSeq: 1,
+          throughSeq: 1,
+        }),
+      )
+      .mockReturnValue(
+        historyPage({
+          messages: [
+            { role: "user", content: "replacement one", __openclaw: { seq: 1 } },
+            { role: "assistant", content: "replacement two", __openclaw: { seq: 2 } },
+          ],
+          oldestSeq: 1,
+          totalCount: 2,
+          latestSeq: 2,
+          throughSeq: 2,
+          lineage: "replacement-lineage",
+          rev: "replacement-rev",
+        }),
+      );
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          after: 0,
+          afterSessionId: "session-one",
+        },
+        respond,
+      ),
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        sessionId: "session-one",
+        messages: [
+          { role: "user", content: "replacement one", __openclaw: { seq: 1 } },
+          { role: "assistant", content: "replacement two", __openclaw: { seq: 2 } },
+        ],
+        totalCount: 2,
+        latestSeq: 2,
+        resetRequired: false,
+      }),
+    );
+    expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(4);
+    expect(mocks.resolveSessionTranscriptCandidates).toHaveBeenCalledTimes(4);
+    expect(mocks.readHistoryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards an empty page when its missing transcript path was repointed", async () => {
+    const missingTranscriptPath = path.join(directory, "missing-transcript.jsonl");
+    mocks.loadSessionEntry
+      .mockReset()
+      .mockReturnValueOnce(historySource("session-one", missingTranscriptPath))
+      .mockReturnValue(historySource("session-one", transcriptPath));
+    mocks.resolveSessionTranscriptCandidates
+      .mockReset()
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
+        sessionFile,
+      ]);
+    mocks.readHistoryPage.mockReset().mockReturnValue(
+      historyPage({
+        messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+        oldestSeq: 1,
+        totalCount: 1,
+        latestSeq: 1,
+        throughSeq: 1,
+      }),
+    );
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          after: 0,
+          afterSessionId: "session-one",
+        },
+        respond,
+      ),
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        sessionId: "session-one",
+        messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+        resetRequired: false,
+      }),
+    );
+    expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(3);
+    expect(mocks.resolveSessionTranscriptCandidates).toHaveBeenCalledTimes(3);
+    expect(mocks.readHistoryPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries the catch branch when a failed read was repointed", async () => {
+    const oldTranscriptPath = path.join(directory, "old-transcript.jsonl");
+    fs.writeFileSync(oldTranscriptPath, "{}\n", "utf8");
+    mocks.loadSessionEntry
+      .mockReset()
+      .mockReturnValueOnce(historySource("session-one", oldTranscriptPath))
+      .mockReturnValue(historySource("session-one", transcriptPath));
+    mocks.resolveSessionTranscriptCandidates
+      .mockReset()
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
+        sessionFile,
+      ]);
+    mocks.readHistoryPage
+      .mockReset()
+      .mockImplementationOnce(() => {
+        throw new Error("old transcript disappeared during read");
+      })
+      .mockReturnValue(
+        historyPage({
+          messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+          oldestSeq: 1,
+          totalCount: 1,
+          latestSeq: 1,
+          throughSeq: 1,
+        }),
+      );
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          after: 0,
+          afterSessionId: "session-one",
+        },
+        respond,
+      ),
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      true,
+      expect.objectContaining({
+        messages: [{ role: "user", content: "replacement", __openclaw: { seq: 1 } }],
+        resetRequired: false,
+      }),
+    );
+    expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(4);
+    expect(mocks.resolveSessionTranscriptCandidates).toHaveBeenCalledTimes(4);
+    expect(mocks.readHistoryPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops after the bounded retries instead of returning a repeatedly repointed page", async () => {
+    const oldTranscriptPath = path.join(directory, "old-transcript.jsonl");
+    fs.writeFileSync(oldTranscriptPath, "{}\n", "utf8");
+    mocks.loadSessionEntry
+      .mockReset()
+      .mockReturnValueOnce(historySource("session-one", oldTranscriptPath))
+      .mockReturnValueOnce(historySource("session-one", transcriptPath))
+      .mockReturnValueOnce(historySource("session-one", oldTranscriptPath))
+      .mockReturnValueOnce(historySource("session-one", transcriptPath))
+      .mockReturnValueOnce(historySource("session-one", oldTranscriptPath))
+      .mockReturnValueOnce(historySource("session-one", transcriptPath));
+    mocks.resolveSessionTranscriptCandidates
+      .mockReset()
+      .mockImplementation((_sessionId: string, _storePath: string, sessionFile: string) => [
+        sessionFile,
+      ]);
+    mocks.readHistoryPage.mockReset().mockReturnValue(historyPage());
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions(
+        {
+          sessionKey: "agent:main:main",
+          after: 0,
+          afterSessionId: "session-one",
+        },
+        respond,
+      ),
+    );
+
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "UNAVAILABLE",
+        retryable: true,
+        details: { reason: "session_changed_during_read" },
+      }),
+    );
+    expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(6);
+    expect(mocks.resolveSessionTranscriptCandidates).toHaveBeenCalledTimes(6);
+    expect(mocks.readHistoryPage).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    {
+      name: "both cursor directions",
+      params: { sessionKey: "agent:main:main", before: 5, after: 2 },
+    },
+    {
+      name: "a session cursor without after",
+      params: { sessionKey: "agent:main:main", afterSessionId: "session-one" },
+    },
+    {
+      name: "a lineage cursor without after",
+      params: { sessionKey: "agent:main:main", afterLineage: "lineage-one" },
+    },
+  ])("rejects ambiguous history params: $name", async ({ params }) => {
+    const respond = vi.fn();
+
+    await chatHistoryPageHandlers["chat.history.page"](handlerOptions(params, respond));
+
+    expect(mocks.readHistoryPage).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: expect.stringContaining("invalid chat.history.page params"),
+      }),
+    );
+  });
+});

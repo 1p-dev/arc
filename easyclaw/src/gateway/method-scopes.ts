@@ -112,8 +112,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "node.describe",
     "chat.activity",
     "chat.history",
-    // Paged history is a READ, same as chat.history. It is a plugin-registered
-    // method, so without this entry it falls through to the WRITE_SCOPE default
+    // Paged history is a READ, same as chat.history. Without this entry the
+    // method falls through to the WRITE_SCOPE default
     // (resolveRequiredOperatorScopeForMethod ?? WRITE_SCOPE) -- which blocks
     // read-only operator clients from paging history even though they can read
     // it non-paged.

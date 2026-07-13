@@ -6,6 +6,8 @@ import { SessionStore } from "../config/sessions.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
+import { readHistoryPage } from "./chat-history-index.js";
+import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import {
   sendGatewayAuthFailure,
   sendInvalidRequest,
@@ -14,25 +16,11 @@ import {
   setSseHeaders,
 } from "./http-common.js";
 import { getBearerToken, getHeader } from "./http-utils.js";
-import { stripEnvelopeFromMessage, stripEnvelopeFromMessages } from "./chat-sanitize.js";
 import {
   attachOpenClawTranscriptMeta,
-  readSessionMessages,
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "./session-utils.js";
-
-// Read persisted transcript messages already stripped of AI-facing inbound
-// metadata (Conversation info / Sender blocks + envelope), so this display
-// endpoint never surfaces them. Mirrors chat.history / the WS session.message
-// broadcast. See #128.
-function readDisplayMessages(
-  sessionId: string,
-  storePath: string,
-  sessionFile?: string,
-): unknown[] {
-  return stripEnvelopeFromMessages(readSessionMessages(sessionId, storePath, sessionFile));
-}
 
 const MAX_SESSION_HISTORY_LIMIT = 1000;
 
@@ -92,36 +80,25 @@ function resolveCursorSeq(cursor: string | undefined): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
-function resolveMessageSeq(message: unknown): number | undefined {
-  if (!message || typeof message !== "object" || Array.isArray(message)) {
-    return undefined;
-  }
-  const meta = (message as { __openclaw?: unknown }).__openclaw;
-  if (!meta || typeof meta !== "object" || Array.isArray(meta)) {
-    return undefined;
-  }
-  const seq = (meta as { seq?: unknown }).seq;
-  return typeof seq === "number" && Number.isFinite(seq) && seq > 0 ? seq : undefined;
-}
-
 function paginateSessionMessages(
-  messages: unknown[],
-  limit: number | undefined,
+  sessionId: string,
+  transcriptPath: string | undefined,
+  limit: number,
   cursor: string | undefined,
 ): PaginatedSessionHistory {
-  const cursorSeq = resolveCursorSeq(cursor);
-  const endExclusive =
-    typeof cursorSeq === "number"
-      ? Math.max(0, Math.min(messages.length, cursorSeq - 1))
-      : messages.length;
-  const start = typeof limit === "number" && limit > 0 ? Math.max(0, endExclusive - limit) : 0;
-  const items = messages.slice(start, endExclusive);
-  const firstSeq = resolveMessageSeq(items[0]);
+  if (!transcriptPath) {
+    return { items: [], messages: [], hasMore: false };
+  }
+  const before = resolveCursorSeq(cursor);
+  const page = readHistoryPage(sessionId, transcriptPath, {
+    limit,
+    ...(before === undefined ? {} : { before }),
+  });
   return {
-    items,
-    messages: items,
-    hasMore: start > 0,
-    ...(start > 0 && typeof firstSeq === "number" ? { nextCursor: String(firstSeq) } : {}),
+    items: page.messages,
+    messages: page.messages,
+    hasMore: page.hasMore,
+    ...(page.hasMore && page.oldestSeq !== null ? { nextCursor: String(page.oldestSeq) } : {}),
   };
 }
 
@@ -182,7 +159,9 @@ export async function handleSessionHistoryHttpRequest(
   }
 
   const target = resolveGatewaySessionStoreTarget({ cfg, key: sessionKey });
-  const entry = target.storeKeys.map((key) => SessionStore.get(target.storePath, key)).find(Boolean);
+  const entry = target.storeKeys
+    .map((key) => SessionStore.get(target.storePath, key))
+    .find(Boolean);
   if (!entry?.sessionId) {
     sendJson(res, 404, {
       ok: false,
@@ -193,14 +172,29 @@ export async function handleSessionHistoryHttpRequest(
     });
     return true;
   }
-  const limit = resolveLimit(req);
+  const requestedLimit = resolveLimit(req);
+  const limit = requestedLimit ?? MAX_SESSION_HISTORY_LIMIT;
   const cursor = resolveCursor(req);
-  const history = paginateSessionMessages(
-    entry?.sessionId
-      ? readDisplayMessages(entry.sessionId, target.storePath, entry.sessionFile)
-      : [],
-    limit,
-    cursor,
+  const resolveTranscriptPath = () =>
+    resolveSessionTranscriptCandidates(
+      entry.sessionId,
+      target.storePath,
+      entry.sessionFile,
+      target.agentId,
+    ).find((candidate) => fs.existsSync(candidate));
+  const readCurrentHistory = () =>
+    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor);
+  const history = readCurrentHistory();
+
+  const transcriptCandidates = new Set(
+    resolveSessionTranscriptCandidates(
+      entry.sessionId,
+      target.storePath,
+      entry.sessionFile,
+      target.agentId,
+    )
+      .map((candidate) => canonicalizePath(candidate))
+      .filter((candidate): candidate is string => typeof candidate === "string"),
   );
 
   if (!shouldStreamSse(req)) {
@@ -210,19 +204,6 @@ export async function handleSessionHistoryHttpRequest(
     });
     return true;
   }
-
-  const transcriptCandidates = entry?.sessionId
-    ? new Set(
-        resolveSessionTranscriptCandidates(
-          entry.sessionId,
-          target.storePath,
-          entry.sessionFile,
-          target.agentId,
-        )
-          .map((candidate) => canonicalizePath(candidate))
-          .filter((candidate): candidate is string => typeof candidate === "string"),
-      )
-    : new Set<string>();
 
   let sentHistory = history;
   setSseHeaders(res);
@@ -239,7 +220,7 @@ export async function handleSessionHistoryHttpRequest(
   }, 15_000);
 
   const unsubscribe = onSessionTranscriptUpdate((update) => {
-    if (res.writableEnded || !entry?.sessionId) {
+    if (res.writableEnded) {
       return;
     }
     const updatePath = canonicalizePath(update.sessionFile);
@@ -247,34 +228,27 @@ export async function handleSessionHistoryHttpRequest(
       return;
     }
     if (update.message !== undefined) {
-      const previousSeq = resolveMessageSeq(sentHistory.items.at(-1));
+      const messageSeq =
+        typeof update.messageSeq === "number" &&
+        Number.isSafeInteger(update.messageSeq) &&
+        update.messageSeq > 0
+          ? update.messageSeq
+          : undefined;
       const nextMessage = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
         ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
-        seq:
-          typeof previousSeq === "number"
-            ? previousSeq + 1
-            : readSessionMessages(entry.sessionId, target.storePath, entry.sessionFile).length,
+        ...(messageSeq === undefined ? {} : { seq: messageSeq }),
       });
-      if (limit === undefined && cursor === undefined) {
-        sentHistory = {
-          items: [...sentHistory.items, nextMessage],
-          messages: [...sentHistory.items, nextMessage],
-          hasMore: false,
-        };
+      if (requestedLimit === undefined && cursor === undefined) {
         sseWrite(res, "message", {
           sessionKey: target.canonicalKey,
           message: nextMessage,
           ...(typeof update.messageId === "string" ? { messageId: update.messageId } : {}),
-          messageSeq: resolveMessageSeq(nextMessage),
+          ...(messageSeq === undefined ? {} : { messageSeq }),
         });
         return;
       }
     }
-    sentHistory = paginateSessionMessages(
-      readDisplayMessages(entry.sessionId, target.storePath, entry.sessionFile),
-      limit,
-      cursor,
-    );
+    sentHistory = readCurrentHistory();
     sseWrite(res, "history", {
       sessionKey: target.canonicalKey,
       ...sentHistory,

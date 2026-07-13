@@ -36,7 +36,6 @@ import { sessionIndexReassignProject } from "./src/session-index.js";
 import { registerMemorySystemsRpcs } from "./src/rpc/memory-systems.js";
 import { registerPromptConfigRpcs } from "./src/rpc/prompt-config.js";
 import { registerDebugRpcs } from "./src/rpc/debug.js";
-import { registerHistoryPageRpc } from "./src/rpc/history-page.js";
 import { registerFoldRpcs } from "./src/rpc/fold.js";
 import { registerFlowdownUiRpcs } from "./src/rpc/flowdown-ui.js";
 import { registerAdminRpcs } from "./src/rpc/admin.js";
@@ -573,10 +572,6 @@ const teamOrchestration = {
     // debug.* gateway methods (eventloop / forge_search / profile.start|stop /
     // session.list|read) moved to src/rpc/debug.ts.
     registerDebugRpcs(api);
-
-    // chat.history.page — byte-offset-indexed backward pagination
-    // (src/rpc/history-page.ts + src/message-offset-index.ts).
-    registerHistoryPageRpc(api);
 
     // session_index.* gateway methods moved to src/rpc/session-index.ts.
     registerSessionIndexRpcs(api);
