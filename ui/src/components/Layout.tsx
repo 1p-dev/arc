@@ -1213,7 +1213,7 @@ export default function Layout() {
     "/usage": { title: "Usage", subtitle: usageSubtitle },
   };
 
-  const { activeSession, chatActive, resetChat, chatTitle, setChatTitle } = useSession();
+  const { activeSession, resetChat, chatTitle, setChatTitle } = useSession();
   const { settings: siteSettings, initials, derivedAvatarUrl, siteLogoUrl, userAvatarUrl, topbarLogoUrl, ready: siteReady } = useSiteSettings();
   // Same precedence as the Sidebar user-card: uploaded avatar (hosted
   // /__branding__/user-avatar.png, or the optimistic just-cropped dataURL)
@@ -1449,7 +1449,6 @@ export default function Layout() {
     ? { title: "Scheduled Jobs", subtitle: "Run history" }
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
-  const showBackButton = isChatRoute && (activeSession !== null || chatActive);
   const showJobsBackButton = location.pathname.startsWith("/jobs/");
   const showAgentsBackButton = location.pathname.startsWith("/agents/");
   const showWorkspacesBackButton = location.pathname.startsWith("/workspaces/");
@@ -1721,15 +1720,6 @@ export default function Layout() {
         </button>
           <div ref={topbarLeftRef} className="min-w-0 flex items-center gap-2">
             {offlineReadingMode ? null : <SidebarRestoreButton />}
-            {showBackButton && (
-              <button
-                onClick={() => { resetChat(); if (location.pathname !== "/" || location.search) navigate("/"); }}
-                className="flex items-center justify-center w-7 h-7 rounded-xl hover:bg-accent transition-colors text-muted-foreground hover:text-foreground"
-                title="New chat"
-              >
-                <ArrowLeft className="w-4 h-4" />
-              </button>
-            )}
             {showJobsBackButton && (
               <button
                 onClick={() => navigate("/jobs")}
