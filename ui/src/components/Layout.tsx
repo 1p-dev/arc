@@ -2024,8 +2024,8 @@ export default function Layout() {
               </button>
             )}
             <div className="flex items-center gap-2 min-w-0">
-              {isChatRoute && chatTitle && !renamingChat ? (
-                <>
+              {isChatRoute && chatTitle ? (
+                <div className="topbar-frost flex h-10 min-w-0 max-w-[160px] items-center gap-1 rounded-xl px-1.5 text-white shadow-sm sm:max-w-[260px]">
                   {activeSession && (
                     <button
                       disabled={pinBusy}
@@ -2035,8 +2035,8 @@ export default function Layout() {
                         pinBusyRef.current = true;
                         void (pinnedKeys.has(key) ? unpin(key) : pin(key, chatTitle));
                       }}
-                      className={`flex items-center justify-center w-7 h-7 rounded hover:bg-accent transition-colors shrink-0 ${
-                        pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors hover:bg-white/15 ${
+                        pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-white" : "text-white/70 hover:text-white"
                       }`}
                       title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
                     >
@@ -2046,47 +2046,49 @@ export default function Layout() {
                       }
                     </button>
                   )}
-                  <div className="min-w-0">
-                    <button
-                      onClick={startRenameChat}
-                      className="text-sm font-semibold text-foreground truncate max-w-[110px] sm:max-w-[200px] hover:text-primary transition-colors leading-tight"
-                      title="Click to rename"
-                    >
-                      {chatTitle}
-                    </button>
-                    {chatDate && (
-                      <p className="text-[11px] text-muted-foreground leading-tight">
-                        {formatAge(Date.now() - new Date(chatDate).getTime())}
-                      </p>
-                    )}
-                  </div>
-                </>
-              ) : isChatRoute && renamingChat ? (
-                <div className="flex items-center gap-1">
-                  <input
-                    ref={renameInputRef}
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") { e.preventDefault(); confirmRenameChat(); }
-                      else if (e.key === "Escape") cancelRenameChat();
-                    }}
-                    onBlur={handleRenameBlur}
-                    className="text-sm font-semibold bg-muted rounded px-2 py-0.5 text-foreground outline-none focus:ring-1 focus:ring-ring max-w-[200px]"
-                    maxLength={64}
-                  />
-                  <button
-                    onMouseDown={(e) => { e.preventDefault(); confirmRenameChat(); }}
-                    className="text-primary hover:text-primary/80"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onMouseDown={(e) => { e.preventDefault(); cancelRenameChat(); }}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                  {renamingChat ? (
+                    <div className="flex min-w-0 items-center gap-1">
+                      <input
+                        ref={renameInputRef}
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") { e.preventDefault(); confirmRenameChat(); }
+                          else if (e.key === "Escape") cancelRenameChat();
+                        }}
+                        onBlur={handleRenameBlur}
+                        className="min-w-0 max-w-[150px] rounded bg-white/10 px-2 py-0.5 text-sm font-semibold text-white outline-none focus:ring-1 focus:ring-white/70"
+                        maxLength={64}
+                      />
+                      <button
+                        onMouseDown={(e) => { e.preventDefault(); confirmRenameChat(); }}
+                        className="shrink-0 text-white/80 hover:text-white"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onMouseDown={(e) => { e.preventDefault(); cancelRenameChat(); }}
+                        className="shrink-0 text-white/80 hover:text-white"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="min-w-0 pr-1">
+                      <button
+                        onClick={startRenameChat}
+                        className="block max-w-[110px] truncate text-sm font-semibold leading-tight text-white transition-opacity hover:opacity-80 sm:max-w-[200px]"
+                        title="Click to rename"
+                      >
+                        {chatTitle}
+                      </button>
+                      {chatDate && (
+                        <p className="truncate text-[11px] leading-tight text-white">
+                          {formatAge(Date.now() - new Date(chatDate).getTime())}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : isOnSearch ? (
                 /*
