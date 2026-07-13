@@ -157,6 +157,52 @@ describe("guardSessionManager transcript updates", () => {
     expect(JSON.stringify(updates[0])).not.toContain("private model-facing envelope");
   });
 
+  it("broadcasts exact sequences after a new disk session performs its initial flush", () => {
+    const updates: SessionTranscriptUpdate[] = [];
+    listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-initial-flush-seq-"));
+    cleanupPaths.push(dir);
+    const raw = SessionManager.create(dir, dir);
+    raw.appendMessage({ role: "user", content: "initial turn", timestamp: 1 });
+    const sm = guardSessionManager(raw, {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+    });
+
+    sm.appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "initial reply" }],
+      api: "openai-responses",
+      provider: "openclaw",
+      model: "test",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: 2,
+    });
+    const messageId = sm.appendCustomMessageEntry(
+      "openclaw.mid_turn_message",
+      "private model-facing envelope",
+      false,
+      { source: "user", displayText: "sequenced user text" },
+    );
+
+    expect(updates).toHaveLength(2);
+    expect(updates[0]).toMatchObject({ messageSeq: 2 });
+    expect(updates[1]).toMatchObject({
+      messageId,
+      messageSeq: 3,
+      message: { role: "user", content: "sequenced user text" },
+    });
+  });
+
   it("does not broadcast hidden runtime custom messages as chat rows", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));

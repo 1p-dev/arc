@@ -386,6 +386,24 @@ describe("useChatSync", () => {
     act(() => {
       gateway.emit("session.message", {
         sessionKey,
+        messageId: "provisional-steer-message",
+        message: {
+          role: "user",
+          content: `durably acknowledged update\n<!-- clientId:${idempotencyKey} -->`,
+          timestamp: Date.now(),
+        },
+      });
+    });
+
+    // Persistence notifications without a transcript sequence are provisional.
+    // Keep the single local delivery row and do not paint a second chat row.
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(JSON.stringify(result.current.messages)).not.toContain("durably acknowledged update");
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
         messageId: "durable-steer-message",
         messageSeq: 1,
         message: durableMessage,
@@ -410,6 +428,64 @@ describe("useChatSync", () => {
     });
     expect(result.current.queuedCount).toBe(0);
     expect(JSON.stringify(result.current.messages).match(/durably acknowledged update/g)).toHaveLength(1);
+  });
+
+  it("repairs an unsequenced delivering push through the bounded cursor delta", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:unsequenced-steer-repair";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("sessions.changed", {
+        sessionKey,
+        phase: "start",
+        runId: "active-run",
+      });
+    });
+    await act(async () => {
+      await result.current.sendMessage("repair my durable sequence");
+    });
+
+    const sendCall = gateway.request.mock.calls.find(([method]) => method === "chat.send");
+    const idempotencyKey = (sendCall?.[1] as { idempotencyKey?: string } | undefined)
+      ?.idempotencyKey;
+    expect(idempotencyKey).toBeTruthy();
+    gateway.historyPayload = {
+      ...gateway.historyPayload,
+      messages: [{
+        role: "user",
+        content: `repair my durable sequence\n<!-- clientId:${idempotencyKey} -->`,
+        timestamp: Date.now(),
+        __openclaw: { id: "repaired-steer-message", seq: 1 },
+      }],
+    };
+
+    act(() => {
+      gateway.emit("session.message", {
+        sessionKey,
+        messageId: "repaired-steer-message",
+        message: {
+          role: "user",
+          content: `repair my durable sequence\n<!-- clientId:${idempotencyKey} -->`,
+          timestamp: Date.now(),
+        },
+      });
+    });
+
+    expect(result.current.queuedCount).toBe(1);
+    expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+    expect(JSON.stringify(result.current.messages)).not.toContain("repair my durable sequence");
+
+    await waitFor(() => expect(result.current.queuedCount).toBe(0));
+    expect(JSON.stringify(result.current.messages).match(/repair my durable sequence/g)).toHaveLength(1);
+    expect(gateway.request).toHaveBeenCalledWith(
+      "chat.history.page",
+      expect.objectContaining({ sessionKey, after: 0 }),
+    );
   });
 
   it("settles a delivering steer from a cursor repair when its push is dropped", async () => {

@@ -614,7 +614,20 @@ export function getSessionTranscriptSeqForEntry(
   sessionManager: SessionManager,
   entryId: string,
 ): number | undefined {
-  const state = ensureTranscriptSeqState(sessionManager);
+  let state = ensureTranscriptSeqState(sessionManager);
+  // A new disk-backed Pi session is intentionally kept in memory until its
+  // first assistant row. That initial append flushes the header and every
+  // buffered row together, so it cannot satisfy the normal one-line append
+  // proof. Recover once from the now-stable file instead of leaving the
+  // tracker permanently unreliable for the rest of the run.
+  if (
+    !state.reliable &&
+    !state.snapshot &&
+    state.sessionFile &&
+    snapshotTranscriptPath(state.sessionFile)
+  ) {
+    state = rebuildTranscriptSeqState(sessionManager, entryId);
+  }
   if (state.reliable && state.sessionFile) {
     const currentSnapshot = snapshotTranscriptPath(state.sessionFile);
     const currentCursor = getSessionTranscriptMutationCursor(state.sessionFile);

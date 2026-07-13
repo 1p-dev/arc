@@ -1821,11 +1821,12 @@ export function useChatSync(
     messages: RawChatMessage[],
     source: string,
   ) => {
-    const clientIds = new Set(
-      messages
-        .map((message) => message.clientId)
-        .filter((clientId): clientId is string => Boolean(clientId)),
-    );
+    const clientIds = new Set<string>();
+    for (const message of messages) {
+      if (maxTranscriptSeq(message) != null && message.clientId) {
+        clientIds.add(message.clientId);
+      }
+    }
     if (clientIds.size === 0) return;
     const acknowledged = pendingSendsRef.current
       .filter((pending) => clientIds.has(pending.id))
@@ -3495,7 +3496,23 @@ export function useChatSync(
       if (!event.message || typeof event.message !== "object" || Array.isArray(event.message)) {
         return;
       }
-      const mapped = mapRawChatMessages([event.message as Record<string, unknown>]);
+      let mapped = mapRawChatMessages([event.message as Record<string, unknown>]);
+      const eventMessageId = typeof event.messageId === "string" ? event.messageId : undefined;
+      const rawSeq = typeof event.messageSeq === "number" && Number.isFinite(event.messageSeq)
+        ? Math.max(0, Math.floor(event.messageSeq))
+        : 0;
+      // The gateway normally embeds the same identity in `__openclaw`, but
+      // retain compatibility with emitters that only put it on the event.
+      if (mapped.length === 1 && (eventMessageId || rawSeq > 0)) {
+        const message = mapped[0];
+        mapped = [{
+          ...message,
+          ...(!message.messageId && eventMessageId ? { messageId: eventMessageId } : {}),
+          ...(maxTranscriptSeq(message) == null && rawSeq > 0
+            ? { transcriptSeqs: [rawSeq] }
+            : {}),
+        }];
+      }
       const rawMessage = event.message as { timestamp?: unknown };
       chatDebug.log(
         "ws",
@@ -3504,18 +3521,47 @@ export function useChatSync(
           sessionKey,
           data: {
             receivedAtMs,
-            eventMessageId: typeof event.messageId === "string" ? event.messageId : undefined,
+            eventMessageId,
             eventMessageSeq: event.messageSeq,
             serverMessageTimestamp: rawMessage.timestamp,
             mapped: mapped.map(chatTraceMessage),
           },
         },
-        `id=${typeof event.messageId === "string" ? event.messageId : "?"} seq=${typeof event.messageSeq === "number" ? event.messageSeq : "?"}`,
+        `id=${eventMessageId ?? "?"} seq=${rawSeq || "?"}`,
       );
-      acknowledgePendingSendsFromMessages(mapped, "message-push");
-      const rawSeq = typeof event.messageSeq === "number" && Number.isFinite(event.messageSeq)
-        ? Math.max(0, Math.floor(event.messageSeq))
-        : 0;
+      const pendingClientIds = new Set(pendingSendsRef.current.map((pending) => pending.id));
+      let visibleMapped = mapped;
+      const heldClientIds: string[] = [];
+      if (pendingClientIds.size > 0) {
+        visibleMapped = [];
+        for (const message of mapped) {
+          if (
+            message.clientId &&
+            pendingClientIds.has(message.clientId) &&
+            maxTranscriptSeq(message) == null
+          ) {
+            heldClientIds.push(message.clientId);
+          } else {
+            visibleMapped.push(message);
+          }
+        }
+      }
+      if (heldClientIds.length > 0) {
+        chatDebug.log(
+          "state",
+          "message-push-provisional-held",
+          {
+            sessionKey,
+            data: { heldClientIds },
+          },
+          `${heldClientIds.length} pending row(s) awaiting sequence`,
+        );
+        scheduleMutationReconcile(
+          MUTATION_RECONCILE_DELAY_MS,
+          "pending-message-awaiting-sequence",
+        );
+      }
+      acknowledgePendingSendsFromMessages(visibleMapped, "message-push");
       const cursor = historyCursorRef.current;
       if (cursor && rawSeq > 0) {
         const observedThrough = Math.max(cursor.latestSeq, lastPushedTranscriptSeqRef.current);
@@ -3529,7 +3575,7 @@ export function useChatSync(
       }
 
       const pushVersions = new Map<string, number>();
-      for (const message of mapped) {
+      for (const message of visibleMapped) {
         const pushKey = message.messageId ?? (rawSeq > 0 ? `seq:${rawSeq}` : null);
         if (pushKey) {
           pushedTranscriptVersionRef.current += 1;
@@ -3549,20 +3595,20 @@ export function useChatSync(
         }
       }
       lastWsEventRef.current = Date.now();
-      if (mapped.length === 0) return;
+      if (visibleMapped.length === 0) return;
 
       // Paint the persisted row synchronously. Attachment hydration is an
       // optional second pass; ordinary text/tool pushes must never wait on a
       // promise before becoming visible or before a terminal callback reads
       // the current transcript snapshot.
-      const immediate = mergeTranscriptDelta(serverMessagesRef.current, mapped);
+      const immediate = mergeTranscriptDelta(serverMessagesRef.current, visibleMapped);
       serverMessagesRef.current = immediate;
       lastMsgCountRef.current = immediate.length;
       setServerMessages(immediate);
 
-      void injectPersistedAttachments(mapped, gateway).then((withAttachments) => {
+      void injectPersistedAttachments(visibleMapped, gateway).then((withAttachments) => {
         if (!isMountedRef.current || sessionKeyRef.current !== sessionKey) return;
-        if (withAttachments === mapped) return;
+        if (withAttachments === visibleMapped) return;
         const stillCurrent: RawChatMessage[] = [];
         for (const message of withAttachments) {
           const pushKey = message.messageId ?? (rawSeq > 0 ? `seq:${rawSeq}` : null);
