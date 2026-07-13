@@ -4,7 +4,8 @@ import { ChevronLeft, ChevronRight, MessageSquareText, RefreshCw } from "lucide-
 import { toast } from "sonner";
 import { useJobsApi, type WorkspaceRef } from "@/gateway/jobsApi";
 import Thread from "@/components/assistant-ui/thread";
-import { AgentSlider, SubagentInlineIndicator } from "@/components/chat/AgentSlider";
+import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
+import { AgentSlider } from "@/components/chat/AgentSlider";
 import type { WorkspaceOpenTarget } from "@/components/assistant-ui/thread";
 import {
   type TransformAssistantText,
@@ -89,8 +90,6 @@ interface ChatArtifactWorkspaceProps {
   /** True while the session's history is still being fetched (gates the chat skeleton). */
   historyLoading?: boolean;
   centerFooter?: ReactNode;
-  /** Compact control attached to the main chat surface's top-left corner. */
-  threadTopLeft?: ReactNode;
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
@@ -330,7 +329,6 @@ function ChatArtifactWorkspaceView({
   centerOnEmpty,
   historyLoading,
   centerFooter,
-  threadTopLeft,
   className,
   onNewChat,
   onVoiceCall,
@@ -365,7 +363,6 @@ function ChatArtifactWorkspaceView({
   centerOnEmpty?: boolean;
   historyLoading?: boolean;
   centerFooter?: ReactNode;
-  threadTopLeft?: ReactNode;
   className?: string;
   onNewChat?: () => void;
   onVoiceCall?: () => void;
@@ -1588,9 +1585,8 @@ function ChatArtifactWorkspaceView({
                 <TabsContent value="chat" className="mt-0 flex-1 min-h-0">
                   <Thread
                     compact
-                    topLeft={threadTopLeft}
                     aboveComposer={<AgentSlider sessionKey={sessionKey} />}
-                    topRight={<SubagentInlineIndicator sessionKey={sessionKey} />}
+                    topRight={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
                     welcomeMessage={welcomeMessage}
                     composerExtra={composerExtra}
                     placeholder={placeholder}
@@ -1628,9 +1624,8 @@ function ChatArtifactWorkspaceView({
                   <div className="flex h-full min-h-0 flex-col">
                     <Thread
                       squeezed={isWidePreview}
-                      topLeft={threadTopLeft}
                       aboveComposer={<AgentSlider sessionKey={sessionKey} />}
-                      topRight={<SubagentInlineIndicator sessionKey={sessionKey} />}
+                      topRight={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
                       welcomeMessage={welcomeMessage}
                       composerExtra={composerExtra}
                       placeholder={placeholder}
@@ -1738,7 +1733,6 @@ export default function ChatArtifactWorkspace({
   centerOnEmpty,
   historyLoading,
   centerFooter,
-  threadTopLeft,
   className,
   onNewChat,
   onVoiceCall: externalOnVoiceCall,
@@ -1855,7 +1849,6 @@ export default function ChatArtifactWorkspace({
         centerOnEmpty={centerOnEmpty}
         historyLoading={historyLoading}
         centerFooter={centerFooter}
-        threadTopLeft={threadTopLeft}
         className={className}
         onNewChat={onNewChat}
         onVoiceCall={onVoiceCall}

@@ -5,7 +5,6 @@ import { useAgentList } from "@/monitors/hooks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import { GatewayContext } from "@/gateway/store";
-import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 
 /**
@@ -645,33 +644,5 @@ export function SubagentInlineTranscript({
         className="absolute left-0 top-0 bottom-0 w-5"
       />
     </div>
-  );
-}
-
-/**
- * Small chip shown above the thread that lets the operator switch between
- * "Inline subagents" (subagent transcripts auto-expanded inline in the parent
- * chat, the default) and "Parent only" (subagent activity collapsed behind a
- * pill — the original split-chat experience).
- */
-export function SubagentInlineToggle() {
-  const { showInline, toggle } = useSubagentInline();
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      className={`pointer-events-auto inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer border ${
-        showInline
-          ? "bg-brand-icon/10 text-brand-icon border-brand-icon/30 hover:bg-brand-icon/20"
-          : "bg-muted text-muted-foreground border-border hover:bg-muted/70"
-      }`}
-      title={
-        showInline
-          ? "Subagent chats are expanded inline in this thread. Click to collapse them — each subagent will be replaced by a small pill that opens its own chat when tapped."
-          : "Subagent chats are hidden behind pills. Click to expand them inline so you can read the back-and-forth without opening each subagent separately."
-      }
-    >
-      {showInline ? "Subagent chats: shown" : "Subagent chats: hidden"}
-    </button>
   );
 }

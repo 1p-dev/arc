@@ -1,0 +1,436 @@
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  Check,
+  GitFork,
+  Info,
+  Loader2,
+  MoreVertical,
+  Pencil,
+  Pin,
+} from "lucide-react";
+import { toast } from "sonner";
+import { cleanTitle, formatAge } from "@/components/session-helpers";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  parseAgentIdFromKey,
+  useSession,
+} from "@/contexts/SessionContext";
+import { useSubagentInline } from "@/contexts/SubagentInlineContext";
+import { useGateway } from "@/gateway/hooks";
+import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
+import {
+  renameSession,
+  useAgentList,
+  useSessionGroup,
+} from "@/monitors/hooks";
+import { NowContext } from "./contexts";
+
+interface SessionMeta {
+  agentId?: string;
+  createdAt?: string;
+  lastTextAt?: string;
+  messageCount?: number;
+  model?: string;
+  isPinned?: boolean;
+  pinLabel?: string;
+  title?: string;
+}
+
+interface ChatHeaderControlsProps {
+  sessionKey: string;
+}
+
+const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** Floating chat information and action controls. The parent Thread positions
+ * this at the top-right without reserving any space in the transcript. */
+export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
+  const navigate = useNavigate();
+  const gw = useGateway();
+  const now = useContext(NowContext);
+  const {
+    activeSession,
+    continueSession,
+    forkSession,
+    setChatTitle,
+  } = useSession();
+  const agents = useAgentList();
+  const { showInline, toggle: toggleSubagentChats } = useSubagentInline();
+  const group = useSessionGroup(sessionKey);
+
+  const [meta, setMeta] = useState<SessionMeta | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
+  const [forkBusy, setForkBusy] = useState(false);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const infoTriggerRef = useRef<HTMLButtonElement>(null);
+  const actionsTriggerRef = useRef<HTMLButtonElement>(null);
+  const panelHandoffRef = useRef<"info" | "actions" | null>(null);
+  const renameReturnFocusRef = useRef<HTMLElement | null>(null);
+  const sessionKeyRef = useRef(sessionKey);
+  sessionKeyRef.current = sessionKey;
+
+  const fetchSessionMeta = useCallback(() => {
+    gw.request("session_index.get", { sessionKey }).then((res) => {
+      if (sessionKeyRef.current !== sessionKey || !res.ok || !res.payload) return;
+      const next = (res.payload as { session?: SessionMeta }).session;
+      if (!next) return;
+      setMeta(next);
+      const rawTitle = next.title || next.pinLabel;
+      const title = rawTitle ? cleanTitle(rawTitle) : null;
+      if (activeSession?.key === sessionKey) setChatTitle(title);
+    }).catch(() => {});
+  }, [activeSession?.key, gw, sessionKey, setChatTitle]);
+
+  useEffect(() => {
+    fetchSessionMeta();
+  }, [fetchSessionMeta]);
+
+  useOrchestrationEvents(useCallback((event) => {
+    if (event.type === "session_index.updated" && event.entityId === sessionKey) {
+      fetchSessionMeta();
+    }
+  }, [fetchSessionMeta, sessionKey]));
+
+  useEffect(() => {
+    if (!renameOpen) return;
+    const frame = requestAnimationFrame(() => renameInputRef.current?.select());
+    return () => cancelAnimationFrame(frame);
+  }, [renameOpen]);
+
+  const title = cleanTitle(meta?.title || meta?.pinLabel || "") || "Untitled chat";
+  const agentId = meta?.agentId || parseAgentIdFromKey(sessionKey) || "main";
+  const agent = agents.find((entry) => entry.id === agentId);
+  const agentLabel = agent?.name || agent?.identity?.name || agent?.profile?.name || agentId;
+  const createdDate = useMemo(() => {
+    if (!meta?.createdAt) return null;
+    const timestamp = new Date(meta.createdAt);
+    return Number.isFinite(timestamp.getTime()) ? chatDateFormatter.format(timestamp) : null;
+  }, [meta?.createdAt]);
+  const lastMessageAt = meta?.lastTextAt || meta?.createdAt;
+  const lastMessageAge = useMemo(() => {
+    if (!lastMessageAt) return null;
+    const timestamp = new Date(lastMessageAt).getTime();
+    return Number.isFinite(timestamp)
+      ? formatAge(Math.max(0, now.getTime() - timestamp))
+      : null;
+  }, [lastMessageAt, now]);
+  const pinned = meta?.isPinned === true;
+  const activeKey = group?.activeKey;
+  const participatingAgentCount = useMemo(() => {
+    const ids = new Set<string>([agentId]);
+    for (const member of group?.members ?? []) {
+      if (member.agentId) ids.add(member.agentId);
+    }
+    return ids.size;
+  }, [agentId, group?.members]);
+  const hasSubagentChats = (group?.members ?? []).some(
+    (member) => member.parentKey === activeKey,
+  );
+
+  const startRename = useCallback((returnFocusTo: HTMLElement | null) => {
+    renameReturnFocusRef.current = returnFocusTo;
+    setRenameValue(title);
+    setActionsOpen(false);
+    setInfoOpen(false);
+    setRenameOpen(true);
+  }, [title]);
+
+  const confirmRename = useCallback(async () => {
+    const nextTitle = renameValue.trim();
+    if (!nextTitle || renameBusy) return;
+    setRenameBusy(true);
+    try {
+      const ok = await renameSession(gw, sessionKey, nextTitle);
+      if (!ok) {
+        toast.error("Could not rename chat");
+        return;
+      }
+      if (activeSession?.key === sessionKey) setChatTitle(nextTitle);
+      setMeta((current) => current ? { ...current, title: nextTitle } : { title: nextTitle });
+      setRenameOpen(false);
+    } catch (error) {
+      toast.error(`Could not rename chat: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      setRenameBusy(false);
+    }
+  }, [activeSession?.key, gw, renameBusy, renameValue, sessionKey, setChatTitle]);
+
+  const handlePin = useCallback(async () => {
+    if (pinBusy) return;
+    setPinBusy(true);
+    try {
+      const response = await gw.request(
+        pinned ? "session_index.unpin" : "session_index.pin",
+        pinned ? { sessionKey } : { sessionKey, label: title },
+      );
+      if (!response.ok) {
+        throw new Error(response.error?.message || `Could not ${pinned ? "unpin" : "pin"} chat`);
+      }
+      setMeta((current) => current ? { ...current, isPinned: !pinned } : { isPinned: !pinned });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPinBusy(false);
+    }
+  }, [gw, pinBusy, pinned, sessionKey, title]);
+
+  const handleFork = useCallback(async () => {
+    if (forkBusy) return;
+    setForkBusy(true);
+    try {
+      const result = await forkSession(sessionKey);
+      await continueSession(result.sessionKey);
+      navigate(`/chat/${result.sessionKey.replaceAll(":", "/")}`, { replace: true });
+      toast.success(`Forked chat (${result.messagesCopied} messages)`);
+    } catch (error) {
+      toast.error(`Fork failed: ${error instanceof Error ? error.message : String(error)}`);
+      setForkBusy(false);
+    }
+  }, [continueSession, forkBusy, forkSession, navigate, sessionKey]);
+
+  const triggerClass = "h-9 w-9 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:h-8 md:w-8";
+
+  return (
+    <div
+      data-testid="chat-header-controls"
+      className="pointer-events-auto flex items-center rounded-xl border border-border/70 bg-background/90 p-1 shadow-sm backdrop-blur-sm"
+    >
+      <Popover
+        open={infoOpen}
+        onOpenChange={(open) => {
+          setInfoOpen(open);
+          if (open) setActionsOpen(false);
+        }}
+      >
+        <PopoverTrigger asChild>
+          <Button
+            ref={infoTriggerRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={triggerClass}
+            aria-label="Chat information"
+            onPointerDownCapture={() => {
+              if (actionsOpen) panelHandoffRef.current = "info";
+            }}
+          >
+            <Info className="h-4 w-4" />
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          arrow
+          align="end"
+          aria-label="Chat information"
+          className="w-[min(19rem,calc(100vw-1.5rem))] p-0"
+          onCloseAutoFocus={(event) => {
+            if (panelHandoffRef.current !== "actions") return;
+            event.preventDefault();
+            panelHandoffRef.current = null;
+          }}
+        >
+          <div className="flex items-start gap-1 border-b border-border py-3 pl-4 pr-2">
+            <h2 className="min-w-0 flex-1 break-words pt-1 text-sm font-semibold leading-snug text-foreground">
+              {title}
+            </h2>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 shrink-0 text-muted-foreground hover:text-foreground"
+              onClick={() => startRename(infoTriggerRef.current)}
+              aria-label="Rename chat"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 px-4 py-3 text-xs">
+            <dt className="text-muted-foreground">Agent</dt>
+            <dd className="min-w-0 truncate text-right text-foreground" title={agentLabel}>{agentLabel}</dd>
+            {createdDate && (
+              <>
+                <dt className="text-muted-foreground">Created</dt>
+                <dd className="text-right text-foreground">
+                  <time dateTime={meta?.createdAt}>{createdDate}</time>
+                </dd>
+              </>
+            )}
+            <dt className="text-muted-foreground">Participating agents</dt>
+            <dd className="text-right tabular-nums text-foreground">{participatingAgentCount}</dd>
+            {lastMessageAge && (
+              <>
+                <dt className="text-muted-foreground">Last message</dt>
+                <dd className="text-right text-foreground">{lastMessageAge}</dd>
+              </>
+            )}
+            {typeof meta?.messageCount === "number" && (
+              <>
+                <dt className="text-muted-foreground">Messages</dt>
+                <dd className="text-right tabular-nums text-foreground">{meta.messageCount}</dd>
+              </>
+            )}
+            {meta?.model && (
+              <>
+                <dt className="text-muted-foreground">Model</dt>
+                <dd className="min-w-0 truncate text-right text-foreground" title={meta.model}>{meta.model}</dd>
+              </>
+            )}
+          </dl>
+        </PopoverContent>
+      </Popover>
+
+      <DropdownMenu
+        modal={false}
+        open={actionsOpen}
+        onOpenChange={(open) => {
+          setActionsOpen(open);
+          if (open) setInfoOpen(false);
+        }}
+      >
+        <DropdownMenuTrigger asChild>
+          <Button
+            ref={actionsTriggerRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={triggerClass}
+            aria-label="Chat actions"
+            onPointerDownCapture={() => {
+              if (infoOpen) panelHandoffRef.current = "actions";
+            }}
+          >
+            <MoreVertical className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          arrow
+          arrowPadding={4}
+          align="end"
+          className="w-[min(16rem,calc(100vw-1rem))]"
+          onCloseAutoFocus={(event) => {
+            if (panelHandoffRef.current !== "info") return;
+            event.preventDefault();
+            panelHandoffRef.current = null;
+          }}
+        >
+          <DropdownMenuItem onSelect={() => startRename(actionsTriggerRef.current)}>
+            <Pencil className="mr-2 h-4 w-4" />
+            Rename
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={forkBusy} onSelect={() => void handleFork()}>
+            {forkBusy
+              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              : <GitFork className="mr-2 h-4 w-4" />
+            }
+            Fork
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={pinBusy} onSelect={() => void handlePin()}>
+            {pinBusy
+              ? <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              : <Pin className={`mr-2 h-4 w-4 ${pinned ? "fill-current" : ""}`} />
+            }
+            {pinned ? "Unpin" : "Pin"}
+          </DropdownMenuItem>
+          {hasSubagentChats && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuCheckboxItem
+                checked={showInline}
+                onCheckedChange={toggleSubagentChats}
+                className="cursor-pointer whitespace-nowrap pl-2 [&>span:first-child]:hidden"
+              >
+                <span
+                  data-testid="subagent-chats-checkbox"
+                  aria-hidden="true"
+                  className={`mr-2 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                    showInline
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-muted/50 text-muted-foreground/40"
+                  }`}
+                >
+                  <Check className="h-3 w-3" />
+                </span>
+                <span>Subagent chats: {showInline ? "Shown" : "Hidden"}</span>
+              </DropdownMenuCheckboxItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <Dialog open={renameOpen} onOpenChange={(open) => !renameBusy && setRenameOpen(open)}>
+        <DialogContent
+          className="w-[min(26rem,calc(100vw-2rem))]"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            renameReturnFocusRef.current?.focus();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Rename chat</DialogTitle>
+            <DialogDescription>Choose a clear title for this conversation.</DialogDescription>
+          </DialogHeader>
+          <Input
+            ref={renameInputRef}
+            value={renameValue}
+            onChange={(event) => setRenameValue(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void confirmRename();
+              }
+            }}
+            aria-label="Chat title"
+            maxLength={64}
+          />
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={renameBusy} onClick={() => setRenameOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="button" disabled={renameBusy || !renameValue.trim()} onClick={() => void confirmRename()}>
+              {renameBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

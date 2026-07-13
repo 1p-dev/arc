@@ -105,8 +105,6 @@ interface ThreadProps {
    *  right-side user avatar (keeps the name), and prevents horizontal scroll.
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
-  /** Compact control attached to the top-left of the main chat surface. */
-  topLeft?: ReactNode;
   topRight?: ReactNode;
   /** Rendered in-flow directly above the composer (the agent-card slider). Its
    *  height changes (0 <-> N as cards appear/disappear) push the chat content
@@ -350,7 +348,6 @@ const Thread = ({
   placeholder,
   compact,
   squeezed,
-  topLeft,
   topRight,
   aboveComposer,
   onArtifactOpen,
@@ -767,13 +764,6 @@ const Thread = ({
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
     <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
-      {topLeft != null && (
-        <div className="relative z-20 flex max-w-[calc(100%_-_0.5rem)] shrink-0 self-start">
-          <div className="min-w-0">
-            {topLeft}
-          </div>
-        </div>
-      )}
       {topRight != null && (
         // Floats over the top-right of the chat. pointer-events-none so the
         // wrapper never absorbs clicks meant for the chat behind it -- only the

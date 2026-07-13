@@ -9,7 +9,6 @@ import {
 import type { AgentEntry } from "@/monitors/agents";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
-import { SubagentInlineToggle } from "@/components/chat/SubagentInline";
 import { loadSliderScroll, saveSliderScroll } from "@/lib/agentSliderScroll";
 
 /** Fixed slider height (px): card (~48) + vertical breathing room for the count
@@ -373,21 +372,4 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
       </div>
     </div>
   );
-}
-
-/**
- * The "Subagent chats: shown/hidden" inline toggle, floated at the top-right of
- * the chat. Only rendered once the active session has spawned at least one child
- * (so it doesn't clutter a plain chat that has no subagent transcripts).
- */
-export function SubagentInlineIndicator({
-  sessionKey,
-}: {
-  sessionKey: string | null | undefined;
-}) {
-  const group = useSessionGroup(sessionKey);
-  const activeKey = group?.activeKey;
-  const hasSubagents = (group?.members ?? []).some((m) => m.parentKey === activeKey);
-  if (!hasSubagents) return null;
-  return <SubagentInlineToggle />;
 }

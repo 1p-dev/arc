@@ -1,0 +1,330 @@
+/** @vitest-environment jsdom */
+
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, useLocation } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const SESSION_KEY = "agent:researcher:thread-1";
+const NOW = new Date("2026-07-13T12:00:00.000Z");
+
+const state = vi.hoisted(() => ({
+  agents: [{ id: "researcher", name: "Research Agent" }],
+  chatTitle: "Roadmap review",
+  continueSession: vi.fn(),
+  forkSession: vi.fn(),
+  gateway: { request: vi.fn() },
+  group: {
+    rootKey: "agent:researcher:thread-1",
+    activeKey: "agent:researcher:thread-1",
+    members: [] as Array<{
+      key: string;
+      agentId: string;
+      parentKey?: string;
+      childKeys: string[];
+      role: "root" | "child";
+      depth: number;
+    }>,
+  },
+  renameSession: vi.fn(),
+  setChatTitle: vi.fn(),
+  showInline: false,
+  toggleSubagentChats: vi.fn(),
+}));
+
+vi.mock("@/contexts/SessionContext", () => ({
+  parseAgentIdFromKey: () => "researcher",
+  useSession: () => ({
+    activeSession: { key: "agent:researcher:thread-1" },
+    chatTitle: state.chatTitle,
+    continueSession: state.continueSession,
+    forkSession: state.forkSession,
+    setChatTitle: state.setChatTitle,
+  }),
+}));
+
+vi.mock("@/contexts/SubagentInlineContext", () => ({
+  useSubagentInline: () => ({
+    showInline: state.showInline,
+    toggle: state.toggleSubagentChats,
+  }),
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+}));
+
+vi.mock("@/gateway/useOrchestrationEvents", () => ({
+  useOrchestrationEvents: () => undefined,
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  renameSession: state.renameSession,
+  useAgentList: () => state.agents,
+  useSessionGroup: () => state.group,
+}));
+
+import { ChatHeaderControls } from "@/components/assistant-ui/thread/ChatHeaderControls";
+import { NowContext } from "@/components/assistant-ui/thread/contexts";
+
+function LocationProbe() {
+  const location = useLocation();
+  return <output aria-label="Location">{location.pathname}</output>;
+}
+
+function renderControls({ withLocation = false }: { withLocation?: boolean } = {}) {
+  return render(
+    <MemoryRouter
+      initialEntries={["/chat/agent/researcher/thread-1"]}
+      future={{ v7_relativeSplatPath: true, v7_startTransition: true }}
+    >
+      <NowContext.Provider value={NOW}>
+        <ChatHeaderControls sessionKey={SESSION_KEY} />
+        {withLocation && <LocationProbe />}
+      </NowContext.Provider>
+    </MemoryRouter>,
+  );
+}
+
+async function waitForSessionMeta() {
+  await waitFor(() => {
+    expect(state.setChatTitle).toHaveBeenCalledWith("Roadmap review");
+  });
+}
+
+async function openActions() {
+  await act(async () => {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Chat actions" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    await Promise.resolve();
+  });
+  await screen.findByRole("menu");
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.chatTitle = "Roadmap review";
+  state.showInline = false;
+  state.group = {
+    rootKey: SESSION_KEY,
+    activeKey: SESSION_KEY,
+    members: [],
+  };
+
+  state.gateway.request.mockImplementation(async (method: string) => {
+    if (method === "session_index.get") {
+      return {
+        ok: true,
+        payload: {
+          session: {
+            agentId: "researcher",
+            createdAt: "2026-07-10T08:00:00.000Z",
+            lastTextAt: "2026-07-13T10:00:00.000Z",
+            messageCount: 8,
+            model: "openai/gpt-5",
+            title: "Roadmap review",
+          },
+        },
+      };
+    }
+    return { ok: true, payload: {} };
+  });
+  state.renameSession.mockImplementation(
+    async (gateway: typeof state.gateway, sessionKey: string, title: string) => {
+      const result = await gateway.request("session_index.setTitle", { sessionKey, title });
+      return result.ok === true;
+    },
+  );
+  state.forkSession.mockResolvedValue({
+    sessionKey: "agent:researcher:fork-42",
+    messagesCopied: 4,
+  });
+  state.continueSession.mockResolvedValue(undefined);
+
+  vi.stubGlobal("PointerEvent", MouseEvent);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback(performance.now());
+    return 1;
+  });
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("ChatHeaderControls", () => {
+  it("renders the two floating controls and shows the chat information", async () => {
+    state.group.members = [
+      {
+        key: "agent:writer:child-1",
+        agentId: "writer",
+        parentKey: SESSION_KEY,
+        childKeys: [],
+        role: "child",
+        depth: 1,
+      },
+    ];
+    renderControls();
+    await waitForSessionMeta();
+
+    const controls = screen.getByTestId("chat-header-controls");
+    expect(within(controls).getAllByRole("button")).toHaveLength(2);
+    const information = within(controls).getByRole("button", { name: "Chat information" });
+    const actions = within(controls).getByRole("button", { name: "Chat actions" });
+    expect(information).toHaveClass("rounded-full");
+    expect(information.querySelector("svg")).toHaveClass("lucide-info");
+    expect(actions.querySelector("svg")).toHaveClass("lucide-ellipsis-vertical");
+
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+
+    expect(await screen.findByRole("heading", { name: "Roadmap review" })).toBeInTheDocument();
+    expect(screen.getByText("Agent")).toBeInTheDocument();
+    expect(screen.getByText("Research Agent")).toBeInTheDocument();
+    const createdLabel = screen.getByText("Created");
+    expect(createdLabel.nextElementSibling?.querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2026-07-10T08:00:00.000Z",
+    );
+    expect(screen.getByText("Participating agents")).toBeInTheDocument();
+    expect(screen.getByText("2")).toBeInTheDocument();
+    expect(screen.getByText("Last message")).toBeInTheDocument();
+    expect(screen.getByText("2h ago")).toBeInTheDocument();
+  });
+
+  it("shows the core actions without a subagent action for a plain chat", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Fork" })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument();
+    expect(screen.queryByText(/Subagent chats:/)).not.toBeInTheDocument();
+  });
+
+  it("keeps chat information open when switching directly from the actions menu", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+
+    const information = screen.getByRole("button", { name: "Chat information" });
+    fireEvent.pointerDown(information, { button: 0, ctrlKey: false });
+    fireEvent.pointerUp(information, { button: 0, ctrlKey: false });
+    fireEvent.click(information);
+
+    expect(
+      await screen.findByRole("dialog", { name: "Chat information" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("keeps chat actions open when switching directly from chat information", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+    await screen.findByRole("dialog", { name: "Chat information" });
+
+    const actions = screen.getByRole("button", { name: "Chat actions" });
+    await act(async () => {
+      fireEvent.pointerDown(actions, { button: 0, ctrlKey: false });
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole("menu")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("dialog", { name: "Chat information" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("opens the shared rename dialog from the pencil beside the title", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    fireEvent.click(screen.getByRole("button", { name: "Chat information" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Rename chat" }));
+
+    expect(screen.getByRole("dialog", { name: "Rename chat" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Chat title" })).toHaveValue("Roadmap review");
+  });
+
+  it.each([
+    { showInline: false, label: "Subagent chats: Hidden" },
+    { showInline: true, label: "Subagent chats: Shown" },
+  ])("shows and toggles the shared $label action", async ({ showInline, label }) => {
+    state.showInline = showInline;
+    state.group.members = [
+      {
+        key: "agent:writer:child-1",
+        agentId: "writer",
+        parentKey: SESSION_KEY,
+        childKeys: [],
+        role: "child",
+        depth: 1,
+      },
+    ];
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+
+    const toggle = screen.getByRole("menuitemcheckbox", { name: label });
+    expect(toggle).toHaveAttribute("aria-checked", String(showInline));
+    expect(toggle).toHaveClass("cursor-pointer", "whitespace-nowrap");
+    expect(screen.getByTestId("subagent-chats-checkbox")).toHaveClass(
+      showInline ? "bg-primary" : "bg-muted/50",
+    );
+    fireEvent.click(toggle);
+
+    expect(state.toggleSubagentChats).toHaveBeenCalledTimes(1);
+  });
+
+  it("renames the chat through the shared session_index helper", async () => {
+    renderControls();
+    await waitForSessionMeta();
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+
+    expect(screen.getByRole("dialog", { name: "Rename chat" })).toBeInTheDocument();
+    const input = screen.getByRole("textbox", { name: "Chat title" });
+    expect(input).toHaveValue("Roadmap review");
+    fireEvent.change(input, { target: { value: "Renamed roadmap" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(state.renameSession).toHaveBeenCalledWith(
+        state.gateway,
+        SESSION_KEY,
+        "Renamed roadmap",
+      );
+    });
+    expect(state.gateway.request).toHaveBeenCalledWith("session_index.setTitle", {
+      sessionKey: SESSION_KEY,
+      title: "Renamed roadmap",
+    });
+  });
+
+  it("forks, continues and navigates to the new chat", async () => {
+    renderControls({ withLocation: true });
+    await waitForSessionMeta();
+    await openActions();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fork" }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Location")).toHaveTextContent(
+        "/chat/agent/researcher/fork-42",
+      );
+    });
+    expect(state.forkSession).toHaveBeenCalledWith(SESSION_KEY);
+    expect(state.continueSession).toHaveBeenCalledWith("agent:researcher:fork-42");
+    expect(state.forkSession.mock.invocationCallOrder[0]).toBeLessThan(
+      state.continueSession.mock.invocationCallOrder[0],
+    );
+  });
+});
