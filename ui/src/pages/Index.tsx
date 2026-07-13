@@ -7,6 +7,7 @@ import { useParams, useNavigate, useSearchParams, useLocation } from "react-rout
 import type { ChatKickoffState } from "@/lib/chatKickoff";
 import { isWelcomeSessionKey, WELCOME_KICKOFF } from "@/lib/welcomeSession";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
+import { ChatTitleBadge } from "@/components/assistant-ui/thread/ChatTitleBadge";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor } from "@/monitors/hooks";
@@ -1290,6 +1291,7 @@ export default function Dashboard() {
           key={runtimeKey}
           agentName={effectiveAgentId}
           sessionKey={renderSessionKey}
+          threadTopLeft={renderSessionKey ? <ChatTitleBadge /> : undefined}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}

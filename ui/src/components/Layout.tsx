@@ -1,10 +1,8 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Cog, ChevronLeft, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
-import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
+import { Search, ArrowLeft, SlidersHorizontal, Check, X, Bot, Cog, ChevronLeft, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
+import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useAgentList, usePinnedSessions, renameSession, useSystemResources } from "@/monitors/hooks";
+import { useAgentList, useSystemResources } from "@/monitors/hooks";
 import { isStale } from "@/monitors/system-resources";
-import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
-import { formatAge, cleanTitle } from "@/components/session-helpers";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, clearAccountCooldown, type HeaderStats, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
 import type { ProviderAccountCooldown } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -18,7 +16,6 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
 import { colorToHslTriplet } from "@/lib/brand-color";
 import { setPendingChatPrompt } from "@/lib/pendingChatPrompt";
-import { GatewayContext } from "@/gateway/store";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
 import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorner";
@@ -1576,11 +1573,6 @@ export default function Layout() {
   };
 
   const {
-    activeSession,
-    chatTitle,
-    setChatTitle,
-  } = useSession();
-  const {
     settings: siteSettings,
     initials,
     derivedAvatarUrl,
@@ -1719,79 +1711,7 @@ export default function Layout() {
     const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     return luminance < 0.72;
   }, [siteSettings.topbarColor]);
-  const gw = useContext(GatewayContext);
-  const { pins, pin, unpin } = usePinnedSessions();
-  const pinnedKeys = useMemo(() => new Set(pins.map((p) => p.sessionKey)), [pins]);
-
-  // Fetch title + metadata from session_index whenever the active session changes.
-  const [chatDate, setChatDate] = useState<string | null>(null);
-  const fetchSessionMeta = useCallback(() => {
-    if (!activeSession?.key) { setChatDate(null); return; }
-    gw.request("session_index.get", { sessionKey: activeSession.key }).then((res) => {
-      if (res.ok && res.payload) {
-        const row = (res.payload as { session?: { title?: string; pinLabel?: string; updatedAt?: string; lastTextAt?: string; createdAt?: string } }).session;
-        if (row) {
-          const rawTitle = row.title || row.pinLabel;
-          const title = rawTitle ? cleanTitle(rawTitle) : null;
-          if (title) setChatTitle(title);
-          // Prefer lastTextAt (actual message time) over updatedAt (bumped by any metadata write)
-          setChatDate(row.lastTextAt || row.createdAt || null);
-        }
-      }
-    }).catch(() => {});
-  }, [activeSession?.key, gw, setChatTitle]);
-
-  useEffect(() => { fetchSessionMeta(); }, [fetchSessionMeta]);
-
-  // Refresh title when session_index emits an update (rename, auto-title, pin label change).
-  useOrchestrationEvents(useCallback((event) => {
-    if (event.type === "session_index.updated") fetchSessionMeta();
-  }, [fetchSessionMeta]));
-
   const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
-
-  // Pin spinner state -- stays true until pinnedKeys actually changes
-  const [pinBusy, setPinBusy] = useState(false);
-  const pinBusyRef = useRef(false);
-  useEffect(() => {
-    if (pinBusyRef.current) {
-      pinBusyRef.current = false;
-      setPinBusy(false);
-    }
-  }, [pinnedKeys]);
-
-  // Inline rename state for chat header
-  const [renamingChat, setRenamingChat] = useState(false);
-  const [renameValue, setRenameValue] = useState("");
-  const renameInputRef = useRef<HTMLInputElement>(null);
-  const renameCancelledRef = useRef(false);
-
-  const startRenameChat = useCallback(() => {
-    renameCancelledRef.current = false;
-    setRenameValue(chatTitle || "");
-    setRenamingChat(true);
-    setTimeout(() => renameInputRef.current?.focus(), 50);
-  }, [chatTitle]);
-
-  const confirmRenameChat = useCallback(() => {
-    const trimmed = renameValue.trim();
-    if (trimmed && activeSession) {
-      setChatTitle(trimmed);
-      void renameSession(gw, activeSession.key, trimmed);
-    }
-    setRenamingChat(false);
-  }, [renameValue, activeSession, gw, setChatTitle]);
-
-  const cancelRenameChat = useCallback(() => {
-    renameCancelledRef.current = true;
-    setRenamingChat(false);
-  }, []);
-
-  const handleRenameBlur = useCallback(() => {
-    if (!renameCancelledRef.current) {
-      confirmRenameChat();
-    }
-  }, [confirmRenameChat]);
 
   const searchScopeTitles: Record<string, string> = {
     agents: "Search Agents",
@@ -1827,31 +1747,40 @@ export default function Layout() {
   const isOnSearch = location.pathname === "/search";
   const path = location.pathname;
 
-  // ── Centred-search overflow guard ────────────────────────────────────
-  // The search pill is absolutely centred, so a crowded right icon cluster
-  // (or a long left title) can slide underneath it. Measure both clusters
-  // and size the centred slot to the gap that clears BOTH sides; when even
-  // a minimum-usable input doesn't fit, collapse the pill to the search
-  // icon (the same one the <lg breakpoint uses). Never collapse on /search
-  // itself -- the header input IS the page's query field there.
+  // ── Main-content-centred search overflow guard ───────────────────────
+  // The search pill sits in the header but follows the centre of <main>, not
+  // the viewport. Measure the live main bounds so sidebar resizing/collapse
+  // and site-assist squeeze stay aligned, then cap the pill to the clear space
+  // between the left and right header clusters.
   const SEARCH_MIN_PX = 180;
   const SEARCH_MAX_PX = 320; // matches the pill's max-w-xs cap
   const topbarHeaderRef = useRef<HTMLElement>(null);
   const topbarLeftRef = useRef<HTMLDivElement>(null);
   const topbarRightRef = useRef<HTMLDivElement>(null);
+  const mainContentRef = useRef<HTMLElement>(null);
   const [searchSlotPx, setSearchSlotPx] = useState<number | null>(null);
-  useEffect(() => {
+  const [searchCenterPx, setSearchCenterPx] = useState<number | null>(null);
+  useLayoutEffect(() => {
     const header = topbarHeaderRef.current;
     const left = topbarLeftRef.current;
     const right = topbarRightRef.current;
-    if (!header || !left || !right) return;
+    const main = mainContentRef.current;
+    if (!header || !left || !right || !main) return;
     const measure = () => {
       const h = header.getBoundingClientRect();
-      if (h.width === 0) return;
+      const m = main.getBoundingClientRect();
+      if (h.width === 0 || m.width === 0) return;
       const leftEdge = left.getBoundingClientRect().right - h.left;
-      const rightEdge = h.right - right.getBoundingClientRect().left;
+      const rightEdge = right.getBoundingClientRect().left - h.left;
+      const center = Math.round(m.left - h.left + m.width / 2);
       const GAP = 16; // breathing room between the pill and each cluster
-      const available = Math.max(0, Math.floor(h.width - 2 * (Math.max(leftEdge, rightEdge) + GAP)));
+      const available = Math.max(
+        0,
+        Math.floor(2 * Math.min(center - leftEdge - GAP, rightEdge - center - GAP)),
+      );
+      setSearchCenterPx((prev) => (
+        prev !== null && Math.abs(prev - center) < 2 ? prev : center
+      ));
       // Re-render this (large) component only for changes that matter:
       // ignore sub-8px jitter unless it crosses the collapse threshold or
       // the max-width cap (the two boundaries that change what renders).
@@ -1880,6 +1809,7 @@ export default function Layout() {
     ro.observe(header);
     ro.observe(left);
     ro.observe(right);
+    ro.observe(main);
     return () => {
       window.clearTimeout(timer);
       ro.disconnect();
@@ -2070,73 +2000,7 @@ export default function Layout() {
               </button>
             )}
             <div className="flex items-center gap-2 min-w-0">
-              {isChatRoute && chatTitle ? (
-                <div className="flex h-10 min-w-0 max-w-[160px] items-center gap-1 rounded-xl bg-[hsl(var(--brand-950)/0.9)] px-1.5 text-white shadow-sm sm:max-w-[260px]">
-                  {activeSession && (
-                    <button
-                      disabled={pinBusy}
-                      onClick={() => {
-                        const key = activeSession.key;
-                        setPinBusy(true);
-                        pinBusyRef.current = true;
-                        void (pinnedKeys.has(key) ? unpin(key) : pin(key, chatTitle));
-                      }}
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded transition-colors hover:bg-white/15 ${
-                        pinBusy ? "opacity-60" : pinnedKeys.has(activeSession.key) ? "text-white" : "text-white/70 hover:text-white"
-                      }`}
-                      title={pinnedKeys.has(activeSession.key) ? "Unpin" : "Pin"}
-                    >
-                      {pinBusy
-                        ? <Loader2 className="w-4 h-4 animate-spin" />
-                        : <Pin className={`w-4 h-4 ${pinnedKeys.has(activeSession.key) ? "fill-current" : ""}`} />
-                      }
-                    </button>
-                  )}
-                  {renamingChat ? (
-                    <div className="flex min-w-0 items-center gap-1">
-                      <input
-                        ref={renameInputRef}
-                        value={renameValue}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") { e.preventDefault(); confirmRenameChat(); }
-                          else if (e.key === "Escape") cancelRenameChat();
-                        }}
-                        onBlur={handleRenameBlur}
-                        className="min-w-0 max-w-[150px] rounded bg-white/10 px-2 py-0.5 text-sm font-semibold text-white outline-none focus:ring-1 focus:ring-white/70"
-                        maxLength={64}
-                      />
-                      <button
-                        onMouseDown={(e) => { e.preventDefault(); confirmRenameChat(); }}
-                        className="shrink-0 text-white/80 hover:text-white"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onMouseDown={(e) => { e.preventDefault(); cancelRenameChat(); }}
-                        className="shrink-0 text-white/80 hover:text-white"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="min-w-0 pr-1">
-                      <button
-                        onClick={startRenameChat}
-                        className="block max-w-[110px] truncate text-sm font-semibold leading-tight text-white transition-opacity hover:opacity-80 sm:max-w-[200px]"
-                        title="Click to rename"
-                      >
-                        {chatTitle}
-                      </button>
-                      {chatDate && (
-                        <p className="truncate text-[11px] leading-tight text-white">
-                          {formatAge(Date.now() - new Date(chatDate).getTime())}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ) : isOnSearch ? (
+              {isOnSearch ? (
                 /*
                  * /search: keep the inline search input on mobile (so users
                  * on a phone still get a keyboard surface) AND whenever the
@@ -2164,19 +2028,21 @@ export default function Layout() {
                   removed from the topbar per operator feedback — the
                   sidebar's active nav item already shows what page you're
                   on, so the title was redundant and stole horizontal
-                  space the logo wants. Chat-route title + pin + back
-                  arrows above are kept because they're functional, not
-                  decorative.
+                  space the logo wants. Chat title controls live on the chat
+                  surface itself; detail-page back buttons remain above.
                 */}
             </div>
           </div>
-          {/* Centred search -- absolutely positioned so left/right items can't
-              push it. Its width is capped to the measured gap that clears both
-              clusters (searchSlotPx); when even a minimum-usable input can't
-              fit it collapses to the icon button below. */}
+          {/* The search stays in the header while following the measured centre
+              of the main content column. Its width remains collision-capped. */}
           <div
-            className={`absolute left-1/2 -translate-x-1/2 max-w-xs pointer-events-none transition-[width] duration-200 ease-out ${searchSlotPx === null ? "w-full" : ""} ${searchCollapsed ? "hidden" : ""}`}
-            style={searchSlotPx === null ? undefined : { width: Math.min(SEARCH_MAX_PX, Math.max(SEARCH_MIN_PX, searchSlotPx)) }}
+            className={`absolute -translate-x-1/2 max-w-xs pointer-events-none transition-[left,width] duration-200 ease-out ${searchSlotPx === null ? "w-full" : ""} ${searchCollapsed ? "hidden" : ""}`}
+            style={{
+              left: searchCenterPx ?? "50%",
+              width: searchSlotPx === null
+                ? undefined
+                : Math.min(SEARCH_MAX_PX, Math.max(SEARCH_MIN_PX, searchSlotPx)),
+            }}
           >
             <div className="pointer-events-auto mx-auto">
               {/* Full input on lg+, hidden below */}
@@ -2314,6 +2180,7 @@ export default function Layout() {
           </div>
         )}
         <main
+          ref={mainContentRef}
           // Site-assist fallback marker: every routed page advertises its
           // resolved title, so the assistant can locate the operator even on
           // pages without an assist definition.
