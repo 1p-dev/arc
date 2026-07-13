@@ -1,15 +1,4 @@
-import {
-  createHash,
-  createPrivateKey,
-  createPublicKey,
-  generateKeyPairSync,
-  randomUUID,
-  sign,
-} from "node:crypto";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import WebSocket from "ws";
+import { GatewayClient } from "openclaw/plugin-sdk/gateway-runtime";
 
 type SubagentRunRequest = {
   sessionKey: string;
@@ -133,14 +122,8 @@ export async function connectGatewayClient(params: {
 }
 
 export class LoopbackGatewayClient {
-  private ws: WebSocket | null = null;
+  private client: GatewayClient | null = null;
   private connected = false;
-  private pending = new Map<string, {
-    resolve: (value: unknown) => void;
-    reject: (error: Error) => void;
-    timer: ReturnType<typeof setTimeout> | null;
-    method: string;
-  }>();
 
   constructor(private readonly options: {
     url: string;
@@ -150,203 +133,59 @@ export class LoopbackGatewayClient {
 
   connect(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(this.options.url);
-      this.ws = ws;
       let settled = false;
-      const connectId = randomUUID();
+      let timer: ReturnType<typeof setTimeout> | null = null;
       const finish = (err?: Error) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
-        if (err) reject(err);
-        else resolve();
+        if (timer) clearTimeout(timer);
+        if (err) {
+          this.client?.stop();
+          reject(err);
+          return;
+        }
+        this.connected = true;
+        resolve();
       };
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         finish(new Error("loopback gateway client connect timed out"));
-        this.close();
       }, this.options.requestTimeoutMs);
 
-      ws.on("open", () => undefined);
-      ws.on("error", (err) => finish(err instanceof Error ? err : new Error(String(err))));
-      ws.on("close", (code, reason) => {
-        this.connected = false;
-        const error = new Error(`loopback gateway closed: ${code} ${reason.toString()}`.trim());
-        if (!settled) finish(error);
-        for (const [id, req] of this.pending.entries()) {
-          if (req.timer) clearTimeout(req.timer);
-          req.reject(error);
-          this.pending.delete(id);
-        }
-      });
-      ws.on("message", (data) => {
-        let frame: any;
-        try {
-          frame = JSON.parse(data.toString());
-        } catch {
-          return;
-        }
-        if (frame?.type === "event" && frame.event === "connect.challenge") {
-          const nonce = typeof frame.payload?.nonce === "string" ? frame.payload.nonce : "";
-          this.sendConnect(connectId, nonce);
-          return;
-        }
-        if (frame?.type === "res" && frame.id === connectId) {
-          if (!frame.ok) {
-            const detail = frame.error?.details ? ` ${JSON.stringify(frame.error.details)}` : "";
-            finish(new Error(`${frame.error?.message ?? "loopback gateway connect failed"}${detail}`));
-            return;
+      // GatewayClient owns the canonical <state>/identity/device.json identity,
+      // current signature protocol, and device-token persistence. Keeping those
+      // responsibilities here previously created a second "node" system device.
+      this.client = new GatewayClient({
+        url: this.options.url,
+        token: this.options.token, // secret-scan-ok
+        requestTimeoutMs: this.options.requestTimeoutMs,
+        clientName: "gateway-client",
+        clientVersion: "0.1.0",
+        platform: "node",
+        mode: "backend",
+        role: "operator",
+        scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals"],
+        caps: ["tool-events"],
+        onHelloOk: () => finish(),
+        onConnectError: (err) => finish(err),
+        onClose: (code, reason) => {
+          this.connected = false;
+          if (!settled) {
+            finish(new Error(`loopback gateway closed: ${code} ${reason}`.trim()));
           }
-          this.connected = true;
-          finish();
-          return;
-        }
-        if (frame?.type === "res" && frame.id) {
-          this.handleResponse(frame);
-        }
+        },
       });
+      this.client.start();
     });
   }
 
   request<T>(method: string, params: Record<string, unknown> = {}, opts: { timeoutMs?: number | null } = {}): Promise<T> {
-    if (!this.connected) throw new Error("loopback gateway is not connected");
-    const id = randomUUID();
-    return new Promise<T>((resolve, reject) => {
-      const timeoutMs = opts.timeoutMs === null ? null : opts.timeoutMs ?? this.options.requestTimeoutMs;
-      const timer = timeoutMs == null
-        ? null
-        : setTimeout(() => {
-            this.pending.delete(id);
-            reject(new Error(`loopback gateway request timed out: ${method}`));
-          }, timeoutMs);
-      this.pending.set(id, {
-        resolve: resolve as (value: unknown) => void,
-        reject,
-        timer,
-        method,
-      });
-      this.ws?.send(JSON.stringify({ type: "req", id, method, params }));
-    });
+    if (!this.connected || !this.client) throw new Error("loopback gateway is not connected");
+    return this.client.request<T>(method, params, opts);
   }
 
   close(): void {
-    try {
-      this.ws?.close();
-    } catch {
-      // Best effort.
-    }
-    this.ws = null;
+    this.client?.stop();
+    this.client = null;
     this.connected = false;
   }
-
-  private sendConnect(id: string, nonce: string): void {
-    this.ws?.send(JSON.stringify({
-      type: "req",
-      id,
-      method: "connect",
-      params: {
-        minProtocol: 3,
-        maxProtocol: 3,
-        client: {
-          id: "gateway-client",
-          version: "0.1.0",
-          platform: "node",
-          mode: "backend",
-        },
-        role: "operator",
-        scopes: ["operator.admin", "operator.read", "operator.write", "operator.approvals"],
-        caps: ["tool-events"],
-        auth: this.options.token ? { token: this.options.token } : {},
-        device: createDeviceAuth(this.options.token ?? "", nonce),
-      },
-    }));
-  }
-
-  private handleResponse(frame: any): void {
-    const req = this.pending.get(frame.id);
-    if (!req) return;
-    if (req.timer) clearTimeout(req.timer);
-    this.pending.delete(frame.id);
-    if (frame.ok) {
-      req.resolve(frame.payload);
-      return;
-    }
-    req.reject(new Error(frame.error?.message ?? `gateway error: ${req.method}`));
-  }
-}
-
-const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
-
-type StoredDeviceIdentity = {
-  deviceId: string;
-  publicKey: string;
-  privateKeyPem: string;
-};
-
-function loadOrCreateDeviceIdentity(): StoredDeviceIdentity {
-  const filePath = process.env.FLOWDOWN_AGENT_DEVICE_IDENTITY_PATH?.trim()
-    || path.join(os.homedir(), ".openclaw", "flowdown-runtime-device.json");
-  try {
-    const stored = JSON.parse(fs.readFileSync(filePath, "utf8")) as StoredDeviceIdentity;
-    if (stored.deviceId && stored.publicKey && stored.privateKeyPem) return stored;
-  } catch {
-    // Missing or invalid; replace below.
-  }
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  const publicKeyPem = publicKey.export({ type: "spki", format: "pem" }).toString();
-  const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
-  const publicKeyRaw = derivePublicKeyRaw(publicKeyPem);
-  const deviceId = createHash("sha256").update(publicKeyRaw).digest("hex");
-  const identity = {
-    deviceId,
-    publicKey: base64UrlEncode(publicKeyRaw),
-    privateKeyPem,
-  };
-  try {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(identity, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
-  } catch {
-    // The in-memory identity can still work for this process.
-  }
-  return identity;
-}
-
-function createDeviceAuth(token: string, nonce: string): Record<string, unknown> {
-  const identity = loadOrCreateDeviceIdentity();
-  const signedAt = Date.now();
-  const payload = [
-    "v2",
-    identity.deviceId,
-    "gateway-client",
-    "backend",
-    "operator",
-    "operator.admin,operator.read,operator.write,operator.approvals",
-    String(signedAt),
-    token,
-    nonce,
-  ].join("|");
-  const key = createPrivateKey(identity.privateKeyPem);
-  const signature = sign(null, Buffer.from(payload, "utf8"), key);
-  return {
-    id: identity.deviceId,
-    publicKey: identity.publicKey,
-    signature: base64UrlEncode(signature),
-    signedAt,
-    nonce,
-  };
-}
-
-function derivePublicKeyRaw(publicKeyPem: string): Buffer {
-  const key = createPublicKey(publicKeyPem);
-  const spki = key.export({ type: "spki", format: "der" });
-  if (
-    spki.length === ED25519_SPKI_PREFIX.length + 32 &&
-    spki.subarray(0, ED25519_SPKI_PREFIX.length).equals(ED25519_SPKI_PREFIX)
-  ) {
-    return spki.subarray(ED25519_SPKI_PREFIX.length);
-  }
-  return spki;
-}
-
-function base64UrlEncode(buf: Buffer): string {
-  return buf.toString("base64").replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
 }
