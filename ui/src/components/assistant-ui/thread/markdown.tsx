@@ -71,9 +71,12 @@ const InlineCode = ({ children }: { children: ReactNode }) => {
       >
         {children}
       </code>
+      {/* select-none keeps this label out of a normal text selection --
+          otherwise dragging across the message sweeps "Click to copy" into
+          the clipboard even though it's visually hidden (opacity-0). */}
       <span
         role="tooltip"
-        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-10 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/inline-code:opacity-100 group-focus-within/inline-code:opacity-100 transition-opacity"
+        className="select-none pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-10 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/inline-code:opacity-100 group-focus-within/inline-code:opacity-100 transition-opacity"
       >
         {copied ? "Copied!" : "Click to copy"}
       </span>
@@ -118,9 +121,10 @@ const CodeBlock = ({ children, className, ...rest }: HTMLAttributes<HTMLPreEleme
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
       </span>
+      {/* select-none: exclude the label from a normal drag-select + copy. */}
       <span
         role="tooltip"
-        className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
+        className="select-none pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-xl border border-border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm opacity-0 group-hover/code:opacity-100 group-focus-visible/code:opacity-100 transition-opacity"
       >
         {tooltip}
       </span>
