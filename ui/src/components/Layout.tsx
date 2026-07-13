@@ -1465,7 +1465,7 @@ export default function Layout() {
   // icon (the same one the <lg breakpoint uses). Never collapse on /search
   // itself -- the header input IS the page's query field there.
   const SEARCH_MIN_PX = 180;
-  const SEARCH_MAX_PX = 384; // matches the pill's max-w-sm cap
+  const SEARCH_MAX_PX = 320; // matches the pill's max-w-xs cap
   const topbarHeaderRef = useRef<HTMLElement>(null);
   const topbarLeftRef = useRef<HTMLDivElement>(null);
   const topbarRightRef = useRef<HTMLDivElement>(null);
@@ -1851,7 +1851,7 @@ export default function Layout() {
               clusters (searchSlotPx); when even a minimum-usable input can't
               fit it collapses to the icon button below. */}
           <div
-            className={`absolute left-1/2 -translate-x-1/2 max-w-sm pointer-events-none transition-[width] duration-200 ease-out ${searchSlotPx === null ? "w-full" : ""} ${searchCollapsed ? "hidden" : ""}`}
+            className={`absolute left-1/2 -translate-x-1/2 max-w-xs pointer-events-none transition-[width] duration-200 ease-out ${searchSlotPx === null ? "w-full" : ""} ${searchCollapsed ? "hidden" : ""}`}
             style={searchSlotPx === null ? undefined : { width: Math.min(SEARCH_MAX_PX, Math.max(SEARCH_MIN_PX, searchSlotPx)) }}
           >
             <div className="pointer-events-auto mx-auto">
