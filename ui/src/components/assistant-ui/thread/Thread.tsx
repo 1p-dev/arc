@@ -763,7 +763,7 @@ const Thread = ({
     <HiddenSystemNoticesContext.Provider value={hiddenSystemNotices ?? NO_HIDDEN_NOTICES}>
     <NowProvider>
     <ThreadPrimitive.Root className="flex flex-col h-full">
-    <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center border-2 border-transparent data-[dragging]:border-dashed data-[dragging]:border-primary/40 transition-colors">
+    <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
       {topRight != null && (
         // Floats over the top-right of the chat. pointer-events-none so the
         // wrapper never absorbs clicks meant for the chat behind it -- only the
