@@ -4,6 +4,7 @@ import {
   listProjects,
   resolveProjectIdByIdOrName,
   updateProject,
+  type ProjectAvatar,
 } from "../projects.js";
 
 function required(value: unknown, error: string): string {
@@ -11,12 +12,22 @@ function required(value: unknown, error: string): string {
   return value.trim();
 }
 
+function avatarInput(raw: Record<string, unknown>): ProjectAvatar | undefined {
+  if (!("avatar_kind" in raw) && !("avatar_value" in raw)) return undefined;
+  const kind = required(raw.avatar_kind, "project_avatar_kind_required");
+  if (kind === "default" || kind === "initials") return { kind };
+  if (kind === "icon") {
+    return { kind, value: required(raw.avatar_value, "project_avatar_value_required") };
+  }
+  throw new Error("invalid_project_avatar_kind");
+}
+
 export function createProjectAdminTool() {
   return {
     name: "project_admin",
     label: "Manage Projects",
     description:
-      "Create, rename, describe, or delete projects. Operator-only. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default Project. Default Project itself cannot be renamed or deleted.",
+      "Create, rename, describe, set an avatar for, or delete projects. Operator-only. Delete is the final step after an inspected, explicitly confirmed migration/deletion plan; remaining orphaned members and chats move to Default Project. Default Project itself cannot be renamed or deleted.",
     parameters: {
       type: "object",
       properties: {
@@ -24,6 +35,15 @@ export function createProjectAdminTool() {
         project: { type: "string", description: "Project id or exact name for update/delete." },
         name: { type: "string", description: "Name for create, or replacement name for update." },
         description: { type: "string", description: "Description for create/update. Blank clears it." },
+        avatar_kind: {
+          type: "string",
+          enum: ["default", "icon", "initials"],
+          description: "Avatar style for create/update. Uploaded images are selected through the Manage Project UI.",
+        },
+        avatar_value: {
+          type: "string",
+          description: "Required for icon avatars: a local lucide:<name> or Iconify mdi:/ph:/tabler: icon id.",
+        },
       },
       required: ["action"],
     },
@@ -31,19 +51,23 @@ export function createProjectAdminTool() {
       try {
         const action = required(raw.action, "project_action_required");
         if (action === "create") {
+          const avatar = avatarInput(raw);
           const project = createProject({
             name: required(raw.name, "project_name_required"),
             description: typeof raw.description === "string" ? raw.description : null,
+            ...(avatar ? { avatar } : {}),
           });
           return { content: [{ type: "text" as const, text: JSON.stringify({ project }, null, 2) }] };
         }
         const projectId = resolveProjectIdByIdOrName(required(raw.project, "project_id_required"));
         if (action === "update") {
+          const avatar = avatarInput(raw);
           const project = updateProject(projectId, {
             ...(typeof raw.name === "string" ? { name: raw.name } : {}),
             ...(raw.description === null || typeof raw.description === "string"
               ? { description: raw.description as string | null }
               : {}),
+            ...(avatar ? { avatar } : {}),
           });
           return { content: [{ type: "text" as const, text: JSON.stringify({ project }, null, 2) }] };
         }

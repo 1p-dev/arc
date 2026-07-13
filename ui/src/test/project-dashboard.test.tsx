@@ -10,6 +10,9 @@ const state = vi.hoisted(() => ({
   unlinkEntity: vi.fn(),
   listProjectLinks: vi.fn(),
   updateProject: vi.fn(),
+  setProjectAvatar: vi.fn(),
+  uploadProjectAvatar: vi.fn(),
+  searchProjectAvatarIcons: vi.fn(),
   refreshProjects: vi.fn(),
   openWithPrompt: vi.fn(),
   projects: [] as Array<Record<string, unknown>>,
@@ -65,6 +68,9 @@ vi.mock("@/monitors/projects", async () => {
     listProjectLinks: state.listProjectLinks,
     reconcileProjectEntities: vi.fn().mockResolvedValue(undefined),
     updateProject: state.updateProject,
+    setProjectAvatar: state.setProjectAvatar,
+    uploadProjectAvatar: state.uploadProjectAvatar,
+    searchProjectAvatarIcons: state.searchProjectAvatarIcons,
   };
 });
 
@@ -74,6 +80,7 @@ const project = {
   id: "project-1",
   name: "Client Launch",
   description: "Launch work",
+  avatar: { kind: "default" as const },
   createdAt: "2026-07-11T00:00:00.000Z",
   updatedAt: "2026-07-12T00:00:00.000Z",
   counts: {
@@ -144,6 +151,9 @@ beforeEach(() => {
   state.unlinkEntity.mockResolvedValue(undefined);
   state.refreshProjects.mockResolvedValue(undefined);
   state.updateProject.mockResolvedValue(project);
+  state.setProjectAvatar.mockResolvedValue(project);
+  state.uploadProjectAvatar.mockResolvedValue(project);
+  state.searchProjectAvatarIcons.mockResolvedValue([]);
   state.projects = [project, defaultProject];
 });
 
@@ -274,7 +284,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("opens header editors on double-click and keeps only one open", () => {
-    renderDashboard();
+    renderDashboard("/project/manage");
 
     fireEvent.doubleClick(screen.getByRole("heading", { name: project.name }));
     expect(screen.getByLabelText("Project name")).toBeInTheDocument();
@@ -290,8 +300,25 @@ describe("ProjectDashboard", () => {
     expect(screen.getByLabelText("Project name")).toBeInTheDocument();
   });
 
+  it.each(["/project", "/project/advanced"])(
+    "keeps project editing controls off %s",
+    (route) => {
+      renderDashboard(route);
+
+      expect(
+        screen.queryByRole("button", { name: "Change project avatar" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Edit project name" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Edit project description" }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it("keeps the Default Project name immutable while allowing description editing", () => {
-    renderDashboard("/project", defaultProject);
+    renderDashboard("/project/manage", defaultProject);
 
     const heading = screen.getByRole("heading", { name: "Default Project" });
     expect(screen.queryByRole("button", { name: "Edit project name" })).not.toBeInTheDocument();
@@ -303,7 +330,7 @@ describe("ProjectDashboard", () => {
   });
 
   it("saves inline project name and description changes", async () => {
-    renderDashboard();
+    renderDashboard("/project/manage");
 
     fireEvent.doubleClick(screen.getByRole("heading", { name: project.name }));
     fireEvent.change(screen.getByLabelText("Project name"), {
@@ -335,6 +362,47 @@ describe("ProjectDashboard", () => {
       ),
     );
     expect(state.refreshProjects).toHaveBeenCalledTimes(2);
+  });
+
+  it("searches and saves a project icon from the Manage header", async () => {
+    renderDashboard("/project/manage");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
+    const searchInput = screen.getByPlaceholderText("Search thousands of icons...");
+    expect(screen.getByRole("option", { name: "Project" })).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: "brain" } });
+    expect(screen.getByRole("option", { name: "Brain" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Briefcase" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "Brain" }));
+
+    await waitFor(() =>
+      expect(state.setProjectAvatar).toHaveBeenCalledWith(
+        state.gateway,
+        project.id,
+        { kind: "icon", value: "lucide:brain" },
+      ),
+    );
+    expect(state.refreshProjects).toHaveBeenCalledOnce();
+  });
+
+  it("can use generated initials from the Manage avatar picker", async () => {
+    renderDashboard("/project/manage");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change project avatar" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Initials" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Use project initials" }));
+
+    await waitFor(() =>
+      expect(state.setProjectAvatar).toHaveBeenCalledWith(
+        state.gateway,
+        project.id,
+        { kind: "initials" },
+      ),
+    );
   });
 
   it("infinitely reveals large job lists and bulk-moves selected jobs into the project", async () => {

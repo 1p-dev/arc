@@ -13,6 +13,7 @@ import {
   type ExportFlags,
   type ExportScope,
   type ManifestEntity,
+  type ManifestProject,
   type MasterManifest,
   type PartManifest,
   type Selection,
@@ -31,7 +32,8 @@ import {
   markExportReady,
   type ExportRecord,
 } from "./registry.js";
-import { ZipPartWriter } from "./zip-stream.js";
+import { sha256Buffer, ZipPartWriter } from "./zip-stream.js";
+import { readProjectAvatarImage } from "../project-avatars.js";
 
 export interface StartExportOptions {
   selection: Selection;
@@ -148,6 +150,26 @@ async function runExport(
     }
   }
 
+  const exportedGraph = filterGraphToExportedEntities(projectGraph, entities);
+  const exportedProjects: ManifestProject[] = [];
+  for (const project of exportedGraph.projects) {
+    if (project.avatar?.kind !== "image") {
+      exportedProjects.push(project);
+      continue;
+    }
+    const avatar = await readProjectAvatarImage(project.sourceId);
+    if (!avatar) {
+      exportedProjects.push({ ...project, avatar: { kind: "default" as const } });
+      continue;
+    }
+    const path = `projects/${project.sourceId}/avatar.webp`;
+    await writer.append(path, avatar);
+    exportedProjects.push({
+      ...project,
+      avatarAsset: { path, sha256: sha256Buffer(avatar), bytes: avatar.length },
+    });
+  }
+
   // Write the master manifest as the final entry. Force-open the part it will
   // live in BEFORE snapshotting `partCount`, so the in-zip manifest is
   // self-consistent even when the last entity triggered a rollover (otherwise
@@ -158,7 +180,6 @@ async function runExport(
   // checksums for any external tooling.
   await writer.ensureOpen();
   const partCount = writer.openPartNumber;
-  const exportedGraph = filterGraphToExportedEntities(projectGraph, entities);
   const master: MasterManifest = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportId,
@@ -170,7 +191,7 @@ async function runExport(
     selection: options.selection,
     flags: options.flags,
     scope: options.scope,
-    projects: exportedGraph.projects,
+    projects: exportedProjects,
     memberships: exportedGraph.memberships,
     entities,
     parts: [],

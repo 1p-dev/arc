@@ -1,0 +1,100 @@
+import { useEffect, useState } from "react";
+
+import { getProjectIconOption } from "@/components/projects/project-icons";
+import { cn } from "@/lib/utils";
+import {
+  getProjectAvatarImageUrl,
+  getProjectIconAssetUrl,
+  getProjectInitials,
+  getProjectInitialsColor,
+} from "@/lib/project-avatar";
+import type { Project } from "@/monitors/projects";
+
+const SIZE_CLASSES = {
+  sm: "h-4 w-4 rounded-[3px] text-[7px]",
+  md: "h-5 w-5 rounded text-[9px]",
+  lg: "h-10 w-10 rounded-lg text-sm",
+  xl: "h-20 w-20 rounded-2xl text-2xl",
+} as const;
+
+export function ProjectAvatar({
+  project,
+  size = "md",
+  className,
+}: {
+  project: Pick<Project, "id" | "name" | "avatar">;
+  size?: keyof typeof SIZE_CLASSES;
+  className?: string;
+}) {
+  const avatar = project.avatar ?? { kind: "default" as const };
+  const avatarKey = `${avatar.kind}:${"value" in avatar ? avatar.value : ""}`;
+  const [imageFailed, setImageFailed] = useState(false);
+  useEffect(() => setImageFailed(false), [avatarKey]);
+
+  const baseClass = cn(
+    "inline-flex shrink-0 items-center justify-center overflow-hidden",
+    SIZE_CLASSES[size],
+    className,
+  );
+
+  if (avatar.kind === "image" && !imageFailed) {
+    const src = getProjectAvatarImageUrl({ ...project, avatar });
+    if (src) {
+      return (
+        <img
+          src={src}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          className={cn(baseClass, "object-cover")}
+          onError={() => setImageFailed(true)}
+        />
+      );
+    }
+  }
+
+  if (avatar.kind === "initials") {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          baseClass,
+          "font-semibold leading-none",
+          getProjectInitialsColor(project.id),
+        )}
+      >
+        {getProjectInitials(project.name)}
+      </span>
+    );
+  }
+
+  if (avatar.kind === "icon") {
+    if (avatar.value.startsWith("lucide:")) {
+      const Icon = getProjectIconOption(avatar.value.slice(7)).icon;
+      return <Icon className={cn(baseClass, "text-brand-icon")} aria-hidden="true" />;
+    }
+    const iconUrl = getProjectIconAssetUrl(avatar.value);
+    if (iconUrl) {
+      return (
+        <span
+          aria-hidden="true"
+          className={cn(baseClass, "bg-brand-icon")}
+          style={{
+            WebkitMaskImage: `url("${iconUrl}")`,
+            maskImage: `url("${iconUrl}")`,
+            WebkitMaskPosition: "center",
+            maskPosition: "center",
+            WebkitMaskRepeat: "no-repeat",
+            maskRepeat: "no-repeat",
+            WebkitMaskSize: "contain",
+            maskSize: "contain",
+          }}
+        />
+      );
+    }
+  }
+
+  const DefaultIcon = getProjectIconOption(null).icon;
+  return <DefaultIcon className={cn(baseClass, "text-brand-icon")} aria-hidden="true" />;
+}

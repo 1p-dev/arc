@@ -70,7 +70,11 @@ describe("easy.db Projects store", () => {
 
   it("supports CRUD, normalisation, ordering, and the Default Project guards", () => {
     expect(() => createProject({ name: "   " })).toThrow("project_name_required");
-    const zebra = createProject({ name: " zebra ", description: " later " });
+    const zebra = createProject({
+      name: " zebra ",
+      description: " later ",
+      avatar: { kind: "icon", value: "lucide:brain" },
+    });
     const alpha = createProject({ name: "Alpha" });
     expect(listProjects().map((project) => project.id)).toEqual([
       DEFAULT_PROJECT_ID,
@@ -80,7 +84,19 @@ describe("easy.db Projects store", () => {
     expect(updateProject(zebra.id, { name: "Release", description: " " })).toMatchObject({
       name: "Release",
       description: null,
+      avatar: { kind: "icon", value: "lucide:brain" },
     });
+    expect(updateProject(zebra.id, {
+      avatar: { kind: "icon", value: "lucide:workflow" },
+    })).toMatchObject({
+      avatar: { kind: "icon", value: "lucide:workflow" },
+    });
+    expect(updateProject(zebra.id, { avatar: { kind: "default" } })).toMatchObject({
+      avatar: { kind: "default" },
+    });
+    expect(() => updateProject(zebra.id, {
+      avatar: { kind: "icon", value: "lucide:not-an-icon" },
+    })).toThrow("invalid_project_avatar_icon");
     expect(() => updateProject("missing", { name: "No" })).toThrow("project_not_found");
     expect(() => updateProject(DEFAULT_PROJECT_ID, { name: "Renamed" })).toThrow(
       "cannot_rename_default_project",
@@ -278,7 +294,10 @@ describe("easy.db Projects store", () => {
   });
 
   it("round-trips every Projects-owned easy.db table as one logical snapshot", () => {
-    const project = createProject({ name: "Backed Up" });
+    const project = createProject({
+      name: "Backed Up",
+      avatar: { kind: "icon", value: "lucide:archive" },
+    });
     linkEntity("workspace", "workspace-a", project.id);
     linkEntity("job", "job-a", project.id);
     setSessionProjectId("agent:main:aa:backup", project.id);
@@ -293,6 +312,7 @@ describe("easy.db Projects store", () => {
     expect(bulkMembership("workspace")["workspace-a"]).toEqual([project.id]);
     expect(bulkMembership("job")["job-a"]).toEqual([project.id]);
     expect(getSessionProjectId("agent:main:aa:backup")).toBe(project.id);
+    expect(getProject(project.id)?.avatar).toEqual({ kind: "icon", value: "lucide:archive" });
     expect(exportProjectsBackupState()).toEqual(snapshot);
   });
 
@@ -307,19 +327,26 @@ describe("easy.db Projects store", () => {
   });
 
   it("snapshots one project or the complete stored graph without derived agents", () => {
-    const one = createProject({ name: "One", description: "First" });
+    const one = createProject({
+      name: "One",
+      description: "First",
+      avatar: { kind: "icon", value: "lucide:brain" },
+    });
     const two = createProject({ name: "Two" });
     linkEntity("workspace", "shared", [one.id, two.id]);
     linkEntity("job", "job-one", one.id);
     setSystemAgentIds(["coordinator", "passthrough"]);
 
     expect(snapshotProjectGraph({ kind: "project", projectId: one.id })).toEqual({
-      projects: [{
-        sourceId: one.id,
-        name: "One",
-        description: "First",
-        isDefault: false,
-      }],
+      projects: [
+        {
+          sourceId: one.id,
+          name: "One",
+          description: "First",
+          avatar: { kind: "icon", value: "lucide:brain" },
+          isDefault: false,
+        },
+      ],
       memberships: [
         { sourceProjectId: one.id, entityType: "job", sourceEntityId: "job-one" },
         { sourceProjectId: one.id, entityType: "workspace", sourceEntityId: "shared" },
@@ -342,7 +369,13 @@ describe("easy.db Projects store", () => {
     applyProjectGraph({
       projects: [
         { targetId: existing.id, name: existing.name, description: null, create: false },
-        { targetId: "imported-project", name: "Imported", description: "Portable", create: true },
+        {
+          targetId: "imported-project",
+          name: "Imported",
+          description: "Portable",
+          avatar: { kind: "icon", value: "lucide:sparkles" },
+          create: true,
+        },
       ],
       memberships: [
         {
@@ -363,6 +396,7 @@ describe("easy.db Projects store", () => {
     expect(getProject("imported-project")).toMatchObject({
       name: "Imported",
       description: "Portable",
+      avatar: { kind: "icon", value: "lucide:sparkles" },
     });
     expect(bulkMembership("workspace")["kept-workspace"]).toEqual([existing.id]);
     expect(bulkMembership("job")["imported-job"]).toEqual(["imported-project"]);

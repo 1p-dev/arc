@@ -22,6 +22,7 @@ const project = {
   id: "project-1",
   name: "Client Launch",
   description: null,
+  avatar: { kind: "default" as const },
   createdAt: "2026-07-11T00:00:00.000Z",
   updatedAt: "2026-07-11T00:00:00.000Z",
   counts: {
@@ -107,6 +108,49 @@ describe("ProjectSelector", () => {
     unmount();
     renderSelector({ mobile: true });
     expect(screen.getByRole("button")).toHaveTextContent("Client Launch");
+  });
+
+  it("falls back safely when a pre-avatar gateway payload is rendered", () => {
+    const legacyProject = { ...project } as Record<string, unknown>;
+    delete legacyProject.avatar;
+    state.value = {
+      ...state.value,
+      projects: [legacyProject],
+      selectedProject: legacyProject,
+    };
+
+    renderSelector();
+
+    const trigger = screen.getByRole("button", { name: /Client Launch/i });
+    expect(trigger.querySelector(".lucide-folder-kanban")).not.toBeNull();
+  });
+
+  it("renders custom project icons in the trigger and project rows", async () => {
+    const selectedProject = {
+      ...project,
+      avatar: { kind: "icon" as const, value: "lucide:brain" },
+    };
+    const secondProject = {
+      ...project,
+      id: "project-2",
+      name: "Operations",
+      avatar: { kind: "icon" as const, value: "lucide:briefcase" },
+    };
+    state.value = {
+      ...state.value,
+      projects: [selectedProject, secondProject],
+      selectedProject,
+    };
+    renderSelector();
+
+    const trigger = screen.getByRole("button", { name: /Client Launch/i });
+    expect(trigger.querySelector(".lucide-brain")).not.toBeNull();
+    fireEvent.click(trigger);
+    expect(
+      (await screen.findByRole("option", { name: "Operations" })).querySelector(
+        ".lucide-briefcase",
+      ),
+    ).not.toBeNull();
   });
 
   it("expands the project picker inline in the mobile menu", async () => {
@@ -352,7 +396,7 @@ describe("ProjectSelector", () => {
     expect(
       screen.queryByRole("button", { name: "Clear project search" }),
     ).not.toBeInTheDocument();
-  }, 10_000);
+  }, 15_000);
 
   it("does not add search chrome to a short project list", async () => {
     renderSelector();

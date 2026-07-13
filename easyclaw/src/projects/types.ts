@@ -2,6 +2,42 @@ export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 export const DEFAULT_PROJECT_NAME = "Default Project";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
 
+export const PROJECT_LOCAL_ICON_NAMES = [
+  "folder-kanban",
+  "home",
+  "message-circle",
+  "bot",
+  "briefcase",
+  "workflow",
+  "brain",
+  "hard-drive",
+  "contact",
+  "calendar-clock",
+  "activity",
+  "bar-chart",
+  "bell",
+  "sparkles",
+  "zap",
+  "wrench",
+  "server",
+  "file-text",
+  "users",
+  "webhook",
+  "archive",
+  "flask",
+  "monitor",
+  "phone",
+] as const;
+
+export const PROJECT_AVATAR_KINDS = ["default", "icon", "initials", "image"] as const;
+
+export type ProjectLocalIconName = (typeof PROJECT_LOCAL_ICON_NAMES)[number];
+export type ProjectAvatar =
+  | { kind: "default" }
+  | { kind: "initials" }
+  | { kind: "icon"; value: string }
+  | { kind: "image"; value: string };
+
 export const PROJECT_ENTITY_TYPES = [
   "agent",
   "workspace",
@@ -19,6 +55,7 @@ export type Project = {
   id: string;
   name: string;
   description: string | null;
+  avatar: ProjectAvatar;
   createdAt: string;
   updatedAt: string;
   counts: ProjectLinkCounts;
@@ -48,6 +85,7 @@ export type ProjectGraphProject = {
   sourceId: string;
   name: string;
   description: string | null;
+  avatar?: ProjectAvatar;
   isDefault: boolean;
 };
 
@@ -66,6 +104,7 @@ export type ProjectGraphApplyProject = {
   targetId: string;
   name: string;
   description: string | null;
+  avatar?: ProjectAvatar;
   create: boolean;
 };
 
@@ -87,6 +126,9 @@ export type ProjectsBackupState = {
     id: string;
     name: string;
     description: string | null;
+    avatar?: ProjectAvatar;
+    /** Legacy field from the short-lived icon-only implementation. */
+    icon?: string | null;
     createdAt: string;
     updatedAt: string;
   }>;

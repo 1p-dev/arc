@@ -36,7 +36,7 @@ Inspect before changing anything. Use exact ids from these tools for entity memb
 
 The operator-facing main agent can load `project-admin-set`. It includes `project-set` plus:
 
-- `project_admin` creates, updates, or deletes projects.
+- `project_admin` creates, updates, or deletes projects. Create and update may set `avatar_kind` to `default`, `initials`, or `icon`. For an icon, also pass an accepted `avatar_value`; omit it for the other kinds. Uploaded business images are managed on the Project page because they use the browser's binary upload path.
 - `project_membership` lists, adds, removes, or replaces an entity's memberships. For add/remove, omitting `project` means this chat's current project. `set` replaces the complete list.
 - `project_sessions` inspects or assigns batches of existing chats by exact session key. Use `dry_run` before a large move. The result includes every previous project assignment so the batch can be reversed.
 

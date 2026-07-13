@@ -17,7 +17,7 @@ A project is the box round one initiative's work -- everything that belongs toge
 **`/project` manages the *currently selected* project** -- there is no separate all-projects list, and no per-project URL. It is a dashboard with three top-level tabs, each with its own route:
 
 - **Overview** (`/project`) -- headline counts (chats, agents, jobs, automations), the project's recent chats, and a list of each kind of item with its count.
-- **Manage** (`/project/manage`) -- the project's name and description, plus a membership editor: per kind, search and bulk-add or bulk-remove items (jobs and scheduled tasks are **Move here**, since each lives in one project at a time); items carried by every project show as locked.
+- **Manage** (`/project/manage`) -- the project's name, description, and avatar, plus a membership editor: per kind, search and bulk-add or bulk-remove items (jobs and scheduled tasks are **Move here**, since each lives in one project at a time); items carried by every project show as locked. The large avatar opens a picker for an uploaded logo/image, a searchable business icon, generated initials, or the regular project icon. Name, description, and avatar edit controls appear only on this tab.
 - **Advanced** (`/project/advanced`) -- deletion safety. It shows the current impact, asks for a proposed migration destination, and starts a logged Site Assist review. The assistant inventories every chat and resource, proposes migrate/unlink/permanently-delete actions, and must get explicit confirmation before any write. The project itself is deleted last.
 
 Talk to the operator about "your projects" and "the work in this one", not links and entity ids.

@@ -12,6 +12,10 @@ import { createBrandingHttpHandler, readBrandingIndex } from "../branding/index.
 import { handleWorkspaceOAuthCallback } from "../tools/workspace-sync.js";
 import { avatarAssetsDir, avatarPoolDir } from "../agent-provision.js";
 import { workspaceDir as resolveWorkspaceDir } from "../openclaw-paths.js";
+import {
+  configureProjectAvatarStorage,
+  handleProjectAvatarHttpRequest,
+} from "../project-avatars.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -28,6 +32,7 @@ import { workspaceDir as resolveWorkspaceDir } from "../openclaw-paths.js";
  *     inline base64 data URL that `agents.list` used to embed (G1 fork
  *     patch in openclaw/src/gateway/session-utils.ts). The UI lazy-loads
  *     each avatar on demand via a normal <img> fetch.
+ *     Project images and cached project icons share this hosted-asset route.
  *   - `/oauth/callback` (+ legacy alias) — workspace OAuth callback
  *     (Google Drive, Dropbox, etc.)
  *
@@ -36,6 +41,7 @@ import { workspaceDir as resolveWorkspaceDir } from "../openclaw-paths.js";
  * agentId can't be used to read arbitrary files.
  */
 export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): void {
+  configureProjectAvatarStorage(stateDir);
   api.registerHttpRoute({
     path: "/__jobs__",
     handler: jobsHttpHandler,
@@ -100,6 +106,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
   // avatar on demand via a normal <img> fetch.
   const agentAvatarHttpHandler = async (req: any, res: any) => {
     try {
+      if (await handleProjectAvatarHttpRequest(api, req, res)) return;
       const parsedUrl = new URL(req.url ?? "/", "http://localhost");
       // Path shape: /__avatars__/<agentId>
       const match = parsedUrl.pathname.match(/^\/__avatars__\/([^/]+)\/?$/);

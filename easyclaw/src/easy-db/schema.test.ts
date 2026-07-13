@@ -5,6 +5,30 @@ import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 import { migrateEasyDb } from "./schema.js";
 
 describe("easy.db schema", () => {
+  it("migrates the temporary project icon column into the avatar reference", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT,
+        icon TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      INSERT INTO projects (id, name, icon, created_at, updated_at)
+      VALUES ('legacy', 'Legacy', 'brain', '2026-01-01', '2026-01-01');
+    `);
+
+    migrateEasyDb(db);
+
+    expect(db.prepare(
+      "SELECT avatar_kind, avatar_value FROM projects WHERE id = 'legacy'",
+    ).get()).toEqual({ avatar_kind: "icon", avatar_value: "lucide:brain" });
+    db.close();
+  });
+
   it("repairs legacy multi-project jobs and scheduled tasks before enforcing uniqueness", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");
@@ -43,6 +67,11 @@ describe("easy.db schema", () => {
     insertLink.run("two", "workspace", "workspace-1", "2026-02-01");
 
     migrateEasyDb(db);
+
+    const projectColumns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+    expect(projectColumns.map((column) => column.name)).toEqual(
+      expect.arrayContaining(["avatar_kind", "avatar_value"]),
+    );
 
     expect(db.prepare("SELECT name FROM projects WHERE id = ?").get(DEFAULT_PROJECT_ID)).toEqual({
       name: DEFAULT_PROJECT_NAME,

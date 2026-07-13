@@ -7,8 +7,11 @@ import {
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
   PASSTHROUGH_AGENT_ID,
+  PROJECT_AVATAR_KINDS,
   PROJECT_ENTITY_TYPES,
+  PROJECT_LOCAL_ICON_NAMES,
   type Project,
+  type ProjectAvatar,
   type ProjectGraphApplyInput,
   type ProjectGraphScope,
   type ProjectGraphSnapshot,
@@ -21,10 +24,14 @@ export {
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
   PASSTHROUGH_AGENT_ID,
+  PROJECT_AVATAR_KINDS,
   PROJECT_ENTITY_TYPES,
+  PROJECT_LOCAL_ICON_NAMES,
 } from "./types.js";
 export type {
   Project,
+  ProjectAvatar,
+  ProjectLocalIconName,
   ProjectGraphApplyInput,
   ProjectGraphScope,
   ProjectGraphSnapshot,
@@ -38,6 +45,8 @@ type ProjectRow = {
   id: string;
   name: string;
   description: string | null;
+  avatar_kind: string;
+  avatar_value: string | null;
   created_at: string;
   updated_at: string;
   agent_count: number;
@@ -88,6 +97,46 @@ function nonEmpty(value: unknown, error: string): string {
   return text;
 }
 
+const PROJECT_ICON_REF_PATTERN = /^(?:mdi|ph|tabler):[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const PROJECT_IMAGE_REVISION_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
+
+function normalizeProjectAvatar(value: ProjectAvatar | undefined): ProjectAvatar {
+  if (value === undefined) return { kind: "default" };
+  if (!value || typeof value !== "object" ||
+      !PROJECT_AVATAR_KINDS.includes(value.kind)) {
+    throw new Error("invalid_project_avatar");
+  }
+  if (value.kind === "default" || value.kind === "initials") return { kind: value.kind };
+  const avatarValue = typeof value.value === "string" ? value.value.trim() : "";
+  if (value.kind === "icon") {
+    const localIcon = avatarValue.startsWith("lucide:") ? avatarValue.slice(7) : "";
+    if ((localIcon && (PROJECT_LOCAL_ICON_NAMES as readonly string[]).includes(localIcon)) ||
+        PROJECT_ICON_REF_PATTERN.test(avatarValue)) {
+      return { kind: "icon", value: avatarValue };
+    }
+    throw new Error("invalid_project_avatar_icon");
+  }
+  if (!PROJECT_IMAGE_REVISION_PATTERN.test(avatarValue)) {
+    throw new Error("invalid_project_avatar_image");
+  }
+  return { kind: "image", value: avatarValue };
+}
+
+function avatarFromRow(kind: string, value: string | null): ProjectAvatar {
+  return normalizeProjectAvatar({ kind, ...(value ? { value } : {}) } as ProjectAvatar);
+}
+
+function avatarFromBackup(
+  avatar: ProjectAvatar | undefined,
+  legacyIcon?: string | null,
+): ProjectAvatar {
+  if (avatar) return normalizeProjectAvatar(avatar);
+  const icon = legacyIcon?.trim();
+  return icon
+    ? normalizeProjectAvatar({ kind: "icon", value: `lucide:${icon}` })
+    : { kind: "default" };
+}
+
 export function assertProjectEntityType(value: unknown): ProjectEntityType {
   if (typeof value === "string" && PROJECT_ENTITY_TYPES.includes(value as ProjectEntityType)) {
     return value as ProjectEntityType;
@@ -115,6 +164,7 @@ function rowToProject(row: ProjectRow): Project {
     id: row.id,
     name: row.name,
     description: row.description,
+    avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     counts: {
@@ -230,23 +280,29 @@ export function resolveProjectIdByIdOrName(value: string): string {
   return byName[0]!.id;
 }
 
-export function createProject(input: { name: string; description?: string | null }): Project {
+export function createProject(input: {
+  name: string;
+  description?: string | null;
+  avatar?: ProjectAvatar;
+}): Project {
   const name = nonEmpty(input.name, "project_name_required");
   const description = input.description?.trim() || null;
+  const avatar = normalizeProjectAvatar(input.avatar);
   const id = randomUUID();
   const now = new Date().toISOString();
   const db = getEasyDb();
   assertProjectNameAvailable(db, name);
   db.prepare(
-    `INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
-  ).run(id, name, description, now, now);
+    `INSERT INTO projects (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, name, description, avatar.kind, "value" in avatar ? avatar.value : null, now, now);
   emitProjectsChanged({ action: "create", projectId: id });
   return getProject(id)!;
 }
 
 export function updateProject(
   projectIdValue: string,
-  input: { name?: string; description?: string | null },
+  input: { name?: string; description?: string | null; avatar?: ProjectAvatar },
 ): Project {
   const projectId = nonEmpty(projectIdValue, "project_id_required");
   const current = getProject(projectId);
@@ -258,12 +314,22 @@ export function updateProject(
   const description = input.description === undefined
     ? current.description
     : input.description?.trim() || null;
+  const avatar = input.avatar === undefined ? current.avatar : normalizeProjectAvatar(input.avatar);
   const now = new Date().toISOString();
   const db = getEasyDb();
   if (input.name !== undefined) assertProjectNameAvailable(db, name, projectId);
   db.prepare(
-    "UPDATE projects SET name = ?, description = ?, updated_at = ? WHERE id = ?",
-  ).run(name, description, now, projectId);
+    `UPDATE projects
+        SET name = ?, description = ?, avatar_kind = ?, avatar_value = ?, updated_at = ?
+      WHERE id = ?`,
+  ).run(
+    name,
+    description,
+    avatar.kind,
+    "value" in avatar ? avatar.value : null,
+    now,
+    projectId,
+  );
   emitProjectsChanged({ action: "update", projectId });
   return getProject(projectId)!;
 }
@@ -602,12 +668,15 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
   db.exec("BEGIN");
   try {
     const projects = db.prepare(
-      `SELECT id, name, description FROM projects WHERE id IN (${placeholders})
+      `SELECT id, name, description, avatar_kind, avatar_value
+         FROM projects WHERE id IN (${placeholders})
        ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, name COLLATE NOCASE, id`,
     ).all(...projectIds, DEFAULT_PROJECT_ID) as Array<{
       id: string;
       name: string;
       description: string | null;
+      avatar_kind: string;
+      avatar_value: string | null;
     }>;
     const memberships = db.prepare(
       `SELECT project_id, entity_type, entity_id FROM project_links
@@ -624,6 +693,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
         sourceId: project.id,
         name: project.name,
         description: project.description,
+        avatar: avatarFromRow(project.avatar_kind, project.avatar_value),
         isDefault: project.id === DEFAULT_PROJECT_ID,
       })),
       memberships: memberships.map((membership) => ({
@@ -646,6 +716,7 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
     targetId: nonEmpty(project.targetId, "project_id_required"),
     name: nonEmpty(project.name, "project_name_required"),
     description: project.description?.trim() || null,
+    avatar: normalizeProjectAvatar(project.avatar),
     create: project.create === true,
   }));
   const memberships = input.memberships.map((membership) => ({
@@ -660,14 +731,24 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
   try {
     const now = new Date().toISOString();
     const insertProject = db.prepare(
-      "INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      `INSERT INTO projects
+         (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const project of projects) {
       const exists = db.prepare("SELECT 1 FROM projects WHERE id = ?").get(project.targetId);
       if (project.create) {
         if (exists) throw new Error("project_already_exists");
         assertProjectNameAvailable(db, project.name);
-        insertProject.run(project.targetId, project.name, project.description, now, now);
+        insertProject.run(
+          project.targetId,
+          project.name,
+          project.description,
+          project.avatar.kind,
+          "value" in project.avatar ? project.avatar.value : null,
+          now,
+          now,
+        );
       } else if (!exists) {
         throw new Error("project_not_found");
       }
@@ -707,11 +788,14 @@ export function applyProjectGraph(input: ProjectGraphApplyInput): void {
 export function exportProjectsBackupState(): ProjectsBackupState {
   const db = getEasyDb();
   const projects = db.prepare(
-    "SELECT id, name, description, created_at, updated_at FROM projects ORDER BY created_at, id",
+    `SELECT id, name, description, avatar_kind, avatar_value, created_at, updated_at
+       FROM projects ORDER BY created_at, id`,
   ).all() as Array<{
     id: string;
     name: string;
     description: string | null;
+    avatar_kind: string;
+    avatar_value: string | null;
     created_at: string;
     updated_at: string;
   }>;
@@ -733,6 +817,7 @@ export function exportProjectsBackupState(): ProjectsBackupState {
       id: row.id,
       name: row.name,
       description: row.description,
+      avatar: avatarFromRow(row.avatar_kind, row.avatar_value),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),
@@ -770,6 +855,7 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
     projectNames.add(nameKey);
     nonEmpty(project?.createdAt, "project_created_at_required");
     nonEmpty(project?.updatedAt, "project_updated_at_required");
+    avatarFromBackup(project?.avatar, project?.icon);
     projectIds.add(id);
   }
   if (!projectIds.has(DEFAULT_PROJECT_ID)) throw new Error("default_project_missing");
@@ -795,13 +881,18 @@ export function restoreProjectsBackupState(state: ProjectsBackupState): void {
   try {
     db.exec("DELETE FROM session_projects; DELETE FROM project_links; DELETE FROM projects;");
     const insertProject = db.prepare(
-      "INSERT INTO projects (id, name, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      `INSERT INTO projects
+         (id, name, description, avatar_kind, avatar_value, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const project of state.projects) {
+      const avatar = avatarFromBackup(project.avatar, project.icon);
       insertProject.run(
         project.id.trim(),
         project.id.trim() === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : project.name.trim(),
         project.description?.trim() || null,
+        avatar.kind,
+        "value" in avatar ? avatar.value : null,
         project.createdAt.trim(),
         project.updatedAt.trim(),
       );

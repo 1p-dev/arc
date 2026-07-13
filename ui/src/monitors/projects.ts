@@ -23,10 +23,17 @@ export interface ProjectCounts {
   contact_list: number;
 }
 
+export type ProjectAvatar =
+  | { kind: "default" }
+  | { kind: "initials" }
+  | { kind: "icon"; value: string }
+  | { kind: "image"; value: string };
+
 export interface Project {
   id: string;
   name: string;
   description: string | null;
+  avatar: ProjectAvatar;
   createdAt: string;
   updatedAt: string;
   counts: ProjectCounts;
@@ -42,6 +49,21 @@ export interface ProjectLink {
 
 export interface ProjectsState {
   projects: Project[];
+}
+
+type ProjectWire = Omit<Project, "avatar"> & {
+  avatar?: ProjectAvatar;
+  /** Compatibility with gateways from before project avatars. */
+  icon?: string | null;
+};
+
+function normalizeProject(project: ProjectWire): Project {
+  const avatar = project.avatar ?? (
+    project.icon
+      ? { kind: "icon" as const, value: `lucide:${project.icon}` }
+      : { kind: "default" as const }
+  );
+  return { ...project, avatar };
 }
 
 export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
@@ -73,7 +95,10 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
   protected async fetchData(gw: GatewayClient): Promise<ProjectsState> {
     const res = await gw.request("project.list", {});
     if (!res.ok || !res.payload) throw new Error(res.error?.message ?? "project.list failed");
-    return { projects: (res.payload as { projects?: Project[] }).projects ?? [] };
+    return {
+      projects: ((res.payload as { projects?: ProjectWire[] }).projects ?? [])
+        .map(normalizeProject),
+    };
   }
 
   protected eventNames(): string[] { return []; }
@@ -87,15 +112,72 @@ async function projectRequest<T>(gw: GatewayClient, method: string, params: Reco
 }
 
 export async function getProject(gw: GatewayClient, projectId: string): Promise<Project> {
-  return (await projectRequest<{ project: Project }>(gw, "project.get", { projectId })).project;
+  return normalizeProject(
+    (await projectRequest<{ project: ProjectWire }>(gw, "project.get", { projectId })).project,
+  );
 }
 
-export async function createProject(gw: GatewayClient, input: { name: string; description?: string }): Promise<Project> {
-  return (await projectRequest<{ project: Project }>(gw, "project.create", input)).project;
+export async function createProject(gw: GatewayClient, input: { name: string; description?: string; avatar?: Exclude<ProjectAvatar, { kind: "image" }> }): Promise<Project> {
+  return normalizeProject(
+    (await projectRequest<{ project: ProjectWire }>(gw, "project.create", input)).project,
+  );
 }
 
-export async function updateProject(gw: GatewayClient, projectId: string, input: { name?: string; description?: string }): Promise<Project> {
-  return (await projectRequest<{ project: Project }>(gw, "project.update", { projectId, ...input })).project;
+export async function updateProject(gw: GatewayClient, projectId: string, input: { name?: string; description?: string; avatar?: Exclude<ProjectAvatar, { kind: "image" }> }): Promise<Project> {
+  return normalizeProject(
+    (await projectRequest<{ project: ProjectWire }>(gw, "project.update", { projectId, ...input })).project,
+  );
+}
+
+export async function setProjectAvatar(
+  gw: GatewayClient,
+  projectId: string,
+  avatar: Exclude<ProjectAvatar, { kind: "image" }>,
+): Promise<Project> {
+  return normalizeProject((await projectRequest<{ project: ProjectWire }>(
+    gw, "project.avatar.set", { projectId, avatar },
+  )).project);
+}
+
+export async function uploadProjectAvatar(
+  gw: GatewayClient,
+  projectId: string,
+  image: Blob,
+): Promise<Project> {
+  if (image.type !== "image/webp") throw new Error("project_avatar_must_be_webp");
+  const base = gw.httpBaseUrl;
+  const token = gw.token;
+  if (!base || !token) throw new Error("Gateway not connected");
+  const url = new URL(
+    `/__avatars__/projects/${encodeURIComponent(projectId)}.webp`,
+    base,
+  );
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "image/webp",
+    },
+    body: image,
+  });
+  const payload = await response.json().catch(() => null) as
+    | { project?: Project; error?: string }
+    | null;
+  if (!response.ok || !payload?.project) {
+    throw new Error(payload?.error ?? "Project avatar upload failed");
+  }
+  return normalizeProject(payload.project);
+}
+
+export async function searchProjectAvatarIcons(
+  gw: GatewayClient,
+  query: string,
+): Promise<Array<{ name: string; label: string }>> {
+  return (await projectRequest<{ icons: Array<{ name: string; label: string }> }>(
+    gw,
+    "project.avatar.icons.search",
+    { query },
+  )).icons;
 }
 
 export async function deleteProject(gw: GatewayClient, projectId: string): Promise<void> {

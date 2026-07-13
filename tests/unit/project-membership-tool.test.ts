@@ -127,13 +127,29 @@ describe("project inspection, navigation, and administration tools", () => {
   it("creates, updates, and deletes projects through the operator admin tool", async () => {
     const admin = createProjectAdminTool();
     const created = body(await admin.execute("create", {
-      action: "create", name: "Managed", description: "Initial",
-    })) as { project: { id: string; name: string } };
+      action: "create",
+      name: "Managed",
+      description: "Initial",
+      avatar_kind: "icon",
+      avatar_value: "lucide:briefcase",
+    })) as { project: { id: string; name: string; avatar: { kind: string; value: string } } };
     expect(created.project.name).toBe("Managed");
+    expect(created.project.avatar).toEqual({ kind: "icon", value: "lucide:briefcase" });
 
     expect(body(await admin.execute("update", {
-      action: "update", project: created.project.id, name: "Renamed", description: "",
-    }))).toMatchObject({ project: { id: created.project.id, name: "Renamed", description: null } });
+      action: "update",
+      project: created.project.id,
+      name: "Renamed",
+      description: "",
+      avatar_kind: "initials",
+    }))).toMatchObject({
+      project: {
+        id: created.project.id,
+        name: "Renamed",
+        description: null,
+        avatar: { kind: "initials" },
+      },
+    });
 
     expect(body(await admin.execute("delete", {
       action: "delete", project: "Renamed",

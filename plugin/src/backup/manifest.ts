@@ -4,6 +4,8 @@
 // the master manifest (full entity list + dependency graph). Subsequent parts
 // carry a slim part manifest (export id, part number, file list, checksums).
 
+import type { ProjectAvatar } from "../projects.js";
+
 export const BACKUP_SCHEMA_VERSION = 2;
 export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, BACKUP_SCHEMA_VERSION] as const;
 
@@ -114,6 +116,14 @@ export type ManifestProject = {
   sourceId: string;
   name: string;
   description: string | null;
+  avatar?: ProjectAvatar;
+  avatarAsset?: {
+    path: string;
+    sha256: string;
+    bytes: number;
+  };
+  /** Legacy field from the short-lived icon-only implementation. */
+  icon?: string | null;
   isDefault: boolean;
 };
 

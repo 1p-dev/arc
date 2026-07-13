@@ -46,6 +46,10 @@ import { registerCompactionRpcs } from "./src/rpc/compaction.js";
 import { registerStatusRpcs } from "./src/rpc/status.js";
 import { registerObserveRpcs } from "./src/rpc/observe.js";
 import { registerTodoRpcs } from "./src/rpc/todo.js";
+import {
+  registerProjectAvatarRpcs,
+  removeProjectAvatarImage,
+} from "./src/project-avatars.js";
 
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
@@ -527,11 +531,15 @@ const teamOrchestration = {
       onProjectsChanged((event) => {
         if (event.action === "delete" && event.projectId) {
           sessionIndexReassignProject(event.projectId);
+          void removeProjectAvatarImage(event.projectId).catch((error) => {
+            api.logger.warn(`[project-avatar] delete cleanup failed: ${String(error)}`);
+          });
         }
       });
     }
     registerWorkspaceRpcs(api);
     registerWorkspaceMountActionRpcs(api);
+    registerProjectAvatarRpcs(api, stateDir);
 
     // skills.content / skills.search / skills.refresh moved to src/rpc/skills.ts.
     registerSkillsRpcs(api);

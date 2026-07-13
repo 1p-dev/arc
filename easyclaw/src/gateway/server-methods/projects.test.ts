@@ -58,9 +58,36 @@ describe("project gateway handlers", () => {
   });
 
   it("round-trips CRUD and membership envelopes", async () => {
-    const created = await call("project.create", { name: "RPC" });
-    expect(created).toMatchObject({ ok: true, payload: { project: { name: "RPC" } } });
+    const created = await call("project.create", {
+      name: "RPC",
+      avatar: { kind: "icon", value: "lucide:bot" },
+    });
+    expect(created).toMatchObject({
+      ok: true,
+      payload: { project: { name: "RPC", avatar: { kind: "icon", value: "lucide:bot" } } },
+    });
     const projectId = (created.payload as { project: { id: string } }).project.id;
+    expect(await call("project.update", {
+      projectId,
+      avatar: { kind: "icon", value: "lucide:brain" },
+    })).toMatchObject({
+      ok: true,
+      payload: { project: { avatar: { kind: "icon", value: "lucide:brain" } } },
+    });
+    expect(await call("project.update", {
+      projectId,
+      avatar: { kind: "icon", value: "lucide:unknown" },
+    })).toMatchObject({
+      ok: false,
+      error: { message: "invalid_project_avatar_icon" },
+    });
+    expect(await call("project.update", {
+      projectId,
+      avatar: { kind: "image", value: "fake-revision" },
+    })).toMatchObject({
+      ok: false,
+      error: { message: "project_avatar_image_http_required" },
+    });
     expect(await call("project.link", {
       projectId,
       entityType: "flow",

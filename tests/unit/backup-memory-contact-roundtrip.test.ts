@@ -37,6 +37,12 @@ import {
 } from "../../plugin/src/backup/scheduled-task-adapter.js";
 import { memorySystemApplier, scheduledTaskApplier } from "../../plugin/src/backup/apply.js";
 import { flowArchiveSegment } from "../../plugin/src/backup/pack.js";
+import {
+  configureProjectAvatarStorage,
+  installProjectAvatarImage,
+} from "../../plugin/src/project-avatars.js";
+
+const PROJECT_WEBP = Buffer.from("RIFF\x04\x00\x00\x00WEBP", "binary");
 
 let directory = "";
 let workspaceRoot = "";
@@ -47,6 +53,7 @@ beforeEach(() => {
   directory = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-memory-contact-"));
   setDbPathForTests(nodePath.join(directory, "data", "orchestration.db"));
   setEasyDbPathForTests(nodePath.join(directory, "easy.db"));
+  configureProjectAvatarStorage(directory);
   scheduledTasks = new Map([
     ["task-research", {
       id: "task-research",
@@ -168,17 +175,26 @@ function runExport(): Promise<ExportRecord> {
   });
 }
 
+async function stageExport(record: ExportRecord): Promise<{
+  importId: string;
+  staging: string;
+}> {
+  const exportDir = nodePath.join(dataDir(), "backups", "exports", record.id);
+  const importRecord = createImportRecord("tester");
+  const staging = importStagingDir(importRecord.id);
+  for (const part of nodeFs.readdirSync(exportDir).filter((name) => name.endsWith(".zip"))) {
+    const target = nodePath.join(staging, part);
+    nodeFs.copyFileSync(nodePath.join(exportDir, part), target);
+    await onPartUploaded(importRecord.id, target, part);
+  }
+  return { importId: importRecord.id, staging };
+}
+
 describe("Memory Space and contact-list backup V2", () => {
   it("round-trips portable content, disconnects Fold, and restores project links", async () => {
+    await installProjectAvatarImage(DEFAULT_PROJECT_ID, PROJECT_WEBP);
     const record = await runExport();
-    const exportDir = nodePath.join(dataDir(), "backups", "exports", record.id);
-    const importRecord = createImportRecord("tester");
-    const staging = importStagingDir(importRecord.id);
-    for (const part of nodeFs.readdirSync(exportDir).filter((name) => name.endsWith(".zip"))) {
-      const target = nodePath.join(staging, part);
-      nodeFs.copyFileSync(nodePath.join(exportDir, part), target);
-      await onPartUploaded(importRecord.id, target, part);
-    }
+    const { importId, staging } = await stageExport(record);
 
     getDb().prepare("DELETE FROM memory_systems WHERE slug = ?").run("research");
     getDb().prepare("DELETE FROM contact_channels WHERE listId = ?").run("list-research");
@@ -207,7 +223,7 @@ describe("Memory Space and contact-list backup V2", () => {
     getDb().prepare("UPDATE workspaces SET localPath = ? WHERE id = ?")
       .run(...sqlParams(targetWorkspaceRoot, "workspace-research"));
 
-    const diff = await previewImport(importRecord.id);
+    const diff = await previewImport(importId);
     expect(diff.schemaVersion).toBe(2);
     expect(diff.projectMappings).toEqual([
       expect.objectContaining({
@@ -220,6 +236,25 @@ describe("Memory Space and contact-list backup V2", () => {
       expect.arrayContaining(["workspace", "memorySystem", "contactList"]),
     );
     expect(nodeFs.existsSync(nodePath.join(staging, "memorySystems"))).toBe(true);
+    const manifest = JSON.parse(
+      nodeFs.readFileSync(nodePath.join(staging, "manifest.json"), "utf-8"),
+    ) as {
+      projects: Array<{
+        sourceId: string;
+        avatar?: { kind: string };
+        avatarAsset?: { path: string; bytes: number; sha256: string };
+      }>;
+    };
+    const exportedProject = manifest.projects.find(
+      (candidate) => candidate.sourceId === DEFAULT_PROJECT_ID,
+    );
+    expect(exportedProject).toMatchObject({
+      avatar: { kind: "image" },
+      avatarAsset: { bytes: PROJECT_WEBP.length },
+    });
+    expect(nodeFs.readFileSync(
+      nodePath.join(staging, exportedProject!.avatarAsset!.path),
+    )).toEqual(PROJECT_WEBP);
     expect(nodeFs.readFileSync(nodePath.join(staging, "manifest.json"), "utf-8"))
       .not.toContain("FOLD_TOKEN");
     expect(nodeFs.readFileSync(
@@ -227,7 +262,7 @@ describe("Memory Space and contact-list backup V2", () => {
       "utf-8",
     )).not.toContain("target-owned-account");
 
-    const result = await applyImport(importRecord.id, { perEntity: {}, missingDeps: "abort" });
+    const result = await applyImport(importId, { perEntity: {}, missingDeps: "abort" });
     expect(result.applied).toBeGreaterThanOrEqual(2);
     const restoredMemoryRoot = nodePath.join(targetWorkspaceRoot, "memories", "research");
     expect(nodeFs.readFileSync(nodePath.join(restoredMemoryRoot, "memory", "concepts", "portable.md"), "utf-8"))
@@ -362,5 +397,31 @@ describe("Memory Space and contact-list backup V2", () => {
     expect(access.owners).toEqual(["target-agent"]);
     expect(access.agents).toHaveProperty("target-agent");
     expect(access.agents).not.toHaveProperty("source-agent");
+  });
+
+  it("rejects a project avatar asset changed after preview", async () => {
+    await installProjectAvatarImage(DEFAULT_PROJECT_ID, PROJECT_WEBP);
+    const { importId, staging } = await stageExport(await runExport());
+    await previewImport(importId);
+    const manifest = JSON.parse(
+      nodeFs.readFileSync(nodePath.join(staging, "manifest.json"), "utf-8"),
+    ) as {
+      projects: Array<{
+        sourceId: string;
+        avatarAsset?: { path: string };
+      }>;
+    };
+    const asset = manifest.projects.find(
+      (project) => project.sourceId === DEFAULT_PROJECT_ID,
+    )?.avatarAsset;
+    expect(asset).toBeDefined();
+    const avatarPath = nodePath.join(staging, asset!.path);
+    const changed = Buffer.from(nodeFs.readFileSync(avatarPath));
+    changed[changed.length - 1] ^= 1;
+    nodeFs.writeFileSync(avatarPath, changed);
+
+    await expect(applyImport(importId, { perEntity: {}, missingDeps: "abort" })).rejects.toThrow(
+      `checksum mismatch for project avatar: ${DEFAULT_PROJECT_ID}`,
+    );
   });
 });

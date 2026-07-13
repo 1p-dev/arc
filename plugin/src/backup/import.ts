@@ -37,6 +37,7 @@ import {
   listProjects,
   restoreProjectsBackupState,
 } from "../projects.js";
+import { installImportedProjectAvatar } from "../project-avatars.js";
 import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { splitFlowId } from "./pack.js";
 import {
@@ -213,6 +214,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   // 2b. Completeness + integrity: every declared part present, every entity's
   //     primary file present and matching its recorded checksum. Fail closed.
   validateStagedExport(master, stagingDir, partFiles.length);
+  validateProjectAvatarAssets(master, stagingDir);
 
   // 3. Validate schema / platform.
   const schemaVersionOk = isSupportedBackupSchemaVersion(master.schemaVersion);
@@ -318,6 +320,7 @@ export async function applyImport(
   // Re-validate integrity right before mutating (preview may have been a while
   // ago, and apply is the destructive step).
   validateStagedExport(master, stagingDir, countStagedParts(stagingDir));
+  validateProjectAvatarAssets(master, stagingDir);
 
   // Honour the missing-dependency policy using the diff computed at preview.
   const diff: EntityDiff[] = rec.diffJson
@@ -444,9 +447,23 @@ export async function applyImport(
           targetId,
           name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
           description: source.description,
+          avatar: source.avatar ?? (source.icon
+            ? { kind: "icon" as const, value: `lucide:${source.icon}` }
+            : { kind: "default" as const }),
           create: getProject(targetId) === null,
         };
       });
+      for (const projectInput of projectInputs) {
+        if (!projectInput.create || projectInput.avatar.kind !== "image") continue;
+        const source = v2Master.projects.find((project) =>
+          plan.projectIdMap[project.sourceId] === projectInput.targetId
+        );
+        if (!source?.avatarAsset) throw new Error("project avatar asset is missing");
+        fsUndo.push(await installImportedProjectAvatar(
+          join(stagingDir, source.avatarAsset.path),
+          projectInput.targetId,
+        ));
+      }
       applyProjectGraph({
         projects: projectInputs,
         memberships: plan.memberships.map((membership) => ({
@@ -465,6 +482,7 @@ export async function applyImport(
           targetId: target.id,
           name: target.name,
           description: target.description,
+          avatar: target.avatar,
           create: false,
         }],
         memberships: v1Memberships,
@@ -664,6 +682,31 @@ function validateStagedExport(
           `checksum mismatch for ${entity.type}:${entity.id} (${entity.path})`,
         );
       }
+    }
+  }
+}
+
+function validateProjectAvatarAssets(master: MasterManifest, stagingDir: string): void {
+  if (!isMasterManifestV2(master)) return;
+  for (const project of master.projects) {
+    if (project.avatar?.kind === "image" && !project.avatarAsset) {
+      throw new Error(`missing project avatar asset: ${project.sourceId}`);
+    }
+    if (!project.avatarAsset) continue;
+    if (typeof project.avatarAsset.path !== "string" ||
+        !Number.isSafeInteger(project.avatarAsset.bytes) ||
+        project.avatarAsset.bytes < 1 ||
+        !/^[a-f0-9]{64}$/.test(project.avatarAsset.sha256)) {
+      throw new Error(`invalid project avatar metadata: ${project.sourceId}`);
+    }
+    const abs = safeStagingPath(stagingDir, project.avatarAsset.path);
+    if (!existsSync(abs)) {
+      throw new Error(`missing project avatar asset: ${project.sourceId}`);
+    }
+    const data = readFileSync(abs);
+    if (data.length !== project.avatarAsset.bytes ||
+        sha256Buffer(data) !== project.avatarAsset.sha256) {
+      throw new Error(`checksum mismatch for project avatar: ${project.sourceId}`);
     }
   }
 }

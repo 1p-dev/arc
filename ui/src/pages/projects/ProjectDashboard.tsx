@@ -9,7 +9,6 @@ import {
   Check,
   ChevronRight,
   Contact2,
-  FolderKanban,
   HardDrive,
   Loader2,
   MessageSquare,
@@ -22,6 +21,7 @@ import { toast } from "sonner";
 
 import PageShell from "@/components/PageShell";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
+import { ProjectAvatarPicker } from "@/components/projects/ProjectAvatarPicker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -66,9 +66,13 @@ import {
   linkEntity,
   listProjectLinks,
   reconcileProjectEntities,
+  searchProjectAvatarIcons,
+  setProjectAvatar,
   unlinkEntity,
   updateProject,
+  uploadProjectAvatar,
   type Project,
+  type ProjectAvatar,
   type ProjectEntityType,
 } from "@/monitors/projects";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
@@ -344,6 +348,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
           project={project}
           projects={projects}
           gateway={gateway}
+          editable={activeTab === "manage"}
         />
 
         {activeTab === "overview" ? (
@@ -529,10 +534,12 @@ function ProjectHeaderEditor({
   project,
   projects,
   gateway,
+  editable,
 }: {
   project: Project;
   projects: Project[];
   gateway: ReturnType<typeof useGateway>;
+  editable: boolean;
 }) {
   const [editingName, setEditingName] = useState(false);
   const [editingDescription, setEditingDescription] = useState(false);
@@ -540,16 +547,16 @@ function ProjectHeaderEditor({
   const [descriptionDraft, setDescriptionDraft] = useState(
     project.description ?? "",
   );
-  const [savingField, setSavingField] = useState<"name" | "description" | null>(
-    null,
-  );
+  const [savingField, setSavingField] = useState<
+    "name" | "description" | "avatar" | null
+  >(null);
 
   useEffect(() => {
     setEditingName(false);
     setEditingDescription(false);
     setNameDraft(project.name);
     setDescriptionDraft(project.description ?? "");
-  }, [project.description, project.id, project.name]);
+  }, [editable, project.description, project.id, project.name]);
 
   const normalisedName = nameDraft.trim().toLocaleLowerCase();
   const duplicateName = Boolean(
@@ -561,7 +568,7 @@ function ProjectHeaderEditor({
       ),
   );
 
-  const reportError = (error: unknown) => {
+  const reportError = useCallback((error: unknown) => {
     toast.error(
       error instanceof Error && error.message === "project_name_exists"
         ? "A project with this name already exists."
@@ -569,7 +576,7 @@ function ProjectHeaderEditor({
           ? error.message
           : "Failed to update project.",
     );
-  };
+  }, []);
 
   const cancelName = () => {
     setNameDraft(project.name);
@@ -623,14 +630,60 @@ function ProjectHeaderEditor({
     }
   };
 
+  const saveAvatar = useCallback(async (
+    avatar: Exclude<ProjectAvatar, { kind: "image" }>,
+  ): Promise<boolean> => {
+    setSavingField("avatar");
+    try {
+      await setProjectAvatar(gateway, project.id, avatar);
+      await projectsMonitor.refresh();
+      toast.success("Project avatar updated.");
+      return true;
+    } catch (error) {
+      reportError(error);
+      return false;
+    } finally {
+      setSavingField(null);
+    }
+  }, [gateway, project.id, reportError]);
+
+  const uploadAvatar = useCallback(async (image: Blob): Promise<boolean> => {
+    setSavingField("avatar");
+    try {
+      await uploadProjectAvatar(gateway, project.id, image);
+      await projectsMonitor.refresh();
+      toast.success("Project image updated.");
+      return true;
+    } catch (error) {
+      reportError(error);
+      return false;
+    } finally {
+      setSavingField(null);
+    }
+  }, [gateway, project.id, reportError]);
+
+  const searchAvatars = useCallback(
+    (query: string) => searchProjectAvatarIcons(gateway, query),
+    [gateway],
+  );
+
   return (
-    <header className="min-w-0">
+    <header className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4">
+      <div className="row-span-3">
+        <ProjectAvatarPicker
+          project={project}
+          editable={editable}
+          onChange={saveAvatar}
+          onUpload={uploadAvatar}
+          onSearch={searchAvatars}
+        />
+      </div>
       <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
         Manage Project
       </p>
 
       <div className="mt-2 min-w-0">
-        {editingName && project.id !== DEFAULT_PROJECT_ID ? (
+        {editingName && editable && project.id !== DEFAULT_PROJECT_ID ? (
           <div className="max-w-2xl">
             <div className="flex items-center gap-1.5">
               <Input
@@ -691,13 +744,17 @@ function ProjectHeaderEditor({
             <h1
               className={cn(
                 "truncate text-xl font-semibold",
-                project.id !== DEFAULT_PROJECT_ID && "cursor-text",
+                editable && project.id !== DEFAULT_PROJECT_ID && "cursor-text",
               )}
-              onDoubleClick={project.id === DEFAULT_PROJECT_ID ? undefined : startEditingName}
+              onDoubleClick={
+                editable && project.id !== DEFAULT_PROJECT_ID
+                  ? startEditingName
+                  : undefined
+              }
             >
               {project.name}
             </h1>
-            {project.id !== DEFAULT_PROJECT_ID ? (
+            {editable && project.id !== DEFAULT_PROJECT_ID ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -714,7 +771,7 @@ function ProjectHeaderEditor({
       </div>
 
       <div className="mt-1 min-w-0 max-w-3xl">
-        {editingDescription ? (
+        {editingDescription && editable ? (
           <div className="flex items-start gap-1.5">
             <Textarea
               aria-label="Project description"
@@ -766,21 +823,26 @@ function ProjectHeaderEditor({
         ) : (
           <div className="flex min-w-0 items-start gap-1.5">
             <p
-              className="min-w-0 cursor-text text-sm text-muted-foreground"
-              onDoubleClick={startEditingDescription}
+              className={cn(
+                "min-w-0 text-sm text-muted-foreground",
+                editable && "cursor-text",
+              )}
+              onDoubleClick={editable ? startEditingDescription : undefined}
             >
               {project.description || "No description"}
             </p>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="-mt-1 h-7 w-7 shrink-0 text-muted-foreground"
-              aria-label="Edit project description"
-              onClick={startEditingDescription}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </Button>
+            {editable ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="-mt-1 h-7 w-7 shrink-0 text-muted-foreground"
+                aria-label="Edit project description"
+                onClick={startEditingDescription}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </Button>
+            ) : null}
           </div>
         )}
       </div>

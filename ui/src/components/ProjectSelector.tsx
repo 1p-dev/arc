@@ -2,7 +2,6 @@ import { Fragment, useCallback, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
-  FolderKanban,
   Pencil,
   Pin,
   Plus,
@@ -11,6 +10,7 @@ import {
 import { useNavigate } from "react-router-dom";
 
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
+import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import {
   Command,
   CommandEmpty,
@@ -227,8 +227,9 @@ export function ProjectSelector({
                         onNavigate?.();
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
-                      className="group min-h-11 min-w-0 w-full cursor-pointer rounded-none py-0 pl-3 pr-0"
+                      className="group min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none py-0 pl-3 pr-0"
                     >
+                      <ProjectAvatar project={project} size="sm" />
                       <span className="min-w-0 flex-1 truncate">
                         {project.name}
                       </span>
@@ -355,7 +356,9 @@ export function ProjectSelector({
           : undefined
       }
     >
-      <FolderKanban className="h-5 w-5 shrink-0 text-brand-icon" />
+      {selectedProject ? (
+        <ProjectAvatar project={selectedProject} size="md" />
+      ) : null}
       {!collapsed ? (
         <span className="min-w-0 flex-1 truncate text-left">
           {selectedProject?.name ?? DEFAULT_PROJECT_NAME}

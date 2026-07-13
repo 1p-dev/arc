@@ -31,7 +31,8 @@ const DEFAULT_VIEWPORT = 280;
 
 interface AvatarCropDialogProps {
   file: File | null;
-  onConfirm: (dataUrl: string) => void;
+  onConfirm?: (dataUrl: string) => void;
+  onConfirmBlob?: (blob: Blob) => void;
   onCancel: () => void;
   title?: string;
   description?: string;
@@ -43,6 +44,7 @@ interface AvatarCropDialogProps {
 export function AvatarCropDialog({
   file,
   onConfirm,
+  onConfirmBlob,
   onCancel,
   title = "Adjust avatar",
   description = "Drag to reposition. Scroll or use the slider to zoom.",
@@ -181,10 +183,15 @@ export function AvatarCropDialog({
     ctx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
 
     const blob = await canvas.convertToBlob({ type: outputType, quality: outputQuality });
+    if (onConfirmBlob) {
+      onConfirmBlob(blob);
+      return;
+    }
+    if (!onConfirm) return;
     const reader = new FileReader();
     reader.onload = () => onConfirm(reader.result as string);
     reader.readAsDataURL(blob);
-  }, [imgSrc, scale, naturalW, naturalH, pan, outputType, outputQuality, viewportSize, onConfirm]);
+  }, [imgSrc, scale, naturalW, naturalH, pan, outputType, outputQuality, viewportSize, onConfirm, onConfirmBlob]);
 
   return (
     <Dialog open={!!file} onOpenChange={(open) => { if (!open) onCancel(); }}>

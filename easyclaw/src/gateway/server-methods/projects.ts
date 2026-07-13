@@ -14,6 +14,7 @@ import {
   unlinkEntity,
   updateProject,
 } from "../../projects/store.js";
+import type { ProjectAvatar } from "../../projects/types.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers, RespondFn } from "./types.js";
 
@@ -24,6 +25,14 @@ function fail(respond: RespondFn, error: unknown): void {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function editableAvatar(value: unknown): ProjectAvatar | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object") throw new Error("invalid_project_avatar");
+  const avatar = value as ProjectAvatar;
+  if (avatar.kind === "image") throw new Error("project_avatar_image_http_required");
+  return avatar;
 }
 
 export const projectsHandlers: GatewayRequestHandlers = {
@@ -53,6 +62,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
         project: createProject({
           name: text(params.name),
           description: typeof params.description === "string" ? params.description : null,
+          avatar: editableAvatar(params.avatar),
         }),
       });
     } catch (error) {
@@ -71,6 +81,7 @@ export const projectsHandlers: GatewayRequestHandlers = {
             params.description === null || typeof params.description === "string"
               ? params.description
               : undefined,
+          avatar: editableAvatar(params.avatar),
         }),
       });
     } catch (error) {

@@ -123,6 +123,18 @@ export interface ManifestProject {
   sourceId: string;
   name: string;
   description: string | null;
+  avatar?:
+    | { kind: "default" }
+    | { kind: "initials" }
+    | { kind: "icon"; value: string }
+    | { kind: "image"; value: string };
+  avatarAsset?: {
+    path: string;
+    sha256: string;
+    bytes: number;
+  };
+  /** Legacy v2 manifests written before project avatars. */
+  icon?: string | null;
   isDefault: boolean;
 }
 

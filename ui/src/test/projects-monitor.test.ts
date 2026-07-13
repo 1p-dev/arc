@@ -13,6 +13,7 @@ import {
   stampSessionProject,
   unlinkEntity,
   updateProject,
+  uploadProjectAvatar,
   type Project,
 } from "@/monitors/projects";
 
@@ -20,6 +21,7 @@ const PROJECT: Project = {
   id: "project-1",
   name: "Project One",
   description: null,
+  avatar: { kind: "default" },
   createdAt: "2026-07-11T00:00:00.000Z",
   updatedAt: "2026-07-11T00:00:00.000Z",
   counts: { agent: 0, workspace: 0, memory: 0, job: 0, flow: 0, scheduled_task: 0, contact_list: 0 },
@@ -27,6 +29,8 @@ const PROJECT: Project = {
 
 class MockGateway {
   status = "connected";
+  httpBaseUrl = "https://gateway.test";
+  token = "device-token"; // secret-scan-ok (test fixture)
   requests: Array<[string, Record<string, unknown>]> = [];
   listPayload: Project[] = [PROJECT];
   failMessage: string | null = null;
@@ -68,6 +72,7 @@ class MockGateway {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe("ProjectsMonitor", () => {
@@ -117,7 +122,10 @@ describe("project RPC helpers", () => {
     const gateway = new MockGateway();
     expect(await getProject(gateway as never, PROJECT.id)).toEqual(PROJECT);
     expect(await createProject(gateway as never, { name: "One", description: "Scope" })).toEqual(PROJECT);
-    expect(await updateProject(gateway as never, PROJECT.id, { name: "Renamed" })).toEqual(PROJECT);
+    expect(await updateProject(gateway as never, PROJECT.id, {
+      name: "Renamed",
+      avatar: { kind: "icon", value: "lucide:brain" },
+    })).toEqual(PROJECT);
     await deleteProject(gateway as never, PROJECT.id);
     await linkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
     await unlinkEntity(gateway as never, PROJECT.id, "agent", "agent-1");
@@ -128,7 +136,11 @@ describe("project RPC helpers", () => {
     expect(gateway.requests).toEqual([
       ["project.get", { projectId: PROJECT.id }],
       ["project.create", { name: "One", description: "Scope" }],
-      ["project.update", { projectId: PROJECT.id, name: "Renamed" }],
+      ["project.update", {
+        projectId: PROJECT.id,
+        name: "Renamed",
+        avatar: { kind: "icon", value: "lucide:brain" },
+      }],
       ["project.delete", { projectId: PROJECT.id }],
       ["project.link", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],
       ["project.unlink", { projectId: PROJECT.id, entityType: "agent", entityId: "agent-1" }],
@@ -142,5 +154,34 @@ describe("project RPC helpers", () => {
     const gateway = new MockGateway();
     gateway.failMessage = "not allowed";
     await expect(getProject(gateway as never, PROJECT.id)).rejects.toThrow("not allowed");
+  });
+
+  it("uploads project images as binary HTTP without a WebSocket RPC", async () => {
+    const gateway = new MockGateway();
+    const imageProject = {
+      ...PROJECT,
+      avatar: { kind: "image" as const, value: "revision-1" },
+    };
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ project: imageProject }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const image = new Blob(["webp"], { type: "image/webp" });
+
+    await expect(uploadProjectAvatar(gateway as never, PROJECT.id, image))
+      .resolves.toEqual(imageProject);
+    expect(gateway.requests).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL(`https://gateway.test/__avatars__/projects/${PROJECT.id}.webp`),
+      expect.objectContaining({
+        method: "PUT",
+        body: image,
+        headers: {
+          Authorization: "Bearer device-token",
+          "Content-Type": "image/webp",
+        },
+      }),
+    );
   });
 });

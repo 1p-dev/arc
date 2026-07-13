@@ -2,7 +2,24 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 3;
+const EASY_DB_SCHEMA_VERSION = 5;
+
+function ensureProjectAvatarColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "avatar_kind")) {
+    db.exec("ALTER TABLE projects ADD COLUMN avatar_kind TEXT NOT NULL DEFAULT 'default'");
+  }
+  if (!columns.some((column) => column.name === "avatar_value")) {
+    db.exec("ALTER TABLE projects ADD COLUMN avatar_value TEXT");
+  }
+  if (columns.some((column) => column.name === "icon")) {
+    db.exec(`
+      UPDATE projects
+         SET avatar_kind = 'icon', avatar_value = 'lucide:' || icon
+       WHERE icon IS NOT NULL AND trim(icon) <> '' AND avatar_kind = 'default'
+    `);
+  }
+}
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
   const rows = db.prepare(
@@ -46,6 +63,8 @@ export function migrateEasyDb(db: DatabaseSync): void {
       id          TEXT PRIMARY KEY,
       name        TEXT NOT NULL,
       description TEXT,
+      avatar_kind TEXT NOT NULL DEFAULT 'default',
+      avatar_value TEXT,
       created_at  TEXT NOT NULL,
       updated_at  TEXT NOT NULL
     );
@@ -73,6 +92,8 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_session_projects_project ON session_projects(project_id);
   `);
+
+  ensureProjectAvatarColumns(db);
 
   db.exec("BEGIN IMMEDIATE");
   try {

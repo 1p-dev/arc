@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { updateAppIcons } from "../lib/generate-icon";
 import { setGatewayBaseUrl } from "../lib/agentAvatar";
+import { setProjectAvatarBaseUrl } from "../lib/project-avatar";
 import { gravatarUrl, isEmailLike } from "../lib/gravatar";
 
 export interface SiteSettings {
@@ -305,6 +306,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setGatewayBaseUrl(gateway.httpBaseUrl);
+    setProjectAvatarBaseUrl(gateway.httpBaseUrl);
     const fullTitle = settings.siteName;
     const assetBaseUrl = gateway.httpBaseUrl
       ? `${gateway.httpBaseUrl.replace(/\/$/, "")}/__branding__`
