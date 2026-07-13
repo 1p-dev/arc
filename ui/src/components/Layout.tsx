@@ -2025,7 +2025,7 @@ export default function Layout() {
             )}
             <div className="flex items-center gap-2 min-w-0">
               {isChatRoute && chatTitle ? (
-                <div className="topbar-frost flex h-10 min-w-0 max-w-[160px] items-center gap-1 rounded-xl px-1.5 text-white shadow-sm sm:max-w-[260px]">
+                <div className="flex h-10 min-w-0 max-w-[160px] items-center gap-1 rounded-xl bg-[hsl(var(--brand-950)/0.9)] px-1.5 text-white shadow-sm sm:max-w-[260px]">
                   {activeSession && (
                     <button
                       disabled={pinBusy}
