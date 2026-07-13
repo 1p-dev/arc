@@ -365,14 +365,14 @@ export function ProjectSelector() {
       <PopoverAnchor asChild>
         <span
           data-testid="project-selector-anchor"
-          className="inline-flex w-fit min-w-0 max-w-full shrink"
+          className="inline-flex w-fit min-w-0 max-w-full shrink md:w-auto md:flex-1"
         >
           <PopoverTrigger asChild>
             <button
               type="button"
               data-testid="project-selector-trigger"
               className={cn(
-                "group inline-flex h-10 min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-xl pl-3 pr-2 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "group inline-flex h-10 min-w-0 max-w-full cursor-pointer items-center gap-1 overflow-hidden rounded-xl pl-3 pr-2 transition-opacity hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring md:w-full",
                 PROJECT_HEADER_DARK_CLASS,
               )}
               title={triggerProject.name.length > 40 ? triggerProject.name : undefined}

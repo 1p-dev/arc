@@ -206,7 +206,13 @@ describe("ProjectSelector", () => {
     expect(anchor).toContainElement(trigger);
     expect(anchor).not.toContainElement(dashboardButton);
     expect(anchor.previousElementSibling).toBe(dashboardButton);
-    expect(anchor).toHaveClass("w-fit", "max-w-full", "shrink");
+    expect(anchor).toHaveClass(
+      "w-fit",
+      "max-w-full",
+      "shrink",
+      "md:w-auto",
+      "md:flex-1",
+    );
     expect(anchor).not.toHaveClass("flex-1");
     expect(projectName).toHaveClass(
       "min-w-0",
@@ -220,6 +226,7 @@ describe("ProjectSelector", () => {
       "rounded-xl",
       "pl-3",
       "pr-2",
+      "md:w-full",
       "bg-[hsl(var(--brand-950)/0.9)]",
       "text-[hsl(var(--base-white))]",
     );
