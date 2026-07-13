@@ -1,11 +1,11 @@
-import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Briefcase, Cog, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake } from "lucide-react";
+import { Search, ArrowLeft, SlidersHorizontal, Pin, Check, X, Bot, Loader2, Cog, ChevronLeft, ChevronRight, Activity, ExternalLink, Plug, MessageCircleQuestion, MessageSquare, Snowflake, VolumeX, MoreVertical } from "lucide-react";
 import { useMemo, useState, useEffect, useRef, useCallback, useContext, Suspense } from "react";
-import { createPortal } from "react-dom";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { useAgentList, usePinnedSessions, renameSession } from "@/monitors/hooks";
+import { useAgentList, usePinnedSessions, renameSession, useSystemResources } from "@/monitors/hooks";
+import { isStale } from "@/monitors/system-resources";
 import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import { formatAge, cleanTitle } from "@/components/session-helpers";
-import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
+import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldowns, clearAccountCooldown, type HeaderStats, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
 import type { ProviderAccountCooldown } from "@/gateway/providerUsage";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { toast } from "sonner";
@@ -25,16 +25,35 @@ import { NewStickerCorner, STICKER_CORNER_ENABLED } from "./notes/NewStickerCorn
 import { PluginBanner } from "./setup/PluginBanner";
 import { PressureBanner } from "./system-resources/PressureBanner";
 import { SystemResourcesChip } from "./system-resources/SystemResourcesChip";
+import { SystemStatusSummary } from "./system-resources/SystemStatusSummary";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu";
 import Sidebar, { SidebarRestoreButton } from "./Sidebar";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { EasyWordmark } from "./EasyWordmark";
-import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
 import { ProviderDetailModal, providerStatusUrl } from "./ProviderDetailModal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMobilePreviewActive } from "@/lib/mobile-preview-store";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import BottomTabBar, { BOTTOM_TAB_BAR_HEIGHT_PX } from "./mobile/BottomTabBar";
 import MobileMenuSheet from "./mobile/MobileMenuSheet";
+import { AnthropicBurst, OpenAISwirl } from "./icons/ProviderIcons";
+import { getHiddenHorizontalItemValues, getHorizontalScrollState } from "@/lib/horizontal-scroll";
+import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
+import {
+  getProviderAlertMuteMode,
+  isProviderAlertMuted,
+  loadProviderAlertMutes,
+  reconcileProviderAlertMutes,
+  saveProviderAlertMutes,
+  withProviderAlertMute,
+  withProviderAlertMuteForever,
+  withoutProviderAlertMute,
+  type ProviderAlertMuteMode,
+  type ProviderAlertMutes,
+  type ProviderAlertStates,
+} from "@/lib/provider-alert-mutes";
 
 const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/": { title: "Search Chats" },
@@ -231,34 +250,28 @@ function AccountSummary({ account, onOpenDetails }: { account: ProviderAccount; 
 
 function pickHeaderWindows(windows: { label: string; usedPercent: number }[]): number[] {
   const clamp = (w: { usedPercent: number }) => Math.round(Math.max(0, Math.min(100, w.usedPercent)));
-  // Prefer the shortest-named match (aggregate, not model-specific)
-  const find = (re: RegExp) => {
-    const matches = windows.filter((w) => re.test(w.label));
-    if (matches.length === 0) return null;
-    matches.sort((a, b) => a.label.length - b.label.length);
-    return clamp(matches[0]);
+  // Put the aggregate short and weekly meters first, then retain model-specific
+  // meters. Current provider payloads can expose two or three useful buckets.
+  const findIndex = (re: RegExp, excluded: Set<number>) => {
+    const matches = windows
+      .map((window, index) => ({ window, index }))
+      .filter(({ window, index }) => !excluded.has(index) && re.test(window.label));
+    if (matches.length === 0) return -1;
+    matches.sort((a, b) => a.window.label.length - b.window.label.length);
+    return matches[0].index;
   };
-  const h5 = find(/5\s*h/i);
-  const weekly = find(/week/i) ?? find(/dai?l/i);
-  const result: number[] = [];
-  if (h5 !== null) result.push(h5);
-  if (weekly !== null) result.push(weekly);
-  // Fallback: if neither matched, just take the first two windows
-  if (result.length === 0) {
-    for (const w of windows.slice(0, 2)) result.push(clamp(w));
-  }
-  return result;
-}
 
-function usageColor(percent: number): string {
-  if (percent >= 85) return "text-destructive";
-  if (percent >= 60) return "text-[hsl(var(--status-warn))]";
-  // Below the warn threshold the number is "normal" — render it in the
-  // same colour as the rest of the topbar icon cluster (the manual
-  // `topbarIconColor` override, or the accent-side auto contrast). Using
-  // plain `text-foreground` here picks the LEFT-side contrast which is
-  // wrong for the right-side gradient where these chips actually sit.
-  return "text-[hsl(var(--topbar-icon-color))]";
+  const selected = new Set<number>();
+  const h5 = findIndex(/5\s*h/i, selected);
+  if (h5 >= 0) selected.add(h5);
+  const weekly = findIndex(/week/i, selected);
+  const daily = weekly >= 0 ? -1 : findIndex(/dai?l/i, selected);
+  if (weekly >= 0) selected.add(weekly);
+  else if (daily >= 0) selected.add(daily);
+  for (let index = 0; index < windows.length && selected.size < 3; index += 1) {
+    selected.add(index);
+  }
+  return Array.from(selected, (index) => clamp(windows[index]));
 }
 
 function usageBarColor(percent: number): string {
@@ -365,10 +378,10 @@ const CLIENT_USAGE_POLL_IDLE_MS = 30_000;
 // the feature evolves, rather than freezing an explanation in the UI.
 const EXPLAIN_GATEWAY_CLIENTS_PROMPT =
   "Load the `easy-gateway-usage` skill and explain to me, in plain language, what the " +
-  "gateway-clients indicator in the top bar is showing. Cover: what the OpenAI-compatible " +
+  "Gateway clients section in the header Status panel is showing. Cover: what the OpenAI-compatible " +
   "completions gateway is and how external clients (like Fold's memory indexer) use it, how " +
   "per-client call/token usage is tracked, what Fold (memory) is spending tokens on, and how " +
-  "this relates to the provider usage indicators next to it. Link to the relevant settings/provider pages where useful.";
+  "this relates to the provider tabs in the same panel. Link to the relevant settings/provider pages where useful.";
 
 /** Friendly header + optional description for a gateway client tag. Fold (the
  *  memory indexer) gets a bespoke label + blurb; other callers (claw CLI, voice
@@ -496,22 +509,6 @@ function GatewayClientsPanel({ clients }: { clients: GatewayClientUsage[] }) {
         );
       })}
     </div>
-  );
-}
-
-/** Top-bar chip showing aggregate gateway-client (LLM endpoint) activity. Always
- *  rendered so the topbar shape is stable; the plug pulses while any client is
- *  active and the dropdown lists each client's usage. */
-function GatewayClientsChip() {
-  const clients = useGatewayClients();
-  return (
-    <ProviderUsageDropdown
-      name="Clients"
-      percents={[]}
-      max={0}
-      provider={null}
-      clients={clients ?? []}
-    />
   );
 }
 
@@ -643,300 +640,241 @@ export function buildHeaderChips(args: {
   ];
 }
 
-function HeaderUsageIndicator() {
-  const { data: providerData } = useProviderUsage();
-  const { data: accounts } = useProviderAccounts();
-  const cooldowns = useProviderCooldowns();
-  const ollamaTokens = useSessionTokenUsage("ollama");
-  const grokTokens = useSessionTokenUsage("xai");
-  const providers = providerData?.providers ?? [];
+export type HeaderStatusTab = {
+  value: string;
+  label: string;
+  title: string;
+  chip: HeaderChip | null;
+};
 
-  // No pre-data placeholder / session-token panel: each indicator is built only
-  // once its own usage is available, and zooms itself in on mount (the chip's
-  // zoom-in animation in ProviderUsageDropdown). Render nothing until then.
-  const chips = buildHeaderChips({
-    providers,
-    accounts: accounts ?? null,
-    ollamaTokens,
-    grokTokens,
+/** System is always first. Repeated provider families keep one tab per account,
+ * with a short numeric suffix so no account disappears into an aggregate. */
+export function buildHeaderStatusTabs(chips: HeaderChip[]): HeaderStatusTab[] {
+  const totals = new Map<HeaderChip["family"], number>();
+  for (const chip of chips) totals.set(chip.family, (totals.get(chip.family) ?? 0) + 1);
+
+  const seen = new Map<HeaderChip["family"], number>();
+  const providerTabs = chips.map((chip): HeaderStatusTab => {
+    const index = (seen.get(chip.family) ?? 0) + 1;
+    seen.set(chip.family, index);
+    const label = (totals.get(chip.family) ?? 0) > 1 ? `${chip.family} ${index}` : chip.family;
+    const identity = chip.account?.email ?? chip.account?.planLabel;
+    return {
+      value: `provider:${chip.key}`,
+      label,
+      title: identity ? `${chip.family}: ${identity}` : chip.family,
+      chip,
+    };
   });
-  if (chips.length === 0) {
-    return null;
+
+  return [{ value: "system", label: "System", title: "System", chip: null }, ...providerTabs];
+}
+
+/** The compact value shown beside the original provider glyph in a status tab. */
+export function formatHeaderChipValue(chip: HeaderChip): string {
+  if (chip.provider?.error?.trim() === "Signed out") return "–";
+  if (chip.tokenUsage) {
+    return chip.tokenUsage.day.totalTokens > 0
+      ? formatTokenCount(chip.tokenUsage.day.totalTokens)
+      : "·";
+  }
+  if (chip.provider) return chip.percents.join("/");
+  return "·";
+}
+
+function ProviderStatusGlyph({ family }: { family: HeaderChip["family"] }) {
+  if (family === "Claude") {
+    return <AnthropicBurst className="h-3.5 w-3.5 shrink-0 text-[#D97757]" />;
+  }
+  if (family === "ChatGPT") {
+    return <OpenAISwirl className="h-3.5 w-3.5 shrink-0" />;
+  }
+  if (family === "Ollama") {
+    return (
+      <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-white ring-1 ring-border/70">
+        <img src="/ollama-logo.png" alt="" aria-hidden className="h-3 w-3 object-contain" />
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-neutral-950">
+      <img src="/grok-logo.png" alt="" aria-hidden className="h-3.5 w-3.5 object-contain" />
+    </span>
+  );
+}
+
+function ProviderStatusTabLabel({
+  tab,
+  align = "center",
+}: {
+  tab: HeaderStatusTab;
+  align?: "center" | "start";
+}) {
+  if (!tab.chip) return <span>{tab.label}</span>;
+  return (
+    <span
+      className={`flex min-w-0 flex-col gap-1 leading-none ${
+        align === "start" ? "items-start" : "items-center"
+      }`}
+    >
+      <span className="max-w-24 truncate text-[10px] font-semibold">{tab.label}</span>
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tabular-nums tracking-tight">
+        <ProviderStatusGlyph family={tab.chip.family} />
+        <span>{formatHeaderChipValue(tab.chip)}</span>
+      </span>
+    </span>
+  );
+}
+
+/** A stable alert signature. Usage percentage ticks stay in the same red state;
+ * recovery, a new error, or a new cooldown produces a different state. */
+export function headerChipAlertStateKey(
+  chip: HeaderChip,
+  cooled: ProviderAccountCooldown | null,
+): string | null {
+  const states: string[] = [];
+  const error = chip.provider?.error?.trim();
+  if (error) states.push(`error:${error}`);
+  if (cooled) states.push(`cooldown:${cooled.reason}:${cooled.until}`);
+  if (chip.max >= 85) states.push("usage:red");
+  return states.length > 0 ? states.join("|") : null;
+}
+
+/** A provider alert is an error, active account cooldown, or usage at 85%+. */
+export function headerChipHasAlert(
+  chip: HeaderChip,
+  cooled: ProviderAccountCooldown | null,
+): boolean {
+  return headerChipAlertStateKey(chip, cooled) !== null;
+}
+
+function TokenUsagePanel({ name, tokenUsage }: { name: string; tokenUsage: SessionTokenUsage | null }) {
+  if (!tokenUsage || tokenUsage.week.totalTokens === 0) {
+    return (
+      <div className="px-3 py-3">
+        <p className="text-xs text-muted-foreground">
+          No usage tracked yet. Once {name} runs a request through the gateway, usage will appear here.
+        </p>
+      </div>
+    );
   }
 
   return (
-    <div className="flex items-stretch gap-0.5">
-      {chips.map((c) => (
-        <ProviderUsageDropdown
-          key={c.key}
-          name={c.family}
-          percents={c.percents}
-          max={c.max}
-          provider={c.provider}
-          tokenUsage={c.tokenUsage}
-          account={c.account}
-          cooled={cooldownForChip(cooldowns, c.profileId)}
-        />
+    <div className="px-3 py-3 space-y-2.5">
+      {(
+        [
+          { label: "Last hour", bucket: tokenUsage.hour },
+          { label: "Last 24 hours", bucket: tokenUsage.day },
+          { label: "Last 7 days", bucket: tokenUsage.week },
+        ] as const
+      ).map(({ label, bucket }) => (
+        <div key={label} className="flex flex-col gap-0.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-foreground">{label}</span>
+            <span className="text-xs tabular-nums font-semibold text-foreground">
+              {bucket.totalTokens > 0 ? formatTokenCount(bucket.totalTokens) : "—"}
+            </span>
+          </div>
+          <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+            <span>tokens</span>
+            <span className="tabular-nums">
+              {bucket.sessionCount} session{bucket.sessionCount === 1 ? "" : "s"}
+            </span>
+          </div>
+        </div>
       ))}
+      <p className="text-[10px] text-muted-foreground/70 pt-1 border-t border-border">
+        Aggregated from the local session index. {name} does not expose rate-limit windows like Claude or ChatGPT.
+      </p>
     </div>
   );
 }
 
-function ProviderUsageDropdown({
-  name,
-  percents,
-  max,
-  provider,
-  tokenUsage,
-  account,
-  cooled,
-  clients,
-}: {
-  name: string;
-  percents: number[];
-  max: number;
-  provider: ProviderUsageSnapshot | null;
-  /** Active cooldown for THIS account, if any. When set, the chip number goes
-   *  red and struck-through and the panel shows a "paused until ..." banner --
-   *  the account is over its limit and the router is routing around it. */
-  cooled?: ProviderAccountCooldown | null;
-  /** Optional token-aggregate for providers (like Ollama) that don't surface
-   *  rate-limit percentages. When present, the chip switches from a
-   *  "37-12" percent display to a compact "9.4M" token count, and the
-   *  dropdown panel renders 1h / 24h / 7d rows instead of rate-limit
-   *  bars. The 24h bucket drives the headline number on the chip. */
-  tokenUsage?: SessionTokenUsage | null;
-  /** Signed-in account for OAuth subscription providers (Claude / ChatGPT).
-   *  Rendered as a "signed in as ..." header above the usage content. */
-  account?: ProviderAccount | null;
-  /** Gateway-clients chip mode. When set, the chip renders a plug icon (pulsing
-   *  while any client is active) instead of a provider logo, and the panel lists
-   *  every client of the gateway's LLM endpoint (Fold + others) with their
-   *  1h / 24h call+token windows. Provider-only affordances (settings cog,
-   *  account header, service-status link) are hidden. */
-  clients?: GatewayClientUsage[];
-}) {
-  const [open, setOpen] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  // Viewport anchor for the portalled panel, measured when the chip opens.
-  // The topbar is a fixed-height bar at the top, so one measurement holds
-  // for the dropdown's lifetime (it closes on outside click / Escape).
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLDivElement>(null);
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { resetChat } = useSession();
-  const gw = useGateway();
-
-  // Live clock for the cooldown banner's "back in ..." countdown. Ticks once a
-  // second ONLY while the panel is open and an account is cooled, so the timer
-  // visibly counts down instead of showing a frozen value, with no idle timers.
-  const [nowTick, setNowTick] = useState(() => Date.now());
-  useEffect(() => {
-    if (!open || !cooled) return;
-    setNowTick(Date.now());
-    const id = setInterval(() => setNowTick(Date.now()), 1000);
-    return () => clearInterval(id);
-  }, [open, cooled]);
-
-  // Close on outside click
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        panelRef.current &&
-        !panelRef.current.contains(e.target as Node) &&
-        triggerRef.current &&
-        !triggerRef.current.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open]);
-
-  const isClaude = /claude|anthrop/i.test(name);
-  const isChatGPT = /chatgpt|openai|codex|gpt/i.test(name);
-  const isOllama = /ollama/i.test(name);
-  const isGrok = /grok|xai/i.test(name);
-  // Dead sign-in (expired refresh token): the account produces no usage, so
-  // without a distinct look its chip would read "0-0" -- identical to a fresh
-  // healthy account. Grey the glyph and strike a large cross over it.
-  const signedOut = provider?.error === "Signed out";
+function providerStatusId(chip: HeaderChip): string | undefined {
   return (
-    // Each indicator zooms itself in when it first mounts -- i.e. when its usage
-    // becomes available -- instead of any pre-data placeholder.
-    <div className="relative animate-in fade-in zoom-in-90 duration-200" ref={triggerRef}>
-      <button
-        type="button"
-        className={`flex flex-col items-center justify-center gap-1.5 cursor-pointer transition-opacity select-none px-1.5 h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"}`}
-        onClick={() => {
-          const rect = triggerRef.current?.getBoundingClientRect();
-          // Lock the panel to the HEADER's actual bottom edge, not the chip's.
-          // The chip stretches to the header CONTENT box, so its rect.bottom sits
-          // a pixel above the topbar's border-b -- anchoring there left the border
-          // showing as a seam. The header element's border-box bottom is the true
-          // visual bottom, so the panel's borderless top tucks flush against it.
-          const headerBottom = triggerRef.current
-            ?.closest("header")
-            ?.getBoundingClientRect().bottom;
-          setAnchor(
-            rect
-              ? { top: Math.round(headerBottom ?? rect.bottom), right: window.innerWidth - rect.right }
-              : null,
-          );
-          setOpen((v) => !v);
-        }}
-        title={
-          signedOut
-            ? `${name} account signed out — reconnect it in Settings → Providers`
-            : cooled
-              ? `${name} paused — over its limit; routing around it until it resets`
-              : name
-        }
-      >
-        <span className="relative inline-flex items-center justify-center">
-          <span className={`inline-flex ${signedOut ? "opacity-40 grayscale" : ""}`}>
-        {clients ? (
-          // Plug glyph in a neutral-dark square (like the Grok mark) so it stays
-          // visible on ANY topbar colour -- a brand-coloured square vanishes when
-          // the operator's brand and topbar are the same hue. A brand-coloured
-          // ring + pulse signals an active client.
-          <span
-            className={`w-5 h-5 inline-flex items-center justify-center rounded transition-all bg-neutral-900 ${
-              clients.some((c) => c.activeNow)
-                ? "animate-pulse ring-1 ring-[hsl(var(--brand-icon))]"
-                : ""
-            }`}
-          >
-            <Plug className="w-3.5 h-3.5 text-white" strokeWidth={2.5} />
-          </span>
-        ) : isClaude ? (
-          <AnthropicBurst className="w-5 h-5 text-[#D97757]" />
-        ) : isChatGPT ? (
-          // Force white explicitly — the topbar's text color cascade
-          // resolves to the dark foreground token, which made the
-          // OpenAI blossom render invisible (dark on dark navy).
-          <OpenAISwirl className={`w-5 h-5 ${open ? "text-foreground" : "text-white"}`} />
-        ) : isOllama ? (
-          // Use the project's existing ollama-logo.png (the same brand asset
-          // shown in the providers picker). Wrapped in a white square so the
-          // image sits legibly on the navy topbar background.
-          <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-white">
-            <img src="/ollama-logo.png" alt="" aria-hidden className="w-4 h-4 object-contain" />
-          </span>
-        ) : isGrok ? (
-          // Grok mark is designed for dark backgrounds (see ProviderLogo.tsx
-          // bg-neutral-950); wrap in a near-black square so the white glyph
-          // stays legible on the navy topbar.
-          <span className="w-5 h-5 inline-flex items-center justify-center rounded bg-neutral-950">
-            <img src="/grok-logo.png" alt="" aria-hidden className="w-5 h-5 object-contain" />
-          </span>
-        ) : (
-          <span className="text-[11px] uppercase tracking-wider opacity-70">{name}</span>
-        )}
-          </span>
-          {signedOut && (
-            <X
-              aria-hidden
-              strokeWidth={2.25}
-              className="absolute inset-0 m-auto h-7 w-7 text-[hsl(var(--destructive))]"
-            />
-          )}
-        </span>
-        {clients ? (
-          (() => {
-            const dayTokens = clients.reduce((sum, c) => sum + c.day.totalTokens, 0);
-            // Number uses the same topbar-icon colour as the provider chips so it
-            // stays legible on any topbar; activity is shown by the pulsing plug,
-            // not by recolouring the number (brand colour can clash with the bar).
-            return (
-              <div
-                className={`text-xs font-bold tabular-nums tracking-tight leading-none ${open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]"}`}
-              >
-                {dayTokens > 0 ? formatTokenCount(dayTokens) : "·"}
-              </div>
-            );
-          })()
-        ) : (
-          <div className={`text-xs font-bold tabular-nums tracking-tight leading-none ${signedOut ? "text-muted-foreground/60" : cooled ? "text-red-500 line-through decoration-2" : tokenUsage && tokenUsage.day.totalTokens > 0 ? (open ? "text-foreground" : "text-[hsl(var(--topbar-icon-color))]") : usageColor(max)}`}>
-            {signedOut
-              ? "–"
-              : tokenUsage && tokenUsage.day.totalTokens > 0
-                ? formatTokenCount(tokenUsage.day.totalTokens)
-                : provider
-                  ? percents.join("-")
-                  : "·"}
-          </div>
-        )}
-      </button>
+    chip.provider?.provider ??
+    chip.account?.provider ??
+    (chip.family === "Claude"
+      ? "anthropic"
+      : chip.family === "ChatGPT"
+        ? "openai-codex"
+        : chip.family === "Grok"
+          ? "xai"
+          : undefined)
+  );
+}
 
-      {open && createPortal(
-        // Portalled out of the topbar: the header is a z-30 stacking context,
-        // which clamped this panel underneath the Easy Support chat (z-500).
-        // Stacking policy: these usage dropdowns are the ONLY surface that
-        // sits above the side chat, hence z-[600] at the body level. Fixed
-        // position anchored to the chip keeps the connected-to-topbar look.
+function ProviderStatusTab({
+  chip,
+  cooled,
+  alertStateKey,
+  alertMuteMode,
+  nowTick,
+  onClose,
+  onOpenDetails,
+  onMuteUntilChange,
+  onMuteForever,
+  onUnmuteAlert,
+}: {
+  chip: HeaderChip;
+  cooled: ProviderAccountCooldown | null;
+  alertStateKey: string | null;
+  alertMuteMode: ProviderAlertMuteMode;
+  nowTick: number;
+  onClose: () => void;
+  onOpenDetails: () => void;
+  onMuteUntilChange: () => void;
+  onMuteForever: () => void;
+  onUnmuteAlert: () => void;
+}) {
+  const gw = useGateway();
+  const providerError = chip.provider?.error?.trim() || null;
+  const signedOut = providerError === "Signed out";
+  const alertMuted = alertMuteMode !== "none";
+  const showAlertNotice = Boolean(providerError || cooled || alertStateKey);
+  const showMuteCard = Boolean(alertStateKey || alertMuteMode === "forever");
+  const statusId = providerStatusId(chip);
+  const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
+
+  return (
+    <div>
+      <div className="px-3 pt-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+        {providerPanelLabel(chip.provider?.displayName ?? chip.family)}
+      </div>
+
+      {chip.account && (chip.account.email || chip.account.planLabel) && (
+        <AccountSummary account={chip.account} onOpenDetails={onOpenDetails} />
+      )}
+
+      {(showAlertNotice || showMuteCard) && (
         <div
-          ref={panelRef}
-          className="fixed w-72 bg-card border-x border-b border-border rounded-b-xl shadow-lg z-[600] overflow-hidden"
-          style={anchor ? { top: anchor.top, right: anchor.right } : undefined}
+          className={`mx-3 mb-2 mt-2 grid items-stretch gap-2 ${
+            showAlertNotice && showMuteCard ? "grid-cols-2" : "grid-cols-1"
+          }`}
         >
-          {/* Settings cog -- jumps to the Providers settings tab. Shown on every
-              provider dropdown, pinned to the panel's top-right corner. Hidden
-              for the gateway-clients chip, which has no provider settings. */}
-          {!clients && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                navigate("/settings/providers");
-              }}
-              className="absolute top-2 right-2 z-10 p-1 rounded-md text-muted-foreground/60 hover:text-foreground hover:bg-accent transition-colors"
-              title="Manage providers"
-              aria-label="Manage providers"
-            >
-              <Cog className="w-4 h-4" />
-            </button>
-          )}
-
-          {/* Panel title -- provider name, or "Gateway clients" for the clients
-              chip. Sits above the signed-in account / client list. */}
-          <div className="px-3 pt-3 pb-1.5 pr-8 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
-            {clients ? "Gateway clients" : providerPanelLabel(provider?.displayName ?? name)}
-          </div>
-
-          {/* Signed-out banner: the account's refresh token is dead, so no usage
-              or routing happens on it until the operator reconnects. Mirrors the
-              cooldown banner below; a dead sign-in outranks a stale cooldown. */}
-          {signedOut && (
-            <div className="mx-3 mb-1.5 rounded-md border border-[hsl(var(--destructive)/0.3)] bg-[hsl(var(--destructive)/0.1)] px-2.5 py-2 text-[11px] leading-snug text-[hsl(var(--destructive))]">
+          {providerError ? (
+            <div className="h-full rounded-md border border-[hsl(var(--destructive)/0.3)] bg-[hsl(var(--destructive)/0.1)] px-2.5 py-2 text-[11px] leading-snug text-[hsl(var(--destructive))]">
               <div className="flex items-start gap-2.5">
-                <X className="w-8 h-8 shrink-0 opacity-90" />
+                <X className="h-8 w-8 shrink-0 opacity-90" />
                 <div className="min-w-0">
-                  <div>Signed out — this account's sign-in has expired.</div>
-                  <div>Reconnect it under Settings → Providers to use it again.</div>
+                  {signedOut ? (
+                    <>
+                      <div>Signed out: this account's sign-in has expired.</div>
+                      <div>Reconnect it under Settings → Providers to use it again.</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="font-medium">Provider error</div>
+                      <div className="break-words">{providerError}</div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>
-          )}
-
-          {cooled && !signedOut && (
-            <div className="mx-3 mb-1.5 rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
+          ) : cooled ? (
+            <div className="h-full rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
               <div className="flex items-start gap-2.5">
-                <Snowflake className="w-8 h-8 shrink-0 opacity-90" />
+                <Snowflake className="h-8 w-8 shrink-0 opacity-90" />
                 <div className="min-w-0">
                   <div>Paused, over its usage limit.</div>
                   <div>
@@ -949,13 +887,11 @@ function ProviderUsageDropdown({
                     type="button"
                     onClick={async () => {
                       try {
-                        // Clear ONLY this account (by profileId). Sending a profileId
-                        // as `provider` would wipe every account of the provider.
                         await clearAccountCooldown(gw, cooled.profileId);
-                        toast.success(`${name} cooldown cleared`);
-                      } catch (e) {
+                        toast.success(`${chip.family} cooldown cleared`);
+                      } catch (error) {
                         toast.error(
-                          `Couldn't clear ${name} cooldown: ${e instanceof Error ? e.message : String(e)}`,
+                          `Couldn't clear ${chip.family} cooldown: ${error instanceof Error ? error.message : String(error)}`,
                         );
                       }
                     }}
@@ -966,159 +902,537 @@ function ProviderUsageDropdown({
                 </div>
               </div>
             </div>
-          )}
-
-          {/* Signed-in account (Claude / ChatGPT subscriptions). Shows even when
-              the email is absent -- some sign-in paths only return a plan. */}
-          {account && (account.email || account.planLabel) && (
-            <AccountSummary
-              account={account}
-              onOpenDetails={() => {
-                setOpen(false);
-                setDetailsOpen(true);
-              }}
-            />
-          )}
-          {clients ? (
-            <GatewayClientsPanel clients={clients} />
-          ) : provider ? (
-            <ProviderUsagePanel provider={provider} />
-          ) : tokenUsage && tokenUsage.week.totalTokens > 0 ? (
-            <div className="px-3 py-3 space-y-2.5">
-              {(
-                [
-                  { label: "Last hour", bucket: tokenUsage.hour },
-                  { label: "Last 24 hours", bucket: tokenUsage.day },
-                  { label: "Last 7 days", bucket: tokenUsage.week },
-                ] as const
-              ).map(({ label, bucket }) => (
-                <div key={label} className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-foreground">{label}</span>
-                    <span className="text-xs tabular-nums font-semibold text-foreground">
-                      {bucket.totalTokens > 0 ? formatTokenCount(bucket.totalTokens) : "—"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                    <span>tokens</span>
-                    <span className="tabular-nums">
-                      {bucket.sessionCount} session{bucket.sessionCount === 1 ? "" : "s"}
-                    </span>
-                  </div>
+          ) : alertStateKey ? (
+            <div className="h-full rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-[11px] leading-snug text-red-600 dark:text-red-400">
+              <div className="flex items-start gap-2.5">
+                <Activity className="h-8 w-8 shrink-0 opacity-90" />
+                <div className="min-w-0">
+                  <div className="font-medium">Usage alert</div>
+                  <div>Provider usage is at 85% or above.</div>
                 </div>
-              ))}
-              <p className="text-[10px] text-muted-foreground/70 pt-1 border-t border-border">
-                Aggregated from local session index — {name} doesn't surface rate-limit windows the way Claude / ChatGPT do.
-              </p>
+              </div>
             </div>
-          ) : (
-            <div className="px-3 py-3">
-              <p className="text-xs text-muted-foreground">
-                No usage tracked yet. Once {name} runs a request through the gateway, usage will appear here.
-              </p>
-            </div>
-          )}
+          ) : null}
 
-          {/* Gateway-clients chip: link to the passthrough agent's sessions --
-              the actual conversations behind these completion calls. */}
-          {clients && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                navigate("/search?scope=sessions&agent=passthrough");
-              }}
-              className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              title="View the passthrough conversations"
+          {showMuteCard && (
+            <div
+              className={`flex h-full flex-col justify-between gap-3 rounded-md border px-2.5 py-2 text-[11px] ${
+                alertMuted
+                  ? "border-border bg-muted/60 text-muted-foreground"
+                  : "border-destructive/25 bg-destructive/5 text-foreground"
+              }`}
+              aria-live="polite"
             >
-              <span className="flex items-center gap-1.5">
-                <MessageSquare className="h-3.5 w-3.5" />
-                View conversations
-              </span>
-              <ChevronRight className="h-3 w-3" />
-            </button>
-          )}
-
-          {/* Gateway-clients chip: a footer button that opens a fresh chat
-              seeded with a prompt asking the agent to explain client usage, the
-              completions gateway, and the provider tools. */}
-          {clients && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                setPendingChatPrompt(EXPLAIN_GATEWAY_CLIENTS_PROMPT);
-                resetChat();
-                if (location.pathname !== "/" || location.search) navigate("/");
-              }}
-              className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-              title="Open a chat that explains this"
-            >
-              <span className="flex items-center gap-1.5">
-                <MessageCircleQuestion className="h-3.5 w-3.5" />
-                Explain this to me
-              </span>
-              <ChevronRight className="h-3 w-3" />
-            </button>
-          )}
-
-          {/* Provider service-status link, pinned to the very bottom of the
-              dropdown. Resolve the gateway provider id from the usage snapshot /
-              account, falling back to the dropdown name for providers that have
-              no rate-limit windows (so no snapshot). */}
-          {!clients && (() => {
-            const statusId =
-              provider?.provider ??
-              account?.provider ??
-              (/claude|anthrop/i.test(name)
-                ? "anthropic"
-                : /chatgpt|openai|codex|gpt/i.test(name)
-                  ? "openai-codex"
-                  : /gemini|google/i.test(name)
-                    ? "google"
-                    : /grok|xai/i.test(name)
-                      ? "xai"
-                      : /mistral/i.test(name)
-                        ? "mistral"
-                        : /openrouter/i.test(name)
-                          ? "openrouter"
-                          : undefined);
-            const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
-            if (!statusUrl) return null;
-            return (
-              <a
-                href={statusUrl}
-                target="_blank"
-                rel="noreferrer noopener"
-                onClick={() => setOpen(false)}
-                className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                title="Service status"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Activity className="h-3.5 w-3.5" />
-                  Status
+              <span className="flex min-w-0 items-start gap-2">
+                <VolumeX className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {alertMuteMode === "forever"
+                    ? "Provider alerts muted until you unmute them."
+                    : alertMuteMode === "state"
+                      ? "Alert muted until this provider changes state."
+                      : "Choose how long to mute this provider alert."}
                 </span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            );
-          })()}
-        </div>,
-        document.body,
+              </span>
+              {alertMuted ? (
+                <button
+                  type="button"
+                  onClick={onUnmuteAlert}
+                  className="inline-flex h-8 w-fit shrink-0 items-center rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+                >
+                  Unmute alerts
+                </button>
+              ) : (
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={onMuteUntilChange}
+                    className="inline-flex h-8 items-center rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+                  >
+                    Mute until change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onMuteForever}
+                    className="inline-flex h-8 items-center rounded-md border border-border bg-background px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+                  >
+                    Mute forever
+                  </button>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
       )}
 
-      {/* Full account-detail modal -- unique layout per provider. Rendered
-          outside the dropdown panel so it survives the dropdown closing. */}
-      {account && (account.email || account.planLabel) && (
-        <ProviderDetailModal
-          open={detailsOpen}
-          onOpenChange={setDetailsOpen}
-          providerId={account.provider}
-          account={account}
-          title={providerPanelLabel(provider?.displayName ?? name)}
-          planTier={planTierLabel(account)}
-        />
+      {chip.provider ? (
+        <ProviderUsagePanel provider={chip.provider} />
+      ) : (
+        <TokenUsagePanel name={chip.family} tokenUsage={chip.tokenUsage} />
+      )}
+
+      {statusUrl && (
+        <a
+          href={statusUrl}
+          target="_blank"
+          rel="noreferrer noopener"
+          onClick={onClose}
+          className="flex items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          title="Service status"
+        >
+          <span className="flex items-center gap-1.5">
+            <Activity className="h-3.5 w-3.5" />
+            Service status
+          </span>
+          <ExternalLink className="h-3 w-3" />
+        </a>
       )}
     </div>
+  );
+}
+
+function HeaderSystemTab({
+  stats,
+  clients,
+  onClose,
+}: {
+  stats: HeaderStats;
+  clients: GatewayClientUsage[];
+  onClose: () => void;
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { resetChat } = useSession();
+  const { data } = useSystemResources();
+  const snapshot = data?.snapshot ?? null;
+  const stale =
+    !!data &&
+    !!snapshot &&
+    (data.stale || isStale(data.lastReceivedAtMs, snapshot.sampleIntervalMs, Date.now()));
+  const clientsActive = clients.filter((client) => client.activeNow).length;
+
+  return (
+    <div>
+      <SystemStatusSummary
+        snapshot={data?.available ? snapshot : null}
+        stale={stale}
+        agentsRunning={data?.agentsRunning ?? 0}
+        activeJobs={stats.runsActive}
+        scheduledTasks={stats.scheduledTasksEnabled}
+      />
+
+      <div className="border-t border-border">
+        <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-1.5">
+          <span className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/60 font-semibold">
+            <Plug className="h-3 w-3" />
+            Gateway clients
+          </span>
+          <span className="text-[10px] text-muted-foreground">
+            {clientsActive > 0 ? `${clientsActive} active` : "Idle"}
+          </span>
+        </div>
+        <GatewayClientsPanel clients={clients} />
+      </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          onClose();
+          navigate("/search?scope=sessions&agent=passthrough");
+        }}
+        className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        title="View the passthrough conversations"
+      >
+        <span className="flex items-center gap-1.5">
+          <MessageSquare className="h-3.5 w-3.5" />
+          View conversations
+        </span>
+        <ChevronRight className="h-3 w-3" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          onClose();
+          setPendingChatPrompt(EXPLAIN_GATEWAY_CLIENTS_PROMPT);
+          resetChat();
+          if (location.pathname !== "/" || location.search) navigate("/");
+        }}
+        className="flex w-full items-center justify-between gap-2 border-t border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        title="Open a chat that explains this"
+      >
+        <span className="flex items-center gap-1.5">
+          <MessageCircleQuestion className="h-3.5 w-3.5" />
+          Explain this to me
+        </span>
+        <ChevronRight className="h-3 w-3" />
+      </button>
+
+    </div>
+  );
+}
+
+function HeaderStatusIndicator({ stats }: { stats: HeaderStats }) {
+  const navigate = useNavigate();
+  const { data: providerData } = useProviderUsage();
+  const { data: accounts } = useProviderAccounts();
+  const cooldowns = useProviderCooldowns();
+  const ollamaTokens = useSessionTokenUsage("ollama");
+  const grokTokens = useSessionTokenUsage("xai");
+  const clients = useGatewayClients() ?? [];
+  const [open, setOpen] = useState(false);
+  const [selectedTab, setSelectedTab] = useState("system");
+  const [detailsChipKey, setDetailsChipKey] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [alertMutes, setAlertMutes] = useState<ProviderAlertMutes>(loadProviderAlertMutes);
+  const tabsListRef = useRef<HTMLDivElement>(null);
+  const [tabScroll, setTabScroll] = useState({ canScrollLeft: false, canScrollRight: false });
+  const [hiddenTabValues, setHiddenTabValues] = useState<string[]>([]);
+
+  const chips = useMemo(
+    () =>
+      buildHeaderChips({
+        providers: providerData?.providers ?? [],
+        accounts: accounts ?? null,
+        ollamaTokens,
+        grokTokens,
+      }),
+    [accounts, grokTokens, ollamaTokens, providerData?.providers],
+  );
+  const tabs = useMemo(() => buildHeaderStatusTabs(chips), [chips]);
+  const activeTab = tabs.some((tab) => tab.value === selectedTab) ? selectedTab : "system";
+  const alertStates = useMemo<ProviderAlertStates>(
+    () =>
+      Object.fromEntries(
+        chips.map((chip) => [
+          chip.key,
+          headerChipAlertStateKey(chip, cooldownForChip(cooldowns, chip.profileId)),
+        ]),
+      ),
+    [chips, cooldowns],
+  );
+  const { alertCount, mutedAlertCount } = useMemo(() => {
+    let active = 0;
+    let muted = 0;
+    for (const chip of chips) {
+      const stateKey = alertStates[chip.key] ?? null;
+      if (!stateKey) continue;
+      if (isProviderAlertMuted(alertMutes, chip.key, stateKey)) muted += 1;
+      else active += 1;
+    }
+    return { alertCount: active, mutedAlertCount: muted };
+  }, [alertMutes, alertStates, chips]);
+  const hasProviderAlert = alertCount > 0;
+  const anyCooldown = chips.some((chip) => cooldownForChip(cooldowns, chip.profileId));
+  const detailsChip = detailsChipKey
+    ? (chips.find((chip) => chip.key === detailsChipKey) ?? null)
+    : null;
+
+  useEffect(() => {
+    if (!open || !anyCooldown) return;
+    setNowTick(Date.now());
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [open, anyCooldown]);
+
+  useEffect(() => {
+    setAlertMutes((current) =>
+      reconcileProviderAlertMutes(current, alertStates, providerData !== null && accounts !== null),
+    );
+  }, [accounts, alertStates, providerData]);
+
+  useEffect(() => {
+    saveProviderAlertMutes(alertMutes);
+  }, [alertMutes]);
+
+  const updateTabScroll = useCallback(() => {
+    const list = tabsListRef.current;
+    if (!list) return;
+    const next = getHorizontalScrollState(list);
+    const viewport = list.getBoundingClientRect();
+    const hidden = getHiddenHorizontalItemValues({
+      viewportLeft: viewport.left,
+      viewportRight: viewport.right,
+      items: Array.from(list.querySelectorAll<HTMLElement>("[data-status-tab-value]"), (item) => {
+        const bounds = item.getBoundingClientRect();
+        return {
+          value: item.dataset.statusTabValue ?? "",
+          left: bounds.left,
+          right: bounds.right,
+        };
+      }),
+    });
+    setTabScroll((current) =>
+      current.canScrollLeft === next.canScrollLeft && current.canScrollRight === next.canScrollRight
+        ? current
+        : next,
+    );
+    setHiddenTabValues((current) =>
+      current.length === hidden.length && current.every((value, index) => value === hidden[index])
+        ? current
+        : hidden,
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const list = tabsListRef.current;
+    if (!list) return;
+
+    const frame = window.requestAnimationFrame(updateTabScroll);
+    const observer = new ResizeObserver(updateTabScroll);
+    observer.observe(list);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [open, tabs, updateTabScroll]);
+
+  const scrollTabs = useCallback((direction: -1 | 1) => {
+    const list = tabsListRef.current;
+    if (!list) return;
+    list.scrollBy({ left: direction * Math.max(180, list.clientWidth * 0.6), behavior: "smooth" });
+  }, []);
+
+  const selectOverflowTab = useCallback((value: string) => {
+    setSelectedTab(value);
+    window.requestAnimationFrame(() => {
+      const list = tabsListRef.current;
+      const trigger = Array.from(
+        list?.querySelectorAll<HTMLElement>("[data-status-tab-value]") ?? [],
+      ).find((item) => item.dataset.statusTabValue === value);
+      trigger?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+    });
+  }, []);
+
+  const hiddenTabs = tabs.filter((tab) => hiddenTabValues.includes(tab.value));
+
+  return (
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={`group relative flex h-10 w-10 items-center justify-center rounded-xl transition-all ${
+              hasProviderAlert
+                ? "status-alert-pulse border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+                : "topbar-frost"
+            } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black`}
+            aria-label={
+              hasProviderAlert
+                ? `System and provider status (${alertCount} provider alert${alertCount === 1 ? "" : "s"})`
+                : mutedAlertCount > 0
+                  ? `System and provider status (${mutedAlertCount} provider alert${mutedAlertCount === 1 ? "" : "s"} muted)`
+                : "System and provider status"
+            }
+            title={
+              hasProviderAlert
+                ? "Provider alert: open status"
+                : mutedAlertCount > 0
+                  ? "Provider alerts muted: open status"
+                  : "System and provider status"
+            }
+          >
+            <Activity className="h-5 w-5 group-data-[state=open]:text-black" />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+          className="z-[600] flex max-h-[calc(100vh-5rem)] w-[min(35.7rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-t-none p-0"
+        >
+          <Tabs value={activeTab} onValueChange={setSelectedTab} className="flex min-h-0 flex-col">
+            <div className="shrink-0 border-b border-border px-3 pt-3 pb-2.5">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-foreground">Status</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    navigate("/settings/providers");
+                  }}
+                  className="rounded-md p-1 text-muted-foreground/60 transition-colors hover:bg-accent hover:text-foreground"
+                  title="Manage providers"
+                  aria-label="Manage providers"
+                >
+                  <Cog className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
+                  <button
+                    type="button"
+                    onClick={() => scrollTabs(-1)}
+                    disabled={!tabScroll.canScrollLeft}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                    aria-label="Scroll status tabs left"
+                    title="Scroll tabs left"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                )}
+                <TabsList
+                  ref={tabsListRef}
+                  onScroll={updateTabScroll}
+                  className="min-w-0 flex-1 justify-start"
+                  aria-label="System and provider status"
+                >
+                  {tabs.map((tab) => {
+                    const tabAlertState = tab.chip ? (alertStates[tab.chip.key] ?? null) : null;
+                    const tabMuteMode = tab.chip
+                      ? getProviderAlertMuteMode(alertMutes, tab.chip.key, tabAlertState)
+                      : "none";
+                    const tabMuted = tabMuteMode !== "none";
+                    return (
+                      <TabsTrigger
+                        key={tab.value}
+                        value={tab.value}
+                        data-status-tab-value={tab.value}
+                        aria-label={`${tab.title}, ${tab.chip ? formatHeaderChipValue(tab.chip) : "status"}`}
+                        title={
+                          tabMuteMode === "forever"
+                            ? `${tab.title}: alerts muted forever`
+                            : tabMuted
+                              ? `${tab.title}: alert muted until state changes`
+                              : tab.title
+                        }
+                        className="relative min-h-11 shrink-0 px-3 py-1 text-xs"
+                      >
+                        <ProviderStatusTabLabel tab={tab} />
+                        {tabMuted ? (
+                          <VolumeX
+                            className="absolute right-1 top-1 h-2.5 w-2.5 text-muted-foreground"
+                            role="img"
+                            aria-label="Alert muted"
+                          />
+                        ) : tabAlertState ? (
+                          <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
+                        ) : null}
+                      </TabsTrigger>
+                    );
+                  })}
+                </TabsList>
+                {(tabScroll.canScrollLeft || tabScroll.canScrollRight) && (
+                  <button
+                    type="button"
+                    onClick={() => scrollTabs(1)}
+                    disabled={!tabScroll.canScrollRight}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                    aria-label="Scroll status tabs right"
+                    title="Scroll tabs right"
+                  >
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                )}
+                {hiddenTabs.length > 0 && (
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <button
+                        type="button"
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        aria-label="Show hidden status tabs"
+                        title="More status tabs"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="z-[650] min-w-44">
+                      {hiddenTabs.map((tab) => {
+                        const tabAlertState = tab.chip ? (alertStates[tab.chip.key] ?? null) : null;
+                        const tabMuted = tab.chip
+                          ? getProviderAlertMuteMode(alertMutes, tab.chip.key, tabAlertState) !== "none"
+                          : false;
+                        return (
+                          <DropdownMenuItem
+                            key={tab.value}
+                            onSelect={() => selectOverflowTab(tab.value)}
+                            className="min-h-11 gap-3"
+                          >
+                            <ProviderStatusTabLabel tab={tab} align="start" />
+                            {tabMuted ? (
+                              <VolumeX className="ml-auto h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+                            ) : tabAlertState ? (
+                              <span className="ml-auto h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Alert" />
+                            ) : null}
+                          </DropdownMenuItem>
+                        );
+                      })}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+            </div>
+
+            <div className="min-h-0 overflow-y-auto">
+              {tabs.map((tab) => {
+                const chip = tab.chip;
+                return (
+                  <TabsContent key={tab.value} value={tab.value} className="mt-0">
+                    {chip ? (
+                      <ProviderStatusTab
+                        chip={chip}
+                        cooled={cooldownForChip(cooldowns, chip.profileId)}
+                        alertStateKey={alertStates[chip.key] ?? null}
+                        alertMuteMode={getProviderAlertMuteMode(
+                          alertMutes,
+                          chip.key,
+                          alertStates[chip.key] ?? null,
+                        )}
+                        nowTick={nowTick}
+                        onClose={() => setOpen(false)}
+                        onMuteUntilChange={() => {
+                          const stateKey = alertStates[chip.key] ?? null;
+                          if (!stateKey) return;
+                          setAlertMutes((current) =>
+                            withProviderAlertMute(current, chip.key, stateKey),
+                          );
+                        }}
+                        onMuteForever={() => {
+                          setAlertMutes((current) =>
+                            withProviderAlertMuteForever(current, chip.key),
+                          );
+                        }}
+                        onUnmuteAlert={() => {
+                          setAlertMutes((current) =>
+                            withoutProviderAlertMute(current, chip.key),
+                          );
+                        }}
+                        onOpenDetails={() => {
+                          setOpen(false);
+                          setDetailsChipKey(chip.key);
+                        }}
+                      />
+                    ) : (
+                      <HeaderSystemTab
+                        stats={stats}
+                        clients={clients}
+                        onClose={() => setOpen(false)}
+                      />
+                    )}
+                  </TabsContent>
+                );
+              })}
+            </div>
+          </Tabs>
+        </PopoverContent>
+      </Popover>
+
+      {detailsChip?.account && (detailsChip.account.email || detailsChip.account.planLabel) && (
+        <ProviderDetailModal
+          open={Boolean(detailsChipKey)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setDetailsChipKey(null);
+          }}
+          providerId={detailsChip.account.provider}
+          account={detailsChip.account}
+          title={providerPanelLabel(detailsChip.provider?.displayName ?? detailsChip.family)}
+          planTier={planTierLabel(detailsChip.account)}
+        />
+      )}
+    </>
   );
 }
 
@@ -1921,36 +2235,10 @@ export default function Layout() {
               <span className="text-xs font-bold tracking-wider">{initials}</span>
             )}
           </button>
-          {/*
-           * Active-tasks button: circular icon button matching NotesButton +
-           * OperatorInbox so all three sit on the same visual baseline.
-           * Stays neutral — task success/failure colour lives on the bell
-           * (OperatorInbox) so the operator has one place to look for
-           * "something needs me" signals.
-           */}
-          <button
-            type="button"
-            onClick={() => navigate("/jobs")}
-            className="hidden md:flex relative h-10 w-10 rounded-xl topbar-frost items-center justify-center transition-all"
-            aria-label={`Active tasks${stats.runsActive > 0 ? ` (${stats.runsActive})` : ""}`}
-            title="Open Jobs"
-          >
-            <Briefcase className="w-5 h-5" />
-            {stats.runsActive > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-primary text-primary-foreground text-[11px] font-bold flex items-center justify-center ring-2 ring-background">
-                {stats.runsActive > 9 ? "9+" : stats.runsActive}
-              </span>
-            )}
-          </button>
-          {/*
-           * Provider-usage cluster — stacked icon-over-numbers chips per
-           * active provider (Claude burst, ChatGPT swirl, Ollama). Stays as
-           * stacked text since the numbers themselves are the content, not
-           * a badge on an icon button.
-           */}
-          <div className="hidden md:flex items-stretch self-stretch gap-0.5 text-sm">
-            <HeaderUsageIndicator />
-            <GatewayClientsChip />
+          {/* Status consolidates system activity, gateway clients, and every
+              provider usage panel. Resources remains a separate quick read. */}
+          <div className="hidden md:flex items-center gap-3 md:gap-4 text-sm">
+            <HeaderStatusIndicator stats={stats} />
             <SystemResourcesChip />
           </div>
           </div>

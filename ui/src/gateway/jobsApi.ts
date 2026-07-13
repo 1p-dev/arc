@@ -2712,6 +2712,7 @@ function zeroCostTotals(): UsageTotals {
 
 export type HeaderStats = {
   runsActive: number;
+  scheduledTasksEnabled: number;
   sessions: number;
   tokensToday: number;
 };
@@ -2722,7 +2723,12 @@ export function useHeaderStats(agentIds: string[]): {
 } {
   const gw = useGateway();
   const { status } = useGatewayStatus();
-  const [stats, setStats] = useState<HeaderStats>({ runsActive: 0, sessions: 0, tokensToday: 0 });
+  const [stats, setStats] = useState<HeaderStats>({
+    runsActive: 0,
+    scheduledTasksEnabled: 0,
+    sessions: 0,
+    tokensToday: 0,
+  });
   const [loading, setLoading] = useState(true);
   const connected = status === "connected";
 
@@ -2745,13 +2751,40 @@ export function useHeaderStats(agentIds: string[]): {
     }
   }, [gw, connected]);
 
+  // Count enabled scheduled tasks without pulling their full definitions. The
+  // paged cron response carries the exact total even when only one row is read.
+  const fetchScheduledTasks = useCallback(async () => {
+    if (!connected) return;
+    try {
+      const res = await gw.request("cron.list", {
+        enabled: "enabled",
+        limit: 1,
+        offset: 0,
+      });
+      if (!res.ok) return;
+      const payload = res.payload as { total?: number } | unknown[] | undefined;
+      const scheduledTasksEnabled = Array.isArray(payload)
+        ? payload.length
+        : typeof payload?.total === "number"
+          ? payload.total
+          : 0;
+      setStats((prev) => ({ ...prev, scheduledTasksEnabled }));
+    } catch {
+      // Non-critical header summary. Keep the previous count on a transient error.
+    }
+  }, [gw, connected]);
+
   // Fetch once on connect -- no polling interval.
   // sessions.usage and sessions.list are extremely expensive gateway calls
   // that read every session transcript from disk. Polling them caused OOM
   // crashes on the NAS gateway. Token counts are available on the Usage page.
   useEffect(() => {
-    fetchJobs();
-  }, [fetchJobs]);
+    void Promise.all([fetchJobs(), fetchScheduledTasks()]);
+  }, [fetchJobs, fetchScheduledTasks]);
+
+  // Cron has no orchestration event, so a light visibility-aware poll keeps the
+  // enabled count current. job.stats remains event-driven below.
+  useVisiblePolling(fetchScheduledTasks, connected, 30_000);
 
   // Orchestration events trigger a jobs refresh so runsActive stays current.
   const debouncedFetch = useRef<ReturnType<typeof setTimeout> | null>(null);

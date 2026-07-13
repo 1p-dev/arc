@@ -78,7 +78,7 @@ export function SystemResourcesPanel({
 
       {stale && (
         <div className="mx-3 mb-1.5 rounded-md border border-[hsl(var(--status-warn)/0.3)] bg-[hsl(var(--status-warn)/0.12)] px-2.5 py-1.5 text-[11px] leading-snug text-[hsl(var(--status-warn))]">
-          Readings are stale — no fresh sample from the gateway.
+          Readings are stale: no fresh sample from the gateway.
         </div>
       )}
 
@@ -144,12 +144,14 @@ export function SystemResourcesPanel({
         </div>
       )}
 
-      {/* Orchestrator activity (task counts from the same sample) */}
-      <div className="border-t border-border px-3 py-2 flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">Tasks</span>
-        <span className="tabular-nums text-foreground">
-          {activity.activeTasks} active · {activity.queuedTasks} queued
-        </span>
+      {/* Runtime activity from the resource snapshot. */}
+      <div className="border-t border-border divide-y divide-border">
+        <div className="px-3 py-2 flex items-center justify-between text-xs">
+          <span className="text-muted-foreground">Tasks</span>
+          <span className="tabular-nums text-foreground">
+            {activity.activeTasks} active · {activity.queuedTasks} queued
+          </span>
+        </div>
       </div>
 
       {/* Top processes (largest RSS first, server pre-sorted) */}

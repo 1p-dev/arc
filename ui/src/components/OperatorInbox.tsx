@@ -6,6 +6,7 @@ import { Switch } from "@/components/ui/switch";
 import { useJobsApi, useOperatorInbox, useOperatorRequests, type MailboxAlert, type OperatorRequest, type Run } from "@/gateway/jobsApi";
 import { navigateToChatKickoff } from "@/lib/chatKickoff";
 import { cn } from "@/lib/utils";
+import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { groupNotificationsByProject } from "@/lib/notification-groups";
 import {
   useProjectAwareNavigate,
@@ -580,7 +581,11 @@ export default function OperatorInbox() {
           />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={12} className="w-[24rem] p-0 rounded-t-none">
+      <PopoverContent
+        align="end"
+        sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+        className="w-[24rem] p-0 rounded-t-none"
+      >
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <span className="text-sm font-semibold text-foreground">Operator Alerts</span>
           {effectiveUnread > 0 && (

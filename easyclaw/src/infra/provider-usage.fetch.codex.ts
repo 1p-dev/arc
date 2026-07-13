@@ -2,19 +2,28 @@ import { buildUsageHttpErrorSnapshot, fetchJson } from "./provider-usage.fetch.s
 import { clampPercent, PROVIDER_LABELS } from "./provider-usage.shared.js";
 import type { ProviderUsageSnapshot, UsageWindow } from "./provider-usage.types.js";
 
+type CodexUsageWindow = {
+  limit_window_seconds?: number;
+  used_percent?: number;
+  reset_at?: number;
+};
+
+type CodexRateLimit = {
+  /** Older wham payload names. */
+  primary_window?: CodexUsageWindow | null;
+  secondary_window?: CodexUsageWindow | null;
+  /** Current wham payload names. */
+  primary?: CodexUsageWindow | null;
+  secondary?: CodexUsageWindow | null;
+};
+
 type CodexUsageResponse = {
-  rate_limit?: {
-    primary_window?: {
-      limit_window_seconds?: number;
-      used_percent?: number;
-      reset_at?: number;
-    };
-    secondary_window?: {
-      limit_window_seconds?: number;
-      used_percent?: number;
-      reset_at?: number;
-    };
-  };
+  rate_limit?: CodexRateLimit | null;
+  code_review_rate_limit?: CodexRateLimit | null;
+  additional_rate_limits?: Array<{
+    limit_name?: string;
+    rate_limit?: CodexRateLimit | null;
+  }> | null;
   plan_type?: string;
   credits?: { balance?: number | string | null };
 };
@@ -42,6 +51,55 @@ function resolveSecondaryWindowLabel(params: {
     return "Week";
   }
   return "Day";
+}
+
+function resolvePrimaryWindowLabel(windowHours: number): string {
+  if (windowHours >= 168) {
+    return "Week";
+  }
+  if (windowHours >= 24) {
+    return "Day";
+  }
+  return `${windowHours}h`;
+}
+
+function prefixWindowLabel(prefix: string | undefined, label: string): string {
+  return prefix ? `${prefix} · ${label}` : label;
+}
+
+function appendRateLimitWindows(
+  windows: UsageWindow[],
+  rateLimit: CodexRateLimit | null | undefined,
+  prefix?: string,
+): void {
+  if (!rateLimit) {
+    return;
+  }
+  const primary = rateLimit.primary_window ?? rateLimit.primary;
+  const secondary = rateLimit.secondary_window ?? rateLimit.secondary;
+
+  if (primary) {
+    const windowHours = Math.round((primary.limit_window_seconds || 10_800) / 3600);
+    windows.push({
+      label: prefixWindowLabel(prefix, resolvePrimaryWindowLabel(windowHours)),
+      usedPercent: clampPercent(primary.used_percent || 0),
+      resetAt: primary.reset_at ? primary.reset_at * 1000 : undefined,
+    });
+  }
+
+  if (secondary) {
+    const windowHours = Math.round((secondary.limit_window_seconds || 86_400) / 3600);
+    const label = resolveSecondaryWindowLabel({
+      windowHours,
+      primaryResetAt: primary?.reset_at,
+      secondaryResetAt: secondary.reset_at,
+    });
+    windows.push({
+      label: prefixWindowLabel(prefix, label),
+      usedPercent: clampPercent(secondary.used_percent || 0),
+      resetAt: secondary.reset_at ? secondary.reset_at * 1000 : undefined,
+    });
+  }
 }
 
 export async function fetchCodexUsage(
@@ -77,29 +135,13 @@ export async function fetchCodexUsage(
   const data = (await res.json()) as CodexUsageResponse;
   const windows: UsageWindow[] = [];
 
-  if (data.rate_limit?.primary_window) {
-    const pw = data.rate_limit.primary_window;
-    const windowHours = Math.round((pw.limit_window_seconds || 10800) / 3600);
-    windows.push({
-      label: `${windowHours}h`,
-      usedPercent: clampPercent(pw.used_percent || 0),
-      resetAt: pw.reset_at ? pw.reset_at * 1000 : undefined,
-    });
-  }
-
-  if (data.rate_limit?.secondary_window) {
-    const sw = data.rate_limit.secondary_window;
-    const windowHours = Math.round((sw.limit_window_seconds || 86400) / 3600);
-    const label = resolveSecondaryWindowLabel({
-      windowHours,
-      primaryResetAt: data.rate_limit?.primary_window?.reset_at,
-      secondaryResetAt: sw.reset_at,
-    });
-    windows.push({
-      label,
-      usedPercent: clampPercent(sw.used_percent || 0),
-      resetAt: sw.reset_at ? sw.reset_at * 1000 : undefined,
-    });
+  appendRateLimitWindows(windows, data.rate_limit);
+  appendRateLimitWindows(windows, data.code_review_rate_limit, "Code review");
+  for (const additional of data.additional_rate_limits ?? []) {
+    const name = additional.limit_name?.trim();
+    if (name) {
+      appendRateLimitWindows(windows, additional.rate_limit, name);
+    }
   }
 
   let plan = data.plan_type;

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone } from "@/monitors/system-resources";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { SystemResourcesPanel } from "./SystemResourcesPanel";
 
 /** Near-max threshold: a value at or beyond 90% of its ceiling blinks red. */
@@ -19,53 +20,16 @@ export function compactBytes(bytes: number): string {
 }
 
 /**
- * Topbar chip: memory (absolute, "400M") stacked over CPU ("30%") with a
- * short dash between -- text only, no icon, sized to line up with the other
- * topbar indicators (same button anatomy as ProviderUsageDropdown's trigger).
- * Each value blinks red INDIVIDUALLY when at/over 90% of its ceiling (memory
- * vs the container limit, CPU vs 100%); the memory value otherwise carries
- * the SERVER's pressure tone (never re-derived client-side).
- * Self-subscribing via useSystemResources(), which is capability-gated -- on
- * an older gateway there is no data and the chip renders nothing at all.
- *
- * Clicking toggles a portalled dropdown. The shell is a local copy of the
- * ProviderUsageDropdown behaviour in Layout.tsx (anchor to the header's
- * bottom edge on open, portal to body, outside-mousedown + Escape close)
- * rather than a new prop on that component -- see the phase-1 plan.
+ * Top-bar resource button: absolute memory ("400M") stacked over its share of
+ * the container limit ("30%"). It uses the same 40px frost-button anatomy as
+ * the other header actions. The whole button turns red when memory or CPU is
+ * at or beyond 90% of its ceiling, while the expanded panel carries the full
+ * resource detail. The monitor is capability-gated, so older gateways render
+ * no button rather than a dead indicator.
  */
 export function SystemResourcesChip() {
   const { data } = useSystemResources();
   const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLDivElement>(null);
-
-  // Close on outside click
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (
-        panelRef.current &&
-        !panelRef.current.contains(e.target as Node) &&
-        triggerRef.current &&
-        !triggerRef.current.contains(e.target as Node)
-      ) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [open]);
-
-  // Close on Escape
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  }, [open]);
 
   // No data (older gateway / not connected), monitor disabled on the server,
   // or no snapshot yet -- render nothing at all, keeping the topbar clean.
@@ -87,94 +51,67 @@ export function SystemResourcesChip() {
 
   const memStr = compactBytes(snapshot.memory.workingSetBytes);
   const cpuStr = cpuPct === null ? "–" : `${Math.round(cpuPct)}%`;
+  const memPctStr = memPct === null ? "–" : `${Math.round(memPct)}%`;
+  const resourceAlert = tone === "bad" || memNearMax || cpuNearMax;
 
-  // Each row blinks red on ITS OWN ceiling; otherwise the memory row carries
-  // the server pressure tone and CPU stays in the neutral topbar tone.
+  // Memory is the compact readout. CPU remains in the title and full panel; if
+  // it reaches its ceiling, the whole button turns red so the alert is visible.
   const memClass = memNearMax
-    ? "text-destructive animate-pulse"
+    ? "text-destructive-foreground animate-pulse"
     : open
       ? "text-foreground"
-      : tone === "bad"
-        ? "text-destructive"
+      : resourceAlert
+        ? "text-destructive-foreground"
         : tone === "warn"
           ? "text-[hsl(var(--status-warn))]"
           : "text-[hsl(var(--topbar-icon-color))]";
-  const cpuClass = cpuNearMax
-    ? "text-destructive animate-pulse"
+  const percentClass = memNearMax || cpuNearMax
+    ? `${resourceAlert ? "text-destructive-foreground" : "text-destructive"} animate-pulse`
     : open
       ? "text-foreground"
       : "text-[hsl(var(--topbar-icon-color))]";
 
   const title = stale
-    ? "Resources — readings are stale (no fresh sample from the gateway)"
-    : `Resources — memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
+    ? "Resources: readings are stale (no fresh sample from the gateway)"
+    : `Resources: memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
 
   return (
-    <div className="relative animate-in fade-in zoom-in-90 duration-200" ref={triggerRef}>
-      <button
-        type="button"
-        className={`flex flex-col items-center justify-center cursor-pointer transition-opacity select-none px-2 pt-[2px] h-full ${open ? "bg-card text-foreground" : "hover:opacity-80"} ${stale ? "opacity-60" : ""}`}
-        onClick={() => {
-          const rect = triggerRef.current?.getBoundingClientRect();
-          // Anchor to the header's border-box bottom (not the chip's rect):
-          // the chip stretches to the header CONTENT box, so its own bottom
-          // sits a pixel above the topbar border and leaves a seam.
-          const headerBottom = triggerRef.current
-            ?.closest("header")
-            ?.getBoundingClientRect().bottom;
-          setAnchor(
-            rect
-              ? { top: Math.round(headerBottom ?? rect.bottom), right: window.innerWidth - rect.right }
-              : null,
-          );
-          setOpen((v) => !v);
-        }}
-        title={title}
-        aria-label="System resources"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={`group relative flex h-10 w-10 flex-col items-center justify-center gap-0.5 rounded-xl transition-all select-none ${
+            resourceAlert
+              ? "border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+              : "topbar-frost"
+          } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black ${stale ? "opacity-60" : ""}`}
+          title={title}
+          aria-label="System resources"
+        >
+          <span className={`text-[10px] font-bold tabular-nums tracking-tight leading-none ${memClass} group-data-[state=open]:text-black`}>
+            {stale ? "MEM" : memStr}
+          </span>
+          <span className={`text-[10px] font-bold tabular-nums tracking-tight leading-none ${percentClass} group-data-[state=open]:text-black`}>
+            {stale ? "·" : memPctStr}
+          </span>
+          <span
+            aria-hidden
+            className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+        className="z-[600] w-72 overflow-hidden rounded-t-none p-0"
       >
-        {/* Explicit symmetric geometry (no hidden slot space): 12px value,
-            6px gap, 1px line, 6px gap, 12px value = the same 37px visible
-            block as before, with truly equal gaps either side of the dash. */}
-        <span
-          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${memClass}`}
-        >
-          {stale ? "·" : memStr}
-        </span>
-        <span
-          aria-hidden
-          className={`w-2.5 my-[6px] border-t ${
-            open
-              ? "border-[hsl(var(--foreground)/0.5)]"
-              : "border-[hsl(var(--topbar-icon-color)/0.5)]"
-          }`}
+        <SystemResourcesPanel
+          snapshot={snapshot}
+          recent={data.recent}
+          stale={stale}
+          onClose={() => setOpen(false)}
         />
-        <span
-          className={`text-xs font-bold tabular-nums tracking-tight leading-none ${cpuClass}`}
-        >
-          {stale ? "·" : cpuStr}
-        </span>
-      </button>
-
-      {open &&
-        createPortal(
-          // Same stacking policy as the provider usage dropdowns: portalled to
-          // body at z-[600] so the z-30 header stacking context can't clamp it
-          // under the side chat; fixed position keeps the tucked-under-topbar
-          // look.
-          <div
-            ref={panelRef}
-            className="fixed w-72 bg-card border-x border-b border-border rounded-b-xl shadow-lg z-[600] overflow-hidden"
-            style={anchor ? { top: anchor.top, right: anchor.right } : undefined}
-          >
-            <SystemResourcesPanel
-              snapshot={snapshot}
-              recent={data.recent}
-              stale={stale}
-              onClose={() => setOpen(false)}
-            />
-          </div>,
-          document.body,
-        )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }

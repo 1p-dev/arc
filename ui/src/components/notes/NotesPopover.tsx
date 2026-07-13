@@ -42,6 +42,7 @@ import {
   type NoteEntry,
 } from "@/contexts/useNotes";
 import { cn } from "@/lib/utils";
+import { HEADER_POPOVER_SIDE_OFFSET } from "@/lib/header-popover";
 import { NoteListRow } from "./NoteListRow";
 
 interface NotesPopoverProps {
@@ -168,7 +169,11 @@ export const NotesPopover = forwardRef<HTMLDivElement, NotesPopoverProps>(
     return (
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-        <PopoverContent align="end" sideOffset={12} className="w-[24rem] p-0 rounded-t-none">
+        <PopoverContent
+          align="end"
+          sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+          className="w-[24rem] p-0 rounded-t-none"
+        >
           {view === "list" ? (
             <ListView
               notes={filtered}

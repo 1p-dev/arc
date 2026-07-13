@@ -91,6 +91,8 @@ export interface SystemResourcesStatusPayload {
   /** Server-side staleness (sampler missed beats by the SERVER's clock). */
   stale: boolean;
   snapshot: ResourceSnapshot | null;
+  /** Distinct agents with an in-flight run in the current gateway process. */
+  agentsRunning?: number;
 }
 
 /** One point of the client-built sparkline ring. The status RPC carries no
@@ -108,6 +110,7 @@ export interface SystemResourcesState {
   /** Server-side staleness flag, verbatim from the status RPC. */
   stale: boolean;
   snapshot: ResourceSnapshot | null;
+  agentsRunning: number;
   /** Sparkline ring, oldest to newest, capped at RECENT_RING_CAP. */
   recent: SystemResourcesRingPoint[];
   /** CLIENT clock (ms) of when this state last arrived (fetch or event).
@@ -245,6 +248,10 @@ export class SystemResourcesMonitor extends ResourceMonitor<SystemResourcesState
       available: payload.available,
       stale: payload.stale,
       snapshot: payload.snapshot,
+      agentsRunning:
+        typeof payload.agentsRunning === "number" && Number.isFinite(payload.agentsRunning)
+          ? Math.max(0, Math.floor(payload.agentsRunning))
+          : 0,
       recent: appendRingPoint(recent, payload.snapshot),
       lastReceivedAtMs: Date.now(),
     };

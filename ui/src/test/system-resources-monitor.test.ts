@@ -58,6 +58,7 @@ class MockGatewayClient {
   statusPayload: Record<string, unknown> = {
     available: true,
     stale: false,
+    agentsRunning: 3,
     snapshot: makeSnapshot(),
   };
   statusFails = false;
@@ -124,6 +125,7 @@ describe("SystemResourcesMonitor", () => {
     const data = monitor.data!;
     expect(data.available).toBe(true);
     expect(data.stale).toBe(false);
+    expect(data.agentsRunning).toBe(3);
     expect(data.snapshot?.atMs).toBe(1_000_000);
     expect(data.snapshot?.memory.fraction).toBe(0.4);
     expect(typeof data.lastReceivedAtMs).toBe("number");

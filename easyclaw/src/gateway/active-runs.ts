@@ -22,11 +22,12 @@
  * all operations are best-effort and never throw into the run path.
  */
 
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { appendSystemEntry } from "./system-entry.js";
 
 const log = createSubsystemLogger("active-runs");
@@ -66,6 +67,22 @@ function readActiveRuns(): ActiveRun[] {
   }
 }
 
+export function countActiveAgentsForInstance(
+  runs: Array<Pick<ActiveRun, "sessionKey" | "instanceId">>,
+  instanceId: string,
+): number {
+  return new Set(
+    runs
+      .filter((run) => run.instanceId === instanceId)
+      .map((run) => resolveAgentIdFromSessionKey(run.sessionKey)),
+  ).size;
+}
+
+/** Number of distinct agents with an in-flight run in this gateway process. */
+export function getActiveAgentRunCount(): number {
+  return countActiveAgentsForInstance(readActiveRuns(), CURRENT_INSTANCE_ID);
+}
+
 function writeActiveRuns(runs: ActiveRun[]): void {
   const p = activeRunsPath();
   try {
@@ -86,7 +103,9 @@ function writeActiveRuns(runs: ActiveRun[]): void {
  * this session removed (caller writes it).
  */
 function detectInterruptedRun(runs: ActiveRun[], sessionKey: string): ActiveRun[] {
-  const stale = runs.filter((r) => r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID);
+  const stale = runs.filter(
+    (r) => r.sessionKey === sessionKey && r.instanceId !== CURRENT_INSTANCE_ID,
+  );
   if (stale.length === 0) {
     return runs;
   }
@@ -179,4 +198,3 @@ export function markRunEnded(params: { runId: string }): void {
     // best-effort
   }
 }
-

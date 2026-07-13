@@ -80,6 +80,64 @@ describe("fetchCodexUsage", () => {
     ]);
   });
 
+  it("parses the current weekly window shape and named additional limits", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        rate_limit: {
+          primary: {
+            limit_window_seconds: 604_800,
+            used_percent: 69,
+            reset_at: 1_784_490_172,
+          },
+          secondary: null,
+        },
+        code_review_rate_limit: null,
+        additional_rate_limits: [
+          {
+            limit_name: "GPT-5.3-Codex-Spark",
+            metered_feature: "codex_bengalfox",
+            rate_limit: {
+              primary: {
+                limit_window_seconds: 604_800,
+                used_percent: 12,
+                reset_at: 1_784_559_647,
+              },
+              secondary: null,
+            },
+          },
+        ],
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    expect(result.windows).toEqual([
+      { label: "Week", usedPercent: 69, resetAt: 1_784_490_172_000 },
+      {
+        label: "GPT-5.3-Codex-Spark · Week",
+        usedPercent: 12,
+        resetAt: 1_784_559_647_000,
+      },
+    ]);
+  });
+
+  it("includes a separate code review meter when supplied", async () => {
+    const mockFetch = createProviderUsageFetch(async () =>
+      makeResponse(200, {
+        code_review_rate_limit: {
+          primary: {
+            limit_window_seconds: 86_400,
+            used_percent: 21,
+          },
+        },
+      }),
+    );
+
+    const result = await fetchCodexUsage("token", undefined, 5000, mockFetch);
+    expect(result.windows).toEqual([
+      { label: "Code review · Day", usedPercent: 21, resetAt: undefined },
+    ]);
+  });
+
   it("labels secondary window as Week when reset cadence clearly exceeds one day", async () => {
     const primaryReset = 1_700_000_000;
     const weeklyLikeSecondaryReset = primaryReset + 5 * 24 * 60 * 60;

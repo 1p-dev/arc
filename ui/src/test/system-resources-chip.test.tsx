@@ -6,6 +6,28 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { SystemResourcesChip } from "@/components/system-resources/SystemResourcesChip";
+import { SystemStatusSummary } from "@/components/system-resources/SystemStatusSummary";
+import type { ResourceSnapshot } from "@/monitors/system-resources";
+
+function resourceSnapshot(): ResourceSnapshot {
+  return {
+    v: 1,
+    atMs: Date.now(),
+    state: "ok",
+    sampleIntervalMs: 10_000,
+    cgroupMode: "v2",
+    memory: {
+      currentBytes: 900_000_000,
+      workingSetBytes: 760_000_000,
+      limitBytes: 2_000_000_000,
+      fraction: 0.38,
+    },
+    cpu: { percent: 12.2, throttledPercent: 0, cpuLimit: 2 },
+    activity: { activeTasks: 2, queuedTasks: 1 },
+    topProcesses: [],
+    projectedMsToLimit: null,
+  };
+}
 
 class MockGatewayClient {
   status = "connected";
@@ -27,23 +49,8 @@ class MockGatewayClient {
           payload: {
             available: true,
             stale: false,
-            snapshot: {
-              v: 1,
-              atMs: Date.now(),
-              state: "ok",
-              sampleIntervalMs: 10_000,
-              cgroupMode: "v2",
-              memory: {
-                currentBytes: 900_000_000,
-                workingSetBytes: 760_000_000,
-                limitBytes: 2_000_000_000,
-                fraction: 0.38,
-              },
-              cpu: { percent: 12.2, throttledPercent: 0, cpuLimit: 2 },
-              activity: { activeTasks: 0, queuedTasks: 0 },
-              topProcesses: [],
-              projectedMsToLimit: null,
-            },
+            agentsRunning: 4,
+            snapshot: resourceSnapshot(),
           },
         };
       case "system.resources.history":
@@ -88,17 +95,42 @@ describe("SystemResourcesChip", () => {
     expect(gateway.request).not.toHaveBeenCalled();
   });
 
-  it("renders the stacked MEM-over-CPU readout once a snapshot arrives", async () => {
+  it("renders memory amount and memory percentage inside the compact button", async () => {
     const gateway = new MockGatewayClient();
-    const { getByText, getByLabelText } = renderChip(gateway);
+    const { getByText, getByLabelText, queryByText } = renderChip(gateway);
 
-    // 760,000,000 bytes -> "725M"; cpu 12.2 -> "12%".
+    // 760,000,000 bytes -> "725M"; memory fraction 0.38 -> "38%".
     await waitFor(() => expect(getByText("725M")).toBeTruthy());
-    expect(getByText("12%")).toBeTruthy();
+    expect(getByText("38%")).toBeTruthy();
+    expect(queryByText("12%")).toBeNull();
     // Healthy values do not blink.
     expect(getByText("725M").className).not.toContain("animate-pulse");
-    expect(getByText("12%").className).not.toContain("animate-pulse");
-    expect(getByLabelText("System resources")).toBeTruthy();
+    expect(getByText("38%").className).not.toContain("animate-pulse");
+    expect(getByLabelText("System resources").className).toContain("topbar-frost");
+  });
+});
+
+describe("SystemStatusSummary", () => {
+  it("shows compact levels and activity without graphs or a Resources link", () => {
+    const { container, getByText, queryByText } = render(
+      <SystemStatusSummary
+        snapshot={resourceSnapshot()}
+        stale={false}
+        agentsRunning={4}
+        activeJobs={3}
+        scheduledTasks={7}
+      />,
+    );
+
+    expect(getByText("724.8 MB · 38%")).toBeTruthy();
+    expect(getByText("12%")).toBeTruthy();
+    expect(getByText("2 active · 1 queued")).toBeTruthy();
+    expect(getByText("Agents running")).toBeTruthy();
+    expect(getByText("4")).toBeTruthy();
+    expect(getByText("3 active")).toBeTruthy();
+    expect(getByText("7 enabled")).toBeTruthy();
+    expect(queryByText(/Open Resources page/i)).toBeNull();
+    expect(container.querySelector("svg")).toBeNull();
   });
 });
 

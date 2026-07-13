@@ -6,7 +6,23 @@ import {
   indexAccountCooldowns,
   loadProviderCooldowns,
 } from "@/gateway/providerUsage";
-import { buildHeaderChips, cooldownForChip, formatRemaining } from "./Layout";
+import {
+  buildHeaderChips,
+  buildHeaderStatusTabs,
+  cooldownForChip,
+  formatHeaderChipValue,
+  formatRemaining,
+  headerChipAlertStateKey,
+  headerChipHasAlert,
+} from "./Layout";
+import {
+  getProviderAlertMuteMode,
+  isProviderAlertMuted,
+  reconcileProviderAlertMutes,
+  withProviderAlertMute,
+  withProviderAlertMuteForever,
+  withoutProviderAlertMute,
+} from "@/lib/provider-alert-mutes";
 
 const z = () => ({ totalTokens: 0, sessionCount: 0 });
 
@@ -88,6 +104,163 @@ describe("buildHeaderChips (per-account header fan-out)", () => {
     });
     expect(onlyOllama.filter((c) => c.family === "Ollama")).toHaveLength(1);
     expect(onlyOllama.filter((c) => c.family === "Grok")).toHaveLength(0);
+  });
+});
+
+describe("consolidated header status", () => {
+  it("puts System first and keeps every provider account as a tab", () => {
+    const providers = [
+      claudeSnap({ profileId: "anthropic:default" }),
+      claudeSnap({ profileId: "anthropic:work" }),
+    ];
+    const accounts: ProviderAccountsMap = {
+      byProvider: {},
+      byProfile: {
+        "anthropic:default": { provider: "anthropic", profileSource: "oauth", email: "primary@example.com", fetchedAt: 0 },
+        "anthropic:work": { provider: "anthropic", profileSource: "oauth", email: "work@example.com", fetchedAt: 0 },
+      },
+      providerIds: ["anthropic", "xai"],
+    };
+
+    const chips = buildHeaderChips({ providers, accounts, ollamaTokens: null, grokTokens: null });
+    const tabs = buildHeaderStatusTabs(chips);
+
+    expect(tabs.map((tab) => tab.label)).toEqual(["System", "Claude 1", "Claude 2", "Grok"]);
+    expect(tabs.slice(1).map((tab) => tab.chip?.key)).toEqual([
+      "anthropic:default",
+      "anthropic:work",
+      "Grok",
+    ]);
+  });
+
+  it("formats the original compact meter values for provider tabs", () => {
+    const [chip] = buildHeaderChips({
+      providers: [
+        claudeSnap({
+          profileId: "anthropic:default",
+          windows: [
+            { label: "5h", usedPercent: 100 },
+            { label: "Week", usedPercent: 40 },
+            { label: "Sonnet Week", usedPercent: 20 },
+          ],
+        }),
+      ],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    });
+
+    expect(chip.percents).toEqual([100, 40, 20]);
+    expect(formatHeaderChipValue(chip)).toBe("100/40/20");
+    expect(
+      formatHeaderChipValue({
+        ...chip,
+        provider: null,
+        percents: [0, 0],
+        tokenUsage: {
+          hour: z(),
+          day: { totalTokens: 9_400_000, sessionCount: 2 },
+          week: { totalTokens: 9_400_000, sessionCount: 2 },
+        },
+      }),
+    ).toBe("9.4M");
+  });
+
+  it("aggregates provider errors, cooldowns, and red-level usage as alerts", () => {
+    const healthy = buildHeaderChips({
+      providers: [claudeSnap({ profileId: "anthropic:default" })],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    })[0];
+
+    expect(headerChipHasAlert(healthy, null)).toBe(false);
+    expect(headerChipHasAlert({ ...healthy, max: 85 }, null)).toBe(true);
+    expect(
+      headerChipHasAlert(
+        { ...healthy, provider: claudeSnap({ error: "Signed out", windows: [] }) },
+        null,
+      ),
+    ).toBe(true);
+    expect(
+      headerChipHasAlert(healthy, {
+        profileId: "anthropic:default",
+        provider: "anthropic",
+        label: "default",
+        until: Date.now() + 60_000,
+        reason: "rate-limit",
+      }),
+    ).toBe(true);
+  });
+
+  it("keeps an alert-state key stable across usage ticks and changes it for a new state", () => {
+    const healthy = buildHeaderChips({
+      providers: [claudeSnap({ profileId: "anthropic:default" })],
+      accounts: null,
+      ollamaTokens: null,
+      grokTokens: null,
+    })[0];
+    const cooldown = {
+      profileId: "anthropic:default",
+      provider: "anthropic",
+      label: "default",
+      until: 10_000,
+      reason: "rate-limit",
+    };
+
+    expect(headerChipAlertStateKey(healthy, null)).toBeNull();
+    expect(headerChipAlertStateKey({ ...healthy, max: 85 }, null)).toBe("usage:red");
+    expect(headerChipAlertStateKey({ ...healthy, max: 99 }, null)).toBe("usage:red");
+    expect(headerChipAlertStateKey(healthy, cooldown)).toBe("cooldown:rate-limit:10000");
+    expect(headerChipAlertStateKey(healthy, { ...cooldown, until: 20_000 })).not.toBe(
+      headerChipAlertStateKey(healthy, cooldown),
+    );
+    expect(
+      headerChipAlertStateKey(
+        { ...healthy, provider: claudeSnap({ error: "Signed out", windows: [] }) },
+        null,
+      ),
+    ).toBe("error:Signed out");
+  });
+
+  it("mutes only the matching provider state and clears the mute when that state changes", () => {
+    const mutes = withProviderAlertMute({}, "anthropic:default", "usage:red");
+
+    expect(isProviderAlertMuted(mutes, "anthropic:default", "usage:red")).toBe(true);
+    expect(isProviderAlertMuted(mutes, "anthropic:work", "usage:red")).toBe(false);
+    expect(
+      reconcileProviderAlertMutes(mutes, {
+        "anthropic:default": "usage:red",
+      }),
+    ).toBe(mutes);
+    expect(
+      reconcileProviderAlertMutes(mutes, {
+        "anthropic:default": null,
+      }),
+    ).toEqual({});
+    expect(
+      reconcileProviderAlertMutes(mutes, {
+        "anthropic:default": "error:Signed out",
+      }),
+    ).toEqual({});
+    expect(reconcileProviderAlertMutes(mutes, {})).toBe(mutes);
+    expect(reconcileProviderAlertMutes(mutes, {}, true)).toEqual({});
+  });
+
+  it("keeps a permanent mute through state changes until it is manually removed", () => {
+    const mutes = withProviderAlertMuteForever({}, "anthropic:default");
+
+    expect(getProviderAlertMuteMode(mutes, "anthropic:default", null)).toBe("forever");
+    expect(isProviderAlertMuted(mutes, "anthropic:default", "usage:red")).toBe(true);
+    expect(
+      reconcileProviderAlertMutes(
+        mutes,
+        { "anthropic:default": "error:Signed out" },
+        true,
+      ),
+    ).toBe(mutes);
+    expect(reconcileProviderAlertMutes(mutes, {}, true)).toBe(mutes);
+    expect(withoutProviderAlertMute(mutes, "anthropic:default")).toEqual({});
   });
 });
 

@@ -280,6 +280,31 @@
     background-color: hsl(var(--foreground) / 0.16);
   }
 
+  @keyframes status-alert-breathe {
+    0%, 100% {
+      background-color: hsl(var(--destructive));
+      box-shadow: 0 0 0 0 hsl(var(--destructive) / 0.08);
+    }
+    50% {
+      background-color: hsl(var(--destructive) / 0.82);
+      box-shadow: 0 0 0 3px hsl(var(--destructive) / 0.14);
+    }
+  }
+
+  .status-alert-pulse {
+    animation: status-alert-breathe 2.4s ease-in-out infinite;
+  }
+
+  .status-alert-pulse[data-state="open"] {
+    animation: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .status-alert-pulse {
+      animation: none;
+    }
+  }
+
   * {
     @apply border-border;
   }
