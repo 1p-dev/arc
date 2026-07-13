@@ -23,6 +23,7 @@ import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadConfig } from "../../config/config.js";
 import { resolveSessionFilePath } from "../../config/sessions.js";
+import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import { getQueuedCommandCount } from "../../process/command-queue.js";
@@ -1486,6 +1487,13 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
     const now = Date.now();
     const clientRunId = p.idempotencyKey;
+    traceChat("chat.send.received", {
+      sessionKey,
+      requestedSessionKey: rawSessionKey,
+      clientId: clientRunId,
+      messageChars: inboundMessage.length,
+      attachmentCount: normalizedAttachments.length,
+    });
 
     const sendPolicy = resolveSendPolicy({
       cfg,
@@ -1552,6 +1560,12 @@ export const chatHandlers: GatewayRequestHandlers = {
         runId: clientRunId,
         status: "started" as const,
       };
+      traceChat("chat.send.acknowledged", {
+        sessionKey,
+        requestedSessionKey: rawSessionKey,
+        clientId: clientRunId,
+        runId: clientRunId,
+      });
       respond(true, ackPayload, undefined, { runId: clientRunId });
       const persistedImagesPromise = persistChatSendImages({
         images: parsedImages,
@@ -1734,7 +1748,15 @@ export const chatHandlers: GatewayRequestHandlers = {
         context.broadcast("chat", payload);
         context.nodeSendToSession(rawSessionKey, "chat", payload);
       };
-      const broadcastSteered = () => broadcastSteerState("steered");
+      const broadcastSteered = () => {
+        traceChat("chat.steer.drained", {
+          sessionKey,
+          requestedSessionKey: rawSessionKey,
+          clientId: clientRunId,
+          runId: clientRunId,
+        });
+        broadcastSteerState("steered");
+      };
       void dispatchInboundMessage({
         ctx,
         cfg,
@@ -1746,6 +1768,12 @@ export const chatHandlers: GatewayRequestHandlers = {
           midTurnSteer: {
             onAccepted: () => {
               steerAccepted = true;
+              traceChat("chat.steer.accepted", {
+                sessionKey,
+                requestedSessionKey: rawSessionKey,
+                clientId: clientRunId,
+                runId: clientRunId,
+              });
             },
             // Pi owns the single transcript record at the drain seam. Its
             // custom_message carries model-only content plus a clean displayText
@@ -1756,7 +1784,18 @@ export const chatHandlers: GatewayRequestHandlers = {
             // "aborted" (user Stop): the message was NOT requeued -- tell the
             // client to revert the row to queued and pause, so the user can
             // resume it deliberately.
-            onLost: (reason) => broadcastSteerState(reason === "aborted" ? "paused" : "steered"),
+            onLost: (reason) => {
+              const state = reason === "aborted" ? "paused" : "steered";
+              traceChat("chat.steer.lost", {
+                sessionKey,
+                requestedSessionKey: rawSessionKey,
+                clientId: clientRunId,
+                runId: clientRunId,
+                reason,
+                state,
+              });
+              broadcastSteerState(state);
+            },
           },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;

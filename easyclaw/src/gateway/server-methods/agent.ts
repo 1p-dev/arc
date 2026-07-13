@@ -25,6 +25,7 @@ import {
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
+import { traceChat } from "../../logging/chat-trace.js";
 import { CommandLane } from "../../process/lanes.js";
 import { classifySessionKeyShape, normalizeAgentId } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -330,6 +331,13 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
+    traceChat("agent.send.received", {
+      requestedSessionKey: request.sessionKey,
+      clientId: idem,
+      runId: idem,
+      messageChars: request.message.length,
+      attachmentCount: request.attachments?.length ?? 0,
+    });
     // May be rewritten by the load-governor gate below (control-message
     // reroute); the dispatch at the bottom uses this, not request.lane.
     let dispatchLane = request.lane;
@@ -845,6 +853,12 @@ export const agentHandlers: GatewayRequestHandlers = {
       status: "accepted" as const,
       acceptedAt: Date.now(),
     };
+    traceChat("agent.send.acknowledged", {
+      sessionKey: resolvedSessionKey,
+      requestedSessionKey,
+      clientId: idem,
+      runId,
+    });
     // Store an in-flight ack so retries do not spawn a second run.
     setGatewayDedupeEntry({
       dedupe: context.dedupe,

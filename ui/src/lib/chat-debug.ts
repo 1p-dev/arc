@@ -18,6 +18,10 @@
 export interface DebugEvent {
   /** Monotonic index */
   seq: number;
+  /** Browser wall-clock time, for correlation with gateway logs. */
+  at: string;
+  /** Browser wall-clock Unix time, in milliseconds. */
+  atMs: number;
   /** Milliseconds since the debug session started */
   ms: number;
   /** Delta ms since previous event */
@@ -51,8 +55,8 @@ class ChatDebugger {
 
   constructor() {
     this._enabled =
-      typeof localStorage !== "undefined" &&
-      localStorage.getItem("chatDebug") === "1";
+      (import.meta.env.MODE !== "test" && import.meta.env.VITE_CHAT_DEBUG === "1") ||
+      (typeof localStorage !== "undefined" && localStorage.getItem("chatDebug") === "1");
   }
 
   get enabled() {
@@ -94,6 +98,8 @@ class ChatDebugger {
 
     const event: DebugEvent = {
       seq: this._seq++,
+      at: new Date(now).toISOString(),
+      atMs: now,
       ms,
       delta,
       category,
@@ -153,7 +159,7 @@ class ChatDebugger {
     this._events = [];
     this._seq = 0;
     this._startTime = Date.now();
-    this._lastTime = Date.now();
+    this._lastTime = this._startTime;
   }
 
   subscribe(cb: DebugSubscriber): () => void {

@@ -31,7 +31,10 @@ function EventRow({ event }: { event: DebugEvent }) {
         className="flex gap-2 px-2 py-0.5 cursor-pointer"
         onClick={() => event.data != null && setExpanded(!expanded)}
       >
-        <span className="text-gray-500 w-10 shrink-0 text-right tabular-nums">
+        <span className="text-gray-500 w-20 shrink-0 tabular-nums">
+          {event.at.slice(11, 23)}
+        </span>
+        <span className="text-gray-600 w-10 shrink-0 text-right tabular-nums">
           +{event.delta}ms
         </span>
         <span className={`w-12 shrink-0 ${catColor} font-semibold`}>
@@ -182,21 +185,26 @@ export function ChatDebugPanel() {
             <button
               type="button"
               onClick={() => {
-                const lines = filtered.map((e) => {
-                  const parts = [
-                    `+${String(e.delta).padStart(4)}ms`,
-                    e.category.padEnd(5),
-                    e.label.padEnd(24),
-                    e.summary,
-                  ];
-                  if (e.runId) parts.push(`[${e.runId.slice(-6)}]`);
-                  return parts.join("  ");
-                });
+                const lines = filtered.map((event) =>
+                  JSON.stringify({
+                    at: event.at,
+                    atMs: event.atMs,
+                    seq: event.seq,
+                    deltaMs: event.delta,
+                    category: event.category,
+                    label: event.label,
+                    sessionKey: event.sessionKey,
+                    runId: event.runId,
+                    gatewaySeq: event.gatewaySeq,
+                    summary: event.summary,
+                    data: event.data,
+                  }),
+                );
                 navigator.clipboard.writeText(lines.join("\n"));
               }}
               className="text-[10px] px-2 py-0.5 rounded bg-gray-700 hover:bg-blue-600"
             >
-              Copy
+              Copy JSONL
             </button>
           </>
         )}

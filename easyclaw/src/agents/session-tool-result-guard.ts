@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { SessionManager } from "@mariozechner/pi-coding-agent";
+import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import type {
   PluginHookBeforeMessageWriteEvent,
   PluginHookBeforeMessageWriteResult,
@@ -343,6 +344,14 @@ export function installSessionToolResultGuard(
     const sessionFile = sessionManager.getSessionFile();
     if (displayText && sessionFile) {
       const messageSeq = getSessionTranscriptSeqForEntry(sessionManager, messageId);
+      traceChat("transcript.custom.persisted", {
+        sessionKey: opts?.sessionKey,
+        clientId: readChatTraceClientId(displayText),
+        messageId,
+        messageSeq,
+        messageTimestamp: timestamp,
+        hasSequence: messageSeq !== undefined,
+      });
       emitSessionTranscriptUpdate({
         sessionFile,
         sessionKey: opts?.sessionKey,

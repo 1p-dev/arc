@@ -72,6 +72,7 @@ import {
 import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degraded.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
+import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
 import { resolveConfiguredDeferredChannelPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -1036,6 +1037,21 @@ export async function startGatewayServer(
         if (!sessionKey || !hasDurableMessage) {
           return;
         }
+        const traceMessage = update.message as {
+          role?: unknown;
+          timestamp?: unknown;
+        };
+        traceChat("transcript.update", {
+          sessionKey,
+          clientId: readChatTraceClientId(update.message),
+          messageId: update.messageId,
+          messageSeq: update.messageSeq,
+          messageRole: typeof traceMessage.role === "string" ? traceMessage.role : undefined,
+          messageTimestamp:
+            typeof traceMessage.timestamp === "string" || typeof traceMessage.timestamp === "number"
+              ? traceMessage.timestamp
+              : undefined,
+        });
         const messageConnIds = sessionMessageSubscribers.get(sessionKey);
         const sessionEventConnIds = sessionEventSubscribers.getAll();
         if (messageConnIds.size === 0 && sessionEventConnIds.size === 0) {
@@ -1121,6 +1137,14 @@ export async function startGatewayServer(
           const message = attachOpenClawTranscriptMeta(stripEnvelopeFromMessage(update.message), {
             ...(typeof update.messageId === "string" ? { id: update.messageId } : {}),
             ...(typeof messageSeq === "number" ? { seq: messageSeq } : {}),
+          });
+          traceChat("session.message.publish", {
+            sessionKey,
+            clientId: readChatTraceClientId(update.message),
+            messageId: update.messageId,
+            messageSeq,
+            subscriberCount: messageConnIds.size,
+            dropIfSlow: true,
           });
           broadcastToConnIds(
             "session.message",

@@ -542,6 +542,28 @@ function messageText(msg: RawChatMessage): string {
     .join("\n");
 }
 
+function chatTraceMessage(message: RawChatMessage) {
+  const createdAt = message.createdAt instanceof Date && !Number.isNaN(message.createdAt.getTime())
+    ? message.createdAt.toISOString()
+    : undefined;
+  return {
+    role: message.role,
+    messageId: message.messageId,
+    clientId: message.clientId,
+    transcriptSeqs: message.transcriptSeqs,
+    coveredSeqs: message.coveredSeqs,
+    createdAt,
+    timestamp: message.timestamp,
+  };
+}
+
+function chatTraceOrder(messages: RawChatMessage[]) {
+  return messages.slice(-30).map((message, index) => ({
+    index: Math.max(0, messages.length - 30) + index,
+    ...chatTraceMessage(message),
+  }));
+}
+
 function isToolsLoadedContinuationMessage(msg: RawChatMessage): boolean {
   return msg.role === "user" && messageText(msg).includes(TOOLS_LOADED_CONTINUATION_MARKER);
 }
@@ -1020,6 +1042,8 @@ function upsertTranscriptMessages(
 ): RawChatMessage[] {
   if (incoming.length === 0) return current;
   let next = [...current];
+  const traceDecisions: Array<Record<string, unknown>> | null =
+    chatDebug.enabled && incoming.length <= 20 ? [] : null;
   for (const message of incoming) {
     let index = next.findIndex((candidate) => sameTranscriptMessage(candidate, message));
     if (index < 0) {
@@ -1028,28 +1052,66 @@ function upsertTranscriptMessages(
     if (index >= 0) {
       const existingIsDurable = !next[index].messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX);
       const incomingIsPreview = message.messageId?.startsWith(LIVE_TEAM_CHAT_MESSAGE_PREFIX) === true;
-      if (existingIsDurable && incomingIsPreview) continue;
+      if (existingIsDurable && incomingIsPreview) {
+        traceDecisions?.push({
+          action: "keep-durable-over-preview",
+          index,
+          incoming: chatTraceMessage(message),
+        });
+        continue;
+      }
+      const previous = next[index];
       next[index] = message;
+      traceDecisions?.push({
+        action: "replace-in-place",
+        index,
+        previous: chatTraceMessage(previous),
+        incoming: chatTraceMessage(message),
+      });
       continue;
     }
 
     const seq = maxTranscriptSeq(message);
     if (seq == null) {
       next.push(message);
+      traceDecisions?.push({
+        action: "append-without-sequence",
+        index: next.length - 1,
+        incoming: chatTraceMessage(message),
+      });
       continue;
     }
     const insertAt = next.findIndex((candidate) => {
       const candidateSeq = maxTranscriptSeq(candidate);
       return candidateSeq != null && candidateSeq > seq;
     });
-    if (insertAt >= 0) next.splice(insertAt, 0, message);
-    else {
+    if (insertAt >= 0) {
+      next.splice(insertAt, 0, message);
+      traceDecisions?.push({
+        action: "insert-by-sequence",
+        index: insertAt,
+        incoming: chatTraceMessage(message),
+      });
+    } else {
       const firstClientRow = next.findIndex((candidate) => {
         const id = candidate.messageId ?? "";
         return id.startsWith("client:") || id.startsWith("error:");
       });
-      if (firstClientRow >= 0) next.splice(firstClientRow, 0, message);
-      else next.push(message);
+      if (firstClientRow >= 0) {
+        next.splice(firstClientRow, 0, message);
+        traceDecisions?.push({
+          action: "insert-before-client-row",
+          index: firstClientRow,
+          incoming: chatTraceMessage(message),
+        });
+      } else {
+        next.push(message);
+        traceDecisions?.push({
+          action: "append-with-sequence",
+          index: next.length - 1,
+          incoming: chatTraceMessage(message),
+        });
+      }
     }
   }
 
@@ -1060,6 +1122,21 @@ function upsertTranscriptMessages(
   if (excess > 0) {
     const remove = new Set(durableIndexes.slice(0, excess));
     next = next.filter((_, index) => !remove.has(index));
+  }
+  if (traceDecisions) {
+    chatDebug.log(
+      "state",
+      "timeline:transcript-upsert",
+      {
+        data: {
+          currentCount: current.length,
+          incomingCount: incoming.length,
+          decisions: traceDecisions,
+          resultOrder: chatTraceOrder(next),
+        },
+      },
+      `${incoming.length} row(s), ${current.length} -> ${next.length}`,
+    );
   }
   return next;
 }
@@ -1761,7 +1838,10 @@ export function useChatSync(
     chatDebug.log(
       "ui",
       "send-durably-acknowledged",
-      { sessionKey: sessionKeyRef.current ?? undefined, data: { source } },
+      {
+        sessionKey: sessionKeyRef.current ?? undefined,
+        data: { source, clientIds: acknowledged },
+      },
       acknowledged.join(","),
     );
     queueMicrotask(() => {
@@ -3404,12 +3484,34 @@ export function useChatSync(
     if (!sessionKey) return;
 
     const unsub = gateway.on("session.message", (raw: unknown) => {
-      const event = raw as { sessionKey?: unknown; message?: unknown; messageSeq?: unknown };
+      const receivedAtMs = Date.now();
+      const event = raw as {
+        sessionKey?: unknown;
+        message?: unknown;
+        messageId?: unknown;
+        messageSeq?: unknown;
+      };
       if (event.sessionKey !== sessionKey) return;
       if (!event.message || typeof event.message !== "object" || Array.isArray(event.message)) {
         return;
       }
       const mapped = mapRawChatMessages([event.message as Record<string, unknown>]);
+      const rawMessage = event.message as { timestamp?: unknown };
+      chatDebug.log(
+        "ws",
+        "timeline:session.message",
+        {
+          sessionKey,
+          data: {
+            receivedAtMs,
+            eventMessageId: typeof event.messageId === "string" ? event.messageId : undefined,
+            eventMessageSeq: event.messageSeq,
+            serverMessageTimestamp: rawMessage.timestamp,
+            mapped: mapped.map(chatTraceMessage),
+          },
+        },
+        `id=${typeof event.messageId === "string" ? event.messageId : "?"} seq=${typeof event.messageSeq === "number" ? event.messageSeq : "?"}`,
+      );
       acknowledgePendingSendsFromMessages(mapped, "message-push");
       const rawSeq = typeof event.messageSeq === "number" && Number.isFinite(event.messageSeq)
         ? Math.max(0, Math.floor(event.messageSeq))
@@ -3857,8 +3959,21 @@ export function useChatSync(
       return;
     }
 
-    chatDebug.log("ui", "send-message", { sessionKey: key },
-      `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`);
+    chatDebug.log(
+      "ui",
+      "send-message",
+      {
+        sessionKey: key,
+        runId: pending.id,
+        data: {
+          clientId: pending.id,
+          transport: "agent",
+          messageChars: pending.text.length,
+          attachmentCount: pending.attachments?.length ?? 0,
+        },
+      },
+      `text=${pending.text.length} attachments=${pending.attachments?.length ?? 0}`,
+    );
 
     // Drop client-injected error bubbles from the previous turn -- but only
     // those that have been visible long enough to read. Keeps a rapid retry
@@ -3957,8 +4072,16 @@ export function useChatSync(
 
       const payload = res.payload as { runId?: string } | undefined;
       activeRunIdRef.current = payload?.runId ?? null;
-      chatDebug.log("ui", "send-response", { sessionKey: key, runId: activeRunIdRef.current ?? undefined },
-        `runId=${activeRunIdRef.current ?? "none"}`);
+      chatDebug.log(
+        "ui",
+        "send-response",
+        {
+          sessionKey: key,
+          runId: activeRunIdRef.current ?? undefined,
+          data: { clientId: pending.id, transport: "agent", ok: res.ok },
+        },
+        `runId=${activeRunIdRef.current ?? "none"}`,
+      );
 
       if (!activeRunIdRef.current) {
         const errorId = `error:${pending.id}:no-run`;
@@ -4063,7 +4186,16 @@ export function useChatSync(
     syncPendingSends(pendingSendsRef.current.map((p) =>
       p.id === head.id ? { ...p, status: "delivering" as const } : p,
     ));
-    chatDebug.log("ui", "steer-send", { sessionKey: activeKey ?? "" }, `id=${head.id}`);
+    chatDebug.log(
+      "ui",
+      "steer-send",
+      {
+        sessionKey: activeKey ?? "",
+        runId: head.id,
+        data: { clientId: head.id, transport: "chat.send", messageChars: head.text.length },
+      },
+      `id=${head.id}`,
+    );
     try {
       const res = await gateway.request("chat.send", {
         sessionKey: head.sessionKey,
@@ -4076,6 +4208,16 @@ export function useChatSync(
       if (!res.ok) {
         throw new Error((res.error as { message?: string })?.message ?? "steer send failed");
       }
+      chatDebug.log(
+        "ui",
+        "steer-response",
+        {
+          sessionKey: activeKey ?? "",
+          runId: head.id,
+          data: { clientId: head.id, transport: "chat.send", ok: true },
+        },
+        `id=${head.id}`,
+      );
       // Next queued item (if any) can steer too; pi drains them in order.
       if (isMountedRef.current && isRunningRef.current) {
         queueMicrotask(() => {
@@ -4205,7 +4347,21 @@ export function useChatSync(
         preview,
       },
     ]);
-    chatDebug.log("ui", "message-enqueued", { sessionKey: key }, `pending=${pendingSendsRef.current.length}`);
+    chatDebug.log(
+      "ui",
+      "message-enqueued",
+      {
+        sessionKey: key,
+        runId: pendingId,
+        data: {
+          clientId: pendingId,
+          pendingCount: pendingSendsRef.current.length,
+          messageChars: text.length,
+          attachmentCount: attachments?.length ?? 0,
+        },
+      },
+      `pending=${pendingSendsRef.current.length}`,
+    );
     // A deliberate new send resumes a queue the user paused with Stop: they
     // want this message (and the parked ones it rides with) delivered now.
     if (isQueuePausedRef.current) setQueuePaused(false);
@@ -4648,6 +4804,32 @@ export function useChatSync(
   }, [gateway, requestTranscriptSync]);
 
   const messages = mergedMessages;
+  const visibleTimelineFingerprintRef = useRef("");
+
+  // useEffect runs after React commits this hook's output. This is the closest
+  // useful seam for comparing gateway receipt time with the order users see.
+  useEffect(() => {
+    if (!chatDebug.enabled) {
+      visibleTimelineFingerprintRef.current = "";
+      return;
+    }
+    const visibleOrder = chatTraceOrder(messages);
+    const queue = queuedMessages.map((message, index) => ({
+      index,
+      clientId: message.id,
+      status: message.status ?? "queued",
+      preview: chatTraceMessage(message.preview),
+    }));
+    const fingerprint = JSON.stringify({ visibleOrder, queue });
+    if (fingerprint === visibleTimelineFingerprintRef.current) return;
+    visibleTimelineFingerprintRef.current = fingerprint;
+    chatDebug.log(
+      "ui",
+      "timeline:ui-committed",
+      { sessionKey: sessionKey ?? undefined, data: { visibleOrder, queue } },
+      `${messages.length} visible, ${queue.length} queued`,
+    );
+  }, [messages, queuedMessages, sessionKey]);
 
   const cancelRun = useCallback(async () => {
     const key = sessionKeyRef.current;
