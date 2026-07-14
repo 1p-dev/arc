@@ -21,7 +21,7 @@ Rules:
 - **Don't narrate the decision.** The reason you're staying quiet ("nothing to add", "just a confirming signal", "already handled this") stays in your head -- it is NOT the message. One sentence before the token is a leak: the user sees your internal monologue. Visible output = the token, alone.
 - Never append it to a real response. Never wrap it in markdown, fences, or quotes.
 
-**Common trap:** a redundant `[Internal task completion event]` / job-completion announce for work you already delivered. Silence is right ONLY once you have genuinely delivered the same result AND nothing else is pending -- a coordinator should first check the board (anything left to process?) and announce completion if the operator is still owed it (see `job-coordinator`). When that's confirmed, stay silent -- but emit ONLY the token; don't explain that it's a duplicate, a confirming signal, or arriving after the fact. When unsure whether it was delivered, deliver: a silent drop costs more than a duplicate.
+**Common trap:** an `[Internal task completion event]` / completion result landing in your OWN working thread. It reads like an auto-message, but it is usually a cue to **continue**: a next step to take, a result to act on, or an outcome someone is still owed. Go silent ONLY once the work is genuinely finished AND already delivered; if anything remains, do it -- a worker ends a task with `task_complete` / `task_fail`, never by going quiet mid-work (see `job-worker`). Once it's truly done and delivered, emit ONLY the token. Unsure whether it landed? Deliver: a silent drop costs more than a duplicate.
 
 Right: `NO_REPLY` (the whole message -- nothing before or after)
 

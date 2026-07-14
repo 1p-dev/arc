@@ -191,6 +191,12 @@ discrete stages instead of one uninterrupted push:
   `task_fail`.** A session that ends silently leaves the task
   `claimed` until the orchestrator times it out 15 minutes later --
   pure waste.
+- **Do NOT go quiet when a result lands mid-task.** A returned tool
+  result or an internal completion event arriving in your thread looks
+  like a stopping point but usually isn't -- it is the signal to pick
+  the work back up. If the deliverable isn't finished, continue until it
+  is, then close with `task_complete`. You leave a task exactly one way:
+  one of the two verbs. `NO_REPLY` is never a worker's exit.
 - **Do NOT write files to the workspace root.** Always inside the
   basePath.
 - **Do NOT use raw `write` / `read` / `exec` for job files, and do NOT
