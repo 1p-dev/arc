@@ -1,10 +1,10 @@
 /**
  * Tool: audio_say
  *
- * Generate a short TTS clip and save it as an MP3 in a workspace, returning a
- * ready-to-paste inline `<audio>` markdown tag. The UI's InlineWorkspaceMedia
- * already renders `<audio src="workspace://...">` as a player bubble, so the
- * agent just embeds the returned snippet in its reply.
+ * Generate a short TTS clip and save it as an MP3 in a workspace. The result
+ * includes audio metadata consumed automatically by the web UI. The agent
+ * writes the spoken wording as ordinary reply text and never predicts a media
+ * tag before the tool has finished.
  *
  * Provider selection is open: whichever credential is configured wins. Explicit
  * provider arg > agent voice-config ttsProvider > first available credential.
@@ -185,7 +185,7 @@ export function createAudioSayTool(callerAgentId: string = "") {
     name: "audio_say",
     label: "Speak Inline",
     description:
-      "Generate a short TTS audio clip and save it as an MP3 in the workspace, returning ready-to-paste `<audio>` markdown that renders as an inline player in chat. Use for pronunciations, short voice replies, ambience-style answers. Auto-detects the provider from configured credentials (ElevenLabs or OpenAI). On no credential, returns `error: no_credential` -- ask the operator for a key via `user_prompt` (secret), save it via `voice_setup save_credential`, then retry. NEVER use `oc_tts` for inline webchat audio -- that tool is for live voice calls and silently produces nothing in webchat.",
+      "Generate a short TTS audio clip and save it as an MP3 in the workspace. A successful result renders automatically as an inline player in webchat. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. Put the exact spoken wording in your normal reply text. Use for pronunciations, short voice replies, and ambience-style answers. The tool detects configured ElevenLabs or OpenAI credentials. On `error: no_credential`, ask the operator for a key via `user_prompt` (secret), save it via `voice_setup save_credential`, then retry. Never use `oc_tts` for inline webchat audio; that tool is for live voice calls and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -308,9 +308,9 @@ export function createAudioSayTool(callerAgentId: string = "") {
       // Autoplay opt-in only for compact (short) clips. The UI still gates
       // autoplay against an authoritative history baseline and selects only a
       // newly observed source in the latest turn, so this flag is permission
-      // to try, not a mandate. `data-caption` carries the spoken text so the
-      // UI can render it as a transcript tab below the player -- same
-      // framing as operator voice notes, different colour.
+      // to try, not a mandate. `data-caption` retains the spoken wording for
+      // older consumers; the current web UI renders that wording as ordinary
+      // message text and keeps the player itself compact.
       const captionAttr = ` data-caption="${escapeHtmlAttr(text)}"`;
       const audioTag = compact
         ? `<audio controls data-compact="1" data-autoplay="1"${captionAttr} src="${workspaceUrl}"></audio>`
@@ -328,7 +328,7 @@ export function createAudioSayTool(callerAgentId: string = "") {
         workspaceUrl,
         workspaceLink,
         audioTag,
-        hint: "Paste the audioTag verbatim into your reply -- the UI picks the widget for you (compact native player for short clips, full WaveSurfer viewer with speed controls for longer ones). The workspaceLink is a fallback if you also want a clickable file card.",
+        hint: "The web UI renders this successful result automatically. Do not paste or reconstruct audioTag, and do not add workspaceLink unless the operator explicitly asks for the file. Write the exact spoken wording as ordinary reply text. Short clips appear as a compact speaker control with a rotating border while playing; its adjacent disclosure opens the full playback controls inline.",
       });
     },
   };

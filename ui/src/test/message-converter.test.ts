@@ -148,6 +148,147 @@ describe("message-converter tools_load continuation grouping", () => {
   });
 });
 
+describe("message-converter audio_say presentation", () => {
+  const spokenText = "Malta sun warms honey-coloured stone while the harbour moves slowly below.";
+  const canonicalAudioTag = `<audio controls data-compact="1" data-autoplay="1" data-caption="${spokenText}" src="workspace://voice-workspace/audio/malta.mp3"></audio>`;
+  const renderedAudioTag = canonicalAudioTag.replace(
+    "<audio",
+    '<audio data-audio-say-result="1"',
+  );
+
+  function audioSayCall(prelude: string, id: string, seq: number): RawChatMessage {
+    return {
+      role: "assistant",
+      content: [
+        { type: "text", text: prelude },
+        {
+          type: "toolCall",
+          id,
+          name: "audio_say",
+          arguments: { text: spokenText, filename: "malta" },
+        },
+      ],
+      messageId: `audio-call-${seq}`,
+      transcriptSeqs: [seq],
+    };
+  }
+
+  function audioSayResult(id: string, seq: number, result: Record<string, unknown>): RawChatMessage {
+    return {
+      role: "toolResult",
+      content: [{ type: "text", text: JSON.stringify(result) }],
+      toolCallId: id,
+      toolName: "audio_say",
+      messageId: `audio-result-${seq}`,
+      transcriptSeqs: [seq],
+    };
+  }
+
+  it("hides a generated-looking tag before the streamed tool call arrives", () => {
+    const guessedTag = '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/streaming.mp3"></audio>';
+    const out = convertToThreadMessages([{
+      role: "assistant",
+      content: [{ type: "text", text: `Still streaming.\n\n${guessedTag}` }],
+      messageId: "audio-before-call",
+      transcriptSeqs: [7_991],
+    }]);
+    const manual = convertToThreadMessages([{
+      role: "assistant",
+      content: '<audio controls src="https://media.example.test/manual.mp3"></audio>',
+      messageId: "manual-audio",
+      transcriptSeqs: [7_992],
+    }]);
+
+    expect(JSON.stringify(out)).toContain("Still streaming.");
+    expect(JSON.stringify(out)).not.toContain("<audio");
+    expect(JSON.stringify(manual)).toContain("manual.mp3");
+  });
+
+  it("introduces the player only when the streaming call gains a successful result", () => {
+    const guessedTag = '<audio controls data-autoplay="1" src="workspace://voice-workspace/audio/stream-race.mp3"></audio>';
+    const pendingCall = audioSayCall(`Still streaming.\n\n${guessedTag}`, "say-stream-race", 7_995);
+    const beforeCall = convertToThreadMessages([{
+      ...pendingCall,
+      content: [{ type: "text", text: `Still streaming.\n\n${guessedTag}` }],
+    }]);
+    const withCall = convertToThreadMessages([pendingCall]);
+    const completed = convertToThreadMessages([
+      pendingCall,
+      audioSayResult("say-stream-race", 7_996, { audioTag: canonicalAudioTag }),
+    ]);
+
+    expect(JSON.stringify(beforeCall)).not.toContain("<audio");
+    expect(JSON.stringify(withCall)).not.toContain("<audio");
+    const completedContent = completed[0].content as readonly { type: string; text?: string }[];
+    expect(completedContent).toContainEqual({ type: "text", text: renderedAudioTag });
+    expect(completed[0].id).toBe(beforeCall[0].id);
+    expect(completed[0]).not.toBe(beforeCall[0]);
+  });
+
+  it("does not render a model-predicted player before the tool succeeds", () => {
+    const guessedTag = '<audio controls src="workspace://voice-workspace/audio/guessed.mp3"></audio>';
+    const out = convertToThreadMessages([
+      audioSayCall(`A little thing about Malta.\n\n${guessedTag}`, "say-pending", 8_001),
+    ]);
+
+    expect(JSON.stringify(out)).toContain("A little thing about Malta.");
+    expect(JSON.stringify(out)).not.toContain("<audio");
+  });
+
+  it("replaces model-authored audio with the completed tool result", () => {
+    const guessedTag = '<audio controls data-caption="A title" src="workspace://voice-workspace/audio/guessed.mp3"></audio>';
+    const out = convertToThreadMessages([
+      audioSayCall(`A little thing about Malta.\n\n${guessedTag}`, "say-success", 8_011),
+      audioSayResult("say-success", 8_012, { audioTag: canonicalAudioTag }),
+      {
+        role: "assistant",
+        content: [{ type: "text", text: spokenText }],
+        messageId: "audio-finish-8013",
+        transcriptSeqs: [8_013],
+      },
+    ]);
+
+    const content = out[0].content as readonly { type: string; text?: string }[];
+    const textParts = content.filter((part) => part.type === "text").map((part) => part.text ?? "");
+    const visibleText = textParts.filter((text) => !text.includes("<audio")).join("\n");
+    const playerParts = textParts.filter((text) => text.includes("<audio"));
+
+    expect(playerParts).toEqual([renderedAudioTag]);
+    expect(visibleText.split(spokenText)).toHaveLength(2);
+    expect(JSON.stringify(out)).not.toContain("guessed.mp3");
+    expect(content.at(-1)).toEqual({ type: "text", text: renderedAudioTag });
+  });
+
+  it("adds the exact spoken wording when the model omits it from the reply", () => {
+    const out = convertToThreadMessages([
+      audioSayCall("", "say-no-transcript", 8_021),
+      audioSayResult("say-no-transcript", 8_022, { audioTag: canonicalAudioTag }),
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "Done." }],
+        messageId: "audio-finish-8023",
+        transcriptSeqs: [8_023],
+      },
+    ]);
+
+    const content = out[0].content as readonly { type: string; text?: string }[];
+    expect(content).toContainEqual({ type: "text", text: spokenText });
+    expect(content.findIndex((part) => part.text === spokenText)).toBeLessThan(
+      content.findIndex((part) => part.text === renderedAudioTag),
+    );
+  });
+
+  it("keeps failed tool results player-free", () => {
+    const guessedTag = '<audio controls src="workspace://voice-workspace/audio/failed.mp3"></audio>';
+    const out = convertToThreadMessages([
+      audioSayCall(guessedTag, "say-failed", 8_031),
+      audioSayResult("say-failed", 8_032, { error: "provider_failed", message: "No audio." }),
+    ]);
+
+    expect(JSON.stringify(out)).not.toContain("<audio");
+  });
+});
+
 describe("message-converter in-place updates", () => {
   it("updates an existing message without changing its UI identity", () => {
     const original = convertToThreadMessages([

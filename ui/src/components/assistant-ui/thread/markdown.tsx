@@ -414,8 +414,9 @@ function fetchSignedUrlOnce(
  *  instead of the WaveSurfer-based FileViewer (which is overkill for ~60s
  *  pronunciations and voice replies). `autoplay` is honoured only for the one
  *  source selected from a post-hydration transcript delta.
- *  `caption` adds the assistant's spoken text above the player so the answer
- *  remains the primary content and the playback action follows it.
+ *  Assistant speech is ordinary message text. `caption` remains transport
+ *  metadata for older audio tags; the compact assistant control does not
+ *  render a separate title or transcript panel.
  *
  *  Wrapped in React.memo + paired with a stable `key={src}` at every call
  *  site so streaming markdown re-renders don't tear down the audio element
@@ -549,7 +550,7 @@ function MarkdownAudio({
   // `data-compact` (set by audio_say for clips up to about 60 seconds) opts
   // into the small native player. `data-autoplay` is only permission to try;
   // transcript state still selects one newly observed source. `data-caption`
-  // carries the spoken answer shown above the controls.
+  // is retained for older transcript records but is not a player title.
   const compact = Boolean(node?.properties?.dataCompact);
   const autoplay = Boolean(node?.properties?.dataAutoplay);
   const captionProp = node?.properties?.dataCaption;

@@ -444,6 +444,40 @@
   pointer-events: none;
 }
 
+/* Playback-state ring for the compact assistant voice control. */
+.voice-playback-active {
+  position: relative;
+}
+.voice-playback-active::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from var(--border-angle),
+    transparent 25%,
+    hsl(var(--brand-icon) / 0.25) 40%,
+    hsl(var(--brand-icon)) 50%,
+    hsl(var(--brand-icon) / 0.25) 60%,
+    transparent 75%
+  );
+  animation: border-rotate 2.5s linear infinite;
+  z-index: 0;
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  padding: 2px;
+  pointer-events: none;
+}
+.voice-playback-active > svg {
+  position: relative;
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-playback-active::after { animation: none; }
+}
+
 /*
  * Automation card active border — overlay rotating glow in the card's
  * type colour. Mirrors .search-border-glow (no layout shift, masked to a

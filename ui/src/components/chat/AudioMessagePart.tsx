@@ -1,13 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
 /**
- * Compact native HTML5 audio bubble + optional dark caption tab.
+ * Persistent HTML5 audio controls for operator notes and assistant voice replies.
  *
  * Used in two directions:
  *  - **Operator voice attachments** (AudioMessagePart) -- transcript from
  *    Groq Whisper renders as the caption, dark zinc tab.
  *  - **Assistant inline TTS replies** (`audio_say` via InlineWorkspaceMedia)
- *    -- spoken text renders at normal body size above the controls, with a
- *    blue/indigo background so the two sides are visibly distinct.
+ *    use a compact speaker button, with the native controls behind an inline
+ *    disclosure. Spoken text is rendered as ordinary message text.
  *
  * **Persistent audio elements**: the actual `<audio>` DOM node lives in a
  * module-level cache keyed by src, NOT in React's tree. Assistant-ui's
@@ -23,8 +23,11 @@
  * browser reload, no loadstart cascade, and no empty control slot after paint.
  */
 
-import { forwardRef, memo, useLayoutEffect, useRef } from "react";
+import { forwardRef, memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, Volume2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
+import { cn } from "@/lib/utils";
 
 /** Per-src cache of <audio> DOM nodes. Lives for the page session.
  *  Persists across React unmount/remount cycles so the browser only
@@ -81,15 +84,6 @@ function useAttachPersistentAudio(containerRef: React.RefObject<HTMLSpanElement>
 
 type CompactAudioVariant = "operator" | "assistant";
 
-// `!text-white` (Tailwind 3 important modifier) overrides the Typography
-// plugin's prose figcaption color (zinc-500-ish) when the assistant's audio
-// renders inside a `prose` markdown wrapper. not-prose on the figure should
-// be enough but the important flag is belt-and-braces.
-const CAPTION_VARIANT_CLASS: Record<CompactAudioVariant, string> = {
-  operator: "bg-zinc-900 !text-white dark:bg-zinc-800",
-  assistant: "bg-indigo-900 !text-white dark:bg-indigo-950",
-};
-
 interface CompactAudioProps {
   /** Omitted while a workspace URL is being signed. The frame stays mounted. */
   src?: string;
@@ -102,7 +96,46 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
     bumpRender("CompactAudio");
 
     const containerRef = useRef<HTMLSpanElement>(null);
+    const controlsId = useId();
+    const [controlsOpen, setControlsOpen] = useState(false);
+    const [playingSrc, setPlayingSrc] = useState<string | null>(null);
     useAttachPersistentAudio(containerRef, src);
+
+    useLayoutEffect(() => {
+      if (variant !== "assistant" || !src) return;
+      const el = getOrCreatePersistentAudio(src);
+      const handlePlay = () => setPlayingSrc(src);
+      const handleStop = () => {
+        setPlayingSrc((current) => current === src ? null : current);
+      };
+      el.addEventListener("play", handlePlay);
+      el.addEventListener("pause", handleStop);
+      el.addEventListener("ended", handleStop);
+      if (!el.paused && !el.ended) handlePlay();
+      return () => {
+        el.removeEventListener("play", handlePlay);
+        el.removeEventListener("pause", handleStop);
+        el.removeEventListener("ended", handleStop);
+      };
+    }, [src, variant]);
+
+    const isPlaying = Boolean(src && playingSrc === src);
+    const togglePlayback = useCallback(() => {
+      if (!src) return;
+      const el = getOrCreatePersistentAudio(src);
+      if (!el.paused && !el.ended) {
+        el.pause();
+        return;
+      }
+
+      for (const other of audioElementCache.values()) {
+        if (other !== el && !other.paused) other.pause();
+      }
+      if (el.ended) {
+        try { el.currentTime = 0; } catch { /* media may not be seekable yet */ }
+      }
+      el.play().catch(() => setPlayingSrc(null));
+    }, [src]);
 
     // Forwarded refs receive the canonical cached audio element, rather than
     // the empty React-owned container span.
@@ -118,6 +151,63 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
         }
       };
     }, [ref, src]);
+
+    if (variant === "assistant") {
+      return (
+        <span
+          className={cn(
+            "not-prose my-1 inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-1 rounded-xl border border-border bg-muted/40 py-0",
+            controlsOpen && "w-full max-w-[320px]",
+          )}
+          role="group"
+          aria-label="voice reply"
+          aria-busy={src ? undefined : true}
+        >
+          <Button
+            type="button"
+            size="icon"
+            variant={isPlaying ? "secondary" : "ghost"}
+            className={cn(
+              "h-11 w-11 shrink-0 [&_svg]:size-5",
+              isPlaying && "voice-playback-active",
+            )}
+            disabled={!src}
+            aria-label={isPlaying ? "Pause voice reply" : "Play voice reply"}
+            aria-pressed={isPlaying}
+            title={isPlaying ? "Pause voice reply" : "Play voice reply"}
+            onClick={togglePlayback}
+          >
+            <Volume2 aria-hidden="true" />
+          </Button>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            className="h-11 w-11 shrink-0 [&_svg]:size-5"
+            disabled={!src}
+            aria-label={controlsOpen ? "Hide playback controls" : "Show playback controls"}
+            aria-expanded={controlsOpen}
+            aria-controls={controlsId}
+            title={controlsOpen ? "Hide playback controls" : "Show playback controls"}
+            onClick={() => setControlsOpen((open) => !open)}
+          >
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(controlsOpen && "rotate-180")}
+            />
+          </Button>
+          <span
+            id={controlsId}
+            ref={containerRef}
+            className={cn(
+              "h-10 w-full basis-full overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800",
+              controlsOpen ? "block" : "hidden",
+            )}
+            aria-hidden={!controlsOpen}
+          />
+        </span>
+      );
+    }
 
     const audioSlot = (
       <span
@@ -138,11 +228,7 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
 
     const transcript = (
       <span
-        className={`block px-3 ${
-          variant === "assistant"
-            ? "py-2.5 text-base font-normal leading-relaxed"
-            : "py-2 text-xs italic leading-snug"
-        } ${CAPTION_VARIANT_CLASS[variant]}`}
+        className="block bg-zinc-900 px-3 py-2 text-xs italic leading-snug !text-white dark:bg-zinc-800"
       >
         {caption}
       </span>
@@ -163,8 +249,8 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
         aria-label="audio with transcript"
         aria-busy={src ? undefined : true}
       >
-        {variant === "assistant" ? transcript : audioSlot}
-        {variant === "assistant" ? audioSlot : transcript}
+        {audioSlot}
+        {transcript}
       </span>
     );
   },

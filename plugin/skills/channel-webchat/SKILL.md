@@ -44,11 +44,7 @@ Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or d
 
 **Conversation TODOs** — `todo` tool calls render as a read-only checklist card. The agent owns all changes through the tool; do not echo the full Markdown checklist beside the card unless the user asks for it.
 
-**Inline audio** — embed an `<audio>` tag with a `workspace://` src to play inline. Generate the clip with `audio_say` (it returns a ready-to-paste tag); `oc_tts` is live-voice-only and silently no-ops here.
-
-```html
-<audio controls data-autoplay="1" data-caption="Quick summary" src="workspace://wsId/audio/clip.mp3"></audio>
-```
+**Inline audio**: call `audio_say` and wait for it to succeed. Its result appears automatically in the reply; never construct or paste an `<audio>` tag or predict its `workspace://` path. Put the exact spoken wording in ordinary reply text. The user sees that text followed by a compact speaker button that plays or pauses the clip, with a rotating border while it plays. An adjacent disclosure opens the full timeline and volume controls inline. The player itself has no title or caption. `oc_tts` is live-voice-only and silently no-ops here.
 
 **Sandboxed iframes** — HTML iframes render inline; for full-page interactive previews use the canvas, not an inline iframe.
 

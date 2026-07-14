@@ -593,6 +593,11 @@ type ToolCallPart = {
 };
 type ContentPart = TextPart | ImagePart | FilePart | AudioPart | ReasoningPart | ToolCallPart;
 
+type AudioSayPresentation = {
+  readonly audioTag: string;
+  readonly spokenText?: string;
+};
+
 type MessageStatus =
   | { readonly type: "complete"; readonly reason: "stop" | "unknown" }
   | { readonly type: "running" }
@@ -628,6 +633,147 @@ function extractPlainText(content: string | ChatContentBlock[]): string {
     .filter((b) => b.type === "text" && typeof b.text === "string")
     .map((b) => b.text!)
     .join("\n");
+}
+
+/** Read either gateway spelling of a tool call's arguments. */
+function readToolCallArgs(block: ChatContentBlock): Record<string, unknown> | undefined {
+  if (block.input && typeof block.input === "object") {
+    return block.input as Record<string, unknown>;
+  }
+  if (block.arguments && typeof block.arguments === "object") {
+    return block.arguments as Record<string, unknown>;
+  }
+  if (typeof block.arguments !== "string") return undefined;
+
+  try {
+    return JSON.parse(block.arguments) as Record<string, unknown>;
+  } catch {
+    return { raw: block.arguments };
+  }
+}
+
+const COMPLETE_AUDIO_ELEMENT_RE = /<audio\b[^>]*>[\s\S]*?<\/audio\s*>/gi;
+const AUDIO_OPEN_TAG_RE = /<audio\b[^>]*\/?>/gi;
+const AUDIO_SAY_RESULT_ATTRIBUTE_RE = /\sdata-audio-say-result(?:\s*=|(?=[\s/>]))/i;
+const GENERATED_AUDIO_ATTRIBUTE_RE = /\sdata-(?:autoplay|compact|caption)(?:\s*=|(?=[\s/>]))/i;
+const WORKSPACE_AUDIO_SOURCE_RE = /\ssrc\s*=\s*(?:"workspace:\/\/[^"\s]*\/audio\/|'workspace:\/\/[^'\s]*\/audio\/|workspace:\/\/[^\s>]*\/audio\/)/i;
+
+function tidyRemovedAudioMarkup(text: string): string {
+  return text
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function isUnverifiedGeneratedAudio(element: string): boolean {
+  const openingTag = element.slice(0, element.indexOf(">") + 1);
+  if (AUDIO_SAY_RESULT_ATTRIBUTE_RE.test(openingTag)) return false;
+  return GENERATED_AUDIO_ATTRIBUTE_RE.test(openingTag) || WORKSPACE_AUDIO_SOURCE_RE.test(openingTag);
+}
+
+/**
+ * Model-authored audio markup is not authoritative for audio_say. During a
+ * streamed turn the text can finish a guessed tag before the following tool
+ * call block arrives. Remove generated-looking tags even in that brief phase,
+ * so they cannot request a missing file or consume the autoplay target.
+ */
+function stripUnverifiedGeneratedAudioElements(text: string): string {
+  let removed = false;
+  const withoutCompleteElements = text.replace(COMPLETE_AUDIO_ELEMENT_RE, (element) => {
+    if (!isUnverifiedGeneratedAudio(element)) return element;
+    removed = true;
+    return "";
+  });
+  const withoutStandaloneOpenTags = withoutCompleteElements.replace(AUDIO_OPEN_TAG_RE, (tag) => {
+    if (!isUnverifiedGeneratedAudio(tag)) return tag;
+    removed = true;
+    return "";
+  });
+  return removed ? tidyRemovedAudioMarkup(withoutStandaloneOpenTags) : text;
+}
+
+/** Remove every model-authored audio element once its audio_say call is known. */
+function stripCompleteAudioElements(text: string): string {
+  return tidyRemovedAudioMarkup(
+    text
+      .replace(COMPLETE_AUDIO_ELEMENT_RE, "")
+      .replace(AUDIO_OPEN_TAG_RE, ""),
+  );
+}
+
+function markAudioSayResultTag(audioTag: string): string | null {
+  if (!/<audio\b/i.test(audioTag)) return null;
+  if (AUDIO_SAY_RESULT_ATTRIBUTE_RE.test(audioTag)) return audioTag;
+  return audioTag.replace(/<audio\b/i, '<audio data-audio-say-result="1"');
+}
+
+function normaliseComparableText(text: string): string {
+  return text
+    .normalize("NFKC")
+    .toLocaleLowerCase()
+    .replace(/[\p{P}\p{S}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
+  hasAudioSayCall: boolean;
+  presentations: AudioSayPresentation[];
+} {
+  const callOrder: string[] = [];
+  const spokenTextByCall = new Map<string, string>();
+
+  for (const block of blocks) {
+    if (
+      (block.type !== "tool_use" && block.type !== "toolCall") ||
+      block.name !== "audio_say" ||
+      typeof block.id !== "string"
+    ) {
+      continue;
+    }
+    if (!spokenTextByCall.has(block.id)) callOrder.push(block.id);
+    const text = readToolCallArgs(block)?.text;
+    spokenTextByCall.set(block.id, typeof text === "string" ? text.trim() : "");
+  }
+
+  if (callOrder.length === 0) {
+    return { hasAudioSayCall: false, presentations: [] };
+  }
+
+  const presentationByCall = new Map<string, AudioSayPresentation>();
+  for (const block of blocks) {
+    if (
+      block.type !== "tool_result" ||
+      block.is_error === true ||
+      typeof block.tool_use_id !== "string" ||
+      !spokenTextByCall.has(block.tool_use_id)
+    ) {
+      continue;
+    }
+
+    const resultText = toolResultText(block.content);
+    if (!resultText) continue;
+    try {
+      const parsed = JSON.parse(resultText) as Record<string, unknown>;
+      if (typeof parsed.error === "string" || typeof parsed.audioTag !== "string") continue;
+      const markedAudioTag = markAudioSayResultTag(parsed.audioTag);
+      if (!markedAudioTag) continue;
+      presentationByCall.set(block.tool_use_id, {
+        audioTag: markedAudioTag,
+        spokenText: spokenTextByCall.get(block.tool_use_id) || undefined,
+      });
+    } catch {
+      // The tool card still shows malformed results. They must not create media.
+    }
+  }
+
+  return {
+    hasAudioSayCall: true,
+    presentations: callOrder.flatMap((callId) => {
+      const presentation = presentationByCall.get(callId);
+      return presentation ? [presentation] : [];
+    }),
+  };
 }
 
 
@@ -769,11 +915,17 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   const parts: ContentPart[] = [];
   // Collect tool-call parts by ID so we can attach results
   const toolCallMap = new Map<string, ToolCallPart>();
+  const audioSay = collectAudioSayPresentations(blocks);
 
   for (const block of blocks) {
     switch (block.type) {
       case "text": {
-        const parsed = parseAssistantTaggedText(block.text ?? "");
+        const rawText = block.text ?? "";
+        const verifiedText = stripUnverifiedGeneratedAudioElements(rawText);
+        const displayText = audioSay.hasAudioSayCall
+          ? stripCompleteAudioElements(verifiedText)
+          : verifiedText;
+        const parsed = parseAssistantTaggedText(displayText);
         for (const r of parsed.reasoning) {
           parts.push({ type: "reasoning", text: r });
         }
@@ -794,18 +946,7 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
         // merges into server history that already contains the same call).
         if (toolCallMap.has(toolCallId)) break;
         const toolName = block.name ?? "unknown";
-        let args: Record<string, unknown> | undefined;
-        if (block.input && typeof block.input === "object") {
-          args = block.input as Record<string, unknown>;
-        } else if (block.arguments && typeof block.arguments === "object") {
-          args = block.arguments as unknown as Record<string, unknown>;
-        } else if (typeof block.arguments === "string") {
-          try {
-            args = JSON.parse(block.arguments);
-          } catch {
-            args = { raw: block.arguments };
-          }
-        }
+        const args = readToolCallArgs(block);
         const part: ToolCallPart = { type: "tool-call", toolCallId, toolName, args };
         parts.push(part);
         toolCallMap.set(toolCallId, part);
@@ -887,6 +1028,25 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       // Skip unknown block types (document, etc.) -- don't break rendering
       default:
         break;
+    }
+  }
+
+  if (audioSay.presentations.length > 0) {
+    let visibleText = parts
+      .filter((part): part is TextPart => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+    let comparableVisibleText = normaliseComparableText(visibleText);
+
+    for (const presentation of audioSay.presentations) {
+      const spokenText = presentation.spokenText?.trim();
+      const comparableSpokenText = spokenText ? normaliseComparableText(spokenText) : "";
+      if (spokenText && comparableSpokenText && !comparableVisibleText.includes(comparableSpokenText)) {
+        parts.push({ type: "text", text: spokenText });
+        visibleText = `${visibleText}\n${spokenText}`;
+        comparableVisibleText = normaliseComparableText(visibleText);
+      }
+      parts.push({ type: "text", text: presentation.audioTag });
     }
   }
 
@@ -1046,7 +1206,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   if (typeof msg.content === "string") {
     if (!msg.content) return null;
     // Parse tag-based reasoning (Google/Gemini <think>/<final> format)
-    const parsed = parseAssistantTaggedText(msg.content);
+    const parsed = parseAssistantTaggedText(stripUnverifiedGeneratedAudioElements(msg.content));
     const parts: ContentPart[] = [];
     for (const r of parsed.reasoning) {
       parts.push({ type: "reasoning", text: r });

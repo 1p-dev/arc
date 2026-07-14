@@ -1,6 +1,6 @@
 ---
 name: audio-respond
-description: "Reply with inline audio in webchat using the `audio_say` tool -- generates a short TTS clip and embeds it as a player bubble. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider (ElevenLabs / OpenAI) has a credential configured; if none, ask the operator for a key via `user_prompt` (secret), save with `voice_setup save_credential`, then retry. NEVER use `oc_tts` for inline webchat audio -- that tool is for live voice calls and silently produces nothing visible in chat."
+description: "Reply with inline audio in webchat using the `audio_say` tool. A successful call appears automatically as a compact player, so never construct or paste audio HTML yourself. Use when the operator asks you to 'say it / read this out / send an audio / voice this / pronounce / speak that' or when the answer is genuinely better heard than read (pronunciations, accent demos, short voice messages). Auto-detects whichever TTS provider (ElevenLabs / OpenAI) has a credential configured; if none, ask the operator for a key via `user_prompt` (secret), save with `voice_setup save_credential`, then retry. NEVER use `oc_tts` for inline webchat audio; that tool is for live voice calls and silently produces nothing visible in chat."
 metadata:
   openclaw:
     emoji: "🔊"
@@ -12,8 +12,8 @@ disable-model-invocation: true
 
 For audio you want the operator to hear **inside the chat bubble**, use
 `audio_say`. It generates a short MP3 from text, saves it to the workspace,
-and returns ready-to-paste `<audio>` markdown that the UI renders as the
-same compact player widget used for voice attachments.
+and returns media metadata that the web UI consumes automatically. The tool
+result, not model-written HTML, is the authority for when the player appears.
 
 ## When to use this
 
@@ -51,16 +51,21 @@ show up"*, you reached for the wrong tool. Switch to `audio_say`.
 audio_say({ text: "<short text to speak>" })
 ```
 
+Wait for the tool result. Never predict a workspace path or write an `<audio>`
+tag before the call has completed. A failed or pending call must not look like
+playable audio.
+
 The tool auto-resolves provider, voice, and workspace. On success it returns
-`{ workspaceUrl, workspaceLink, audioTag, provider, voiceId, ... }`. Paste
-the `audioTag` verbatim into your text reply:
+`{ workspaceUrl, workspaceLink, audioTag, provider, voiceId, ... }`. The web UI
+uses that result automatically. Do not paste `audioTag` or `workspaceLink` into
+your reply unless the operator explicitly asks for the file itself.
 
-> Sure -- Chenonceau. Pronounced like this:
->
-> `<audio controls src="workspace://<id>/audio/<filename>.mp3"></audio>`
-
-Keep your text reply natural; the audio sits inline alongside it. The
-`workspaceLink` is a fallback file-card; you don't usually need both.
+Write the exact wording passed to `audio_say` as ordinary reply text. This is
+the readable transcript and must match what the operator hears. The operator
+sees that text at normal message size, followed by a compact speaker button. The
+speaker plays or pauses the clip and gains a rotating border while playback is
+active. The adjacent disclosure opens the full timeline and volume controls
+inline. The player has no separate title or caption.
 
 ### 2. Handle `no_credential`
 
@@ -117,9 +122,10 @@ via `voice_setup list_voices` first, then pass the id to `audio_say`).
   var. `audio_say` is the one move.
 - **Don't** call `oc_tts` and trust its "Generated audio reply" message in
   webchat. It is silently a no-op there.
-- **Don't** save the MP3 to `/tmp` and only return a file-card link. The
-  whole point is the inline player bubble -- use the `audioTag` from the
-  tool response.
+- **Don't** save the MP3 to `/tmp` or return only a file-card link. Let
+  `audio_say` finish and let the web UI render its successful result.
+- **Don't** construct, predict, or paste audio HTML. A guessed path can be
+  requested before the file exists and leave the real clip missing.
 - **Don't** make every reply audio just because you can. Operators get to
   decide the channel; respect the request.
 
