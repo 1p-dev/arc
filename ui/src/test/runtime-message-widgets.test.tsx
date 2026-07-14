@@ -1,0 +1,198 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ActivityGroup } from "@/components/assistant-ui/thread/activity";
+import { expandedStore } from "@/components/assistant-ui/thread/disclosure";
+import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
+import { parseToolsLoadResult } from "@/components/chat/ToolsLoadedCard";
+import { parseWorkerRuntimeNotice } from "@/components/chat/WorkerRuntimeNoticeCard";
+import { parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
+
+const testState = vi.hoisted(() => ({
+  message: null as Record<string, unknown> | null,
+}));
+
+vi.mock("@assistant-ui/react", () => ({
+  MessagePrimitive: {
+    Root: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  },
+  useMessage: () => testState.message,
+}));
+
+vi.mock("@/contexts/SiteSettingsContext", () => ({
+  useSiteSettings: () => ({
+    settings: { userName: "Operator" },
+    initials: "O",
+    userAvatarUrl: null,
+  }),
+}));
+
+vi.mock("@/hooks/useJobAttentionState", () => ({
+  useJobAttentionState: () => null,
+  shouldSuppressTaskEvent: () => false,
+}));
+
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
+  useChatComposer: () => ({ sendMessage: vi.fn() }),
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => ({ httpBaseUrl: "https://example.test" }),
+}));
+
+vi.mock("@/components/chat/SubagentInline", () => ({
+  SubagentInlineTranscript: () => null,
+}));
+
+const WORKER_INIT_MESSAGE = `[Team Chat Message]: [[oc:worker-task-init]] {"taskId":"task-1","jobId":"job-1"}
+
+IMPORTANT FIRST STEPS, in order, before any other work:
+  1. skills_load(["job-worker"])
+  2. task_link_session({ taskId: "task-1", jobId: "job-1" })
+
+--- BRIEF FOLLOWS ---
+Task: Write a second haiku.
+
+Save it as haiku-2.md.`;
+
+const TOOLS_LOAD_RESULT = JSON.stringify({
+  status: "ok",
+  loaded: ["task_link_session"],
+  toolsets: [],
+  autoBump: { scheduled: true, remaining: 49, batched: false },
+  message: "Loaded silently. Continuing automatically with the new tools attached.",
+}, null, 2);
+
+const SILENT_EXIT_MESSAGE = `[[oc:silent-exit-reminder]] {"taskId":"task-2","jobId":"job-1"}
+
+Your session ended without calling task_complete or task_fail. Task task-2 ("Write a third haiku") in job job-1 is still claimed and the coordinator is waiting.
+
+Continue any remaining work, then close the task.`;
+
+const WORKER_CANCELLED_MESSAGE = `[[oc:worker-cancelled]]
+Cancellation requested by agent:coordinator:subagent:job-job-1-run-1.
+Reason: The operator stopped this task.
+Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for the cancelled task.`;
+
+describe("internal runtime message widgets", () => {
+  beforeEach(() => {
+    expandedStore.clear();
+    testState.message = null;
+  });
+
+  it("parses a worker-init marker wrapped in the real team-chat delivery prefix", () => {
+    expect(parseWorkerTaskInitMarker(WORKER_INIT_MESSAGE)).toEqual({
+      taskId: "task-1",
+      jobId: "job-1",
+      brief: "Task: Write a second haiku.\n\nSave it as haiku-2.md.",
+    });
+  });
+
+  it("renders a prefixed worker assignment as a collapsed task card", () => {
+    testState.message = {
+      content: WORKER_INIT_MESSAGE,
+      createdAt: new Date("2026-07-14T12:39:29Z"),
+      metadata: {
+        custom: {
+          teamChat: {
+            threadId: "job:job-1:task:task-1",
+            fromAgentId: "coordinator",
+            fromSessionKey: "agent:coordinator:subagent:job-job-1-run-1",
+            toAgentId: "general",
+            toSessionKey: "agent:general:subagent:job-job-1-run-1-worker-1",
+            deliveryMode: "wake",
+            direction: "incoming",
+            jobId: "job-1",
+            taskId: "task-1",
+          },
+        },
+      },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/\[\[oc:worker-task-init\]\]/)).not.toBeInTheDocument();
+    expect(screen.getByText("Task assigned")).toBeInTheDocument();
+    expect(screen.queryByText("Save it as haiku-2.md.")).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole("button", { name: "Toggle task brief" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Save it as haiku-2.md.")).toBeInTheDocument();
+  });
+
+  it("normalises the successful tools_load result envelope", () => {
+    expect(parseToolsLoadResult(TOOLS_LOAD_RESULT)).toEqual({
+      toolsets: [],
+      tools: ["task_link_session"],
+      bumpsRemaining: 49,
+    });
+  });
+
+  it("recognises every worker-only runtime notice", () => {
+    expect(parseWorkerRuntimeNotice(SILENT_EXIT_MESSAGE)).toEqual({
+      kind: "follow-up",
+      taskId: "task-2",
+      jobId: "job-1",
+    });
+    expect(parseWorkerRuntimeNotice(WORKER_CANCELLED_MESSAGE)).toEqual({
+      kind: "cancelled",
+      reason: "The operator stopped this task.",
+    });
+  });
+
+  it.each([
+    [SILENT_EXIT_MESSAGE, "Task follow-up", "Toggle task follow-up details"],
+    [WORKER_CANCELLED_MESSAGE, "Worker cancelled", "Toggle worker cancellation details"],
+  ])("renders a worker runtime notice as a collapsed card", (content, label, toggleName) => {
+    testState.message = {
+      content,
+      createdAt: new Date("2026-07-14T12:40:00Z"),
+      metadata: { custom: {} },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByText(/\[\[oc:/)).not.toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: toggleName });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows a tools_load widget instead of its raw JSON result", () => {
+    render(
+      <ActivityGroup
+        isActive={false}
+        parts={[{
+          type: "tool-call",
+          toolCallId: "tool-load-task-link",
+          toolName: "tools_load",
+          args: { tools: ["task_link_session"] },
+          result: TOOLS_LOAD_RESULT,
+          isRunning: false,
+          isError: false,
+        }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Load Tools/i }));
+
+    expect(screen.getByText("Loaded 1 tool")).toBeInTheDocument();
+    expect(screen.getByText(/task_link_session/)).toBeInTheDocument();
+    expect(screen.queryByText(/"status": "ok"/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
+  });
+});

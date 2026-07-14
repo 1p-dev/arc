@@ -5,6 +5,10 @@ import { memo, useContext } from "react";
 import { AudioLines } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
+import {
+  WorkerRuntimeNoticeCard,
+  parseWorkerRuntimeNotice,
+} from "@/components/chat/WorkerRuntimeNoticeCard";
 import { WorkerTaskInitCard, parseWorkerTaskInitMarker } from "@/components/chat/WorkerTaskInitCard";
 import { TaskEventCard, parseTaskEventMarker } from "@/components/chat/TaskEventCard";
 import { JobCancelledCard, parseJobCancelledMarker } from "@/components/chat/JobCancelledCard";
@@ -72,18 +76,41 @@ export const UserMessage = memo(function UserMessage() {
   // AT OR AFTER that point so the historical per-task trail is preserved.
   const taskEvent = parseTaskEventMarker(rawText);
   const workerInit = parseWorkerTaskInitMarker(rawText);
+  const workerNotice = parseWorkerRuntimeNotice(rawText);
   const taskEventJobAttention = useJobAttentionState(taskEvent?.jobId ?? null);
 
-  // First-class team chat always wins over legacy marker parsing. This keeps
-  // typed job briefs and replies on one rendering path as older marker-based
-  // records age out of transcripts.
+  // A worker assignment is delivered as typed team chat, but its body is a
+  // model-facing runtime contract. Give that known marker its task widget
+  // before the generic team-chat renderer can expose the marker and boilerplate.
+  if (workerInit) {
+    return (
+      <MessagePrimitive.Root>
+        <WorkerTaskInitCard
+          taskId={workerInit.taskId}
+          jobId={workerInit.jobId}
+          brief={workerInit.brief}
+        />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  if (workerNotice) {
+    return (
+      <MessagePrimitive.Root>
+        <WorkerRuntimeNoticeCard notice={workerNotice} />
+      </MessagePrimitive.Root>
+    );
+  }
+
+  // First-class team chat wins over the remaining legacy marker parsing. This
+  // keeps ordinary typed job briefs and replies on one rendering path as older
+  // marker-based records age out of transcripts.
   const teamChat = (message.metadata?.custom as Record<string, unknown> | undefined)
     ?.teamChat as UiTeamChatRecord | undefined;
   if (teamChat) {
-    const displayText = workerInit?.brief
-      ?? (taskEvent
-        ? `Task "${taskEvent.taskTitle}" ${taskEvent.type}.${taskEvent.reason ? ` ${taskEvent.reason}` : ""}`
-        : rawText);
+    const displayText = taskEvent
+      ? `Task "${taskEvent.taskTitle}" ${taskEvent.type}.${taskEvent.reason ? ` ${taskEvent.reason}` : ""}`
+      : rawText;
     return (
       <TeamChatMessageCard
         teamChat={teamChat}
@@ -119,22 +146,6 @@ export const UserMessage = memo(function UserMessage() {
           toolsets={toolsLoaded.toolsets}
           tools={toolsLoaded.tools}
           bumpsRemaining={toolsLoaded.bumpsRemaining}
-        />
-      </MessagePrimitive.Root>
-    );
-  }
-
-  // Worker boot marker emitted by task_spawn_worker: render the brief in
-  // a clean card with a link back to the task, hiding the
-  // "IMPORTANT FIRST STEP: call task_link_session" boilerplate that's
-  // meant for the LLM, not the operator reading the session.
-  if (workerInit) {
-    return (
-      <MessagePrimitive.Root>
-        <WorkerTaskInitCard
-          taskId={workerInit.taskId}
-          jobId={workerInit.jobId}
-          brief={workerInit.brief}
         />
       </MessagePrimitive.Root>
     );

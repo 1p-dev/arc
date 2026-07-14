@@ -1,8 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
-import { ClipboardList, ExternalLink } from "lucide-react";
+import { ClipboardList } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { WorkerTaskCard } from "@/components/chat/WorkerTaskCard";
 
 // Module-level stable reference -- inline `[remarkGfm]` literals defeat
 // ReactMarkdown's memoisation and rebuild the DOM on every parent render.
@@ -34,39 +35,36 @@ interface WorkerTaskInitCardProps {
 export function WorkerTaskInitCard({ taskId, jobId, brief }: WorkerTaskInitCardProps) {
   const navigate = useNavigate();
   const shortTask = taskId.slice(0, 8);
+  const summary = brief
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line.length > 0 && !/^First:\s*skills_load\b/i.test(line))
+    ?.replace(/^Task:\s*/i, "");
 
   return (
-    <div className="flex w-full justify-start">
-      <div className="w-full max-w-3xl rounded-lg border border-border bg-card shadow-sm">
-        {/* Header */}
-        <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-info/15">
-            <ClipboardList className="h-3 w-3 text-info" />
-          </span>
-          <span className="text-xs font-semibold text-foreground">Task assigned</span>
-          <span className="text-[11px] font-mono text-muted-foreground">{shortTask}</span>
-          <button
-            onClick={() => navigate(`/jobs/${jobId}/team/${encodeURIComponent(taskId)}`)}
-            className="ml-auto inline-flex items-center gap-1 text-[11px] text-info underline hover:text-info/80"
-            title="Open this task in the Team tab"
-          >
-            <ExternalLink className="h-3 w-3" />
-            Open task
-          </button>
+    <WorkerTaskCard
+      title="Task assigned"
+      toggleLabel="Toggle task brief"
+      icon={ClipboardList}
+      tone="info"
+      reference={shortTask}
+      summary={summary}
+      action={{
+        label: "Open task",
+        title: "Open this task in the Team tab",
+        onClick: () => navigate(`/jobs/${jobId}/team/${encodeURIComponent(taskId)}`),
+      }}
+    >
+      {brief.trim().length > 0 && (
+        <div
+          className="prose prose-sm dark:prose-invert max-w-none px-3 py-2 text-foreground
+                     prose-headings:text-foreground prose-strong:text-foreground
+                     prose-p:my-1 prose-ul:my-1 prose-ol:my-1"
+        >
+          <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{brief}</ReactMarkdown>
         </div>
-
-        {/* Brief */}
-        {brief.trim().length > 0 && (
-          <div
-            className="prose prose-sm dark:prose-invert max-w-none px-3 py-2 text-foreground
-                       prose-headings:text-foreground prose-strong:text-foreground
-                       prose-p:my-1 prose-ul:my-1 prose-ol:my-1"
-          >
-            <ReactMarkdown remarkPlugins={REACT_MARKDOWN_PLUGINS}>{brief}</ReactMarkdown>
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </WorkerTaskCard>
   );
 }
 
@@ -89,10 +87,15 @@ export interface ParsedWorkerTaskInit {
  * not something the operator needs to read.
  */
 export function parseWorkerTaskInitMarker(text: string): ParsedWorkerTaskInit | null {
-  if (!text.startsWith(MARKER)) return null;
-  const newlineIdx = text.indexOf("\n");
-  const firstLine = newlineIdx === -1 ? text : text.slice(0, newlineIdx);
-  const rest = newlineIdx === -1 ? "" : text.slice(newlineIdx + 1);
+  const markerIndex = text.indexOf(MARKER);
+  if (markerIndex < 0) return null;
+  const prefix = text.slice(0, markerIndex);
+  if (prefix.trim() && !/^\s*\[Team Chat Message\]\s*:\s*$/i.test(prefix)) return null;
+
+  const markedText = text.slice(markerIndex);
+  const newlineIdx = markedText.indexOf("\n");
+  const firstLine = newlineIdx === -1 ? markedText : markedText.slice(0, newlineIdx);
+  const rest = newlineIdx === -1 ? "" : markedText.slice(newlineIdx + 1);
   const jsonPart = firstLine.slice(MARKER.length).trim();
   let taskId = "";
   let jobId = "";

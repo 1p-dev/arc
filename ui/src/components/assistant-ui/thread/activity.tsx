@@ -14,6 +14,11 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { SubagentInlineTranscript } from "@/components/chat/SubagentInline";
+import {
+  ToolsLoadedCard,
+  parseToolsLoadResult,
+  type ParsedToolsLoaded,
+} from "@/components/chat/ToolsLoadedCard";
 import { UserPromptCard, type UserPromptArgs, type UserPromptResult } from "@/components/chat/UserPromptCard";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useGateway } from "@/gateway/hooks";
@@ -235,6 +240,29 @@ const ClawConsole = ({ command, result, isRunning }: {
   );
 };
 
+/** Successful tools_load results are platform plumbing, not diagnostic JSON. */
+const ToolsLoadDetail = ({ loaded, className = "" }: {
+  loaded: ParsedToolsLoaded;
+  className?: string;
+}) => (
+  <details className={`group/tool ${className}`}>
+    <summary className="flex cursor-pointer select-none items-center gap-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground list-none [&::-webkit-details-marker]:hidden">
+      <ChevronRight className="h-3 w-3 transition-transform group-open/tool:rotate-90" />
+      <Wrench className="h-3 w-3" />
+      <span>Load Tools</span>
+      <Check className="h-3 w-3 text-muted-foreground/50" />
+    </summary>
+    <div className="ml-5 pb-1 pt-1">
+      <ToolsLoadedCard
+        toolsets={loaded.toolsets}
+        tools={loaded.tools}
+        bumpsRemaining={loaded.bumpsRemaining}
+        align="start"
+      />
+    </div>
+  </details>
+);
+
 /** Inline tool call detail (shown inside the expanded activity group). */
 const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   toolName: string;
@@ -243,6 +271,11 @@ const ToolCallDetail = ({ toolName, args, result, isRunning, isError }: {
   isRunning?: boolean;
   isError?: boolean;
 }) => {
+  const loadedTools = toolName === "tools_load" && !isError
+    ? parseToolsLoadResult(result)
+    : null;
+  if (loadedTools) return <ToolsLoadDetail loaded={loadedTools} />;
+
   // cli_mirror runs (and claw via exec) get the carbon console panel instead
   // of the generic args/result disclosure.
   const command = typeof args?.command === "string" ? args.command : "";
@@ -588,6 +621,12 @@ const ReasoningGroup: ReasoningGroupComponent = ({ children }) => (
 const ToolCallPart: ToolCallMessagePartComponent = ({ toolName, args, result, status }) => {
   const isRunning = status?.type === "running";
   const isError = status?.type === "incomplete" && status.reason === "error";
+  const loadedTools = toolName === "tools_load" && !isError
+    ? parseToolsLoadResult(result)
+    : null;
+  if (loadedTools) {
+    return <ToolsLoadDetail loaded={loadedTools} className="my-2" />;
+  }
   return (
     <details className="my-2 group">
       <summary className="flex items-center gap-1.5 cursor-pointer select-none text-xs text-muted-foreground hover:text-foreground transition-colors list-none [&::-webkit-details-marker]:hidden">
