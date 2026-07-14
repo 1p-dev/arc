@@ -1,32 +1,37 @@
 import { AgentRow } from "./AgentRow";
+import { DashboardStatusRow } from "./DashboardStatusRow";
 import { RecentChatsList } from "./RecentChatsList";
 import { RecentJobsList } from "./RecentJobsList";
+import { useAutomationsFeed } from "@/hooks/useAutomationsFeed";
 
 /**
- * DashboardHome — the Figma `DESKTOP - Dashboard` frame composed.
+ * DashboardHome composes the main operator dashboard.
  *
  * Layout:
  *   ┌─────────────────────────────────────────────────────────┐
- *   │  AGENTS (horizontal scrollable strip of agent cards)    │
+ *   │  Branding + live project and system status              │
+ *   ├─────────────────────────────────────────────────────────┤
+ *   │  Agents (horizontal scrollable strip)                   │
  *   ├──────────────────────────┬──────────────────────────────┤
- *   │  Recent chats            │  Recent Jobs (n)             │
- *   │  ─ chat sessions with    │  ─ stacked job cards with    │
- *   │    last-2-message preview│    Active/Done status pill   │
+ *   │  Recent chats            │  Recent automations          │
  *   └──────────────────────────┴──────────────────────────────┘
  *
  * Mounted by `Index.tsx` as the empty-home state so visiting `/`
  * shows operator-level overview rather than just an empty composer.
  *
- * Width — full viewport width (only side padding). Any fixed cap left a
+ * Width is the full viewport width with side padding. Any fixed cap left a
  * dead band on the right on wide monitors.
  */
 export function DashboardHome() {
+  const automations = useAutomationsFeed("overview");
+
   return (
-    <div className="w-full px-6 space-y-8 pb-8">
+    <div className="w-full space-y-6 px-3 pb-8 sm:px-6">
+      <DashboardStatusRow feed={automations} />
       <AgentRow />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <RecentChatsList limit={6} />
-        <RecentJobsList limit={6} />
+        <RecentJobsList limit={6} feed={automations} />
       </div>
     </div>
   );

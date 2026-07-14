@@ -16,6 +16,7 @@ import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useHelpUrl, openHelp } from "@/hooks/use-help-url";
 import { useAgentList } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
+import { useSidebarRailState } from "@/hooks/useSidebarRailState";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
@@ -1083,8 +1084,14 @@ export default function Sidebar() {
     sidebarWidth,
     setSidebarWidth,
   } = useSidebarCollapse();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const {
+    collapsed,
+    setCollapsed,
+    revealOnSidebarInteraction,
+  } = useSidebarRailState(location.pathname);
   const activeFlowRunCount = useActiveFlowRunCount();
-  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const dragRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const touchStartX = useRef<number | null>(null);
@@ -1136,8 +1143,6 @@ export default function Sidebar() {
   // state is independent of the top-level accordion (openMenu holds one section).
   const [advancedSubOpen, setAdvancedSubOpen] = useState(false);
   const [systemSubOpen, setSystemSubOpen] = useState(false);
-  const location = useLocation();
-  const navigate = useNavigate();
   const gateway = useContext(GatewayContext);
   const { devMode } = useDevMode();
   const { developmentMode } = useDevelopmentMode();
@@ -1166,25 +1171,6 @@ export default function Sidebar() {
     setGravatarFailed(false);
   }, [uploadedAvatarSrc, derivedAvatarUrl]);
 
-  // Settings pages are dense: auto-collapse the sidebar on entry and restore
-  // whatever state it had once the operator navigates away.
-  const collapsedBeforeSettingsRef = useRef<boolean | null>(null);
-  const onSettingsPage =
-    location.pathname === "/settings" || location.pathname.startsWith("/settings/");
-  useEffect(() => {
-    if (onSettingsPage) {
-      if (collapsedBeforeSettingsRef.current === null) {
-        collapsedBeforeSettingsRef.current = collapsed;
-        setCollapsed(true);
-      }
-    } else if (collapsedBeforeSettingsRef.current !== null) {
-      setCollapsed(collapsedBeforeSettingsRef.current);
-      collapsedBeforeSettingsRef.current = null;
-    }
-    // `collapsed` is intentionally NOT a dependency: manual toggles while on
-    // Settings must not re-trigger the snapshot/restore logic.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onSettingsPage]);
   const resolvedAvatarSrc =
     (!avatarFailed ? uploadedAvatarSrc : undefined)
     ?? (!gravatarFailed ? derivedAvatarUrl : null)
@@ -1215,7 +1201,7 @@ export default function Sidebar() {
       return;
     }
     toggleMenu("manage");
-  }, [collapsed, mobileOpen, toggleMenu]);
+  }, [collapsed, mobileOpen, setCollapsed, toggleMenu]);
 
   const manageMenuOpen = openMenu === "manage";
   const advancedItems = [
@@ -1699,6 +1685,7 @@ export default function Sidebar() {
           collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}
+        onClickCapture={revealOnSidebarInteraction}
       >
         {sidebarContent}
         {!collapsed && (
