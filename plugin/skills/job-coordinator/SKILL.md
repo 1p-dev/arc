@@ -192,6 +192,23 @@ one. Re-read the workspace or ask the worker to resend.
 When a job fails terminally, announce that too: what was attempted, what
 broke, what the operator can do about it.
 
+### `NO_REPLY` on a completion announce -- check state, don't reflexively go silent
+
+A coordinator gets auto-messages -- `[Internal task completion event]`,
+`[[oc:task-event]]`, a job-completion announce. These are a cue to **check
+state**, not a cue to reflexively `NO_REPLY`. On one, before going quiet:
+
+- Is anything else pending on the board? Dispatch or process it.
+- Is the run actually complete? `run_complete`.
+- Is the operator owed the result? If they asked to be told the job is done
+  and you haven't delivered it yet, announce now.
+
+`NO_REPLY` is only correct once you have **genuinely already delivered the
+same content** to the operator in a prior turn AND nothing else needs
+processing. You don't have to re-send a verbatim duplicate -- but when the
+choice is between silence and delivering, deliver. A duplicate is cheap; a
+silently dropped completion the operator was waiting on is not.
+
 ---
 
 ## Context hygiene
