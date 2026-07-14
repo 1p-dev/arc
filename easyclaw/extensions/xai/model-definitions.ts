@@ -1,7 +1,12 @@
+import {
+  CURATED,
+  recommendedModelForProvider,
+  toModelDefinition as projectCuratedModel,
+} from "openclaw/plugin-sdk/curated-models";
 import type { ModelDefinitionConfig } from "openclaw/plugin-sdk/provider-models";
 
 export const XAI_BASE_URL = "https://api.x.ai/v1";
-export const XAI_DEFAULT_MODEL_ID = "grok-4";
+export const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.3";
 export const XAI_DEFAULT_MODEL_REF = `xai/${XAI_DEFAULT_MODEL_ID}`;
 export const XAI_DEFAULT_CONTEXT_WINDOW = 256_000;
 export const XAI_LARGE_CONTEXT_WINDOW = 2_000_000;
@@ -37,8 +42,15 @@ const XAI_FAST_COST = {
 } satisfies XaiCost;
 
 const XAI_GROK_420_COST = {
-  input: 2,
-  output: 6,
+  input: 1.25,
+  output: 2.5,
+  cacheRead: 0.2,
+  cacheWrite: 0,
+} satisfies XaiCost;
+
+const XAI_BUILD_COST = {
+  input: 1,
+  output: 2,
   cacheRead: 0.2,
   cacheWrite: 0,
 } satisfies XaiCost;
@@ -178,35 +190,57 @@ function toModelDefinition(entry: XaiCatalogEntry): ModelDefinitionConfig {
     input: entry.input ?? ["text"],
     cost: entry.cost,
     contextWindow: entry.contextWindow,
+    maxTokens: entry.maxTokens ?? XAI_DEFAULT_MAX_TOKENS, // secret-scan-ok: output-token limit
+  };
+}
+
+function toCuratedModelDefinition(entry: (typeof CURATED.xai)[number]): ModelDefinitionConfig {
+  const projected = projectCuratedModel(entry);
+  return {
+    id: entry.id,
+    name: entry.name,
+    reasoning: entry.reasoning,
+    input: entry.input.filter((value): value is "text" | "image" => value !== "document"),
+    cost: entry.cost ?? XAI_GROK_4_COST,
+    contextWindow: entry.contextWindow ?? XAI_DEFAULT_CONTEXT_WINDOW,
     maxTokens: entry.maxTokens ?? XAI_DEFAULT_MAX_TOKENS,
+    capabilities: projected.capabilities,
+    releasedAt: entry.releasedAt,
+    tagline: entry.tagline,
+    description: entry.description,
+    recommended: entry.recommended,
+    tokenUsage: entry.tokenUsage,
   };
 }
 
 export function buildXaiModelDefinition(): ModelDefinitionConfig {
-  return toModelDefinition(
-    XAI_MODEL_CATALOG.find((entry) => entry.id === XAI_DEFAULT_MODEL_ID) ?? {
+  return (
+    resolveXaiCatalogEntry(XAI_DEFAULT_MODEL_ID) ??
+    toModelDefinition({
       id: XAI_DEFAULT_MODEL_ID,
-      name: "Grok 4",
-      reasoning: false,
-      input: ["text"],
+      name: XAI_DEFAULT_MODEL_ID,
+      reasoning: true,
+      input: ["text", "image"],
       contextWindow: XAI_DEFAULT_CONTEXT_WINDOW,
       maxTokens: XAI_DEFAULT_MAX_TOKENS,
       cost: XAI_GROK_4_COST,
-    },
+    })
   );
 }
 
-// The bundled xai provider exposes the full Grok catalogue. Curation (which
-// Grok models the picker shows) is owned by the agency-agent plugin's
-// `easy-models` catalogue (CURATED_XAI + suppressBuiltInModel), matching how
-// Anthropic/OpenAI/Codex are curated -- a single source of truth in the plugin,
-// not here in the fork. See dev-skills/models-runbook/SKILL.md.
+// Provider setup writes the same curated rows used by dispatch and display.
+// Legacy aliases remain available through resolveXaiCatalogEntry for explicit
+// pins, but they are not seeded into new configurations.
 export function buildXaiCatalogModels(): ModelDefinitionConfig[] {
-  return XAI_MODEL_CATALOG.map((entry) => toModelDefinition(entry));
+  return CURATED.xai.map((entry) => toCuratedModelDefinition(entry));
 }
 
 export function resolveXaiCatalogEntry(modelId: string): ModelDefinitionConfig | undefined {
   const lower = modelId.trim().toLowerCase();
+  const curated = CURATED.xai.find((entry) => entry.id.toLowerCase() === lower);
+  if (curated) {
+    return toCuratedModelDefinition(curated);
+  }
   const exact = XAI_MODEL_CATALOG.find((entry) => entry.id.toLowerCase() === lower);
   if (exact) {
     return toModelDefinition(exact);
@@ -287,7 +321,7 @@ export function resolveXaiCatalogEntry(modelId: string): ModelDefinitionConfig |
       input: ["text", "image"],
       contextWindow: XAI_DEFAULT_CONTEXT_WINDOW,
       maxTokens: XAI_DEFAULT_MAX_TOKENS,
-      cost: XAI_GROK_4_COST,
+      cost: XAI_BUILD_COST,
     });
   }
   return undefined;

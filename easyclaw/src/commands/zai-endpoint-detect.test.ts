@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ZAI_DEFAULT_MODEL_ID } from "../plugins/provider-model-definitions.js";
 import { detectZaiEndpoint } from "./zai-endpoint-detect.js";
 
 type FetchResponse = { status: number; body?: unknown };
@@ -27,31 +28,51 @@ describe("detectZaiEndpoint", () => {
     }> = [
       {
         responses: {
-          "https://api.z.ai/api/paas/v4/chat/completions::glm-5": { status: 200 },
+          [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 200,
+          },
         },
-        expected: { endpoint: "global", modelId: "glm-5" },
+        expected: { endpoint: "global", modelId: ZAI_DEFAULT_MODEL_ID },
       },
       {
         responses: {
+          [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 404,
+            body: { error: { message: "not found" } },
+          },
           "https://api.z.ai/api/paas/v4/chat/completions::glm-5": {
             status: 404,
             body: { error: { message: "not found" } },
           },
-          "https://open.bigmodel.cn/api/paas/v4/chat/completions::glm-5": { status: 200 },
+          [`https://open.bigmodel.cn/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 200,
+          },
         },
-        expected: { endpoint: "cn", modelId: "glm-5" },
+        expected: { endpoint: "cn", modelId: ZAI_DEFAULT_MODEL_ID },
       },
       {
         responses: {
+          [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 404,
+          },
           "https://api.z.ai/api/paas/v4/chat/completions::glm-5": { status: 404 },
+          [`https://open.bigmodel.cn/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 404,
+          },
           "https://open.bigmodel.cn/api/paas/v4/chat/completions::glm-5": { status: 404 },
-          "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-5": { status: 200 },
+          [`https://api.z.ai/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 200,
+          },
         },
-        expected: { endpoint: "coding-global", modelId: "glm-5" },
+        expected: { endpoint: "coding-global", modelId: ZAI_DEFAULT_MODEL_ID },
       },
       {
         endpoint: "coding-global",
         responses: {
+          [`https://api.z.ai/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 404,
+            body: { error: { message: `${ZAI_DEFAULT_MODEL_ID} unavailable` } },
+          },
           "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-5": {
             status: 404,
             body: { error: { message: "glm-5 unavailable" } },
@@ -63,27 +84,46 @@ describe("detectZaiEndpoint", () => {
       {
         endpoint: "coding-cn",
         responses: {
-          "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-5": { status: 200 },
+          [`https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]:
+            {
+              status: 200,
+            },
         },
-        expected: { endpoint: "coding-cn", modelId: "glm-5" },
+        expected: { endpoint: "coding-cn", modelId: ZAI_DEFAULT_MODEL_ID },
       },
       {
         endpoint: "coding-cn",
         responses: {
+          [`https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]:
+            {
+              status: 404,
+              body: { error: { message: `${ZAI_DEFAULT_MODEL_ID} unavailable` } },
+            },
           "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-5": {
-            status: 404,
-            body: { error: { message: "glm-5 unavailable" } },
+            status: 200,
           },
-          "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-4.7": { status: 200 },
         },
-        expected: { endpoint: "coding-cn", modelId: "glm-4.7" },
+        expected: { endpoint: "coding-cn", modelId: "glm-5" },
       },
       {
         responses: {
+          [`https://api.z.ai/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 401,
+          },
           "https://api.z.ai/api/paas/v4/chat/completions::glm-5": { status: 401 },
+          [`https://open.bigmodel.cn/api/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 401,
+          },
           "https://open.bigmodel.cn/api/paas/v4/chat/completions::glm-5": { status: 401 },
+          [`https://api.z.ai/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: {
+            status: 401,
+          },
           "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-5": { status: 401 },
           "https://api.z.ai/api/coding/paas/v4/chat/completions::glm-4.7": { status: 401 },
+          [`https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]:
+            {
+              status: 401,
+            },
           "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-5": { status: 401 },
           "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions::glm-4.7": { status: 401 },
         },

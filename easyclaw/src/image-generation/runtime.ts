@@ -121,7 +121,7 @@ function buildNoImageGenerationModelConfiguredMessage(cfg: OpenClawConfig): stri
   const providers = listImageGenerationProviders(cfg);
   const sampleModel =
     providers.find((provider) => provider.defaultModel) ??
-    ({ id: "google", defaultModel: "gemini-3-pro-image-preview" } as const);
+    ({ id: "google", defaultModel: "gemini-3-pro-image" } as const);
   const authHints = providers
     .flatMap((provider) => {
       const envVars = getProviderEnvVars(provider.id);

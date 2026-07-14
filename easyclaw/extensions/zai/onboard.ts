@@ -1,3 +1,4 @@
+import { CURATED } from "openclaw/plugin-sdk/curated-models";
 import {
   applyProviderConfigWithModelCatalogPreset,
   type OpenClawConfig,
@@ -10,19 +11,7 @@ import {
 
 export const ZAI_DEFAULT_MODEL_REF = `zai/${ZAI_DEFAULT_MODEL_ID}`;
 
-const ZAI_DEFAULT_MODELS = [
-  buildZaiModelDefinition({ id: "glm-5" }),
-  buildZaiModelDefinition({ id: "glm-5-turbo" }),
-  buildZaiModelDefinition({ id: "glm-4.7" }),
-  buildZaiModelDefinition({ id: "glm-4.7-flash" }),
-  buildZaiModelDefinition({ id: "glm-4.7-flashx" }),
-  buildZaiModelDefinition({ id: "glm-4.6" }),
-  buildZaiModelDefinition({ id: "glm-4.6v" }),
-  buildZaiModelDefinition({ id: "glm-4.5" }),
-  buildZaiModelDefinition({ id: "glm-4.5-air" }),
-  buildZaiModelDefinition({ id: "glm-4.5-flash" }),
-  buildZaiModelDefinition({ id: "glm-4.5v" }),
-];
+const ZAI_DEFAULT_MODELS = CURATED.zai.map((model) => buildZaiModelDefinition({ id: model.id }));
 
 function resolveZaiPresetBaseUrl(cfg: OpenClawConfig, endpoint?: string): string {
   const existingProvider = cfg.models?.providers?.zai;

@@ -161,12 +161,12 @@ describe("provider auth contract", () => {
         agents: {
           defaults: {
             models: {
-              "openai-codex/gpt-5.5": {},
+              "openai-codex/gpt-5.6-terra": {},
             },
           },
         },
       },
-      defaultModel: "openai-codex/gpt-5.5",
+      defaultModel: "openai-codex/gpt-5.6-terra",
       notes: undefined,
     });
   });

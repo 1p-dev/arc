@@ -35,7 +35,11 @@ import {
   XAI_DEFAULT_MODEL_REF,
 } from "../../extensions/xai/onboard.js";
 import { applyXiaomiConfig, applyXiaomiProviderConfig } from "../../extensions/xiaomi/onboard.js";
-import { applyZaiConfig, applyZaiProviderConfig } from "../../extensions/zai/onboard.js";
+import {
+  applyZaiConfig,
+  applyZaiProviderConfig,
+  ZAI_DEFAULT_MODEL_REF,
+} from "../../extensions/zai/onboard.js";
 import { SYNTHETIC_DEFAULT_MODEL_ID } from "../agents/synthetic-models.js";
 import type { OpenClawConfig } from "../config/config.js";
 import {
@@ -488,11 +492,14 @@ describe("applyZaiConfig", () => {
       api: "openai-completions",
     });
     const ids = cfg.models?.providers?.zai?.models?.map((m) => m.id);
+    expect(resolveAgentModelPrimaryValue(cfg.agents?.defaults?.model)).toBe(ZAI_DEFAULT_MODEL_REF);
     expect(ids).toContain("glm-5");
+    expect(ids).toContain("glm-5.2");
+    expect(ids).toContain("glm-5.1");
     expect(ids).toContain("glm-5-turbo");
     expect(ids).toContain("glm-4.7");
-    expect(ids).toContain("glm-4.7-flash");
-    expect(ids).toContain("glm-4.7-flashx");
+    expect(ids).not.toContain("glm-4.7-flash");
+    expect(ids).not.toContain("glm-4.7-flashx");
   });
 
   it("supports CN endpoint for supported coding models", () => {
@@ -617,10 +624,11 @@ describe("applyXaiProviderConfig", () => {
     expect(cfg.models?.providers?.xai?.models.map((m) => m.id)).toEqual(
       expect.arrayContaining([
         "custom-model",
-        "grok-4",
-        "grok-4-1-fast",
-        "grok-4.20-beta-latest-reasoning",
-        "grok-code-fast-1",
+        "grok-4.5",
+        "grok-4.3",
+        "grok-4.20-0309-reasoning",
+        "grok-4.20-0309-non-reasoning",
+        "grok-build-0.1",
       ]),
     );
   });

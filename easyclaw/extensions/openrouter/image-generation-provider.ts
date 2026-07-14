@@ -14,10 +14,11 @@ import { resolveApiKeyForProvider } from "openclaw/plugin-sdk/provider-auth";
 // backends (Gemini image, GPT image, ...), which is the closest thing to
 // "coverage for providers we haven't explicitly added".
 const OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
-const DEFAULT_MODEL = "google/gemini-3.1-flash-image-preview";
+const DEFAULT_MODEL = "google/gemini-3.1-flash-image";
 const SUPPORTED_MODELS = [
   DEFAULT_MODEL,
-  "google/gemini-3-pro-image-preview",
+  "google/gemini-3.1-flash-lite-image",
+  "google/gemini-3-pro-image",
   "openai/gpt-5.4-image-2",
 ];
 const DEFAULT_TIMEOUT_MS = 180_000;

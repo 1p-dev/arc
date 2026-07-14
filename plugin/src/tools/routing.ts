@@ -173,7 +173,7 @@ export function createRoutingTool(registrationCtx?: { sessionKey?: string }) {
           type: "array",
           items: { type: "string" },
           description:
-            "set_* only: ordered chain, primary first (e.g. ['anthropic/claude-opus-4-8', 'openai/gpt-5.5']). Empty list clears the route.",
+            "set_* only: ordered chain, primary first (e.g. ['anthropic/claude-opus-4-8', 'openai/gpt-5.6-terra']). Empty list clears the route.",
         },
         agentId: {
           type: "string",

@@ -217,9 +217,7 @@ describe("checkAndFixModelRouting", () => {
       expect(result.edits).toHaveLength(2);
       expect(result.edits.every((e) => e.action === "drop")).toBe(true);
       const cfg = readConfig();
-      expect(cfg.agents.defaults.model.fallbacks).toEqual([
-        `anthropic/${ANTHROPIC_FLAGSHIP}`,
-      ]);
+      expect(cfg.agents.defaults.model.fallbacks).toEqual([`anthropic/${ANTHROPIC_FLAGSHIP}`]);
     });
 
     it("logs a per-edit warning showing before/after", async () => {
@@ -365,9 +363,7 @@ describe("checkAndFixModelRouting", () => {
 
       const cfg = readConfig();
       expect(cfg.agents.defaults.model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
-      expect(cfg.agents.defaults.model.fallbacks).toEqual([
-        `anthropic/${ANTHROPIC_FLAGSHIP}`,
-      ]);
+      expect(cfg.agents.defaults.model.fallbacks).toEqual([`anthropic/${ANTHROPIC_FLAGSHIP}`]);
       expect(cfg.agents.defaults.compaction.model).toBe(`openai/${OPENAI_FLAGSHIP}`);
       expect(cfg.agents.defaults.heartbeat.model).toBe(`openai/${OPENAI_FLAGSHIP}`);
       expect(cfg.agents.list[0].model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
@@ -443,6 +439,45 @@ describe("checkAndFixModelRouting", () => {
       // ordinary staleness handling: replaced with the codex flagship.
       expect(result.edits[0]).toMatchObject({ action: "replace" });
       expect(result.edits[0].after).toBe(`openai-codex/${CODEX_FLAGSHIP}`);
+    });
+
+    it("drops retired Google image and Ollama Cloud pins without touching local Ollama ids", async () => {
+      writeConfig({
+        agents: {
+          defaults: {
+            imageGenerationModel: { primary: "google/gemini-3.1-flash-image-preview" },
+            model: {
+              primary: "cloud-ollama/qwen3-coder:480b",
+              fallbacks: ["ollama/qwen3-coder:480b", "qwen3-coder:480b"],
+            },
+          },
+        },
+      });
+
+      const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      expect(result.edits).toHaveLength(2);
+      expect(result.edits).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            before: "google/gemini-3.1-flash-image-preview",
+            action: "drop",
+            reason: "removed",
+          }),
+          expect.objectContaining({
+            before: "cloud-ollama/qwen3-coder:480b",
+            action: "drop",
+            reason: "removed",
+          }),
+        ]),
+      );
+
+      const cfg = readConfig();
+      expect(cfg.agents.defaults.imageGenerationModel.primary).toBeUndefined();
+      expect(cfg.agents.defaults.model.primary).toBeUndefined();
+      expect(cfg.agents.defaults.model.fallbacks).toEqual([
+        "ollama/qwen3-coder:480b",
+        "qwen3-coder:480b",
+      ]);
     });
   });
 });

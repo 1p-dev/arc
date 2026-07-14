@@ -40,12 +40,9 @@ const OPENAI_CODEX_GPT_54_CONTEXT_TOKENS = 240_000;
 const OPENAI_CODEX_GPT_54_MAX_TOKENS = 128_000;
 const OPENAI_CODEX_GPT_54_TEMPLATE_MODEL_IDS = ["gpt-5.3-codex", "gpt-5.2-codex"] as const;
 
-// NOTE: catalog augmentation, supportsXHighThinking, and isModernModelRef
-// are owned by the agency-agent plugin
-// (plugin/src/openai-codex-catalog.ts). This file keeps only what the
-// runtime dispatch path needs: OAuth login + refresh, transport
-// normalisation, forward-compat shim, usage tracking, attribution
-// headers. Adding new Codex variants is plugin-only.
+// The gateway-owned curated catalogue supplies current model rows. This file
+// keeps runtime-only behavior: OAuth login and refresh, transport
+// normalization, legacy forward-compat shims, usage, and attribution headers.
 
 function isOpenAICodexBaseUrl(baseUrl?: string): boolean {
   const trimmed = baseUrl?.trim();

@@ -45,7 +45,10 @@ describe("EffortSpec catalogue invariants", () => {
       const ordinals = spec.levels.filter((l) => l !== "adaptive");
       const ranks = ordinals.map((l) => EFFORT_LEVEL_ORDER.indexOf(l as EffortLevel));
       expect(ranks, `${label} has an unknown ordinal level`).not.toContain(-1);
-      expect(ranks.toSorted((a, b) => a - b), `${label} levels out of order`).toEqual(ranks);
+      expect(
+        ranks.toSorted((a, b) => a - b),
+        `${label} levels out of order`,
+      ).toEqual(ranks);
       if (spec.levels.includes("adaptive")) {
         expect(spec.levels.at(-1), `${label} adaptive must be last`).toBe("adaptive");
         expect(spec.adaptive, `${label} adaptive flag`).toBe(true);
@@ -139,6 +142,16 @@ describe("thinking surface reads the catalogue", () => {
       "adaptive",
     ]);
     expect(listThinkingLevels("openai-codex", "gpt-5.5")).toContain("xhigh");
+    expect(listThinkingLevels("openai", "gpt-5.6-terra")).toEqual([
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(listThinkingLevels("xai", "grok-4.5")).toEqual(["low", "medium", "high"]);
+    expect(curatedEffortSpec("xai", "grok-4.5")?.native).toBe("high");
     expect(listThinkingLevels("xai", "grok-build-0.1")).toEqual(["adaptive"]);
   });
 
@@ -150,9 +163,9 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("resolves platform defaults from the spec", () => {
-    expect(resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-8" })).toBe(
-      "adaptive",
-    );
+    expect(
+      resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-opus-4-8" }),
+    ).toBe("adaptive");
     expect(
       resolveThinkingDefaultForModel({ provider: "anthropic", model: "claude-haiku-4-5-20251001" }),
     ).toBe("low");
@@ -166,11 +179,12 @@ describe("thinking surface reads the catalogue", () => {
   });
 
   it("reconciles session levels onto the model surface", () => {
-    expect(reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-4-8" }))
-      .toMatchObject({ level: "max", changed: false });
-    expect(reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" })).toMatchObject(
-      { level: "high", changed: true },
-    );
+    expect(
+      reconcileThinkLevel({ level: "max", provider: "anthropic", model: "claude-opus-4-8" }),
+    ).toMatchObject({ level: "max", changed: false });
+    expect(
+      reconcileThinkLevel({ level: "xhigh", provider: "xai", model: "grok-4.3" }),
+    ).toMatchObject({ level: "high", changed: true });
     expect(
       reconcileThinkLevel({ level: "off", provider: "anthropic", model: "claude-fable-5" }),
     ).toMatchObject({ level: "low", changed: true });

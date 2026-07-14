@@ -1,10 +1,15 @@
+import {
+  CURATED,
+  recommendedModelForProvider,
+  toModelDefinition as projectCuratedModel,
+} from "openclaw/plugin-sdk/curated-models";
 import type { ModelDefinitionConfig } from "openclaw/plugin-sdk/provider-models";
 
 export const ZAI_CODING_GLOBAL_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 export const ZAI_CODING_CN_BASE_URL = "https://open.bigmodel.cn/api/coding/paas/v4";
 export const ZAI_GLOBAL_BASE_URL = "https://api.z.ai/api/paas/v4";
 export const ZAI_CN_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
-export const ZAI_DEFAULT_MODEL_ID = "glm-5";
+export const ZAI_DEFAULT_MODEL_ID = recommendedModelForProvider("zai") ?? "glm-5.2";
 export const ZAI_DEFAULT_MODEL_REF = `zai/${ZAI_DEFAULT_MODEL_ID}`;
 
 type ZaiCatalogEntry = {
@@ -16,38 +21,15 @@ type ZaiCatalogEntry = {
   cost: ModelDefinitionConfig["cost"];
 };
 
+const ZAI_DEFAULT_ROW = CURATED.zai.find((model) => model.id === ZAI_DEFAULT_MODEL_ID);
+
 export const ZAI_DEFAULT_COST = {
-  input: 1,
-  output: 3.2,
-  cacheRead: 0.2,
-  cacheWrite: 0,
+  ...(ZAI_DEFAULT_ROW?.cost ?? { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 }),
 } satisfies ModelDefinitionConfig["cost"];
 
-const ZAI_MODEL_CATALOG = {
-  "glm-5": {
-    name: "GLM-5",
-    reasoning: true,
-    input: ["text"],
-    contextWindow: 202800,
-    maxTokens: 131100,
-    cost: ZAI_DEFAULT_COST,
-  },
-  "glm-5-turbo": {
-    name: "GLM-5 Turbo",
-    reasoning: true,
-    input: ["text"],
-    contextWindow: 202800,
-    maxTokens: 131100,
-    cost: { input: 1.2, output: 4, cacheRead: 0.24, cacheWrite: 0 },
-  },
-  "glm-4.7": {
-    name: "GLM-4.7",
-    reasoning: true,
-    input: ["text"],
-    contextWindow: 204800,
-    maxTokens: 131072,
-    cost: { input: 0.6, output: 2.2, cacheRead: 0.11, cacheWrite: 0 },
-  },
+// Compatibility metadata for explicit, non-curated legacy ids. Current models
+// always resolve from the gateway-owned curated catalogue above.
+const ZAI_LEGACY_MODEL_CATALOG = {
   "glm-4.7-flash": {
     name: "GLM-4.7 Flash",
     reasoning: true,
@@ -114,7 +96,7 @@ const ZAI_MODEL_CATALOG = {
   },
 } as const satisfies Record<string, ZaiCatalogEntry>;
 
-type ZaiCatalogId = keyof typeof ZAI_MODEL_CATALOG;
+type ZaiLegacyCatalogId = keyof typeof ZAI_LEGACY_MODEL_CATALOG;
 
 export function resolveZaiBaseUrl(endpoint?: string): string {
   switch (endpoint) {
@@ -140,15 +122,29 @@ export function buildZaiModelDefinition(params: {
   contextWindow?: number;
   maxTokens?: number;
 }): ModelDefinitionConfig {
-  const catalog = ZAI_MODEL_CATALOG[params.id as ZaiCatalogId];
+  const curated = CURATED.zai.find((model) => model.id === params.id);
+  const projected = curated ? projectCuratedModel(curated) : undefined;
+  const legacy = ZAI_LEGACY_MODEL_CATALOG[params.id as ZaiLegacyCatalogId];
   return {
     id: params.id,
-    name: params.name ?? catalog?.name ?? `GLM ${params.id}`,
-    reasoning: params.reasoning ?? catalog?.reasoning ?? true,
+    name: params.name ?? curated?.name ?? legacy?.name ?? `GLM ${params.id}`,
+    reasoning: params.reasoning ?? curated?.reasoning ?? legacy?.reasoning ?? true,
     input:
-      params.input ?? (catalog?.input ? ([...catalog.input] as ("text" | "image")[]) : ["text"]),
-    cost: params.cost ?? catalog?.cost ?? ZAI_DEFAULT_COST,
-    contextWindow: params.contextWindow ?? catalog?.contextWindow ?? 202800,
-    maxTokens: params.maxTokens ?? catalog?.maxTokens ?? 131100,
+      params.input ??
+      (curated?.input
+        ? curated.input.filter((value): value is "text" | "image" => value !== "document")
+        : legacy?.input
+          ? ([...legacy.input] as ("text" | "image")[])
+          : ["text"]),
+    cost: params.cost ?? curated?.cost ?? legacy?.cost ?? ZAI_DEFAULT_COST,
+    contextWindow:
+      params.contextWindow ?? curated?.contextWindow ?? legacy?.contextWindow ?? 202800,
+    maxTokens: params.maxTokens ?? curated?.maxTokens ?? legacy?.maxTokens ?? 131072, // secret-scan-ok: output-token limit
+    capabilities: projected?.capabilities,
+    releasedAt: curated?.releasedAt,
+    tagline: curated?.tagline,
+    description: curated?.description,
+    recommended: curated?.recommended,
+    tokenUsage: curated?.tokenUsage,
   };
 }

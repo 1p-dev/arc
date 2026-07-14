@@ -213,7 +213,9 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     try {
       const result = await loadModelCatalog({ config: {} as OpenClawConfig });
 
-      const pro = result.filter((m) => m.provider === "google" && m.id === "gemini-3.1-pro-preview");
+      const pro = result.filter(
+        (m) => m.provider === "google" && m.id === "gemini-3.1-pro-preview",
+      );
       expect(pro).toHaveLength(1);
       expect(pro[0]?.name).toBe("Gemini 3.1 Pro");
       expect(pro[0]?.capabilities).toEqual({ agentic: "native" });
@@ -222,7 +224,9 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       // Discovery's real context window survives the overlay.
       expect(pro[0]?.contextWindow).toBe(1_000_000);
 
-      const flash = result.find((m) => m.provider === "google" && m.id === "gemini-3-flash-preview");
+      const flash = result.find(
+        (m) => m.provider === "google" && m.id === "gemini-3-flash-preview",
+      );
       expect(flash?.capabilities).toEqual({ agentic: "limited", chat: "native" });
     } finally {
       __setModelCatalogAugmentForTest();
@@ -236,19 +240,22 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     // here -- the job the easy-models augment hook used to do. augment is mocked
     // to [] (top-of-file vi.mock) and there is NO config row, so a pass proves
     // the curated-catalogue overlay alone carries the picker metadata.
-    mockPiDiscoveryModels([{ id: "glm-5", provider: "zai", name: "glm-5" }]);
+    mockPiDiscoveryModels([{ id: "glm-5.2", provider: "zai", name: "glm-5.2" }]);
 
     const result = await loadModelCatalog({ config: {} as OpenClawConfig });
 
-    const glm5 = result.find((m) => m.provider === "zai" && m.id === "glm-5");
-    expect(glm5).toBeTruthy();
-    // Bare registry name ("glm-5") replaced by the curated display name.
-    expect(glm5?.name).toBe("GLM-5");
-    expect(glm5?.tagline).toBe("Z.ai's GLM-5 flagship for agentic coding");
-    expect(glm5?.recommended).toBe(true);
-    expect(glm5?.tokenUsage).toBe("average");
-    // glm-5 is an agentic driver (no override) and text-only.
-    expect(glm5?.capabilities).toEqual({ agentic: "native", vision: "unsupported" });
+    const glm52 = result.find((m) => m.provider === "zai" && m.id === "glm-5.2");
+    expect(glm52).toBeTruthy();
+    // Bare registry name replaced by the curated display name.
+    expect(glm52?.name).toBe("GLM-5.2");
+    expect(glm52?.tagline).toBe("Z.ai flagship with a usable 1M-token context");
+    expect(glm52?.recommended).toBe(true);
+    expect(glm52?.tokenUsage).toBe("average");
+    expect(glm52?.capabilities).toEqual({
+      agentic: "native",
+      vision: "unsupported",
+      coding: "native",
+    });
   });
 
   it("surfaces capabilities and display metadata from configured provider models", async () => {
@@ -392,8 +399,7 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     mergeConfiguredOptInProviderModels({
       config,
       models,
-      shouldSuppress: ({ provider, id }) =>
-        provider === "cloud-ollama" && id === "tiny-old-model",
+      shouldSuppress: ({ provider, id }) => provider === "cloud-ollama" && id === "tiny-old-model",
     });
 
     expect(models.map((m) => m.id)).toEqual(["deepseek-v4-pro"]);
@@ -407,7 +413,10 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
           "cloud-ollama": {
             baseUrl: "https://ollama.com",
             api: "openai-completions",
-            models: [{ id: "a", name: "a" }, { id: "b", name: "b" }],
+            models: [
+              { id: "a", name: "a" },
+              { id: "b", name: "b" },
+            ],
           },
         },
       },

@@ -1,15 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { buildZaiModelDefinition, ZAI_DEFAULT_COST } from "./model-definitions.js";
+import {
+  buildZaiModelDefinition,
+  ZAI_DEFAULT_COST,
+  ZAI_DEFAULT_MODEL_ID,
+} from "./model-definitions.js";
 
 describe("zai model definitions", () => {
-  it("uses current Pi metadata for the default GLM-5 model", () => {
-    expect(buildZaiModelDefinition({ id: "glm-5" })).toMatchObject({
-      id: "glm-5",
+  it("derives the default GLM-5.2 definition from the curated catalogue", () => {
+    expect(ZAI_DEFAULT_MODEL_ID).toBe("glm-5.2");
+    expect(buildZaiModelDefinition({ id: ZAI_DEFAULT_MODEL_ID })).toMatchObject({
+      id: "glm-5.2",
       reasoning: true,
       input: ["text"],
-      contextWindow: 202800,
-      maxTokens: 131100,
+      contextWindow: 1_000_000,
+      maxTokens: 131_072,
       cost: ZAI_DEFAULT_COST,
+      recommended: true,
+      capabilities: {
+        agentic: "native",
+        vision: "unsupported",
+        coding: "native",
+      },
+    });
+    expect(ZAI_DEFAULT_COST).toEqual({
+      input: 1.4,
+      output: 4.4,
+      cacheRead: 0.26,
+      cacheWrite: 0,
     });
   });
 
@@ -30,7 +47,7 @@ describe("zai model definitions", () => {
     });
   });
 
-  it("keeps the remaining GLM 4.7/5 pricing and token limits aligned with Pi", () => {
+  it("keeps legacy GLM metadata available for explicit model ids", () => {
     expect(buildZaiModelDefinition({ id: "glm-4.7-flash" })).toMatchObject({
       id: "glm-4.7-flash",
       cost: { input: 0.07, output: 0.4, cacheRead: 0, cacheWrite: 0 },
@@ -43,11 +60,20 @@ describe("zai model definitions", () => {
       contextWindow: 200000,
       maxTokens: 128000,
     });
-    expect(buildZaiModelDefinition({ id: "glm-5-turbo" })).toMatchObject({
-      id: "glm-5-turbo",
-      contextWindow: 202800,
-      maxTokens: 131100,
-      cost: { input: 1.2, output: 4, cacheRead: 0.24, cacheWrite: 0 },
+  });
+
+  it("uses curated metadata for older current models", () => {
+    expect(buildZaiModelDefinition({ id: "glm-5" })).toMatchObject({
+      id: "glm-5",
+      contextWindow: 202_800,
+      maxTokens: 131_072,
+      cost: { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 },
+    });
+    expect(buildZaiModelDefinition({ id: "glm-5.1" })).toMatchObject({
+      id: "glm-5.1",
+      contextWindow: 202_800,
+      maxTokens: 131_072,
+      cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
     });
   });
 });

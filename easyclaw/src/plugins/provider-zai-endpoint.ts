@@ -3,6 +3,7 @@ import {
   ZAI_CN_BASE_URL,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
+  ZAI_DEFAULT_MODEL_ID,
   ZAI_GLOBAL_BASE_URL,
 } from "./provider-model-definitions.js";
 
@@ -99,47 +100,90 @@ export async function detectZaiEndpoint(params: {
 
   const timeoutMs = params.timeoutMs ?? 5_000;
   const probeCandidates = (() => {
-    const general = [
+    const generalDefault = [
+      {
+        endpoint: "global" as const,
+        baseUrl: ZAI_GLOBAL_BASE_URL,
+        modelId: ZAI_DEFAULT_MODEL_ID,
+        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on global endpoint.`,
+      },
+      {
+        endpoint: "cn" as const,
+        baseUrl: ZAI_CN_BASE_URL,
+        modelId: ZAI_DEFAULT_MODEL_ID,
+        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on cn endpoint.`,
+      },
+    ];
+    const generalFallback = [
       {
         endpoint: "global" as const,
         baseUrl: ZAI_GLOBAL_BASE_URL,
         modelId: "glm-5",
-        note: "Verified GLM-5 on global endpoint.",
+        note: `Global endpoint verified, but this key does not expose ${ZAI_DEFAULT_MODEL_ID}. Defaulting to GLM-5.`,
       },
       {
         endpoint: "cn" as const,
         baseUrl: ZAI_CN_BASE_URL,
         modelId: "glm-5",
-        note: "Verified GLM-5 on cn endpoint.",
+        note: `CN endpoint verified, but this key does not expose ${ZAI_DEFAULT_MODEL_ID}. Defaulting to GLM-5.`,
       },
     ];
-    const codingGlm5 = [
+    const codingDefault = [
+      {
+        endpoint: "coding-global" as const,
+        baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
+        modelId: ZAI_DEFAULT_MODEL_ID,
+        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on coding-global endpoint.`,
+      },
+      {
+        endpoint: "coding-cn" as const,
+        baseUrl: ZAI_CODING_CN_BASE_URL,
+        modelId: ZAI_DEFAULT_MODEL_ID,
+        note: `Verified ${ZAI_DEFAULT_MODEL_ID} on coding-cn endpoint.`,
+      },
+    ];
+    const codingGlm5Fallback = [
       {
         endpoint: "coding-global" as const,
         baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
         modelId: "glm-5",
-        note: "Verified GLM-5 on coding-global endpoint.",
+        note: `Coding Plan endpoint verified, but this key/plan does not expose ${ZAI_DEFAULT_MODEL_ID} there. Defaulting to GLM-5.`,
       },
       {
         endpoint: "coding-cn" as const,
         baseUrl: ZAI_CODING_CN_BASE_URL,
         modelId: "glm-5",
-        note: "Verified GLM-5 on coding-cn endpoint.",
+        note: `Coding Plan CN endpoint verified, but this key/plan does not expose ${ZAI_DEFAULT_MODEL_ID} there. Defaulting to GLM-5.`,
       },
     ];
-    const codingFallback = [
+    const codingLegacyFallback = [
       {
         endpoint: "coding-global" as const,
         baseUrl: ZAI_CODING_GLOBAL_BASE_URL,
         modelId: "glm-4.7",
-        note: "Coding Plan endpoint verified, but this key/plan does not expose GLM-5 there. Defaulting to GLM-4.7.",
+        note: "Coding Plan endpoint verified, but this key/plan exposes neither the current default nor GLM-5. Defaulting to GLM-4.7.",
       },
       {
         endpoint: "coding-cn" as const,
         baseUrl: ZAI_CODING_CN_BASE_URL,
         modelId: "glm-4.7",
-        note: "Coding Plan CN endpoint verified, but this key/plan does not expose GLM-5 there. Defaulting to GLM-4.7.",
+        note: "Coding Plan CN endpoint verified, but this key/plan exposes neither the current default nor GLM-5. Defaulting to GLM-4.7.",
       },
+    ];
+
+    const general = [
+      ...generalDefault.filter((candidate) => candidate.endpoint === "global"),
+      ...generalFallback.filter((candidate) => candidate.endpoint === "global"),
+      ...generalDefault.filter((candidate) => candidate.endpoint === "cn"),
+      ...generalFallback.filter((candidate) => candidate.endpoint === "cn"),
+    ];
+    const coding = [
+      ...codingDefault.filter((candidate) => candidate.endpoint === "coding-global"),
+      ...codingGlm5Fallback.filter((candidate) => candidate.endpoint === "coding-global"),
+      ...codingLegacyFallback.filter((candidate) => candidate.endpoint === "coding-global"),
+      ...codingDefault.filter((candidate) => candidate.endpoint === "coding-cn"),
+      ...codingGlm5Fallback.filter((candidate) => candidate.endpoint === "coding-cn"),
+      ...codingLegacyFallback.filter((candidate) => candidate.endpoint === "coding-cn"),
     ];
 
     switch (params.endpoint) {
@@ -148,17 +192,11 @@ export async function detectZaiEndpoint(params: {
       case "cn":
         return general.filter((candidate) => candidate.endpoint === "cn");
       case "coding-global":
-        return [
-          ...codingGlm5.filter((candidate) => candidate.endpoint === "coding-global"),
-          ...codingFallback.filter((candidate) => candidate.endpoint === "coding-global"),
-        ];
+        return coding.filter((candidate) => candidate.endpoint === "coding-global");
       case "coding-cn":
-        return [
-          ...codingGlm5.filter((candidate) => candidate.endpoint === "coding-cn"),
-          ...codingFallback.filter((candidate) => candidate.endpoint === "coding-cn"),
-        ];
+        return coding.filter((candidate) => candidate.endpoint === "coding-cn");
       default:
-        return [...general, ...codingGlm5, ...codingFallback];
+        return [...general, ...coding];
     }
   })();
 

@@ -28,6 +28,15 @@ export const REMOVED_MODEL_PATTERNS: readonly RegExp[] = [
   // inject step had already written them into deployed configs; this strips
   // those rows (and any pins) at boot.
   /(?:^|\/)gpt-5[.-][45]-codex$/i,
+  // Google shut down the two preview image ids on 2026-06-25 after releasing
+  // stable replacements. Keep these provider-qualified so an unrelated custom
+  // provider cannot lose a coincidentally named model.
+  /^google\/gemini-3\.1-flash-image-preview$/i,
+  /^google\/gemini-3-pro-image-preview$/i,
+  // Ollama Cloud retired qwen3-next and qwen3-vl on 2026-06-16. The remaining
+  // three ids retire on 2026-07-15. Provider qualification is essential: the
+  // same ids can still be valid on a user's local Ollama server.
+  /^cloud-ollama\/(?:qwen3-next:80b|qwen3-vl:235b|qwen3-coder:480b|devstral-2:123b|gemini-3-flash-preview)$/i,
 ];
 
 /** True if `modelRef` (a `<provider>/<id>` ref or bare id) names a withdrawn model. */

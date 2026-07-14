@@ -139,7 +139,7 @@ describe("image-generation runtime helpers", () => {
         source: "test",
         provider: {
           id: "google",
-          defaultModel: "gemini-3-pro-image-preview",
+          defaultModel: "gemini-3-pro-image",
           capabilities: {
             generate: {},
             edit: { enabled: false },
@@ -214,7 +214,7 @@ describe("image-generation runtime helpers", () => {
       source: "test",
       provider: {
         id: "google",
-        defaultModel: "gemini-3-pro-image-preview",
+        defaultModel: "gemini-3-pro-image",
         capabilities: { generate: {}, edit: { enabled: false } },
         generateImage: async () => ({
           images: [{ buffer: Buffer.from("x"), mimeType: "image/png" }],
@@ -225,7 +225,7 @@ describe("image-generation runtime helpers", () => {
 
     const cfg = {
       agents: {
-        defaults: { imageGenerationModel: { primary: "google/gemini-3-pro-image-preview" } },
+        defaults: { imageGenerationModel: { primary: "google/gemini-3-pro-image" } },
       },
     } as OpenClawConfig;
 

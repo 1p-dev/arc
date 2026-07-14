@@ -36,15 +36,112 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
     }
   });
 
-  it("uses GPT-5.6 Terra as the agentic, coding-native Codex flagship", () => {
+  it("uses GPT-5.6 Terra as the agentic, coding-native OpenAI and Codex flagship", () => {
+    expect(recommendedModelForProvider("openai")).toBe("gpt-5.6-terra");
     expect(recommendedModelForProvider("codex")).toBe("gpt-5.6-terra");
+    const apiTerra = CURATED.openai.find((model) => model.id === "gpt-5.6-terra");
     const terra = CURATED.codex.find((model) => model.id === "gpt-5.6-terra");
+    expect(apiTerra).toBeDefined();
     expect(terra).toBeDefined();
+    expect(toModelEntry(apiTerra!).capabilities).toMatchObject({
+      agentic: "native",
+      coding: "native",
+    });
     expect(toModelEntry(terra!).capabilities).toMatchObject({
       agentic: "native",
       coding: "native",
     });
+    expect(apiTerra?.cost).toEqual({
+      input: 2.5,
+      output: 15,
+      cacheRead: 0.25,
+      cacheWrite: 3.125,
+    });
     expect(terra?.reasoning).toBe(true);
+  });
+
+  it("keeps exactly one recommended chat default per curated provider", () => {
+    const chatProviders = [
+      "anthropic",
+      "openai",
+      "codex",
+      "xai",
+      "google",
+      "cloudOllama",
+      "zai",
+    ] as const;
+    for (const provider of chatProviders) {
+      expect(
+        CURATED[provider].filter((model) => model.recommended),
+        `${provider} recommended rows`,
+      ).toHaveLength(1);
+    }
+  });
+
+  it("carries the current Google, xAI, Z.AI and Ollama catalogue facts", () => {
+    expect(CURATED.google.map((model) => model.id)).toEqual(
+      expect.arrayContaining([
+        "gemini-3.1-flash-image",
+        "gemini-3.1-flash-lite-image",
+        "gemini-3-pro-image",
+      ]),
+    );
+    expect(CURATED.google.map((model) => model.id)).not.toEqual(
+      expect.arrayContaining(["gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"]),
+    );
+
+    expect(CURATED.xai.find((model) => model.id === "grok-4.3")?.cost?.cacheRead).toBe(0.2);
+    expect(CURATED.xai.find((model) => model.id === "grok-build-0.1")?.cost).toMatchObject({
+      input: 1,
+      output: 2,
+      cacheRead: 0.2,
+    });
+    expect(CURATED.xai.map((model) => model.id)).toContain("grok-4.20-0309-reasoning");
+
+    const glm52 = CURATED.zai.find((model) => model.id === "glm-5.2");
+    expect(recommendedModelForProvider("zai")).toBe("glm-5.2");
+    expect(glm52?.cost).toMatchObject({ input: 1.4, output: 4.4, cacheRead: 0.26 });
+    expect(toModelEntry(glm52!).capabilities).toMatchObject({
+      agentic: "native",
+      coding: "native",
+    });
+
+    expect(CURATED.cloudOllama.map((model) => model.id)).not.toEqual(
+      expect.arrayContaining([
+        "gemini-3-flash-preview",
+        "qwen3-vl:235b",
+        "qwen3-coder:480b",
+        "qwen3-next:80b",
+        "devstral-2:123b",
+      ]),
+    );
+  });
+
+  it("keeps audited first-party API prices on the curated rows", () => {
+    expect(CURATED.anthropic.find((model) => model.id === "claude-opus-4-8")?.cost).toEqual({
+      input: 5,
+      output: 25,
+      cacheRead: 0.5,
+      cacheWrite: 6.25,
+    });
+    expect(CURATED.anthropic.find((model) => model.id === "claude-sonnet-5")?.cost).toEqual({
+      input: 3,
+      output: 15,
+      cacheRead: 0.3,
+      cacheWrite: 3.75,
+    });
+    expect(CURATED.openai.find((model) => model.id === "gpt-5.6-sol")?.cost).toEqual({
+      input: 5,
+      output: 30,
+      cacheRead: 0.5,
+      cacheWrite: 6.25,
+    });
+    expect(CURATED.xai.find((model) => model.id === "grok-4.5")?.cost).toEqual({
+      input: 2,
+      output: 6,
+      cacheRead: 0.5,
+      cacheWrite: 0,
+    });
   });
 
   it("resolves claude-opus-4-8 with a calculateCost-safe cost", () => {
@@ -65,7 +162,9 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
   it("does not register the auth-gated providers when no credential is present", () => {
     // Empty temp dir => no google/cloud-ollama credential => gates are off.
     const registry = discoverModels(discoverAuthStorage(dir), dir);
-    expect(registry.find("cloud-ollama", CURATED.cloudOllama[0].id)).toBeFalsy();
+    const flagship = recommendedModelForProvider("cloudOllama");
+    expect(flagship).toBeTruthy();
+    expect(registry.find("cloud-ollama", flagship!)).toBeFalsy();
   });
 
   it("registers cloud-ollama from an auth-profile credential", () => {
@@ -81,8 +180,9 @@ describe("registerCuratedProviders (wired through discoverModels)", () => {
         agentDir,
       });
       const registry = discoverModels(discoverAuthStorage(agentDir), agentDir);
-      const flagship = CURATED.cloudOllama[0].id;
-      expect(registry.find("cloud-ollama", flagship)).toBeTruthy();
+      const flagship = recommendedModelForProvider("cloudOllama");
+      expect(flagship).toBeTruthy();
+      expect(registry.find("cloud-ollama", flagship!)).toBeTruthy();
     } finally {
       fs.rmSync(agentDir, { recursive: true, force: true });
     }

@@ -29,8 +29,10 @@ import { resolveAgentDir } from "../agents/agent-scope.js";
 import { resolveAgentModelPrimaryValue } from "../config/model-input.js";
 import {
   MINIMAX_CN_API_BASE_URL,
+  XAI_DEFAULT_MODEL_ID,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
+  ZAI_DEFAULT_MODEL_ID,
 } from "../plugins/provider-model-definitions.js";
 import type { ProviderPlugin } from "../plugins/types.js";
 import { registerProviderPlugins } from "../test-utils/plugin-registration.js";
@@ -413,7 +415,7 @@ describe("applyAuthChoice", () => {
         token: "zai-test-key",
         endpointSelection: "coding-cn",
         expectedBaseUrl: ZAI_CODING_CN_BASE_URL,
-        expectedModel: "zai/glm-5",
+        expectedModel: `zai/${ZAI_DEFAULT_MODEL_ID}`,
         shouldPromptForEndpoint: true,
       },
       {
@@ -962,7 +964,7 @@ describe("applyAuthChoice", () => {
         token: "sk-xai-test",
         promptMessage: "Enter xAI API key",
         existingPrimary: "openai/gpt-4o-mini",
-        expectedOverride: "xai/grok-4",
+        expectedOverride: `xai/${XAI_DEFAULT_MODEL_ID}`,
         profileId: "xai:default",
         profileProvider: "xai",
         agentId: "agent-1",

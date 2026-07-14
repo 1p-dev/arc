@@ -2,7 +2,7 @@ import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { OpenClawConfig } from "../config/config.js";
 
 export const DEFAULT_LIVE_IMAGE_MODELS: Record<string, string> = {
-  google: "google/gemini-3.1-flash-image-preview",
+  google: "google/gemini-3.1-flash-image",
   openai: "openai/gpt-image-1",
 };
 

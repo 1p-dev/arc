@@ -52,7 +52,7 @@ export function buildImageIntentDirective(userText: string): string {
     "",
     "Return an actual generated image for this request. Do not satisfy it with ASCII art, SVG, HTML/canvas artifacts, p5 sketches, code, or prose descriptions unless the user explicitly asks for those formats.",
     "",
-    "Use native inline image output when the current model truly supports native image generation in this runtime. That includes `gpt-4o`, `gpt-4o-mini`, OpenAI GPT-5 / Codex / Responses-path image-capable models, `gemini-3.1-flash-image-preview`, and `gemini-3-pro-image-preview`.",
+    "Use native inline image output when the current model truly supports native image generation in this runtime. That includes `gpt-4o`, `gpt-4o-mini`, OpenAI GPT-5 / Codex / Responses-path image-capable models, `gemini-3.1-flash-image`, `gemini-3.1-flash-lite-image`, and `gemini-3-pro-image`.",
     "",
     "For OpenAI GPT-5 family models, OpenAI Codex models, and other OpenAI Responses-path models in this stack, prefer the model's native image generation path first. Do not fall back to ASCII art, HTML/canvas artifacts, or algorithmic-art for plain requests like \"draw a dog\".",
     "",

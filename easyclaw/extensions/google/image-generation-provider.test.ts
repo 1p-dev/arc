@@ -38,14 +38,14 @@ describe("Google image-generation provider", () => {
     const provider = buildGoogleImageGenerationProvider();
     const result = await provider.generateImage({
       provider: "google",
-      model: "gemini-3.1-flash-image-preview",
+      model: "gemini-3.1-flash-image",
       prompt: "draw a cat",
       cfg: {},
       size: "1536x1024",
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image-preview:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
@@ -73,7 +73,7 @@ describe("Google image-generation provider", () => {
           fileName: "image-1.png",
         },
       ],
-      model: "gemini-3.1-flash-image-preview",
+      model: "gemini-3.1-flash-image",
     });
   });
 
@@ -107,7 +107,7 @@ describe("Google image-generation provider", () => {
     const provider = buildGoogleImageGenerationProvider();
     const result = await provider.generateImage({
       provider: "google",
-      model: "gemini-3.1-flash-image-preview",
+      model: "gemini-3.1-flash-image",
       prompt: "draw a dog",
       cfg: {},
     });
@@ -128,7 +128,7 @@ describe("Google image-generation provider", () => {
           fileName: "image-1.jpg",
         },
       ],
-      model: "gemini-3.1-flash-image-preview",
+      model: "gemini-3.1-flash-image",
     });
   });
 
@@ -162,7 +162,7 @@ describe("Google image-generation provider", () => {
     const provider = buildGoogleImageGenerationProvider();
     await provider.generateImage({
       provider: "google",
-      model: "gemini-3-pro-image-preview",
+      model: "gemini-3-pro-image",
       prompt: "Change only the sky to a sunset.",
       cfg: {},
       resolution: "4K",
@@ -176,7 +176,7 @@ describe("Google image-generation provider", () => {
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image-preview:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image:generateContent",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
@@ -235,14 +235,14 @@ describe("Google image-generation provider", () => {
     const provider = buildGoogleImageGenerationProvider();
     await provider.generateImage({
       provider: "google",
-      model: "gemini-3-pro-image-preview",
+      model: "gemini-3-pro-image",
       prompt: "portrait photo",
       cfg: {},
       aspectRatio: "9:16",
     });
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image-preview:generateContent",
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-pro-image:generateContent",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({

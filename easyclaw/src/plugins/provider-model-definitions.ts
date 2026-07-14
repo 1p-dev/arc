@@ -1,3 +1,8 @@
+import {
+  CURATED,
+  recommendedModelForProvider,
+  toModelDefinition as projectCuratedModel,
+} from "../catalog/curated-models.js";
 import type { ModelDefinitionConfig } from "../config/types.models.js";
 import {
   KILOCODE_DEFAULT_CONTEXT_WINDOW,
@@ -107,25 +112,30 @@ const QIANFAN_DEFAULT_MODEL_ID = "deepseek-v3.2";
 const QIANFAN_DEFAULT_MODEL_REF = `qianfan/${QIANFAN_DEFAULT_MODEL_ID}`;
 
 const XAI_BASE_URL = "https://api.x.ai/v1";
-const XAI_DEFAULT_MODEL_ID = "grok-4";
+const XAI_DEFAULT_MODEL_ID = recommendedModelForProvider("xai") ?? "grok-4.3";
 const XAI_DEFAULT_MODEL_REF = `xai/${XAI_DEFAULT_MODEL_ID}`;
-const XAI_DEFAULT_CONTEXT_WINDOW = 131072;
-const XAI_DEFAULT_MAX_TOKENS = 8192;
-const XAI_DEFAULT_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+const XAI_DEFAULT_ROW = CURATED.xai.find((model) => model.id === XAI_DEFAULT_MODEL_ID);
+const XAI_DEFAULT_CONTEXT_WINDOW = XAI_DEFAULT_ROW?.contextWindow ?? 131072;
+const XAI_DEFAULT_MAX_TOKENS = XAI_DEFAULT_ROW?.maxTokens ?? 8192; // secret-scan-ok: output-token limit
+const XAI_DEFAULT_COST = XAI_DEFAULT_ROW?.cost ?? {
+  input: 1.25,
+  output: 2.5,
+  cacheRead: 0.2,
+  cacheWrite: 0,
+};
 
 const ZAI_CODING_GLOBAL_BASE_URL = "https://api.z.ai/api/coding/paas/v4";
 const ZAI_CODING_CN_BASE_URL = "https://open.bigmodel.cn/api/coding/paas/v4";
 const ZAI_GLOBAL_BASE_URL = "https://api.z.ai/api/paas/v4";
 const ZAI_CN_BASE_URL = "https://open.bigmodel.cn/api/paas/v4";
-const ZAI_DEFAULT_MODEL_ID = "glm-5";
-const ZAI_DEFAULT_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-const ZAI_MODEL_CATALOG = {
-  "glm-5": { name: "GLM-5", reasoning: true },
-  "glm-5-turbo": { name: "GLM-5 Turbo", reasoning: true },
-  "glm-4.7": { name: "GLM-4.7", reasoning: true },
-  "glm-4.7-flash": { name: "GLM-4.7 Flash", reasoning: true },
-  "glm-4.7-flashx": { name: "GLM-4.7 FlashX", reasoning: true },
-} as const;
+const ZAI_DEFAULT_MODEL_ID = recommendedModelForProvider("zai") ?? "glm-5.2";
+const ZAI_DEFAULT_ROW = CURATED.zai.find((model) => model.id === ZAI_DEFAULT_MODEL_ID);
+const ZAI_DEFAULT_COST = ZAI_DEFAULT_ROW?.cost ?? {
+  input: 1.4,
+  output: 4.4,
+  cacheRead: 0.26,
+  cacheWrite: 0,
+};
 
 function buildMinimaxModelDefinition(params: {
   id: string;
@@ -208,14 +218,23 @@ function createMoonshotModelDefinition(): ModelDefinitionConfig {
 }
 
 function buildXaiModelDefinition(): ModelDefinitionConfig {
+  const projected = XAI_DEFAULT_ROW ? projectCuratedModel(XAI_DEFAULT_ROW) : undefined;
   return {
     id: XAI_DEFAULT_MODEL_ID,
-    name: "Grok 4",
-    reasoning: false,
-    input: ["text"],
+    name: XAI_DEFAULT_ROW?.name ?? "Grok 4.3",
+    reasoning: XAI_DEFAULT_ROW?.reasoning ?? true,
+    input: XAI_DEFAULT_ROW?.input.filter(
+      (value): value is "text" | "image" => value !== "document",
+    ) ?? ["text", "image"],
     cost: XAI_DEFAULT_COST,
     contextWindow: XAI_DEFAULT_CONTEXT_WINDOW,
     maxTokens: XAI_DEFAULT_MAX_TOKENS,
+    capabilities: projected?.capabilities,
+    releasedAt: XAI_DEFAULT_ROW?.releasedAt,
+    tagline: XAI_DEFAULT_ROW?.tagline,
+    description: XAI_DEFAULT_ROW?.description,
+    recommended: XAI_DEFAULT_ROW?.recommended,
+    tokenUsage: XAI_DEFAULT_ROW?.tokenUsage,
   };
 }
 
@@ -242,15 +261,24 @@ function buildZaiModelDefinition(params: {
   contextWindow?: number;
   maxTokens?: number;
 }): ModelDefinitionConfig {
-  const catalog = ZAI_MODEL_CATALOG[params.id as keyof typeof ZAI_MODEL_CATALOG];
+  const curated = CURATED.zai.find((model) => model.id === params.id);
+  const projected = curated ? projectCuratedModel(curated) : undefined;
   return {
     id: params.id,
-    name: params.name ?? catalog?.name ?? `GLM ${params.id}`,
-    reasoning: params.reasoning ?? catalog?.reasoning ?? true,
-    input: ["text"],
-    cost: params.cost ?? ZAI_DEFAULT_COST,
-    contextWindow: params.contextWindow ?? 204800,
-    maxTokens: params.maxTokens ?? 131072,
+    name: params.name ?? curated?.name ?? `GLM ${params.id}`,
+    reasoning: params.reasoning ?? curated?.reasoning ?? true,
+    input: curated?.input.filter((value): value is "text" | "image" => value !== "document") ?? [
+      "text",
+    ],
+    cost: params.cost ?? curated?.cost ?? ZAI_DEFAULT_COST,
+    contextWindow: params.contextWindow ?? curated?.contextWindow ?? 204800,
+    maxTokens: params.maxTokens ?? curated?.maxTokens ?? 131072, // secret-scan-ok: output-token limit
+    capabilities: projected?.capabilities,
+    releasedAt: curated?.releasedAt,
+    tagline: curated?.tagline,
+    description: curated?.description,
+    recommended: curated?.recommended,
+    tokenUsage: curated?.tokenUsage,
   };
 }
 

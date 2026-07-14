@@ -5,8 +5,10 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import {
   MINIMAX_API_BASE_URL,
   MINIMAX_CN_API_BASE_URL,
+  XAI_DEFAULT_MODEL_ID,
   ZAI_CODING_CN_BASE_URL,
   ZAI_CODING_GLOBAL_BASE_URL,
+  ZAI_DEFAULT_MODEL_ID,
   ZAI_GLOBAL_BASE_URL,
 } from "../plugins/provider-model-definitions.js";
 import { makeTempWorkspace } from "../test-helpers/workspace.js";
@@ -267,7 +269,7 @@ describe("onboard (non-interactive): provider auth", () => {
   it("stores Z.AI API key and uses global baseUrl by default", async () => {
     await withZaiProbeFetch(
       {
-        [`${ZAI_GLOBAL_BASE_URL}/chat/completions::glm-5`]: 200,
+        [`${ZAI_GLOBAL_BASE_URL}/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: 200,
       },
       async (fetchMock) =>
         await withOnboardEnv("openclaw-onboard-zai-", async (env) => {
@@ -279,7 +281,7 @@ describe("onboard (non-interactive): provider auth", () => {
           expect(cfg.auth?.profiles?.["zai:default"]?.provider).toBe("zai");
           expect(cfg.auth?.profiles?.["zai:default"]?.mode).toBe("api_key");
           expect(cfg.models?.providers?.zai?.baseUrl).toBe(ZAI_GLOBAL_BASE_URL);
-          expect(cfg.agents?.defaults?.model?.primary).toBe("zai/glm-5");
+          expect(cfg.agents?.defaults?.model?.primary).toBe(`zai/${ZAI_DEFAULT_MODEL_ID}`);
           expect(fetchMock).toHaveBeenCalled();
           await expectApiKeyProfile({
             profileId: "zai:default",
@@ -293,6 +295,7 @@ describe("onboard (non-interactive): provider auth", () => {
   it("supports Z.AI CN coding endpoint auth choice", async () => {
     await withZaiProbeFetch(
       {
+        [`${ZAI_CODING_CN_BASE_URL}/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: 404,
         [`${ZAI_CODING_CN_BASE_URL}/chat/completions::glm-5`]: 404,
         [`${ZAI_CODING_CN_BASE_URL}/chat/completions::glm-4.7`]: 200,
       },
@@ -310,10 +313,10 @@ describe("onboard (non-interactive): provider auth", () => {
     );
   });
 
-  it("supports Z.AI Coding Plan global endpoint with GLM-5 when available", async () => {
+  it("supports Z.AI Coding Plan global endpoint with the current default when available", async () => {
     await withZaiProbeFetch(
       {
-        [`${ZAI_CODING_GLOBAL_BASE_URL}/chat/completions::glm-5`]: 200,
+        [`${ZAI_CODING_GLOBAL_BASE_URL}/chat/completions::${ZAI_DEFAULT_MODEL_ID}`]: 200,
       },
       async (fetchMock) =>
         await withOnboardEnv("openclaw-onboard-zai-coding-global-", async (env) => {
@@ -323,7 +326,7 @@ describe("onboard (non-interactive): provider auth", () => {
           });
 
           expect(cfg.models?.providers?.zai?.baseUrl).toBe(ZAI_CODING_GLOBAL_BASE_URL);
-          expect(cfg.agents?.defaults?.model?.primary).toBe("zai/glm-5");
+          expect(cfg.agents?.defaults?.model?.primary).toBe(`zai/${ZAI_DEFAULT_MODEL_ID}`);
           expect(fetchMock).toHaveBeenCalled();
         }),
     );
@@ -339,7 +342,7 @@ describe("onboard (non-interactive): provider auth", () => {
 
       expect(cfg.auth?.profiles?.["xai:default"]?.provider).toBe("xai");
       expect(cfg.auth?.profiles?.["xai:default"]?.mode).toBe("api_key");
-      expect(cfg.agents?.defaults?.model?.primary).toBe("xai/grok-4");
+      expect(cfg.agents?.defaults?.model?.primary).toBe(`xai/${XAI_DEFAULT_MODEL_ID}`);
       await expectApiKeyProfile({ profileId: "xai:default", provider: "xai", key: "xai-test-key" });
     });
   });

@@ -255,7 +255,7 @@ routing({ action: "set_rule", ruleId: "fold-passthrough",
 routing({ action: "set_rule", ruleId: "worker-jobs",
   when: [{ provider: "agent", value: "worker" }, { provider: "task", value: "job" }],
   role: "coding",
-  models: ["openai/gpt-5.5", "anthropic/claude-opus-4-8"] })
+  models: ["openai/gpt-5.6-terra", "anthropic/claude-opus-4-8"] })
 
 // Pin a SPECIFIC chain for ALL coding-scoped runs (overrides the built-in
 // coding capability fallback). Omit it and coding work still routes to
@@ -263,7 +263,7 @@ routing({ action: "set_rule", ruleId: "worker-jobs",
 routing({ action: "set_rule", ruleId: "coding-scope",
   when: [{ provider: "scope", value: "coding" }],
   role: "coding",
-  models: ["anthropic/claude-opus-4-8", "openai/gpt-5.5"] })
+  models: ["anthropic/claude-opus-4-8", "openai/gpt-5.6-terra"] })
 
 // Make a rule fire before everything else:
 routing({ action: "set_rule", ruleId: "worker-jobs", when: [...], models: [...], position: 0 })

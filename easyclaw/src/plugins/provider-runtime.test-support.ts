@@ -45,7 +45,7 @@ export function expectCodexMissingAuthHint(
         listProfileIds: (providerId) => (providerId === "openai-codex" ? ["p1"] : []),
       },
     }),
-  ).toContain("openai-codex/gpt-5.5");
+  ).toContain("openai-codex/gpt-5.6-terra");
 }
 
 export function expectCodexBuiltInSuppression(

@@ -28,11 +28,15 @@
 // appears in dispatch AND the picker with no other change. The display/dispatch
 // split that made custom providers invisible (and curated models lose their
 // grades) was removed precisely so we never chase this across files again.
+// Model DATA is edited here only. A new id can still require provider runtime
+// wiring when onboarding, endpoint detection or an image request schema has a
+// hard-coded compatibility path; those consumers must derive from this file
+// wherever their contract permits it.
 //
 // Every row is FULLY fleshed out: real context windows, cost, capability
 // grades, release date, tagline (one-liner under the model in the chat
 // picker) and description (expandable detail in the model adder). These flow
-// through the injected config rows / catalog hooks onto the gateway model
+// through registry rows / catalog hooks onto the gateway model
 // catalogue and out over the wire, so the UI no longer needs a hand-synced
 // id-keyed metadata map for curated models (the old ui/src/components/modelMeta.ts
 // was deleted on 2026-06-18 -- uncurated / discovery / dev-fake rows simply show
@@ -210,9 +214,9 @@ export interface CuratedModel extends CuratedModelMeta {
    * it (then falls back to the first-non-specialised scan).
    */
   recommended?: boolean;
-  /** Catalogue/display provider id (also the dispatch provider for injected rows). */
+  /** Catalogue/display provider id (also the dispatch provider for registry rows). */
   provider: string;
-  /** Dispatch adapter; absent = display/discovery-only (not config-injected). */
+  /** Dispatch adapter; absent = display/discovery-only (not registry-registerable). */
   api?: CuratedModelApi;
   reasoning: boolean;
   /** Display superset; the dispatch projection strips "document". */
@@ -244,7 +248,7 @@ export interface CuratedModelEntry extends CuratedModelMeta {
   effort?: EffortSpec;
 }
 
-/** Dispatch projection (openclaw.json models.providers[].models[]). */
+/** Dispatch projection used by provider setup and per-run registry construction. */
 export interface CuratedModelDefinition extends CuratedModelMeta {
   id: string;
   name: string;
@@ -575,18 +579,30 @@ const ANTHROPIC: CuratedModel[] = [
 
 // ── OpenAI (direct API) ─────────────────────────────────────────────────────
 // api "openai-responses" explicitly (matches bundled openai-provider's
-// normalizeOpenAITransport rewrite). Cost is a placeholder zero -- see the
-// dispatch-cost note on CuratedModel.cost; the inject reconcile propagates a
-// corrected value to existing configs when real rates land here.
+// normalizeOpenAITransport rewrite). Standard short-context prices are stored
+// here. The flat cost shape cannot represent OpenAI's higher >272K rates, so
+// those requests remain an estimate (2x input, 1.5x output for the whole call).
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } as const;
 const OPENAI_LARGE_CONTEXT = 1_050_000;
 const OPENAI_LARGE_MAX = 128_000;
+
+const OPENAI_API_COSTS = {
+  "gpt-5.6-sol": { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25 },
+  "gpt-5.6-terra": { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 3.125 },
+  "gpt-5.6-luna": { input: 1, output: 6, cacheRead: 0.1, cacheWrite: 1.25 },
+  "gpt-5.5": { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 0 },
+  "gpt-5.5-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
+  "gpt-5.4": { input: 2.5, output: 15, cacheRead: 0.25, cacheWrite: 0 },
+  "gpt-5.4-pro": { input: 30, output: 180, cacheRead: 0, cacheWrite: 0 },
+  "gpt-5.4-mini": { input: 0.75, output: 4.5, cacheRead: 0.075, cacheWrite: 0 },
+  "gpt-5.4-nano": { input: 0.2, output: 1.25, cacheRead: 0.02, cacheWrite: 0 },
+} as const satisfies Record<string, NonNullable<CuratedModel["cost"]>>;
 
 // gpt-5.5 / gpt-5.4 metadata is shared with the Codex rows below (same model,
 // different transport/window) -- author it once.
 const GPT_55_META: CuratedModelMeta = {
   releasedAt: "2026-04-23",
-  tokenUsage: "average",
+  tokenUsage: "high",
   tagline: "Long-horizon agentic flagship, smarter per token",
   description:
     "GPT-5.5 (23 Apr 2026): built for long-horizon agentic tasks (plan, use tools, and keep going for minutes or hours), using fewer tokens per task at GPT-5.4 latency, with lower hallucination in law, medicine and finance. Up to 1M-token context.",
@@ -611,7 +627,9 @@ const openaiRow = (
   api: "openai-responses",
   reasoning: true,
   input: ["text", "image"],
-  cost: { ...ZERO_COST },
+  cost: {
+    ...(OPENAI_API_COSTS[id as keyof typeof OPENAI_API_COSTS] ?? ZERO_COST),
+  },
   ...(large ? { contextWindow: OPENAI_LARGE_CONTEXT, maxTokens: OPENAI_LARGE_MAX } : {}),
   ...meta,
 });
@@ -623,8 +641,56 @@ const openaiRow = (
 // service tier (where offered); "verbosity" = text.verbosity.
 const OPENAI: CuratedModel[] = [
   {
-    ...openaiRow("gpt-5.5", "GPT-5.5", true, GPT_55_META),
+    ...openaiRow("gpt-5.6-sol", "GPT-5.6 Sol", true, {
+      releasedAt: "2026-07-09",
+      tokenUsage: "high",
+      tagline: "Frontier GPT-5.6 tier for the hardest professional work",
+      description:
+        "GPT-5.6 Sol (9 Jul 2026): OpenAI's frontier GPT-5.6 tier for complex professional work, reasoning and coding. 1.05M-token context, 128k-token output cap and reasoning effort from none through max.",
+    }),
+    capabilities: { coding: "native" },
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh", "max"],
+      native: "off",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+    },
+  },
+  {
+    ...openaiRow("gpt-5.6-terra", "GPT-5.6 Terra", true, {
+      releasedAt: "2026-07-09",
+      tokenUsage: "average",
+      tagline: "Balanced GPT-5.6 intelligence and cost for everyday work",
+      description:
+        "GPT-5.6 Terra (9 Jul 2026): the balanced GPT-5.6 tier for general professional and agentic work, trading some of Sol's peak depth for lower cost. 1.05M-token context, 128k-token output cap and reasoning effort from none through max.",
+    }),
     recommended: true,
+    capabilities: { coding: "native" },
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh", "max"],
+      native: "off",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+    },
+  },
+  {
+    ...openaiRow("gpt-5.6-luna", "GPT-5.6 Luna", true, {
+      releasedAt: "2026-07-09",
+      tokenUsage: "low",
+      tagline: "Cost-sensitive GPT-5.6 tier for high-volume workloads",
+      description:
+        "GPT-5.6 Luna (9 Jul 2026): the speed- and cost-focused GPT-5.6 tier for high-volume professional and agentic work. 1.05M-token context, 128k-token output cap and reasoning effort from none through max.",
+    }),
+    capabilities: { coding: "native" },
+    effort: {
+      levels: ["off", "low", "medium", "high", "xhigh", "max"],
+      native: "off",
+      default: "low",
+      toggles: { fast: true, verbosity: true },
+    },
+  },
+  {
+    ...openaiRow("gpt-5.5", "GPT-5.5", true, GPT_55_META),
     effort: {
       levels: ["off", "low", "medium", "high", "xhigh", "adaptive"],
       native: "medium",
@@ -769,10 +835,10 @@ const codexRow = (id: string, name: string, meta: CuratedModelMeta): CuratedMode
 // ChatGPT-subscription accounts on this surface (tried 2026-06-12), and
 // gpt-5.3-codex is withdrawn outright (plugin/src/removed-models.ts).
 //
-// GPT-5.6 (public 9 Jul 2026) ships on THIS surface as three tiers --
-// gpt-5.6-sol / -terra / -luna (there is NO bare "gpt-5.6" slug here, and the
-// API org does not serve 5.6 at all yet, so these are codex-only rows). Facts
-// verified live against the per-account truth endpoint on 2026-07-10:
+// GPT-5.6 (public 9 Jul 2026) ships on both direct OpenAI and this surface as
+// three tiers: gpt-5.6-sol / -terra / -luna (there is no bare "gpt-5.6"
+// slug). The direct API ids above and these per-account Codex ids were both
+// verified live on 2026-07-14. Codex capability details come from:
 //   GET https://chatgpt.com/backend-api/codex/models?client_version=<x.y.z>
 //   (Bearer <ChatGPT OAuth access> + chatgpt-account-id; the client_version
 //   query param is REQUIRED -- omitting it is a 400, not an auth failure).
@@ -856,11 +922,14 @@ const CODEX: CuratedModel[] = [
 ];
 
 // ── xAI (display/discovery-only; dispatch via the bundled xai provider) ─────
-// The current xAI frontier models per the live /v1/models API (everything
-// else it returns -- grok-4, grok-4-fast, grok-3, snapshots -- is an older
-// alias). grok-4.3 context per https://docs.x.ai/developers/models/grok-4.3:
-// 1,000,000 tokens, always-on reasoning. grok-build-0.1 has no published
-// window, so it stays at the conservative 256k default.
+// Current xAI chat models verified against the live /v1/models API. The EU
+// account serves 4.3 and the dated 4.20 reasoning/non-reasoning variants, but
+// still does not serve 4.5. The 4.20 multi-agent beta is intentionally absent:
+// it requires the Responses API while this provider dispatches through the
+// OpenAI-compatible Chat Completions adapter.
+// Prices below are the published base rates. xAI charges 2x for all token
+// types when a request exceeds 200k input tokens; the flat cost schema cannot
+// represent that request-level tier.
 // xAI (Grok). Dispatch flows through the bundled xai provider extension
 // (easyclaw/extensions/xai -- OAuth subscription auth, openai-completions
 // adapter at https://api.x.ai/v1). These rows ALSO register into the per-run
@@ -874,10 +943,11 @@ const XAI: CuratedModel[] = [
     name: "Grok 4.5",
     // NOT `recommended` yet: the configured xAI account is EU-region. xAI's
     // launch post says EU availability is expected in mid-July, but a direct
-    // recheck on 2026-07-12 still omitted grok-4.5 from /v1/models and returned
-    // 403 "not available in your region" from both /v1/responses and
-    // /v1/chat/completions. The exact API id IS `grok-4.5`; availability, not
-    // naming or catalogue deployment, is the blocker.
+    // recheck on 2026-07-14 still omitted grok-4.5 from /v1/models and returned
+    // 403 permission-denied, "not available in your region", from both API
+    // transports. A same-key grok-4.3 request succeeded, ruling out billing.
+    // The exact API id IS `grok-4.5`; regional availability, not naming or
+    // catalogue deployment, is the blocker.
     // grok-4.3 stays the recommended xai default so the route keeps working;
     // promote 4.5 to `recommended: true` (and drop it from 4.3) once the account
     // actually serves it -- re-check with the live /v1/models call.
@@ -890,20 +960,18 @@ const XAI: CuratedModel[] = [
     cost: { input: 2, output: 6, cacheRead: 0.5, cacheWrite: 0 },
     contextWindow: 500_000,
     maxTokens: 64_000,
-    releasedAt: "2026-07-09",
+    releasedAt: "2026-07-08",
     tokenUsage: "average",
     tagline: "NON-EU: xAI's Opus-class flagship: fastest, most intelligent Grok",
     description:
-      "Grok 4.5 (9 Jul 2026): xAI's flagship, described as an Opus-class model that is faster, more token-efficient and cheaper than Opus. 500k-token context, text-plus-image input, $2/$6 in/out ($0.50 cached input). Unifies the frontier and Grok Build coding lines (aliases grok-4.5-latest, grok-build-latest) -- xAI's default for everything, including code.",
+      "Grok 4.5 (8 Jul 2026): xAI's flagship for coding, agentic tasks and knowledge work. 500k-token context, text-plus-image input, $2/$6 in/out ($0.50 cached input). It unifies the frontier and Grok Build coding lines (aliases grok-4.5-latest and grok-build-latest) and is the default in Grok Build.",
     // Opus-class flagship and the coding successor to grok-build-0.1.
     capabilities: { "tool-use": "native", coding: "native" },
-    // Mirrors grok-4.3's xAI reasoning_effort surface -- same provider + API knob
-    // (none|low|medium|high, xAI default low; `fast` = the priority service tier).
-    // xAI has not separately published 4.5's effort levels; revise if the live
-    // /v1/models later exposes a different surface.
+    // xAI publishes low|medium|high; reasoning cannot be disabled and the
+    // provider default is high. Easy starts fresh sessions at low.
     effort: {
-      levels: ["off", "low", "medium", "high"],
-      native: "low",
+      levels: ["low", "medium", "high"],
+      native: "high",
       default: "low",
       toggles: { fast: true },
     },
@@ -916,7 +984,7 @@ const XAI: CuratedModel[] = [
     api: "openai-completions",
     reasoning: true,
     input: ["text", "image"],
-    cost: { input: 1.25, output: 2.5, cacheRead: 0.31, cacheWrite: 0 },
+    cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
     contextWindow: 1_000_000,
     maxTokens: 64_000,
     releasedAt: "2026-05-06",
@@ -936,20 +1004,66 @@ const XAI: CuratedModel[] = [
     },
   },
   {
+    id: "grok-4.20-0309-reasoning",
+    name: "Grok 4.20 Reasoning",
+    provider: "xai",
+    api: "openai-completions",
+    reasoning: true,
+    input: ["text", "image"],
+    cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
+    contextWindow: 1_000_000,
+    maxTokens: 64_000,
+    releasedAt: "2026-04-07",
+    tokenUsage: "average",
+    tagline: "Fast, low-hallucination agentic model with fixed reasoning",
+    description:
+      "Grok 4.20 Reasoning (7 Apr 2026): the reasoning variant of xAI's fast, prompt-adherent 1M-context model, with text-plus-image input, structured outputs and agentic function calling. This exact dated id is served to the configured EU account.",
+    capabilities: { "tool-use": "native" },
+    effort: {
+      levels: ["adaptive"],
+      native: "adaptive",
+      default: "adaptive",
+      adaptive: true,
+      note: "Reasoning variant; use the separate non-reasoning model to disable thinking.",
+    },
+  },
+  {
+    id: "grok-4.20-0309-non-reasoning",
+    name: "Grok 4.20 Non-Reasoning",
+    provider: "xai",
+    api: "openai-completions",
+    reasoning: false,
+    input: ["text", "image"],
+    cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
+    contextWindow: 1_000_000,
+    maxTokens: 64_000,
+    releasedAt: "2026-04-07",
+    tokenUsage: "low",
+    tagline: "Fast 1M-context Grok 4.20 without reasoning latency",
+    description:
+      "Grok 4.20 Non-Reasoning (7 Apr 2026): the low-latency variant of xAI's prompt-adherent 1M-context model, with text-plus-image input, structured outputs and function calling but no reasoning pass.",
+    capabilities: {
+      agentic: "limited",
+      "tool-use": "native",
+      reasoning: "limited",
+      chat: "native",
+    },
+  },
+  {
     id: "grok-build-0.1",
     name: "Grok Build 0.1",
     provider: "xai",
     api: "openai-completions",
     reasoning: true,
     input: ["text", "image"],
-    cost: { input: 0.2, output: 1.5, cacheRead: 0.02, cacheWrite: 0 },
+    cost: { input: 1, output: 2, cacheRead: 0.2, cacheWrite: 0 },
     contextWindow: 256_000,
     maxTokens: 64_000,
-    releasedAt: "2026-05-20",
+    releasedAt: "2026-05-29",
     tokenUsage: "average",
     tagline: "xAI's coding model behind the Grok Build agent",
     description:
-      "grok-build-0.1 (20 May 2026): the API coding model powering xAI's Grok Build terminal agent. 256k-token context, text-plus-image input, 70.8% on SWE-Bench Verified. Tuned for software engineering and complex build tasks.",
+      "grok-build-0.1 (29 May 2026): the public-beta API coding model powering xAI's Grok Build terminal agent. 256k-token context, text-plus-image input, 70.8% on SWE-Bench Verified. Tuned for software engineering and complex build tasks.",
     // Build-focused model: a strong coder, but sluggish with tools and so
     // NOT an agentic driver here (operator-confirmed 2026-06-12).
     capabilities: { agentic: "limited", "tool-use": "limited", coding: "native" },
@@ -965,18 +1079,15 @@ const XAI: CuratedModel[] = [
   },
 ];
 
-// ── Google / Gemini (curated; dispatch via config injection when keyed) ─────
+// ── Google / Gemini (curated; registry dispatch when keyed) ─────────────────
 // Google's live /models API returns the full catalogue (older 1.5/2.x,
 // preview snapshots, ...); everything outside these rows is suppressed.
 // `google-vertex` is intentionally NOT curated here -- it is gated by the UI
 // GCP toggle.
 //
 // Dispatchability: rows with a `cost` get `api: "google-generative-ai"` and
-// are config-INJECTED by inject-curated-models (auth-gated: only when a
-// Google credential exists), because pi-ai's bundled google registry does
-// not know these ids -- a catalogue-only row is selectable but throws
-// "Unknown model" at dispatch and silently falls down the fallback chain
-// (live hit on mai 2026-06-12: picked gemini-3.5-flash, ran Fable 5).
+// register into the per-run registry when a Google credential exists. A
+// display-only chat row would be selectable but fail registry resolution.
 // The image + Live-Translate rows stay display-only (no api): they cannot
 // serve normal chat dispatch at all, and carry `chat: "unsupported"` so the
 // pickers can gate them out of chat selection.
@@ -1002,7 +1113,7 @@ const googleRow = (
   ...meta,
 });
 
-// Verified against https://ai.google.dev/gemini-api/docs/models (2026-06-12):
+// Verified against https://ai.google.dev/gemini-api/docs/models (2026-07-14):
 // gemini-3.1-flash-lite-PREVIEW and gemini-3-pro-preview are SHUT DOWN (the
 // lite tier's stable id replaced its preview); gemini-3.5-flash is the new
 // stable frontier flash. Re-verify against that page when refreshing.
@@ -1146,39 +1257,65 @@ const GOOGLE: CuratedModel[] = [
     // the pickers gate it out of chat selection.
     { agentic: "limited", translate: "native", chat: "unsupported" },
   ),
-  googleRow(
-    "gemini-3.1-flash-image-preview",
-    "Gemini 3.1 Flash Image (Nano Banana 2)",
-    {
-      releasedAt: "2026-02-19",
-      tokenUsage: "low",
-      tagline: "Fast image generation (Nano Banana 2)",
-      description:
-        "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2: image generation optimised for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
-    },
-    { agentic: "limited", image: "native", chat: "unsupported" },
-  ),
-  googleRow(
-    "gemini-3-pro-image-preview",
-    "Gemini 3 Pro Image (Nano Banana Pro)",
-    {
-      releasedAt: "2025-12-17",
-      tokenUsage: "average",
-      tagline: "High-quality image creation (Nano Banana Pro)",
-      description:
-        "Gemini 3 Pro Image, a.k.a. Nano Banana Pro: high-quality image creation and editing. An image-generation specialist -- it does not chat and cannot drive agent loops.",
-    },
-    { agentic: "limited", image: "native", chat: "unsupported" },
-  ),
+  {
+    ...googleRow(
+      "gemini-3.1-flash-image",
+      "Gemini 3.1 Flash Image (Nano Banana 2)",
+      {
+        releasedAt: "2026-05-28",
+        tokenUsage: "low",
+        tagline: "Fast, high-volume image generation and editing",
+        description:
+          "Gemini 3.1 Flash Image, a.k.a. Nano Banana 2 (GA 28 May 2026): high-quality image generation and conversational editing optimized for speed and volume. An image-generation specialist -- it does not chat and cannot drive agent loops.",
+      },
+      { agentic: "limited", image: "native", chat: "unsupported" },
+    ),
+    contextWindow: 131_072,
+    maxTokens: 32_768,
+  },
+  {
+    ...googleRow(
+      "gemini-3.1-flash-lite-image",
+      "Gemini 3.1 Flash-Lite Image (Nano Banana 2 Lite)",
+      {
+        releasedAt: "2026-06-30",
+        tokenUsage: "low",
+        tagline: "Ultra-low-latency image generation for interactive use",
+        description:
+          "Gemini 3.1 Flash-Lite Image, a.k.a. Nano Banana 2 Lite (GA 30 Jun 2026): Google's ultra-low-latency, cost-efficient image generation and editing specialist for high-volume interactive work. It does not chat or drive agent loops.",
+      },
+      { agentic: "limited", image: "native", chat: "unsupported" },
+    ),
+    input: ["text", "image"],
+    contextWindow: 65_536,
+    maxTokens: 4_096,
+  },
+  {
+    ...googleRow(
+      "gemini-3-pro-image",
+      "Gemini 3 Pro Image (Nano Banana Pro)",
+      {
+        releasedAt: "2026-05-28",
+        tokenUsage: "average",
+        tagline: "Professional-grade image creation and precise editing",
+        description:
+          "Gemini 3 Pro Image, a.k.a. Nano Banana Pro (GA 28 May 2026): professional-grade image creation and editing for complex design, high-fidelity mock-ups and accurate visual text. It does not chat or drive agent loops.",
+      },
+      { agentic: "limited", image: "native", chat: "unsupported" },
+    ),
+    input: ["text", "image"],
+    contextWindow: 65_536,
+    maxTokens: 32_768,
+  },
 ];
 
 export const CURATED_GOOGLE_IDS: readonly string[] = GOOGLE.map((m) => m.id);
 
-// ── Cloud Ollama (ollama.com) -- config-injected, display via config ────────
+// ── Cloud Ollama (ollama.com) -- curated registry + display rows ───────────
 // STATIC, hand-curated subset; deliberately NOT discovered live. The fork's
-// ollama setup writes a raw heuristic list (wrong reasoning, default
-// contexts); the inject step REPLACES it with this curated set so picker and
-// dispatch share one static truth.
+// ollama setup can write a raw heuristic list; the curated registry and picker
+// overlay own the current ids and metadata so dispatch and display share one
+// static truth.
 //
 // BILLING: Ollama Cloud is Ollama's HOSTED cloud service on a PAID
 // subscription plan -- it is NOT self-hosted and NOT free (a live agent once
@@ -1269,30 +1406,6 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     { ...DEEPSEEK_V4_EFFORT },
   ),
   ollamaRow(
-    "gemini-3-flash-preview",
-    "Gemini 3 Flash",
-    1_048_576,
-    65_536,
-    true,
-    TI,
-    {
-      releasedAt: "2025-12-17",
-      tokenUsage: "low",
-      tagline: "Fast Gemini 3 with near-Pro performance",
-      description:
-        "Gemini 3 Flash (17 Dec 2025): the fast tier of the Gemini 3 generation, delivering close to Pro-level quality at much lower latency and cost. Offered on Ollama Cloud as well as via a Google key.",
-    },
-    // Same model, same strict bar as the google-provider row: a fast tier,
-    // not an agentic driver.
-    { agentic: "limited", chat: "native" },
-    // think level strings proxy the Gemini thinking levels on this surface.
-    {
-      levels: ["off", "low", "medium", "high"],
-      native: "high",
-      default: "low",
-    },
-  ),
-  ollamaRow(
     "minimax-m3",
     "MiniMax M3",
     524_288,
@@ -1376,64 +1489,6 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     undefined,
     { ...OLLAMA_BINARY_EFFORT, note: "Boolean thinking only — level strings are rejected." },
   ),
-  // Vision specialist: strong at images/OCR, but not an agentic driver here.
-  ollamaRow(
-    "qwen3-vl:235b",
-    "Qwen 3 VL 235B",
-    262_144,
-    32_768,
-    true,
-    TI,
-    {
-      releasedAt: "2025-09-22",
-      tokenUsage: "average",
-      tagline: "Alibaba's strongest vision-language model",
-      description:
-        "Qwen3-VL 235B (22 Sep 2025): the most capable vision-language model in the Qwen family -- a 256k-token context (extendable to 1M) with strong visual reasoning, code-from-image, computer-use agency and OCR across 32 languages.",
-    },
-    { agentic: "limited", vision: "native" },
-    { ...OLLAMA_BINARY_EFFORT },
-  ),
-  // Coding-specialised, non-reasoning row: a strong coder but NOT agentic.
-  ollamaRow(
-    "qwen3-coder:480b",
-    "Qwen 3 Coder 480B",
-    262_144,
-    32_768,
-    false,
-    T,
-    {
-      releasedAt: "2025-07-22",
-      tokenUsage: "average",
-      tagline: "Alibaba's agentic coding specialist",
-      description:
-        "Qwen3-Coder 480B (22 Jul 2025): Alibaba's coding-specialised model -- 480B parameters, 256k-token context (extendable to 1M), trained with long-horizon reinforcement learning on SWE-bench for agentic, real-world software engineering.",
-    },
-    {
-      agentic: "limited",
-      "tool-use": "limited",
-      reasoning: "limited",
-      coding: "native",
-    },
-  ),
-  // Small efficiency tier: fast and cheap, but not a strong agentic driver.
-  ollamaRow(
-    "qwen3-next:80b",
-    "Qwen 3 Next 80B",
-    262_144,
-    32_768,
-    true,
-    T,
-    {
-      releasedAt: "2025-09-10",
-      tokenUsage: "low",
-      tagline: "Efficient sparse-MoE for fast inference",
-      description:
-        "Qwen3-Next 80B-A3B (10 Sep 2025): Alibaba's efficiency-focused sparse Mixture-of-Experts model with an extremely low activation ratio and hybrid attention (Gated DeltaNet + Gated Attention), giving a 256k-token context with fast, low-cost inference.",
-    },
-    { agentic: "limited", reasoning: "limited" },
-    { ...OLLAMA_BINARY_EFFORT },
-  ),
   // No thinking mode: a capable generalist, but weak as an agentic driver.
   ollamaRow(
     "mistral-large-3:675b",
@@ -1450,27 +1505,6 @@ const CLOUD_OLLAMA: CuratedModel[] = [
         "Mistral Large 3 675B (2 Dec 2025): Mistral AI's general-purpose multimodal MoE for production workloads -- a 256k-token context, vision, strong multilingual support and agentic function calling, released under Apache 2.0.",
     },
     { agentic: "limited", reasoning: "limited", chat: "native" },
-  ),
-  ollamaRow(
-    "devstral-2:123b",
-    "Devstral 2 123B",
-    262_144,
-    32_768,
-    false,
-    T,
-    {
-      releasedAt: "2025-12-08",
-      tokenUsage: "low",
-      tagline: "Mistral's agentic coding model",
-      description:
-        "Devstral 2 123B (8 Dec 2025): Mistral AI's software-engineering model with a 256k-token context, tuned to explore codebases, edit across multiple files and power coding agents. 72.2% on SWE-bench Verified.",
-    },
-    {
-      agentic: "limited",
-      "tool-use": "limited",
-      reasoning: "limited",
-      coding: "native",
-    },
   ),
   ollamaRow(
     "nemotron-3-ultra",
@@ -1532,11 +1566,11 @@ const CLOUD_OLLAMA: CuratedModel[] = [
     true,
     T,
     {
-      releasedAt: "2026-05-26",
+      releasedAt: "2026-06-16",
       tokenUsage: "average",
       tagline: "Z.ai's 1M-context flagship for agentic coding",
       description:
-        "GLM-5.2 (26 May 2026): Z.ai's 756B-parameter flagship, now with a usable ~1M-token context for project-scale engineering from requirements through deployment. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. Served on Ollama Cloud at a ~1M context.",
+        "GLM-5.2 (16 Jun 2026): Z.ai's 756B-parameter flagship, now with a usable ~1M-token context for project-scale engineering from requirements through deployment. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. Served on Ollama Cloud at a ~1M context.",
     },
     // Tuned for agentic software engineering (full thinking mode -- info).
     { coding: "native" },
@@ -1576,8 +1610,8 @@ const CLOUD_OLLAMA: CuratedModel[] = [
 // model list and register the ids for registry.find() resolution -- gated on a
 // real zai credential (see register-curated-providers.ts / resolveCurated
 // ProviderGates). easy-models' zai SUPPRESS hook prunes any non-curated id
-// (e.g. the onboard preset's glm-*-flash / -v rows) down to exactly this set,
-// the same way xai/google are pruned to their curated subset.
+// down to exactly this set, the same way xai/google are pruned to their curated
+// subset. New onboarding also derives its seeded rows from this list.
 //
 // IMPORTANT -- two distinct ways to connect Z.AI, by design:
 //   * the BUILT-IN zai provider (this curated path)  -> shows THIS curated list.
@@ -1587,10 +1621,11 @@ const CLOUD_OLLAMA: CuratedModel[] = [
 //     keys on provider==="zai" only, so a custom id is never pruned).
 //
 // Agentic grading (operator rule: restrict OLDER GLM to chat use, NON-agentic):
-// glm-5 / 5.1 / 5.2 drive agent loops (native, the default); glm-5-turbo (a
+// glm-5 / 5.1 / 5.2 drive agent loops (native); glm-5-turbo (a
 // fast/cheap tier) and every 4.x model are chat-capable but NOT agentic
 // drivers here, so they carry agentic:"limited" + chat:"native".
-const ZAI_DEFAULT_COST = { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 } as const;
+const ZAI_GLM5_COST = { input: 1, output: 3.2, cacheRead: 0.2, cacheWrite: 0 } as const;
+const ZAI_GLM52_COST = { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 } as const;
 // agentic:"limited" + chat:"native": the shared grade for the older / fast GLM
 // tiers (every 4.x model and glm-5-turbo). Chat-capable, not an agentic driver.
 const ZAI_OLDER: CuratedModel["capabilities"] = { agentic: "limited", chat: "native" };
@@ -1611,7 +1646,7 @@ const zaiRow = (
   maxTokens: number,
   meta: CuratedModelMeta,
   capabilities?: CuratedModel["capabilities"],
-  cost: CuratedModel["cost"] = { ...ZAI_DEFAULT_COST },
+  cost: CuratedModel["cost"] = { ...ZAI_GLM5_COST },
   recommended?: boolean,
   effort: EffortSpec = { ...ZAI_BINARY_EFFORT },
 ): CuratedModel => ({
@@ -1635,33 +1670,32 @@ const ZAI: CuratedModel[] = [
     "glm-5",
     "GLM-5",
     202_800,
-    131_100,
+    131_072,
     {
       releasedAt: "2026-02-25",
       tokenUsage: "average",
       tagline: "Z.ai's GLM-5 flagship for agentic coding",
       description:
-        "GLM-5: Z.ai's flagship GLM model with a ~200k-token context, tuned for agentic software engineering and tool use. The default Z.AI pick.",
+        "GLM-5: Z.ai's earlier GLM flagship with a ~200k-token context, tuned for agentic software engineering and tool use.",
     },
-    undefined,
-    { ...ZAI_DEFAULT_COST },
-    true,
+    { coding: "native" },
+    { ...ZAI_GLM5_COST },
   ),
   zaiRow(
     "glm-5.2",
     "GLM-5.2",
     1_000_000,
-    131_100,
+    131_072,
     {
-      releasedAt: "2026-05-26",
+      releasedAt: "2026-06-16",
       tokenUsage: "average",
       tagline: "Z.ai flagship with a usable 1M-token context",
       description:
-        "GLM-5.2 (26 May 2026): Z.ai's 756B-parameter flagship and the first GLM with a usable ~1M-token context (5x GLM-5.1's ~200k), built for project-scale engineering. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. 131k-token output cap.",
+        "GLM-5.2 (16 Jun 2026): Z.ai's 756B-parameter flagship and the first GLM with a usable ~1M-token context (5x GLM-5.1's ~200k), built for project-scale engineering. Roughly between Claude Opus 4.7 and 4.8; strongest open-source model on Terminal-Bench 2.1 (81.0) and 62.1% on SWE-bench Pro. 131k-token output cap.",
     },
-    undefined,
-    undefined,
-    undefined,
+    { coding: "native" },
+    { ...ZAI_GLM52_COST },
+    true,
     // The one GLM with reasoning_effort: 7 accepted values but 3 effective
     // tiers (skip / high / max); provider default max, auto-decides when on.
     {
@@ -1672,13 +1706,21 @@ const ZAI: CuratedModel[] = [
       note: "Effective tiers: skip, high, max; provider default is max.",
     },
   ),
-  zaiRow("glm-5.1", "GLM-5.1", 202_800, 131_100, {
-    releasedAt: "2026-04-07",
-    tokenUsage: "average",
-    tagline: "Z.ai flagship tuned for agentic engineering",
-    description:
-      "GLM-5.1 (7 Apr 2026): Z.ai's 756B-parameter flagship with a ~200k-token context, tuned for agentic software engineering with markedly stronger coding than GLM-5. State-of-the-art 58.4% on SWE-bench Pro.",
-  }),
+  zaiRow(
+    "glm-5.1",
+    "GLM-5.1",
+    202_800,
+    131_072,
+    {
+      releasedAt: "2026-04-07",
+      tokenUsage: "average",
+      tagline: "Z.ai flagship tuned for agentic engineering",
+      description:
+        "GLM-5.1 (7 Apr 2026): Z.ai's 756B-parameter flagship with a ~200k-token context, tuned for agentic software engineering with markedly stronger coding than GLM-5. State-of-the-art 58.4% on SWE-bench Pro.",
+    },
+    { coding: "native" },
+    { ...ZAI_GLM52_COST },
+  ),
   zaiRow(
     "glm-5-turbo",
     "GLM-5 Turbo",
@@ -1745,7 +1787,7 @@ const FAL: CuratedModel[] = [
   },
 ];
 
-/** Flagship-first curated rows, keyed by catalogue group. */
+/** Curated rows keyed by catalogue group; `recommended` owns defaults, not order. */
 export const CURATED = {
   anthropic: ANTHROPIC,
   openai: OPENAI,

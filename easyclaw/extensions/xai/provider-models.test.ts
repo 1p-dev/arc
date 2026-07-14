@@ -1,8 +1,34 @@
 import { describe, expect, it } from "vitest";
-import { resolveXaiCatalogEntry } from "./model-definitions.js";
+import {
+  buildXaiCatalogModels,
+  resolveXaiCatalogEntry,
+  XAI_DEFAULT_MODEL_ID,
+} from "./model-definitions.js";
 import { isModernXaiModel, resolveXaiForwardCompatModel } from "./provider-models.js";
 
 describe("xai provider models", () => {
+  it("derives setup models and the default from the curated catalogue", () => {
+    expect(XAI_DEFAULT_MODEL_ID).toBe("grok-4.3");
+    const models = buildXaiCatalogModels();
+    expect(models.map((model) => model.id)).toEqual([
+      "grok-4.5",
+      "grok-4.3",
+      "grok-4.20-0309-reasoning",
+      "grok-4.20-0309-non-reasoning",
+      "grok-build-0.1",
+    ]);
+    expect(models.find((model) => model.id === XAI_DEFAULT_MODEL_ID)).toMatchObject({
+      recommended: true,
+      capabilities: { agentic: "native", "tool-use": "native" },
+    });
+    expect(resolveXaiCatalogEntry("grok-4.3")).toMatchObject({
+      reasoning: true,
+      input: ["text", "image"],
+      contextWindow: 1_000_000,
+      cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
+    });
+  });
+
   it("publishes the newer Grok fast and code models in the bundled catalog", () => {
     expect(resolveXaiCatalogEntry("grok-4-1-fast")).toMatchObject({
       id: "grok-4-1-fast",
@@ -26,6 +52,19 @@ describe("xai provider models", () => {
       input: ["text", "image"],
       contextWindow: 256_000,
       maxTokens: 64_000,
+      cost: { input: 1, output: 2, cacheRead: 0.2, cacheWrite: 0 },
+    });
+  });
+
+  it("publishes the exact Grok 4.20 ids served by the API", () => {
+    expect(resolveXaiCatalogEntry("grok-4.20-0309-reasoning")).toMatchObject({
+      reasoning: true,
+      contextWindow: 1_000_000,
+      cost: { input: 1.25, output: 2.5, cacheRead: 0.2, cacheWrite: 0 },
+    });
+    expect(resolveXaiCatalogEntry("grok-4.20-0309-non-reasoning")).toMatchObject({
+      reasoning: false,
+      contextWindow: 1_000_000,
     });
   });
 

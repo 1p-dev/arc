@@ -15,7 +15,7 @@ Two ways to produce an image. The **`image_generate` tool is the reliable workho
 It's progressive-disclosure: `tools_load` it, then call it. Parameters:
 
 - `prompt` (required) — what to generate.
-- `model` — `provider/model` override, e.g. `google/gemini-3-pro-image-preview`, `openai/gpt-image-1`, `fal/fal-ai/flux/dev`. Split on the **first** `/`: before it is the provider, everything after is the model id — which can itself contain slashes. fal's model id is `fal-ai/flux/dev`, so the full ref is `fal/fal-ai/flux/dev` (not `fal/flux`, and not a colon). `action="list"` shows each provider's exact default model id to copy.
+- `model` — `provider/model` override, e.g. `google/gemini-3-pro-image`, `openai/gpt-image-1`, `fal/fal-ai/flux/dev`. Split on the **first** `/`: before it is the provider, everything after is the model id — which can itself contain slashes. fal's model id is `fal-ai/flux/dev`, so the full ref is `fal/fal-ai/flux/dev` (not `fal/flux`, and not a colon). `action="list"` shows each provider's exact default model id to copy.
 - `size` — `1024x1024`, `1536x1024`, `1024x1536`, …
 - `aspectRatio` — `16:9`, `9:16`, `3:2`, …
 - `resolution` — `1K` / `2K` / `4K`.

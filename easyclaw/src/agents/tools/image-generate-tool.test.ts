@@ -13,8 +13,8 @@ function stubImageGenerationProviders() {
   vi.spyOn(imageGenerationRuntime, "listRuntimeImageGenerationProviders").mockReturnValue([
     {
       id: "google",
-      defaultModel: "gemini-3.1-flash-image-preview",
-      models: ["gemini-3.1-flash-image-preview", "gemini-3-pro-image-preview"],
+      defaultModel: "gemini-3.1-flash-image",
+      models: ["gemini-3.1-flash-image", "gemini-3.1-flash-lite-image", "gemini-3-pro-image"],
       capabilities: {
         generate: {
           maxCount: 4,
@@ -113,7 +113,7 @@ describe("createImageGenerateTool", () => {
     });
 
     expect(resolveImageGenerationModelConfigForTool({ cfg: {} })).toEqual({
-      primary: "google/gemini-3.1-flash-image-preview",
+      primary: "google/gemini-3.1-flash-image",
       fallbacks: ["openai/gpt-image-1"],
     });
   });
@@ -241,7 +241,7 @@ describe("createImageGenerateTool", () => {
         agents: {
           defaults: {
             imageGenerationModel: {
-              primary: "google/gemini-3.1-flash-image-preview",
+              primary: "google/gemini-3.1-flash-image",
             },
           },
         },
@@ -260,7 +260,7 @@ describe("createImageGenerateTool", () => {
   it("forwards reference images and inferred resolution for edit mode", async () => {
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "google",
-      model: "gemini-3-pro-image-preview",
+      model: "gemini-3-pro-image",
       attempts: [],
       images: [
         {
@@ -291,7 +291,7 @@ describe("createImageGenerateTool", () => {
         agents: {
           defaults: {
             imageGenerationModel: {
-              primary: "google/gemini-3-pro-image-preview",
+              primary: "google/gemini-3-pro-image",
             },
           },
         },
@@ -326,7 +326,7 @@ describe("createImageGenerateTool", () => {
   it("forwards explicit aspect ratio and supports up to 5 reference images", async () => {
     const generateImage = vi.spyOn(imageGenerationRuntime, "generateImage").mockResolvedValue({
       provider: "google",
-      model: "gemini-3-pro-image-preview",
+      model: "gemini-3-pro-image",
       attempts: [],
       images: [
         {
@@ -353,7 +353,7 @@ describe("createImageGenerateTool", () => {
         agents: {
           defaults: {
             imageGenerationModel: {
-              primary: "google/gemini-3-pro-image-preview",
+              primary: "google/gemini-3-pro-image",
             },
           },
         },
@@ -390,7 +390,7 @@ describe("createImageGenerateTool", () => {
         agents: {
           defaults: {
             imageGenerationModel: {
-              primary: "google/gemini-3-pro-image-preview",
+              primary: "google/gemini-3-pro-image",
             },
           },
         },
@@ -417,7 +417,7 @@ describe("createImageGenerateTool", () => {
         agents: {
           defaults: {
             imageGenerationModel: {
-              primary: "google/gemini-3.1-flash-image-preview",
+              primary: "google/gemini-3.1-flash-image",
             },
           },
         },
@@ -432,11 +432,10 @@ describe("createImageGenerateTool", () => {
     const result = await tool.execute("call-list", { action: "list" });
     const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
 
-    expect(text).toContain(
-      "google (default gemini-3.1-flash-image-preview) -- needs key configuration",
-    );
-    expect(text).toContain("gemini-3.1-flash-image-preview");
-    expect(text).toContain("gemini-3-pro-image-preview");
+    expect(text).toContain("google (default gemini-3.1-flash-image) -- needs key configuration");
+    expect(text).toContain("gemini-3.1-flash-image");
+    expect(text).toContain("gemini-3.1-flash-lite-image");
+    expect(text).toContain("gemini-3-pro-image");
     expect(text).toContain(
       "to configure: connect google with the `providers` tool (or Settings -> Providers)",
     );
@@ -450,11 +449,12 @@ describe("createImageGenerateTool", () => {
         providers: expect.arrayContaining([
           expect.objectContaining({
             id: "google",
-            defaultModel: "gemini-3.1-flash-image-preview",
+            defaultModel: "gemini-3.1-flash-image",
             authEnvVars: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
             models: expect.arrayContaining([
-              "gemini-3.1-flash-image-preview",
-              "gemini-3-pro-image-preview",
+              "gemini-3.1-flash-image",
+              "gemini-3.1-flash-lite-image",
+              "gemini-3-pro-image",
             ]),
             capabilities: expect.objectContaining({
               edit: expect.objectContaining({
@@ -486,9 +486,7 @@ describe("createImageGenerateTool", () => {
     const text = (result.content?.[0] as { text: string } | undefined)?.text ?? "";
 
     // google has a key -> configured; openai has none -> needs configuration.
-    expect(text).toContain(
-      "google (default gemini-3.1-flash-image-preview) -- configured with key",
-    );
+    expect(text).toContain("google (default gemini-3.1-flash-image) -- configured with key");
     expect(text).toContain("openai (default gpt-image-1) -- needs key configuration");
     expect(text).toContain('Only providers "configured with key" can generate now (google)');
     expect(result).toMatchObject({

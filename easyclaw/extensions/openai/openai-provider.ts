@@ -8,6 +8,7 @@ import {
   DEFAULT_CONTEXT_TOKENS,
   normalizeModelCompat,
   normalizeProviderId,
+  OPENAI_CODEX_DEFAULT_MODEL,
   OPENAI_DEFAULT_MODEL,
   type ProviderPlugin,
 } from "openclaw/plugin-sdk/provider-models";
@@ -33,12 +34,9 @@ const OPENAI_GPT_54_PRO_TEMPLATE_MODEL_IDS = ["gpt-5.2-pro", "gpt-5.2"] as const
 const OPENAI_GPT_54_MINI_TEMPLATE_MODEL_IDS = ["gpt-5-mini"] as const;
 const OPENAI_GPT_54_NANO_TEMPLATE_MODEL_IDS = ["gpt-5-nano", "gpt-5-mini"] as const;
 
-// NOTE: catalog augmentation, suppression, supportsXHighThinking,
-// isModernModelRef are owned by the agency-agent plugin
-// (plugin/src/openai-catalog.ts). This file keeps only what the runtime
-// dispatch path needs: auth, transport normalisation, forward-compat
-// shim, attribution headers, capabilities. Adding new GPT models is
-// plugin-only and does not require an openclaw rebuild.
+// The gateway-owned curated catalogue supplies current model rows. This file
+// keeps runtime-only behavior: auth, transport normalization, legacy
+// forward-compat shims, attribution headers, and provider capabilities.
 
 function normalizeOpenAITransport(model: ProviderRuntimeModel): ProviderRuntimeModel {
   const useResponsesTransport =
@@ -190,10 +188,8 @@ export function buildOpenAIProvider(): ProviderPlugin {
       if (ctx.provider !== PROVIDER_ID || ctx.listProfileIds("openai-codex").length === 0) {
         return undefined;
       }
-      return 'No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth. Use openai-codex/gpt-5.5 (OAuth) or set OPENAI_API_KEY to use openai/gpt-5.5.';
+      return `No API key found for provider "openai". You are authenticated with OpenAI Codex OAuth. Use ${OPENAI_CODEX_DEFAULT_MODEL} (OAuth) or set OPENAI_API_KEY to use ${OPENAI_DEFAULT_MODEL}.`;
     },
-    // Catalog augmentation, suppression, and capability hooks
-    // (supportsXHighThinking, isModernModelRef) are owned by the
-    // agency-agent plugin -- see plugin/src/openai-catalog.ts.
+    // Catalog curation and effort metadata are gateway-owned.
   };
 }

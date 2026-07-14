@@ -140,7 +140,7 @@ describeLive("image generation live (provider sweep)", () => {
         {
           id: "google:pro-generate",
           providerId: "google",
-          modelRef: "google/gemini-3-pro-image-preview",
+          modelRef: "google/gemini-3-pro-image",
           prompt:
             "Create a minimal flat illustration of an orange cat face sticker on a white background.",
           size: "1024x1024",
@@ -148,7 +148,7 @@ describeLive("image generation live (provider sweep)", () => {
         {
           id: "google:pro-edit",
           providerId: "google",
-          modelRef: "google/gemini-3-pro-image-preview",
+          modelRef: "google/gemini-3-pro-image",
           prompt:
             "Change ONLY the background to a pale blue gradient. Keep the subject, framing, and style identical.",
           resolution: "2K",
