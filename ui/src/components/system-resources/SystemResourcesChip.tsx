@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, type CSSProperties } from "react";
+import { useNavigate } from "react-router-dom";
 import { useSystemResources } from "@/monitors/hooks";
 import { isStale, pressureTone } from "@/monitors/system-resources";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -37,6 +38,7 @@ export function SystemResourcesChip({
   scheduledTasks: number;
 }) {
   const { data } = useSystemResources();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
 
   const snapshot = data?.snapshot ?? null;
@@ -61,6 +63,10 @@ export function SystemResourcesChip({
     setOpen(nextOpen);
     if (nextOpen) acknowledgeResourceAlerts();
   }, [acknowledgeResourceAlerts]);
+  const openActiveJobs = useCallback(() => {
+    setOpen(false);
+    navigate("/jobs?view=active");
+  }, [navigate]);
 
   // No data (older gateway / not connected), monitor disabled on the server,
   // or no snapshot yet -- render nothing at all, keeping the topbar clean.
@@ -99,47 +105,65 @@ export function SystemResourcesChip({
     : `Resources: memory ${memStr}${memPct !== null ? ` (${Math.round(memPct)}% of limit)` : ""} · CPU ${cpuStr} (${snapshot.state})`;
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
-      <PopoverTrigger asChild>
+    <div className="relative h-10 w-10 shrink-0">
+      <Popover open={open} onOpenChange={handleOpenChange}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={`group relative flex h-10 w-10 flex-col items-center justify-center gap-0.5 rounded-xl transition-all select-none ${
+              resourceAlert
+                ? `${shouldAnimateResourceAlert ? "alert-bell-flash " : ""}border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90`
+                : "topbar-frost"
+            } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black ${stale ? "opacity-60" : ""}`}
+            title={title}
+            aria-label="System resources"
+          >
+            <RollingNumber
+              value={stale ? "MEM" : memStr}
+              className={`text-[10px] font-bold tabular-nums tracking-tight ${memClass} group-data-[state=open]:text-black`}
+            />
+            <RollingNumber
+              value={stale ? "·" : memPctStr}
+              className={`text-[10px] font-bold tabular-nums tracking-tight ${percentClass} group-data-[state=open]:text-black`}
+            />
+            <span
+              aria-hidden
+              className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
+            />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          sideOffset={HEADER_POPOVER_SIDE_OFFSET}
+          className="z-[600] w-72 overflow-hidden rounded-t-none p-0"
+        >
+          <SystemResourcesPanel
+            snapshot={snapshot}
+            recent={data.recent}
+            stale={stale}
+            agentsRunning={data.agentsRunning ?? 0}
+            activeJobs={activeJobs}
+            scheduledTasks={scheduledTasks}
+            onClose={() => setOpen(false)}
+          />
+        </PopoverContent>
+      </Popover>
+      {activeJobs > 0 ? (
         <button
           type="button"
-          className={`group relative flex h-10 w-10 flex-col items-center justify-center gap-0.5 rounded-xl transition-all select-none ${
-            resourceAlert
-              ? `${shouldAnimateResourceAlert ? "alert-bell-flash " : ""}border border-destructive bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90`
-              : "topbar-frost"
-          } data-[state=open]:border-white data-[state=open]:bg-white data-[state=open]:text-black ${stale ? "opacity-60" : ""}`}
-          title={title}
-          aria-label="System resources"
+          onClick={openActiveJobs}
+          className="absolute -right-3.5 -top-3.5 z-[2] flex h-8 w-8 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+          aria-label={`Open ${activeJobs} active job${activeJobs === 1 ? "" : "s"}`}
+          title="Open active jobs"
         >
-          <RollingNumber
-            value={stale ? "MEM" : memStr}
-            className={`text-[10px] font-bold tabular-nums tracking-tight ${memClass} group-data-[state=open]:text-black`}
-          />
-          <RollingNumber
-            value={stale ? "·" : memPctStr}
-            className={`text-[10px] font-bold tabular-nums tracking-tight ${percentClass} group-data-[state=open]:text-black`}
-          />
           <span
-            aria-hidden
-            className="pointer-events-none absolute left-1/2 -ml-2 top-full -mt-px hidden h-0 w-0 border-x-[8px] border-x-transparent border-t-[13px] border-t-white origin-top animate-in fade-in-0 zoom-in-50 duration-200 group-data-[state=open]:block"
-          />
+            className="automation-glow flex h-5 min-w-[1.2rem] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-primary shadow-sm"
+            style={{ ["--auto-glow"]: "var(--primary)" } as CSSProperties}
+          >
+            <span className="relative z-[1]">{activeJobs > 9 ? "9+" : activeJobs}</span>
+          </span>
         </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={HEADER_POPOVER_SIDE_OFFSET}
-        className="z-[600] w-72 overflow-hidden rounded-t-none p-0"
-      >
-        <SystemResourcesPanel
-          snapshot={snapshot}
-          recent={data.recent}
-          stale={stale}
-          agentsRunning={data.agentsRunning ?? 0}
-          activeJobs={activeJobs}
-          scheduledTasks={scheduledTasks}
-          onClose={() => setOpen(false)}
-        />
-      </PopoverContent>
-    </Popover>
+      ) : null}
+    </div>
   );
 }

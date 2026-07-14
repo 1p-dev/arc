@@ -498,7 +498,7 @@ export type HeaderStatusTab = {
 
 const STATUS_TAB_WIDTH_PX = 72;
 const STATUS_TAB_GAP_PX = 6;
-const STATUS_PANEL_MIN_WIDTH_PX = 256;
+const STATUS_PANEL_MIN_WIDTH_PX = 320;
 const STATUS_PANEL_HORIZONTAL_CHROME_PX = 26;
 
 /** Repeated provider families keep one tab per account, with a short numeric

@@ -187,6 +187,9 @@ describe("DashboardStatusRow", () => {
       "lg:grid-cols-3",
     );
     expect(overview.firstElementChild).not.toHaveClass("px-1");
+    expect(overview.firstElementChild).toHaveClass(
+      "2xl:grid-cols-[fit-content(28rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]",
+    );
     expect(overviewLinks[0]).toBe(branding);
     expect(branding).toHaveClass("min-w-0");
     expect(branding).toHaveClass("w-full");
@@ -216,7 +219,7 @@ describe("DashboardStatusRow", () => {
     expect(liveCard).not.toHaveClass("hover:-translate-y-0.5");
     expect(liveCard).toHaveTextContent("4Agents");
     expect(liveCard).toHaveTextContent("1Jobs");
-    expect(liveCard).toHaveTextContent("3Commands2 queued");
+    expect(liveCard).toHaveTextContent("3/2Commands");
     expect(screen.getByRole("link", { name: "Open active agents" })).toHaveAttribute(
       "href",
       "/manage/active-agents/by-project",
@@ -248,6 +251,14 @@ describe("DashboardStatusRow", () => {
     expect(within(system).getByText("13%")).toHaveClass("whitespace-nowrap");
     expect(within(system).getByText("45%")).toHaveClass("whitespace-nowrap");
     expect(within(system).getByText("45%")).not.toHaveClass("truncate");
+    for (const title of ["Live work", "Needs attention", "System resources"]) {
+      expect(screen.getByText(title)).not.toHaveClass("truncate");
+    }
+    for (const label of ["Agents", "Jobs", "Commands"]) {
+      const metricLabel = within(liveCard as HTMLElement).getByText(label);
+      expect(metricLabel).not.toHaveClass("truncate");
+      expect(metricLabel).toHaveClass("whitespace-nowrap");
+    }
     for (const chevron of overview.querySelectorAll(".lucide-chevron-right")) {
       expect(chevron).not.toHaveClass("group-hover:translate-x-0.5");
     }

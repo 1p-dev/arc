@@ -603,11 +603,11 @@ export default function OperatorInbox() {
            * No badge when nothing's unread.
            */}
           {showFailed ? (
-            <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive-foreground text-destructive text-[11px] font-bold flex items-center justify-center ring-2 ring-destructive">
+            <span className="absolute -right-2 -top-2 min-w-[1.2rem] h-5 px-1 rounded-full bg-destructive-foreground text-destructive text-[11px] font-bold flex items-center justify-center ring-2 ring-destructive">
               {negativeUnread > 9 ? "9+" : negativeUnread}
             </span>
           ) : showDone ? (
-            <span className="absolute -top-1 -right-1 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[hsl(var(--status-done))] text-[11px] font-bold flex items-center justify-center ring-2 ring-[hsl(var(--status-done))]">
+            <span className="absolute -right-2 -top-2 min-w-[1.2rem] h-5 px-1 rounded-full bg-white text-[hsl(var(--status-done))] text-[11px] font-bold flex items-center justify-center ring-2 ring-[hsl(var(--status-done))]">
               {positiveUnreadCount > 9 ? "9+" : positiveUnreadCount}
             </span>
           ) : null}

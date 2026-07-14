@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 What is on screen:
 
-- **Header strip** -- memory used against the machine's limit, CPU, the current pressure state as a pill, and how many gateway commands are active or queued.
+- **Header strip** -- memory used against the machine's limit, CPU, the current pressure state as a pill, and gateway commands shown as `active/queued` (`1/4` means one active and four queued).
 - **History graphs** with a range picker (1h to 30d): memory against the limit with the pressure thresholds shaded, and CPU with throttling. Vertical markers show pressure changes and restarts. Short ranges are fine-grained; long ranges are averaged (about 10 seconds, 1 minute and 10 minutes of detail for 2 hours, 2 days and 30 days respectively).
 - **Top processes** -- the programs using the most memory right now.
 

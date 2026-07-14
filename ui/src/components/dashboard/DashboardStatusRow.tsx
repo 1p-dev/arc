@@ -48,7 +48,7 @@ function StatusCard({
   const header = (
     <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
       <span className={accentClass}>{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <span className="min-w-0 flex-1 leading-tight">{title}</span>
       <ChevronRight aria-hidden className="h-4 w-4 shrink-0" />
     </div>
   );
@@ -60,7 +60,7 @@ function StatusCard({
             <div className="whitespace-nowrap text-xl font-semibold tabular-nums text-foreground">
               {metric.value}
             </div>
-            <div className="mt-0.5 truncate text-xs text-muted-foreground">
+            <div className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">
               {metric.label}
             </div>
             {metric.detail ? (
@@ -273,7 +273,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
 
   return (
     <section aria-label="Dashboard overview" className="w-full">
-      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[fit-content(28rem)_minmax(0,1.35fr)_minmax(11rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
+      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[fit-content(28rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
         <BrandingCard />
         <CurrentProjectCard project={selectedProject} loading={projectLoading} />
         <StatusCard
@@ -296,10 +296,9 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
             },
             {
               label: "Commands",
-              value: resourceReady ? snapshot?.activity.activeTasks ?? 0 : "–",
-              detail: resourceReady && snapshot?.activity.queuedTasks
-                ? `${snapshot.activity.queuedTasks} queued`
-                : undefined,
+              value: resourceReady
+                ? `${snapshot?.activity.activeTasks ?? 0}/${snapshot?.activity.queuedTasks ?? 0}`
+                : "–",
               href: "/manage/active-agents/by-project",
               ariaLabel: "Open active commands",
             },

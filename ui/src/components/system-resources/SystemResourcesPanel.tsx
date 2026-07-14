@@ -162,8 +162,11 @@ export function SystemResourcesPanel({
           className="group flex w-full items-center justify-between px-3 py-2 text-xs transition-colors hover:bg-accent"
         >
           <span className="text-muted-foreground transition-colors group-hover:text-foreground">Commands</span>
-          <span className="flex items-center gap-1 tabular-nums text-foreground">
-            {activity.activeTasks} active · {activity.queuedTasks} queued
+          <span
+            className="flex items-center gap-1 tabular-nums text-foreground"
+            title={`${activity.activeTasks} active, ${activity.queuedTasks} queued`}
+          >
+            {activity.activeTasks}/{activity.queuedTasks}
             <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
           </span>
         </button>
@@ -181,14 +184,34 @@ export function SystemResourcesPanel({
             <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
           </span>
         </button>
-        <div className="px-3 py-2 flex items-center justify-between text-xs">
-          <span className="text-muted-foreground">Jobs</span>
-          <span className="tabular-nums text-foreground">{activeJobs} active</span>
-        </div>
-        <div className="px-3 py-2 flex items-center justify-between text-xs">
-          <span className="text-muted-foreground">Scheduled tasks</span>
-          <span className="tabular-nums text-foreground">{scheduledTasks} enabled</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            navigate("/jobs?view=active");
+          }}
+          className="group flex w-full items-center justify-between px-3 py-2 text-xs transition-colors hover:bg-accent"
+        >
+          <span className="text-muted-foreground transition-colors group-hover:text-foreground">Jobs</span>
+          <span className="flex items-center gap-1 tabular-nums text-foreground">
+            {activeJobs} active
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            navigate("/cron");
+          }}
+          className="group flex w-full items-center justify-between px-3 py-2 text-xs transition-colors hover:bg-accent"
+        >
+          <span className="text-muted-foreground transition-colors group-hover:text-foreground">Scheduled tasks</span>
+          <span className="flex items-center gap-1 tabular-nums text-foreground">
+            {scheduledTasks} enabled
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </button>
       </div>
 
       {/* Top processes (largest RSS first, server pre-sorted) */}

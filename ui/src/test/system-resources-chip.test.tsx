@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { act, fireEvent, render, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { GatewayContext } from "@/gateway/store";
 import { SystemResourcesChip } from "@/components/system-resources/SystemResourcesChip";
@@ -86,11 +86,17 @@ class MockGatewayClient {
   }
 }
 
+function LocationProbe() {
+  const location = useLocation();
+  return <output aria-label="Current route">{location.pathname}{location.search}</output>;
+}
+
 function renderChip(gateway: MockGatewayClient) {
   return render(
     <GatewayContext.Provider value={gateway as never}>
       <MemoryRouter>
         <SystemResourcesChip activeJobs={3} scheduledTasks={7} />
+        <LocationProbe />
       </MemoryRouter>
     </GatewayContext.Provider>,
   );
@@ -102,16 +108,16 @@ describe("SystemResourcesChip", () => {
   it("renders nothing when the gateway lacks the capability (no data)", async () => {
     const gateway = new MockGatewayClient();
     gateway.features = { methods: ["health"], events: [] };
-    const { container } = renderChip(gateway);
+    const { queryByLabelText } = renderChip(gateway);
 
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(container.firstChild).toBeNull();
+    expect(queryByLabelText("System resources")).toBeNull();
     expect(gateway.request).not.toHaveBeenCalled();
   });
 
   it("renders memory amount and memory percentage inside the compact button", async () => {
     const gateway = new MockGatewayClient();
-    const { getByText, getByLabelText, queryByText } = renderChip(gateway);
+    const { getByText, getByLabelText, getByRole, queryByText } = renderChip(gateway);
 
     // 760,000,000 bytes -> "725M"; memory fraction 0.38 -> "38%".
     await waitFor(() => expect(getByText("725M")).toBeTruthy());
@@ -120,7 +126,20 @@ describe("SystemResourcesChip", () => {
     // Healthy values do not blink.
     expect(getByText("725M").className).not.toContain("animate-pulse");
     expect(getByText("38%").className).not.toContain("animate-pulse");
-    expect(getByLabelText("System resources").className).toContain("topbar-frost");
+    const resourceButton = getByLabelText("System resources");
+    expect(resourceButton.className).toContain("topbar-frost");
+    expect(resourceButton.className).not.toContain("automation-glow");
+
+    const activeJobsButton = getByLabelText("Open 3 active jobs");
+    expect(activeJobsButton.className).toContain("-right-3.5");
+    expect(activeJobsButton.className).toContain("-top-3.5");
+    const activeJobsBadge = activeJobsButton.querySelector<HTMLElement>(".automation-glow");
+    expect(activeJobsBadge).toBeTruthy();
+    expect(activeJobsBadge?.className).toContain("bg-white");
+    expect(activeJobsBadge?.className).toContain("text-primary");
+    expect(activeJobsBadge?.style.getPropertyValue("--auto-glow")).toBe("var(--primary)");
+    fireEvent.click(activeJobsButton);
+    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active");
 
     act(() => {
       gateway.emit("system.resources.pressure", {
@@ -129,16 +148,16 @@ describe("SystemResourcesChip", () => {
       });
     });
     await waitFor(() => {
-      expect(getByLabelText("System resources").className).toContain("alert-bell-flash");
-      expect(getByLabelText("System resources").className).toContain("bg-destructive");
+      expect(resourceButton.className).toContain("alert-bell-flash");
+      expect(resourceButton.className).toContain("bg-destructive");
     });
 
-    fireEvent.click(getByLabelText("System resources"));
+    fireEvent.click(resourceButton);
     await waitFor(() => {
-      expect(getByLabelText("System resources").className).not.toContain("alert-bell-flash");
+      expect(resourceButton.className).not.toContain("alert-bell-flash");
     });
     expect(getByText("Commands")).toBeTruthy();
-    expect(getByText("2 active · 1 queued")).toBeTruthy();
+    expect(getByText("2/1")).toHaveAttribute("title", "2 active, 1 queued");
     expect(getByText("Agents running")).toBeTruthy();
     expect(getByText("4")).toBeTruthy();
     expect(getByText("Jobs")).toBeTruthy();
@@ -146,10 +165,16 @@ describe("SystemResourcesChip", () => {
     expect(getByText("Scheduled tasks")).toBeTruthy();
     expect(getByText("7 enabled")).toBeTruthy();
 
-    fireEvent.click(getByLabelText("System resources"));
+    fireEvent.click(getByRole("button", { name: /Jobs 3 active/ }));
+    expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active");
+
+    fireEvent.click(resourceButton);
+    fireEvent.click(getByRole("button", { name: /Scheduled tasks 7 enabled/ }));
+    expect(getByLabelText("Current route").textContent).toBe("/cron");
+
     await waitFor(() => {
-      expect(getByLabelText("System resources").className).not.toContain("alert-bell-flash");
-      expect(getByLabelText("System resources").className).toContain("bg-destructive");
+      expect(resourceButton.className).not.toContain("alert-bell-flash");
+      expect(resourceButton.className).toContain("bg-destructive");
     });
   });
 });
