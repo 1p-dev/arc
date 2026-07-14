@@ -1091,6 +1091,9 @@ export default function Sidebar() {
     collapsed,
     setCollapsed,
     revealOnSidebarInteraction,
+    shouldDeferNavigation,
+    runAfterSidebarReveal,
+    finishSidebarReveal,
   } = useSidebarRailState(location.pathname);
   const activeFlowRunCount = useActiveFlowRunCount();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -1264,6 +1267,58 @@ export default function Sidebar() {
     setMenuPulse((p) => p + 1);
     collapseNavSections();
   }, [collapseNavSections]);
+
+  const navigateAfterSidebarReveal = useCallback((to: string) => {
+    runAfterSidebarReveal(() => navigate(to));
+  }, [navigate, runAfterSidebarReveal]);
+
+  const handleDesktopSidebarClickCapture = useCallback((event: React.MouseEvent<HTMLElement>) => {
+    if (!shouldDeferNavigation) {
+      revealOnSidebarInteraction();
+      return;
+    }
+
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const target = event.target instanceof Element ? event.target : null;
+    const anchor = target?.closest("a[href]");
+    if (!anchor || !event.currentTarget.contains(anchor)) {
+      revealOnSidebarInteraction();
+      return;
+    }
+    if (anchor.hasAttribute("download") || (anchor.getAttribute("target") ?? "_self") !== "_self") return;
+
+    const href = anchor.getAttribute("href");
+    if (!href?.startsWith("/")) return;
+    event.preventDefault();
+    event.stopPropagation();
+
+    let destination = href;
+    if (href === "/") {
+      resetChat(scopedAgentId ?? undefined);
+      destination = scopedAgentId ? `/chat/${scopedAgentId}` : "/";
+      collapseMenus();
+    } else {
+      const item = visibleNavItems.find((candidate) => candidate.to === href);
+      if (item && !item.children) collapseMenus();
+    }
+
+    runAfterSidebarReveal(() => navigate(destination));
+  }, [
+    collapseMenus,
+    navigate,
+    resetChat,
+    revealOnSidebarInteraction,
+    runAfterSidebarReveal,
+    scopedAgentId,
+    shouldDeferNavigation,
+    visibleNavItems,
+  ]);
+
+  const handleDesktopSidebarTransitionEnd = useCallback((event: React.TransitionEvent<HTMLElement>) => {
+    if (event.target === event.currentTarget && event.propertyName === "width") {
+      finishSidebarReveal();
+    }
+  }, [finishSidebarReveal]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -1598,7 +1653,7 @@ export default function Sidebar() {
 
               </DropdownMenu>
               <button
-                onClick={() => navigate("/settings")}
+                onClick={() => navigateAfterSidebarReveal("/settings")}
                 className="shrink-0 w-8 h-8 rounded-lg items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors hidden md:flex"
                 title="Settings"
               >
@@ -1616,7 +1671,7 @@ export default function Sidebar() {
           {collapsed && (
             <>
             <button
-              onClick={() => navigate("/settings")}
+              onClick={() => navigateAfterSidebarReveal("/settings")}
               className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
               title="Settings"
             >
@@ -1686,7 +1741,8 @@ export default function Sidebar() {
           collapsed ? "w-[54px]" : ""
         }`}
         style={!collapsed ? { width: sidebarWidth } : undefined}
-        onClickCapture={revealOnSidebarInteraction}
+        onClickCapture={handleDesktopSidebarClickCapture}
+        onTransitionEnd={handleDesktopSidebarTransitionEnd}
       >
         {sidebarContent}
         {!collapsed && (

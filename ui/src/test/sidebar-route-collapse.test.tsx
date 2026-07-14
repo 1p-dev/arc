@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   sidebarAutoCollapseScope,
   useSidebarRailState,
@@ -47,6 +47,36 @@ describe("sidebar route collapse", () => {
     rerender({ pathname: "/dashboard" });
 
     expect(result.current.collapsed).toBe(true);
+  });
+
+  it("finishes the sidebar reveal before running job-page navigation", () => {
+    const { result } = renderHook(() => useSidebarRailState("/jobs/job-1/team"));
+    const navigate = vi.fn();
+    let deferred = false;
+
+    act(() => {
+      deferred = result.current.runAfterSidebarReveal(navigate);
+    });
+
+    expect(deferred).toBe(true);
+    expect(result.current.collapsed).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+
+    act(() => result.current.finishSidebarReveal());
+    expect(navigate).toHaveBeenCalledOnce();
+  });
+
+  it("runs navigation immediately when no job-page reveal is needed", () => {
+    const { result } = renderHook(() => useSidebarRailState("/dashboard"));
+    const navigate = vi.fn();
+    let deferred = true;
+
+    act(() => {
+      deferred = result.current.runAfterSidebarReveal(navigate);
+    });
+
+    expect(deferred).toBe(false);
+    expect(navigate).toHaveBeenCalledOnce();
   });
 
   it("preserves the existing Settings collapse and restore behaviour", () => {

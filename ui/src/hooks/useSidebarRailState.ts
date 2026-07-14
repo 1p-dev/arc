@@ -1,6 +1,8 @@
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 export type SidebarAutoCollapseScope = "settings" | "job-detail" | null;
+
+const SIDEBAR_REVEAL_FALLBACK_MS = 180;
 
 interface SidebarRailState {
   collapsed: boolean;
@@ -39,6 +41,9 @@ export function useSidebarRailState(pathname: string): {
   collapsed: boolean;
   setCollapsed: Dispatch<SetStateAction<boolean>>;
   revealOnSidebarInteraction: () => void;
+  shouldDeferNavigation: boolean;
+  runAfterSidebarReveal: (action: () => void) => boolean;
+  finishSidebarReveal: () => void;
 } {
   const scope = sidebarAutoCollapseScope(pathname);
   const [state, setState] = useState<SidebarRailState>(() => ({
@@ -60,6 +65,38 @@ export function useSidebarRailState(pathname: string): {
     });
   }, []);
 
+  const pendingActionRef = useRef<(() => void) | null>(null);
+  const fallbackTimerRef = useRef<number | null>(null);
+  const finishSidebarReveal = useCallback(() => {
+    if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
+    fallbackTimerRef.current = null;
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    action?.();
+  }, []);
+
+  const shouldDeferNavigation = scope === "job-detail" && state.collapsed;
+  const runAfterSidebarReveal = useCallback((action: () => void): boolean => {
+    if (!shouldDeferNavigation) {
+      action();
+      return false;
+    }
+
+    pendingActionRef.current = action;
+    if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
+    setCollapsed(false);
+    fallbackTimerRef.current = window.setTimeout(
+      finishSidebarReveal,
+      SIDEBAR_REVEAL_FALLBACK_MS,
+    );
+    return true;
+  }, [finishSidebarReveal, setCollapsed, shouldDeferNavigation]);
+
+  useEffect(() => () => {
+    if (fallbackTimerRef.current !== null) window.clearTimeout(fallbackTimerRef.current);
+    pendingActionRef.current = null;
+  }, []);
+
   const revealOnSidebarInteraction = useCallback(() => {
     if (scope === "job-detail") setCollapsed(false);
   }, [scope, setCollapsed]);
@@ -68,5 +105,8 @@ export function useSidebarRailState(pathname: string): {
     collapsed: state.collapsed,
     setCollapsed,
     revealOnSidebarInteraction,
+    shouldDeferNavigation,
+    runAfterSidebarReveal,
+    finishSidebarReveal,
   };
 }

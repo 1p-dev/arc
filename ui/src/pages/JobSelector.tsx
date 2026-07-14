@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Archive, Briefcase, CheckCheck, ChevronLeft, ChevronRight, Coffee, PartyPopper, Search, Sparkles } from "lucide-react";
 import PageShell from "@/components/PageShell";
 import { useHeaderSearch } from "@/contexts/HeaderSearchContext";
@@ -54,6 +54,12 @@ const filterTabs: Array<{ key: FilterKey; label: string }> = [
   { key: "cancelled",   label: "Cancelled" },
   { key: "archived",    label: "Archived" },
 ];
+
+const filterKeys = new Set<FilterKey>(filterTabs.map((tab) => tab.key));
+
+function isFilterKey(value: string | null): value is FilterKey {
+  return value !== null && filterKeys.has(value as FilterKey);
+}
 
 function relativeTime(iso: string): string {
   const diff = Date.now() - new Date(iso).getTime();
@@ -224,6 +230,7 @@ function CompactJobCard({ job, agentMap, onOpen }: { job: JobSummary; agentMap: 
 
 export default function JobSelector() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { query: search } = useHeaderSearch();
   const { data: agentsData } = useAgentsMonitor();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
@@ -233,8 +240,17 @@ export default function JobSelector() {
     return map;
   }, [agentsData]);
 
-  const [filter, setFilter] = useState<FilterKey>("all");
+  const requestedView = searchParams.get("view");
+  const filter: FilterKey = isFilterKey(requestedView) ? requestedView : "all";
   const [page, setPage] = useState(0);
+
+  const selectFilter = useCallback((nextFilter: FilterKey) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextFilter === "all") nextParams.delete("view");
+    else nextParams.set("view", nextFilter);
+    setSearchParams(nextParams, { replace: true });
+    setPage(0);
+  }, [searchParams, setSearchParams]);
 
   // Reset page when search query changes
   const prevSearchRef = useRef(search);
@@ -244,7 +260,7 @@ export default function JobSelector() {
       setPage(0);
     }
   }, [search]);
-  useEffect(() => setPage(0), [selectedProjectId]);
+  useEffect(() => setPage(0), [filter, selectedProjectId]);
 
   // "Has user narrowed from the default landing view?" -- used to choose
   // between the no-jobs empty state and the no-results-for-this-filter
@@ -349,7 +365,7 @@ export default function JobSelector() {
             key={tab.key}
             active={filter === tab.key}
             muted={count === 0}
-            onClick={() => { setFilter(tab.key); setPage(0); }}
+            onClick={() => selectFilter(tab.key)}
           >
             {tab.label}
             <span className="text-[11px] tabular-nums opacity-70">{count}</span>
