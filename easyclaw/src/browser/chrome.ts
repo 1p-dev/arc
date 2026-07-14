@@ -31,6 +31,10 @@ import {
   resolveBrowserExecutableForPlatform,
 } from "./chrome.executables.js";
 import {
+  purgeStaleChromiumProcessSingleton,
+  removeOwnedChromiumProcessSingleton,
+} from "./chrome.process-singleton.js";
+import {
   decorateOpenClawProfile,
   ensureProfileCleanExit,
   isProfileDecorated,
@@ -309,6 +313,13 @@ export async function launchOpenClawChrome(
 
   const userDataDir = resolveOpenClawUserDataDir(profile.name);
   fs.mkdirSync(userDataDir, { recursive: true });
+  const staleSingleton = purgeStaleChromiumProcessSingleton(userDataDir);
+  if (staleSingleton.purged) {
+    log.warn(
+      `removed stale Chromium ProcessSingleton files for profile "${profile.name}" ` +
+        `(lock ${staleSingleton.lockTarget}; reason ${staleSingleton.reason})`,
+    );
+  }
 
   const needsDecorate = !isProfileDecorated(
     userDataDir,
@@ -327,7 +338,7 @@ export async function launchOpenClawChrome(
     // environments (e.g. Docker), while keeping stderr piped for diagnostics.
     // Cast to ChildProcessWithoutNullStreams so callers can use .stderr safely;
     // the tuple overload resolution varies across @types/node versions.
-    return spawn(exe.path, args, {
+    const proc = spawn(exe.path, args, {
       stdio: ["ignore", "ignore", "pipe"],
       env: {
         ...process.env,
@@ -335,6 +346,19 @@ export async function launchOpenClawChrome(
         HOME: os.homedir(),
       },
     }) as unknown as ChildProcessWithoutNullStreams;
+    const pid = proc.pid;
+    if (typeof pid === "number" && pid > 0) {
+      proc.once("exit", () => {
+        try {
+          removeOwnedChromiumProcessSingleton(userDataDir, { pid });
+        } catch (error) {
+          log.warn(
+            `failed to clean Chromium ProcessSingleton files for profile "${profile.name}": ${String(error)}`,
+          );
+        }
+      });
+    }
+    return proc;
   };
 
   const startedAt = Date.now();
@@ -449,19 +473,21 @@ export async function stopOpenClawChrome(
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
 ) {
   const proc = running.proc;
-  if (proc.killed) {
+  if (proc.exitCode != null || proc.signalCode != null) {
     return;
   }
-  try {
-    proc.kill("SIGTERM");
-  } catch {
-    // ignore
+  if (!proc.killed) {
+    try {
+      proc.kill("SIGTERM");
+    } catch {
+      // ignore
+    }
   }
 
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
-    if (!proc.exitCode && proc.killed) {
-      break;
+    if (proc.exitCode != null || proc.signalCode != null) {
+      return;
     }
     if (!(await isChromeReachable(cdpUrlForPort(running.cdpPort), CHROME_STOP_PROBE_TIMEOUT_MS))) {
       return;
@@ -469,6 +495,9 @@ export async function stopOpenClawChrome(
     await new Promise((r) => setTimeout(r, 100));
   }
 
+  if (proc.exitCode != null || proc.signalCode != null) {
+    return;
+  }
   try {
     proc.kill("SIGKILL");
   } catch {

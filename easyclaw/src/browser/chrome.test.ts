@@ -386,8 +386,8 @@ describe("browser chrome helpers", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("stopOpenClawChrome no-ops when process is already killed", async () => {
-    const proc = makeChromeTestProc({ killed: true });
+  it("stopOpenClawChrome no-ops when process has already exited", async () => {
+    const proc = makeChromeTestProc({ killed: true, exitCode: 0 });
     await stopChromeWithProc(proc, 10);
     expect(proc.kill).not.toHaveBeenCalled();
   });
@@ -395,8 +395,13 @@ describe("browser chrome helpers", () => {
   it("stopOpenClawChrome sends SIGTERM and returns once CDP is down", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
     const proc = makeChromeTestProc();
+    proc.kill.mockImplementation(() => {
+      proc.killed = true;
+      return true;
+    });
     await stopChromeWithProc(proc, 10);
     expect(proc.kill).toHaveBeenCalledWith("SIGTERM");
+    expect(proc.kill).toHaveBeenCalledTimes(1);
   });
 
   it("stopOpenClawChrome escalates to SIGKILL when CDP stays reachable", async () => {
