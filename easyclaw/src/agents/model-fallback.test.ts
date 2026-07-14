@@ -377,7 +377,7 @@ describe("runWithModelFallback", () => {
           fromModel: "gpt-4.1-mini",
           toProvider: "anthropic",
           toModel: "claude-haiku-3-5",
-          reason: "unknown",
+          reason: "bad request",
           attempt: 1,
         },
       },

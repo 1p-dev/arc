@@ -1,3 +1,4 @@
+import { formatFallbackAttemptReason } from "../agents/model-fallback.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { formatProviderModelRef } from "./model-runtime.js";
 import type { RuntimeFallbackAttempt } from "./reply/agent-runner-execution.js";
@@ -22,21 +23,6 @@ function truncateFallbackReasonPart(value: string, max = FALLBACK_REASON_PART_MA
     return text;
   }
   return `${text.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
-}
-
-export function formatFallbackAttemptReason(attempt: RuntimeFallbackAttempt): string {
-  const reason = attempt.reason?.trim();
-  if (reason) {
-    return reason.replace(/_/g, " ");
-  }
-  const code = attempt.code?.trim();
-  if (code) {
-    return code;
-  }
-  if (typeof attempt.status === "number") {
-    return `HTTP ${attempt.status}`;
-  }
-  return truncateFallbackReasonPart(attempt.error || "error");
 }
 
 function formatFallbackAttemptSummary(attempt: RuntimeFallbackAttempt): string {

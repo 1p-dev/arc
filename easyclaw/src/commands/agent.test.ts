@@ -825,7 +825,7 @@ describe("agentCommand", () => {
         fromModel: "grok-4.5",
         toProvider: "openai",
         toModel: "gpt-5.2",
-        reason: "model not found",
+        reason: "The model grok-4.5 is not available in your region",
         attempt: 1,
       });
     });
@@ -849,7 +849,7 @@ describe("agentCommand", () => {
         fromModel: "grok-4.5",
         toProvider: "openai",
         toModel: "gpt-5.2",
-        reason: "model not found",
+        reason: "Unknown model: xai/grok-4.5",
         attempt: 1,
       });
     });

@@ -17,14 +17,14 @@ describe("shouldPromoteFallback", () => {
   const attemptWith = (reason: string) =>
     [{ ...baseAttempt, reason }] as Parameters<typeof shouldPromoteFallback>[0];
 
-  it.each(["rate_limit", "overloaded", "billing", "auth", "auth_permanent"])(
+  it.each(["rate_limit", "overloaded", "billing", "auth", "auth_permanent", "model_not_found"])(
     "promotes when the selected model failed with durable reason %s",
     (reason) => {
       expect(shouldPromoteFallback(attemptWith(reason))).toBe(true);
     },
   );
 
-  it.each(["unknown", "model_not_found", "timeout", ""])(
+  it.each(["unknown", "timeout", ""])(
     "does not promote on transient/one-off reason %s",
     (reason) => {
       expect(shouldPromoteFallback(attemptWith(reason))).toBe(false);
@@ -39,7 +39,7 @@ describe("shouldPromoteFallback", () => {
     // Selected model failed with a one-off; a later candidate hit a rate limit.
     // The selection itself isn't durably unavailable, so don't change it.
     const attempts = [
-      { ...baseAttempt, reason: "model_not_found" },
+      { ...baseAttempt, reason: "unknown" },
       { ...baseAttempt, reason: "rate_limit" },
     ] as Parameters<typeof shouldPromoteFallback>[0];
     expect(shouldPromoteFallback(attempts)).toBe(false);
@@ -95,7 +95,9 @@ describe("fallback-state", () => {
     expect(resolved.fallbackTransitioned).toBe(true);
     expect(resolved.fallbackCleared).toBe(false);
     expect(resolved.stateChanged).toBe(true);
-    expect(resolved.reasonSummary).toBe("rate limit");
+    expect(resolved.reasonSummary).toBe(
+      "Provider fireworks is in cooldown (all profiles unavailable)",
+    );
     expect(resolved.nextState.selectedModel).toBe("fireworks/minimax-m2p5");
     expect(resolved.nextState.activeModel).toBe("deepinfra/moonshotai/Kimi-K2.5");
   });
@@ -106,7 +108,7 @@ describe("fallback-state", () => {
       selectedModel: "fireworks/minimax-m2p5",
       activeProvider: "deepinfra",
       activeModel: "moonshotai/Kimi-K2.5",
-      attempts: [{ ...baseAttempt, reason: "rate_limit\n\tburst" }],
+      attempts: [{ ...baseAttempt, error: "", reason: "rate_limit\n\tburst" }],
       state: {},
     });
 
@@ -119,7 +121,7 @@ describe("fallback-state", () => {
       selectedModel: "fireworks/minimax-m2p5",
       activeProvider: "deepinfra",
       activeModel: "moonshotai/Kimi-K2.5",
-      attempts: [{ ...baseAttempt, reason: "timeout" }],
+      attempts: [{ ...baseAttempt, error: "", reason: "timeout" }],
       state: {
         fallbackNoticeSelectedModel: "fireworks/minimax-m2p5",
         fallbackNoticeActiveModel: "deepinfra/moonshotai/Kimi-K2.5",
@@ -130,6 +132,27 @@ describe("fallback-state", () => {
     expect(resolved.fallbackTransitioned).toBe(false);
     expect(resolved.stateChanged).toBe(true);
     expect(resolved.nextState.reason).toBe("timeout");
+  });
+
+  it("surfaces a short provider error instead of only its classification", () => {
+    const resolved = resolveFallbackTransition({
+      selectedProvider: "xai",
+      selectedModel: "grok-4.5",
+      activeProvider: "openai-codex",
+      activeModel: "gpt-5.6-terra",
+      attempts: [
+        {
+          provider: "xai",
+          model: "grok-4.5",
+          error: '403 "The model grok-4.5 is not available in your region."',
+          reason: "model_not_found",
+          status: 403,
+        },
+      ],
+      state: {},
+    });
+
+    expect(resolved.reasonSummary).toBe("The model grok-4.5 is not available in your region");
   });
 
   it("marks fallback as cleared when runtime returns to selected model", () => {

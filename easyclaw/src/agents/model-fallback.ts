@@ -6,6 +6,7 @@ import {
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { candidateModelFitsThread, formatContextFit } from "../sessions/model-fit-check.js";
+import { formatRawAssistantErrorForUi } from "../shared/assistant-error-format.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { abortLogFields, makeAbortReason } from "./abort-reason.js";
 import {
@@ -164,21 +165,41 @@ export type ModelFallbackRunOptions = {
   signal?: AbortSignal;
 };
 
-function formatFallbackTransitionReason(attempt: FallbackAttempt | undefined): string {
+export function formatFallbackAttemptReason(attempt?: {
+  error?: string;
+  reason?: string;
+  status?: number;
+  code?: string;
+}): string {
   if (!attempt) {
     return "selected model unavailable";
   }
-  if (attempt.reason) {
-    return attempt.reason.replace(/_/g, " ");
+  const rawError = String(attempt.error ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (rawError) {
+    const error = formatRawAssistantErrorForUi(rawError)
+      .replace(/^HTTP \d{3}:\s*/i, "")
+      .replace(/^(["'])([\s\S]*)\1$/, "$2")
+      .replace(/[.!?]+$/, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (error) {
+      return error.length > 80 ? `${error.slice(0, 79).trimEnd()}…` : error;
+    }
   }
-  if (attempt.code) {
-    return attempt.code;
+  const reason = attempt.reason?.trim();
+  if (reason) {
+    return reason.replace(/_/g, " ");
+  }
+  const code = attempt.code?.trim();
+  if (code) {
+    return code;
   }
   if (typeof attempt.status === "number") {
     return `HTTP ${attempt.status}`;
   }
-  const error = attempt.error.replace(/\s+/g, " ").trim();
-  return error.length > 80 ? `${error.slice(0, 79).trimEnd()}…` : error || "error";
+  return "error";
 }
 
 /**
@@ -922,7 +943,7 @@ export async function runWithModelFallback<T>(params: {
           fromModel: previousAttempt?.model ?? params.model,
           toProvider: candidate.provider,
           toModel: candidate.model,
-          reason: formatFallbackTransitionReason(previousAttempt),
+          reason: formatFallbackAttemptReason(previousAttempt),
           attempt: fallbackTransitionAttempt,
         },
       };
