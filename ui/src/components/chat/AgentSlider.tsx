@@ -9,14 +9,16 @@ import {
 import type { AgentEntry } from "@/monitors/agents";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
-import { loadSliderScroll, saveSliderScroll } from "@/lib/agentSliderScroll";
+import {
+  loadSliderHidden,
+  loadSliderScroll,
+  saveSliderHidden,
+  saveSliderScroll,
+} from "@/lib/agentSliderScroll";
 
 /** Fixed slider height (px): card (~48) + vertical breathing room for the count
  *  badge overhang and card shadow. The container animates 0 <-> this. */
 const SLIDER_H = 72;
-/** Global (all sessions, survives reloads) hidden/shown preference. */
-const SLIDER_HIDDEN_KEY = "aa:agentSliderHidden";
-
 /** Session key (colon-delimited) -> chat route path (slash-delimited). */
 function keyToPath(key: string): string {
   return `/chat/${key.replaceAll(":", "/")}`;
@@ -126,19 +128,11 @@ export function AgentSlider({ sessionKey }: { sessionKey: string | null | undefi
   const [atEnd, setAtEnd] = useState(true);
   // Hidden mode: the card row collapses to a count pill. Global preference
   // (not per-session), persisted so it survives navigation and reloads.
-  const [hidden, setHidden] = useState(() => {
-    try {
-      return localStorage.getItem(SLIDER_HIDDEN_KEY) === "1";
-    } catch {
-      return false;
-    }
-  });
+  const [hidden, setHidden] = useState(loadSliderHidden);
   const toggleHidden = useCallback(() => {
     setHidden((h) => {
       const next = !h;
-      try {
-        localStorage.setItem(SLIDER_HIDDEN_KEY, next ? "1" : "0");
-      } catch { /* storage unavailable -- session-only */ }
+      saveSliderHidden(next);
       return next;
     });
   }, []);
