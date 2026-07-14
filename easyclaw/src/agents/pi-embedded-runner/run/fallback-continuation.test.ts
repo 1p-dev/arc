@@ -1,0 +1,288 @@
+import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import { SessionManager, type AgentSession } from "@mariozechner/pi-coding-agent";
+import { describe, expect, it, vi } from "vitest";
+import type { ModelFallbackTransition } from "../../model-fallback.js";
+import {
+  appendFallbackTransitionSystemEntry,
+  continueFailedTurn,
+} from "./fallback-continuation.js";
+
+function createHarness(messages: AgentMessage[]) {
+  let currentMessages = messages;
+  const transcriptEntries: Array<{ type: "message"; message: AgentMessage }> = [];
+  const appendToAgent = vi.fn((message: AgentMessage) => {
+    currentMessages = [...currentMessages, message];
+  });
+  const replaceAgentMessages = vi.fn((nextMessages: AgentMessage[]) => {
+    currentMessages = [...nextMessages];
+  });
+  const appendToTranscript = vi.fn((message: AgentMessage) => {
+    transcriptEntries.push({ type: "message", message });
+    return "system-entry-id";
+  });
+  const continueRun = vi.fn(async () => undefined);
+  const waitForRetry = vi.fn(async () => undefined);
+  const session = {
+    agent: {
+      get state() {
+        return { messages: currentMessages };
+      },
+      appendMessage: appendToAgent,
+      replaceMessages: replaceAgentMessages,
+      continue: continueRun,
+    },
+    waitForRetry,
+  } as unknown as AgentSession;
+  const sessionManager = {
+    appendMessage: appendToTranscript,
+    getEntries: () => transcriptEntries,
+  } as unknown as SessionManager;
+
+  return {
+    session,
+    sessionManager,
+    appendToAgent,
+    replaceAgentMessages,
+    appendToTranscript,
+    continueRun,
+    waitForRetry,
+    pushAgentMessage(message: AgentMessage) {
+      currentMessages = [...currentMessages, message];
+    },
+  };
+}
+
+const userMessage = {
+  role: "user",
+  content: [{ type: "text", text: "original task" }],
+  timestamp: 1,
+} as AgentMessage;
+
+const failedAssistant = {
+  role: "assistant",
+  content: [],
+  stopReason: "error",
+  errorMessage: "model unavailable",
+  timestamp: 2,
+} as unknown as AgentMessage;
+
+const transition: ModelFallbackTransition = {
+  fromProvider: "xai",
+  fromModel: "grok-4.5",
+  toProvider: "openai-codex",
+  toModel: "gpt-5.6-terra",
+  reason: "model not found",
+  attempt: 1,
+};
+
+describe("fallback continuation", () => {
+  it("keeps the typed entry on the live transcript parent chain", () => {
+    const sessionManager = SessionManager.inMemory("fallback-continuation-test");
+    type PersistableMessage = Parameters<SessionManager["appendMessage"]>[0];
+    sessionManager.appendMessage(userMessage as PersistableMessage);
+    const failedAssistantId = sessionManager.appendMessage(failedAssistant as PersistableMessage);
+    let currentMessages = sessionManager.buildSessionContext().messages;
+    const session = {
+      agent: {
+        get state() {
+          return { messages: currentMessages };
+        },
+        appendMessage(message: AgentMessage) {
+          currentMessages = [...currentMessages, message];
+        },
+        replaceMessages(messages: AgentMessage[]) {
+          currentMessages = [...messages];
+        },
+      },
+    } as unknown as AgentSession;
+
+    appendFallbackTransitionSystemEntry({
+      session,
+      sessionManager,
+      transition,
+      runId: "run-parent-chain",
+      resumeFailedTurn: true,
+      now: 3,
+    });
+
+    const entries = sessionManager.getEntries();
+    const systemEntry = entries.at(-1);
+    expect(systemEntry).toMatchObject({
+      type: "message",
+      parentId: failedAssistantId,
+      message: {
+        role: "user",
+        provenance: { kind: "internal_system" },
+        openclawSystem: { type: "model-fallback" },
+      },
+    });
+    const ordinaryUserMessages = entries.filter(
+      (entry) =>
+        entry.type === "message" &&
+        entry.message.role === "user" &&
+        (entry.message as { provenance?: { kind?: unknown } }).provenance?.kind !==
+          "internal_system",
+    );
+    expect(ordinaryUserMessages).toHaveLength(1);
+  });
+
+  it("appends a typed fallback entry before continuing without another user prompt", async () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-1",
+      resumeFailedTurn: true,
+      now: 3,
+    });
+    await continueFailedTurn(harness.session, entry.idempotencyKey!);
+
+    expect(entry).toMatchObject({
+      role: "user",
+      content:
+        "[system] Model fell back from xai/grok-4.5 to openai-codex/gpt-5.6-terra (model not found).",
+      timestamp: 3,
+      idempotencyKey: "run-1:model-fallback",
+      provenance: { kind: "internal_system" },
+      openclawSystem: {
+        type: "model-fallback",
+        severity: "warn",
+        forwardToModel: true,
+        data: {
+          fromProvider: "xai",
+          fromModel: "grok-4.5",
+          toProvider: "openai-codex",
+          toModel: "gpt-5.6-terra",
+          reason: "model not found",
+          runId: "run-1",
+        },
+      },
+    });
+    expect(harness.appendToTranscript).toHaveBeenCalledWith(entry);
+    expect(harness.appendToAgent).toHaveBeenCalledWith(entry);
+    expect(harness.replaceAgentMessages).toHaveBeenCalledWith([userMessage]);
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+    expect(harness.waitForRetry).toHaveBeenCalledOnce();
+    expect(harness.appendToTranscript.mock.invocationCallOrder[0]).toBeLessThan(
+      harness.appendToAgent.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+    expect(harness.appendToAgent.mock.invocationCallOrder[0]).toBeLessThan(
+      harness.continueRun.mock.invocationCallOrder[0] ?? Number.POSITIVE_INFINITY,
+    );
+  });
+
+  it("removes a timed-out assistant only from model context before continuing", async () => {
+    const timedOutAssistant = {
+      ...failedAssistant,
+      stopReason: "aborted",
+      errorMessage: "candidate timed out",
+    } as AgentMessage;
+    const harness = createHarness([userMessage, timedOutAssistant]);
+
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition: { ...transition, reason: "timeout" },
+      runId: "run-timeout",
+      resumeFailedTurn: true,
+    });
+    await continueFailedTurn(harness.session, entry.idempotencyKey!);
+
+    expect(harness.replaceAgentMessages).toHaveBeenCalledWith([userMessage]);
+    expect(harness.appendToTranscript).toHaveBeenCalledOnce();
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+  });
+
+  it("uses a distinct idempotency key for later fallback candidates", () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    const firstEntry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-1",
+      resumeFailedTurn: true,
+    });
+    harness.pushAgentMessage(failedAssistant);
+    const secondEntry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition: { ...transition, attempt: 2 },
+      runId: "run-1",
+      resumeFailedTurn: true,
+    });
+
+    expect(firstEntry).toMatchObject({ idempotencyKey: "run-1:model-fallback" });
+    expect(secondEntry).toMatchObject({ idempotencyKey: "run-1:model-fallback:2" });
+  });
+
+  it("reuses the existing card when the same fallback candidate retries", async () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    const firstEntry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-1",
+      resumeFailedTurn: true,
+    });
+    harness.pushAgentMessage(failedAssistant);
+    const reusedEntry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-1",
+      resumeFailedTurn: true,
+    });
+    await continueFailedTurn(harness.session, reusedEntry.idempotencyKey!);
+
+    expect(reusedEntry).toBe(firstEntry);
+    expect(harness.appendToTranscript).toHaveBeenCalledOnce();
+    expect(harness.appendToAgent).toHaveBeenCalledOnce();
+    expect(harness.replaceAgentMessages).toHaveBeenCalledTimes(2);
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+  });
+
+  it("continues from a tool result when the same fallback candidate retries", async () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-tool-retry",
+      resumeFailedTurn: true,
+    });
+    harness.pushAgentMessage({
+      role: "toolResult",
+      toolCallId: "call-1",
+      toolName: "example",
+      content: [{ type: "text", text: "tool output" }],
+      isError: false,
+      timestamp: 4,
+    } as AgentMessage);
+    harness.pushAgentMessage(failedAssistant);
+
+    appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-tool-retry",
+      resumeFailedTurn: true,
+    });
+    await continueFailedTurn(harness.session, entry.idempotencyKey!);
+
+    expect(harness.appendToTranscript).toHaveBeenCalledOnce();
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to continue until a system entry opens the failed turn", async () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    await expect(continueFailedTurn(harness.session, "missing:model-fallback")).rejects.toThrow(
+      "Fallback continuation requires its typed system entry in the current model context",
+    );
+    expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+});

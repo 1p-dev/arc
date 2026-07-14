@@ -35,10 +35,6 @@ vi.mock("../../agents/model-fallback.js", () => ({
       (candidate.code === "model_resolution" && candidate.reason === "model_not_found")
     );
   },
-  resolveFallbackRetryPrompt: (params: { body: string; isFallbackRetry: boolean }) =>
-    params.isFallbackRetry
-      ? "Continue where you left off. The previous model attempt failed or timed out."
-      : params.body,
   runWithModelFallback: (params: {
     provider: string;
     model: string;

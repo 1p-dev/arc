@@ -16,8 +16,6 @@ import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { resolveOpenClawAgentDir } from "../agent-paths.js";
 import { hasConfiguredModelFallbacks } from "../agent-scope.js";
-import { deriveRoutingContextFromSessionKey } from "../routing/providers.js";
-import { resolveRoute } from "../routing/router.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
@@ -35,6 +33,8 @@ import {
   evaluateContextWindowGuard,
   resolveContextWindowInfo,
 } from "../context-window-guard.js";
+import { resolveAuthProfileFailureReason } from "../cooldown/failure-signal.js";
+import { noteProviderRateLimit } from "../cooldown/on-failure.js";
 import { DEFAULT_CONTEXT_TOKENS, DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import {
   coerceToFailoverError,
@@ -44,7 +44,6 @@ import {
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
-import { noteProviderRateLimit } from "../cooldown/on-failure.js";
 import {
   applyLocalNoAuthHeaderOverride,
   ensureAuthProfileStore,
@@ -71,7 +70,8 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
-import { resolveAuthProfileFailureReason } from "../cooldown/failure-signal.js";
+import { deriveRoutingContextFromSessionKey } from "../routing/providers.js";
+import { resolveRoute } from "../routing/router.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -1044,6 +1044,9 @@ export async function runEmbeddedPiAgent(
             senderUsername: params.senderUsername,
             senderE164: params.senderE164,
             senderIsOwner: params.senderIsOwner,
+            isFallbackRetry: params.isFallbackRetry,
+            resumeFailedTurn: params.resumeFailedTurn,
+            fallbackTransition: params.fallbackTransition,
             currentChannelId: params.currentChannelId,
             currentThreadTs: params.currentThreadTs,
             currentMessageId: params.currentMessageId,
@@ -1549,8 +1552,10 @@ export async function runEmbeddedPiAgent(
             }
             const promptFailoverReason =
               promptErrorDetails.reason ?? classifyFailoverReason(errorText);
-            const promptProfileFailureReason =
-              resolveAuthProfileFailureReason(promptFailoverReason, errorText);
+            const promptProfileFailureReason = resolveAuthProfileFailureReason(
+              promptFailoverReason,
+              errorText,
+            );
             await maybeMarkAuthProfileFailure({
               profileId: lastProfileId,
               reason: promptProfileFailureReason,
@@ -1646,8 +1651,10 @@ export async function runEmbeddedPiAgent(
           const billingFailure = isBillingAssistantError(lastAssistant);
           const failoverFailure = isFailoverAssistantError(lastAssistant);
           const assistantFailoverReason = classifyFailoverReason(lastAssistant?.errorMessage ?? "");
-          const assistantProfileFailureReason =
-            resolveAuthProfileFailureReason(assistantFailoverReason, lastAssistant?.errorMessage ?? "");
+          const assistantProfileFailureReason = resolveAuthProfileFailureReason(
+            assistantFailoverReason,
+            lastAssistant?.errorMessage ?? "",
+          );
           const cloudCodeAssistFormatError = attempt.cloudCodeAssistFormatError;
           const imageDimensionError = parseImageDimensionError(lastAssistant?.errorMessage ?? "");
           // Capture the failing profile before auth-profile rotation mutates `lastProfileId`.

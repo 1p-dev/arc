@@ -7,6 +7,7 @@ import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { TeamChatRunContext } from "../../../sessions/team-chat.js";
 import type { ExecElevatedDefaults, ExecToolDefaults } from "../../bash-tools.js";
 import type { AgentStreamParams } from "../../command/types.js";
+import type { ModelFallbackTransition } from "../../model-fallback.js";
 import type { BlockReplyPayload } from "../../pi-embedded-payloads.js";
 import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-subscribe.js";
 import type { SkillSnapshot } from "../../skills.js";
@@ -57,6 +58,14 @@ export type RunEmbeddedPiAgentParams = {
    * candidate to the same overriding model and defeat fallback entirely.
    */
   isFallbackRetry?: boolean;
+  /**
+   * Continue the already-persisted user turn through the core Agent loop instead
+   * of appending another user message. Used when a provider fails after
+   * session.prompt() has recorded the original turn.
+   */
+  resumeFailedTurn?: boolean;
+  /** Typed model transition appended before a fallback candidate starts. */
+  fallbackTransition?: ModelFallbackTransition;
   /** Current channel ID for auto-threading (Slack). */
   currentChannelId?: string;
   /** Current thread timestamp for auto-threading (Slack). */

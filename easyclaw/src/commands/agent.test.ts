@@ -10,7 +10,6 @@ import * as cliRunnerModule from "../agents/cli-runner.js";
 import { resolveSession } from "../agents/command/session.js";
 import { FailoverError, MODEL_RESOLUTION_ERROR_CODE } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
-import { FALLBACK_RETRY_PROMPT } from "../agents/model-fallback.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import {
@@ -763,12 +762,10 @@ describe("agentCommand", () => {
   });
 
   // Regression for the 2026-07-10 duplicated user turn (runId c872180e...):
-  // this LIVE handler had a local resolveFallbackRetryPrompt stub that always
-  // re-sent the original body, so a post-prompt failure (which already
-  // persisted the user turn) plus a fallback retry stored the user message
-  // twice. The swap must fire exactly when the failed attempt persisted the
-  // turn -- and must NOT fire when the failure was pre-prompt.
-  describe("fallback retry prompt swap", () => {
+  // a post-prompt failure has already persisted the user's task. The fallback
+  // must continue that turn after adding its typed system entry, not send a
+  // synthetic user prompt. A pre-prompt failure still starts the original task.
+  describe("fallback continuation", () => {
     afterEach(() => {
       resetModelFallbackFixture();
     });
@@ -806,7 +803,7 @@ describe("agentCommand", () => {
       });
     }
 
-    it("swaps the retry prompt after a post-prompt failover (user turn persisted)", async () => {
+    it("continues the failed turn after a post-prompt failover", async () => {
       const calls = await runFallbackRetry({
         // Provider-surfaced failure AFTER session.prompt persisted the turn --
         // the exact live shape (xAI 403 region gate classified model_not_found,
@@ -819,8 +816,18 @@ describe("agentCommand", () => {
       expect(calls).toHaveLength(2);
       expect(calls[0]?.prompt).toBe("original task");
       expect(calls[0]?.isFallbackRetry).toBe(false);
-      expect(calls[1]?.prompt).toBe(FALLBACK_RETRY_PROMPT);
+      expect(calls[0]?.resumeFailedTurn).toBe(false);
+      expect(calls[1]?.prompt).toBe("original task");
       expect(calls[1]?.isFallbackRetry).toBe(true);
+      expect(calls[1]?.resumeFailedTurn).toBe(true);
+      expect(calls[1]?.fallbackTransition).toEqual({
+        fromProvider: "xai",
+        fromModel: "grok-4.5",
+        toProvider: "openai",
+        toModel: "gpt-5.2",
+        reason: "model not found",
+        attempt: 1,
+      });
     });
 
     it("keeps the original prompt when the failed attempt never reached session.prompt", async () => {
@@ -836,6 +843,15 @@ describe("agentCommand", () => {
       expect(calls[0]?.prompt).toBe("original task");
       expect(calls[1]?.prompt).toBe("original task");
       expect(calls[1]?.isFallbackRetry).toBe(true);
+      expect(calls[1]?.resumeFailedTurn).toBe(false);
+      expect(calls[1]?.fallbackTransition).toEqual({
+        fromProvider: "xai",
+        fromModel: "grok-4.5",
+        toProvider: "openai",
+        toModel: "gpt-5.2",
+        reason: "model not found",
+        attempt: 1,
+      });
     });
   });
 

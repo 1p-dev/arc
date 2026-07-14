@@ -4,7 +4,6 @@ import {
   resolveAgentModelPrimaryValue,
 } from "../config/model-input.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
-import { resolveRoute } from "./routing/router.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { candidateModelFitsThread, formatContextFit } from "../sessions/model-fit-check.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -32,7 +31,6 @@ import {
   shouldUseTransientCooldownProbeSlot,
 } from "./failover-policy.js";
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
-import { markRouteModelUnavailable } from "./routing/router.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import {
   buildConfiguredAllowlistKeys,
@@ -44,6 +42,7 @@ import {
 } from "./model-selection.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
+import { markRouteModelUnavailable, resolveRoute } from "./routing/router.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -83,7 +82,8 @@ export function shouldPromoteFallback(
  * `code` stamped on the FailoverError thrown by maybeForceDevRateLimit. The dev
  * force throws BEFORE the provider call (and before session.prompt persists the
  * user turn), so isPrePromptFailoverError must treat it as pre-prompt -- the
- * retry still has to send the real task, not the "continue" swap prompt.
+ * fallback must still start the real task instead of continuing an existing
+ * failed turn.
  */
 export const DEV_FORCED_RATE_LIMIT_ERROR_CODE = "dev_forced_rate_limit";
 
@@ -107,18 +107,16 @@ export function maybeForceDevRateLimit(provider: string, model: string): void {
   if (forced.has(`${provider}/${model}`) || forced.has(model)) {
     throw new FailoverError(
       `dev forced rate limit (OPENCLAW_DEV_RATELIMIT_MODELS) for ${provider}/${model}`,
-      { reason: "rate_limit", provider, model, status: 429, code: DEV_FORCED_RATE_LIMIT_ERROR_CODE },
+      {
+        reason: "rate_limit",
+        provider,
+        model,
+        status: 429,
+        code: DEV_FORCED_RATE_LIMIT_ERROR_CODE,
+      },
     );
   }
 }
-
-/**
- * Prompt sent instead of the original body when a fallback candidate re-runs a
- * turn whose failed attempt already persisted the user message -- re-sending
- * the body would store the user turn twice.
- */
-export const FALLBACK_RETRY_PROMPT =
-  "Continue where you left off. The previous model attempt failed or timed out.";
 
 /**
  * True when a failed fallback attempt is known to have failed BEFORE
@@ -142,24 +140,20 @@ export function isPrePromptFailoverError(error: unknown): boolean {
   return error.reason === "model_not_found" && error.code === MODEL_RESOLUTION_ERROR_CODE;
 }
 
-/**
- * Resolve the prompt for a fallback attempt. Pass isFallbackRetry=true only
- * when a PREVIOUS failed attempt may have persisted the user turn (track
- * pre-prompt failures with isPrePromptFailoverError via onError); the swap
- * keeps the retry from persisting the user message twice.
- */
-export function resolveFallbackRetryPrompt(params: {
-  body: string;
-  isFallbackRetry: boolean;
-}): string {
-  if (!params.isFallbackRetry) {
-    return params.body;
-  }
-  return FALLBACK_RETRY_PROMPT;
-}
+export type ModelFallbackTransition = {
+  fromProvider: string;
+  fromModel: string;
+  toProvider: string;
+  toModel: string;
+  reason: string;
+  /** One for the first fallback candidate, two for the next, and so on. */
+  attempt: number;
+};
 
 export type ModelFallbackRunOptions = {
   allowTransientCooldownProbe?: boolean;
+  /** Transition being attempted after the selected model failed. */
+  fallbackTransition?: ModelFallbackTransition;
   /**
    * Abort signal for THIS candidate attempt (#43). The fallback loop sets a
    * per-candidate wall-clock bound on non-primary candidates and aborts via
@@ -169,6 +163,23 @@ export type ModelFallbackRunOptions = {
    */
   signal?: AbortSignal;
 };
+
+function formatFallbackTransitionReason(attempt: FallbackAttempt | undefined): string {
+  if (!attempt) {
+    return "selected model unavailable";
+  }
+  if (attempt.reason) {
+    return attempt.reason.replace(/_/g, " ");
+  }
+  if (attempt.code) {
+    return attempt.code;
+  }
+  if (typeof attempt.status === "number") {
+    return `HTTP ${attempt.status}`;
+  }
+  const error = attempt.error.replace(/\s+/g, " ").trim();
+  return error.length > 80 ? `${error.slice(0, 79).trimEnd()}…` : error || "error";
+}
 
 /**
  * Per-candidate wall-clock bound for NON-PRIMARY fallback candidates (#43).
@@ -688,6 +699,8 @@ export async function runWithModelFallback<T>(params: {
    * (`assertSessionFitsCandidateModel`). Without it, behaviour is unchanged.
    */
   sessionInputTokens?: number;
+  /** Include the attempted model change in the fallback candidate's run options. */
+  includeFallbackTransition?: boolean;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -702,6 +715,7 @@ export async function runWithModelFallback<T>(params: {
     : null;
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
+  let fallbackTransitionAttempt = 0;
   const cooldownProbeUsedProviders = new Set<string>();
 
   const hasFallbackCandidates = candidates.length > 1;
@@ -897,6 +911,21 @@ export async function runWithModelFallback<T>(params: {
         controller.abort(makeAbortReason("candidate_timeout", `${candidateTimeoutMs}ms`));
       }, candidateTimeoutMs);
       runOptions = { ...(runOptions ?? {}), signal: controller.signal };
+    }
+    if (!isPrimary && params.includeFallbackTransition) {
+      fallbackTransitionAttempt += 1;
+      const previousAttempt = attempts.at(-1);
+      runOptions = {
+        ...(runOptions ?? {}),
+        fallbackTransition: {
+          fromProvider: previousAttempt?.provider ?? params.provider,
+          fromModel: previousAttempt?.model ?? params.model,
+          toProvider: candidate.provider,
+          toModel: candidate.model,
+          reason: formatFallbackTransitionReason(previousAttempt),
+          attempt: fallbackTransitionAttempt,
+        },
+      };
     }
     const attemptRun = await runFallbackAttempt({
       run: params.run,

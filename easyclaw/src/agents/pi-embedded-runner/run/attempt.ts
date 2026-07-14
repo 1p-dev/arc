@@ -91,20 +91,20 @@ import {
   resolveSessionLockMaxHoldFromTimeout,
 } from "../../session-write-lock.js";
 import { detectRuntimeShell } from "../../shell-utils.js";
-import { flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
-import { buildMidTurnSteeringPromptSection } from "../../steering.js";
 import {
   applySkillEnvOverrides,
   applySkillEnvOverridesFromSnapshot,
   resolveSkillsPromptForRun,
 } from "../../skills.js";
+import { flushPendingMidTurnSteersForSession } from "../../steering-pending.js";
+import { buildMidTurnSteeringPromptSection } from "../../steering.js";
 import { finalizeSystemMessagesForModel } from "../../system-message-context.js";
 import { buildSystemPromptParams } from "../../system-prompt-params.js";
 import { buildSystemPromptReport } from "../../system-prompt-report.js";
 import { drainPendingTeamChatPostsIntoSessionManager } from "../../team-chat/post-delivery.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveEffectiveToolFsWorkspaceOnly } from "../../tool-fs-policy.js";
-import { normalizeToolName } from "../../tool-policy.js";
+import { isOwnerOnlyToolName, normalizeToolName } from "../../tool-policy.js";
 import type { TranscriptPolicy } from "../../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../../transcript-policy.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../../usage.js";
@@ -124,7 +124,6 @@ import {
 } from "../google.js";
 import { getDmHistoryLimitFromSessionKey, limitHistoryTurns } from "../history.js";
 import { log } from "../logger.js";
-import { isOwnerOnlyToolName } from "../../tool-policy.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import {
@@ -170,6 +169,10 @@ import {
   selectCompactionTimeoutSnapshot,
   shouldFlagCompactionTimeout,
 } from "./compaction-timeout.js";
+import {
+  appendFallbackTransitionSystemEntry,
+  continueFailedTurn,
+} from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
@@ -2363,6 +2366,15 @@ export async function runEmbeddedAttempt(
         throw new Error("Embedded agent session missing");
       }
       const activeSession = session;
+      const fallbackSystemEntry = params.fallbackTransition
+        ? appendFallbackTransitionSystemEntry({
+            session: activeSession,
+            sessionManager,
+            transition: params.fallbackTransition,
+            runId: params.runId,
+            resumeFailedTurn: params.resumeFailedTurn,
+          })
+        : undefined;
       // Drain the ENTIRE steering queue at each tool-call seam instead of one
       // message per seam (pi default "one-at-a-time"). So when several mid-turn
       // messages are queued, they all land at the first seam together rather
@@ -3078,15 +3090,16 @@ export async function runEmbeddedAttempt(
         }
 
         log.debug(`embedded run prompt start: runId=${params.runId} sessionId=${params.sessionId}`);
+        const promptForModel = params.resumeFailedTurn ? "" : effectivePrompt;
         cacheTrace?.recordStage("prompt:before", {
-          prompt: effectivePrompt,
+          prompt: promptForModel,
           messages: activeSession.messages,
         });
 
         // A trailing user-role leaf means the previous run died before it
         // produced a reply. Close the turn with an assistant notice instead of
         // dropping the message from the chain -- see run/interrupted-turn.ts.
-        if (closeInterruptedTurnIfNeeded(sessionManager)) {
+        if (!params.fallbackTransition && closeInterruptedTurnIfNeeded(sessionManager)) {
           const sessionContext = sessionManager.buildSessionContext();
           activeSession.agent.replaceMessages(sessionContext.messages);
           log.warn(
@@ -3100,30 +3113,34 @@ export async function runEmbeddedAttempt(
         try {
           // Idempotent cleanup for legacy sessions with persisted image payloads.
           // Called each run; only mutates already-answered user turns that still carry image blocks.
-          const didPruneImages = pruneProcessedHistoryImages(activeSession.messages);
+          const didPruneImages = params.resumeFailedTurn
+            ? false
+            : pruneProcessedHistoryImages(activeSession.messages);
           if (didPruneImages) {
             activeSession.agent.replaceMessages(activeSession.messages);
           }
 
           // Detect and load images referenced in the prompt for vision-capable models.
           // Images are prompt-local only (pi-like behavior).
-          const imageResult = await detectAndLoadPromptImages({
-            prompt: effectivePrompt,
-            workspaceDir: effectiveWorkspace,
-            model: params.model,
-            existingImages: params.images,
-            maxBytes: MAX_IMAGE_BYTES,
-            maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
-            workspaceOnly: effectiveFsWorkspaceOnly,
-            // Enforce sandbox path restrictions when sandbox is enabled
-            sandbox:
-              sandbox?.enabled && sandbox?.fsBridge
-                ? { root: sandbox.workspaceDir, bridge: sandbox.fsBridge }
-                : undefined,
-          });
+          const imageResult = params.resumeFailedTurn
+            ? { images: [], detectedRefs: [], loadedCount: 0, skippedCount: 0 }
+            : await detectAndLoadPromptImages({
+                prompt: promptForModel,
+                workspaceDir: effectiveWorkspace,
+                model: params.model,
+                existingImages: params.images,
+                maxBytes: MAX_IMAGE_BYTES,
+                maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
+                workspaceOnly: effectiveFsWorkspaceOnly,
+                // Enforce sandbox path restrictions when sandbox is enabled
+                sandbox:
+                  sandbox?.enabled && sandbox?.fsBridge
+                    ? { root: sandbox.workspaceDir, bridge: sandbox.fsBridge }
+                    : undefined,
+              });
 
           cacheTrace?.recordStage("prompt:images", {
-            prompt: effectivePrompt,
+            prompt: promptForModel,
             messages: activeSession.messages,
             note: `images: prompt=${imageResult.images.length}`,
           });
@@ -3132,7 +3149,7 @@ export async function runEmbeddedAttempt(
           if (log.isEnabled("debug")) {
             const msgCount = activeSession.messages.length;
             const systemLen = systemPromptText?.length ?? 0;
-            const promptLen = effectivePrompt.length;
+            const promptLen = promptForModel.length;
             const sessionSummary = summarizeSessionContext(activeSession.messages);
             log.debug(
               `[context-diag] pre-prompt: sessionKey=${params.sessionKey ?? params.sessionId} ` +
@@ -3155,7 +3172,7 @@ export async function runEmbeddedAttempt(
                   provider: params.provider,
                   model: params.modelId,
                   systemPrompt: systemPromptText,
-                  prompt: effectivePrompt,
+                  prompt: promptForModel,
                   historyMessages: activeSession.messages,
                   imagesCount: imageResult.images.length,
                   tools: effectiveTools,
@@ -3179,7 +3196,7 @@ export async function runEmbeddedAttempt(
           updateActiveEmbeddedRunSnapshot(params.sessionId, {
             transcriptLeafId,
             messages: btwSnapshotMessages,
-            inFlightPrompt: effectivePrompt,
+            ...(promptForModel ? { inFlightPrompt: promptForModel } : {}),
           });
 
           // Deliver the inbound "untrusted metadata" (sender / conversation info)
@@ -3204,7 +3221,12 @@ export async function runEmbeddedAttempt(
 
           // Only pass images option if there are actually images to pass
           // This avoids potential issues with models that don't expect the images parameter
-          if (imageResult.images.length > 0) {
+          if (params.resumeFailedTurn) {
+            if (!fallbackSystemEntry?.idempotencyKey) {
+              throw new Error("Fallback continuation is missing its typed system entry");
+            }
+            await abortable(continueFailedTurn(activeSession, fallbackSystemEntry.idempotencyKey));
+          } else if (imageResult.images.length > 0) {
             await abortable(activeSession.prompt(effectivePrompt, { images: imageResult.images }));
           } else {
             await abortable(activeSession.prompt(effectivePrompt));
@@ -3495,8 +3517,10 @@ export async function runEmbeddedAttempt(
               // only. `getUsageTotals()` above sums every sub-call, which
               // re-counts the cached prefix per call under prompt caching and
               // overstates the window usage (mirrors run.ts:lastCallUsage).
-              lastCallPromptTokens: derivePromptTokens( // secret-scan-ok (function call, not a secret)
-                normalizeUsage((lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike),
+              lastCallPromptTokens: /* secret-scan-ok: function call */ derivePromptTokens(
+                normalizeUsage(
+                  (lastAssistant as { usage?: unknown } | undefined)?.usage as UsageLike,
+                ),
               ),
             },
             {

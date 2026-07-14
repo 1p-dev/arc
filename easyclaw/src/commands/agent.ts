@@ -46,9 +46,9 @@ import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
   isPrePromptFailoverError,
   maybeForceDevRateLimit,
-  resolveFallbackRetryPrompt,
   runWithModelFallback,
   shouldPromoteFallback,
+  type ModelFallbackTransition,
 } from "../agents/model-fallback.js";
 import {
   buildAllowedModelSet,
@@ -193,14 +193,6 @@ async function persistSessionEntry(params: PersistSessionEntryParams): Promise<v
     );
   }
 }
-
-// The fallback retry prompt swap lives in ../agents/model-fallback.ts
-// (resolveFallbackRetryPrompt). A local stub used to always return the original
-// body, claiming an "orphaned-user-message cleanup" deduplicated the first
-// attempt's user turn -- that cleanup no longer exists (interrupted turns are
-// CLOSED with an assistant notice, not dropped; see run/interrupted-turn.ts),
-// so a post-prompt failure + retry persisted the user message twice
-// (live hit 2026-07-10, runId c872180e...).
 
 function prependInternalEventContext(
   body: string,
@@ -402,12 +394,12 @@ function runAgentAttempt(params: {
   isFallbackRetry: boolean;
   /**
    * A PREVIOUS failed attempt persisted the user turn (post-prompt failure), so
-   * this retry must send the swap prompt instead of the original body -- and
-   * must not re-send the images that travelled with it -- or the user message
-   * is stored twice. Pre-prompt failures keep the real task (see
+   * continue Pi's existing turn without appending another user message or
+   * resending its images. Pre-prompt failures still start the real task (see
    * isPrePromptFailoverError).
    */
-  retryPromptSwap: boolean;
+  resumeFailedTurn: boolean;
+  fallbackTransition?: ModelFallbackTransition;
   resolvedThinkLevel: ThinkLevel;
   timeoutMs: number;
   runId: string;
@@ -424,10 +416,7 @@ function runAgentAttempt(params: {
   storePath?: string;
   allowTransientCooldownProbe?: boolean;
 }) {
-  const effectivePrompt = resolveFallbackRetryPrompt({
-    body: params.body,
-    isFallbackRetry: params.retryPromptSwap,
-  });
+  const effectivePrompt = params.body;
   const bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
     params.sessionEntry?.systemPromptReport,
   );
@@ -457,7 +446,7 @@ function runAgentAttempt(params: {
         cliSessionId: nextCliSessionId,
         bootstrapPromptWarningSignaturesSeen,
         bootstrapPromptWarningSignature,
-        images: params.retryPromptSwap ? undefined : params.opts.images,
+        images: params.resumeFailedTurn ? undefined : params.opts.images,
         streamParams: params.opts.streamParams,
       });
     const cliResult = runCliWithSession(cliSessionId).catch(async (err) => {
@@ -593,11 +582,13 @@ function runAgentAttempt(params: {
     config: params.cfg,
     skillsSnapshot: params.skillsSnapshot,
     prompt: effectivePrompt,
-    images: params.retryPromptSwap ? undefined : params.opts.images,
+    images: params.resumeFailedTurn ? undefined : params.opts.images,
     clientTools: params.opts.clientTools,
     provider: params.providerOverride,
     model: params.modelOverride,
     isFallbackRetry: params.isFallbackRetry,
+    resumeFailedTurn: params.resumeFailedTurn,
+    fallbackTransition: params.fallbackTransition,
     authProfileId,
     authProfileIdSource: authProfileId ? params.sessionEntry?.authProfileOverrideSource : undefined,
     thinkLevel: params.resolvedThinkLevel,
@@ -1389,17 +1380,14 @@ async function agentCommandInternal(
       // session overrides, rules, per-chat routes, and the default chain.
       const effectiveFallbacksOverride = route.fallbacks;
 
-      // Track model fallback attempts so retries on an existing session don't
-      // re-inject the original prompt as a duplicate user message.
+      // Track whether the failed candidate reached session.prompt(). A
+      // post-prompt fallback continues the stored turn; a pre-prompt fallback
+      // still has to start the original task.
       let fallbackAttemptIndex = 0;
-      // A failed attempt normally persisted the user turn already
-      // (session.prompt appends it before the provider call fails), so a
-      // fallback retry must NOT re-send the original prompt -- it would store
-      // the user message twice (live hit 2026-07-10: an xai 403 region gate
-      // failed post-prompt and the openai retry re-persisted the turn).
-      // Pre-prompt failures (resolution-time model_not_found, the dev
-      // rate-limit force) never persisted the turn, so the real task is kept
-      // in that case.
+      // session.prompt() persists the user turn before the provider call. A
+      // post-prompt fallback must continue it, while a pre-prompt failure
+      // (resolution-time model_not_found or the dev rate-limit force) must
+      // still start the real task.
       let promptPersistedByFailedAttempt = false;
       const fallbackResult = await runWithModelFallback({
         cfg,
@@ -1407,6 +1395,7 @@ async function agentCommandInternal(
         model,
         runId,
         agentDir,
+        includeFallbackTransition: true,
         fallbacksOverride: effectiveFallbacksOverride,
         // Skip fallback candidates whose window can't hold this thread (same
         // guard as the manual /model switch). inputTokens is the thread's
@@ -1422,7 +1411,8 @@ async function agentCommandInternal(
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
           maybeForceDevRateLimit(providerOverride, modelOverride);
-          const isFallbackRetry = fallbackAttemptIndex > 0;
+          const isFallbackRetry =
+            runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
           fallbackAttemptIndex += 1;
           return runAgentAttempt({
             providerOverride,
@@ -1436,7 +1426,8 @@ async function agentCommandInternal(
             workspaceDir,
             body,
             isFallbackRetry,
-            retryPromptSwap: isFallbackRetry && promptPersistedByFailedAttempt,
+            resumeFailedTurn: isFallbackRetry && promptPersistedByFailedAttempt,
+            fallbackTransition: runOptions?.fallbackTransition,
             resolvedThinkLevel,
             timeoutMs,
             runId,

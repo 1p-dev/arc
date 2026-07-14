@@ -4,12 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
+import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
+import type { AgentEventPayload } from "../infra/agent-events.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
 import type { AuthProfileStore } from "./auth-profiles.js";
 import { saveAuthProfileStore } from "./auth-profiles.js";
 import { AUTH_STORE_VERSION } from "./auth-profiles/constants.js";
-import { onAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
-import type { AgentEventPayload } from "../infra/agent-events.js";
 import { FailoverError, isFailoverError, MODEL_RESOLUTION_ERROR_CODE } from "./failover-error.js";
 import { isAnthropicBillingError } from "./live-auth-keys.js";
 import {
@@ -133,9 +133,7 @@ describe("run-level fallback failure event", () => {
       ).rejects.toThrow("All models failed (2)");
       const errorEvents = events.filter(
         (evt) =>
-          evt.runId === "run-summary" &&
-          evt.stream === "lifecycle" &&
-          evt.data?.phase === "error",
+          evt.runId === "run-summary" && evt.stream === "lifecycle" && evt.data?.phase === "error",
       );
       expect(errorEvents).toHaveLength(1);
       const message = String(errorEvents[0]?.data?.error ?? "");
@@ -355,6 +353,35 @@ describe("runWithModelFallback", () => {
     expect(result.attempts).toHaveLength(1);
     expect(result.attempts[0].error).toBe("bad request");
     expect(result.attempts[0].reason).toBe("unknown");
+  });
+
+  it("includes typed transition context when the caller requests it", async () => {
+    const cfg = makeCfg();
+    const run = vi.fn().mockRejectedValueOnce(new Error("bad request")).mockResolvedValueOnce("ok");
+
+    await runWithModelFallback({
+      cfg,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: ["anthropic/claude-haiku-3-5"],
+      includeFallbackTransition: true,
+      run,
+    });
+
+    expect(run.mock.calls[1]).toEqual([
+      "anthropic",
+      "claude-haiku-3-5",
+      {
+        fallbackTransition: {
+          fromProvider: "openai",
+          fromModel: "gpt-4.1-mini",
+          toProvider: "anthropic",
+          toModel: "claude-haiku-3-5",
+          reason: "unknown",
+          attempt: 1,
+        },
+      },
+    ]);
   });
 
   it("passes original unknown errors to onError during fallback", async () => {

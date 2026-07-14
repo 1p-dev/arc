@@ -1,3 +1,5 @@
+import type { AgentMessage } from "@mariozechner/pi-agent-core";
+
 /**
  * System transcript entries.
  *
@@ -99,12 +101,55 @@ export function systemForwardingPolicy(_type: SystemEntryType): SystemForwarding
 /** Prefix retained in stored transcript content for compatibility and UI conversion. */
 export const SYSTEM_EVENT_TEXT_PREFIX = "[system]";
 
+/** Provenance stamped on every system entry. */
+export const SYSTEM_ENTRY_PROVENANCE = { kind: "internal_system" as const };
+
 /** Build the stored message content for a system entry: "[system] <text>". */
 export function formatSystemEntryText(text: string): string {
   const trimmed = text.trim();
   return trimmed.startsWith(SYSTEM_EVENT_TEXT_PREFIX)
     ? trimmed
     : `${SYSTEM_EVENT_TEXT_PREFIX} ${trimmed}`;
+}
+
+export type SystemEntryAgentMessage = AgentMessage & {
+  role: "user";
+  content: string;
+  timestamp: number;
+  provenance: typeof SYSTEM_ENTRY_PROVENANCE;
+  openclawSystem: SystemEntryMeta;
+  idempotencyKey?: string;
+};
+
+/**
+ * Build the canonical provider-legal message shape for a typed system entry.
+ * A caller can append this through an existing live SessionManager without
+ * opening a competing writer on the same parent chain.
+ */
+export function buildSystemEntryMessage(params: {
+  type: SystemEntryType;
+  text: string;
+  severity?: SystemSeverity;
+  rollupKey?: string;
+  data?: Record<string, unknown>;
+  idempotencyKey?: string;
+  now?: number;
+}): SystemEntryAgentMessage {
+  const meta: SystemEntryMeta = {
+    type: params.type,
+    severity: params.severity ?? "info",
+    forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
+    ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+    ...(params.data ? { data: params.data } : {}),
+  };
+  return {
+    role: "user",
+    content: formatSystemEntryText(params.text),
+    timestamp: params.now ?? Date.now(),
+    provenance: SYSTEM_ENTRY_PROVENANCE,
+    openclawSystem: meta,
+    ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
+  } as SystemEntryAgentMessage;
 }
 
 function isSystemEntryType(value: unknown): value is SystemEntryType {
