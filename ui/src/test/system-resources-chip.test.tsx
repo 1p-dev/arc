@@ -137,7 +137,7 @@ describe("SystemResourcesChip", () => {
     await waitFor(() => {
       expect(getByLabelText("System resources").className).not.toContain("alert-bell-flash");
     });
-    expect(getByText("Tasks")).toBeTruthy();
+    expect(getByText("Commands")).toBeTruthy();
     expect(getByText("2 active · 1 queued")).toBeTruthy();
     expect(getByText("Agents running")).toBeTruthy();
     expect(getByText("4")).toBeTruthy();

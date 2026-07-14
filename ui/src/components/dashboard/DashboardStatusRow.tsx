@@ -242,11 +242,6 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
   const liveJobs = liveJobCards.length;
   const onlyLiveJob = liveJobCards.length === 1 ? liveJobCards[0] : null;
   const liveJobsHref = onlyLiveJob?.href ?? "/jobs?view=active";
-  const liveTasksHref = onlyLiveJob
-    ? `${onlyLiveJob.href}/tasks`
-    : liveJobCards.length > 0
-      ? "/jobs?view=active"
-      : "/automations?tab=active";
   const liveHref = liveCards.length === 1 ? liveCards[0].href : "/automations?tab=active";
   const attentionHref = attentionCards.length === 1
     ? attentionCards[0].href
@@ -300,13 +295,13 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
               ariaLabel: onlyLiveJob ? `Open ${onlyLiveJob.title} job` : "Open active jobs",
             },
             {
-              label: "Tasks",
+              label: "Commands",
               value: resourceReady ? snapshot?.activity.activeTasks ?? 0 : "–",
               detail: resourceReady && snapshot?.activity.queuedTasks
                 ? `${snapshot.activity.queuedTasks} queued`
                 : undefined,
-              href: liveTasksHref,
-              ariaLabel: onlyLiveJob ? `Open ${onlyLiveJob.title} tasks` : "Open active work",
+              href: "/manage/active-agents/by-project",
+              ariaLabel: "Open active commands",
             },
           ]}
         />

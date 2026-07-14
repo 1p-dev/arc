@@ -216,7 +216,7 @@ describe("DashboardStatusRow", () => {
     expect(liveCard).not.toHaveClass("hover:-translate-y-0.5");
     expect(liveCard).toHaveTextContent("4Agents");
     expect(liveCard).toHaveTextContent("1Jobs");
-    expect(liveCard).toHaveTextContent("3Tasks2 queued");
+    expect(liveCard).toHaveTextContent("3Commands2 queued");
     expect(screen.getByRole("link", { name: "Open active agents" })).toHaveAttribute(
       "href",
       "/manage/active-agents/by-project",
@@ -225,9 +225,9 @@ describe("DashboardStatusRow", () => {
       "href",
       "/jobs/job-1",
     );
-    expect(screen.getByRole("link", { name: "Open Prepare launch tasks" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open active commands" })).toHaveAttribute(
       "href",
-      "/jobs/job-1/tasks",
+      "/manage/active-agents/by-project",
     );
 
     const attention = screen.getByRole("link", { name: "Open Approve campaign" });
@@ -274,7 +274,7 @@ describe("DashboardStatusRow", () => {
       .toHaveTextContent("0All clear");
   });
 
-  it("links aggregate job and task counts to the active jobs view", () => {
+  it("links aggregate jobs and gateway commands to their respective live views", () => {
     state.feed.cards = [
       automationCard({}),
       automationCard({
@@ -290,9 +290,9 @@ describe("DashboardStatusRow", () => {
       "href",
       "/jobs?view=active",
     );
-    expect(screen.getByRole("link", { name: "Open active work" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open active commands" })).toHaveAttribute(
       "href",
-      "/jobs?view=active",
+      "/manage/active-agents/by-project",
     );
   });
 

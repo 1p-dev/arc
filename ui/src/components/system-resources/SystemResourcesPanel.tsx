@@ -153,12 +153,20 @@ export function SystemResourcesPanel({
 
       {/* Runtime activity from the resource snapshot. */}
       <div className="border-t border-border divide-y divide-border">
-        <div className="px-3 py-2 flex items-center justify-between text-xs">
-          <span className="text-muted-foreground">Tasks</span>
-          <span className="tabular-nums text-foreground">
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            navigate("/manage/active-agents/by-project");
+          }}
+          className="group flex w-full items-center justify-between px-3 py-2 text-xs transition-colors hover:bg-accent"
+        >
+          <span className="text-muted-foreground transition-colors group-hover:text-foreground">Commands</span>
+          <span className="flex items-center gap-1 tabular-nums text-foreground">
             {activity.activeTasks} active · {activity.queuedTasks} queued
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
           </span>
-        </div>
+        </button>
         <button
           type="button"
           onClick={() => {

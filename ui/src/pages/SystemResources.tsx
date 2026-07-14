@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu } from "lucide-react";
+import { Link } from "react-router-dom";
 import {
   Area,
   AreaChart,
@@ -85,18 +86,36 @@ function Metric({
   label,
   value,
   sub,
+  href,
+  ariaLabel,
 }: {
   label: string;
   value: React.ReactNode;
   sub?: React.ReactNode;
+  href?: string;
+  ariaLabel?: string;
 }) {
-  return (
-    <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+  const content = (
+    <>
       <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </div>
       <div className="text-sm font-medium mt-0.5 tabular-nums text-foreground">{value}</div>
       {sub && <div className="text-[11px] text-muted-foreground mt-0.5">{sub}</div>}
+    </>
+  );
+
+  return href ? (
+    <Link
+      to={href}
+      aria-label={ariaLabel ?? `Open ${label.toLowerCase()}`}
+      className="rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:border-brand-icon/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {content}
+    </Link>
+  ) : (
+    <div className="rounded-lg border border-border bg-card px-3 py-2.5">
+      {content}
     </div>
   );
 }
@@ -417,9 +436,11 @@ export default function SystemResources() {
               }
             />
             <Metric
-              label="Tasks"
+              label="Commands"
               value={`${snapshot.activity.activeTasks} active`}
               sub={`${snapshot.activity.queuedTasks} queued`}
+              href="/manage/active-agents/by-project"
+              ariaLabel="Open active commands"
             />
             <Metric
               label="Scope"
