@@ -8,6 +8,10 @@ import { parseAssistantTaggedText } from "./sanitize-text";
 import { extractAttachmentManifest } from "./chat-attachment-store";
 import { isForgeBootstrapMessage } from "./forgeBootstrap";
 import { isHiddenKickoffMessage } from "./hiddenKickoff";
+import {
+  isScheduledToolsLoadResult,
+  isValidToolsLoadedMarker,
+} from "./tools-loaded";
 
 // ---------------------------------------------------------------------------
 // Gateway types (matches the shapes returned by `chat.history`)
@@ -1161,8 +1165,14 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   // First pass: pair tool_result content with preceding assistant messages
   const paired = pairToolResults(messages);
 
-  // Second pass: merge consecutive assistant messages into one
-  const merged = mergeConsecutiveAssistant(paired);
+  // Second pass: hide a duplicated synthetic tools-load continuation only
+  // when its successful, scheduled tool result is already rendered inside the
+  // preceding assistant activity. This makes the final continuation response
+  // adjacent so the normal assistant merge can keep the whole run together.
+  const withoutDuplicateToolsLoadedRows = collapseToolsLoadedContinuations(paired);
+
+  // Third pass: merge consecutive assistant messages into one
+  const merged = mergeConsecutiveAssistant(withoutDuplicateToolsLoadedRows);
 
   const result: ThreadMessageLike[] = [];
   const seenIds = new Set<string>();
@@ -1224,6 +1234,87 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   return result;
 }
 
+function toolResultText(content: ChatContentBlock["content"]): string | null {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return null;
+  return content
+    .filter((block) => block.type === "text" && typeof block.text === "string")
+    .map((block) => block.text ?? "")
+    .join("\n");
+}
+
+/**
+ * The runtime resumes after tools_load by inserting a synthetic user row.
+ * Successful tools_load results already render the same status card inside
+ * the assistant activity, so that row is both duplicate UI and an artificial
+ * boundary between two halves of one agent run.
+ *
+ * Keep this deliberately narrow: the immediately preceding assistant must
+ * contain a successful tools_load result whose auto-continuation was actually
+ * scheduled, and the marker itself must contain valid JSON. Failed loads,
+ * malformed marker-looking text, window-start markers, and all real user or
+ * system boundaries remain untouched.
+ */
+function collapseToolsLoadedContinuations(messages: RawChatMessage[]): RawChatMessage[] {
+  const result: RawChatMessage[] = [];
+
+  for (const msg of messages) {
+    if (msg.role !== "user" || !isValidToolsLoadedMarker(extractPlainText(msg.content))) {
+      result.push(msg);
+      continue;
+    }
+
+    const previous = result.length > 0 ? result[result.length - 1] : null;
+    if (!previous || !hasScheduledToolsLoad(previous)) {
+      result.push(msg);
+      continue;
+    }
+
+    // Preserve the hidden row's sequence only for pagination accounting. It
+    // must not enter transcriptSeqs: delete/rewind/fork actions target the
+    // visible assistant records, not this runtime-authored user continuation.
+    const coveredSeqs = [
+      ...(previous.coveredSeqs ?? []),
+      ...(msg.coveredSeqs ?? []),
+      ...(msg.transcriptSeqs ?? []),
+    ];
+    if (coveredSeqs.length > 0) {
+      result[result.length - 1] = { ...previous, coveredSeqs };
+    }
+  }
+
+  return result;
+}
+
+function hasScheduledToolsLoad(message: RawChatMessage): boolean {
+  if (message.role !== "assistant" || !Array.isArray(message.content)) return false;
+
+  const toolsLoadCallIds = new Set<string>();
+  for (const block of message.content) {
+    if (
+      (block.type === "tool_use" || block.type === "toolCall") &&
+      block.name === "tools_load" &&
+      typeof block.id === "string"
+    ) {
+      toolsLoadCallIds.add(block.id);
+    }
+  }
+  if (toolsLoadCallIds.size === 0) return false;
+
+  return message.content.some((block) => {
+    if (
+      block.type !== "tool_result" ||
+      block.is_error === true ||
+      typeof block.tool_use_id !== "string" ||
+      !toolsLoadCallIds.has(block.tool_use_id)
+    ) {
+      return false;
+    }
+    const resultText = toolResultText(block.content);
+    return resultText != null && isScheduledToolsLoadResult(resultText);
+  });
+}
+
 /**
  * Merge consecutive assistant messages into a single message. The gateway
  * stores each API turn as a separate message, but in the UI we want one
@@ -1261,6 +1352,7 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       createdAt: msg.createdAt ?? prev.createdAt,
       model: msg.model ?? prev.model,
       transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
+      coveredSeqs: [...(prev.coveredSeqs ?? []), ...(msg.coveredSeqs ?? [])],
     };
   }
 

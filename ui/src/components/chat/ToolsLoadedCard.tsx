@@ -2,6 +2,12 @@
 import { Check, Wrench } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+export {
+  parseToolsLoadResult,
+  parseToolsLoadedMarker,
+  type ParsedToolsLoaded,
+} from "@/lib/tools-loaded";
+
 interface ToolsLoadedCardProps {
   toolsets: string[];
   tools: string[];
@@ -63,76 +69,4 @@ export function ToolsLoadedCard({
       </div>
     </div>
   );
-}
-
-const MARKER = "[[oc:tools-loaded]]";
-
-export interface ParsedToolsLoaded {
-  toolsets: string[];
-  tools: string[];
-  bumpsRemaining?: number;
-}
-
-function stringList(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === "string")
-    : [];
-}
-
-function resultRecord(result: unknown): Record<string, unknown> | null {
-  if (typeof result === "string") {
-    try {
-      const parsed: unknown = JSON.parse(result);
-      return parsed && typeof parsed === "object"
-        ? parsed as Record<string, unknown>
-        : null;
-    } catch {
-      return null;
-    }
-  }
-  return result && typeof result === "object"
-    ? result as Record<string, unknown>
-    : null;
-}
-
-/**
- * Normalises the successful result envelope returned by `tools_load` so tool
- * activity can use the same compact widget as the automatic continuation row.
- * Failure and foreign result shapes deliberately fall back to the generic
- * result renderer, which preserves their diagnostic detail.
- */
-export function parseToolsLoadResult(result: unknown): ParsedToolsLoaded | null {
-  const data = resultRecord(result);
-  if (!data || data.status !== "ok") return null;
-
-  const autoBump = data.autoBump && typeof data.autoBump === "object"
-    ? data.autoBump as Record<string, unknown>
-    : null;
-  return {
-    toolsets: stringList(data.toolsets),
-    tools: stringList(data.loaded),
-    bumpsRemaining: typeof autoBump?.remaining === "number"
-      ? autoBump.remaining
-      : undefined,
-  };
-}
-
-/**
- * Detects the auto-continuation marker on a user message and parses its
- * payload. Returns null when the message is a normal user message.
- */
-export function parseToolsLoadedMarker(text: string): ParsedToolsLoaded | null {
-  if (!text.startsWith(MARKER)) return null;
-  const rest = text.slice(MARKER.length).trim();
-  if (!rest) return { toolsets: [], tools: [] };
-  try {
-    const data = JSON.parse(rest);
-    return {
-      toolsets: stringList(data?.toolsets),
-      tools: stringList(data?.tools),
-      bumpsRemaining: typeof data?.bumpsRemaining === "number" ? data.bumpsRemaining : undefined,
-    };
-  } catch {
-    return { toolsets: [], tools: [] };
-  }
 }

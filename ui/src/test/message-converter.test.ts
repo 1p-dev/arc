@@ -1,6 +1,138 @@
 import { describe, it, expect } from "vitest";
 import { convertToThreadMessages, mapRawChatMessages, type RawChatMessage } from "@/lib/message-converter";
 
+const scheduledToolsLoadResult = JSON.stringify({
+  status: "ok",
+  loaded: ["web_search"],
+  toolsets: ["web"],
+  autoBump: { scheduled: true, remaining: 4, batched: false },
+});
+
+function toolsLoadRun(options?: {
+  result?: string;
+  isError?: boolean;
+  marker?: string;
+}): RawChatMessage[] {
+  return [
+    {
+      role: "assistant",
+      content: [
+        { type: "text", text: "Loading tools." },
+        { type: "toolCall", id: "load-1", name: "tools_load", arguments: { toolsets: ["web"] } },
+      ],
+      messageId: "assistant-load",
+      transcriptSeqs: [10],
+    },
+    {
+      role: "toolResult",
+      content: [{ type: "text", text: options?.result ?? scheduledToolsLoadResult }],
+      toolCallId: "load-1",
+      toolName: "tools_load",
+      isError: options?.isError ?? false,
+      messageId: "tools-result",
+      transcriptSeqs: [11],
+    },
+    {
+      role: "user",
+      content: options?.marker ?? [{
+        type: "text",
+        text: '[[oc:tools-loaded]] {"toolsets":["web"],"tools":["web_search"],"bumpsRemaining":4}',
+      }],
+      messageId: "tools-continuation",
+      transcriptSeqs: [12],
+    },
+    {
+      role: "assistant",
+      content: [{ type: "text", text: "web_search is ready." }],
+      messageId: "assistant-finish",
+      transcriptSeqs: [13],
+    },
+  ];
+}
+
+describe("message-converter tools_load continuation grouping", () => {
+  it("keeps a scheduled tools load and its automatic follow-up in one assistant group", () => {
+    const out = convertToThreadMessages(toolsLoadRun());
+
+    expect(out).toHaveLength(1);
+    expect(out[0].role).toBe("assistant");
+    expect(out[0].content).toMatchObject([
+      { type: "text", text: "Loading tools." },
+      {
+        type: "tool-call",
+        toolCallId: "load-1",
+        toolName: "tools_load",
+        result: scheduledToolsLoadResult,
+        isError: false,
+      },
+      { type: "text", text: "web_search is ready." },
+    ]);
+    expect(out[0].metadata?.custom?.transcriptSeqs).toEqual([10, 11, 13]);
+    expect(JSON.stringify(out[0].content)).not.toContain("[[oc:tools-loaded]]");
+
+    // The structural pass must retain the converter's streaming cache wins.
+    expect(convertToThreadMessages(toolsLoadRun())).toBe(out);
+  });
+
+  it("hides the duplicate continuation while the final assistant turn is still pending", () => {
+    const out = convertToThreadMessages(toolsLoadRun().slice(0, 3));
+
+    expect(out).toHaveLength(1);
+    expect(out[0].role).toBe("assistant");
+    expect(JSON.stringify(out[0].content)).toContain("tools_load");
+  });
+
+  it("keeps failed and unscheduled loads as boundaries", () => {
+    const failed = convertToThreadMessages(toolsLoadRun({ isError: true }));
+    expect(failed.map((message) => message.role)).toEqual(["assistant", "user", "assistant"]);
+
+    const unscheduledResult = JSON.stringify({
+      status: "ok",
+      loaded: [],
+      toolsets: ["web"],
+      autoBump: { scheduled: false, remaining: 4, skipped: "noop" },
+    });
+    const unscheduled = convertToThreadMessages(toolsLoadRun({ result: unscheduledResult }));
+    expect(unscheduled.map((message) => message.role)).toEqual(["assistant", "user", "assistant"]);
+  });
+
+  it("keeps malformed and window-start markers as boundaries", () => {
+    const malformed = convertToThreadMessages(toolsLoadRun({
+      marker: "[[oc:tools-loaded]] not-json",
+    }));
+    expect(malformed.map((message) => message.role)).toEqual(["assistant", "user", "assistant"]);
+
+    const windowStart = convertToThreadMessages(toolsLoadRun().slice(2));
+    expect(windowStart.map((message) => message.role)).toEqual(["user", "assistant"]);
+  });
+
+  it("never merges across a real user or system message after the continuation", () => {
+    const run = toolsLoadRun();
+    run.splice(3, 0, {
+      role: "user",
+      content: "One more requirement.",
+      messageId: "real-user",
+      transcriptSeqs: [14],
+    });
+    const withUser = convertToThreadMessages(run);
+    expect(withUser.map((message) => message.role)).toEqual(["assistant", "user", "assistant"]);
+
+    const withSystem = toolsLoadRun();
+    withSystem.splice(3, 0, {
+      role: "system",
+      content: "Switched model",
+      modelChange: { provider: "anthropic", modelId: "claude-opus" },
+      messageId: "model-change",
+      transcriptSeqs: [15],
+    });
+    expect(convertToThreadMessages(withSystem).map((message) => message.role)).toEqual([
+      "assistant",
+      "system",
+      "assistant",
+    ]);
+  });
+});
+
 describe("message-converter compaction handling", () => {
   it("routes a compaction marker to a system divider item carrying the entry id", () => {
     const msgs: RawChatMessage[] = [
