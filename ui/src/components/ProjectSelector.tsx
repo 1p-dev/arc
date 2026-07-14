@@ -7,7 +7,7 @@ import {
   Settings,
   X,
 } from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
 import { CreateProjectDialog } from "@/components/projects/CreateProjectDialog";
@@ -30,7 +30,12 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { useRecentProjects } from "@/hooks/useRecentProjects";
 import { orderProjectsByPinned } from "@/lib/project-ordering";
-import { PROJECT_MANAGE_ROUTE, PROJECT_ROUTE } from "@/lib/project-routes";
+import {
+  PROJECT_DASHBOARD_ROUTE,
+  PROJECT_MANAGE_ROUTE,
+  PROJECT_ROUTE,
+  shouldOpenProjectDashboardAfterSwitch,
+} from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 
 const PROJECT_PAGE_SIZE = 20;
@@ -40,6 +45,7 @@ const PROJECT_HEADER_DARK_CLASS =
 
 export function ProjectSelector() {
   const navigate = useNavigate();
+  const location = useLocation();
   const {
     enabled,
     projects,
@@ -237,6 +243,11 @@ export function ProjectSelector() {
                       onSelect={() => {
                         setSelectedProjectId(project.id);
                         close();
+                        if (
+                          shouldOpenProjectDashboardAfterSwitch(location.pathname)
+                        ) {
+                          navigate(PROJECT_DASHBOARD_ROUTE);
+                        }
                       }}
                       title={project.name.length > 40 ? project.name : undefined}
                       className="group min-h-11 min-w-0 w-full cursor-pointer gap-2 rounded-none py-0 pl-3 pr-0"
@@ -357,7 +368,7 @@ export function ProjectSelector() {
         aria-label={`Open ${triggerProject.name} dashboard`}
         onClick={() => {
           close();
-          navigate("/dashboard");
+          navigate(PROJECT_DASHBOARD_ROUTE);
         }}
       >
         <ProjectAvatar project={triggerProject} size="header" tone="inherit" />

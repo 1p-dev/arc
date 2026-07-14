@@ -1,7 +1,45 @@
 export const PROJECT_ROUTE = "/project";
+export const PROJECT_DASHBOARD_ROUTE = "/dashboard";
 export const PROJECT_MANAGE_ROUTE = `${PROJECT_ROUTE}/manage`;
 export const PROJECT_MANAGE_SKILLS_ROUTE = `${PROJECT_MANAGE_ROUTE}/skills`;
 export const PROJECT_ADVANCED_ROUTE = `${PROJECT_ROUTE}/advanced`;
+
+const FLOW_COLLECTION_SECTIONS = new Set([
+  "library",
+  "runs",
+  "providers",
+  "configs",
+]);
+
+/**
+ * Entity-detail routes may point at something outside the destination project.
+ * Collection and global routes remain valid and can refresh in place.
+ */
+export function shouldOpenProjectDashboardAfterSwitch(pathname: string): boolean {
+  const segments = pathname.split("/").filter(Boolean);
+  const [section, item, detail] = segments;
+
+  // Index treats /chat and /chat/<agent-id> as new-chat routes. A persisted
+  // session starts with agent/<id>/... and belongs to one project.
+  if (section === "chat") {
+    const chatSegments = segments.slice(1);
+    return chatSegments[0] === "agent" && chatSegments.length >= 3;
+  }
+
+  if (
+    (section === "agents" ||
+      section === "jobs" ||
+      section === "workspaces" ||
+      section === "cron") &&
+    item
+  ) {
+    return true;
+  }
+
+  if (section !== "manage" || !detail) return false;
+  if (item === "memories") return true;
+  return item === "flows" && !FLOW_COLLECTION_SECTIONS.has(detail);
+}
 
 export function projectManageRoute(section: string): string {
   return section === "agent"

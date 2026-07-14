@@ -101,9 +101,9 @@ function LocationProbe() {
   return <output data-testid="location">{useLocation().pathname}</output>;
 }
 
-function renderSelector(includeLocation = false) {
+function renderSelector(includeLocation = false, initialEntry = "/") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <header className="group/header peer/header">
         <ProjectSelector />
       </header>
@@ -370,6 +370,31 @@ describe("ProjectSelector", () => {
     );
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("option", { name: "Second Project" })).not.toBeInTheDocument();
+  });
+
+  it("opens the destination project dashboard when switching from an existing chat", async () => {
+    const secondProject = {
+      ...project,
+      id: "project-2",
+      name: "Second Project",
+    };
+    state.value = {
+      ...state.value,
+      projects: [project, secondProject],
+      selectedProject: project,
+      selectedProjectId: project.id,
+    };
+    renderSelector(true, "/chat/agent/main/aa/session-1");
+
+    fireEvent.click(getPickerTrigger("Client Launch"));
+    fireEvent.click(
+      await screen.findByRole("option", { name: "Second Project" }),
+    );
+
+    expect(state.value.setSelectedProjectId).toHaveBeenCalledWith(
+      secondProject.id,
+    );
+    expect(screen.getByTestId("location")).toHaveTextContent("/dashboard");
   });
 
   it("selects a row and closes the picker before opening its Manage page", async () => {
