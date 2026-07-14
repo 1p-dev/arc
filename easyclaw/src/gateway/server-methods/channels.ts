@@ -8,6 +8,7 @@ import {
 } from "../../channels/plugins/index.js";
 import { buildChannelAccountSnapshot } from "../../channels/plugins/status.js";
 import type { ChannelAccountSnapshot, ChannelPlugin } from "../../channels/plugins/types.js";
+import { listChatChannels } from "../../channels/registry.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig, readConfigFileSnapshot } from "../../config/config.js";
 import { getChannelActivity } from "../../infra/channel-activity.js";
@@ -195,7 +196,16 @@ export const channelsHandlers: GatewayRequestHandlers = {
       return { accounts, defaultAccountId, defaultAccount, resolvedAccounts };
     };
 
-    const uiCatalog = buildChannelUiCatalog(plugins);
+    // The UI catalog represents channels an operator can set up, not only
+    // plugins that already have runtime state. Registered plugins override the
+    // built-in metadata and extension channels append after the built-ins.
+    const catalogSources = new Map<string, { id: string; meta: ChannelPlugin["meta"] }>(
+      listChatChannels().map((meta) => [meta.id, { id: meta.id, meta }]),
+    );
+    for (const plugin of plugins) {
+      catalogSources.set(plugin.id, plugin);
+    }
+    const uiCatalog = buildChannelUiCatalog(Array.from(catalogSources.values()));
     const payload: Record<string, unknown> = {
       ts: Date.now(),
       channelOrder: uiCatalog.order,
@@ -210,6 +220,11 @@ export const channelsHandlers: GatewayRequestHandlers = {
     const channelsMap = payload.channels as Record<string, unknown>;
     const accountsMap = payload.channelAccounts as Record<string, unknown>;
     const defaultAccountIdMap = payload.channelDefaultAccountId as Record<string, unknown>;
+    for (const entry of uiCatalog.entries) {
+      channelsMap[entry.id] = { configured: false };
+      accountsMap[entry.id] = [];
+      defaultAccountIdMap[entry.id] = DEFAULT_ACCOUNT_ID;
+    }
     for (const plugin of plugins) {
       const { accounts, defaultAccountId, defaultAccount, resolvedAccounts } =
         await buildChannelAccounts(plugin.id);

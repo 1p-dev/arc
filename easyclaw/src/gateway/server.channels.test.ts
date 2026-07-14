@@ -131,6 +131,36 @@ describe("gateway server channels", () => {
     expect(signal?.lastProbeAt).toBeNull();
   });
 
+  test("channels.status exposes built-in setup options before plugin registration", async () => {
+    const whatsappOnlyRegistry = createRegistry([
+      {
+        pluginId: "whatsapp",
+        source: "test",
+        plugin: createStubChannelPlugin({ id: "whatsapp", label: "WhatsApp" }),
+      },
+    ]);
+    setRegistry(whatsappOnlyRegistry);
+
+    try {
+      const res = await rpcReq<{
+        channelOrder?: string[];
+        channelLabels?: Record<string, string>;
+        channels?: Record<string, { configured?: boolean }>;
+        channelAccounts?: Record<string, unknown[]>;
+        channelDefaultAccountId?: Record<string, string>;
+      }>(ws, "channels.status", { probe: false, timeoutMs: 2000 });
+
+      expect(res.ok).toBe(true);
+      expect(res.payload?.channelOrder).toContain("telegram");
+      expect(res.payload?.channelLabels?.telegram).toBe("Telegram");
+      expect(res.payload?.channels?.telegram).toEqual({ configured: false });
+      expect(res.payload?.channelAccounts?.telegram).toEqual([]);
+      expect(res.payload?.channelDefaultAccountId?.telegram).toBe("default");
+    } finally {
+      setRegistry(defaultRegistry);
+    }
+  });
+
   test("channels.logout reports no session when missing", async () => {
     setRegistry(defaultRegistry);
     const res = await rpcReq<{ cleared?: boolean; channel?: string }>(ws, "channels.logout", {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import PageShell from "@/components/PageShell";
@@ -286,7 +287,7 @@ export default function Messaging() {
         <PageHeader
           icon={MessageCircle}
           title="Messaging"
-          description={<>Connections to messaging platforms your agents can talk through. Set up new connections with the matching <span className="font-mono text-[12px]">connect</span> skill (e.g. <span className="font-mono text-[12px]">whatsapp-connect</span>) — they show up here once configured.</>}
+          description="Connections to messaging platforms your agents can use. Choose any available channel to start secure setup with the site assistant."
           actions={(
             <button
               onClick={() => void fetchStatus({ probe: true })}
@@ -320,8 +321,8 @@ export default function Messaging() {
           <div className="rounded-lg border border-dashed border-border bg-card">
             <EmptyState
               icon={Plug}
-              title="No messaging plugins yet"
-              description={<>Run a <span className="font-mono">*-connect</span> skill (e.g. <span className="font-mono">whatsapp-connect</span>) to wire up the first channel.</>}
+              title="No messaging channels available"
+              description="The gateway did not return a channel catalogue. Refresh, or ask the site assistant to check platform availability."
             />
           </div>
         ) : (
@@ -361,44 +362,57 @@ export default function Messaging() {
                       enabled ? "border-border bg-card" : "border-border/60 bg-muted/20"
                     }`}
                   >
-                    <button
-                      onClick={() => setExpanded((m) => ({ ...m, [id]: !isOpen }))}
-                      aria-expanded={isOpen}
-                      aria-controls={`channel-panel-${id}`}
-                      className="w-full flex items-center gap-3 px-4 py-3 text-left"
-                    >
-                      <div className={`flex items-center justify-center w-9 h-9 rounded-lg ${enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
-                        {enabled
-                          ? <PlugZap className="w-4 h-4" aria-hidden="true" />
-                          : <MessageCircle className="w-4 h-4" aria-hidden="true" />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-foreground">{label}</span>
-                          <span className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full ${meta.tone}`}>
-                            <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
-                            {meta.label}
-                          </span>
-                          {accounts.length > 1 && (
-                            <span className="text-[11px] text-muted-foreground">{accounts.length} accounts</span>
+                    <div className="flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => setExpanded((m) => ({ ...m, [id]: !isOpen }))}
+                        aria-expanded={isOpen}
+                        aria-controls={`channel-panel-${id}`}
+                        className="min-w-0 flex flex-1 items-center gap-3 px-4 py-3 text-left"
+                      >
+                        <div className={`flex items-center justify-center w-9 h-9 rounded-lg ${enabled ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                          {enabled
+                            ? <PlugZap className="w-4 h-4" aria-hidden="true" />
+                            : <MessageCircle className="w-4 h-4" aria-hidden="true" />}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-medium text-foreground">{label}</span>
+                            <span className={`inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-full ${meta.tone}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} />
+                              {meta.label}
+                            </span>
+                            {accounts.length > 1 && (
+                              <span className="text-[11px] text-muted-foreground">{accounts.length} accounts</span>
+                            )}
+                          </div>
+                          {!enabled && (
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              Available for secure setup.
+                            </p>
+                          )}
+                          {enabled && accounts.length === 1 && (
+                            <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                              <AccountSubtitle account={accounts[0]} />
+                            </p>
                           )}
                         </div>
-                        {!enabled && (
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            Run the <span className="font-mono" translate="no">{id}-connect</span> skill to enable.
-                          </p>
-                        )}
-                        {enabled && accounts.length === 1 && (
-                          <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                            <AccountSubtitle account={accounts[0]} />
-                          </p>
-                        )}
-                      </div>
-                      <ChevronDown
-                        aria-hidden="true"
-                        className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isOpen ? "" : "-rotate-90"}`}
-                      />
-                    </button>
+                        <ChevronDown
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 text-muted-foreground transition-transform ${isOpen ? "" : "-rotate-90"}`}
+                        />
+                      </button>
+                      {!enabled && (
+                        <AssistPromptButton
+                          prompt={`Help me set up ${label}. Follow the secure channel configuration guidance, store credentials with a SecretRef, and tell me exactly which operator-only step I need to complete.`}
+                          mode="send"
+                          title={`Set up ${label} with the site assistant`}
+                          className="mr-4 inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-primary/20 bg-primary/10 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
+                          Set up<span className="sr-only"> {label}</span>
+                        </AssistPromptButton>
+                      )}
+                    </div>
 
                     {isOpen && accounts.length > 0 && (
                       <div id={`channel-panel-${id}`} className="border-t border-border/50 divide-y divide-border/50">
@@ -475,8 +489,8 @@ export default function Messaging() {
                     {isOpen && accounts.length === 0 && (
                       <div id={`channel-panel-${id}`} className="border-t border-border/50 px-4 py-3 text-xs text-muted-foreground">
                         {channelConfigured
-                          ? "Plugin is installed but has no accounts yet."
-                          : <>No accounts. Run the <span className="font-mono" translate="no">{id}-connect</span> skill to add one.</>}
+                          ? "The channel is configured but has no accounts yet. Use Set up to finish."
+                          : "No account has been configured yet. Use Set up to add one securely."}
                       </div>
                     )}
                   </div>
@@ -538,7 +552,7 @@ function DisconnectDialog({
           Disconnect this account?
         </h2>
         <p className="text-xs text-muted-foreground mb-4">
-          Logs out <span className="font-mono" translate="no">{accountId}</span> from <span className="font-medium">{channelLabel}</span>. You can reconnect later by running the matching connect skill.
+          Logs out <span className="font-mono" translate="no">{accountId}</span> from <span className="font-medium">{channelLabel}</span>. You can reconnect later from the channel&rsquo;s Set up action.
         </p>
         <div className="flex items-center justify-end gap-2">
           <button
