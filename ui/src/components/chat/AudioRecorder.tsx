@@ -6,14 +6,21 @@
  */
 
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Loader2, Square, Volume2 } from "lucide-react";
 import type { AudioRecorderState, AudioRecorderControls } from "@/hooks/useAudioRecorder";
+import { cn } from "@/lib/utils";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface AudioRecorderProps {
   state: AudioRecorderState;
   controls: AudioRecorderControls;
-  onComplete: (blob: Blob) => void;
+  onSend: () => void;
   onCancel: () => void;
+  speakBackEnabled: boolean;
+  speakBackPending: boolean;
+  onSpeakBackChange: (enabled: boolean) => void;
+  autoSubmitEnabled: boolean;
+  onAutoSubmitChange: (enabled: boolean) => void;
 }
 
 function formatTime(seconds: number): string {
@@ -63,36 +70,34 @@ function WaveformCanvas({ waveform }: { waveform: Uint8Array | null }) {
     }
   }, [waveform]);
 
-  return (
-    <canvas
-      ref={canvasRef}
-      className="w-full h-12"
-      style={{ imageRendering: "pixelated" }}
-    />
-  );
+  return <canvas ref={canvasRef} className="w-full h-12" style={{ imageRendering: "pixelated" }} />;
 }
 
-export function AudioRecorder({ state, controls, onComplete, onCancel }: AudioRecorderProps) {
-  const handleSend = useCallback(async () => {
-    const blob = await controls.stop();
-    if (blob && blob.size > 0) {
-      onComplete(blob);
-    }
-  }, [controls, onComplete]);
-
+export function AudioRecorder({
+  state,
+  controls,
+  onSend,
+  onCancel,
+  speakBackEnabled,
+  speakBackPending,
+  onSpeakBackChange,
+  autoSubmitEnabled,
+  onAutoSubmitChange,
+}: AudioRecorderProps) {
   const handleCancel = useCallback(() => {
     controls.cancel();
     onCancel();
   }, [controls, onCancel]);
 
   return (
-    <div className="flex items-center gap-3 w-full px-4 py-3">
+    <div className="flex w-full items-center gap-2 px-2 py-3 sm:gap-3 sm:px-4">
       {/* Stop / cancel button */}
       <button
         type="button"
         onClick={handleCancel}
-        className="shrink-0 w-8 h-8 rounded-full bg-destructive hover:bg-destructive flex items-center justify-center transition-colors text-white"
-        title="Stop recording"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-destructive text-white transition-colors hover:bg-destructive"
+        aria-label="Cancel recording"
+        title="Cancel recording"
       >
         <Square className="w-3.5 h-3.5 fill-current" />
       </button>
@@ -105,7 +110,7 @@ export function AudioRecorder({ state, controls, onComplete, onCancel }: AudioRe
         </span>
         {state.streaming && (
           <span
-            className="text-[10px] uppercase tracking-wider font-medium text-brand-icon px-1.5 py-0.5 rounded bg-brand-icon/12"
+            className="hidden rounded bg-brand-icon/12 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-brand-icon sm:inline-flex"
             title="Streaming chunks to chat"
           >
             Stream
@@ -118,15 +123,77 @@ export function AudioRecorder({ state, controls, onComplete, onCancel }: AudioRe
         <WaveformCanvas waveform={state.waveform} />
       </div>
 
-      {/* Send button */}
-      <button
-        type="button"
-        onClick={handleSend}
-        className="shrink-0 w-8 h-8 rounded-full bg-foreground text-background flex items-center justify-center hover:bg-foreground/80 transition-colors"
-        title="Send recording"
-      >
-        <ArrowUp className="w-4 h-4" />
-      </button>
+      <TooltipProvider delayDuration={300}>
+        <div
+          className="flex shrink-0 items-center gap-1.5"
+          role="group"
+          aria-label="Voice recording options"
+        >
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="Speak back"
+                aria-pressed={speakBackEnabled}
+                disabled={speakBackPending}
+                onClick={() => onSpeakBackChange(!speakBackEnabled)}
+                className={cn(
+                  "flex h-11 w-11 items-center justify-center rounded-full border transition-colors disabled:opacity-60",
+                  speakBackEnabled
+                    ? "border-brand-icon/35 bg-brand-icon/12 text-brand-icon"
+                    : "border-border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                {speakBackPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              Speak back: include a spoken version of each assistant reply.
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label="Auto send"
+                aria-pressed={autoSubmitEnabled}
+                onClick={() => onAutoSubmitChange(!autoSubmitEnabled)}
+                className={cn(
+                  "flex h-11 min-w-12 items-center justify-center rounded-full border px-2 text-[10px] font-semibold uppercase tracking-wide transition-colors",
+                  autoSubmitEnabled
+                    ? "border-brand-icon/35 bg-brand-icon/12 text-brand-icon"
+                    : "border-border bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                Auto
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              Auto send: submit the recording after you stop speaking.
+            </TooltipContent>
+          </Tooltip>
+
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={onSend}
+                disabled={speakBackPending}
+                className="flex h-11 w-11 items-center justify-center rounded-full bg-foreground text-background transition-colors hover:bg-foreground/80 disabled:opacity-60"
+                aria-label="Send recording"
+              >
+                <ArrowUp className="h-4 w-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="top">Send recording now.</TooltipContent>
+          </Tooltip>
+        </div>
+      </TooltipProvider>
     </div>
   );
 }

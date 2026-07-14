@@ -15,6 +15,17 @@ For audio you want the operator to hear **inside the chat bubble**, use
 and returns media metadata that the web UI consumes automatically. The tool
 result, not model-written HTML, is the authority for when the player appears.
 
+## Speak-back mode
+
+A typed conversation-mode entry says when Speak back is active. Whilst it is
+active, every webchat reply uses `audio_say`: decide the wording, make the tool
+call first with exactly that text, wait for it to succeed, then write the same
+wording as ordinary reply text. A later mode-change entry saying Speak back is
+off ends this standing behaviour.
+
+The platform force-loads this skill and the `audio_say` tool for an active
+Speak-back mode. Do not call `skills_load` or `tools_load` for them.
+
 ## When to use this
 
 - Operator asks: *"say it / read this out / send me an audio / voice this /
@@ -33,8 +44,8 @@ result, not model-written HTML, is the authority for when the player appears.
 - **Long-form narration** -- if it's more than a few sentences, ask first.
   Inline audio is for short clips; long clips bloat the workspace and
   burn provider credits.
-- **Every reply by default** -- only when the operator asked for audio or
-  the medium is clearly better. Text remains the default channel.
+- **Every reply by default** -- only whilst a Speak-back mode entry is active.
+  Otherwise use audio when the operator asked or the medium is clearly better.
 
 ## NEVER use `oc_tts` for inline chat
 
@@ -126,8 +137,8 @@ via `voice_setup list_voices` first, then pass the id to `audio_say`).
   `audio_say` finish and let the web UI render its successful result.
 - **Don't** construct, predict, or paste audio HTML. A guessed path can be
   requested before the file exists and leave the real clip missing.
-- **Don't** make every reply audio just because you can. Operators get to
-  decide the channel; respect the request.
+- **Don't** make every reply audio unless Speak back is active. Operators get
+  to decide the channel; respect the current mode.
 
 ## Speed / personality
 

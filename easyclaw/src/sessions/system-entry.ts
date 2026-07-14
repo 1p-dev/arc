@@ -47,6 +47,7 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "compaction", // history compacted
   "abort", // run interrupted
   "gateway-restart", // gateway went down / came back
+  "mode-change", // a conversation mode was enabled or disabled
   "system-notice", // catch-all operator/system message
   "tool-guard", // a tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load cap)
   "resource-pressure", // container memory pressure changed (resource monitor, #138)

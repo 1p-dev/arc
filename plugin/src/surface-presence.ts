@@ -1,4 +1,4 @@
-import { appendSystemEntry } from "openclaw/plugin-sdk/system-entry";
+import { appendSystemEntry, type SystemEntryType } from "openclaw/plugin-sdk/system-entry";
 
 import { detectPromptSource } from "./prompt-source.js";
 import { extractGatewayChannelFromSessionKey } from "./session-key-channel.js";
@@ -283,6 +283,7 @@ export function recordSurfaceChange(opts: {
   instanceId: string;
   text?: string;
   skill?: string;
+  type?: SystemEntryType;
   rollupKey?: string;
   idempotencyKey?: string;
   data?: Record<string, unknown>;
@@ -300,7 +301,7 @@ export function recordSurfaceChange(opts: {
 
   appendSystemEntry({
     sessionKey: opts.sessionKey,
-    type: "system-notice",
+    type: opts.type ?? "system-notice",
     severity: "info",
     text,
     rollupKey: opts.rollupKey ?? `surface:${opts.surface}`,

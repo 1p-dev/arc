@@ -27,6 +27,7 @@ import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
+import { useSpeakBackMode } from "@/hooks/useSpeakBackMode";
 import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
@@ -544,7 +545,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const composerRef = useRef<HTMLFormElement>(null);
   const [recorderState, recorderControls] = useAudioRecorder();
   const audioCtx = useAudioRecording();
-  const { settings: voiceSettings } = useVoiceSettings();
+  const { settings: voiceSettings, update: updateVoiceSettings } = useVoiceSettings();
   const voiceEnabled = useVoiceEnabled();
   const aui = useAui();
   const uploadProgress = useChatUploadProgress();
@@ -559,6 +560,19 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     draftId: composerDraftId,
     agentName: composerAgentName,
   } = useChatComposer();
+  const {
+    enabled: speakBackEnabled,
+    loading: speakBackLoading,
+    updating: speakBackUpdating,
+    setEnabled: setSpeakBackEnabled,
+  } = useSpeakBackMode(composerSessionKey, composerAgentName);
+  const speakBackPending = speakBackLoading || speakBackUpdating;
+  const autoSubmitEnabledRef = useRef(voiceSettings.autoSubmitEnabled);
+  autoSubmitEnabledRef.current = voiceSettings.autoSubmitEnabled;
+  const speakBackPendingRef = useRef(speakBackPending);
+  speakBackPendingRef.current = speakBackPending;
+  const finishRecordingRef = useRef<() => void>(() => {});
+  const finishRecordingInFlightRef = useRef(false);
   const queueComposerDraft = useQueueComposerDraft();
   const discardDraftRef = useRef<(() => void) | null>(null);
   // Every send from the input funnels through here (form submit / Enter, Enter-
@@ -676,15 +690,44 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [aui]);
 
+  const finishRecording = useCallback(async () => {
+    if (finishRecordingInFlightRef.current) return;
+    finishRecordingInFlightRef.current = true;
+    try {
+      const blob = await recorderControls.stop();
+      if (!blob || blob.size === 0) return;
+      recorderControls.setSending();
+      try {
+        await audioCtx.sendAudio(blob);
+      } catch (err) {
+        toast.error(describeChatAttachmentUploadError(err));
+      } finally {
+        recorderControls.setIdle();
+      }
+    } finally {
+      finishRecordingInFlightRef.current = false;
+    }
+  }, [audioCtx, recorderControls]);
+  finishRecordingRef.current = () => {
+    void finishRecording();
+  };
+
   const handleStartRecording = useCallback(async () => {
     // start() transitions phase: idle -> warming -> recording
     // The UI reacts to phase changes automatically
     try {
+      finishRecordingInFlightRef.current = false;
+      const gapDetection = {
+        isEnabled: () => autoSubmitEnabledRef.current && !speakBackPendingRef.current,
+        onGap: () => finishRecordingRef.current(),
+        ...(voiceSettings.vadEnabled ? { minimumRms: voiceSettings.vadThreshold } : {}),
+      };
       if (voiceSettings.streamingEnabled) {
         const chunkMs = Math.max(1, voiceSettings.streamingChunkSec) * 1000;
         await recorderControls.start({
           chunkMs,
           vadThreshold: voiceSettings.vadEnabled ? voiceSettings.vadThreshold : undefined,
+          gapDetection,
           onChunk: (blob, meta) => {
             // Fire-and-forget: each chunk uploads + sends as its own message.
             audioCtx.sendAudioChunk(blob, meta).catch((err) => {
@@ -693,7 +736,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           },
         });
       } else {
-        await recorderControls.start();
+        await recorderControls.start({ gapDetection });
       }
     } catch (err) {
       recorderControls.setIdle();
@@ -704,20 +747,19 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     }
   }, [recorderControls, voiceSettings.streamingEnabled, voiceSettings.streamingChunkSec, voiceSettings.vadEnabled, voiceSettings.vadThreshold, audioCtx]);
 
-  const handleRecordingComplete = useCallback(async (blob: Blob) => {
-    recorderControls.setSending();
-    try {
-      await audioCtx.sendAudio(blob);
-    } catch (err) {
-      toast.error(describeChatAttachmentUploadError(err));
-    } finally {
-      recorderControls.setIdle();
-    }
-  }, [audioCtx, recorderControls]);
-
   const handleRecordingCancel = useCallback(() => {
-    // cancel() resets phase to idle
+    finishRecordingInFlightRef.current = false;
   }, []);
+
+  const handleSpeakBackChange = useCallback((enabled: boolean) => {
+    void setSpeakBackEnabled(enabled).catch((error) => {
+      toast.error(error instanceof Error ? error.message : "Could not change Speak back mode.");
+    });
+  }, [setSpeakBackEnabled]);
+
+  const handleAutoSubmitChange = useCallback((enabled: boolean) => {
+    updateVoiceSettings({ autoSubmitEnabled: enabled });
+  }, [updateVoiceSettings]);
 
   // Mobile home "Photo" shortcut. A hidden image-only file input -- no `capture`
   // attribute, so iOS/Android show the native chooser (Take Photo / Photo
@@ -763,8 +805,13 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           <AudioRecorder
             state={recorderState}
             controls={recorderControls}
-            onComplete={handleRecordingComplete}
+            onSend={() => void finishRecording()}
             onCancel={handleRecordingCancel}
+            speakBackEnabled={speakBackEnabled}
+            speakBackPending={speakBackPending}
+            onSpeakBackChange={handleSpeakBackChange}
+            autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
+            onAutoSubmitChange={handleAutoSubmitChange}
           />
         </div>
       </div>

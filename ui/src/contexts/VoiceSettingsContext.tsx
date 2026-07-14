@@ -23,6 +23,8 @@ export interface VoiceSettings {
   vadEnabled: boolean;
   /** Peak-RMS threshold in 0..1 (normalised analyser amplitude). Below this, the chunk is treated as silence. */
   vadThreshold: number;
+  /** Automatically submit a voice recording after a sustained pause. */
+  autoSubmitEnabled: boolean;
 }
 
 const STORAGE_KEY = "aa:voice-settings";
@@ -51,6 +53,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   streamingChunkSec: 5,
   vadEnabled: false,
   vadThreshold: 0.05,
+  autoSubmitEnabled: false,
 };
 
 // Anthropic model IDs that used to ship without a date suffix. The catalogue
@@ -164,6 +167,10 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
 
   if (!Number.isFinite(patched.vadThreshold) || patched.vadThreshold < 0 || patched.vadThreshold > 1) {
     patched.vadThreshold = defaultVoiceSettings.vadThreshold;
+  }
+
+  if (typeof patched.autoSubmitEnabled !== "boolean") {
+    patched.autoSubmitEnabled = defaultVoiceSettings.autoSubmitEnabled;
   }
 
   return patched;

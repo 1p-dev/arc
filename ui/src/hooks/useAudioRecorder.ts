@@ -8,6 +8,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AudioGapDetector } from "@/lib/audio-gap-detector";
 
 export type RecorderPhase = "idle" | "warming" | "recording" | "sending";
 
@@ -38,6 +39,15 @@ export interface StartOptions {
    * chunk from stop() is always delivered so the caller knows the stream ended.
    */
   vadThreshold?: number;
+  /** Detect speech followed by a pause. The enabled callback may change whilst recording. */
+  gapDetection?: {
+    isEnabled: () => boolean;
+    onGap: () => void;
+    silenceMs?: number;
+    minimumSpeechMs?: number;
+    minimumRecordingMs?: number;
+    minimumRms?: number;
+  };
 }
 
 export interface AudioRecorderControls {
@@ -88,6 +98,13 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   const chunkVoicedFramesRef = useRef(0);
   const VAD_MIN_VOICED_FRAMES = 6; // ~100ms at 60fps
 
+  // One-shot gap detector. It observes every recording from the start so the
+  // Auto control can be enabled midway through an utterance without losing the
+  // speech that already happened.
+  const gapDetectorRef = useRef<AudioGapDetector | null>(null);
+  const gapEnabledRef = useRef<(() => boolean) | null>(null);
+  const gapCallbackRef = useRef<(() => void) | null>(null);
+
   // Clean up on unmount
   useEffect(() => {
     return () => {
@@ -120,14 +137,18 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     // Compute RMS over the full buffer (normalised 0..1) for VAD gating.
     // Count how many frames in the current chunk window exceeded the threshold.
     const vadThreshold = vadThresholdRef.current;
-    if (vadThreshold !== null) {
+    const gapDetector = gapDetectorRef.current;
+    if (vadThreshold !== null || gapDetector) {
       let sumSq = 0;
       for (let i = 0; i < data.length; i++) {
         const norm = (data[i] - 128) / 128;
         sumSq += norm * norm;
       }
       const rms = Math.sqrt(sumSq / data.length);
-      if (rms >= vadThreshold) chunkVoicedFramesRef.current++;
+      if (vadThreshold !== null && rms >= vadThreshold) chunkVoicedFramesRef.current++;
+      if (gapDetector?.push(rms, Date.now(), gapEnabledRef.current?.() ?? false)) {
+        gapCallbackRef.current?.();
+      }
     }
 
     for (let i = 0; i < WAVEFORM_BARS; i++) {
@@ -144,7 +165,9 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     }
 
     setWaveform(output);
-    rafRef.current = requestAnimationFrame(updateWaveform);
+    if (analyserRef.current === analyser) {
+      rafRef.current = requestAnimationFrame(updateWaveform);
+    }
   }, []);
 
   const scheduleNextCycle = useCallback(() => {
@@ -227,6 +250,16 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
       ? options.vadThreshold
       : null;
     chunkVoicedFramesRef.current = 0;
+    gapDetectorRef.current = options?.gapDetection
+      ? new AudioGapDetector({
+          silenceMs: options.gapDetection.silenceMs,
+          minimumSpeechMs: options.gapDetection.minimumSpeechMs,
+          minimumRecordingMs: options.gapDetection.minimumRecordingMs,
+          minimumRms: options.gapDetection.minimumRms,
+        })
+      : null;
+    gapEnabledRef.current = options?.gapDetection?.isEnabled ?? null;
+    gapCallbackRef.current = options?.gapDetection?.onGap ?? null;
     setStreaming(useStreaming);
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -292,6 +325,9 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     smoothedRef.current = null;
     streamingRef.current = false;
     onChunkRef.current = null;
+    gapDetectorRef.current = null;
+    gapEnabledRef.current = null;
+    gapCallbackRef.current = null;
     setStreaming(false);
     setPhase("idle");
     setElapsed(0);
@@ -342,6 +378,9 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
         onChunkRef.current = null;
         vadThresholdRef.current = null;
         chunkVoicedFramesRef.current = 0;
+        gapDetectorRef.current = null;
+        gapEnabledRef.current = null;
+        gapCallbackRef.current = null;
         setStreaming(false);
         setWaveform(null);
         if (wasStreaming) {

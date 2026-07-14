@@ -13,6 +13,7 @@ describe("systemForwardingPolicy", () => {
     expect(systemForwardingPolicy("context-overflow").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("run-incomplete").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("resource-pressure").forwardToModel).toBe(true);
+    expect(systemForwardingPolicy("mode-change").forwardToModel).toBe(true);
   });
 });
 

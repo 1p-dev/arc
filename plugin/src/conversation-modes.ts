@@ -1,0 +1,225 @@
+import { randomUUID } from "crypto";
+import * as path from "path";
+
+import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { appendSystemEntry, type AppendSystemEntryResult } from "openclaw/plugin-sdk/system-entry";
+
+import { getStateDir } from "./tools/debug-utils.js";
+
+export const SPEAK_BACK_MODE = "speak-back" as const;
+export const SPEAK_BACK_SKILL = "audio-respond";
+export const SPEAK_BACK_TOOL = "audio_say";
+
+export type ConversationMode = typeof SPEAK_BACK_MODE;
+
+type ActiveModeRecord = {
+  activationId: string;
+  agentId: string;
+  sessionKey: string;
+  pending: boolean;
+};
+
+type ConversationModeState = {
+  speakBackBySession: Map<string, ActiveModeRecord>;
+};
+
+const globalState = globalThis as Record<string, unknown>;
+const modeState: ConversationModeState = (globalState.__g1_conversationModeState as
+  | ConversationModeState
+  | undefined) ?? {
+  speakBackBySession: new Map<string, ActiveModeRecord>(),
+};
+globalState.__g1_conversationModeState = modeState;
+
+const ENABLE_RETRY_DELAYS_MS = [1_000, 3_000, 10_000] as const;
+
+function cleanString(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+function storePathForAgent(agentId: string): string {
+  return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
+}
+
+function getPersistedSpeakBack(agentId: string, sessionKey: string): boolean | undefined {
+  try {
+    const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
+    if (!entry) return undefined;
+    return Boolean(entry.conversationModes?.includes(SPEAK_BACK_MODE));
+  } catch {
+    return undefined;
+  }
+}
+
+async function persistSpeakBackMode(
+  record: ActiveModeRecord,
+  enabled: boolean,
+): Promise<"changed" | "present" | "no-entry"> {
+  let result: "changed" | "present" | "no-entry" = "no-entry";
+  const entry = await SessionStore.update(
+    storePathForAgent(record.agentId),
+    record.sessionKey,
+    async (existing) => {
+      const current = existing.conversationModes ?? [];
+      const isPresent = current.includes(SPEAK_BACK_MODE);
+      if (isPresent === enabled) {
+        result = "present";
+        return null;
+      }
+      result = "changed";
+      return {
+        conversationModes: enabled
+          ? [...current, SPEAK_BACK_MODE]
+          : current.filter((mode) => mode !== SPEAK_BACK_MODE),
+        updatedAt: Date.now(),
+      };
+    },
+  );
+  return entry ? result : "no-entry";
+}
+
+/**
+ * Speak-back is session state. The short-lived global record covers a brand-new
+ * chat before its session row exists; `conversationModes` becomes the durable
+ * source once the first message creates that row.
+ */
+export function isSpeakBackModeActive(agentId: string, sessionKey: string): boolean {
+  if (!agentId || !sessionKey) return false;
+  const pending = modeState.speakBackBySession.get(sessionKey);
+  if (pending?.agentId === agentId && pending.pending) return true;
+  return getPersistedSpeakBack(agentId, sessionKey) === true;
+}
+
+export function getSpeakBackMode(
+  agentId: string,
+  sessionKey: string,
+): {
+  enabled: boolean;
+  activationId?: string;
+} {
+  const pending = modeState.speakBackBySession.get(sessionKey);
+  return {
+    enabled: isSpeakBackModeActive(agentId, sessionKey),
+    ...(pending?.agentId === agentId ? { activationId: pending.activationId } : {}),
+  };
+}
+
+function modeEntryText(enabled: boolean): string {
+  if (enabled) {
+    return (
+      "Speak back is on: replies in this chat will include audio. " +
+      "[e:INSTRUCTIONS] Speak-back mode is active. For every webchat reply, decide the exact " +
+      "wording, call audio_say first with that text, wait for the tool result, then write the " +
+      "same wording as ordinary reply text. Continue until a later mode-change entry says " +
+      "speak-back is off. [/e:INSTRUCTIONS]"
+    );
+  }
+  return (
+    "Speak back is off: replies in this chat will use text unless audio is requested. " +
+    "[e:INSTRUCTIONS] Speak-back mode is inactive. Do not call audio_say automatically; use " +
+    "inline audio only when the operator explicitly asks for it or the answer is genuinely " +
+    "better heard. [/e:INSTRUCTIONS]"
+  );
+}
+
+function appendModeEntry(record: ActiveModeRecord, enabled: boolean): AppendSystemEntryResult {
+  return appendSystemEntry({
+    sessionKey: record.sessionKey,
+    type: "mode-change",
+    severity: "info",
+    text: modeEntryText(enabled),
+    rollupKey: `mode:${SPEAK_BACK_MODE}`,
+    data: {
+      source: "conversation-mode",
+      mode: SPEAK_BACK_MODE,
+      enabled,
+      activationId: record.activationId,
+    },
+    idempotencyKey: `mode:${SPEAK_BACK_MODE}:${enabled ? "on" : "off"}:${record.activationId}`,
+  });
+}
+
+async function materialiseEnabledMode(record: ActiveModeRecord): Promise<boolean> {
+  const stateResult = await persistSpeakBackMode(record, true);
+  if (stateResult === "no-entry") return false;
+  const current = modeState.speakBackBySession.get(record.sessionKey);
+  if (current?.activationId === record.activationId && current.agentId === record.agentId) {
+    current.pending = false;
+  }
+  appendModeEntry(record, true);
+  return true;
+}
+
+function scheduleEnableRetries(record: ActiveModeRecord): void {
+  for (const delayMs of ENABLE_RETRY_DELAYS_MS) {
+    setTimeout(() => {
+      const current = modeState.speakBackBySession.get(record.sessionKey);
+      if (
+        current?.activationId !== record.activationId ||
+        current.agentId !== record.agentId ||
+        !current.pending
+      ) {
+        return;
+      }
+      void materialiseEnabledMode(record);
+    }, delayMs);
+  }
+}
+
+/** Enable or disable the persisted speak-back mode for one conversation. */
+export async function setSpeakBackMode(params: {
+  agentId: string;
+  sessionKey: string;
+  enabled: boolean;
+  activationId?: string;
+}): Promise<{ enabled: boolean; changed: boolean; activationId?: string }> {
+  const agentId = cleanString(params.agentId);
+  const sessionKey = cleanString(params.sessionKey);
+  if (!agentId || !sessionKey) {
+    throw new Error("Provide agentId and sessionKey.");
+  }
+
+  const existing = modeState.speakBackBySession.get(sessionKey);
+  const persisted = getPersistedSpeakBack(agentId, sessionKey);
+  const wasEnabled =
+    persisted === true || (existing?.agentId === agentId && existing.pending === true);
+  const activationId = cleanString(params.activationId) ?? existing?.activationId ?? randomUUID();
+
+  if (params.enabled) {
+    const record: ActiveModeRecord = {
+      activationId,
+      agentId,
+      sessionKey,
+      pending: persisted !== true,
+    };
+    modeState.speakBackBySession.set(sessionKey, record);
+    if (record.pending) {
+      const materialised = await materialiseEnabledMode(record);
+      if (!materialised) scheduleEnableRetries(record);
+    }
+    return { enabled: true, changed: !wasEnabled, activationId };
+  }
+
+  modeState.speakBackBySession.delete(sessionKey);
+  if (!wasEnabled) return { enabled: false, changed: false };
+
+  const record: ActiveModeRecord = { activationId, agentId, sessionKey, pending: false };
+  const stateResult = await persistSpeakBackMode(record, false);
+  if (stateResult !== "no-entry") appendModeEntry(record, false);
+  return { enabled: false, changed: true };
+}
+
+/** Standing prompt line used on the first turn before a new session can persist its mode entry. */
+export function buildConversationModeContext(
+  agentId: string,
+  sessionKey: string,
+): string | undefined {
+  if (!isSpeakBackModeActive(agentId, sessionKey)) return undefined;
+  return [
+    "[Active conversation mode: Speak back]",
+    "Call audio_say first with the exact reply wording, wait for it to finish, then write the same wording as ordinary text.",
+    "The audio-respond skill and audio_say tool are loaded for this mode.",
+  ].join("\n");
+}

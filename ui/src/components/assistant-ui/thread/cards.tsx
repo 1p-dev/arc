@@ -6,6 +6,7 @@ import { useContext, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Activity,
+  AudioLines,
   Bell,
   CheckCircle,
   ChevronDown,
@@ -14,6 +15,7 @@ import {
   ShieldCheck,
   Square,
   Terminal,
+  Volume2,
   X,
 } from "lucide-react";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
@@ -23,6 +25,7 @@ import { isModelFresh } from "@/components/ModelPickerModal";
 import { classifyLLMError, describeLLMError, isProviderSideFailure } from "@/lib/llm-error-classifier";
 import { EasyGatewayOkHeader } from "@/components/chat/EasyGatewayOkHeader";
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
+import { cn } from "@/lib/utils";
 import { MessageCallbacksContext } from "./contexts";
 import { AnimatedCollapse, CopyablePre, useCardExpanded, useStableToggle } from "./disclosure";
 import { MarkdownText } from "./markdown";
@@ -698,6 +701,29 @@ const SystemNoticeStrip = ({
   );
 };
 
+/** Conversation-mode transition shared by live voice and webchat Speak back. */
+const ModeChangeNoticeCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
+  const mode = typeof data?.mode === "string" ? data.mode : "";
+  const enabled = data?.enabled === true;
+  const Icon = mode === "live-voice" ? AudioLines : Volume2;
+  return (
+    <div
+      className={cn(
+        "my-2 flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs",
+        enabled ? "border-l-4 border-l-brand-icon" : "border-l-2 border-l-border",
+      )}
+      role="status"
+      data-conversation-mode={mode || undefined}
+      data-enabled={enabled ? "true" : "false"}
+    >
+      <Icon
+        className={cn("h-4 w-4 shrink-0", enabled ? "text-brand-icon" : "text-muted-foreground")}
+      />
+      <div className="min-w-0 break-words text-foreground/80">{text}</div>
+    </div>
+  );
+};
+
 /** A tool-failure guard stepped in (loop STOP / circuit-breaker abort / auto-load
  *  cap). Rendered as a calm, protective notice — a shield icon and a neutral/blue
  *  accent, deliberately NOT the amber error/abort styling — because the platform
@@ -733,6 +759,9 @@ const GuardedNoticeCard = ({
  *  interventions get the protective GuardedNoticeCard; other notices render a
  *  muted strip. */
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
+  if (system.type === "mode-change") {
+    return <ModeChangeNoticeCard text={text} data={system.data} />;
+  }
   if (SYSTEM_ERROR_TYPES.has(system.type)) {
     const raw = typeof system.data?.rawError === "string" ? (system.data.rawError as string) : text;
     const model = typeof system.data?.model === "string" ? (system.data.model as string) : undefined;

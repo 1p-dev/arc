@@ -1,8 +1,9 @@
 import type { SessionEntry } from "./types.js";
 
 /**
- * `loadedTools` / `loadedSkills` and conversation `todos` are owned by plugin
- * tools and the web UI. Those mutate the fields OUT OF BAND mid-run, through the locked partial-update path
+ * `loadedTools` / `loadedSkills`, `conversationModes`, and conversation
+ * `todos` are owned by plugin tools and the web UI. Those mutate the fields
+ * OUT OF BAND mid-run, through the locked partial-update path
  * (`updateSessionStoreEntry`), which reads the row fresh inside the lock and
  * merges only the changed field.
  *
@@ -36,6 +37,9 @@ export function mergeSessionEntryPreservingLoadState(
   }
   if (existing?.loadedSkills !== undefined) {
     merged.loadedSkills = existing.loadedSkills;
+  }
+  if (existing?.conversationModes !== undefined) {
+    merged.conversationModes = existing.conversationModes;
   }
   if (existing?.todos !== undefined) {
     merged.todos = existing.todos;

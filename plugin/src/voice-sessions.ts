@@ -284,15 +284,14 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
 }
 
 /**
- * Record a call start as an in-stream system entry instructing the LLM to
- * load the voice skill. The skill body is never written into the base prompt
- * (that would mutate the prompt prefix mid-session and bust the provider
- * prompt cache); the model loads it with skills_load and the content arrives
- * as an appended tool result. Shared by every start path (gateway RPC, tunnel
- * control, HTTP). No-ops harmlessly on a fresh voice session whose transcript
- * does not exist yet -- there the first-turn surface context line carries the
- * same instruction (syncVoiceSurface). Callers must skip this for reconnects
- * (a start against a sessionKey the registry already holds).
+ * Record a call start as an in-stream typed mode entry. The active-call
+ * registry force-loads the voice skill for the same lifetime, whilst the
+ * system entry preserves the transition in transcript order for the agent and
+ * UI. Shared by every start path (gateway RPC, tunnel control, HTTP). No-ops
+ * harmlessly on a fresh voice session whose transcript does not exist yet;
+ * there the first-turn surface context carries the live state. Callers must
+ * skip this for reconnects (a start against a sessionKey the registry already
+ * holds).
  *
  * Thin wrapper over the shared surface-presence writer: text, rollup key, and
  * per-call idempotency key are the legacy voice shapes, passed explicitly so
@@ -310,8 +309,15 @@ export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
     event: "attached",
     instanceId: session.callId,
     text: "Voice call started: replies on this session are now spoken aloud.",
+    type: "mode-change",
     rollupKey: "voice:call-started",
-    data: { source: "voice", event: "call-started", callId: session.callId },
+    data: {
+      source: "conversation-mode",
+      mode: "live-voice",
+      enabled: true,
+      event: "call-started",
+      callId: session.callId,
+    },
     // Scoped to instanceId, NOT callId: a restart on the same chat reuses the
     // callId, so a callId-scoped key was deduped against the previous call and
     // no fresh "started" marker was written -- the model then saw only the old
@@ -338,8 +344,15 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
     instanceId: session.callId,
     text:
       "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
+    type: "mode-change",
     rollupKey: "voice:call-ended",
-    data: { source: "voice", event: "call-ended", callId: session.callId },
+    data: {
+      source: "conversation-mode",
+      mode: "live-voice",
+      enabled: false,
+      event: "call-ended",
+      callId: session.callId,
+    },
     idempotencyKey: `voice-end:${session.instanceId}`,
   });
 }

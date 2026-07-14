@@ -1,0 +1,142 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { appendSystemEntry, entries, SessionStore } = vi.hoisted(() => {
+  const entries = new Map<string, Record<string, unknown>>();
+  return {
+    appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "system-1" })),
+    entries,
+    SessionStore: {
+      get: vi.fn((_storePath: string, sessionKey: string) => entries.get(sessionKey)),
+      update: vi.fn(
+        async (
+          _storePath: string,
+          sessionKey: string,
+          update: (entry: Record<string, unknown>) => Promise<Record<string, unknown> | null>,
+        ) => {
+          const existing = entries.get(sessionKey);
+          if (!existing) return null;
+          const patch = await update(existing);
+          if (!patch) return existing;
+          const next = { ...existing, ...patch };
+          entries.set(sessionKey, next);
+          return next;
+        },
+      ),
+    },
+  };
+});
+
+vi.mock("openclaw/plugin-sdk/config-runtime", () => ({ SessionStore }));
+vi.mock("openclaw/plugin-sdk/system-entry", () => ({ appendSystemEntry }));
+vi.mock("../../plugin/src/tools/debug-utils.js", () => ({ getStateDir: () => "/state" }));
+
+import {
+  buildConversationModeContext,
+  getSpeakBackMode,
+  setSpeakBackMode,
+} from "../../plugin/src/conversation-modes.js";
+
+describe("conversation Speak back mode", () => {
+  beforeEach(() => {
+    appendSystemEntry.mockClear();
+    entries.clear();
+    SessionStore.get.mockClear();
+    SessionStore.update.mockClear();
+  });
+
+  it("persists the mode and records a typed transition", async () => {
+    const sessionKey = `agent:main:test-speak-back-${crypto.randomUUID()}`;
+    entries.set(sessionKey, { sessionId: "session-1", updatedAt: 1 });
+    const result = await setSpeakBackMode({
+      agentId: "main",
+      sessionKey,
+      enabled: true,
+      activationId: "activation-1",
+    });
+
+    expect(result).toEqual({ enabled: true, changed: true, activationId: "activation-1" });
+    expect(entries.get(sessionKey)?.conversationModes).toEqual(["speak-back"]);
+    expect(appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey,
+        type: "mode-change",
+        data: expect.objectContaining({
+          source: "conversation-mode",
+          mode: "speak-back",
+          enabled: true,
+        }),
+      }),
+    );
+    expect(buildConversationModeContext("main", sessionKey)).toContain(
+      "Active conversation mode: Speak back",
+    );
+    expect(getSpeakBackMode("main", sessionKey).enabled).toBe(true);
+  });
+
+  it("clears the mode and records the matching off transition", async () => {
+    const sessionKey = `agent:main:test-speak-back-${crypto.randomUUID()}`;
+    entries.set(sessionKey, { sessionId: "session-2", updatedAt: 1 });
+    await setSpeakBackMode({
+      agentId: "main",
+      sessionKey,
+      enabled: true,
+      activationId: "activation-2",
+    });
+    appendSystemEntry.mockClear();
+
+    const result = await setSpeakBackMode({
+      agentId: "main",
+      sessionKey,
+      enabled: false,
+      activationId: "activation-2",
+    });
+
+    expect(result).toEqual({ enabled: false, changed: true });
+    expect(entries.get(sessionKey)?.conversationModes).toEqual([]);
+    expect(appendSystemEntry).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "mode-change",
+        data: expect.objectContaining({ mode: "speak-back", enabled: false }),
+      }),
+    );
+    expect(buildConversationModeContext("main", sessionKey)).toBeUndefined();
+  });
+
+  it("bridges a new chat until its session row can store the mode", async () => {
+    vi.useFakeTimers();
+    const sessionKey = `agent:main:test-speak-back-${crypto.randomUUID()}`;
+
+    try {
+      const result = await setSpeakBackMode({
+        agentId: "main",
+        sessionKey,
+        enabled: true,
+        activationId: "activation-new-chat",
+      });
+
+      expect(result).toEqual({
+        enabled: true,
+        changed: true,
+        activationId: "activation-new-chat",
+      });
+      expect(buildConversationModeContext("main", sessionKey)).toContain(
+        "Active conversation mode: Speak back",
+      );
+      expect(appendSystemEntry).not.toHaveBeenCalled();
+
+      entries.set(sessionKey, { sessionId: "session-new-chat", updatedAt: 1 });
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(entries.get(sessionKey)?.conversationModes).toEqual(["speak-back"]);
+      expect(appendSystemEntry).toHaveBeenCalledTimes(1);
+    } finally {
+      await setSpeakBackMode({
+        agentId: "main",
+        sessionKey,
+        enabled: false,
+        activationId: "activation-new-chat",
+      });
+      vi.useRealTimers();
+    }
+  });
+});

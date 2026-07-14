@@ -24,6 +24,28 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(existing, snapshot).loadedSkills).toEqual(["x"]);
   });
 
+  it("keeps the live conversation modes when a stale snapshot differs", () => {
+    const active = {
+      sessionId: "s1",
+      updatedAt: 2,
+      conversationModes: ["speak-back"],
+    } as SessionEntry;
+    const inactiveSnapshot = {
+      sessionId: "s1",
+      updatedAt: 1,
+      conversationModes: [],
+    } as SessionEntry;
+    expect(
+      mergeSessionEntryPreservingLoadState(active, inactiveSnapshot).conversationModes,
+    ).toEqual(["speak-back"]);
+
+    const inactive = { ...active, conversationModes: [] };
+    const activeSnapshot = { ...inactiveSnapshot, conversationModes: ["speak-back"] };
+    expect(
+      mergeSessionEntryPreservingLoadState(inactive, activeSnapshot).conversationModes,
+    ).toEqual([]);
+  });
+
   it("keeps a live TODO edit when a stale lifecycle snapshot lands", () => {
     const todos = {
       revision: 2,
@@ -185,6 +207,29 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     );
 
     expect(SessionStore.get(storePath, KEY)?.todos).toEqual(todos);
+    expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
+  });
+
+  it("does not let a stale active snapshot re-enable a disabled conversation mode", async () => {
+    await SessionStore.upsert(storePath, KEY, {
+      sessionId: "onboarding",
+      updatedAt: 1,
+      conversationModes: ["speak-back"],
+    } as SessionEntry);
+    const staleActive = SessionStore.get(storePath, KEY)!;
+
+    await SessionStore.update(storePath, KEY, async () => ({
+      conversationModes: [],
+      updatedAt: 2,
+    }));
+
+    await SessionStore.mutate(
+      storePath,
+      KEY,
+      (existing) => ({ ...existing, ...staleActive, updatedAt: 3 }) as SessionEntry,
+    );
+
+    expect(SessionStore.get(storePath, KEY)?.conversationModes).toEqual([]);
     expect(SessionStore.get(storePath, KEY)?.updatedAt).toBe(3);
   });
 

@@ -951,17 +951,17 @@ export function archiveRemovedSessionTranscripts(params: {
 }
 
 /**
- * Names that persisting `next` would DROP from the live row's loadedTools /
- * loadedSkills. Pure data check, no side effects. `tools`/`skills` empty when
- * nothing shrinks. Used by the chokepoint to decide auto-preserve and to log
- * exactly which tools were about to be lost.
+ * Plugin-owned session state that persisting `next` would overwrite. Tools
+ * and skills only need protection when entries are dropped; conversation
+ * modes need protection whenever the live and incoming values differ so a
+ * stale active snapshot cannot re-enable a mode that was just turned off.
  */
-function droppedLoadState(
+function changedPluginSessionState(
   existing: SessionEntry | undefined,
   next: SessionEntry,
-): { tools: string[]; skills: string[] } {
+): { tools: string[]; skills: string[]; modesChanged: boolean } {
   if (!existing) {
-    return { tools: [], skills: [] };
+    return { tools: [], skills: [], modesChanged: false };
   }
   const droppedOf = (field: "loadedTools" | "loadedSkills"): string[] => {
     const before = existing[field];
@@ -972,19 +972,18 @@ function droppedLoadState(
     const afterSet = new Set(Array.isArray(after) ? after : []);
     return before.filter((name) => !afterSet.has(name));
   };
-  return { tools: droppedOf("loadedTools"), skills: droppedOf("loadedSkills") };
-}
-
-/**
- * True when persisting `next` against `existing` would drop one or more
- * loadedTools / loadedSkills entries.
- */
-function loadStateWouldShrink(
-  existing: SessionEntry | undefined,
-  next: SessionEntry,
-): boolean {
-  const { tools, skills } = droppedLoadState(existing, next);
-  return tools.length > 0 || skills.length > 0;
+  const liveModes = existing.conversationModes;
+  const incomingModes = next.conversationModes;
+  const modesChanged =
+    liveModes !== undefined &&
+    (incomingModes === undefined ||
+      liveModes.length !== incomingModes.length ||
+      liveModes.some((mode, index) => mode !== incomingModes[index]));
+  return {
+    tools: droppedOf("loadedTools"),
+    skills: droppedOf("loadedSkills"),
+    modesChanged,
+  };
 }
 
 async function persistResolvedSessionEntry(params: {
@@ -992,21 +991,21 @@ async function persistResolvedSessionEntry(params: {
   resolved: { normalizedKey: string; existing?: SessionEntry | undefined; legacyKeys: string[] };
   next: SessionEntry;
   /**
-   * Whether this write is ALLOWED to shrink loadedTools / loadedSkills.
+   * Whether this write is ALLOWED to change plugin-owned session state.
    *
    *   false (default) -- AUTO-PRESERVE. This is the chokepoint safety net
    *                      (round-5, 2026-06-23). Every full-value writer
    *                      (`upsertSessionStoreEntry`, `mutateSessionStoreEntry`)
    *                      and every patch-merger funnels through here; if the
-   *                      write would drop a loaded tool/skill, the live row's
-   *                      load state is merged back in and an "auto-preserved"
+   *                      write would overwrite protected plugin state, the
+   *                      live row's state is merged back in and an "auto-preserved"
    *                      WARN fires. Rounds 1-4 tried to fix this per-writer or
    *                      one level up at upsert -- the clobber kept coming
    *                      through a different path (the live repro 2026-06-23
    *                      came through `mutateSessionStoreEntry`, bypassing the
    *                      round-4 upsert-level guard entirely). The chokepoint
    *                      is the only place that sees ALL writes.
-   *   true            -- The caller INTENDS to change load state: the
+   *   true            -- The caller INTENDS to change plugin state: the
    *                      partial-update path (`updateSessionStoreEntry`, used
    *                      by tools_load / skills_load to unload a tool) and
    *                      explicit resets (`preserveLoadState: false`). Persist
@@ -1016,11 +1015,11 @@ async function persistResolvedSessionEntry(params: {
 }): Promise<SessionEntry> {
   let next = params.next;
   if (!params.allowLoadStateShrink) {
-    const dropped = droppedLoadState(params.resolved.existing, next);
-    if (dropped.tools.length > 0 || dropped.skills.length > 0) {
-      // A writer that did NOT declare intent to change load state is about
-      // to drop a loaded tool/skill -- the lost-update clobber. Merge the
-      // live row's load state back in so a tool loaded mid-run survives this
+    const changed = changedPluginSessionState(params.resolved.existing, next);
+    if (changed.tools.length > 0 || changed.skills.length > 0 || changed.modesChanged) {
+      // A writer that did NOT declare intent to change plugin state is about
+      // to overwrite live state with a stale snapshot. Merge the live row's
+      // protected fields back in so a mid-run change survives this
       // write. The async lock boundary truncates the synchronous stack, so a
       // stack trace here only shows store-internal frames; the per-tool drop
       // list below is the actionable signal (it's what let us diagnose the
@@ -1030,8 +1029,9 @@ async function persistResolvedSessionEntry(params: {
       next = mergeSessionEntryPreservingLoadState(params.resolved.existing, next);
       console.warn(
         `[loadedTools-clobber-guard] auto-preserved load state key=${params.resolved.normalizedKey} ` +
-          `tools[-${dropped.tools.join(",") || "·"}] skills[-${dropped.skills.join(",") || "·"}] ` +
-          `— a full-value writer would have dropped these; rescued at the chokepoint. ` +
+          `tools[-${changed.tools.join(",") || "·"}] skills[-${changed.skills.join(",") || "·"}] ` +
+          `modes[${changed.modesChanged ? "changed" : "·"}] ` +
+          `- a full-value writer would have overwritten live state; rescued at the chokepoint. ` +
           `An intentional reset must route through updateSessionStoreEntry or pass preserveLoadState: false.`,
       );
     }
@@ -1185,7 +1185,12 @@ export async function updateSessionStoreEntry(params: {
     // unload, so allow it -- otherwise the chokepoint would auto-revert the
     // unload. (A patch that doesn't mention loadedTools never shrinks it;
     // mergeSessionEntry keeps the existing field.)
-    return await persistResolvedSessionEntry({ storePath, resolved, next, allowLoadStateShrink: true });
+    return await persistResolvedSessionEntry({
+      storePath,
+      resolved,
+      next,
+      allowLoadStateShrink: true,
+    });
   });
 }
 

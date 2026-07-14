@@ -208,6 +208,11 @@ export type SessionEntry = {
    * this list). Mutated by `skills_load`.
    */
   loadedSkills?: string[];
+  /**
+   * G1 fork extension: conversation modes enabled for this session. Modes are
+   * gateway state, separate from the skills and tools they make available.
+   */
+  conversationModes?: string[];
   /** G1 fork: conversation-scoped TODOs, agent-managed and read-only in the UI. */
   todos?: {
     revision: number;

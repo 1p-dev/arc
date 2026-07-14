@@ -27,6 +27,7 @@ import { getEffectiveToolsConfig } from "./prompt-config.js";
 import type { PromptConfig } from "./prompt-config.js";
 import { getTool, listTools } from "./tool-registry.js";
 import { getStateDir } from "./tools/debug-utils.js";
+import { isSpeakBackModeActive, SPEAK_BACK_TOOL } from "./conversation-modes.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -191,7 +192,8 @@ export function resolveToolVisibility(
   }
   const baseSet = new Set(baseNames);
   const loadedExtra = loaded.filter((n) => !baseSet.has(n)).sort();
-  const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra]);
+  const modeForced = isSpeakBackModeActive(agentId, sessionKey) ? [SPEAK_BACK_TOOL] : [];
+  const forceLoadedNames = new Set<string>([...baseNames, ...loadedExtra, ...modeForced]);
 
   const hintedNames = new Set(
     effective.hinted.filter((n) => !forceLoadedNames.has(n)),

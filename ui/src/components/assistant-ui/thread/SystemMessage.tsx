@@ -2,7 +2,7 @@
 // here: the compaction boundary marker (`__openclaw.kind:"compaction"`), drawn
 // as a divider; mid-conversation model switches (`kind:"model_change"`) and
 // effort switches (`kind:"thinking_level_change"`), drawn as wavy dividers;
-// and system entries (`kind:"system"` -- errors, limits, restarts, notices),
+// and system entries (`kind:"system"` -- errors, limits, modes, notices),
 // drawn as a SystemNoticeCard. Any other system message renders nothing,
 // preserving the prior "system messages are hidden" behaviour.
 

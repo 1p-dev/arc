@@ -26,6 +26,7 @@ import { buildForceLoadedSection, buildHintedSection } from "../skills-prompt-bu
 import { detectPromptSource } from "../prompt-source.js";
 import { resolveGatewayChannelForPrompt } from "../session-key-channel.js";
 import { buildSurfaceContext } from "../surface-presence.js";
+import { buildConversationModeContext } from "../conversation-modes.js";
 import { buildForgeSessionDirective, isForgeSession } from "../forge-directive.js";
 import { buildFlowEditorDirective, isFlowEditorSession } from "../flow-editor-directive.js";
 import { consumeNotFoundWarning } from "../tool-not-found-tracker.js";
@@ -243,6 +244,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
     // attach/detach transitions, so the prompt prefix stays stable between
     // them. See planning/surface-presence.md.
     const surfaceContext = buildSurfaceContext(sessionKey, isFirstTurn);
+    const conversationModeContext = buildConversationModeContext(agentId, sessionKey);
 
     // Easy identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -411,14 +413,10 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // Missing skills (e.g. `channel-discord` if not authored yet) degrade
       // silently — readSkillContent returns empty and the loop skips.
       try {
-        // Voice is deliberately NOT auto-force-loaded here. Injecting
-        // channel-voice into the base prompt mutates the prompt prefix when a
-        // call starts or ends mid-session (busting the provider prompt cache
-        // both ways). Instead the LLM is *instructed* to load the skill
-        // in-stream: the call-start system entry (voice.session.start) and
-        // the first-turn voice context line both say to `skills_load`
-        // channel-voice, so the skill body arrives as an appended tool
-        // result and the prefix stays byte-stable.
+        // Voice is deliberately excluded from channel-name inference here.
+        // Its active-call registry owns the exact lifetime and force-loads
+        // channel-voice through resolveSkillVisibility, including webchat
+        // sessions that enter and leave a live call without changing keys.
         const channelSkillNames: string[] = promptSource === "webchat"
           ? // Webchat also rides the site-assist behaviour skill by default:
             // panel messages carry a "Site context" block (operator URL,
@@ -636,6 +634,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         componentVersionsSection, // ## Component versions (live, cached in-process)
         bootstrapBlock,      // ROLE.md, USER.md, AGENTS.md, memory dumps
         surfaceContext,
+        conversationModeContext,
         updatesDirective,
         preloadDirective,
         imageIntentDirective,
@@ -658,6 +657,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
         updateGateDirective,
         customPrepend,
         surfaceContext,
+        conversationModeContext,
         updatesDirective,
         skillsPrompt,
         toolsPrompt,
@@ -839,7 +839,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
 
     // Legacy fallback: merge skills + job context + custom text. Channel guidance
     // ships via auto-force-loaded `channel-*` skills in skillsPrompt.
-    const parts = [customPrepend, surfaceContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
+    const parts = [customPrepend, surfaceContext, conversationModeContext, updatesDirective, skillsPrompt, systemPaths, componentVersionsSection, preloadDirective, sandboxKnowledge, jobContext?.appendSystemContext, customAppend].filter(Boolean);
     if (parts.length > 0) {
       return { appendSystemContext: parts.join("\n\n") };
     }

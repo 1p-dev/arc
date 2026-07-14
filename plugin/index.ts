@@ -29,6 +29,7 @@ import { registerJobRpcs } from "./src/rpc/job.js";
 import { registerAgentManagementRpcs } from "./src/rpc/agent-management.js";
 import { installVoiceTunnelAndRpcs } from "./src/rpc/voice.js";
 import { installSurfaceRpcs } from "./src/rpc/surface.js";
+import { installConversationModeRpcs } from "./src/rpc/conversation-mode.js";
 import { registerOnboardRpcs } from "./src/rpc/onboard.js";
 import { registerChatRpcs } from "./src/rpc/chat.js";
 import { registerSessionIndexRpcs } from "./src/rpc/session-index.js";
@@ -458,6 +459,9 @@ const teamOrchestration = {
     // attach/refresh/detach here; feeds the standing [Active surfaces: ...]
     // prompt line. See src/surface-presence.ts + planning/surface-presence.md.
     installSurfaceRpcs(api);
+
+    // Session-scoped interaction modes such as webchat speak-back.
+    installConversationModeRpcs(api);
 
     registerSiteSettingsRpc(api, stateDir);
 
