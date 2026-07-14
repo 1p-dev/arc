@@ -13,7 +13,12 @@ import remarkGfm from "remark-gfm";
 import mime from "mime";
 import { useGateway } from "@/gateway/hooks";
 import FileViewer from "@/components/workspace/FileViewer";
-import { CompactAudio, getOrCreatePersistentAudio } from "@/components/chat/AudioMessagePart";
+import {
+  cancelPendingAudioPlayback,
+  CompactAudio,
+  getOrCreatePersistentAudio,
+  playAudioWithOutputPrime,
+} from "@/components/chat/AudioMessagePart";
 import { bumpRender } from "@/lib/render-debug";
 import { ChatAudioAutoplayTargetContext } from "@/lib/chat-audio-autoplay";
 
@@ -369,9 +374,12 @@ const autoplayCoordinator: AutoplayCoordinator = {
     if (!winner.paused) {
       winner.pause();
     }
+    cancelPendingAudioPlayback(winner);
     try { winner.currentTime = 0; } catch { /* may throw if not seekable yet */ }
 
-    winner.play().catch(() => { /* browser policy blocked -- play button is the fallback */ });
+    void playAudioWithOutputPrime(winner).catch(() => {
+      /* browser policy blocked -- play button is the fallback */
+    });
   },
 };
 

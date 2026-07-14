@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 import { CompactAudio } from "@/components/chat/AudioMessagePart";
@@ -17,6 +17,7 @@ vi.mock("@/gateway/hooks", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -35,7 +36,30 @@ describe("assistant audio rendering", () => {
     expect(container.querySelector("audio")).toBe(audio);
   });
 
-  it("uses a speaker button and expands the native controls without a player title", () => {
+  it("primes the audio output before speaker-button playback", async () => {
+    const source = {
+      buffer: null as AudioBuffer | null,
+      connect: vi.fn(),
+      onended: null as ((event: Event) => void) | null,
+      start: vi.fn(),
+      stop: vi.fn(),
+    };
+    class MockAudioContext {
+      static instance: MockAudioContext | null = null;
+
+      state: AudioContextState = "suspended";
+      sampleRate = 48_000;
+      destination = {} as AudioDestinationNode;
+      createBuffer = vi.fn(() => ({} as AudioBuffer));
+      createBufferSource = vi.fn(() => source as unknown as AudioBufferSourceNode);
+      resume = vi.fn(async () => { this.state = "running"; });
+      suspend = vi.fn(async () => { this.state = "suspended"; });
+
+      constructor() {
+        MockAudioContext.instance = this;
+      }
+    }
+    vi.stubGlobal("AudioContext", MockAudioContext);
     const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     const { container } = render(
       <CompactAudio
@@ -58,7 +82,13 @@ describe("assistant audio rendering", () => {
     expect(audio).toHaveProperty("controls", true);
 
     fireEvent.click(playButton);
-    expect(play).toHaveBeenCalledOnce();
+    await waitFor(() => expect(source.start).toHaveBeenCalledOnce());
+    expect(MockAudioContext.instance!.resume).toHaveBeenCalledOnce();
+    expect(MockAudioContext.instance!.createBuffer).toHaveBeenCalledWith(1, 12_000, 48_000);
+    expect(play).not.toHaveBeenCalled();
+
+    source.onended?.(new Event("ended"));
+    await waitFor(() => expect(play).toHaveBeenCalledOnce());
 
     fireEvent.play(audio!);
     expect(screen.getByRole("button", { name: "Pause voice reply" })).toHaveClass(

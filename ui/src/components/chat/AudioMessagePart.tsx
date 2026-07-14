@@ -33,6 +33,95 @@ import { cn } from "@/lib/utils";
  *  Persists across React unmount/remount cycles so the browser only
  *  loads each audio file once. */
 const audioElementCache = new Map<string, HTMLAudioElement>();
+const AUDIO_OUTPUT_PRIME_SECONDS = 0.25;
+const AUDIO_CONTEXT_SUSPEND_DELAY_MS = 1_000;
+
+type PendingAudioPrime = {
+  cancelled: boolean;
+  source: AudioBufferSourceNode | null;
+};
+
+const pendingAudioPrimes = new Map<HTMLAudioElement, PendingAudioPrime>();
+let sharedAudioContext: AudioContext | null = null;
+let audioContextSuspendTimer: number | null = null;
+
+function getSharedAudioContext(): AudioContext | null {
+  try {
+    const AudioContextClass = window.AudioContext
+      ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioContextClass) return null;
+    if (!sharedAudioContext || sharedAudioContext.state === "closed") {
+      sharedAudioContext = new AudioContextClass({ latencyHint: "interactive" });
+    }
+    return sharedAudioContext;
+  } catch {
+    return null;
+  }
+}
+
+function scheduleAudioContextSuspend(context: AudioContext): void {
+  if (audioContextSuspendTimer !== null) window.clearTimeout(audioContextSuspendTimer);
+  audioContextSuspendTimer = window.setTimeout(() => {
+    audioContextSuspendTimer = null;
+    if (pendingAudioPrimes.size === 0 && context.state === "running") {
+      void context.suspend().catch(() => { /* best-effort resource release */ });
+    }
+  }, AUDIO_CONTEXT_SUSPEND_DELAY_MS);
+}
+
+export function cancelPendingAudioPlayback(el: HTMLAudioElement): boolean {
+  const pending = pendingAudioPrimes.get(el);
+  if (!pending) return false;
+  pending.cancelled = true;
+  pendingAudioPrimes.delete(el);
+  try { pending.source?.stop(); } catch { /* source may already have ended */ }
+  return true;
+}
+
+/**
+ * Render a short zeroed buffer before starting the media element. This opens a
+ * sleeping OS audio endpoint before the clip's first spoken sample reaches it.
+ * If Web Audio cannot start (for example because of autoplay policy), preserve
+ * the existing behaviour by falling back to HTMLMediaElement.play().
+ */
+export async function playAudioWithOutputPrime(el: HTMLAudioElement): Promise<void> {
+  cancelPendingAudioPlayback(el);
+  const pending: PendingAudioPrime = { cancelled: false, source: null };
+  pendingAudioPrimes.set(el, pending);
+
+  const context = getSharedAudioContext();
+  try {
+    if (context) {
+      try {
+        if (audioContextSuspendTimer !== null) {
+          window.clearTimeout(audioContextSuspendTimer);
+          audioContextSuspendTimer = null;
+        }
+        if (context.state === "suspended") await context.resume();
+        if (context.state === "running" && !pending.cancelled) {
+          const frameCount = Math.ceil(context.sampleRate * AUDIO_OUTPUT_PRIME_SECONDS);
+          const source = context.createBufferSource();
+          source.buffer = context.createBuffer(1, frameCount, context.sampleRate);
+          source.connect(context.destination);
+          pending.source = source;
+          await new Promise<void>((resolve) => {
+            source.onended = () => resolve();
+            source.start();
+          });
+        }
+      } catch {
+        // Direct media playback below retains the old path when priming fails.
+      }
+    }
+
+    if (pendingAudioPrimes.get(el) === pending) pendingAudioPrimes.delete(el);
+    if (pending.cancelled) return;
+    await el.play();
+  } finally {
+    if (pendingAudioPrimes.get(el) === pending) pendingAudioPrimes.delete(el);
+    if (context) scheduleAudioContextSuspend(context);
+  }
+}
 
 /** Look up (or create) the persistent audio element for this src. */
 export function getOrCreatePersistentAudio(src: string): HTMLAudioElement {
@@ -129,12 +218,15 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
       }
 
       for (const other of audioElementCache.values()) {
-        if (other !== el && !other.paused) other.pause();
+        if (other === el) continue;
+        cancelPendingAudioPlayback(other);
+        if (!other.paused) other.pause();
       }
       if (el.ended) {
         try { el.currentTime = 0; } catch { /* media may not be seekable yet */ }
       }
-      el.play().catch(() => setPlayingSrc(null));
+      if (cancelPendingAudioPlayback(el)) return;
+      void playAudioWithOutputPrime(el).catch(() => setPlayingSrc(null));
     }, [src]);
 
     // Forwarded refs receive the canonical cached audio element, rather than
