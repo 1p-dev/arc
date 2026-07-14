@@ -88,8 +88,10 @@ interface ChatArtifactWorkspaceProps {
   composerExtra?: ReactNode;
   placeholder?: string;
   centerOnEmpty?: boolean;
-  /** True while the session's history is still being fetched (gates the chat skeleton). */
+  /** True while the session's history is still being fetched (gates the chat loader). */
   historyLoading?: boolean;
+  /** Route-level loading start, retained while the chat runtime mounts. */
+  historyLoadingStartedAt?: number;
   centerFooter?: ReactNode;
   className?: string;
   onNewChat?: () => void;
@@ -330,6 +332,7 @@ function ChatArtifactWorkspaceView({
   placeholder,
   centerOnEmpty,
   historyLoading,
+  historyLoadingStartedAt,
   centerFooter,
   className,
   onNewChat,
@@ -365,6 +368,7 @@ function ChatArtifactWorkspaceView({
   placeholder?: string;
   centerOnEmpty?: boolean;
   historyLoading?: boolean;
+  historyLoadingStartedAt?: number;
   centerFooter?: ReactNode;
   className?: string;
   onNewChat?: () => void;
@@ -1596,6 +1600,7 @@ function ChatArtifactWorkspaceView({
                     placeholder={placeholder}
                     centerOnEmpty={centerOnEmpty}
                     historyLoading={historyLoading}
+                    historyLoadingStartedAt={historyLoadingStartedAt}
                     centerFooter={centerFooter}
                     onArtifactOpen={openArtifact}
                     onWorkspaceOpen={handleWorkspaceOpen}
@@ -1635,6 +1640,7 @@ function ChatArtifactWorkspaceView({
                       placeholder={placeholder}
                       centerOnEmpty={centerOnEmpty}
                       historyLoading={historyLoading}
+                      historyLoadingStartedAt={historyLoadingStartedAt}
                       centerFooter={centerFooter}
                       onArtifactOpen={openArtifact}
                       onWorkspaceOpen={handleWorkspaceOpen}
@@ -1737,6 +1743,7 @@ export default function ChatArtifactWorkspace({
   placeholder,
   centerOnEmpty,
   historyLoading,
+  historyLoadingStartedAt,
   centerFooter,
   className,
   onNewChat,
@@ -1854,6 +1861,7 @@ export default function ChatArtifactWorkspace({
         placeholder={placeholder}
         centerOnEmpty={centerOnEmpty}
         historyLoading={historyLoading}
+        historyLoadingStartedAt={historyLoadingStartedAt}
         centerFooter={centerFooter}
         className={className}
         onNewChat={onNewChat}

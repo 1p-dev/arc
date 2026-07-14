@@ -11,6 +11,7 @@ import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
 import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
+import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useMessageWindow, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -57,7 +58,6 @@ const BounceAssistantMessage = withBounceIn(AssistantMessage);
 // run our own lock at this distance. Bump it up to make the lock stickier; drop
 // it to let go sooner.
 const SCROLL_LOCK_PX = 300;
-const CHAT_SKELETON_DELAY_MS = 300;
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -66,26 +66,6 @@ function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void })
     return () => onChange(false);
   }, [onChange]);
   return null;
-}
-
-function ChatSkeleton() {
-  return (
-    <div className="w-full max-w-[720px] mx-auto space-y-5 p-4 animate-pulse">
-      {/* User bubble */}
-      <div className="flex justify-end">
-        <div className="bg-muted rounded-lg px-4 py-2.5 max-w-[65%] space-y-1.5">
-          <div className="h-3 bg-muted-foreground/10 rounded w-48" />
-          <div className="h-3 bg-muted-foreground/10 rounded w-32" />
-        </div>
-      </div>
-      {/* Assistant block */}
-      <div className="space-y-2">
-        <div className="h-3 bg-muted-foreground/10 rounded w-72" />
-        <div className="h-3 bg-muted-foreground/10 rounded w-56" />
-        <div className="h-3 bg-muted-foreground/10 rounded w-64" />
-      </div>
-    </div>
-  );
 }
 
 /** Quiet empty-state hint for an opened session that has finished loading and
@@ -129,10 +109,11 @@ interface ThreadProps {
   artifactStreaming?: boolean;
   /** When true, vertically centre the composer when the thread has no messages. */
   centerOnEmpty?: boolean;
-  /** True while the session's history is still being fetched. Gates the loading
-   *  skeleton on an opened session: skeleton shows while loading, then drops to
-   *  a quiet empty state once the fetch confirms the session has no messages. */
+  /** True while the session's history is still being fetched. Gates the opened
+   *  chat loader, then drops to a quiet empty state if history is confirmed empty. */
   historyLoading?: boolean;
+  /** Route-level start time so the one-second loader delay survives remounts. */
+  historyLoadingStartedAt?: number;
   /** Content rendered below the composer when centered (e.g. a chat-history link). */
   centerFooter?: ReactNode;
   /** System-notice discriminators this stream hides (matched against a
@@ -415,6 +396,7 @@ const Thread = ({
   artifactStreaming,
   centerOnEmpty,
   historyLoading,
+  historyLoadingStartedAt,
   centerFooter,
   hiddenSystemNotices,
   onVoiceCall,
@@ -444,18 +426,6 @@ const Thread = ({
     findCurrentAssistantReplyId(s.thread.messages),
   );
   const [threadRevealed, setThreadRevealed] = useState(false);
-
-  // Delayed settle skeleton: only if the thread is still hidden 300ms after
-  // content arrived (a genuinely slow settle). Fast loads -- now the norm since
-  // the double-load is fixed -- never show it, so it can't flash or jump. When
-  // it does show it fades in. Gated on messageCount>0 so empty sessions show
-  // the "no messages" hint, not a skeleton.
-  const [showSettleSkeleton, setShowSettleSkeleton] = useState(false);
-  useEffect(() => {
-    if (threadRevealed || messageCount === 0) { setShowSettleSkeleton(false); return; }
-    const t = setTimeout(() => setShowSettleSkeleton(true), CHAT_SKELETON_DELAY_MS);
-    return () => clearTimeout(t);
-  }, [threadRevealed, messageCount]);
 
   // Arm only after the initial bottom pin settles. Once armed, approaching the
   // top widens the local window and then pages older history from the server.
@@ -496,19 +466,15 @@ const Thread = ({
     !!historyLoading ||
     isLoadingHistory ||
     (messageCount === 0 && loadedHistoryMessageCount > 0);
-  const skeletonPending = historyPending || threadIsRunning;
-  const [showLoadingSkeleton, setShowLoadingSkeleton] = useState(false);
-  useEffect(() => {
-    if (!skeletonPending) {
-      setShowLoadingSkeleton(false);
-      return;
-    }
-    const timer = setTimeout(
-      () => setShowLoadingSkeleton(true),
-      CHAT_SKELETON_DELAY_MS,
-    );
-    return () => clearTimeout(timer);
-  }, [skeletonPending]);
+  // Keep an opened chat blank while history hands off into the hidden settling
+  // thread. The boolean remains true across that handoff, so the shared loader
+  // has one continuous delay rather than restarting when messages arrive.
+  const openedChatPending =
+    Boolean(voiceSessionKey) &&
+    !centered &&
+    !threadRevealed &&
+    (historyPending || messageCount > 0);
+  const emptyStatePending = historyPending || threadIsRunning;
 
   // When scrolling to a specific message, suppress the viewport's default
   // scroll-to-bottom behaviour so they don't fight each other.
@@ -852,13 +818,11 @@ const Thread = ({
           {topRight}
         </div>
       )}
-      {/* Settle skeleton -- only for a slow settle (>300ms), faded in, absolute
-          so it never affects layout. The content underneath is already laid out
-          at opacity 0; this just covers the brief hidden window without a jump. */}
-      {!centered && messageCount > 0 && !threadRevealed && showSettleSkeleton && (
-        <div className="absolute inset-x-0 top-12 bottom-24 z-[5] overflow-hidden pointer-events-none animate-[fade-in-soft_100ms_ease-out_both]" aria-hidden>
-          <ChatSkeleton />
-        </div>
+      {openedChatPending && (
+        <OpenedChatLoadingState
+          overlay
+          startedAt={historyLoadingStartedAt}
+        />
       )}
       {loadingOlder && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-[5] flex justify-center animate-[fade-in-soft_150ms_ease-out_300ms_both]" aria-hidden>
@@ -896,15 +860,11 @@ const Thread = ({
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
           {/* During a voice call the orb is the surface. An opened session
-              stays blank while its history is unconfirmed, shows a skeleton
-              only after 300ms, and shows the empty hint only after useChatSync
-              confirms that the authoritative message count is zero. */}
+              stays blank while its history is unconfirmed. Its overlay shows
+              the Easy loader only after one second; the empty hint waits for
+              useChatSync to confirm that the message count is zero. */}
           {voiceMode ? null : !centered && voiceSessionKey ? (
-            skeletonPending ? (
-              showLoadingSkeleton ? <ChatSkeleton /> : null
-            ) : (
-              emptySessionHint
-            )
+            emptyStatePending ? null : emptySessionHint
           ) : (
             welcomeMessage ?? emptySessionHint
           )}

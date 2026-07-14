@@ -21,7 +21,7 @@ import { useGatewayStatus } from "@/gateway/hooks";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
 import type { AgentEntry } from "@/monitors/agents";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
-import { NewChatPageSkeleton } from "@/components/chat-home/NewChatPageSkeleton";
+import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 
 
@@ -882,6 +882,19 @@ export default function Dashboard() {
   // (e.g. "agent/triage/aa/abc-123" <-> "agent:triage:aa:abc-123").
   const sessionKeyFromPath = isSessionPath ? chatSegments.join(":") : null;
   const newChatAgentId = !isSessionPath && chatSegments.length === 1 ? chatSegments[0] : null;
+  const openedChatLoadClockRef = useRef({
+    key: sessionKeyFromPath,
+    startedAt: Date.now(),
+  });
+  if (openedChatLoadClockRef.current.key !== sessionKeyFromPath) {
+    openedChatLoadClockRef.current = {
+      key: sessionKeyFromPath,
+      startedAt: Date.now(),
+    };
+  }
+  const openedChatLoadingStartedAt = sessionKeyFromPath
+    ? openedChatLoadClockRef.current.startedAt
+    : undefined;
 
   // Always start with a blank chat unless arriving via /chat/... deep link
   useEffect(() => {
@@ -1319,6 +1332,7 @@ export default function Dashboard() {
           autoSendMessage={flowAutoSend ?? welcomeAutoSend ?? kickoffAutoSend}
           centerOnEmpty={!sessionKeyFromPath && !isMobile}
           historyLoading={historyLoading}
+          historyLoadingStartedAt={openedChatLoadingStartedAt}
           welcomeMessage={
             isForgeSession ? null : flowEditTarget ? (
               <div className="w-full max-w-[795px] mx-auto px-3 pb-6">
@@ -1423,7 +1437,10 @@ export default function Dashboard() {
           placeholder={isForgeSession ? "Write to the forge..." : flowEditTarget ? "Edit this flow..." : `Ask ${name} something...`}
         />
       ) : agentsLoading ? (
-        <NewChatPageSkeleton />
+        <ChatPageLoadingState
+          openedChat={Boolean(sessionKeyFromPath)}
+          startedAt={openedChatLoadingStartedAt}
+        />
       ) : (
         <div className="flex items-center justify-center flex-1 text-sm text-muted-foreground">
           No agents available
