@@ -14,6 +14,7 @@ import type { WorkspaceBootstrapFile } from "../../agents/workspace.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
 import { buildTtsSystemPromptHint } from "../../tts/tts.js";
 import type { HandleCommandsParams } from "./commands-types.js";
+import { resolveSessionProjectSkillsContext } from "../../projects/skill-context.js";
 
 export type CommandsSystemPromptBundle = {
   systemPrompt: string;
@@ -28,6 +29,11 @@ export async function resolveCommandsSystemPromptBundle(
   params: HandleCommandsParams,
 ): Promise<CommandsSystemPromptBundle> {
   const workspaceDir = params.workspaceDir;
+  const projectSkills = resolveSessionProjectSkillsContext({
+    cfg: params.cfg,
+    sessionKey: params.sessionKey,
+    agentId: params.agentId,
+  });
   const { bootstrapFiles, contextFiles: injectedFiles } = await resolveBootstrapContextForRun({
     workspaceDir,
     config: params.cfg,
@@ -40,6 +46,7 @@ export async function resolveCommandsSystemPromptBundle(
         config: params.cfg,
         eligibility: { remote: getRemoteSkillEligibility() },
         snapshotVersion: getSkillsSnapshotVersion(workspaceDir),
+        projectSkillsDir: projectSkills?.skillsDir,
       });
     } catch {
       return { prompt: "", skills: [], resolvedSkills: [] };

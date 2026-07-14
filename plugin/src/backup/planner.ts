@@ -6,6 +6,10 @@ import type {
   MasterManifestV2,
   ProjectEntityType,
 } from "./manifest.js";
+import {
+  parseProjectSkillEntityId,
+  projectSkillEntityId,
+} from "openclaw/plugin-sdk/projects";
 
 export type ProjectMappingProposal = {
   sourceProjectId: string;
@@ -43,10 +47,15 @@ export type PlannedMembership = {
 };
 
 export type ImportWarning = {
-  code: "missing_dependency" | "unmapped_project" | "skipped_dependency";
+  code:
+    | "missing_dependency"
+    | "unmapped_project"
+    | "skipped_dependency"
+    | "duplicate_target";
   entityKey?: string;
   dependencyKey?: string;
   sourceProjectId?: string;
+  targetId?: string;
   blocking: boolean;
 };
 
@@ -198,11 +207,26 @@ export function buildImportPlan(input: {
   for (const key of orderedKeys) {
     const entity = entityByKey.get(key)!;
     const existingId = input.existingEntityIdByKey?.[key];
+    let defaultTargetId = entity.id;
+    if (entity.type === "projectSkill") {
+      const source = parseProjectSkillEntityId(entity.id);
+      const targetProjectId = input.projectIdMap[source.projectId];
+      if (!targetProjectId) {
+        warnings.push({
+          code: "unmapped_project",
+          sourceProjectId: source.projectId,
+          entityKey: key,
+          blocking: true,
+        });
+      } else {
+        defaultTargetId = projectSkillEntityId({ ...source, projectId: targetProjectId });
+      }
+    }
     const resolution = input.resolutions?.[key] ?? {
       operation: existingId ? "keep" : "create",
-      targetId: existingId ?? entity.id,
+      targetId: existingId ?? defaultTargetId,
     };
-    const targetId = resolution.targetId ?? existingId ?? entity.id;
+    const targetId = resolution.targetId ?? existingId ?? defaultTargetId;
     entityIdMap[key] = targetId;
     entities.push({
       sourceKey: key,
@@ -213,6 +237,28 @@ export function buildImportPlan(input: {
       addedBy: dependencyReasons.has(key) ? "dependency" : "selection",
       ...(dependencyReasons.has(key) ? { dependencyReason: dependencyReasons.get(key) } : {}),
     });
+  }
+
+  const projectSkillWriterByTarget = new Map<string, string>();
+  for (const entity of entities) {
+    if (
+      entity.type !== "projectSkill" ||
+      (entity.operation !== "create" && entity.operation !== "overwrite")
+    ) {
+      continue;
+    }
+    const priorSourceKey = projectSkillWriterByTarget.get(entity.targetId);
+    if (priorSourceKey && priorSourceKey !== entity.sourceKey) {
+      warnings.push({
+        code: "duplicate_target",
+        entityKey: entity.sourceKey,
+        dependencyKey: priorSourceKey,
+        targetId: entity.targetId,
+        blocking: true,
+      });
+      continue;
+    }
+    projectSkillWriterByTarget.set(entity.targetId, entity.sourceKey);
   }
 
   const plannedByKey = new Map(entities.map((entity) => [entity.sourceKey, entity]));

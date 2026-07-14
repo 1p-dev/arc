@@ -41,6 +41,10 @@ import { installImportedProjectAvatar } from "../project-avatars.js";
 import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 import { splitFlowId } from "./pack.js";
 import {
+  parseProjectSkillEntityId,
+  projectSkillEntityId,
+} from "openclaw/plugin-sdk/projects";
+import {
   createImport,
   getImport,
   updateImportStatus,
@@ -220,6 +224,15 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   const schemaVersionOk = isSupportedBackupSchemaVersion(master.schemaVersion);
   const platformVersionOk = true; // permissive for v1
 
+  const projectMappings = isMasterManifestV2(master)
+    ? proposeProjectMappings(master.projects, listProjects(), DEFAULT_PROJECT_ID)
+    : [];
+  const previewProjectIdMap = Object.fromEntries(
+    projectMappings.flatMap((mapping) =>
+      mapping.targetProjectId ? [[mapping.sourceProjectId, mapping.targetProjectId]] : []
+    ),
+  );
+
   // 4. Build diff.
   const presentIds = new Set(
     master.entities.map((e) => `${e.type}:${e.id}`),
@@ -243,7 +256,15 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       continue;
     }
     const applier = getApplier(entity.type);
-    const action = applier.exists(entity.id) ? "collision" : "new";
+    let previewTargetId = entity.id;
+    if (entity.type === "projectSkill") {
+      const source = parseProjectSkillEntityId(entity.id);
+      const targetProjectId = previewProjectIdMap[source.projectId];
+      if (targetProjectId) {
+        previewTargetId = projectSkillEntityId({ ...source, projectId: targetProjectId });
+      }
+    }
+    const action = applier.exists(previewTargetId) ? "collision" : "new";
     // Missing deps: any dep not present in the export itself that also
     // does not exist live.
     const missing: string[] = [];
@@ -273,9 +294,6 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     entities: diff.length,
   });
 
-  const projectMappings = isMasterManifestV2(master)
-    ? proposeProjectMappings(master.projects, listProjects(), DEFAULT_PROJECT_ID)
-    : [];
   const requiresTargetProject = master.schemaVersion === 1 && master.entities.some(
     (entity) => ["agent", "workspace", "job", "flow"].includes(entity.type),
   );
@@ -386,12 +404,54 @@ export async function applyImport(
     targetEntityId: string;
     mode: "add" | "set";
   }> = [];
+  const projectInputs = plan && v2Master
+    ? (() => {
+        const usedSourceProjectIds = new Set(
+          plan.memberships.map((membership) => membership.sourceProjectId),
+        );
+        for (const entity of plan.entities) {
+          if (entity.type !== "projectSkill" || entity.operation === "skip") continue;
+          usedSourceProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
+        }
+        return v2Master.projects
+          .filter((source) => usedSourceProjectIds.has(source.sourceId))
+          .map((source) => {
+            const targetId = plan.projectIdMap[source.sourceId];
+            if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
+            return {
+              targetId,
+              name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
+              description: source.description,
+              avatar: source.avatar ?? (source.icon
+                ? { kind: "icon" as const, value: `lucide:${source.icon}` }
+                : { kind: "default" as const }),
+              create: getProject(targetId) === null,
+            };
+          });
+      })()
+    : [];
 
   try {
     // Inside the try so a BEGIN failure (e.g. a stray open transaction) lands in
     // the catch and the import goes to "failed" rather than being stranded at
     // "applying".
     db.exec("BEGIN");
+    if (plan && v2Master && projectInputs.length > 0) {
+      for (const projectInput of projectInputs) {
+        if (!projectInput.create || projectInput.avatar.kind !== "image") continue;
+        const source = v2Master.projects.find((project) =>
+          plan.projectIdMap[project.sourceId] === projectInput.targetId
+        );
+        if (!source?.avatarAsset) throw new Error("project avatar asset is missing");
+        fsUndo.push(await installImportedProjectAvatar(
+          join(stagingDir, source.avatarAsset.path),
+          projectInput.targetId,
+        ));
+      }
+      // Create/map project containers before project-owned filesystem entities.
+      applyProjectGraph({ projects: projectInputs, memberships: [] });
+      projectGraphApplied = true;
+    }
     const entityByKey = new Map(master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]));
     const entitiesToApply = plan
       ? plan.entities.flatMap((planned) => {
@@ -439,33 +499,8 @@ export async function applyImport(
       }
     }
     if (plan && v2Master) {
-      const usedSourceProjectIds = new Set(plan.memberships.map((membership) => membership.sourceProjectId));
-      const projectInputs = v2Master.projects.filter((source) => usedSourceProjectIds.has(source.sourceId)).map((source) => {
-        const targetId = plan.projectIdMap[source.sourceId];
-        if (!targetId) throw new Error(`source project is not mapped: ${source.sourceId}`);
-        return {
-          targetId,
-          name: resolution.projectCreateNames?.[source.sourceId]?.trim() || source.name,
-          description: source.description,
-          avatar: source.avatar ?? (source.icon
-            ? { kind: "icon" as const, value: `lucide:${source.icon}` }
-            : { kind: "default" as const }),
-          create: getProject(targetId) === null,
-        };
-      });
-      for (const projectInput of projectInputs) {
-        if (!projectInput.create || projectInput.avatar.kind !== "image") continue;
-        const source = v2Master.projects.find((project) =>
-          plan.projectIdMap[project.sourceId] === projectInput.targetId
-        );
-        if (!source?.avatarAsset) throw new Error("project avatar asset is missing");
-        fsUndo.push(await installImportedProjectAvatar(
-          join(stagingDir, source.avatarAsset.path),
-          projectInput.targetId,
-        ));
-      }
       applyProjectGraph({
-        projects: projectInputs,
+        projects: projectInputs.map((project) => ({ ...project, create: false })),
         memberships: plan.memberships.map((membership) => ({
           targetProjectId: membership.targetProjectId,
           entityType: membership.entityType,
@@ -473,7 +508,7 @@ export async function applyImport(
           mode: membership.mode,
         })),
       });
-      projectGraphApplied = true;
+      if (projectInputs.length > 0 || plan.memberships.length > 0) projectGraphApplied = true;
     } else if (resolution.targetProjectId && v1Memberships.length > 0) {
       const target = getProject(resolution.targetProjectId);
       if (!target) throw new Error(`target project not found: ${resolution.targetProjectId}`);
@@ -600,14 +635,24 @@ function buildPlanForApply(
   for (const entity of master.entities) {
     const key = `${entity.type}:${entity.id}`;
     let targetId = requestedMap[key]?.trim() || entity.id;
-    if (entity.type === "flow" && !requestedMap[key]) {
+    if (entity.type === "projectSkill") {
+      const source = parseProjectSkillEntityId(entity.id);
+      const targetProjectId = projectIdMap[source.projectId];
+      const mappedTarget = targetProjectId
+        ? projectSkillEntityId({ ...source, projectId: targetProjectId })
+        : entity.id;
+      if (requestedMap[key]?.trim() && requestedMap[key]!.trim() !== mappedTarget) {
+        throw new Error(`project skill target is derived from its project mapping: ${key}`);
+      }
+      targetId = mappedTarget;
+    } else if (entity.type === "flow" && !requestedMap[key]) {
       const sourceFlow = splitFlowId(entity.id);
       const targetWorkspaceId = requestedMap[`workspace:${sourceFlow.workspaceId}`]?.trim()
         || sourceFlow.workspaceId;
       targetId = `${targetWorkspaceId}::${sourceFlow.flowName}`;
     }
     if (!targetId) throw new Error(`target entity id is required: ${key}`);
-    if (targetId !== entity.id && !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask"].includes(entity.type)) {
+    if (targetId !== entity.id && !["agent", "workspace", "job", "flow", "flowProvider", "scheduledTask", "projectSkill"].includes(entity.type)) {
       throw new Error(`copy/reference rewriting is not supported for ${key}`);
     }
     requestedTargetIdByKey[key] = targetId;

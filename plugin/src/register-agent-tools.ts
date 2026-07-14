@@ -83,6 +83,8 @@ import { createProjectSessionsTool } from "./tools/project-sessions.js";
 import { createProjectGetTool } from "./tools/project-get.js";
 import { createProjectCurrentTool } from "./tools/project-current.js";
 import { createProjectAdminTool } from "./tools/project-admin.js";
+import { createProjectSkillsTool } from "./tools/project-skills.js";
+import { createProjectSkillsAdminTool } from "./tools/project-skills-admin.js";
 import {
   createMemorySystemDeleteTool,
   createMemorySystemListTool,
@@ -334,6 +336,8 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createProjectAdminTool());
   api.registerTool((ctx: any) => createProjectMembershipTool(ctx.sessionKey));
   api.registerTool(() => createProjectSessionsTool());
+  api.registerTool((ctx: any) => createProjectSkillsTool(ctx.sessionKey));
+  api.registerTool((ctx: any) => createProjectSkillsAdminTool(ctx.sessionKey));
   api.registerTool((_ctx: any) => createWorkspaceListTool());
   api.registerTool((_ctx: any) => createWorkspaceGetTool());
   api.registerTool((_ctx: any) => createWorkspaceDeleteTool());
@@ -395,7 +399,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool((ctx: any) => createSessionDigestTool(ctx.sessionKey));
 
   // --- Skills search & refresh ---
-  api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId));
+  api.registerTool((ctx: any) => createSkillsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createSkillsLoadTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   // Jailed variant: workspace-only skill loading for sandboxed agents. Gated by
   // the SANDBOX_BUILTINS floor (non-sandbox agents never have it in their allow).
@@ -453,7 +457,7 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   api.registerTool(() => createFoldRelocateTool());
 
   // --- Flowdown linting ---
-  api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir));
+  api.registerTool((ctx: any) => createFlowdownLintTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createFlowdownCheckCapabilitiesTool(ctx.workspaceDir));
   api.registerTool((ctx: any) => createFlowdownScanScriptsTool(ctx.workspaceDir));
 

@@ -11,6 +11,7 @@
 import { getDb, sqlParams } from "./db.js";
 import { FoldClient, getFoldClient, isFoldConfigured, type FoldProject } from "./tools/fold-client.js";
 import { listMemorySystems } from "./memory-systems.js";
+import { projectMembershipSet } from "./projects.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -242,7 +243,7 @@ export function getAgentSourceIds(agentId: string): string[] {
  * its context_source id so context_search fans out across them without the
  * operator hand-adding sources. Best-effort: never throws.
  */
-export function getAgentMemorySystemSourceIds(agentId: string): string[] {
+export function getAgentMemorySystemSourceIds(agentId: string, projectId?: string): string[] {
   let systems: ReturnType<typeof listMemorySystems>;
   try {
     systems = listMemorySystems();
@@ -250,9 +251,18 @@ export function getAgentMemorySystemSourceIds(agentId: string): string[] {
     return [];
   }
   if (systems.length === 0) return [];
+  let projectMemoryIds: Set<string> | undefined;
+  if (projectId) {
+    try {
+      projectMemoryIds = projectMembershipSet(projectId, "memory");
+    } catch {
+      return [];
+    }
+  }
   const sources = listSources();
   const out: string[] = [];
   for (const sys of systems) {
+    if (projectMemoryIds && !projectMemoryIds.has(sys.slug)) continue;
     const isOwner = sys.access_json.owners.includes(agentId);
     const named = sys.access_json.agents[agentId];
     const searchDefault = isOwner || named?.s === true;

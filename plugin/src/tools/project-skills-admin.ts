@@ -1,0 +1,153 @@
+import {
+  copyProjectSkill,
+  createProjectSkill,
+  deleteProjectSkillPermanently,
+  getSessionProjectId,
+  moveProjectSkill,
+  resolveProjectIdByIdOrName,
+  restoreTrashedProjectSkill,
+  setProjectSkillVisibility,
+  trashProjectSkill,
+  updateProjectSkill,
+  type ProjectSkillFileInput,
+  type ProjectSkillLibrary,
+  type ProjectSkillRef,
+  type ProjectSkillVisibility,
+} from "../projects.js";
+
+function required(value: unknown, code: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(code);
+  return value.trim();
+}
+
+function library(value: unknown, fallback: ProjectSkillLibrary = "skills"): ProjectSkillLibrary {
+  if (value == null || value === "") return fallback;
+  if (value === "skills" || value === "skill-data") return value;
+  throw new Error("invalid_project_skill_library");
+}
+
+function resolveProject(value: unknown, sessionKey?: string): string {
+  if (typeof value === "string" && value.trim()) return resolveProjectIdByIdOrName(value.trim());
+  if (!sessionKey) throw new Error("project_or_session_required");
+  return getSessionProjectId(sessionKey);
+}
+
+function files(value: unknown): ProjectSkillFileInput[] {
+  if (!Array.isArray(value) || value.length === 0) throw new Error("project_skill_files_required");
+  return value.map((item) => {
+    const raw = item as { path?: unknown; content?: unknown; encoding?: unknown };
+    const filePath = required(raw.path, "project_skill_file_path_required");
+    if (typeof raw.content !== "string") throw new Error("project_skill_file_content_required");
+    const content = raw.content;
+    if (raw.encoding != null && raw.encoding !== "utf8" && raw.encoding !== "base64") {
+      throw new Error("invalid_project_skill_file_encoding");
+    }
+    return {
+      filePath,
+      content: raw.encoding === "base64" ? Buffer.from(content, "base64") : content,
+    };
+  });
+}
+
+function ref(raw: Record<string, unknown>, sessionKey?: string): ProjectSkillRef {
+  return {
+    projectId: resolveProject(raw.project, sessionKey),
+    library: library(raw.library),
+    name: required(raw.skill, "project_skill_name_required"),
+  };
+}
+
+function destinationRef(raw: Record<string, unknown>): ProjectSkillRef {
+  return {
+    projectId: resolveProject(required(raw.destination_project, "destination_project_required")),
+    library: library(raw.destination_library, library(raw.library)),
+    name: typeof raw.destination_skill === "string" && raw.destination_skill.trim()
+      ? raw.destination_skill.trim()
+      : required(raw.skill, "project_skill_name_required"),
+  };
+}
+
+function result(value: unknown) {
+  return { content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] };
+}
+
+export function createProjectSkillsAdminTool(sessionKey?: string) {
+  return {
+    name: "project_skills_admin",
+    label: "Manage Project Skills",
+    description:
+      "Operator-only project skill lifecycle management: create, update, copy, move, change visibility, trash, restore, or permanently delete. Omit project to use the current chat project. Project skill names cannot shadow protected nano-* skills.",
+    parameters: {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: {
+          type: "string",
+          enum: ["create", "update", "copy", "move", "set_visibility", "trash", "restore", "delete_permanently"],
+        },
+        project: { type: "string", description: "Source project id/name. Defaults to this chat's project." },
+        skill: { type: "string", description: "Source skill name." },
+        library: { type: "string", enum: ["skills", "skill-data"] },
+        files: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["path", "content"],
+            properties: {
+              path: { type: "string" },
+              content: { type: "string" },
+              encoding: { type: "string", enum: ["utf8", "base64"] },
+            },
+          },
+          description: "Complete replacement bundle for create/update. Must include SKILL.md.",
+        },
+        visibility: { type: "string", enum: ["force", "hint", "search", "routed"] },
+        destination_project: { type: "string" },
+        destination_skill: { type: "string" },
+        destination_library: { type: "string", enum: ["skills", "skill-data"] },
+        trash_id: { type: "string" },
+      },
+    },
+    async execute(_id: string, raw: Record<string, unknown>) {
+      try {
+        const action = required(raw.action, "project_skill_action_required");
+        if (action === "restore") {
+          const trashId = required(raw.trash_id, "project_skill_trash_id_required");
+          const destination = raw.destination_project || raw.destination_skill || raw.destination_library
+            ? destinationRef(raw)
+            : undefined;
+          return result({ skill: await restoreTrashedProjectSkill({ trashId, destination }) });
+        }
+
+        const source = ref(raw, sessionKey);
+        if (action === "create" || action === "update") {
+          const mutate = action === "create" ? createProjectSkill : updateProjectSkill;
+          return result({ skill: await mutate({ ...source, files: files(raw.files) }) });
+        }
+        if (action === "copy" || action === "move") {
+          const mutate = action === "copy" ? copyProjectSkill : moveProjectSkill;
+          return result({ skill: await mutate({ source, destination: destinationRef(raw) }) });
+        }
+        if (action === "set_visibility") {
+          const visibility = required(raw.visibility, "project_skill_visibility_required") as ProjectSkillVisibility;
+          return result({ config: await setProjectSkillVisibility({
+            projectId: source.projectId,
+            name: source.name,
+            visibility,
+          }) });
+        }
+        if (action === "trash") return result({ trash: await trashProjectSkill(source) });
+        if (action === "delete_permanently") {
+          await deleteProjectSkillPermanently(source);
+          return result({ deleted: source });
+        }
+        throw new Error("invalid_project_skill_action");
+      } catch (error) {
+        return {
+          ...result({ ok: false, error: error instanceof Error ? error.message : String(error) }),
+          isError: true,
+        };
+      }
+    },
+  };
+}

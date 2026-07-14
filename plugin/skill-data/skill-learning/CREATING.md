@@ -19,8 +19,16 @@ Pull from several of these, then distil *our* way of doing it.
 
 ## Where a finished skill goes
 
-- **This workspace only:** `<workspace>/skills/<name>/`.
+- **This project:** the active project's skill library. Use this for initiative-specific process, terminology, business rules or knowledge that every agent in the project should share. A project skill overrides a same-named workspace, role, shared or bundled skill for that project.
+- **This agent's workspace:** `<workspace>/skills/<name>/`. This is the normal home for the agent's generally reusable craft, preferences and working methods across projects.
 - **Shared across this instance's agents:** the instance `custom-skills/` directory — every agent gets it, and it survives redeploys, unlike the bundled `~/.openclaw/skills/`.
+
+Choose scope by asking who should carry the behaviour. If it is about *how this
+agent generally works*, keep it with the agent. If it is about *how this project
+works*, put it in the project even when one agent discovered it. Use shared
+scope only for behaviour that genuinely belongs to every agent and project.
+Do not duplicate one skill across scopes as a substitute for choosing. Use the
+project skill tools rather than constructing its state-directory path.
 
 Run the security scan (`scan_skill.py`, from `skill-marketplace`) before it lands, then call `skills_refresh`.
 

@@ -11,13 +11,14 @@ Delete the project container only after its chats and resources have an explicit
 
 - Use `project_list` and `project_get` from `project-set` to identify the project and inspect its supported resource types.
 - Use `project_membership`, `project_sessions` and `project_admin` from `project-admin-set` for operator-authorised changes. Run `project_sessions` with `dry_run` before moving batches of chats.
+- Use `project_skills` to inventory the project-owned skill libraries. Use `project_skills_admin` to move, copy, trash or permanently delete them through the supported lifecycle.
 - Use the resource's own supported delete tool only when the confirmed plan says to destroy that resource permanently. Never substitute raw SQLite or filesystem edits.
 
 If `project-admin-set` is unavailable, prepare the review with the read tools you have, state what remains uninspected, and ask the operator-facing main agent to continue. Do not work around the policy.
 
 ## Required workflow
 
-1. Inspect every supported resource type, all project chats and each resource's other project memberships. Treat page counts as hints, not the inventory.
+1. Inspect every supported resource type, all project chats, both project skill libraries and each resource's other project memberships. Treat page counts as hints, not the inventory.
 2. Produce a numbered, itemised proposal. Give every chat and resource exactly one outcome:
    - migrate to a named destination project;
    - unlink only from this project because it remains shared elsewhere;
@@ -28,4 +29,4 @@ If `project-admin-set` is unavailable, prepare the review with the read tools yo
 5. Execute only confirmed outcomes, in small verifiable batches. Inspect after each batch. Delete the empty project container last with `project_admin`.
 6. Report an audit summary: what moved, was unlinked, was preserved, was permanently deleted, or failed.
 
-Deleting the container moves any remaining chats and true membership orphans to Default Project. Treat that as a safety fallback, not as the migration plan.
+Deleting the container moves any remaining chats and true membership orphans to Default Project. Project-owned skill content blocks container deletion until it has been moved, trashed or permanently deleted. Treat the membership fallback as a safety net, not as the migration plan.

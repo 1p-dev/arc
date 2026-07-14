@@ -17,15 +17,16 @@
  *
  * 2. Direct-write route (skill notes):
  *    `skill` + `lesson` -> append to that skill's NOTES.md. The only route
- *    where save_memory has side effects. Notes live in one of exactly two
- *    homes (see ../skill-notes.ts), picked by `scope`:
- *      - "shared" (default): ~/.openclaw/custom-skills/<skill>/NOTES.md --
+ *    where save_memory has side effects. Notes follow the resolved skill by
+ *    default and may be directed with `scope`:
+ *      - "project": next to a project-owned skill's SKILL.md.
+ *      - "shared": ~/.openclaw/custom-skills/<skill>/NOTES.md --
  *        instance-shared, every agent's loads surface it.
  *      - "agent": <workspace>/skills/<skill>/NOTES.md -- private to the
  *        calling agent's workspace.
- *    The destination folder is created on demand and holds only the
- *    NOTES.md -- the skill body is never copied. Notes are never written
- *    next to deploy-managed skills (global/role/skill-data dirs) any more.
+ *    Lower-scope note folders are created on demand and hold only NOTES.md;
+ *    project notes live inside the existing project skill bundle. Notes are
+ *    never written next to deploy-managed global/role/skill-data directories.
  *    `lesson` alone (no skill, no target) is refused — the v1
  *    engram/memory.md fallback is gone.
  */
@@ -33,7 +34,8 @@
 import * as path from "path";
 import { clearFailures } from "../turn-failures.js";
 import { isAgentSandboxed } from "../agent-sandbox.js";
-import { resolveSkill } from "../skill-resolution.js";
+import { appendProjectSkillNote } from "../projects.js";
+import { resolveSkillWithContext } from "../skill-resolution.js";
 import {
   appendSkillNote,
   readSkillNoteSources,
@@ -79,7 +81,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
     label: "Save Memory",
     description:
       "Save a learning. Two destinations:\n" +
-      "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Writes directly. `scope: \"agent\"` when the lesson only concerns your own experience/domain; `\"shared\"` (default) for common knowledge. Not sure? Shared.\n" +
+      "- `{ skill, lesson }` — appends one line to that skill's NOTES.md. Project-owned skills always use their project bundle; other skills default to shared notes and may use agent scope.\n" +
       "- `{ target_slug }` — returns that memory system's READ.md + WRITE.md + root path. You then write the file yourself with `write` / `workspace_write_file` following WRITE.md's filing rules.\n" +
       "- `{}` — list memory systems you can write to.\n\n" +
       "`{ lesson }` alone is refused — pick `skill` or `target_slug`.",
@@ -108,9 +110,9 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
         },
         scope: {
           type: "string",
-          enum: ["shared", "agent"],
+          enum: ["shared", "agent", "project"],
           description:
-            "Optional, skill-notes route only. \"agent\" — lesson is specific to your own experience/domain (your workspace folder). \"shared\" (default) — common knowledge, every agent sees it. If not sure, use shared.",
+            "Optional, skill-notes route only. Project-owned skills require \"project\" and default to it. Other skills default to \"shared\" and may use \"agent\". Explicit \"project\" requires a project-owned skill in this chat's project.",
         },
       },
     },
@@ -157,36 +159,65 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
           if (lessonRaw.length > 1200) {
             return err("invalid_lesson", "lesson too long -- keep it to one or two sentences (max 1200 chars)");
           }
-          if (scopeRaw && scopeRaw !== "shared" && scopeRaw !== "agent") {
-            return err("invalid_scope", `scope must be "shared" or "agent" (got "${scopeRaw}").`);
+          if (scopeRaw && !["shared", "agent", "project"].includes(scopeRaw)) {
+            return err("invalid_scope", `scope must be "shared", "agent" or "project" (got "${scopeRaw}").`);
           }
-          const scope = scopeRaw === "agent" ? "agent" : "shared";
-          if (scope === "agent" && !workspaceDir) {
-            return err("no_workspace", "This agent has no workspace, so `scope: \"agent\"` has nowhere to write. Use the default shared scope instead.");
-          }
-          // Resolution is a typo guard only -- the skill must exist somewhere,
-          // but the note is written to the scope's notes home, NOT next to the
-          // resolved SKILL.md (deploy-managed dirs are never written to).
-          const resolved = await resolveSkill(skillName, workspaceDir, agentId);
+          const resolved = await resolveSkillWithContext(skillName, {
+            workspaceDir,
+            agentId,
+            sessionKey,
+          });
           if (!resolved) {
             return err(
               "skill_not_found",
               `skill '${skillName}' not resolvable. Use skills_search to find the exact name, or drop \`skill\` and use \`target_slug\` to file this in a memory system instead.`,
             );
           }
+          const scope = scopeRaw || (resolved.projectId ? "project" : "shared");
+          if (resolved.projectId && scope !== "project") {
+            return err(
+              "project_skill_scope_required",
+              `skill '${skillName}' belongs to this project, so its notes must stay in the project bundle. Omit scope or use scope: "project".`,
+            );
+          }
+          if (scope === "agent" && !workspaceDir) {
+            return err("no_workspace", "This agent has no workspace, so `scope: \"agent\"` has nowhere to write. Use the default scope instead.");
+          }
+          if (scope === "project" && !resolved.projectId) {
+            return err(
+              "project_skill_required",
+              `skill '${skillName}' resolves outside this project. Create or copy it into the project before writing project-scoped notes.`,
+            );
+          }
           const workspaceSkillDir = resolved.source === "workspace" ? resolved.dir : undefined;
-          const destDir = scope === "agent"
-            ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
-            : sharedSkillNotesDir(skillName);
-          // Dedup against BOTH homes so the same lesson never ends up in each
-          // (loads surface both files, so a second copy adds nothing but noise).
-          const other = await readSkillNoteSources(skillName, { workspaceDir, workspaceSkillDir });
+          const destDir = scope === "project"
+            ? resolved.dir
+            : scope === "agent"
+              ? userSkillNotesDir(skillName, workspaceDir as string, workspaceSkillDir)
+              : sharedSkillNotesDir(skillName);
           const skillEntry = `- ${formatFriendlyDate(now)} [${kind}] ${lessonRaw}`;
-          const result = await appendSkillNote(destDir, skillEntry, [
-            scope === "agent" ? other.shared : other.user,
-          ]);
+          const result: { written: boolean; reason?: string; path?: string } = scope === "project"
+            ? await appendProjectSkillNote({
+                projectId: resolved.projectId!,
+                library: resolved.projectLibrary!,
+                name: skillName,
+                entry: skillEntry,
+              })
+            : await (async () => {
+                const other = await readSkillNoteSources(skillName, {
+                  workspaceDir,
+                  workspaceSkillDir,
+                });
+                return await appendSkillNote(destDir, skillEntry, [
+                  scope === "agent" ? other.shared : other.user,
+                ]);
+              })();
           if (sessionKey) clearFailures(sessionKey);
-          const scopeLabel = scope === "agent" ? "your workspace folder" : "the shared skills folder";
+          const scopeLabel = scope === "project"
+            ? "the project skill"
+            : scope === "agent"
+              ? "your workspace folder"
+              : "the shared skills folder";
           if (!result.written) {
             console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} skipped=${result.reason}`);
             return {
@@ -194,9 +225,9 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
               target: "skill_notes",
               skill: skillName,
               scope,
-              path: result.path,
+              ...(result.path ? { path: result.path } : {}),
               entry: skillEntry,
-              message: `Skipped: a near-identical lesson is already in ${skillName}'s notes (either home). If you really meant to record a distinct lesson, phrase it differently (the dedup compares lesson tokens, not exact strings).`,
+              message: `Skipped: a near-identical lesson is already in ${skillName}'s applicable notes. If you meant to record a distinct lesson, phrase it differently (dedup compares lesson tokens, not exact strings).`,
             };
           }
           console.log(`[memory-systems] save_memory agent=${agentId} skill=${skillName} scope=${scope} bytes=${skillEntry.length}`);
@@ -205,7 +236,7 @@ export function createSaveMemoryTool(workspaceDir?: string, sessionKey?: string,
             target: "skill_notes",
             skill: skillName,
             scope,
-            path: result.path,
+            ...(result.path ? { path: result.path } : {}),
             entry: skillEntry,
             message: `Saved to ${skillName}/NOTES.md in ${scopeLabel}. Future skills_load calls for '${skillName}' will surface this lesson under the skill-notes sections.`,
           };

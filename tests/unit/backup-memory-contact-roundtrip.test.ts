@@ -190,7 +190,7 @@ async function stageExport(record: ExportRecord): Promise<{
   return { importId: importRecord.id, staging };
 }
 
-describe("Memory Space and contact-list backup V2", () => {
+describe("Memory Space and contact-list backup", () => {
   it("round-trips portable content, disconnects Fold, and restores project links", async () => {
     await installProjectAvatarImage(DEFAULT_PROJECT_ID, PROJECT_WEBP);
     const record = await runExport();
@@ -224,7 +224,7 @@ describe("Memory Space and contact-list backup V2", () => {
       .run(...sqlParams(targetWorkspaceRoot, "workspace-research"));
 
     const diff = await previewImport(importId);
-    expect(diff.schemaVersion).toBe(2);
+    expect(diff.schemaVersion).toBe(3);
     expect(diff.projectMappings).toEqual([
       expect.objectContaining({
         sourceProjectId: DEFAULT_PROJECT_ID,

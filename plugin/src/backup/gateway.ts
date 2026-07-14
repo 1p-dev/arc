@@ -158,7 +158,9 @@ export function registerBackupGatewayMethods(
       validateExportScope(scope, { [selectionKey]: "all" } as Selection);
       const graph = captureExportProjectGraph(scope);
       const eligible = scope.kind === "global" ? undefined : eligibleIdsByEntityType(graph)[type];
-      const items = await listEntityCandidates(type);
+      const items = await listEntityCandidates(type, {
+        projectIds: graph.projects.map((project) => project.sourceId),
+      });
       respond(true, { items: eligible ? items.filter((item) => eligible.has(item.id)) : items });
     } catch (err) {
       respond(false, undefined, {

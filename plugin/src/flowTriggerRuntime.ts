@@ -294,6 +294,7 @@ export async function fireCompiledTrigger(
     payload: Record<string, unknown>;
     trigger?: Record<string, unknown>;
     agentId?: string;
+    projectId?: string;
   },
 ): Promise<{
   ok: boolean;
@@ -336,6 +337,7 @@ export async function fireCompiledTrigger(
     const run = await startArtifactRun({
       workspaceId: subscription.workspaceId,
       flowName: subscription.flowName,
+      projectId: params.projectId,
       flowPath: subscription.flowPath,
       artifact: build.artifact,
       shape: build.shape,

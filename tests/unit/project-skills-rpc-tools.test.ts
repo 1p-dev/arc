@@ -1,0 +1,168 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+  appendSystemEntry: vi.fn(),
+}));
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { createProjectSkill } from "../../easyclaw/src/plugin-sdk/projects.js";
+import { createProject, setSessionProjectId } from "../../plugin/src/projects.js";
+import { registerSkillsRpcs } from "../../plugin/src/rpc/skills.js";
+import { createProjectSkillsTool } from "../../plugin/src/tools/project-skills.js";
+import { createProjectSkillsAdminTool } from "../../plugin/src/tools/project-skills-admin.js";
+import { createSkillsLoadTool } from "../../plugin/src/tools/skills-load.js";
+import { createSkillsSearchTool } from "../../plugin/src/tools/skills-search.js";
+
+let directory: string;
+let previousStateDir: string | undefined;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "project-skills-rpc-"));
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = join(directory, "state");
+  setEasyDbPathForTests(join(directory, "easy.db"));
+});
+
+afterEach(() => {
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function body(name: string): string {
+  return `---\nname: ${name}\ndescription: Test skill.\n---\n\n# ${name}\n`;
+}
+
+describe("project skill RPCs and tools", () => {
+  it("pages metadata, previews through project scope, and mutates visibility/trash", async () => {
+    const project = createProject({ name: "RPC project" });
+    for (const name of ["alpha-skill", "beta-skill"]) {
+      await createProjectSkill({
+        projectId: project.id,
+        library: "skills",
+        name,
+        files: [{ filePath: "SKILL.md", content: body(name) }],
+      });
+    }
+    const methods = new Map<string, (request: any) => Promise<void>>();
+    registerSkillsRpcs({
+      logger: { info() {}, warn() {}, error() {} },
+      registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
+        methods.set(name, handler);
+      },
+    } as any);
+    const call = async (method: string, params: Record<string, unknown>) => {
+      let response: { ok: boolean; payload: any } | undefined;
+      await methods.get(method)!({
+        params,
+        respond(ok: boolean, payload: any) { response = { ok, payload }; },
+      });
+      return response!;
+    };
+
+    expect(await call("project.skills.list", { projectId: project.id, limit: 1 }))
+      .toMatchObject({ ok: true, payload: { items: [{ name: "alpha-skill" }], nextCursor: "1" } });
+    expect(await call("project.skills.list", { projectId: project.id, query: "beta" }))
+      .toMatchObject({ ok: true, payload: { items: [{ name: "beta-skill" }], nextCursor: null } });
+    const searchResponse = await call("skills.search", {
+      query: "alpha",
+      projectId: project.id,
+      agentId: "main",
+    });
+    expect(searchResponse).toMatchObject({
+      ok: true,
+      payload: {
+        results: [expect.objectContaining({
+          name: "alpha-skill",
+          description: "Test skill.",
+          source: "project",
+          projectId: project.id,
+          library: "skills",
+        })],
+      },
+    });
+    expect(searchResponse.payload.results[0]).not.toHaveProperty("path");
+    expect(JSON.stringify(searchResponse.payload.results[0])).not.toContain(process.env.OPENCLAW_STATE_DIR);
+    const fileListResponse = await call("skills.files", {
+      name: "alpha-skill",
+      scope: { kind: "project", projectId: project.id, library: "skills" },
+    });
+    expect(fileListResponse).toMatchObject({
+      ok: true,
+      payload: { files: [expect.objectContaining({ path: "SKILL.md" })] },
+    });
+    expect(fileListResponse.payload).not.toHaveProperty("dir");
+    expect(await call("skills.files", {
+      name: "alpha-skill",
+      path: "SKILL.md",
+      scope: { kind: "project", projectId: project.id, library: "skills" },
+    })).toMatchObject({ ok: true, payload: { encoding: "utf8", content: expect.stringContaining("alpha-skill") } });
+    expect(await call("project.skills.visibility", {
+      projectId: project.id,
+      name: "alpha-skill",
+      visibility: "force",
+    })).toMatchObject({ ok: true, payload: { skill: { visibility: "force" } } });
+    expect((await call("project.skills.trash", {
+      projectId: project.id,
+      library: "skills",
+      name: "beta-skill",
+    })).ok).toBe(true);
+  });
+
+  it("exposes safe metadata to ordinary agents and full lifecycle to project admins", async () => {
+    const project = createProject({ name: "Tool project" });
+    const sessionKey = "agent:main:aa:project-skills-tool";
+    setSessionProjectId(sessionKey, project.id);
+    const admin = createProjectSkillsAdminTool(sessionKey);
+    const created = await admin.execute("create", {
+      action: "create",
+      skill: "agent-created",
+      library: "skills",
+      files: [{ path: "SKILL.md", content: body("agent-created") }],
+    });
+    expect(created).not.toMatchObject({ isError: true });
+
+    const read = await createProjectSkillsTool(sessionKey).execute("get", {
+      action: "get",
+      skill: "agent-created",
+    });
+    const parsed = JSON.parse(read.content[0]!.text);
+    expect(parsed.skill).toMatchObject({
+      projectId: project.id,
+      library: "skills",
+      name: "agent-created",
+    });
+    expect(JSON.stringify(parsed)).not.toMatch(/directoryPath|skillFilePath|SKILL\.md|[A-Z]:\\/);
+
+    const search = await createSkillsSearchTool(undefined, "main", sessionKey)
+      .execute("search", { query: "agent created" });
+    const result = search.results.find((item: { name: string }) => item.name === "agent-created");
+    expect(result).toMatchObject({
+      source: "project",
+      projectId: project.id,
+      library: "skills",
+    });
+    expect(result).not.toHaveProperty("path");
+    expect(JSON.stringify(result)).not.toContain(process.env.OPENCLAW_STATE_DIR);
+
+    const loaded = await createSkillsLoadTool(undefined, "main", sessionKey)
+      .execute("load", { skill: "agent-created" });
+    expect(loaded).toContain(`Source: project/skills (project ${project.id})`);
+    expect(loaded).not.toContain(process.env.OPENCLAW_STATE_DIR);
+
+    const preview = await createSkillsLoadTool(undefined, "main", sessionKey)
+      .execute("preview", { skill: "agent-created", preview: true });
+    expect(preview).toContain(`Source: project/skills (project ${project.id})`);
+    expect(preview).not.toContain(process.env.OPENCLAW_STATE_DIR);
+
+    const suggestions = await createSkillsLoadTool(undefined, "main", sessionKey)
+      .execute("suggest", { skill: "agent-creatd" });
+    expect(suggestions).toContain(`Project ${project.id} · skills`);
+    expect(suggestions).not.toContain(process.env.OPENCLAW_STATE_DIR);
+  });
+});

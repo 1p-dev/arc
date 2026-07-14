@@ -21,6 +21,7 @@ import {
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
 import { drainSystemEventEntries } from "../../infra/system-events.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { resolveSessionProjectSkillsContext } from "../../projects/skill-context.js";
 
 /** Drain queued system events, format as `System:` lines, return the block (or undefined). */
 export async function drainFormattedSystemEvents(params: {
@@ -191,6 +192,7 @@ export async function ensureSkillSnapshot(params: {
   let nextEntry = sessionEntry;
   let systemSent = sessionEntry?.systemSent ?? false;
   const remoteEligibility = getRemoteSkillEligibility();
+  const projectSkills = resolveSessionProjectSkillsContext({ cfg, sessionKey });
   const snapshotVersion = getSkillsSnapshotVersion(workspaceDir);
   ensureSkillsWatcher({ workspaceDir, config: cfg });
   const shouldRefreshSnapshot =
@@ -209,6 +211,7 @@ export async function ensureSkillSnapshot(params: {
             skillFilter,
             eligibility: { remote: remoteEligibility },
             snapshotVersion,
+            projectSkillsDir: projectSkills?.skillsDir,
           })
         : current.skillsSnapshot;
     nextEntry = {
@@ -228,6 +231,7 @@ export async function ensureSkillSnapshot(params: {
         skillFilter,
         eligibility: { remote: remoteEligibility },
         snapshotVersion,
+        projectSkillsDir: projectSkills?.skillsDir,
       })
     : (nextEntry?.skillsSnapshot ??
       (isFirstTurnInSession
@@ -237,6 +241,7 @@ export async function ensureSkillSnapshot(params: {
             skillFilter,
             eligibility: { remote: remoteEligibility },
             snapshotVersion,
+            projectSkillsDir: projectSkills?.skillsDir,
           })));
   if (
     skillsSnapshot &&

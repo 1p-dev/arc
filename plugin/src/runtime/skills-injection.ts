@@ -21,7 +21,7 @@
  */
 
 import type { FlowRun } from "../../../flowdown/lib/types.js";
-import { resolveSkill } from "../skill-resolution.js";
+import { resolveSkillWithContext } from "../skill-resolution.js";
 import { workspaceGet } from "../tools/workspace-manager.js";
 
 export interface ResolvedSkillBody {
@@ -67,7 +67,11 @@ export async function resolveSkillsForRun(
   }
   const out: ResolvedSkillBody[] = [];
   for (const name of names) {
-    const resolved = await resolveSkill(name, workspaceDir);
+    const resolved = await resolveSkillWithContext(name, {
+      projectId: (run as FlowRun & { projectId?: string }).projectId,
+      workspaceDir,
+      agentId: run.agentId,
+    });
     if (resolved) {
       out.push({ name, source: resolved.source, content: resolved.content });
     } else {

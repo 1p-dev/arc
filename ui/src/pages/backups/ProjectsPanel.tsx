@@ -12,6 +12,7 @@ import { ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
 import { ProjectScopePicker, scopeKey, useProjectExportScope } from "./ProjectScopePicker";
 
 const BUNDLE_TYPES: Array<{ type: EntityType; key: keyof Selection; label: string }> = [
+  { type: "projectSkill", key: "projectSkills", label: "Project Skills" },
   { type: "agent", key: "agents", label: "Agents" },
   { type: "workspace", key: "workspaces", label: "Workspaces" },
   { type: "memorySystem", key: "memorySystems", label: "Memory Spaces" },

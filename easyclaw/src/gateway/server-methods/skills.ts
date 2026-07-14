@@ -3,6 +3,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../../agents/agent-scope.js";
+import { resolveSandboxConfigForAgent } from "../../agents/sandbox/config.js";
 import { installSkillFromClawHub, updateSkillsFromClawHub } from "../../agents/skills-clawhub.js";
 import { installSkill } from "../../agents/skills-install.js";
 import { buildWorkspaceSkillStatus } from "../../agents/skills-status.js";
@@ -11,6 +12,9 @@ import { listAgentWorkspaceDirs } from "../../agents/workspace-dirs.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import { loadConfig, writeConfigFile } from "../../config/config.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
+import { resolveProjectSkillLibraryRoot } from "../../projects/skills-store.js";
+import { getProject } from "../../projects/store.js";
+import { PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import {
@@ -23,6 +27,19 @@ import {
   validateSkillsUpdateParams,
 } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
+
+export function formatSkillStatusEntryForWire(
+  entry: ReturnType<typeof buildWorkspaceSkillStatus>["skills"][number],
+  projectId?: string,
+) {
+  const { requirements: _requirements, configChecks: _configChecks, ...rest } = entry;
+  if (entry.source !== "easy-project") return rest;
+  const { baseDir: _baseDir, filePath: _filePath, ...projectEntry } = rest;
+  return {
+    ...projectEntry,
+    ...(projectId ? { projectId, library: "skills" as const } : {}),
+  };
+}
 
 function collectSkillBins(entries: SkillEntry[]): string[] {
   const bins = new Set<string>();
@@ -83,9 +100,25 @@ export const skillsHandlers: GatewayRequestHandlers = {
       }
     }
     const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
+    const projectId = typeof params?.projectId === "string" ? params.projectId.trim() : "";
+    if (projectId && !getProject(projectId)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `unknown project id "${projectId}"`),
+      );
+      return;
+    }
+    const projectSkillsDir =
+      projectId &&
+      agentId !== PASSTHROUGH_AGENT_ID &&
+      resolveSandboxConfigForAgent(cfg, agentId).mode === "off"
+        ? resolveProjectSkillLibraryRoot(projectId, "skills")
+        : undefined;
     const report = buildWorkspaceSkillStatus(workspaceDir, {
       config: cfg,
       eligibility: { remote: getRemoteSkillEligibility() },
+      projectSkillsDir,
     });
     // Slim the wire response: the Control UI reads only each skill's `missing`
     // requirements, never the full `requirements` arrays or `configChecks`.
@@ -95,10 +128,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
     const slim = {
       workspaceDir: report.workspaceDir,
       managedSkillsDir: report.managedSkillsDir,
-      skills: report.skills.map((entry) => {
-        const { requirements: _requirements, configChecks: _configChecks, ...rest } = entry;
-        return rest;
-      }),
+      skills: report.skills.map((entry) => formatSkillStatusEntryForWire(entry, projectId)),
     };
     respond(true, slim, undefined);
   },

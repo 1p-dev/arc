@@ -1,0 +1,109 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  entries: new Map<string, Record<string, unknown>>(),
+  appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "project-change-notice" })),
+  mutate: vi.fn(async (_path: string, sessionKey: string, callback: (entry: Record<string, unknown> | undefined) => unknown) => {
+    const next = await callback(mocks.entries.get(sessionKey));
+    if (next) mocks.entries.set(sessionKey, next as Record<string, unknown>);
+    return next;
+  }),
+}));
+
+vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+  appendSystemEntry: mocks.appendSystemEntry,
+}));
+
+vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+  SessionStore: {
+    mutate: mocks.mutate,
+  },
+}));
+
+import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
+import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import { createProject, getSessionProjectId } from "../../plugin/src/projects.js";
+import {
+  changeSessionProject,
+  changeSessionProjects,
+} from "../../plugin/src/session-project-change.js";
+
+let directory: string;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "session-project-change-"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+  setDbPathForTests(join(directory, "orchestration.db"));
+  mocks.entries.clear();
+  mocks.appendSystemEntry.mockClear();
+  mocks.mutate.mockClear();
+});
+
+afterEach(() => {
+  closeEasyDb();
+  closeDb();
+  setEasyDbPathForTests(null);
+  setDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+describe("session project changes", () => {
+  it("clears project-sensitive skill state and appends one model-visible notice", async () => {
+    const project = createProject({ name: "Destination" });
+    const sessionKey = "agent:main:aa:project-change";
+    mocks.entries.set(sessionKey, {
+      sessionId: "session-id",
+      loadedSkills: ["task-skill", "other-skill"],
+      skillsSnapshot: { prompt: "old project" },
+    });
+
+    const change = await changeSessionProject(sessionKey, project.id);
+
+    expect(getSessionProjectId(sessionKey)).toBe(project.id);
+    expect(change).toMatchObject({
+      sessionKey,
+      changed: true,
+      projectId: project.id,
+      projectName: "Destination",
+      clearedSkillState: {
+        changed: true,
+        loadedSkills: ["task-skill", "other-skill"],
+        hadSkillsSnapshot: true,
+      },
+    });
+    expect(mocks.entries.get(sessionKey)).not.toHaveProperty("loadedSkills");
+    expect(mocks.entries.get(sessionKey)).not.toHaveProperty("skillsSnapshot");
+    expect(mocks.appendSystemEntry).toHaveBeenCalledTimes(1);
+    expect(mocks.appendSystemEntry).toHaveBeenCalledWith(expect.objectContaining({
+      sessionKey,
+      type: "system-notice",
+      severity: "info",
+      forwardToModel: true,
+      rollupKey: "project-assignment",
+      text: expect.stringContaining("reload any task-specific skills"),
+    }));
+  });
+
+  it("does nothing for unchanged assignments and emits one notice per changed chat in a batch", async () => {
+    const project = createProject({ name: "Batch destination" });
+    const first = "agent:main:aa:first-project-change";
+    const second = "agent:worker:aa:second-project-change";
+
+    expect(await changeSessionProject(first, project.id)).not.toBeNull();
+    mocks.appendSystemEntry.mockClear();
+    expect(await changeSessionProject(first, project.id)).toBeNull();
+    expect(mocks.appendSystemEntry).not.toHaveBeenCalled();
+
+    const changes = await changeSessionProjects([first, second], project.id);
+    expect(changes.map((change) => change.sessionKey)).toEqual([second]);
+    expect(mocks.appendSystemEntry).toHaveBeenCalledTimes(1);
+    expect(mocks.appendSystemEntry).toHaveBeenCalledWith(expect.objectContaining({
+      sessionKey: second,
+      forwardToModel: true,
+    }));
+  });
+});

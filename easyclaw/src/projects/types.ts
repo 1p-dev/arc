@@ -76,6 +76,8 @@ export type ProjectsChangedEvent = {
   entityType?: ProjectEntityType;
   entityId?: string;
   projectIds?: string[];
+  skillName?: string;
+  skillLibrary?: "skills" | "skill-data";
 };
 
 export type ProjectGraphScope =

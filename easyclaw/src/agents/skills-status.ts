@@ -229,6 +229,7 @@ export function buildWorkspaceSkillStatus(
   opts?: {
     config?: OpenClawConfig;
     managedSkillsDir?: string;
+    projectSkillsDir?: string;
     entries?: SkillEntry[];
     eligibility?: SkillEligibilityContext;
   },
@@ -241,6 +242,7 @@ export function buildWorkspaceSkillStatus(
       config: opts?.config,
       managedSkillsDir,
       bundledSkillsDir: bundledContext.dir,
+      projectSkillsDir: opts?.projectSkillsDir,
     });
   const prefs = resolveSkillsInstallPreferences(opts?.config);
   return {

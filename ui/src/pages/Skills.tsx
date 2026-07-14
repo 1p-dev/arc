@@ -225,7 +225,7 @@ export default function Skills() {
         <PageHeader
           icon={Sparkles}
           title="Skills"
-          description="Reusable agent behaviours and prompt fragments — browse, preview, and manage them here."
+          description="Browse built-in and shared skills. Skills owned by the current project are managed under Project > Manage > Skills."
         />
 
         {/* Category toggles */}
@@ -310,7 +310,7 @@ export default function Skills() {
 
       <SkillPreviewModal
         skill={preview}
-        workspaceDir={workspaceDir}
+        scope={{ kind: "workspace", workspaceDir }}
         onClose={() => setPreview(null)}
       />
     </PageShell>

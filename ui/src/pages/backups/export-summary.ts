@@ -6,6 +6,7 @@ type SelectionLabel = {
 const SELECTION_LABELS: Record<string, SelectionLabel> = {
   agents: { singular: "Agent", plural: "Agents" },
   skills: { singular: "Skill", plural: "Skills" },
+  projectSkills: { singular: "Project Skill", plural: "Project Skills" },
   systemNotes: { singular: "System note", plural: "System notes" },
   workspaces: { singular: "Workspace", plural: "Workspaces" },
   jobs: { singular: "Job", plural: "Jobs" },

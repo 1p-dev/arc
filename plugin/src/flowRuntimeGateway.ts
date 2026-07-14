@@ -46,7 +46,7 @@ import {
   newId,
   saveRunResult,
 } from "./flowRegistry.js";
-import { projectMembershipSet } from "./projects.js";
+import { DEFAULT_PROJECT_ID, projectMembershipSet } from "./projects.js";
 import {
   registerFlowTriggerStatesForFlow,
   type FlowTriggerRuntimeState,
@@ -209,6 +209,7 @@ export function createFlowRuntimeHandlers(api: OpenClawPluginApi): Map<string, F
     const run = await startArtifactRun({
       workspaceId,
       flowName,
+      projectId: typeof params.projectId === "string" ? params.projectId : undefined,
       artifact: (params.artifact ?? build?.artifact) as any,
       shape: build?.shape,
       input: isPlainObject(params.input) ? params.input : {},
@@ -2085,7 +2086,7 @@ function validateBuildAcceptanceInputs(params: {
   }
 }
 
-async function runAcceptanceSmoke(params: {
+export async function runAcceptanceSmoke(params: {
   workspaceId: string;
   flowName: string;
   flowPath: string;
@@ -2106,6 +2107,7 @@ async function runAcceptanceSmoke(params: {
   const run = await startArtifactRun({
     workspaceId: params.workspaceId,
     flowName: params.flowName,
+    projectId: DEFAULT_PROJECT_ID,
     flowPath: params.flowPath,
     artifact: {
       ...params.artifact,

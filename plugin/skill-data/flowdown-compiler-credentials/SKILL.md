@@ -60,7 +60,7 @@ session-bound mediator), do this in the artifact:
 
 2. **Pass `config.skills` to `rt.callAgentText` / `rt.callAgentJson`
    via the `skills` option.** The gateway resolves each name to its
-   SKILL.md body (workspace → role → global → child catalogue, same
+   SKILL.md body (active project → workspace → role → custom → global → child, same
    resolution order as `skills_load`) and auto-prepends the bodies as
    an instructional preamble before the bound agent reads your prompt.
    The artifact just declares which skills to apply:
@@ -96,8 +96,8 @@ session-bound mediator), do this in the artifact:
    second-guess it from the worker.
 
 5. **Skill resolution happens server-side.** The gateway loads the
-   SKILL.md bodies via `flow.runtime.skills.resolve` (workspace → role
-   → global → child catalogue) and prepends them. The bound LLM does
+   SKILL.md bodies via `flow.runtime.skills.resolve` (active project → workspace
+   → role → custom → global → child) and prepends them. The bound LLM does
    not need to call `skills_load` itself — the body is already in its
    prompt. The `nano-skill-loading` / `skill-marketplace`
    skills still apply for agents calling `skills_load` interactively

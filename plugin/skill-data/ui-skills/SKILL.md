@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Skills (/skills)
 
-The catalogue of skills -- the bits of know-how an agent can pick up to do a particular kind of work. The page lets the operator browse by category, search, and enable or configure a skill. Talk to the operator about "what your agents know how to do", not skill tiers.
+The catalogue of shared and bundled skills -- the bits of know-how agents across the instance can use. The page lets the operator browse by category, search, and enable or configure a skill. Project-owned skills live under Project → Manage → Skills, where they can override same-named shared skills for that project. Talk to the operator about "what your agents know how to do", not skill tiers.
 
 ## Acting on this page
 

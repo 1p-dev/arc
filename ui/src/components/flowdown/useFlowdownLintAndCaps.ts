@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { useJobsApi } from "@/gateway/jobsApi";
 
@@ -85,6 +86,8 @@ export function useFlowdownLintAndCaps(
 ): State & { refresh: () => void } {
   const gateway = useGateway();
   const api = useJobsApi();
+  const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectId = projectsEnabled ? selectedProjectId : undefined;
   const [state, setState] = useState<State>(INITIAL);
   const [manualRev, setManualRev] = useState(0);
   const loadIdRef = useRef(0);
@@ -141,7 +144,12 @@ export function useFlowdownLintAndCaps(
         // the path so the server can resolve double-joined paths or use
         // the relative path directly if the UI's join was wrong.
         const [lintRes, capsRes] = await Promise.allSettled([
-          gateway.request("flowdown.lint", { path: abs, workspaceId, structuralOnly: false }),
+          gateway.request("flowdown.lint", {
+            path: abs,
+            workspaceId,
+            projectId,
+            structuralOnly: false,
+          }),
           gateway.request("flowdown.checkCapabilities", { path: abs, workspaceId, available }),
         ]);
 
@@ -187,7 +195,7 @@ export function useFlowdownLintAndCaps(
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, path, revision, manualRev]);
+  }, [workspaceId, path, revision, manualRev, projectId]);
 
   return { ...state, refresh };
 }

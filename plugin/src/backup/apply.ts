@@ -26,7 +26,7 @@ import { getConfigPath, statePath } from "../openclaw-paths.js";
 import { getDb, sqlParams } from "../db.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 import { restoreRedacted } from "./redact.js";
-import { splitFlowId, flowArchiveSegment } from "./pack.js";
+import { splitFlowId, flowArchiveSegment, projectSkillArchiveBase } from "./pack.js";
 import { mergeNoteContents } from "../skill-notes.js";
 import { getFlowProvider } from "../flowProviderRegistry.js";
 import { resolveWorkspaceBase } from "../workspace.js";
@@ -40,6 +40,18 @@ import {
   getScheduledTaskAdapter,
   type PortableScheduledTask,
 } from "./scheduled-task-adapter.js";
+import {
+  createProjectSkill,
+  deleteProjectSkillPermanently,
+  getProjectSkill,
+  parseProjectSkillEntityId,
+  projectSkillEntityId,
+  resolveProjectSkillDirectory,
+  setProjectSkillVisibility,
+  updateProjectSkill,
+  type ProjectSkillRef,
+  type ProjectSkillVisibility,
+} from "openclaw/plugin-sdk/projects";
 
 export type CollisionResolution = "overwrite" | "skip";
 
@@ -304,6 +316,87 @@ export const skillApplier: EntityApplier = {
     const srcDir = assertUnder(join(ctx.stagingDir, "skills"), entity.id);
     const destDir = assertUnder(skillApplyRoot, entity.id);
     mergeDirWithUndo(ctx, destDir, srcDir);
+    return true;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Project-skill applier
+// ---------------------------------------------------------------------------
+
+function projectSkillFilesFromDirectory(directory: string): Array<{
+  filePath: string;
+  content: Buffer;
+}> {
+  return listFilesRel(directory).map((filePath) => ({
+    filePath,
+    content: readFileSync(join(directory, filePath)),
+  }));
+}
+
+function validateProjectSkillManifestEntity(entity: ManifestEntity): ProjectSkillRef {
+  const source = parseProjectSkillEntityId(entity.id);
+  const metadata = entity.projectSkill;
+  if (
+    !metadata ||
+    metadata.sourceProjectId !== source.projectId ||
+    metadata.library !== source.library ||
+    !["force", "hint", "search", "routed"].includes(metadata.visibility)
+  ) {
+    throw new Error(`invalid project skill manifest metadata: ${entity.id}`);
+  }
+  return source;
+}
+
+export const projectSkillApplier: EntityApplier = {
+  type: "projectSkill",
+  exists(id) {
+    try {
+      return existsSync(resolveProjectSkillDirectory(parseProjectSkillEntityId(id)));
+    } catch {
+      return false;
+    }
+  },
+  async apply(entity, ctx) {
+    const source = validateProjectSkillManifestEntity(entity);
+    const target = parseProjectSkillEntityId(ctx.targetId ?? entity.id);
+    const sourceDirectory = assertUnder(ctx.stagingDir, projectSkillArchiveBase(source));
+    const incomingFiles = projectSkillFilesFromDirectory(sourceDirectory);
+    if (!incomingFiles.some((file) => file.filePath === "SKILL.md")) {
+      throw new Error(`project skill archive is missing SKILL.md: ${entity.id}`);
+    }
+
+    const existed = this.exists(projectSkillEntityId(target));
+    if (ctx.resolution === "skip" && existed) return false;
+    const targetDirectory = resolveProjectSkillDirectory(target);
+    const priorFiles = existed ? projectSkillFilesFromDirectory(targetDirectory) : null;
+    const priorMetadata = existed ? await getProjectSkill(target) : null;
+    ctx.fsUndo?.push(async () => {
+      if (priorFiles) {
+        await updateProjectSkill({ ...target, files: priorFiles });
+        if (priorMetadata) {
+          await setProjectSkillVisibility({
+            projectId: target.projectId,
+            name: target.name,
+            visibility: priorMetadata.visibility,
+          });
+        }
+      } else {
+        try {
+          await deleteProjectSkillPermanently(target);
+        } catch {
+          // The forward write may have failed before creating the target.
+        }
+      }
+    });
+
+    if (existed) await updateProjectSkill({ ...target, files: incomingFiles });
+    else await createProjectSkill({ ...target, files: incomingFiles });
+    await setProjectSkillVisibility({
+      projectId: target.projectId,
+      name: target.name,
+      visibility: entity.projectSkill!.visibility as ProjectSkillVisibility,
+    });
     return true;
   },
 };
@@ -1016,6 +1109,7 @@ export const scheduledTaskApplier: EntityApplier = {
 const appliers: Record<EntityType, EntityApplier | null> = {
   agent: agentApplier,
   skill: skillApplier, // shared custom skills
+  projectSkill: projectSkillApplier,
   systemNote: systemNoteApplier,
   workspace: workspaceApplier,
   job: jobApplier,

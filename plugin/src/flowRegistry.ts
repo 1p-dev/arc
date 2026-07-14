@@ -111,6 +111,7 @@ function rowToRun(row: Record<string, unknown>): FlowRun {
     agentId: row.agentId as string,
     sessionId: row.sessionId as string,
     workspaceId: row.workspaceId as string,
+    projectId: row.projectId as string,
     mode: ((row.mode as string) || "live") as FlowRun["mode"],
     shape: ((row.shape as string) || DEFAULT_FLOW_SHAPE) as FlowShape,
     // runKey is the run's PRIVATE secret. It is deliberately NOT hydrated onto
@@ -442,6 +443,7 @@ export interface CreateRunParams {
   agentId: string;
   sessionId: string;
   workspaceId: string;
+  projectId: string;
   /** v6 shape (defaults to state-machine). Propagated from the build. */
   shape?: FlowShape;
   buildId?: string | null;
@@ -475,6 +477,7 @@ export function createRun(params: CreateRunParams): FlowRun {
     agentId: params.agentId,
     sessionId: params.sessionId,
     workspaceId: params.workspaceId,
+    projectId: params.projectId,
     mode: params.mode ?? "live",
     shape: params.shape ?? DEFAULT_FLOW_SHAPE,
     runKey: newRunKey(),
@@ -497,7 +500,7 @@ export function createRun(params: CreateRunParams): FlowRun {
       parentRunId, callerStep, depth,
       currentStep, activeDispatchId, currentAttempt,
       inputs, steps, waitState,
-      triggeredBy, agentId, sessionId, workspaceId, mode,
+      triggeredBy, agentId, sessionId, workspaceId, projectId, mode,
       shape, runKey, runCode,
       buildId, sourceHash, artifactSnapshot,
       startedAt, updatedAt, completedAt,
@@ -508,7 +511,7 @@ export function createRun(params: CreateRunParams): FlowRun {
       ?, ?, ?,
       ?, ?, ?,
       ?, ?, ?,
-      ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?,
       ?, ?, ?,
       ?, ?, ?,
       ?, ?, ?,
@@ -520,7 +523,7 @@ export function createRun(params: CreateRunParams): FlowRun {
     sql(run.parentRunId), sql(run.callerStep), sql(run.depth),
     sql(run.currentStep), sql(run.activeDispatchId), sql(run.currentAttempt),
     JSON.stringify(run.inputs), JSON.stringify(run.steps), sql(null),
-    JSON.stringify(run.triggeredBy), sql(run.agentId), sql(run.sessionId), sql(run.workspaceId), sql(run.mode),
+    JSON.stringify(run.triggeredBy), sql(run.agentId), sql(run.sessionId), sql(run.workspaceId), sql(run.projectId), sql(run.mode),
     sql(run.shape), sql(run.runKey ?? null), sql(run.runCode ?? null),
     sql(run.buildId ?? null), sql(run.sourceHash ?? null), run.artifactSnapshot === undefined ? null : JSON.stringify(run.artifactSnapshot),
     sql(run.startedAt), sql(run.updatedAt), sql(run.completedAt),

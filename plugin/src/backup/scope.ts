@@ -11,6 +11,7 @@ import {
   type ProjectEntityType,
   type Selection,
 } from "./manifest.js";
+import { parseProjectSkillEntityId } from "openclaw/plugin-sdk/projects";
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
@@ -89,6 +90,20 @@ export function validateSelectionAgainstProjectGraph(
   graph: ExportProjectGraph,
 ): Partial<Record<EntityType, Set<string>>> {
   const eligible = eligibleIdsByEntityType(graph);
+  if (Array.isArray(selection.projectSkills)) {
+    const allowedProjects = new Set(graph.projects.map((project) => project.sourceId));
+    for (const id of selection.projectSkills) {
+      let sourceProjectId: string;
+      try {
+        sourceProjectId = parseProjectSkillEntityId(id).projectId;
+      } catch {
+        throw new Error(`backup: invalid projectSkill id '${id}'`);
+      }
+      if (!allowedProjects.has(sourceProjectId)) {
+        throw new Error(`backup: projectSkill '${id}' is outside the selected project scope`);
+      }
+    }
+  }
   for (const [type, selectionKey] of Object.entries(SELECTION_KEY_BY_TYPE) as Array<
     [EntityType, keyof Selection]
   >) {

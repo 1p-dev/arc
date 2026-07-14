@@ -4,6 +4,10 @@ import {
   proposeProjectMappings,
 } from "../../plugin/src/backup/planner.js";
 import type { MasterManifestV2 } from "../../plugin/src/backup/manifest.js";
+import {
+  parseProjectSkillEntityId,
+  projectSkillEntityId,
+} from "../../easyclaw/src/plugin-sdk/projects.js";
 
 const DEFAULT = "00000000-0000-0000-0000-000000000000";
 
@@ -100,6 +104,107 @@ describe("backup v2 project mapping", () => {
 });
 
 describe("backup v2 immutable import planning", () => {
+  it("maps a project skill through its owning project without a membership row", () => {
+    const value = manifest();
+    const sourceId = projectSkillEntityId({
+      projectId: "source-project",
+      library: "skills",
+      name: "launch-process",
+    });
+    value.schemaVersion = 3;
+    value.selection = { projectSkills: [sourceId] };
+    value.memberships = [];
+    value.entities = [{
+      type: "projectSkill",
+      id: sourceId,
+      name: "launch-process",
+      path: "projectSkills/source-project/skills/launch-process/SKILL.md",
+      sha256: "",
+      bytes: 0,
+      deps: [],
+      partNumber: 1,
+      addedBy: "selection",
+      projectSkill: {
+        sourceProjectId: "source-project",
+        library: "skills",
+        visibility: "search",
+      },
+    }];
+
+    const plan = buildImportPlan({
+      manifest: value,
+      projectIdMap: { "source-project": "target-project" },
+    });
+
+    expect(plan.entityIdMap[`projectSkill:${sourceId}`]).toBe(projectSkillEntityId({
+      projectId: "target-project",
+      library: "skills",
+      name: "launch-process",
+    }));
+    expect(plan.memberships).toEqual([]);
+    expect(plan.warnings).toEqual([]);
+  });
+
+  it("blocks same-named project skills when source projects converge on one target", () => {
+    const value = manifest();
+    const firstId = projectSkillEntityId({
+      projectId: "source-project",
+      library: "skills",
+      name: "launch-process",
+    });
+    const secondId = projectSkillEntityId({
+      projectId: "source-project-two",
+      library: "skills",
+      name: "launch-process",
+    });
+    value.schemaVersion = 3;
+    value.scope = { kind: "projects", projectIds: ["source-project", "source-project-two"] };
+    value.projects.push({
+      sourceId: "source-project-two",
+      name: "Second launch",
+      description: null,
+      isDefault: false,
+    });
+    value.selection = { projectSkills: [firstId, secondId] };
+    value.memberships = [];
+    value.entities = [firstId, secondId].map((id) => ({
+      type: "projectSkill" as const,
+      id,
+      name: "launch-process",
+      path: `projectSkills/${id}/SKILL.md`,
+      sha256: id,
+      bytes: 1,
+      deps: [],
+      partNumber: 1,
+      addedBy: "selection" as const,
+      projectSkill: {
+        sourceProjectId: parseProjectSkillEntityId(id).projectId,
+        library: "skills" as const,
+        visibility: "search" as const,
+      },
+    }));
+
+    const plan = buildImportPlan({
+      manifest: value,
+      projectIdMap: {
+        "source-project": "target-project",
+        "source-project-two": "target-project",
+      },
+    });
+
+    expect(plan.warnings).toContainEqual(expect.objectContaining({
+      code: "duplicate_target",
+      entityKey: `projectSkill:${secondId}`,
+      dependencyKey: `projectSkill:${firstId}`,
+      targetId: projectSkillEntityId({
+        projectId: "target-project",
+        library: "skills",
+        name: "launch-process",
+      }),
+      blocking: true,
+    }));
+  });
+
   it("adds archive dependencies and rewrites membership ids", () => {
     const plan = buildImportPlan({
       manifest: manifest(),

@@ -48,6 +48,9 @@ vi.mock("@/monitors/hooks", () => ({
   useAgentList: () => state.agents,
   useMemorySystemList: () => state.memories,
 }));
+vi.mock("@/pages/projects/ProjectSkillsPanel", () => ({
+  default: () => <div>Project skills</div>,
+}));
 vi.mock("@/hooks/useCronJobs", () => ({
   useCronJobs: () => ({ jobs: state.emptyItems }),
 }));
@@ -222,6 +225,25 @@ describe("ProjectDashboard", () => {
         "/project",
       ),
     );
+  });
+
+  it("gives project-owned skills their own canonical Manage section", async () => {
+    renderDashboard("/project/manage");
+
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Skills" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current project route")).toHaveTextContent(
+        "/project/manage/skills",
+      ),
+    );
+    expect(await screen.findByText("Project skills")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Project membership"),
+    ).not.toBeInTheDocument();
   });
 
   it.each([

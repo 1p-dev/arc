@@ -11,15 +11,25 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
-import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import type { PromptConfig } from "./prompt-config.js";
 import { getEffectiveSkillsConfig } from "./prompt-config.js";
-import { getSearchIndex, discoverWorkspaceSkills, type SearchableSkill } from "./skills-sync.js";
-import { resolveAgentSkillRole } from "./agent-role.js";
+import {
+  discoverProjectSkills,
+  discoverWorkspaceSkills,
+  getSearchIndex,
+  type SearchableSkill,
+} from "./skills-sync.js";
 import { readFileCached } from "./file-cache.js";
-import { getStateDir } from "./tools/debug-utils.js";
 import { getCustomSkillsDir } from "./openclaw-paths.js";
 import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
+import { getLoadedSkills } from "./session-skill-state.js";
+import {
+  resolveActiveProjectId,
+  resolveSkillWithContext,
+  type SkillResolutionContext,
+} from "./skill-resolution.js";
+import { readProjectSkillsConfig } from "./projects.js";
+export { getLoadedSkills, loadSkill, unloadSkill } from "./session-skill-state.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -32,87 +42,6 @@ export interface ResolvedSkillVisibility {
   hinted: Array<{ name: string; description: string; path: string; emoji?: string }>;
   /** Skills not in the prompt, discoverable via skills_search. */
   discoverable: Array<{ name: string; description: string }>;
-}
-
-// ---------------------------------------------------------------------------
-// Per-session loaded skills (SessionEntry.loadedSkills — G1 fork extension)
-// ---------------------------------------------------------------------------
-
-function storePathForAgent(agentId: string): string {
-  return path.join(getStateDir(), "agents", agentId, "sessions", "sessions.json");
-}
-
-/**
- * Read loaded skill names for a session from SessionEntry. Sync, since
- * loadSessionStore is sync. Returns an empty array when the session has
- * no entry yet or has not loaded any skills via skills_load(persistent: true).
- *
- * Cached read-only view for the same reason as getLoadedTools: the old
- * skipCache full parse of a multi-MB sessions.json per turn defended against
- * a stale mtime-tick window that the store cache's size check + in-process
- * write-through already close. Array copied before return (shared entries).
- */
-export function getLoadedSkills(agentId: string, sessionKey: string): string[] {
-  if (!agentId || !sessionKey) return [];
-  try {
-    const entry = SessionStore.get(storePathForAgent(agentId), sessionKey);
-    return [...(entry?.loadedSkills ?? [])];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Add a skill name to the session's loadedSkills array. Atomic via
- * updateSessionStore's file lock. Idempotent (re-adding is a no-op).
- * Returns "added" when newly added, "present" when it was already there, and
- * "no-entry" when the session has no store entry yet (the caller can retry
- * once the entry exists -- e.g. a fresh voice session whose transcript the
- * warm-up run is still creating).
- */
-export async function loadSkill(
-  agentId: string,
-  sessionKey: string,
-  skillName: string,
-): Promise<"added" | "present" | "no-entry"> {
-  if (!agentId || !sessionKey || !skillName) return "no-entry";
-  let result: "added" | "present" | "no-entry" = "no-entry";
-  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
-    const current = new Set(existing.loadedSkills ?? []);
-    if (current.has(skillName)) {
-      result = "present";
-      return null;
-    }
-    result = "added";
-    return { loadedSkills: [...(existing.loadedSkills ?? []), skillName], updatedAt: Date.now() };
-  });
-  return result;
-}
-
-/**
- * Remove a skill name from the session's loadedSkills array. Atomic, idempotent
- * (removing an absent skill is a no-op). The counterpart to loadSkill -- voice
- * unpins channel-voice on call end so the session returns to its normal skill
- * set once replies are written text again.
- */
-export async function unloadSkill(
-  agentId: string,
-  sessionKey: string,
-  skillName: string,
-): Promise<boolean> {
-  if (!agentId || !sessionKey || !skillName) return false;
-  let removed = false;
-  await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
-    if (!existing.loadedSkills?.length || !existing.loadedSkills.includes(skillName)) {
-      return null;
-    }
-    removed = true;
-    return {
-      loadedSkills: existing.loadedSkills.filter((n) => n !== skillName),
-      updatedAt: Date.now(),
-    };
-  });
-  return removed;
 }
 
 // ---------------------------------------------------------------------------
@@ -174,6 +103,20 @@ export async function resolveSkillVisibility(
     isSandbox = isAgentSandboxed(agentId);
   } catch { /* fall through */ }
   const effective = getEffectiveSkillsConfig(config, agentId, isSandbox);
+  const resolutionContext: SkillResolutionContext = isSandbox
+    ? { workspaceDir, agentId }
+    : { sessionKey, workspaceDir, agentId };
+  const activeProjectId = isSandbox ? undefined : resolveActiveProjectId(resolutionContext);
+  const [projectSkills, projectConfig] = activeProjectId
+    ? await Promise.all([
+        discoverProjectSkills(resolutionContext),
+        readProjectSkillsConfig(activeProjectId).catch(() => ({
+          version: 1 as const,
+          forceLoaded: [],
+          hinted: [],
+        })),
+      ])
+    : [[], { version: 1 as const, forceLoaded: [], hinted: [] }];
   // Non-sandbox agents see the global skill index with their workspace skills
   // merged on top; sandboxed (jailed) agents see ONLY their workspace skills.
   let allSkills = getSearchIndex();
@@ -204,13 +147,11 @@ export async function resolveSkillVisibility(
       }
     } catch { /* workspace scan is best-effort */ }
   }
+  if (projectSkills.length > 0) {
+    const projectNames = new Set(projectSkills.map((skill) => skill.name));
+    allSkills = [...projectSkills, ...allSkills.filter((skill) => !projectNames.has(skill.name))];
+  }
   const skillsDir = path.join(os.homedir(), ".openclaw", "skills");
-  // Role-specific skills dir (e.g. ~/.openclaw/skills-main/) is checked
-  // before the universal dir so role-targeted force-loaded skills resolve
-  // correctly. `null` for unresolved agents -- those fall back to universal.
-  const agentRole = resolveAgentSkillRole(agentId);
-  const roleSkillsDir = agentRole ? path.join(os.homedir(), ".openclaw", `skills-${agentRole}`) : null;
-
   // Collect per-session loaded skills from SessionEntry.loadedSkills.
   // Names only -- content is resolved fresh each turn through the
   // stat-validated file cache (file-cache.ts), so SKILL.md edits still
@@ -229,7 +170,12 @@ export async function resolveSkillVisibility(
   // Within the nano block the order is whatever the config specified (role
   // defaults put identity and loop first). Per-session-loaded nano-skills
   // join the block in load order. Everything else renders after.
-  const merged = [...effective.forceLoaded, ...loadedSessionSkills, ...voiceForced];
+  const merged = [
+    ...effective.forceLoaded,
+    ...projectConfig.forceLoaded,
+    ...loadedSessionSkills,
+    ...voiceForced,
+  ];
   const seen = new Set<string>();
   const deduped = merged.filter((n) => {
     if (seen.has(n)) return false;
@@ -241,36 +187,18 @@ export async function resolveSkillVisibility(
   const rest = deduped.filter((n) => !isNano(n));
   const ordered = [...nanos, ...rest];
   const forceLoadedNames = new Set(ordered);
-  const hintedNames = new Set(effective.hinted.filter((n) => !forceLoadedNames.has(n)));
+  const hintedNames = new Set(
+    [...effective.hinted, ...projectConfig.hinted].filter((n) => !forceLoadedNames.has(n)),
+  );
 
   // Resolve force-loaded: read SKILL.md content. Role-specific dir wins
   // over universal -- matches the resolution order used by skills_load
   // and searchSkills.
-  const customSkillsDir = getCustomSkillsDir();
   const forceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
   for (const name of forceLoadedNames) {
-    // Resolution order mirrors skills_load / searchSkills: role > custom >
-    // universal. custom-skills MUST be here -- the v0.2.65 migration moved forge
-    // pack skills (which forged agents force-load) out of the global dir into
-    // custom-skills; without this candidate their force-loaded bodies silently
-    // vanish from the prompt. (Workspace-local force-load comes with the
-    // forge->workspace change; see planning/forge-skills-workspace-migration.)
-    const candidatePaths: string[] = [];
-    // Agent's own workspace first -- a forge-installed pack skill lives in
-    // <workspace>/skills/ and must win over any same-named global/role copy.
-    if (workspaceDir) candidatePaths.push(path.join(workspaceDir, "skills", name, "SKILL.md"));
-    if (roleSkillsDir) candidatePaths.push(path.join(roleSkillsDir, name, "SKILL.md"));
-    candidatePaths.push(path.join(customSkillsDir, name, "SKILL.md"));
-    candidatePaths.push(path.join(skillsDir, name, "SKILL.md"));
-
-    for (const skillPath of candidatePaths) {
-      const content = await readFileCached(skillPath);
-      if (content !== null) {
-        forceLoaded.push({ name, content, path: skillPath });
-        break;
-      }
-      // null -> missing/unreadable; try next candidate. If neither hits,
-      // skip silently (skill isn't on disk for this agent).
+    const resolved = await resolveSkillWithContext(name, resolutionContext);
+    if (resolved) {
+      forceLoaded.push({ name, content: resolved.content, path: resolved.skillFile });
     }
   }
 
@@ -300,7 +228,15 @@ export async function resolveSkillVisibility(
  * Read a single skill's SKILL.md content from disk.
  * Used by skills_load(persistent: true).
  */
-export async function readSkillContent(skillName: string, workspaceDir?: string): Promise<string | null> {
+export async function readSkillContent(
+  skillName: string,
+  workspaceDir?: string,
+  context?: SkillResolutionContext,
+): Promise<string | null> {
+  if (context) {
+    const resolved = await resolveSkillWithContext(skillName, { ...context, workspaceDir });
+    return resolved?.content ?? null;
+  }
   // Check universal skills dir first, then role-specific dirs (main, sandbox,
   // worker). Skills that live in skills-agent/<role>/ sync to
   // ~/.openclaw/skills-<role>/ and won't be found via the universal path.

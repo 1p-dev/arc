@@ -4,7 +4,13 @@ import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({
-  appendSystemEntry: vi.fn(),
+  appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "test-system-entry" })),
+}));
+
+vi.mock("openclaw/plugin-sdk/config-runtime", () => ({
+  SessionStore: {
+    mutate: vi.fn(async () => undefined),
+  },
 }));
 
 import { closeDb, DEFAULT_PROJECT_ID, getDb, setDbPathForTests } from "../../plugin/src/db.js";

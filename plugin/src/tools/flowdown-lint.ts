@@ -7,6 +7,12 @@ import type { ParsedFlow, LintResult } from "../../../flowdown/lib/types.js";
 import { formatJSON } from "../../../flowdown/lib/format.js";
 import { workspaceGet } from "./workspace-manager.js";
 import { getAllAgentProfiles } from "../agent-registry.js";
+import { isAgentSandboxed } from "../agent-sandbox.js";
+import { listProjectSkills } from "../projects.js";
+import {
+  resolveActiveProjectId,
+  type SkillResolutionContext,
+} from "../skill-resolution.js";
 import { listTools as listRegisteredTools } from "../tool-registry.js";
 
 /**
@@ -41,11 +47,16 @@ const KNOWN_SERVICE_KINDS = [
  * (skill references valid). Matches the resolution order documented in
  * skill-resolution.ts: workspace-local, role-scoped, global, child, and
  * plugin-bundled skills. Returns lowercase bare names suitable for
- * comparison against `**RUN SKILL:** \`<name>\`` targets.
+ * comparison against `**RUN SKILL:** \`<name>\`` targets. When a project is
+ * active, its searchable skills and routed skill-data are both valid exact
+ * Flowdown targets. Only the resolved project is inspected.
  *
  * Best-effort: ignores roots that don't exist; never throws.
  */
-function listInstalledSkillNames(workspaceDir: string): string[] {
+export async function listInstalledSkillNames(
+  workspaceDir: string,
+  context: SkillResolutionContext = {},
+): Promise<string[]> {
   const seen = new Set<string>();
   const home = nodeOs.homedir();
   const pluginRoot = nodePath.resolve(__dirname, "..", "..", "..");
@@ -76,6 +87,18 @@ function listInstalledSkillNames(workspaceDir: string): string[] {
       const skillFile = nodePath.join(root, e.name, "SKILL.md");
       try { if (nodeFs.existsSync(skillFile)) seen.add(e.name.toLowerCase()); }
       catch { /* skip */ }
+    }
+  }
+
+  const projectId = resolveActiveProjectId(context);
+  if (projectId) {
+    try {
+      for (const skill of await listProjectSkills(projectId)) {
+        seen.add(skill.name.toLowerCase());
+      }
+    } catch {
+      // A deleted or temporarily unreadable project must not prevent linting
+      // against the remaining workspace and shared catalogue.
     }
   }
   return [...seen];
@@ -250,7 +273,11 @@ function lintFile(
   };
 }
 
-export function createFlowdownLintTool(workspaceDir: string) {
+export function createFlowdownLintTool(
+  workspaceDir: string,
+  agentId?: string,
+  registrationSessionKey?: string,
+) {
   return {
     name: "flowdown_lint",
     label: "Flowdown Lint",
@@ -259,7 +286,7 @@ export function createFlowdownLintTool(workspaceDir: string) {
       "Returns structural lint results: missing sections, bad GOTOs, unreachable steps, " +
       "error coverage gaps, circular references, and style issues.",
     parameters: FlowdownLintInput,
-    async execute(_id: string, params: Record<string, unknown>) {
+    async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
       const rawPath = params.path as string;
       if (!rawPath) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "missing_path", message: "path parameter is required" }) }] };
@@ -285,7 +312,15 @@ export function createFlowdownLintTool(workspaceDir: string) {
       // R2 + R6 + R7: catalogs of skills / agents / tools / channels /
       // services the runtime knows about. Computed once per tool
       // invocation; cheap.
-      const availableSkillIds = listInstalledSkillNames(workspaceDir);
+      const sessionKey = typeof ctx?.sessionKey === "string"
+        ? ctx.sessionKey
+        : registrationSessionKey;
+      const availableSkillIds = await listInstalledSkillNames(workspaceDir, {
+        sessionKey,
+        workspaceDir,
+        agentId,
+        sandbox: agentId ? isAgentSandboxed(agentId) : false,
+      });
       const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
       const availableToolIds = listRegisteredTools().map((t) => t.name);
       const availableChannelIds = KNOWN_CHANNEL_KINDS;
@@ -313,6 +348,9 @@ export function createFlowdownLintTool(workspaceDir: string) {
 export async function handleFlowdownLint({ params, respond }: any) {
   const rawPath = params?.path as string | undefined;
   const workspaceId = params?.workspaceId as string | undefined;
+  const projectId = typeof params?.projectId === "string"
+    ? params.projectId.trim() || undefined
+    : undefined;
   if (!rawPath) return respond(false, { error: "missing_path" });
 
   const resolved = await resolveFlowPath(rawPath, workspaceId);
@@ -337,7 +375,7 @@ export async function handleFlowdownLint({ params, respond }: any) {
       if (ws?.localPath) skillSearchRoot = ws.localPath;
     } catch { /* fall back to derived */ }
   }
-  const availableSkillIds = listInstalledSkillNames(skillSearchRoot);
+  const availableSkillIds = await listInstalledSkillNames(skillSearchRoot, { projectId });
   const availableAgentIds = getAllAgentProfiles().map((p) => p.agentId);
   const availableToolIds = listRegisteredTools().map((t) => t.name);
   const availableChannelIds = KNOWN_CHANNEL_KINDS;

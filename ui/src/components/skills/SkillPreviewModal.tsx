@@ -1,4 +1,12 @@
-import { useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { FileText, Loader2, X } from "lucide-react";
 import FileViewer from "@/components/workspace/FileViewer";
@@ -8,6 +16,7 @@ import {
   listSkillFiles,
   readSkillFile,
   type SkillFileEntry,
+  type SkillFileScope,
 } from "@/monitors/hooks";
 import { skillCategory, type SkillCategory, type SkillEntry } from "@/monitors/skills";
 
@@ -15,6 +24,14 @@ const CATEGORY_LABEL: Record<SkillCategory, string> = {
   system: "System",
   custom: "Custom",
 };
+
+export type SkillPreviewItem =
+  | SkillEntry
+  | {
+      name: string;
+      emoji?: string;
+      category: SkillCategory;
+    };
 
 /**
  * Read-only preview for a single skill: lists every file in the skill's
@@ -25,19 +42,18 @@ const CATEGORY_LABEL: Record<SkillCategory, string> = {
  */
 export default function SkillPreviewModal({
   skill,
-  workspaceDir,
-  agentId,
+  scope,
   onClose,
 }: {
-  skill: SkillEntry | null;
-  workspaceDir: string;
-  /** When set (agent skills tab), the server resolves this agent's workspace so
-   *  per-agent pack skills preview correctly. Takes lower precedence than a
-   *  non-empty workspaceDir. */
-  agentId?: string;
+  skill: SkillPreviewItem | null;
+  scope: SkillFileScope;
   onClose: () => void;
 }) {
   const gw = useContext(GatewayContext);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
 
   const [files, setFiles] = useState<SkillFileEntry[]>([]);
   const [selectedPath, setSelectedPath] = useState<string>("");
@@ -49,6 +65,21 @@ export default function SkillPreviewModal({
 
   const open = Boolean(skill);
   const skillName = skill?.name ?? "";
+  const scopeKind = scope.kind;
+  const projectId = scope.kind === "project" ? scope.projectId : undefined;
+  const library = scope.kind === "project" ? scope.library : undefined;
+  const workspaceDir =
+    scope.kind === "workspace" ? scope.workspaceDir : undefined;
+  const agentId = scope.kind === "workspace" ? scope.agentId : undefined;
+  const stableScope = useMemo<SkillFileScope>(() => {
+    if (scopeKind === "project" && projectId) {
+      return { kind: "project", projectId, library };
+    }
+    if (scopeKind === "workspace") {
+      return { kind: "workspace", workspaceDir, agentId };
+    }
+    return { kind: "global" };
+  }, [agentId, library, projectId, scopeKind, workspaceDir]);
 
   // Load the file listing whenever the previewed skill changes.
   useEffect(() => {
@@ -59,11 +90,16 @@ export default function SkillPreviewModal({
     setFiles([]);
     setSelectedPath("");
     setContent("");
-    listSkillFiles(gw, skillName, workspaceDir, agentId)
+    listSkillFiles(gw, skillName, stableScope)
       .then((list) => {
         if (cancelled) return;
-        setFiles(list);
-        const initial = list.find((f) => f.path === "SKILL.md") ?? list[0];
+        const ordered = [...list].sort((left, right) => {
+          if (left.path === "SKILL.md") return -1;
+          if (right.path === "SKILL.md") return 1;
+          return left.path.localeCompare(right.path);
+        });
+        setFiles(ordered);
+        const initial = ordered[0];
         setSelectedPath(initial?.path ?? "");
       })
       .catch((err) => {
@@ -75,7 +111,7 @@ export default function SkillPreviewModal({
     return () => {
       cancelled = true;
     };
-  }, [open, skillName, workspaceDir, agentId, gw]);
+  }, [open, skillName, stableScope, gw]);
 
   // Load the selected file's content.
   useEffect(() => {
@@ -84,7 +120,7 @@ export default function SkillPreviewModal({
     setFileLoading(true);
     setFileError(null);
     setContent("");
-    readSkillFile(gw, skillName, selectedPath, workspaceDir, agentId)
+    readSkillFile(gw, skillName, selectedPath, stableScope)
       .then((res) => {
         if (!cancelled) setContent(res.content);
       })
@@ -97,35 +133,76 @@ export default function SkillPreviewModal({
     return () => {
       cancelled = true;
     };
-  }, [open, skillName, selectedPath, workspaceDir, agentId, gw]);
+  }, [open, skillName, selectedPath, stableScope, gw]);
 
   // Escape closes; lock body scroll while open.
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const focusFrame = window.requestAnimationFrame(() => {
+      closeButtonRef.current?.focus();
+    });
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", handler);
     return () => {
-      document.body.style.overflow = "";
+      window.cancelAnimationFrame(focusFrame);
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handler);
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
     };
   }, [open, onClose]);
 
   const mimeType = useMemo(() => inferMimeType(selectedPath), [selectedPath]);
-  const category = skill ? skillCategory(skill) : null;
+  const category = skill
+    ? "category" in skill
+      ? skill.category
+      : skillCategory(skill)
+    : null;
 
   const handleClose = useCallback(() => onClose(), [onClose]);
 
   if (!open || !skill) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex flex-col bg-background animate-in fade-in duration-150">
+    <div
+      ref={dialogRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-[200] flex flex-col bg-background animate-in fade-in duration-150"
+    >
       {/* Header */}
-      <div className="shrink-0 h-12 border-b border-border bg-card flex items-center gap-2 px-4">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 sm:px-4">
         {skill.emoji && <span className="text-base">{skill.emoji}</span>}
-        <span className="text-sm font-medium text-foreground truncate">{skill.name}</span>
+        <span id={titleId} className="truncate text-sm font-medium text-foreground">
+          {skill.name}
+        </span>
         {category && (
           <span className="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">
             {CATEGORY_LABEL[category]}
@@ -133,18 +210,21 @@ export default function SkillPreviewModal({
         )}
         <div className="flex-1" />
         <button
+          ref={closeButtonRef}
+          type="button"
           onClick={handleClose}
-          className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+          className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:h-9 sm:w-9"
           title="Close (Esc)"
+          aria-label="Close skill preview"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Body: file list + viewer */}
-      <div className="flex-1 flex min-h-0">
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {/* File list */}
-        <div className="w-64 shrink-0 border-r border-border bg-card/40 overflow-y-auto">
+        <div className="max-h-36 w-full shrink-0 overflow-y-auto border-b border-border bg-card/40 sm:max-h-none sm:w-64 sm:border-b-0 sm:border-r">
           {listLoading && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground p-4">
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -160,9 +240,10 @@ export default function SkillPreviewModal({
           <div className="py-1">
             {files.map((f) => (
               <button
+                type="button"
                 key={f.path}
                 onClick={() => setSelectedPath(f.path)}
-                className={`flex items-center gap-2 w-full px-3 py-1.5 text-left text-xs transition-colors ${
+                className={`flex min-h-11 w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-xs transition-colors sm:min-h-0 sm:py-1.5 ${
                   f.path === selectedPath
                     ? "bg-primary/10 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"

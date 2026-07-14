@@ -14,7 +14,7 @@ import { AvatarCropDialog } from "@/components/AvatarCropDialog";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
 import { findAgentRule, listRefModels, useRoutingApi, withAgentRule } from "@/gateway/routing";
-import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc } from "@/monitors/hooks";
+import { useAgentsMonitor, useAgentFiles, useConnectedModels, updateAgent, useSkillList, useSecurityGroups, useAgentSecurityGroup, setAgentSecurityGroup, createSecurityGroup, deleteAgent, getSkillDefaults, saveSkillsConfig, useAgentTags, useAllTags, setAgentTagsRpc, listAgentSkills } from "@/monitors/hooks";
 import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { isNanoSkill } from "@/monitors/skills";
@@ -40,6 +40,7 @@ import { handleAvatarError } from "@/lib/agentAvatar";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
+import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -111,7 +112,11 @@ export default function AgentDetail() {
   const allSkills = useSkillList();
   const api = useJobsApi();
   const { devMode } = useDevMode();
-  const { enabled: projectsEnabled } = useProject();
+  const {
+    enabled: projectsEnabled,
+    selectedProject,
+    selectedProjectId,
+  } = useProject();
   const { setSelectedAgentId } = useSession();
   const projectsTabAvailable = agent === null
     ? agentId !== "passthrough"
@@ -593,7 +598,7 @@ export default function AgentDetail() {
       )}
 
       {topTab === "Skills" && (
-        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} workspaceId={agentWorkspace?.workspace.id} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
+        <SkillsTab agentId={agentId!} agentProfile={agent?.profile} skills={allSkills} workspaceId={agentWorkspace?.workspace.id} projectId={projectsEnabled ? selectedProjectId : undefined} projectName={selectedProject?.name} onStartImportChat={handleStartImportChat} initialSubTab={urlSubTab ?? undefined} onSubTabChange={handleSubTabChange} />
       )}
 
       {topTab === "Info" && (
@@ -917,16 +922,19 @@ const ADVANCED_SUB_TABS: { key: AdvancedSubTab; label: string }[] = [
   { key: "dangerous", label: "Dangerous" },
 ];
 
-function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportChat, initialSubTab, onSubTabChange }: {
+function SkillsTab({ agentId, agentProfile, skills, workspaceId, projectId, projectName, onStartImportChat, initialSubTab, onSubTabChange }: {
   agentId: string;
   agentProfile?: AgentProfile;
   isDefault?: boolean;
   skills: SkillEntry[];
   workspaceId?: string;
+  projectId?: string;
+  projectName?: string;
   onStartImportChat?: (pending: PendingSession) => void;
   initialSubTab?: string;
   onSubTabChange?: (tab: string) => void;
 }) {
+  const navigate = useNavigate();
   const gw = useContext(GatewayContext);
   const { status: gwStatus } = useGatewayStatus();
   const [subTab, setSubTabState] = useState<SkillsSubTab>(() => {
@@ -1034,14 +1042,13 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
   useEffect(() => {
     if (gwStatus !== "connected" || !agentId) return;
     let cancelled = false;
-    void gw.request("skills.status", { agentId }).then((res) => {
-      if (cancelled) return;
-      if (res.ok && res.payload) {
-        setAgentSkills((res.payload as { skills?: SkillEntry[] }).skills ?? []);
-      }
-    });
+    void listAgentSkills(gw, agentId, projectId)
+      .then((resolvedSkills) => {
+        if (!cancelled) setAgentSkills(resolvedSkills);
+      })
+      .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [gw, gwStatus, agentId, subTab]);
+  }, [gw, gwStatus, agentId, projectId, subTab]);
   const effectiveSkills = agentSkills ?? skills;
 
   // Categorise and filter skills
@@ -1285,7 +1292,14 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                   // right-click menu. The hover cluster stays for mouse users;
                   // the menu finally gives these actions touch access.
                   const rowActions: RowAction[] = [];
-                  if (s.tier === "force-loaded") {
+                  const projectOwned = Boolean(s.projectId);
+                  if (projectOwned) {
+                    rowActions.push({
+                      key: "manage-project-skill",
+                      label: "Manage project skill",
+                      onSelect: () => navigate(PROJECT_MANAGE_SKILLS_ROUTE),
+                    });
+                  } else if (s.tier === "force-loaded") {
                     rowActions.push({ key: "hint", label: "Demote to hinted", disabled: saving, onSelect: () => addHinted(s.name) });
                   } else {
                     rowActions.push({
@@ -1295,7 +1309,10 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                       onSelect: () => addForceLoaded(s.name),
                     });
                   }
-                  if (s.tier === "discoverable") {
+                  if (projectOwned) {
+                    // Project-owned visibility is managed by the project, not
+                    // written into this agent's local skill configuration.
+                  } else if (s.tier === "discoverable") {
                     rowActions.push({ key: "hint", label: "Add as hint", disabled: saving, onSelect: () => addHinted(s.name) });
                   } else {
                     rowActions.push({
@@ -1332,6 +1349,19 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                         >
                           {TIER_HEADING[s.tier]}
                         </span>
+                        {projectOwned && (
+                          <button
+                            type="button"
+                            className="max-w-48 truncate rounded bg-violet-500/10 px-1.5 py-0.5 text-xs font-medium text-violet-700 hover:bg-violet-500/15 dark:text-violet-300"
+                            title={`Managed by project ${projectName || s.projectId}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              navigate(PROJECT_MANAGE_SKILLS_ROUTE);
+                            }}
+                          >
+                            Project: {projectName || s.projectId}
+                          </button>
+                        )}
                       </div>
                       {s.description && (
                         <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{s.description}</p>
@@ -1342,7 +1372,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                       className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-all shrink-0"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {s.tier === "force-loaded" && (
+                      {!projectOwned && s.tier === "force-loaded" && (
                         <>
                           <button
                             onClick={() => addHinted(s.name)}
@@ -1362,7 +1392,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                           </button>
                         </>
                       )}
-                      {s.tier === "hinted" && (
+                      {!projectOwned && s.tier === "hinted" && (
                         <>
                           <button
                             onClick={() => addForceLoaded(s.name)}
@@ -1382,7 +1412,7 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
                           </button>
                         </>
                       )}
-                      {s.tier === "discoverable" && (
+                      {!projectOwned && s.tier === "discoverable" && (
                         <>
                           <button
                             onClick={() => addForceLoaded(s.name)}
@@ -1440,8 +1470,15 @@ function SkillsTab({ agentId, agentProfile, skills, workspaceId, onStartImportCh
 
           <SkillPreviewModal
             skill={preview}
-            workspaceDir=""
-            agentId={agentId}
+            scope={
+              preview?.projectId
+                ? {
+                    kind: "project",
+                    projectId: preview.projectId,
+                    library: preview.library,
+                  }
+                : { kind: "workspace", agentId }
+            }
             onClose={() => setPreview(null)}
           />
         </div>

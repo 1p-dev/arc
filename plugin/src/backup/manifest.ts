@@ -6,8 +6,8 @@
 
 import type { ProjectAvatar } from "../projects.js";
 
-export const BACKUP_SCHEMA_VERSION = 2;
-export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, BACKUP_SCHEMA_VERSION] as const;
+export const BACKUP_SCHEMA_VERSION = 3;
+export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, BACKUP_SCHEMA_VERSION] as const;
 
 export type ExportScope =
   | { kind: "project"; projectId: string }
@@ -20,6 +20,10 @@ export type EntityType =
   // skills (~/.openclaw/skills, skill-data, skills-<role>) are NEVER exported;
   // only their operator refinements travel, as the "systemNote" type below.
   | "skill"
+  // "projectSkill" = a project-owned skill or routed skill-data entry. The
+  // manifest metadata records its source project so restore can map the
+  // project before writing files into the target project library.
+  | "projectSkill"
   // "systemNote" = a NOTES.md refinement for a bundled system skill. Since the
   // skill-notes two-home model (2026-07) these live in the shared custom-skills
   // home and normally travel with the "skill" entity; the type remains for
@@ -40,6 +44,8 @@ export interface Selection {
   agents?: "all" | string[];
   /** Shared custom skills. */
   skills?: "all" | string[];
+  /** Skills owned by the selected project or projects. */
+  projectSkills?: "all" | string[];
   /** NOTES.md refinements on bundled system skills. */
   systemNotes?: "all" | string[];
   workspaces?: "all" | string[];
@@ -62,6 +68,7 @@ export interface Selection {
 export const SELECTION_KEY_BY_TYPE = {
   agent: "agents",
   skill: "skills",
+  projectSkill: "projectSkills",
   systemNote: "systemNotes",
   workspace: "workspaces",
   job: "jobs",
@@ -110,7 +117,15 @@ export interface ManifestEntity {
   /** V2 records whether the entity was requested or closure-added. */
   addedBy?: "selection" | "dependency";
   dependencyReason?: string;
+  /** Required for projectSkill entities written by schema v3. */
+  projectSkill?: ManifestProjectSkill;
 }
+
+export type ManifestProjectSkill = {
+  sourceProjectId: string;
+  library: "skills" | "skill-data";
+  visibility: "force" | "hint" | "search" | "routed";
+};
 
 export type ManifestProject = {
   sourceId: string;
@@ -171,7 +186,8 @@ export interface MasterManifest {
 }
 
 export interface MasterManifestV2 extends MasterManifest {
-  schemaVersion: 2;
+  /** Project-aware archive schema. V3 adds project-owned skills. */
+  schemaVersion: 2 | 3;
   scope: ExportScope;
   projects: ManifestProject[];
   memberships: ManifestMembership[];
@@ -201,7 +217,8 @@ export function isSupportedBackupSchemaVersion(value: number): boolean {
 }
 
 export function isMasterManifestV2(manifest: MasterManifest): manifest is MasterManifestV2 {
-  return manifest.schemaVersion === 2 && manifest.scope !== undefined &&
+  return (manifest.schemaVersion === 2 || manifest.schemaVersion === 3) &&
+    manifest.scope !== undefined &&
     Array.isArray(manifest.projects) && Array.isArray(manifest.memberships);
 }
 

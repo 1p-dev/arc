@@ -32,6 +32,7 @@ import {
   type SearchQueryResult,
 } from "../events/search-indexer.js";
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
+import { formatSearchableSkillLocation } from "../skill-output.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
 import { searchTools } from "../tool-registry.js";
@@ -57,7 +58,9 @@ import { gateWidthFromEnv, type GateRunOptions } from "../request-gate.js";
 import {
   flowProjectEntityId,
   getSessionProjectId,
+  listProjectSkills,
   projectMembershipSet,
+  readProjectSkillsConfig,
 } from "../projects.js";
 import { sessionIndexProjectMembershipSet } from "../session-index.js";
 import {
@@ -226,6 +229,16 @@ export function projectScopeIncludesRuntimeHit(
 ): boolean {
   if (hit.kind === "provider") return scope.workspaces.has(hit.workspaceId);
   return projectScopeIncludesFlow(scope, hit.workspaceId, hit.flowName);
+}
+
+/** Remove lower-scope indexed skills shadowed by the active project's catalogue. */
+export function filterProjectSkillShadows(
+  hits: Array<Record<string, unknown>>,
+  projectSkillNames?: ReadonlySet<string>,
+): Array<Record<string, unknown>> {
+  if (!projectSkillNames?.size) return hits;
+  return hits.filter((hit) =>
+    hit.type !== "skill" || !projectSkillNames.has(String(hit.skill_key ?? "")));
 }
 
 // ---------------------------------------------------------------------------
@@ -704,7 +717,10 @@ export async function handleSearch(
   // silently drop them in favour of agent-managed defaults.
   const dynamicSourceIds =
     params.sources ??
-    Array.from(new Set([...getAgentMemorySystemSourceIds(agentId), ...getAgentSourceIds(agentId)]));
+    Array.from(new Set([
+      ...getAgentMemorySystemSourceIds(agentId, projectId),
+      ...getAgentSourceIds(agentId),
+    ]));
   const foldSources: ContextSource[] = [];
   for (const id of dynamicSourceIds) {
     const s = getSource(id);
@@ -728,11 +744,22 @@ export async function handleSearch(
 
   const agentRole = resolveAgentSkillRole(agentId) ?? undefined;
   const projectScope = projectId ? buildProjectContextSearchScope(projectId) : undefined;
+  const projectSkillNames = projectId
+    ? new Set(
+        (await listProjectSkills(projectId).catch(() => []))
+          .filter((skill) => skill.library === "skills")
+          .map((skill) => skill.name),
+      )
+    : undefined;
 
   // Resolve the agent's effective hint list once per call -- searchSkills
   // applies a small nudge to hinted skills so near-tie matches surface the
   // agent's own toolkit first. Cheap: getPromptConfigCached is cached.
   const hintedSkills = await resolveEffectiveHintedSkills(agentId, workspaceDir);
+  if (projectId) {
+    const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
+    for (const skillName of projectConfig?.hinted ?? []) hintedSkills.add(skillName);
+  }
 
   // Track skipped providers for time filtering (shared across both queries)
   const skipped: string[] = [];
@@ -803,6 +830,7 @@ export async function handleSearch(
           before,
           { timeoutMs: fts5TimeoutMs, admitWithinMs },
           projectScope,
+          projectSkillNames,
         ),
       });
     }
@@ -812,7 +840,15 @@ export async function handleSearch(
         bucketIdx: idx,
         label: "skills",
         timeoutMs,
-        promise: searchSkillsProvider(keywords, limits.skills, workspaceDir, agentRole, hintedSkills),
+        promise: searchSkillsProvider(
+          keywords,
+          limits.skills,
+          workspaceDir,
+          agentRole,
+          hintedSkills,
+          projectId,
+          agentId,
+        ),
       });
     }
 
@@ -965,6 +1001,7 @@ async function searchFts5(
   before?: string,
   gateOpts?: GateRunOptions,
   projectScope?: ProjectContextSearchScope,
+  projectSkillNames?: ReadonlySet<string>,
 ): Promise<UnifiedResult[]> {
   // Build filters
   const filterParts: string[] = [];
@@ -986,9 +1023,11 @@ async function searchFts5(
     gateOpts,
   );
 
-  const hits = projectScope
-    ? filterSearchHitsForProject(result.hits, projectScope).slice(0, limit)
+  const projectHits = projectScope
+    ? filterSearchHitsForProject(result.hits, projectScope)
     : result.hits;
+  const unshadowedHits = filterProjectSkillShadows(projectHits, projectSkillNames);
+  const hits = unshadowedHits.slice(0, limit);
 
   return hits
     .map((hit) => {
@@ -1015,11 +1054,20 @@ async function searchSkillsProvider(
   workspaceDir?: string,
   agentRole?: ReturnType<typeof resolveAgentSkillRole>,
   hintedSkills?: Set<string>,
+  projectId?: string,
+  agentId?: string,
 ): Promise<UnifiedResult[]> {
-  const results = await searchSkills(keywords, limit, workspaceDir, agentRole ?? undefined, hintedSkills);
+  const results = await searchSkills(
+    keywords,
+    limit,
+    workspaceDir,
+    agentRole ?? undefined,
+    hintedSkills,
+    { projectId, workspaceDir, agentId },
+  );
   return results.map((s: SearchableSkill) => ({
     provider: "skills",
-    path: `${s.name} -> ${s.path}`,
+    path: formatSearchableSkillLocation(s),
     // Skill descriptions are the agent's signal for whether to load the skill --
     // truncating them mid-sentence drops the trigger criteria ("Load when X")
     // and forces a wasteful skills_load round-trip just to read what would
@@ -1638,17 +1686,18 @@ function formatResults(opts: {
 
   // Skill-loading nudge: any skill hit (from the skills provider or an FTS5
   // skill doc) must be loaded with `skills_load`, never with the file-reading
-  // tool. The path shown in the result is a debug breadcrumb only -- reading
-  // it directly misses hidden skill-data entries and silently drops NOTES.md.
+  // tool. Non-project hits retain a debug path breadcrumb; project hits expose
+  // only logical ownership metadata.
   const skillHits = allResults.filter(
     (r) => r.provider === "skills" || (r.provider === "fts5" && r.type === "skill") || r.provider.startsWith("skills+") || r.provider.includes("+skills"),
   );
   if (skillHits.length > 0) {
     const names = skillHits
       .map((r) => {
-        // skills provider: "name -> path" | fts5:skill: "skill:key"
+        // skills provider: "name -> path" or "name [project/...]";
+        // fts5:skill: "skill:key".
         if (r.provider === "fts5" && r.type === "skill") return r.path.replace(/^skill:/, "");
-        return r.path.split(" -> ")[0];
+        return r.path.split(" -> ")[0].replace(/ \[project\/.*$/, "");
       })
       .filter((n, i, a) => n && a.indexOf(n) === i);
     const loadCall =
@@ -1656,7 +1705,7 @@ function formatResults(opts: {
         ? `skills_load({ skill: "${names[0]}" })`
         : `skills_load({ skills: [${names.slice(0, 5).map((n) => `"${n}"`).join(", ")}${names.length > 5 ? ", ..." : ""}] })`;
     lines.push(
-      `⚠️ SKILL LOAD: ${skillHits.length} skill hit(s) -- load with \`skills_load\` (NEVER read the path with the file tool). The path shown is a debug breadcrumb; reading it misses hidden skill-data entries and silently drops NOTES.md. Batch many in one call: ${loadCall}. See \`nano-skill-loading\`.`,
+      `⚠️ SKILL LOAD: ${skillHits.length} skill hit(s) -- load with \`skills_load\` by name (NEVER use the file tool). This preserves routed entries and skill notes. Batch many in one call: ${loadCall}. See \`nano-skill-loading\`.`,
     );
     lines.push("");
   }

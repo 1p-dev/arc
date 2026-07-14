@@ -26,6 +26,7 @@ export async function resolveSelection(
   includeDependencies: boolean,
   options: {
     eligibleIds?: Partial<Record<EntityType, Set<string>>>;
+    projectIds?: readonly string[];
   } = {},
 ): Promise<ResolvedEntity[]> {
   // Reject unknown selection keys instead of silently ignoring them (the old
@@ -52,8 +53,8 @@ export async function resolveSelection(
       const packer = getPacker(type);
       const scopedIds = options.eligibleIds?.[type];
       const items = scopedIds
-        ? await packer.list([...scopedIds])
-        : await packer.list("all");
+        ? await packer.list([...scopedIds], { projectIds: options.projectIds })
+        : await packer.list("all", { projectIds: options.projectIds });
       for (const item of items) {
         queue.push({ type, id: item.id });
       }
@@ -81,7 +82,7 @@ export async function resolveSelection(
     }
 
     if (includeDependencies) {
-      const deps = await getPacker(type).deps(id);
+      const deps = await getPacker(type).deps(id, { projectIds: options.projectIds });
       for (const dep of deps) {
         const parsed = parseDepId(dep);
         if (!parsed) continue;
@@ -89,7 +90,7 @@ export async function resolveSelection(
       }
     }
 
-    const [item] = await getPacker(type).list([id]);
+    const [item] = await getPacker(type).list([id], { projectIds: options.projectIds });
     seen.add(key);
     visiting.delete(key);
     const dependencyReason = dependencyReasons.get(key);

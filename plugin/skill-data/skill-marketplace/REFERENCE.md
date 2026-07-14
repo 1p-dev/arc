@@ -6,17 +6,15 @@ Detailed procedures and API formats. Read the relevant section when SKILL.md rou
 
 ## Install destination
 
-Every skill installs into the **current agent workspace's `skills/` directory**:
+Choose one destination before installing:
 
-```
-<workspace>/skills/{skill-name}/SKILL.md
-```
-
-`<workspace>` is the root of the workspace the agent is operating in (typically the agent's current working directory). For a default agent this resolves to `~/.openclaw/workspace/skills/`; for additional agents it is `~/.openclaw/workspace-<id>/skills/` or a custom-configured workspace path. Always target the workspace you are running in rather than hardcoding a home-directory path.
+- **Active project:** submit the complete scanned bundle through `project_skills_admin`. Project skills belong to the immutable project ID and override same-named lower-scope skills while agents work there. Never infer or write the project state path.
+- **Current agent only:** install at `<workspace>/skills/{skill-name}/SKILL.md`. `<workspace>` is the root of the workspace the agent is operating in; do not hardcode a home-directory path.
+- **Every agent on the instance:** install into the persistent `custom-skills/` library.
 
 **Never** install to `~/.openclaw/skills/`, the global managed/synced directory, reserved for system and plugin-bundled skills.
 
-If you cannot determine the workspace root with confidence, ask the operator.
+If the scope is unclear, ask the operator. Project imports use the tool even when the underlying state directory is known.
 
 ---
 
@@ -97,7 +95,7 @@ Browse response: `items[]` → `slug, displayName, summary, version, stats.stars
 
 ## Bringing in a skill from a hub
 
-**Never blindly accept a skill from the web.** A hub skill is raw material, not a finished capability. Download it to a temp dir, then run this gate before anything lands in the workspace:
+**Never blindly accept a skill from the web.** A hub skill is raw material, not a finished capability. Download it to a temporary directory, then run this gate before anything lands in its chosen scope:
 
 1. **Security scan.** Run `scripts/scan_skill.py` on the downloaded folder and review every finding (invisible characters, credential exfil, prompt injection, suspicious copy-to-other-tool commands). A skill that fails the scan does not get installed. This is non-negotiable and comes first.
 2. **Hold it against first principles.** Read the `skill-first-principles` skill and judge the download against it. Most hub skills over-explain the fundamentals (how to code, how an API works) and under-specify the experience. If it teaches the model what it already knows, it needs trimming or a rewrite, not a straight copy.
@@ -107,7 +105,7 @@ Browse response: `items[]` → `slug, displayName, summary, version, stats.stars
    - Ask where the real experience lives: articles to read, transcripts, docs, past chats, a system's own quirks, their own knowledge.
    - Accumulate that wisdom and reshape the skill around it, so what lands is *our* skill, built on real experience, not a stranger's draft.
    - This is the same loop `skill-learning` runs. Hand off to it when the reshape is substantial.
-5. **Then install** into the workspace `skills/` dir (mechanics below) and run `skills_refresh`.
+5. **Then install** into the chosen scope using its supported lifecycle. Workspace/shared changes require `skills_refresh`; project mutation events invalidate that project's skill view automatically.
 
 The download is step zero, not the goal. Steps 2 to 4 are where a hub result becomes a skill worth keeping.
 
@@ -118,14 +116,14 @@ The download is step zero, not the goal. Steps 2 to 4 are where a hub result bec
    ```bash
    curl -s "https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={branch}"
    ```
-3. **Install with the helper script** into the workspace `skills/` dir. It runs the security scan, validates, and writes atomically with path containment:
+3. **Stage with the helper script.** It runs the security scan, validates, and writes atomically with path containment. For workspace/shared scope, set the final destination. For project scope, use a temporary destination and then submit every file through `project_skills_admin`:
    ```bash
    python3 <this-skill-dir>/scripts/install_skill.py \
      --url "https://github.com/{owner}/{repo}/tree/{branch}/{skill-folder}" \
      --dest "<workspace>/skills/{skill-name}" --dry-run
    ```
    Review the dry-run output, then run without `--dry-run`.
-4. **Refresh:** Call `skills_refresh` to rebuild the search index.
+4. **Install/refresh:** For project scope, call `project_skills_admin` with the complete staged bundle and chosen visibility. For workspace/shared scope, call `skills_refresh` after the helper completes.
 
 ### Install mechanics — ClawHub (direct-hosted)
 
@@ -147,10 +145,10 @@ The download is step zero, not the goal. Steps 2 to 4 are where a hub result bec
    python3 <this-skill-dir>/scripts/scan_skill.py /tmp/clawhub-{slug}/
    ```
 4. **Run the gate above** (first-principles review, usefulness, operator co-design).
-5. **Copy to the workspace skills dir:**
+5. **Install to the chosen scope.** For project scope, call `project_skills_admin` with every scanned bundle file. For workspace scope:
    ```bash
    mkdir -p <workspace>/skills/{slug}
    cp -r /tmp/clawhub-{slug}/* <workspace>/skills/{slug}/
    ```
 6. **Clean up:** `rm -rf /tmp/clawhub-{slug}/ /tmp/clawhub-{slug}.zip`
-7. **Refresh:** Call `skills_refresh`.
+7. **Refresh:** Call `skills_refresh` for workspace/shared scope. Project changes refresh through their project event.

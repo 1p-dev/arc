@@ -216,6 +216,8 @@ export async function resolveReplyDirectives(params: {
           workspaceDir,
           cfg,
           skillFilter,
+          sessionKey,
+          agentId,
         })
       : [];
   for (const command of skillCommands) {

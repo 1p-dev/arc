@@ -91,6 +91,22 @@ export function useSkillList(): SkillEntry[] {
   return data?.skills ?? [];
 }
 
+/** Resolve one agent's effective skill list in the selected project context. */
+export async function listAgentSkills(
+  gateway: GatewayClient,
+  agentId: string,
+  projectId?: string,
+): Promise<SkillEntry[]> {
+  const response = await gateway.request("skills.status", {
+    agentId,
+    ...(projectId ? { projectId } : {}),
+  });
+  if (!response.ok || !response.payload) {
+    throw new Error(response.error?.message ?? "skills.status failed");
+  }
+  return (response.payload as { skills?: SkillEntry[] }).skills ?? [];
+}
+
 // ---------------------------------------------------------------------------
 // Memory systems convenience hooks
 // ---------------------------------------------------------------------------
@@ -1601,16 +1617,38 @@ export interface SkillFileContent {
   truncated?: boolean;
 }
 
-/** List the files in a skill's on-disk directory (recursive, capped). Pass
- *  `agentId` for a per-agent view so the server resolves that agent's workspace
- *  (where forge-installed pack skills live); `workspaceDir` takes precedence. */
+export type SkillFileScope =
+  | { kind: "global" }
+  | { kind: "workspace"; workspaceDir?: string; agentId?: string }
+  | {
+      kind: "project";
+      projectId: string;
+      library?: "skills" | "skill-data";
+    };
+
+function skillFileScopeParams(
+  scope: SkillFileScope,
+): Record<string, unknown> {
+  if (scope.kind === "project") return { scope };
+  if (scope.kind === "workspace") {
+    return {
+      workspaceDir: scope.workspaceDir,
+      agentId: scope.agentId,
+    };
+  }
+  return {};
+}
+
+/** List files from one explicitly selected skill scope (recursive, capped). */
 export async function listSkillFiles(
   gw: GatewayClient,
   name: string,
-  workspaceDir?: string,
-  agentId?: string,
+  scope: SkillFileScope,
 ): Promise<SkillFileEntry[]> {
-  const res = await gw.request("skills.files", { name, workspaceDir, agentId });
+  const res = await gw.request("skills.files", {
+    name,
+    ...skillFileScopeParams(scope),
+  });
   if (!res.ok) {
     throw new Error(res.error?.message ?? "skills.files failed");
   }
@@ -1622,10 +1660,13 @@ export async function readSkillFile(
   gw: GatewayClient,
   name: string,
   path: string,
-  workspaceDir?: string,
-  agentId?: string,
+  scope: SkillFileScope,
 ): Promise<SkillFileContent> {
-  const res = await gw.request("skills.files", { name, workspaceDir, path, agentId });
+  const res = await gw.request("skills.files", {
+    name,
+    path,
+    ...skillFileScopeParams(scope),
+  });
   if (!res.ok) {
     throw new Error(res.error?.message ?? "skills.files failed");
   }

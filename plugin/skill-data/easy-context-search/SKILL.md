@@ -17,7 +17,7 @@ In one call:
 
 - **Memory systems** — registered memory systems you own or hold a named `s` flag on, searched via their attached Fold projects.
 - **Full-text search index** — sessions, jobs, tasks, workspaces, agents, skills, per-message content. Keyword-match via FTS5.
-- **Skill catalogue** — live skill metadata with stemmed matching.
+- **Skill catalogue** — live skill metadata with stemmed matching. The current project's searchable skills take precedence by name; routed project `skill-data` remains exact-load only.
 - **Tool catalogue** — so an agent can ask "what tool do I have for X" and get hits.
 - **Flow matches** — Flowdown flows in the workspace and shared locations.
 - **Fold** — semantic vector search over attached projects (code, docs, notes).

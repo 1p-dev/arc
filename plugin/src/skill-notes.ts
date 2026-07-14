@@ -1,12 +1,17 @@
 /**
  * Skill notes -- the two-home model.
  *
- * A skill's accumulated lessons (NOTES.md) live in exactly two places, keyed
- * by skill NAME and decoupled from wherever the SKILL.md itself resolves:
+ * A lower-scope skill's accumulated lessons (NOTES.md) live in two places,
+ * keyed by skill NAME and decoupled from wherever the SKILL.md itself resolves:
  *
  *   1. The agent's own workspace   <workspace>/skills/<name>/NOTES.md
  *      (or next to a workspace-local SKILL.md when the agent carries one)
  *   2. The instance-shared home    ~/.openclaw/custom-skills/<name>/NOTES.md
+ *
+ * A project-owned skill keeps NOTES.md inside its own project bundle. Those
+ * notes travel with the project skill and are the only notes attached while
+ * that project body wins resolution. This avoids applying same-named shared or
+ * agent notes to a different project-specific contract.
  *
  * Notes are NEVER written next to deploy-managed skills (`~/.openclaw/skills`,
  * `skills-<role>`, `skill-data`): those dirs are overwritten/pruned by
@@ -25,8 +30,10 @@ import * as path from "path";
 import * as os from "os";
 import { getCustomSkillsDir, statePath } from "./openclaw-paths.js";
 
-/** Notes read from the two homes. Either side is null when absent/empty. */
+/** Notes read from the applicable homes. A project body is exclusive. */
 export interface SkillNoteSources {
+  /** Notes bundled with a project-owned skill. */
+  project: string | null;
   /** Notes from the agent's own workspace skill folder. */
   user: string | null;
   /** Notes from the instance-shared custom-skills folder. */
@@ -70,9 +77,19 @@ export async function readSkillNoteSources(
   opts: {
     workspaceDir?: string;
     workspaceSkillDir?: string;
+    /** Resolved project skill directory. Project notes are exclusive when set. */
+    projectSkillDir?: string;
     includeShared?: boolean;
   } = {},
 ): Promise<SkillNoteSources> {
+  if (opts.projectSkillDir) {
+    const project = await readIfExists(path.join(opts.projectSkillDir, "NOTES.md"));
+    return {
+      project: project && project.trim() ? project : null,
+      user: null,
+      shared: null,
+    };
+  }
   const includeShared = opts.includeShared !== false;
   let user: string | null = null;
   if (opts.workspaceDir || opts.workspaceSkillDir) {
@@ -84,6 +101,7 @@ export async function readSkillNoteSources(
     ? await readIfExists(path.join(sharedSkillNotesDir(skillName), "NOTES.md"))
     : null;
   return {
+    project: null,
     user: user && user.trim() ? user : null,
     shared: shared && shared.trim() ? shared : null,
   };

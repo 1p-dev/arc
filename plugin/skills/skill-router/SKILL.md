@@ -20,8 +20,9 @@ A thin orientation map and the single search entry for skill work. The sub-skill
 - A **skill** is stored experience -- the particular way *we* do a thing here (code, writing, a business process, a personal preference, a third-party system). It is a `SKILL.md` with frontmatter (the `description` is the routing signal) and instructions written to a future agent.
 - **Finding one to use:** `context_search` (your default first search) indexes every skill an agent can *use*. The skill-management skills below are children of this router, so search routes you here; load them by name.
 - **Loading:** always `skills_load` by name, never the file-reading tool. Full rule in `nano-skill-loading`.
-- **Where they live:** `plugin/skills/<name>/` (platform), `<workspace>/skills/<name>/` (workspace-local, overrides a platform skill of the same name), and the instance's `custom-skills/` directory for skills this instance's agents create and share -- kept out of the bundled set so a redeploy never clears them.
-- **BASE prompt injection** Some skills are loaded into your and other agents base prompts. Usually nano- skills.
+- **Where they apply:** project skills serve every agent working in that project; workspace skills serve one agent; shared custom skills serve the whole instance; bundled skills ship with the platform. For ordinary agents, a same-named project skill wins over workspace, role, shared and bundled versions. Protected runtime skills cannot be shadowed.
+- **How they surface:** force-loaded skills put their body in the base prompt; hinted skills expose routing metadata; searchable skills appear in search; routed `skill-data` entries load only by exact name. Progressive disclosure is the default. Do not force-load a library just to make it available.
+- **Project changes:** moving a chat changes its base prompt and skill scope. Session-pinned skills are cleared and the transcript receives a system notice. Re-check task-specific skills after a move instead of relying on a body loaded under the previous project.
 - **The rules for writing one** live in `skill-first-principles`. This router holds none of them.
 
 ## Which skill owns what

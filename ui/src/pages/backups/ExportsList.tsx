@@ -37,6 +37,7 @@ export type ExportCategory =
  *  system notes both live under the Skills tab. */
 export function categoryOf(s: Selection): ExportCategory {
   const projectLinkedCount = [
+    s.projectSkills,
     s.agents,
     s.workspaces,
     s.memorySystems,

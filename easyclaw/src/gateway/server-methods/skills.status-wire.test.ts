@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { formatSkillStatusEntryForWire } from "./skills.js";
+
+type StatusEntry = Parameters<typeof formatSkillStatusEntryForWire>[0];
+
+function entry(overrides: Partial<StatusEntry>): StatusEntry {
+  return {
+    name: "example",
+    description: "Example skill",
+    source: "openclaw-managed",
+    bundled: false,
+    filePath: "/state/skills/example/SKILL.md",
+    baseDir: "/state/skills/example",
+    skillKey: "example",
+    always: false,
+    disabled: false,
+    blockedByAllowlist: false,
+    eligible: true,
+    requirements: { bins: [], env: [], config: [], os: [] },
+    missing: { bins: [], env: [], config: [], os: [] },
+    configChecks: [],
+    install: [],
+    ...overrides,
+  } as StatusEntry;
+}
+
+describe("skills.status wire entries", () => {
+  it("replaces project filesystem paths with logical ownership metadata", () => {
+    const result = formatSkillStatusEntryForWire(
+      entry({
+        source: "easy-project",
+        baseDir: "/state/projects/project-a/skills/example",
+        filePath: "/state/projects/project-a/skills/example/SKILL.md",
+      }),
+      "project-a",
+    );
+
+    expect(result).toMatchObject({
+      name: "example",
+      source: "easy-project",
+      projectId: "project-a",
+      library: "skills",
+    });
+    expect(result).not.toHaveProperty("baseDir");
+    expect(result).not.toHaveProperty("filePath");
+  });
+
+  it("preserves filesystem fields for non-project skills", () => {
+    const result = formatSkillStatusEntryForWire(entry({}));
+
+    expect(result).toMatchObject({
+      baseDir: "/state/skills/example",
+      filePath: "/state/skills/example/SKILL.md",
+    });
+  });
+});

@@ -94,7 +94,7 @@ If access is denied: the tool returns `access_denied`. Tell the operator; don't 
 save_memory({ skill: "<skill-name>", lesson: "<one sentence>" })
 ```
 
-Appends to that skill's `NOTES.md` **immediately** (no separate write step). `scope` picks the home: `"shared"` (default) for common knowledge — every agent that loads the skill sees it; `"agent"` only when the lesson is about your own experience/domain. Not sure? Shared. Future `skills_load` calls surface the lesson under the skill-notes sections. Use this route when the lesson is about a tool/skill mechanic and should ride with the skill, not a memory system.
+Appends to that skill's `NOTES.md` **immediately** (no separate write step). Omit `scope` to follow the resolved skill: a project-owned body writes only to its project bundle, while other bodies default to shared notes and may use `scope: "agent"`. Future `skills_load` calls surface the applicable lesson with its scope label. Use this route when the lesson is about a tool or skill mechanic and should ride with the skill, not a memory system.
 
 ### Bare lesson — removed
 

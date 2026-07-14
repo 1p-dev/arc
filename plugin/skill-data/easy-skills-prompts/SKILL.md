@@ -42,12 +42,13 @@ Child skills (sub-skills of a router like `easy-system` or `google-workspace`) s
 
 When multiple sources supply the same skill name, higher priority wins:
 
-1. **Workspace skills** (inside the current workspace's `skills/`)
-2. **Agent skills** (the agent's own `skills/`)
-3. **Managed skills** (shipped with the platform)
-4. **Built-in harness skills**
+1. **Active-project skills** (owned by the project this work runs in)
+2. **Workspace skills** (inside the current workspace's `skills/`)
+3. **Agent skills** (the agent's own `skills/`)
+4. **Managed skills** (shipped with the platform)
+5. **Built-in harness skills**
 
-This lets the operator override a managed skill per-workspace or per-agent without forking the platform.
+This lets a project define its own way of working while lower scopes remain reusable elsewhere.
 
 ## The learning loop
 

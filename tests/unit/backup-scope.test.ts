@@ -28,6 +28,10 @@ describe("backup V2 export scope", () => {
       { skills: ["shared"] },
     )).toThrow(/requires global scope/i);
     expect(() => validateExportScope(
+      { kind: "global" },
+      { projectSkills: "all" },
+    )).toThrow(/requires a project scope/i);
+    expect(() => validateExportScope(
       { kind: "allProjects" },
       { projects: "all" },
     )).toThrow(/legacy Projects snapshots/i);

@@ -379,6 +379,8 @@ export interface FlowRun {
   agentId: string;
   sessionId: string;
   workspaceId: string;
+  /** Project whose context (including project skills) this run executes under. */
+  projectId: string;
   mode: "live" | "dry-run";
   /** v6: which shape's executor runs this. Defaults to state-machine. */
   shape: FlowShape;

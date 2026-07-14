@@ -1,0 +1,267 @@
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  closeEasyDb,
+  setEasyDbPathForTests,
+} from "../../easyclaw/src/easy-db/database.js";
+import {
+  createProjectSkill,
+  deleteProjectSkillPermanently,
+  getProjectSkill,
+  projectSkillEntityId,
+  readProjectSkillFile,
+  resolveProjectSkillDirectory,
+  setProjectSkillVisibility,
+} from "../../easyclaw/src/plugin-sdk/projects.js";
+import {
+  closeDb,
+  dataDir,
+  getDb,
+  setDbPathForTests,
+  sqlParams,
+} from "../../plugin/src/db.js";
+import {
+  createProject,
+  deleteProject,
+  getProject,
+  linkEntity,
+} from "../../plugin/src/projects.js";
+import { resolveSelection } from "../../plugin/src/backup/deps.js";
+import {
+  registerMemorySystem,
+  writeSettings,
+} from "../../plugin/src/memory-systems.js";
+import { startExport, type ExportRecord } from "../../plugin/src/backup/export.js";
+import { projectSkillArchiveBase } from "../../plugin/src/backup/pack.js";
+import {
+  applyImport,
+  createImportRecord,
+  importStagingDir,
+  onPartUploaded,
+  previewImport,
+} from "../../plugin/src/backup/import.js";
+
+let directory: string;
+let previousStateDir: string | undefined;
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "backup-project-skills-"));
+  previousStateDir = process.env.OPENCLAW_STATE_DIR;
+  process.env.OPENCLAW_STATE_DIR = join(directory, "state");
+  setDbPathForTests(join(directory, "data", "orchestration.db"));
+  setEasyDbPathForTests(join(directory, "easy.db"));
+});
+
+afterEach(() => {
+  closeDb();
+  closeEasyDb();
+  setDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  if (previousStateDir === undefined) delete process.env.OPENCLAW_STATE_DIR;
+  else process.env.OPENCLAW_STATE_DIR = previousStateDir;
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function runExport(projectId: string): Promise<ExportRecord> {
+  return new Promise((resolve, reject) => {
+    startExport({
+      selection: { projectSkills: "all" },
+      scope: { kind: "project", projectId },
+      flags: {
+        includeDependencies: true,
+        includeWorkspaceFiles: false,
+        includeSecrets: false,
+      },
+      actor: "tester",
+      platformVersion: "test",
+      onPartFinalized: async ({ filename }) => ({ serveToken: `token-${filename}` }), // secret-scan-ok
+      onComplete: (record) => {
+        if (record.status === "ready") resolve(record);
+        else reject(new Error(record.error ?? "project skill export failed"));
+      },
+    });
+  });
+}
+
+async function stageExport(record: ExportRecord): Promise<string> {
+  const exportDirectory = join(dataDir(), "backups", "exports", record.id);
+  const importRecord = createImportRecord("tester");
+  const staging = importStagingDir(importRecord.id);
+  for (const part of readdirSync(exportDirectory).filter(
+    (name) => name.startsWith("export-") && name.endsWith(".zip"),
+  )) {
+    const destination = join(staging, part);
+    copyFileSync(join(exportDirectory, part), destination);
+    await onPartUploaded(importRecord.id, destination, part);
+  }
+  return importRecord.id;
+}
+
+describe("project skill backup schema v3", () => {
+  it("includes each selected project's Memory Space writer override as a dependency", async () => {
+    const first = createProject({ name: "First project" });
+    const second = createProject({ name: "Second project" });
+    const skillName = "memory-style-project-notes";
+    const skillBody = (label: string) =>
+      `---\nname: ${skillName}\ndescription: ${label}\n---\n\n# ${label}\n`;
+    const firstSkill = { projectId: first.id, library: "skills" as const, name: skillName };
+    const secondSkill = { projectId: second.id, library: "skills" as const, name: skillName };
+    await createProjectSkill({
+      ...firstSkill,
+      files: [{ filePath: "SKILL.md", content: skillBody("First writer") }],
+    });
+    await createProjectSkill({
+      ...secondSkill,
+      files: [{ filePath: "SKILL.md", content: skillBody("Second writer") }],
+    });
+
+    const workspaceRoot = join(directory, "workspace");
+    const memoryRoot = join(workspaceRoot, "memories", "project-notes");
+    mkdirSync(join(memoryRoot, "system"), { recursive: true });
+    writeFileSync(join(memoryRoot, "README.md"), "# Project notes\n");
+    writeFileSync(join(memoryRoot, "READ.md"), "Read project notes.\n");
+    writeFileSync(join(memoryRoot, "WRITE.md"), "Write project notes.\n");
+    writeFileSync(join(memoryRoot, "system", "access.json"), JSON.stringify({
+      audience: "internal",
+      owners: ["main"],
+      agents: { "*": { r: true, w: true, s: true } },
+    }));
+    writeSettings(memoryRoot, {
+      sleep: { threshold_files: 10, threshold_minutes: 60, enabled: true },
+      memory_write_skill: skillName,
+      zones: null,
+    });
+    const now = new Date().toISOString();
+    getDb().prepare(
+      `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+    ).run(...sqlParams(
+      "workspace-project-notes",
+      "project-notes",
+      "Project notes",
+      null,
+      workspaceRoot,
+      now,
+      now,
+    ));
+    registerMemorySystem({
+      slug: "project-notes",
+      workspace_path: workspaceRoot,
+      system_root: memoryRoot,
+    });
+    linkEntity("memory", "project-notes", first.id);
+    linkEntity("memory", "project-notes", second.id);
+
+    const firstOnly = await resolveSelection(
+      { memorySystems: ["project-notes"] },
+      true,
+      { projectIds: [first.id] },
+    );
+    expect(firstOnly.map((entity) => `${entity.type}:${entity.id}`)).toContain(
+      `projectSkill:${projectSkillEntityId(firstSkill)}`,
+    );
+    expect(firstOnly.map((entity) => `${entity.type}:${entity.id}`)).not.toContain(
+      `projectSkill:${projectSkillEntityId(secondSkill)}`,
+    );
+
+    const both = await resolveSelection(
+      { memorySystems: ["project-notes"] },
+      true,
+      { projectIds: [first.id, second.id] },
+    );
+    expect(both.map((entity) => `${entity.type}:${entity.id}`)).toEqual(expect.arrayContaining([
+      `projectSkill:${projectSkillEntityId(firstSkill)}`,
+      `projectSkill:${projectSkillEntityId(secondSkill)}`,
+      "workspace:workspace-project-notes",
+      "memorySystem:project-notes",
+    ]));
+  });
+
+  it("restores the project before its complete skill bundle and visibility", async () => {
+    const project = createProject({ name: "Portable project" });
+    const ref = { projectId: project.id, library: "skills" as const, name: "client-process" };
+    await createProjectSkill({
+      ...ref,
+      files: [
+        {
+          filePath: "SKILL.md",
+          content: "---\nname: client-process\ndescription: Project process.\n---\n\n# Client process\n",
+        },
+        { filePath: "NOTES.md", content: "- Keep the project-specific hand-off.\n" },
+        { filePath: "references/checklist.md", content: "# Checklist\n\n- Confirm scope\n" },
+      ],
+    });
+    await setProjectSkillVisibility({
+      projectId: project.id,
+      name: ref.name,
+      visibility: "force",
+    });
+
+    const exported = await runExport(project.id);
+    const importId = await stageExport(exported);
+    const preview = await previewImport(importId);
+    expect(preview.schemaVersion).toBe(3);
+    expect(preview.entities).toContainEqual(expect.objectContaining({
+      type: "projectSkill",
+      id: projectSkillEntityId(ref),
+      action: "collision",
+    }));
+
+    await deleteProjectSkillPermanently(ref);
+    deleteProject(project.id);
+    expect(getProject(project.id)).toBeNull();
+
+    const result = await applyImport(importId, { perEntity: {}, missingDeps: "abort" });
+    expect(result.applied).toBe(1);
+    expect(getProject(project.id)?.name).toBe("Portable project");
+    expect(await getProjectSkill(ref)).toEqual(expect.objectContaining({ visibility: "force" }));
+    expect((await readProjectSkillFile({ ...ref, filePath: "SKILL.md" })).toString("utf8"))
+      .toContain("# Client process");
+    expect((await readProjectSkillFile({ ...ref, filePath: "references/checklist.md" })).toString("utf8"))
+      .toContain("Confirm scope");
+  });
+
+  it("rolls back project creation and earlier skill writes when a later bundle fails", async () => {
+    const project = createProject({ name: "Rollback project" });
+    const first = { projectId: project.id, library: "skills" as const, name: "alpha-process" };
+    const second = { projectId: project.id, library: "skills" as const, name: "omega-process" };
+    for (const ref of [first, second]) {
+      await createProjectSkill({
+        ...ref,
+        files: [{
+          filePath: "SKILL.md",
+          content: `---\nname: ${ref.name}\ndescription: Rollback fixture.\n---\n\n# ${ref.name}\n`,
+        }],
+      });
+    }
+    const firstDirectory = resolveProjectSkillDirectory(first);
+    const secondDirectory = resolveProjectSkillDirectory(second);
+
+    const importId = await stageExport(await runExport(project.id));
+    await previewImport(importId);
+    writeFileSync(
+      join(importStagingDir(importId), projectSkillArchiveBase(second), "attack.js"),
+      'const value = eval("unsafe");\n',
+    );
+    await deleteProjectSkillPermanently(first);
+    await deleteProjectSkillPermanently(second);
+    deleteProject(project.id);
+
+    await expect(applyImport(importId, { perEntity: {}, missingDeps: "abort" }))
+      .rejects.toThrow("project_skill_security_scan_failed");
+    expect(getProject(project.id)).toBeNull();
+    expect(existsSync(firstDirectory)).toBe(false);
+    expect(existsSync(secondDirectory)).toBe(false);
+  });
+});

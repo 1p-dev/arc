@@ -2,18 +2,18 @@
  * skills_load -- load one or more skills by exact name.
  *
  * Resolution order (see ../skill-resolution.ts):
- *   1. Workspace-local SKILL.md (agent workspace, depth 1-2)
- *   2. ~/.openclaw/skills-<role>/<name>/SKILL.md  (role-scoped)
- *   3. ~/.openclaw/skills/<name>/SKILL.md         (global synced)
- *   4. ~/.openclaw/skill-data/<name>/SKILL.md     (child skills)
+ *   1. Active-project skill (searchable or routed)
+ *   2. Workspace-local SKILL.md (agent workspace, depth 1-2)
+ *   3. Role-scoped skill
+ *   4. Instance custom skill
+ *   5. Global synced skill
+ *   6. Child skill
  *
  * Each hit returns the raw SKILL.md with a one-line source header. Skill
- * notes (accumulated lessons) are then appended from the two notes homes
- * (see ../skill-notes.ts) -- the agent's own workspace folder first, the
- * instance-shared folder second -- each under its own heading ("Skill notes
- * from user's folder" / "Skill notes from shared folder") so the agent can
- * tell private lessons from shared ones. Notes are keyed by skill name and
- * attach regardless of which directory the SKILL.md itself resolved from.
+ * notes (accumulated lessons) are then appended from the applicable project,
+ * agent-workspace or shared notes home (see ../skill-notes.ts). Project-owned
+ * bodies use only their bundled project notes; lower scopes retain the existing
+ * workspace and shared note behaviour.
  * Jailed (sandboxed) agents get only their own workspace notes -- shared
  * notes never enter jailed contexts.
  *
@@ -34,9 +34,16 @@
 import { searchSkills, type SearchableSkill } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
-import { resolveSkill, resolveWorkspaceSkill } from "../skill-resolution.js";
+import {
+  resolveActiveProjectId,
+  resolveSkillWithContext,
+  resolveWorkspaceSkill,
+  type ResolvedSkill,
+} from "../skill-resolution.js";
+import { readProjectSkillsConfig } from "../projects.js";
 import { readSkillNoteSources, type SkillNoteSources } from "../skill-notes.js";
 import { loadSkill } from "../skills-visibility.js";
+import { formatResolvedSkillSource } from "../skill-output.js";
 
 /**
  * Soft output budget for skills_load. Kept under the gateway's
@@ -51,9 +58,10 @@ import { loadSkill } from "../skills-visibility.js";
  */
 const MAX_OUTPUT_CHARS = 92_000;
 
-function formatHit(name: string, source: string, filePath: string, content: string, notes: SkillNoteSources | null): string {
-  const head = `# Skill: ${name}\nSource: ${source} (\`${filePath}\`)\n\n${content}`;
+function formatHit(name: string, hit: ResolvedSkill, content: string, notes: SkillNoteSources | null): string {
+  const head = `# Skill: ${name}\n${formatResolvedSkillSource(hit)}\n\n${content}`;
   const sections: string[] = [];
+  if (notes?.project) sections.push(`## Skill notes from project\n\n${notes.project.trim()}\n`);
   if (notes?.user) sections.push(`## Skill notes from user's folder\n\n${notes.user.trim()}\n`);
   if (notes?.shared) sections.push(`## Skill notes from shared folder\n\n${notes.shared.trim()}\n`);
   if (sections.length === 0) return head;
@@ -61,7 +69,7 @@ function formatHit(name: string, source: string, filePath: string, content: stri
   return `${head}${sep}\n${sections.join("\n")}`;
 }
 
-function formatPreview(name: string, source: string, filePath: string, content: string): string {
+function formatPreview(name: string, hit: ResolvedSkill, content: string): string {
   // Frontmatter (everything up to and including the closing `---`) + first ~10 body lines.
   const lines = content.split("\n");
   let bodyStart = 0;
@@ -74,7 +82,7 @@ function formatPreview(name: string, source: string, filePath: string, content: 
   const bodyLines = lines.slice(bodyStart).filter((l, i, arr) => l.trim() !== "" || (i > 0 && arr[i-1].trim() !== ""));
   const previewBody = bodyLines.slice(0, 12).join("\n");
   const truncatedMarker = bodyLines.length > 12 ? `\n\n_… preview truncated (${bodyLines.length - 12} more body lines; call skills_load without preview to see full). Skill is ${content.length.toLocaleString()} chars._` : "";
-  return `# Skill: ${name} (preview)\nSource: ${source} (\`${filePath}\`)\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
+  return `# Skill: ${name} (preview)\n${formatResolvedSkillSource(hit)}\n\n${frontmatter}\n\n${previewBody}${truncatedMarker}`;
 }
 
 function collectNames(params: Record<string, unknown>): string[] {
@@ -113,9 +121,18 @@ function formatSuggestions(name: string, suggestions: SearchableSkill[]): string
     ].join("\n");
   }
   const lines = suggestions.map((s) => {
-    const src = s.isWorkspaceLocal ? "workspace" : s.tier === "deferred" ? "global/deferred" : "global";
+    const src = s.isProjectLocal
+      ? "project"
+      : s.isWorkspaceLocal
+        ? "workspace"
+        : s.tier === "deferred"
+          ? "global/deferred"
+          : "global";
     const desc = s.description ? ` — ${s.description}` : "";
-    return `- **${s.name}** [${src}]${desc}\n  \`${s.path}\``;
+    const location = s.isProjectLocal
+      ? `Project ${s.projectId ?? "current"} · ${s.projectLibrary ?? "skills"}`
+      : `\`${s.path}\``;
+    return `- **${s.name}** [${src}]${desc}\n  ${location}`;
   });
   return [
     `## No skill matched "${name}"`,
@@ -134,17 +151,33 @@ export function createSkillsLoadTool(
 ) {
   const sandbox = opts?.sandbox === true;
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
-  const hintedSkillsPromise = agentId
-    ? resolveEffectiveHintedSkills(agentId, workspaceDir)
-    : Promise.resolve(undefined);
   // Jailed agents resolve ONLY their own workspace skills; suggestions on a miss
   // are likewise limited to workspace-local skills (never the global catalogue).
-  const resolveOne = sandbox
-    ? (name: string) => resolveWorkspaceSkill(name, workspaceDir)
-    : (name: string) => resolveSkill(name, workspaceDir, agentId);
-  const suggest = async (name: string, limit: number): Promise<SearchableSkill[]> => {
-    const hinted = await hintedSkillsPromise;
-    const results = await searchSkills(name, limit, workspaceDir, agentRole, hinted);
+  const resolveOne = (name: string, sessionKey: string) => sandbox
+    ? resolveWorkspaceSkill(name, workspaceDir)
+    : resolveSkillWithContext(name, { sessionKey, workspaceDir, agentId });
+  const suggest = async (
+    name: string,
+    limit: number,
+    sessionKey: string,
+  ): Promise<SearchableSkill[]> => {
+    const hinted = agentId
+      ? await resolveEffectiveHintedSkills(agentId, workspaceDir)
+      : undefined;
+    const resolutionContext = { sessionKey, workspaceDir, agentId, sandbox };
+    const projectId = resolveActiveProjectId(resolutionContext);
+    if (projectId) {
+      const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
+      for (const skillName of projectConfig?.hinted ?? []) hinted?.add(skillName);
+    }
+    const results = await searchSkills(
+      name,
+      limit,
+      workspaceDir,
+      agentRole,
+      hinted,
+      resolutionContext,
+    );
     return sandbox ? results.filter((s) => s.isWorkspaceLocal === true) : results;
   };
   return {
@@ -156,7 +189,7 @@ export function createSkillsLoadTool(
       : "Load one or more skills by exact name. Returns each skill's SKILL.md plus its NOTES.md in one merged result.\n\n" +
       "Pass `preview: true` to get only the frontmatter + first ~10 body lines of each skill — cheap scan to decide whether to load the full skill. Use this when you're not sure a skill is the right one.\n\n" +
       "Pass `persistent: true` to pin each loaded skill into the session's force-loaded set (rebuilt into the system prompt every turn, survives compaction).\n\n" +
-      "Workspace-local skills take precedence over global. Misses fall back to fuzzy-match suggestions.",
+      "Active-project skills take precedence over workspace, role, shared and bundled skills. Misses fall back to fuzzy-match suggestions.",
     parameters: {
       type: "object",
       properties: {
@@ -190,7 +223,7 @@ export function createSkillsLoadTool(
 
       const resolved = await Promise.all(
         names.map(async (name) => {
-          const hit = await resolveOne(name);
+          const hit = await resolveOne(name, sessionKey);
           if (!hit) return { name, hit: null as null };
           // Notes attach by skill NAME from the two notes homes, regardless of
           // which directory the SKILL.md resolved from. Jailed agents get only
@@ -198,6 +231,7 @@ export function createSkillsLoadTool(
           const notes = await readSkillNoteSources(name, {
             workspaceDir,
             workspaceSkillDir: hit.source === "workspace" ? hit.dir : undefined,
+            projectSkillDir: hit.projectId ? hit.dir : undefined,
             includeShared: !sandbox,
           });
           return { name, hit, notes };
@@ -229,8 +263,8 @@ export function createSkillsLoadTool(
         const only = resolved[0];
         if (only.hit) {
           const body = preview
-            ? formatPreview(only.name, only.hit.source, only.hit.skillFile, only.hit.content)
-            : formatHit(only.name, only.hit.source, only.hit.skillFile, only.hit.content, only.notes ?? null);
+            ? formatPreview(only.name, only.hit, only.hit.content)
+            : formatHit(only.name, only.hit, only.hit.content, only.notes ?? null);
           // A single skill can itself exceed the gateway tool-result limit. Warn
           // at the top (survives the gateway's tail-truncation) so the agent
           // knows the content below is cut rather than acting on a partial skill.
@@ -240,7 +274,7 @@ export function createSkillsLoadTool(
             : "";
           return warn + body + persistFooter;
         }
-        const suggestions = await suggest(only.name, 8);
+        const suggestions = await suggest(only.name, 8, sessionKey);
         // Single-miss legacy heading uses `#`, not `##`.
         const body = formatSuggestions(only.name, suggestions).replace(/^## /, "# ");
         return body;
@@ -259,8 +293,8 @@ export function createSkillsLoadTool(
         const deliveredNames: string[] = [];
         for (const h of hits) {
           const body = preview
-            ? formatPreview(h.name, h.hit.source, h.hit.skillFile, h.hit.content)
-            : formatHit(h.name, h.hit.source, h.hit.skillFile, h.hit.content, h.notes ?? null);
+            ? formatPreview(h.name, h.hit, h.hit.content)
+            : formatHit(h.name, h.hit, h.hit.content, h.notes ?? null);
           // Always deliver at least one skill; omit any further skill that would bust the budget.
           if (delivered.length > 0 && used + body.length > MAX_OUTPUT_CHARS) {
             omitted.push(h.name);
@@ -291,7 +325,7 @@ export function createSkillsLoadTool(
 
       if (misses.length > 0) {
         const missBlocks = await Promise.all(
-          misses.map(async (name) => formatSuggestions(name, await suggest(name, 6))),
+          misses.map(async (name) => formatSuggestions(name, await suggest(name, 6, sessionKey))),
         );
         if (hits.length === 0) {
           // All misses -- lead with a top-level heading so agents notice.

@@ -2,16 +2,19 @@
  * Skill resolution -- finds the on-disk directory for a named skill.
  *
  * Resolution order matches skills_load:
- *   1. Workspace-local SKILL.md (depth 1-2 under the agent workspace)
- *   2. ~/.openclaw/skills-<role>/<name>/SKILL.md   (role-scoped)
- *   3. ~/.openclaw/skills/<name>/SKILL.md          (global synced)
- *   4. ~/.openclaw/skill-data/<name>/SKILL.md      (child skills)
+ *   1. Active-project skill (skills or routed skill-data)
+ *   2. Workspace-local SKILL.md (depth 1-2 under the agent workspace)
+ *   3. ~/.openclaw/skills-<role>/<name>/SKILL.md   (role-scoped)
+ *   4. Instance custom skill
+ *   5. ~/.openclaw/skills/<name>/SKILL.md          (global synced)
+ *   6. ~/.openclaw/skill-data/<name>/SKILL.md      (child skills)
  *
  * Returns the directory plus the parsed SKILL.md content so callers don't
  * have to reread it. Used by skills_load (display) and save_memory (as a
- * skill-name typo guard). Skill NOTES.md are NOT resolved here any more --
- * they live in exactly two homes keyed by skill name (agent workspace +
- * shared custom-skills) and are read via ./skill-notes.ts.
+ * skill-name typo guard). Skill NOTES.md are NOT resolved here: a
+ * project-owned body uses the NOTES.md in its own bundle exclusively, while
+ * lower-scope bodies use agent-workspace and shared notes keyed by name. The
+ * loader applies that policy through ./skill-notes.ts.
  */
 
 import * as fs from "fs/promises";
@@ -19,6 +22,25 @@ import * as path from "path";
 import * as os from "os";
 import { resolveAgentSkillRole } from "./agent-role.js";
 import { getCustomSkillsDir } from "./openclaw-paths.js";
+import {
+  PASSTHROUGH_AGENT_ID,
+  getSessionProjectId,
+  listProjectSkills,
+  readProjectSkillFile,
+  resolveProjectSkill,
+  type ProjectSkillMetadata,
+} from "./projects.js";
+
+export interface SkillResolutionContext {
+  /** Live chat identity. The project is resolved from this on every call. */
+  sessionKey?: string;
+  /** Explicit project identity for non-chat runtimes such as Flowdown runs. */
+  projectId?: string;
+  workspaceDir?: string;
+  agentId?: string;
+  /** Sandboxed agents are deliberately limited to their workspace skills. */
+  sandbox?: boolean;
+}
 
 export interface ResolvedSkill {
   /** Directory containing SKILL.md and any sibling files like NOTES.md. */
@@ -29,6 +51,12 @@ export interface ResolvedSkill {
   content: string;
   /** Human label for where the skill came from (e.g. "workspace", "global", "global/main", "child"). */
   source: string;
+  /** Set only for an active-project skill. */
+  projectId?: string;
+  /** Set only for an active-project skill. */
+  projectLibrary?: ProjectSkillMetadata["library"];
+  /** Set only for an active-project skill. */
+  projectVisibility?: ProjectSkillMetadata["visibility"];
 }
 
 async function readIfExists(p: string): Promise<string | null> {
@@ -90,6 +118,71 @@ export async function resolveSkill(
   workspaceDir?: string,
   agentId?: string,
 ): Promise<ResolvedSkill | null> {
+  return resolveSkillWithContext(skillName, { workspaceDir, agentId });
+}
+
+/**
+ * Resolve the project attached to this execution context. Project state is
+ * deliberately read live rather than captured when a tool is registered, so
+ * moving an existing chat takes effect on its next tool call or prompt build.
+ */
+export function resolveActiveProjectId(context: SkillResolutionContext): string | undefined {
+  if (context.sandbox || context.agentId === PASSTHROUGH_AGENT_ID) return undefined;
+  if (context.projectId?.trim()) return context.projectId.trim();
+  if (!context.sessionKey?.trim()) return undefined;
+  try {
+    return getSessionProjectId(context.sessionKey.trim());
+  } catch {
+    return undefined;
+  }
+}
+
+/** Searchable project skills for the active context. Routed skill-data stays hidden. */
+export async function listSearchableProjectSkills(
+  context: SkillResolutionContext,
+): Promise<ProjectSkillMetadata[]> {
+  const projectId = resolveActiveProjectId(context);
+  if (!projectId) return [];
+  try {
+    return (await listProjectSkills(projectId)).filter((skill) => skill.library === "skills");
+  } catch {
+    return [];
+  }
+}
+
+/** Resolve one skill using the complete project-aware precedence chain. */
+export async function resolveSkillWithContext(
+  skillName: string,
+  context: SkillResolutionContext,
+): Promise<ResolvedSkill | null> {
+  const { workspaceDir, agentId } = context;
+  const projectId = resolveActiveProjectId(context);
+  if (projectId) {
+    try {
+      const projectSkill = await resolveProjectSkill(projectId, skillName);
+      if (projectSkill) {
+        const content = (await readProjectSkillFile({
+          projectId: projectSkill.projectId,
+          library: projectSkill.library,
+          name: projectSkill.name,
+          filePath: "SKILL.md",
+        })).toString("utf8");
+        return {
+          dir: projectSkill.directoryPath,
+          skillFile: projectSkill.skillFilePath,
+          content,
+          source: `project/${projectSkill.library}`,
+          projectId: projectSkill.projectId,
+          projectLibrary: projectSkill.library,
+          projectVisibility: projectSkill.visibility,
+        };
+      }
+    } catch {
+      // A stale/deleted project or temporarily unreadable project bundle must
+      // not make all lower-precedence shared skills unavailable to the agent.
+    }
+  }
+
   if (workspaceDir) {
     const hit = await findWorkspaceSkill(workspaceDir, skillName);
     if (hit) {
@@ -101,6 +194,7 @@ export async function resolveSkill(
       };
     }
   }
+  if (context.sandbox || agentId === PASSTHROUGH_AGENT_ID) return null;
 
   const home = os.homedir();
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;

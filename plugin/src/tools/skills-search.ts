@@ -3,7 +3,7 @@
  *
  * Replaces the flat skill-catalogue table with a searchable interface.
  * The agent describes what capability it needs and gets back matching
- * skills with paths to read.
+ * skill names with logical source metadata.
  *
  * Uses Snowball stemming for fuzzy matching (deploy/deploying/deploys
  * all resolve to the same stem). Also searches the calling agent's
@@ -13,6 +13,9 @@
 import { searchSkills } from "../skills-sync.js";
 import { resolveAgentSkillRole } from "../agent-role.js";
 import { resolveEffectiveHintedSkills } from "../prompt-config.js";
+import { resolveActiveProjectId } from "../skill-resolution.js";
+import { readProjectSkillsConfig } from "../projects.js";
+import { publicSkillLocationFields } from "../skill-output.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -22,16 +25,17 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
-export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) {
+export function createSkillsSearchTool(
+  workspaceDir?: string,
+  agentId?: string,
+  registrationSessionKey?: string,
+) {
   const agentRole = agentId ? resolveAgentSkillRole(agentId) ?? undefined : undefined;
-  const hintedSkillsPromise = agentId
-    ? resolveEffectiveHintedSkills(agentId, workspaceDir)
-    : Promise.resolve(undefined);
   return {
     name: "skills_search",
     label: "Skills Search",
     description:
-      "Search for a skill that matches your current task. Describe what capability you need and get matching skill names. IMPORTANT: load the result with `skills_load` (by name), never with the file-reading tool. `skills_load` resolves hidden skill-data entries and auto-attaches the skill's accumulated NOTES.md; reading the path directly misses both.",
+      "Search for a skill that matches your current task. Describe what capability you need and get matching skill names. IMPORTANT: load the result with `skills_load` by name, never with the file-reading tool. `skills_load` resolves hidden skill-data entries and auto-attaches the skill's accumulated NOTES.md.",
     parameters: {
       type: "object",
       required: ["query"],
@@ -47,7 +51,7 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
         },
       },
     },
-    async execute(_id: string, params: Record<string, unknown>) {
+    async execute(_id: string, params: Record<string, unknown>, ctx?: any) {
       try {
         const query = params.query as string;
         if (!query || typeof query !== "string") {
@@ -55,8 +59,24 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
         }
 
         const limit = typeof params.limit === "number" ? Math.min(params.limit, 20) : 5;
-        const hintedSkills = await hintedSkillsPromise;
-        const results = await searchSkills(query, limit, workspaceDir, agentRole, hintedSkills);
+        const sessionKey = ctx?.sessionKey || registrationSessionKey || undefined;
+        const resolutionContext = { sessionKey, workspaceDir, agentId };
+        const hintedSkills = agentId
+          ? await resolveEffectiveHintedSkills(agentId, workspaceDir)
+          : undefined;
+        const projectId = resolveActiveProjectId(resolutionContext);
+        if (projectId) {
+          const projectConfig = await readProjectSkillsConfig(projectId).catch(() => null);
+          for (const name of projectConfig?.hinted ?? []) hintedSkills?.add(name);
+        }
+        const results = await searchSkills(
+          query,
+          limit,
+          workspaceDir,
+          agentRole,
+          hintedSkills,
+          resolutionContext,
+        );
 
         if (results.length === 0) {
           return ok({
@@ -73,15 +93,16 @@ export function createSkillsSearchTool(workspaceDir?: string, agentId?: string) 
           results: results.map((s) => ({
             name: s.name,
             description: s.description,
-            path: s.path,
+            ...publicSkillLocationFields(s),
             ...(s.emoji ? { emoji: s.emoji } : {}),
             ...(s.tags.length > 0 ? { tags: s.tags } : {}),
+            ...(s.isProjectLocal ? { source: "project" } : {}),
             ...(s.isWorkspaceLocal ? { source: "workspace" } : {}),
           })),
           message:
             `Found ${results.length} matching skill(s). ` +
-            "IMPORTANT: load a skill with `skills_load` (by name) -- do NOT use the file-reading tool on the path. " +
-            "`skills_load` resolves hidden skill-data entries and auto-attaches each skill's NOTES.md (accumulated lessons from prior sessions); reading the path directly misses both.",
+            "IMPORTANT: load a skill with `skills_load` by name -- do NOT use the file-reading tool. " +
+            "`skills_load` resolves hidden skill-data entries and auto-attaches each skill's NOTES.md (accumulated lessons from prior sessions).",
         });
       } catch (error) {
         return err("search_failed", (error as Error).message);

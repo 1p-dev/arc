@@ -1,12 +1,11 @@
-import { emitSessionIndexUpdated } from "../events/publishers.js";
 import {
   getProject,
   getSessionProjectId,
   resolveProjectIdByIdOrName,
 } from "../projects.js";
+import { changeSessionProjects } from "../session-project-change.js";
 import {
   sessionIndexGet,
-  sessionIndexSetProjectIds,
 } from "../session-index.js";
 
 type ProjectSessionsAction = "inspect" | "set";
@@ -27,7 +26,7 @@ export function createProjectSessionsTool() {
     name: "project_sessions",
     label: "Project Chats",
     description:
-      "Inspect or assign up to 500 existing chats to one project by exact session key. Assignments update the authoritative project store and the session index together. Use dry_run to preview a batch; results include each chat's previous project so a move can be reversed. Operator-only.",
+      "Inspect or assign up to 500 existing chats to one project by exact session key. Assignments update the authoritative project store and session index, clear each moved chat's session-loaded skills and skill snapshot, and append a model-visible system notice without starting a turn. Use dry_run to preview a batch; results include each chat's previous project so a move can be reversed. Operator-only.",
     parameters: {
       type: "object",
       properties: {
@@ -88,13 +87,9 @@ export function createProjectSessionsTool() {
         const project = getProject(projectId)!;
         const dryRun = raw.dry_run === true;
         const changedCount = before.filter((item) => item.previousProjectId !== projectId).length;
+        let changes: Awaited<ReturnType<typeof changeSessionProjects>> = [];
         if (!dryRun) {
-          const assignments = sessionIndexSetProjectIds(keys, projectId);
-          for (const assignment of assignments) {
-            if (assignment.changed) {
-              emitSessionIndexUpdated(assignment.sessionKey, { action: "project", projectId });
-            }
-          }
+          changes = await changeSessionProjects(keys, projectId);
         }
 
         return {
@@ -106,6 +101,12 @@ export function createProjectSessionsTool() {
               dryRun,
               project,
               changedCount,
+              ...(dryRun ? {} : {
+                resetCount: changes.filter((item) => item.clearedSkillState.changed).length,
+                noticeFailures: changes
+                  .filter((item) => item.notice?.ok === false)
+                  .map((item) => ({ sessionKey: item.sessionKey, error: item.notice.error })),
+              }),
               sessions: before.map((item) => ({ ...item, projectId })),
             }, null, 2),
           }],

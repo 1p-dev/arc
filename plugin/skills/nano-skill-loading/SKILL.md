@@ -25,8 +25,8 @@ the search result is a debug breadcrumb, not an instruction to read it.
    normally appear in the prompt. The file-reading tool cannot find these
    without you guessing the right path; `skills_load` resolves them by name.
 2. **Auto-attaches skill notes.** Accumulated lessons live in per-skill
-   `NOTES.md` files (your workspace folder + the shared folder);
-   `skills_load` appends both under "Skill notes from ..." headings. The
+   `NOTES.md` files at the applicable project, workspace and shared scopes;
+   `skills_load` attaches the notes that belong to the resolved skill. The
    file-reading tool returns only the bare `SKILL.md` and silently drops
    the notes -- you operate on a stale skill and repeat past mistakes.
 
@@ -35,12 +35,13 @@ minus a tool call". It is a strictly worse load that misses content.
 
 ## Workflow
 
-- **Already loaded? Do not reload.** Before calling `skills_load`, check
+- **After a project move:** reload any task-specific skill you still need so it resolves from the destination project.
+- **Already loaded? Do not reload unless this chat moved projects.** Before calling `skills_load`, check
   whether the skill's content is already in your context — loaded earlier
   this session, force-loaded, or pinned with `persistent: true`. Re-loading
   re-emits the entire `SKILL.md` + `NOTES.md` for zero new information and
-  burns a large number of tokens. Only reload if you genuinely need a skill
-  you have not yet loaded this session.
+  burns a large number of tokens. Apart from a project move, only reload if
+  you genuinely need a skill you have not yet loaded this session.
 - Know the skill name(s) → `skills_load` by name. When you need more than
   one skill, batch them in a single call (`skills: ["a", "b"]`) instead of
   loading sequentially.

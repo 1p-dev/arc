@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -14,6 +23,7 @@ import {
   MessageSquare,
   Pencil,
   Search,
+  Sparkles,
   Workflow,
   X,
 } from "lucide-react";
@@ -55,8 +65,10 @@ import { buildProjectDeletionPrompt } from "@/lib/project-deletion";
 import {
   PROJECT_ADVANCED_ROUTE,
   PROJECT_MANAGE_ROUTE,
+  PROJECT_MANAGE_SKILLS_ROUTE,
   PROJECT_ROUTE,
   projectEntityManageRoute,
+  projectManageRoute,
 } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import { useAgentList, useMemorySystemList } from "@/monitors/hooks";
@@ -82,6 +94,9 @@ const RECENT_CHAT_LIMIT = 8;
 
 type EntityItem = { id: string; name: string };
 type DashboardTab = "overview" | "manage" | "advanced";
+type ProjectManageSection = ProjectEntityType | "skills";
+
+const ProjectSkillsPanel = lazy(() => import("./ProjectSkillsPanel"));
 
 const SECTIONS: Array<{
   type: ProjectEntityType;
@@ -123,6 +138,12 @@ function isProjectEntityType(
   return SECTIONS.some((section) => section.type === value);
 }
 
+function isProjectManageSection(
+  value: string | undefined,
+): value is ProjectManageSection {
+  return value === "skills" || isProjectEntityType(value);
+}
+
 export function ProjectDashboard({ project }: { project: Project }) {
   const navigate = useNavigate();
   const { projects } = useProject();
@@ -151,17 +172,20 @@ export function ProjectDashboard({ project }: { project: Project }) {
           ? "manage"
           : "overview";
   const typeSegment = routeSegments[1];
-  const activeType: ProjectEntityType = isProjectEntityType(typeSegment)
+  const activeSection: ProjectManageSection = isProjectManageSection(typeSegment)
     ? typeSegment
+    : "agent";
+  const activeType: ProjectEntityType = isProjectEntityType(activeSection)
+    ? activeSection
     : "agent";
   const canonicalRoute =
     activeTab === "overview"
       ? ""
       : activeTab === "advanced"
         ? "advanced"
-        : activeType === "agent"
+        : activeSection === "agent"
           ? "manage"
-          : `manage/${activeType}`;
+          : `manage/${activeSection}`;
   const [workspaces, setWorkspaces] = useState<NamedWorkspace[]>([]);
   const [contactLists, setContactLists] = useState<EntityItem[]>([]);
   const [links, setLinks] =
@@ -179,10 +203,10 @@ export function ProjectDashboard({ project }: { project: Project }) {
         ? PROJECT_ROUTE
         : activeTab === "advanced"
           ? PROJECT_ADVANCED_ROUTE
-          : projectEntityManageRoute(activeType),
+          : projectManageRoute(activeSection),
       { replace: true },
     );
-  }, [activeTab, activeType, canonicalRoute, navigate, routePath]);
+  }, [activeSection, activeTab, canonicalRoute, navigate, routePath]);
 
   const refreshLinks = useCallback(async () => {
     try {
@@ -364,6 +388,18 @@ export function ProjectDashboard({ project }: { project: Project }) {
               navigate(projectEntityManageRoute(type));
             }}
           />
+        ) : activeTab === "manage" && activeSection === "skills" ? (
+          <ProjectManageShell
+            activeSection="skills"
+            links={links}
+            onSectionChange={(section) => navigate(projectManageRoute(section))}
+          >
+            <TabsContent value="skills" className="m-0">
+              <Suspense fallback={<ProjectSkillsPanelFallback />}>
+                <ProjectSkillsPanel key={project.id} project={project} />
+              </Suspense>
+            </TabsContent>
+          </ProjectManageShell>
         ) : activeTab === "manage" ? (
           <ProjectMembershipEditor
             project={project}
@@ -375,6 +411,7 @@ export function ProjectDashboard({ project }: { project: Project }) {
             onActiveTypeChange={(type) =>
               navigate(projectEntityManageRoute(type))
             }
+            onSkills={() => navigate(PROJECT_MANAGE_SKILLS_ROUTE)}
             onRefresh={refreshLinks}
           />
         ) : (
@@ -395,6 +432,65 @@ export function ProjectDashboard({ project }: { project: Project }) {
         )}
       </div>
     </PageShell>
+  );
+}
+
+function ProjectSkillsPanelFallback() {
+  return (
+    <div
+      className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground"
+      role="status"
+    >
+      <Loader2 className="h-4 w-4 animate-spin" />
+      Loading project skills...
+    </div>
+  );
+}
+
+function ProjectManageShell({
+  activeSection,
+  links,
+  onSectionChange,
+  children,
+}: {
+  activeSection: ProjectManageSection;
+  links: Record<ProjectEntityType, Set<string>>;
+  onSectionChange: (section: ProjectManageSection) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-border px-4 py-4">
+        <h2 className="text-base font-semibold">Project resources</h2>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Manage memberships and skills owned by this project.
+        </p>
+      </div>
+      <Tabs
+        value={activeSection}
+        onValueChange={(value) =>
+          onSectionChange(value as ProjectManageSection)
+        }
+      >
+        <div className="border-b border-border px-4 pt-3">
+          <TabsList variant="underline">
+            {SECTIONS.map(({ type, label: sectionLabel }) => (
+              <TabsTrigger key={type} variant="underline" value={type}>
+                {sectionLabel}
+                <Badge variant="secondary" className="ml-2">
+                  {links[type].size}
+                </Badge>
+              </TabsTrigger>
+            ))}
+            <TabsTrigger variant="underline" value="skills">
+              <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+              Skills
+            </TabsTrigger>
+          </TabsList>
+        </div>
+        {children}
+      </Tabs>
+    </Card>
   );
 }
 
@@ -984,6 +1080,7 @@ function ProjectMembershipEditor({
   lockedLinks,
   activeType,
   onActiveTypeChange,
+  onSkills,
   onRefresh,
 }: {
   project: Project;
@@ -993,6 +1090,7 @@ function ProjectMembershipEditor({
   lockedLinks: Record<ProjectEntityType, Set<string>>;
   activeType: ProjectEntityType;
   onActiveTypeChange: (type: ProjectEntityType) => void;
+  onSkills: () => void;
   onRefresh: () => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
@@ -1082,32 +1180,14 @@ function ProjectMembershipEditor({
   };
 
   return (
-    <Card className="overflow-hidden">
-      <div className="border-b border-border px-4 py-4">
-        <h2 className="text-base font-semibold">Project membership</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Search and update resources in manageable batches. Jobs and scheduled
-          tasks move between projects.
-        </p>
-      </div>
-      <Tabs
-        value={activeType}
-        onValueChange={(value) =>
-          onActiveTypeChange(value as ProjectEntityType)
-        }
-      >
-        <div className="border-b border-border px-4 pt-3">
-          <TabsList variant="underline">
-            {SECTIONS.map(({ type, label: sectionLabel }) => (
-              <TabsTrigger key={type} variant="underline" value={type}>
-                {sectionLabel}
-                <Badge variant="secondary" className="ml-2">
-                  {links[type].size}
-                </Badge>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
+    <ProjectManageShell
+      activeSection={activeType}
+      links={links}
+      onSectionChange={(section) => {
+        if (section === "skills") onSkills();
+        else onActiveTypeChange(section);
+      }}
+    >
         {SECTIONS.map(({ type }) => (
           <TabsContent key={type} value={type} className="m-0">
             {type === activeType ? (
@@ -1295,7 +1375,6 @@ function ProjectMembershipEditor({
             ) : null}
           </TabsContent>
         ))}
-      </Tabs>
-    </Card>
+    </ProjectManageShell>
   );
 }

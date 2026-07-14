@@ -23,6 +23,12 @@ import {
 // module), so there is no cycle. (Replaces an ESM-fragile lazy `require`.)
 import { listOpenWaits } from "./runtime/runWaits.js";
 import { getDb } from "./db.js";
+import {
+  DEFAULT_PROJECT_ID,
+  flowProjectEntityId,
+  getProject,
+  listProjectsForEntity,
+} from "./projects.js";
 
 export interface FlowArtifactSpec {
   command: string;
@@ -34,6 +40,8 @@ export interface FlowArtifactSpec {
 export interface StartArtifactRunParams {
   workspaceId: string;
   flowName: string;
+  /** Explicit triggering project. Child runs inherit their parent when omitted. */
+  projectId?: string;
   artifact: FlowArtifactSpec;
   /**
    * v6 shape (defaults to state-machine). The caller passes the build's shape
@@ -143,6 +151,7 @@ registerShapeExecutor(llmSteppedExecutor);
 async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<FlowRun> {
   const artifact = normaliseArtifact(params.artifact);
   const agentId = params.agentId?.trim() || "main";
+  const projectId = resolveRunProjectId(params);
   const run = createRun({
     flowName: requiredString(params.flowName, "flowName"),
     flowPath: params.flowPath || artifact.cwd || artifact.command,
@@ -154,6 +163,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     agentId,
     sessionId: `flow-artifact:${agentId}:${newId()}`,
     workspaceId: requiredString(params.workspaceId, "workspaceId"),
+    projectId,
     shape: params.shape ?? "state-machine",
     buildId: params.buildId ?? null,
     sourceHash: params.sourceHash ?? null,
@@ -264,6 +274,30 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
   });
 
   return run;
+}
+
+export function resolveRunProjectId(params: StartArtifactRunParams): string {
+  if (params.parentRunId) {
+    const parent = getRun(params.parentRunId);
+    if (!parent) throw new Error(`parent flow run not found: ${params.parentRunId}`);
+    if (params.projectId && params.projectId !== parent.projectId) {
+      throw new Error("child_flow_project_mismatch");
+    }
+    return parent.projectId;
+  }
+
+  if (params.projectId) {
+    if (!getProject(params.projectId)) throw new Error("project_not_found");
+    return params.projectId;
+  }
+
+  const memberships = listProjectsForEntity(
+    "flow",
+    flowProjectEntityId(params.workspaceId, params.flowName),
+  );
+  if (memberships.length === 1) return memberships[0]!.id;
+  if (memberships.length > 1) throw new Error("flow_run_project_required");
+  return DEFAULT_PROJECT_ID;
 }
 
 // Synchronous SQLite via the shared db pool; safe inside the close handler and

@@ -40,6 +40,7 @@ describe("Projects backup panel", () => {
     await waitFor(() => expect(request).toHaveBeenCalledWith("backup.export.start", {
       scope: { kind: "project", projectId: "project-a" },
       selection: {
+        projectSkills: "all",
         agents: "all",
         workspaces: "all",
         memorySystems: "all",

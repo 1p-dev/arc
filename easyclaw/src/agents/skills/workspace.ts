@@ -296,6 +296,7 @@ function loadSkillEntries(
     config?: OpenClawConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
+    projectSkillsDir?: string;
   },
 ): SkillEntry[] {
   const limits = resolveSkillsLimits(opts?.config);
@@ -487,9 +488,13 @@ function loadSkillEntries(
     dir: workspaceSkillsDir,
     source: "openclaw-workspace",
   });
+  const projectSkills = opts?.projectSkillsDir
+    ? loadSkills({ dir: opts.projectSkillsDir, source: "easy-project" })
+    : [];
 
   const merged = new Map<string, Skill>();
-  // Precedence: extra < bundled < managed < agents-skills-personal < agents-skills-project < workspace
+  // Precedence: extra < bundled < managed < agents-skills-personal <
+  // agents-skills-project < workspace < active Easy project.
   for (const skill of extraSkills) {
     merged.set(skill.name, skill);
   }
@@ -506,6 +511,9 @@ function loadSkillEntries(
     merged.set(skill.name, skill);
   }
   for (const skill of workspaceSkills) {
+    merged.set(skill.name, skill);
+  }
+  for (const skill of projectSkills) {
     merged.set(skill.name, skill);
   }
 
@@ -642,6 +650,7 @@ type WorkspaceSkillBuildOptions = {
   config?: OpenClawConfig;
   managedSkillsDir?: string;
   bundledSkillsDir?: string;
+  projectSkillsDir?: string;
   entries?: SkillEntry[];
   /** If provided, only include skills with these names */
   skillFilter?: string[];
@@ -718,6 +727,7 @@ export function loadWorkspaceSkillEntries(
     config?: OpenClawConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
+    projectSkillsDir?: string;
   },
 ): SkillEntry[] {
   return loadSkillEntries(workspaceDir, opts);
@@ -833,6 +843,7 @@ export function buildWorkspaceSkillCommandSpecs(
     config?: OpenClawConfig;
     managedSkillsDir?: string;
     bundledSkillsDir?: string;
+    projectSkillsDir?: string;
     entries?: SkillEntry[];
     skillFilter?: string[];
     eligibility?: SkillEligibilityContext;

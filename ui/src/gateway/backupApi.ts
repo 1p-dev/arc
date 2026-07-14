@@ -4,6 +4,7 @@ import { useGateway } from "./hooks";
 export type EntityType =
   | "agent"
   | "skill" // shared custom skills
+  | "projectSkill" // project-owned skills and routed skill-data
   | "systemNote" // NOTES.md refinements on bundled system skills
   | "workspace"
   | "job"
@@ -23,6 +24,7 @@ export type ExportScope =
 export interface Selection {
   agents?: "all" | string[];
   skills?: "all" | string[];
+  projectSkills?: "all" | string[];
   systemNotes?: "all" | string[];
   workspaces?: "all" | string[];
   jobs?: "all" | string[];

@@ -36,6 +36,7 @@ interface UploadSlot {
 const ENTITY_TYPE_LABELS: Record<EntityDiff["type"], string> = {
   agent: "Agent",
   skill: "Skill",
+  projectSkill: "Project skill",
   systemNote: "System note",
   workspace: "Workspace",
   job: "Job",
@@ -358,7 +359,7 @@ export default function ImportsPanel() {
             </>
           )}
           <Separator className="my-4" />
-          {diff.schemaVersion === 2 && (
+          {diff.schemaVersion >= 2 && (
             <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm mb-4">
               {currentPlan ? (
                 <div className="space-y-1">
@@ -389,7 +390,7 @@ export default function ImportsPanel() {
             </div>
           )}
           <div className="flex items-center gap-2">
-            {diff.schemaVersion === 2 && (
+            {diff.schemaVersion >= 2 && (
               <Button
                 variant="outline"
                 onClick={runPlan}
@@ -406,7 +407,7 @@ export default function ImportsPanel() {
                 selectedEntities.size === 0 ||
                 mappingsIncomplete ||
                 (diff.requiresTargetProject && !targetProjectId) ||
-                (diff.schemaVersion === 2 && (!currentPlan || currentPlan.warnings.some((warning) => warning.blocking)))
+                (diff.schemaVersion >= 2 && (!currentPlan || currentPlan.warnings.some((warning) => warning.blocking)))
               }
             >
               {applying ? "Applying…" : "Apply Import"}

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { getEasyDb } from "../easy-db/database.js";
 import { emitProjectsChanged } from "./events.js";
+import { assertProjectSkillRootEmpty } from "./skills-store.js";
 import {
   DEFAULT_PROJECT_ID,
   DEFAULT_PROJECT_NAME,
@@ -358,6 +359,7 @@ export function deleteProject(projectIdValue: string): void {
   if (projectId === DEFAULT_PROJECT_ID) throw new Error("cannot_delete_default_project");
   const db = getEasyDb();
   requireProject(db, projectId);
+  assertProjectSkillRootEmpty(projectId);
   const affected = db.prepare(
     "SELECT entity_type, entity_id FROM project_links WHERE project_id = ?",
   ).all(projectId) as Array<{ entity_type: string; entity_id: string }>;

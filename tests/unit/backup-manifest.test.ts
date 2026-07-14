@@ -3,6 +3,7 @@ import {
   depId,
   parseDepId,
   isMasterManifest,
+  isSupportedBackupSchemaVersion,
   SELECTION_KEY_BY_TYPE,
   type EntityType,
   type MasterManifest,
@@ -37,10 +38,16 @@ describe("backup manifest helpers", () => {
     expect(isMasterManifest(part1NoEntities as unknown as MasterManifest)).toBe(false);
   });
 
+  it("keeps v1 and v2 readable after adding schema v3", () => {
+    expect([1, 2, 3].every(isSupportedBackupSchemaVersion)).toBe(true);
+    expect(isSupportedBackupSchemaVersion(4)).toBe(false);
+  });
+
   it("maps every EntityType to a Selection key", () => {
     const types: EntityType[] = [
       "agent",
       "skill",
+      "projectSkill",
       "systemNote",
       "workspace",
       "job",
@@ -52,6 +59,7 @@ describe("backup manifest helpers", () => {
       expect(SELECTION_KEY_BY_TYPE[t]).toBeTruthy();
     }
     expect(SELECTION_KEY_BY_TYPE.skill).toBe("skills");
+    expect(SELECTION_KEY_BY_TYPE.projectSkill).toBe("projectSkills");
     expect(SELECTION_KEY_BY_TYPE.systemNote).toBe("systemNotes");
     expect(SELECTION_KEY_BY_TYPE.flowProvider).toBe("flowProviders");
     expect(SELECTION_KEY_BY_TYPE.projects).toBe("projects");

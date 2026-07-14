@@ -2,13 +2,27 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../plugin/src/subagentRuntimeFallback.js", () => ({
+  createPluginSubagentBackend: () => ({ run: async () => ({}), close: async () => undefined }),
+  createLoopbackGatewaySubagentBackend: async () => ({
+    run: async () => ({}),
+    close: async () => undefined,
+  }),
+  shouldFallbackToLoopbackSubagent: () => false,
+}));
 import { closeEasyDb, setEasyDbPathForTests } from "../../easyclaw/src/easy-db/database.js";
 import { closeDb, setDbPathForTests } from "../../plugin/src/db.js";
+import {
+  formatSearchableSkillLocation,
+  publicSkillLocationFields,
+} from "../../plugin/src/skill-output.js";
 import { createProject, linkEntity } from "../../plugin/src/projects.js";
 import { sessionIndexSetProjectId } from "../../plugin/src/session-index.js";
 import {
   buildProjectContextSearchScope,
+  filterProjectSkillShadows,
   projectScopeIncludesFlow,
   projectScopeIncludesRuntimeHit,
 } from "../../plugin/src/tools/context-search.js";
@@ -79,5 +93,46 @@ describe("agent context_search project scope", () => {
       binding: "event.test",
       score: 1,
     })).toBe(false);
+  });
+
+  it("removes lower-scope skill index hits shadowed by the active project", () => {
+    const hits = [
+      { type: "skill", skill_key: "project-process", body: "Shared version" },
+      { type: "skill", skill_key: "other-process", body: "Other shared skill" },
+      { type: "job", job_id: "job-a", title: "Project work" },
+    ];
+    expect(filterProjectSkillShadows(hits, new Set(["project-process"]))).toEqual([
+      hits[1],
+      hits[2],
+    ]);
+  });
+
+  it("formats project skill hits with logical ownership instead of storage paths", () => {
+    const output = formatSearchableSkillLocation({
+      name: "project-path-safe",
+      description: "Private project path marker.",
+      tags: [],
+      tier: "deferred",
+      path: "C:\\state\\projects\\project-a\\skills\\project-path-safe\\SKILL.md",
+      isProjectLocal: true,
+      projectId: "project-a",
+      projectLibrary: "skills",
+    });
+
+    expect(output).toBe("project-path-safe [project/skills; project project-a]");
+    expect(output).not.toContain("C:\\state");
+  });
+
+  it("preserves path metadata for non-project skill hits", () => {
+    const skill = {
+      name: "shared-skill",
+      description: "Shared skill.",
+      tags: [],
+      tier: "deferred" as const,
+      path: "C:\\state\\skills\\shared-skill\\SKILL.md",
+    };
+
+    expect(publicSkillLocationFields(skill)).toEqual({ path: skill.path });
+    expect(formatSearchableSkillLocation(skill)).toBe(`shared-skill -> ${skill.path}`);
   });
 });

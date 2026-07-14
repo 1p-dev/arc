@@ -364,6 +364,7 @@ export const ModelsListResultSchema = Type.Object(
 export const SkillsStatusParamsSchema = Type.Object(
   {
     agentId: Type.Optional(NonEmptyString),
+    projectId: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );

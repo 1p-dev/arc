@@ -40,6 +40,10 @@ export interface SkillEntry {
   baseDir?: string;
   /** Absolute path to the skill's SKILL.md. Present in skills.status payload. */
   filePath?: string;
+  /** Set when the effective body is owned by the active project. */
+  projectId?: string;
+  /** Project library that owns the effective body. */
+  library?: "skills" | "skill-data";
 }
 
 export interface SkillsState {

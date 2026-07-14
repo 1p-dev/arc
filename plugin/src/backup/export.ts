@@ -116,7 +116,10 @@ async function runExport(
   const resolved = await resolveSelection(
     options.selection,
     options.flags.includeDependencies,
-    { eligibleIds },
+    {
+      eligibleIds,
+      projectIds: projectGraph.projects.map((project) => project.sourceId),
+    },
   );
 
   const writer = new ZipPartWriter({ outDir, exportId });
@@ -131,6 +134,7 @@ async function runExport(
         includeWorkspaceFiles: options.flags.includeWorkspaceFiles,
         includeSecrets: options.flags.includeSecrets,
         includeAgentSkills: options.flags.includeAgentSkills ?? false,
+        projectIds: projectGraph.projects.map((project) => project.sourceId),
       });
       entities.push({
         ...entity,

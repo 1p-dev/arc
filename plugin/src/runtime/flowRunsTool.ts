@@ -25,6 +25,7 @@ import { parseFlow } from "../../../flowdown/lib/parser.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.js";
+import { getSessionProjectId } from "../projects.js";
 
 type ToolResult =
   | { status: "ok"; [k: string]: unknown }
@@ -185,6 +186,7 @@ export function createFlowRunsStartTool(driverSessionKey?: string) {
         const run = await startArtifactRun({
           workspaceId,
           flowName,
+          projectId: driverSessionKey ? getSessionProjectId(driverSessionKey) : undefined,
           artifact: (explicitArtifact ?? build?.artifact) as any,
           shape: build?.shape,
           input,
@@ -257,6 +259,7 @@ async function startConductorRun(args: {
   const run = await startArtifactRun({
     workspaceId: args.workspaceId,
     flowName: args.flowName,
+    projectId: getSessionProjectId(args.driverSessionKey),
     flowPath,
     shape: "llm-stepped",
     artifact: inst.artifact,

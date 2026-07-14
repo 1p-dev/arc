@@ -9,6 +9,7 @@ import type { OpenClawConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { listReservedChatSlashCommandNames } from "./skill-commands-base.js";
+import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 export {
   listReservedChatSlashCommandNames,
   resolveSkillCommandInvocation,
@@ -18,10 +19,18 @@ export function listSkillCommandsForWorkspace(params: {
   workspaceDir: string;
   cfg: OpenClawConfig;
   skillFilter?: string[];
+  sessionKey?: string;
+  agentId?: string;
 }): SkillCommandSpec[] {
+  const project = resolveSessionProjectSkillsContext({
+    cfg: params.cfg,
+    sessionKey: params.sessionKey,
+    agentId: params.agentId,
+  });
   return buildWorkspaceSkillCommandSpecs(params.workspaceDir, {
     config: params.cfg,
     skillFilter: params.skillFilter,
+    projectSkillsDir: project?.skillsDir,
     eligibility: { remote: getRemoteSkillEligibility() },
     reservedNames: listReservedChatSlashCommandNames(),
   });

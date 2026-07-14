@@ -9,7 +9,7 @@ metadata:
 
 # Projects
 
-A Project is Easy's context boundary for one initiative. It groups chats and durable entities so lists, search, Activity, the Dashboard, and Automations show the relevant work instead of the whole instance.
+A Project is Easy's context boundary for one initiative. It groups chats, skills and durable entities so lists, search, Activity, the Dashboard, Automations and skill resolution show the relevant work instead of the whole instance.
 
 Projects are organisation, not a security boundary. Access rules still come from agent, workspace, memory, and sandbox policy.
 
@@ -19,8 +19,10 @@ Projects are organisation, not a security boundary. Access rules still come from
 - Most entities may appear in several projects. Jobs and scheduled tasks belong to exactly one, so adding either to another project is a reassignment.
 - System-tagged agents are implicitly present in every project and cannot be changed through project membership. Passthrough is implicitly available only in Default Project and is not project-managed.
 - A contact list belongs to projects; individual contacts do not. A flow's identity is `<workspaceId>::<flowName>`.
+- Project skills belong to one project. For agents working in that project they resolve before same-named workspace, role, shared or bundled skills. `skills/` entries are searchable; `skill-data/` entries are routed by exact name. Visibility may make a project skill force-loaded, hinted or search-only.
+- Put project-specific process, terminology, business rules and knowledge in project skills. Keep an agent's generally reusable craft and working methods in its workspace, and use shared scope only for skills that genuinely apply to every agent and project.
 - Removing an entity's final membership moves it to Default Project. Deleting a project moves chats and true membership orphans to Default Project.
-- Switching a chat with `project_current` changes that chat's inheritance and project-aware search. It does not change the operator's global header selection.
+- Switching a chat with `project_current` changes that chat's inheritance, project-aware search, base prompt and skill resolution. The move clears session-pinned skills and appends a system notice for the next turn without starting one. In the current turn, treat previously loaded project-specific guidance as stale and re-check the destination project's skills before continuing. It does not change the operator's global header selection.
 
 ## Inspect and navigate
 
@@ -29,6 +31,7 @@ Use the `project-set` toolset. It is available to every active internal agent:
 - `project_list` lists projects with counts for every supported entity type.
 - `project_get` returns one project and its members. Pass an optional entity type when the full member list would be noisy.
 - `project_current` reads or switches this chat's project by id or exact name.
+- `project_skills` lists project skill metadata or reads one project skill by exact name. Omit `project` to use this chat's project.
 
 Inspect before changing anything. Use exact ids from these tools for entity membership; names are accepted only for identifying projects.
 
@@ -39,11 +42,12 @@ The operator-facing main agent can load `project-admin-set`. It includes `projec
 - `project_admin` creates, updates, or deletes projects. Create and update may set `avatar_kind` to `default`, `initials`, or `icon`. For an icon, also pass an accepted `avatar_value`; omit it for the other kinds. Uploaded business images are managed on the Project page because they use the browser's binary upload path.
 - `project_membership` lists, adds, removes, or replaces an entity's memberships. For add/remove, omitting `project` means this chat's current project. `set` replaces the complete list.
 - `project_sessions` inspects or assigns batches of existing chats by exact session key. Use `dry_run` before a large move. The result includes every previous project assignment so the batch can be reversed.
+- `project_skills_admin` creates, updates, copies, moves, changes visibility, trashes, restores or permanently deletes project skills. Address the project, library and skill name; never construct a project skill path yourself.
 
 When the operator says "put X in Y", inspect X's current memberships, make the smallest requested change, then inspect again and report the resulting project names. Do not use raw SQLite or filesystem edits.
 
 ## Deleting a project
 
-Load `delete-project`. It carries the inspection, itemised-plan, explicit-confirmation and audit workflow. Never collapse deletion into a single `project_admin` call.
+Load `delete-project`. It carries the inspection, itemised-plan, explicit-confirmation and audit workflow, including project skills. Never collapse deletion into a single `project_admin` call.
 
 If `project-admin-set` is unavailable, you are not the operator-facing agent. Do not work around the policy. Report what you found with `project-set` and ask the operator to make the change through main or the Projects UI.

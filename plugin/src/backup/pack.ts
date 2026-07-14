@@ -12,7 +12,7 @@
 // the reverse.
 
 import { readdirSync, statSync } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { getDb, sqlParams } from "../db.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
@@ -22,9 +22,23 @@ import { sha256Buffer, type ZipPartWriter } from "./zip-stream.js";
 import { listFlows, type FlowSummary } from "../flowList.js";
 import { getLatestSuccessfulFlowBuild } from "../flowBuildRegistry.js";
 import { getFlowProvider, listFlowProviders } from "../flowProviderRegistry.js";
-import { getMemorySystem, listMemorySystems } from "../memory-systems.js";
+import {
+  getMemorySystem,
+  listMemorySystems,
+  readSettings,
+} from "../memory-systems.js";
+import { listProjectsForEntity } from "../projects.js";
 import { listContactLists } from "../runtime/contacts.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
+import {
+  getProjectSkill,
+  listProjectSkills,
+  parseProjectSkillEntityId,
+  projectSkillEntityId,
+  resolveProjectSkill,
+  resolveProjectSkillDirectory,
+  type ProjectSkillRef,
+} from "openclaw/plugin-sdk/projects";
 
 /** Yield control to the event loop so we don't block for seconds. */
 const yieldTick = () => new Promise<void>((r) => setImmediate(r));
@@ -35,6 +49,8 @@ export interface PackContext {
   includeSecrets: boolean;
   /** Include an agent's per-agent skills (`<workspace>/skills/`). */
   includeAgentSkills: boolean;
+  /** Projects included by the export scope, for context-sensitive dependencies. */
+  projectIds?: readonly string[];
 }
 
 export interface ListedEntity {
@@ -42,13 +58,21 @@ export interface ListedEntity {
   name: string;
 }
 
+export interface ListContext {
+  /** Projects included by the export scope, for project-owned entities. */
+  projectIds?: readonly string[];
+}
+
 export interface EntityPacker {
   readonly type: EntityType;
   /** Enumerate entities for this type. `"all"` returns everything. May be
    *  async (flows enumerate from disk). */
-  list(selection: "all" | string[]): ListedEntity[] | Promise<ListedEntity[]>;
+  list(
+    selection: "all" | string[],
+    context?: ListContext,
+  ): ListedEntity[] | Promise<ListedEntity[]>;
   /** Compute direct dependency ids for the given entity (type-prefixed). */
-  deps(id: string): string[] | Promise<string[]>;
+  deps(id: string, context?: ListContext): string[] | Promise<string[]>;
   /**
    * Write the entity's files into the zip via ctx.writer and return a
    * manifest entry for its primary file. Additional supporting files may
@@ -122,6 +146,85 @@ export async function* walkFilesAsync(
     }
   }
 }
+
+export function projectSkillArchiveBase(ref: ProjectSkillRef): string {
+  return [
+    "projectSkills",
+    encodeURIComponent(ref.projectId),
+    ref.library,
+    encodeURIComponent(ref.name),
+  ].join("/");
+}
+
+// ---------------------------------------------------------------------------
+// Project-skill packer: a complete project-owned skill bundle plus its
+// visibility metadata. Project identity is part of the entity id rather than
+// an ordinary project membership because a project skill has exactly one
+// owner and may share its name with a skill in another project.
+// ---------------------------------------------------------------------------
+
+export const projectSkillPacker: EntityPacker = {
+  type: "projectSkill",
+  async list(selection, context) {
+    if (selection !== "all") {
+      return selection.map((id) => {
+        const ref = parseProjectSkillEntityId(id);
+        return { id, name: ref.name };
+      });
+    }
+    const listed = await Promise.all(
+      (context?.projectIds ?? []).map((projectId) => listProjectSkills(projectId)),
+    );
+    return listed.flat().map((skill) => ({
+      id: projectSkillEntityId(skill),
+      name: skill.name,
+    }));
+  },
+  deps() {
+    return [];
+  },
+  async pack(id, ctx) {
+    const ref = parseProjectSkillEntityId(id);
+    const metadata = await getProjectSkill(ref);
+    if (!metadata) throw new Error(`project skill not found: ${id}`);
+    const directory = resolveProjectSkillDirectory(ref);
+    const basePath = projectSkillArchiveBase(ref);
+    const primaryPath = `${basePath}/SKILL.md`;
+    let primarySha = "";
+    let primaryBytes = 0;
+    let anyFile = false;
+    for await (const file of walkFilesAsync(directory)) {
+      if (!ctx.includeSecrets && isSecretPath(file.relPath)) continue;
+      const entryName = `${basePath}/${file.relPath}`;
+      await ctx.writer.appendFile(file.absPath, entryName);
+      anyFile = true;
+      if (file.relPath === "SKILL.md") {
+        const data = await readFile(file.absPath);
+        primarySha = sha256Buffer(data);
+        primaryBytes = data.length;
+      }
+    }
+    if (!anyFile || !primarySha) {
+      throw new Error(`project skill bundle is missing SKILL.md: ${id}`);
+    }
+    return {
+      type: "projectSkill",
+      id,
+      name: ref.name,
+      path: primaryPath,
+      sha256: primarySha,
+      bytes: primaryBytes,
+      deps: [],
+      partNumber: ctx.writer.openPartNumber,
+      logicalKey: id,
+      projectSkill: {
+        sourceProjectId: ref.projectId,
+        library: ref.library,
+        visibility: metadata.visibility,
+      },
+    };
+  },
+};
 
 // ---------------------------------------------------------------------------
 // Shared-skill packer: copies a SHARED custom skill dir verbatim. Its roots are
@@ -919,10 +1022,25 @@ export const memorySystemPacker: EntityPacker = {
       .filter((row) => !wanted || wanted.has(row.slug))
       .map((row) => ({ id: row.slug, name: row.title ?? row.slug }));
   },
-  deps(id) {
+  async deps(id, context) {
     const row = getMemorySystem(id);
     if (!row) return [];
-    return [depId("workspace", memoryWorkspace(row).id)];
+    const deps = new Set<string>([depId("workspace", memoryWorkspace(row).id)]);
+    const writerSkill = readSettings(row.system_root).memory_write_skill;
+    if (!writerSkill) return [...deps];
+
+    const scopedProjectIds = context?.projectIds
+      ? new Set(context.projectIds)
+      : null;
+    const projects = listProjectsForEntity("memory", id)
+      .filter((project) => !scopedProjectIds || scopedProjectIds.has(project.id));
+    for (const project of projects) {
+      const projectSkill = await resolveProjectSkill(project.id, writerSkill);
+      if (projectSkill) {
+        deps.add(depId("projectSkill", projectSkillEntityId(projectSkill)));
+      }
+    }
+    return [...deps];
   },
   async pack(id, ctx) {
     const row = getMemorySystem(id);
@@ -954,7 +1072,7 @@ export const memorySystemPacker: EntityPacker = {
       path,
       sha256: sha256Buffer(buf),
       bytes: buf.length,
-      deps: [depId("workspace", workspace.id)],
+      deps: await this.deps(id, { projectIds: ctx.projectIds }),
       partNumber: ctx.writer.openPartNumber,
       logicalKey: row.slug,
     };
@@ -1083,6 +1201,7 @@ export const scheduledTaskPacker: EntityPacker = {
 const packers: Record<EntityType, EntityPacker | null> = {
   agent: agentPacker,
   skill: skillPacker, // shared custom skills (~/.openclaw/custom-skills)
+  projectSkill: projectSkillPacker,
   systemNote: systemNotePacker,
   workspace: workspacePacker,
   job: jobPacker,
@@ -1110,7 +1229,8 @@ export function hasPacker(type: EntityType): boolean {
 /** Enumerate the selectable items of a type for the export UI's pickers. */
 export async function listEntityCandidates(
   type: EntityType,
+  context?: ListContext,
 ): Promise<ListedEntity[]> {
   if (!hasPacker(type)) return [];
-  return await getPacker(type).list("all");
+  return await getPacker(type).list("all", context);
 }

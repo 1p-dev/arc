@@ -60,7 +60,7 @@ This is **not** a fire-and-forget capture. You are co-designing with the operato
 
 5. **Run trigger tests with the operator.** Build a 10-15 phrase set (5-8 should-trigger, 5-7 should-NOT). Walk each with the operator. Below 90% accuracy or any false positive -> refine the description and re-test. This is the loop that turns a draft into a working skill.
 
-6. **Write and scan.** Write the SKILL.md into the target dir, run the security scan (`scan_skill.py`, from `skill-marketplace`), then `skills_refresh`. Ask the operator about scope: this workspace only (`<workspace>/skills/`) or the instance `custom-skills/` dir (shared across every agent, kept across redeploys).
+6. **Choose scope, write and scan.** Keep an agent's generally reusable craft and working methods in that agent's workspace. Put project-specific process, terminology, business rules and knowledge in the active project's library so every agent on that project shares it without affecting the agent's work elsewhere. Use the instance-shared library only when the skill genuinely applies to every agent and project. Confirm the choice with the operator, run the security scan (`scan_skill.py`, from `skill-marketplace`), then install and refresh. Use `project_skills_admin` for project scope; do not construct project state paths.
 
 7. **Record it.** Save a one-line note to engram: "Created skill: [name] -- [purpose]".
 
@@ -84,17 +84,17 @@ When you get corrected:
 
 1. Acknowledge the correction clearly.
 2. Decide the right home for the lesson:
-   - **Small correction, edge case, refined step** an existing skill missed -> `save_memory({ skill: "<name>", lesson: "..." })`. Appends to the skill's notes (shared with all agents by default; `scope: "agent"` keeps it private to your workspace); `skills_load` surfaces it under the skill-notes sections every time the skill loads. Use this for any do-this-not-that lesson where rewriting the body is overkill.
+   - **Small correction, edge case, refined step** an existing skill missed -> `save_memory({ skill: "<name>", lesson: "..." })`. A project-owned resolved skill always keeps notes in its project bundle; other skills default to shared notes and may use `scope: "agent"`. `skills_load` attaches the applicable notes every time the skill loads.
    - **Recurring or systemic mistake** (twice or more, or the body is misleading) -> edit the SKILL.md itself.
    - **Worth a whole new skill** -> run the loop above.
 3. Frame a rewrite as a "do this, not that" guide -- include what went wrong and why the correct approach works, as a "Common pitfalls" section.
 
 ## NOTES.md -- the per-skill lesson file
 
-Lessons live in `NOTES.md` files keyed by skill name, in two homes: the instance-shared skills folder (default) and the agent's own workspace skill folder. Append-only; surfaces automatically:
+Lessons live in `NOTES.md` files keyed by skill name at project, agent-workspace or instance-shared scope. Append-only; surfaces automatically:
 
-- **Write**: `save_memory({ skill: "<name>", lesson: "...", kind: "mistake" | "preference" | ... })`. `scope: "shared"` (default) for common knowledge; `"agent"` only for lessons about your own experience/domain.
-- **Read**: `skills_load` attaches both homes — "Skill notes from user's folder" then "Skill notes from shared folder" — wherever the SKILL.md itself resolved from. Treat those as authoritative corrections to the body.
+- **Write**: `save_memory({ skill: "<name>", lesson: "...", kind: "mistake" | "preference" | ... })`. Omit `scope` to follow the resolved body: project-owned skills write project notes, other skills write shared notes. Project-owned notes cannot be redirected to a same-named lower-scope skill; lower-scope skills may use `scope: "agent"` when the lesson is private to that workspace.
+- **Read**: `skills_load` attaches notes that apply to the resolved body and labels each scope. Treat those as authoritative corrections to the body.
 - **Graduate**: if a NOTES.md entry survives multiple sessions or every load needs it, fold it into the body and trim NOTES.md.
 
 ## Maintenance
