@@ -4659,15 +4659,22 @@ export function useChatSync(
     // Find the last assistant message in server history (may not be the very
     // last message -- tool_result messages with role=user can follow it).
     // BUT: only merge if the assistant message belongs to the *current* turn.
-    // If a real user message (not tool_result) follows it, the assistant is
-    // from a previous turn and we must append the overlay as a new message.
+    // If a real user message (not tool_result) or a system boundary follows
+    // it, the assistant is from a previous visual group and we must append the
+    // overlay as a new message. The system case matters during model fallback:
+    // merging the new model's live text into the assistant above the
+    // "Switched model" divider makes that text jump to a new card when its
+    // durable row lands.
     let lastAssistantIdx = -1;
-    let lastRealUserIdx = -1;
+    let lastBoundaryIdx = -1;
     for (let i = transformedServer.length - 1; i >= 0; i--) {
       if (lastAssistantIdx < 0 && transformedServer[i].role === "assistant") {
         lastAssistantIdx = i;
       }
-      if (lastRealUserIdx < 0 && transformedServer[i].role === "user") {
+      if (lastBoundaryIdx < 0 && transformedServer[i].role === "system") {
+        lastBoundaryIdx = i;
+      }
+      if (lastBoundaryIdx < 0 && transformedServer[i].role === "user") {
         const content = transformedServer[i].content;
         const contentBlocks: ChatContentBlock[] = Array.isArray(content)
           ? content as ChatContentBlock[]
@@ -4675,12 +4682,12 @@ export function useChatSync(
         const isToolResult = Array.isArray(content) &&
           contentBlocks.length > 0 &&
           contentBlocks.every((block) => block.type === "tool_result");
-        if (!isToolResult) lastRealUserIdx = i;
+        if (!isToolResult) lastBoundaryIdx = i;
       }
     }
 
-    // Only merge if the last assistant is from the current turn (after last user msg)
-    const canMerge = lastAssistantIdx >= 0 && lastAssistantIdx > lastRealUserIdx;
+    // Only merge if the last assistant is from the current visual group.
+    const canMerge = lastAssistantIdx >= 0 && lastAssistantIdx > lastBoundaryIdx;
     const last = canMerge ? transformedServer[lastAssistantIdx] : null;
 
     // If we found a current-turn assistant message, merge the overlay into it.

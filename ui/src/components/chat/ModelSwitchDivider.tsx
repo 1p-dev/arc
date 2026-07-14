@@ -3,6 +3,7 @@ import { Squiggle } from "./CompactionDivider";
 interface ModelSwitchDividerProps {
   provider?: string;
   modelId?: string;
+  animateEntrance?: boolean;
   /** Effort level in effect at the switch point — shown as "· <level>" so the
    *  one squiggle tells the whole story. A simultaneous model+effort change is
    *  folded into this divider by the gateway readers (no second squiggle). */
@@ -17,7 +18,7 @@ interface ModelSwitchDividerProps {
  * switches (picker, sessions.patch, sticky fallback promotion) are visible in
  * the replay.
  */
-export function ModelSwitchDivider({ provider, modelId, thinkingLevel }: ModelSwitchDividerProps) {
+export function ModelSwitchDivider({ provider, modelId, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
   const label = modelId ?? provider;
   if (!label) return null;
   const effort = thinkingLevel ? (EFFORT_LABELS[thinkingLevel] ?? thinkingLevel) : undefined;
@@ -26,7 +27,7 @@ export function ModelSwitchDivider({ provider, modelId, thinkingLevel }: ModelSw
       className="my-3 flex items-center gap-3 select-none"
       title={`${provider && modelId ? `${provider}/${modelId}` : label}${effort ? ` · effort: ${effort}` : ""}`}
     >
-      <Squiggle />
+      <Squiggle animate={animateEntrance} />
       <span className="shrink-0 text-[11px] text-muted-foreground">
         Switched to <span className="font-medium text-foreground/70">{label}</span>
         {effort && (
@@ -36,7 +37,7 @@ export function ModelSwitchDivider({ provider, modelId, thinkingLevel }: ModelSw
           </>
         )}
       </span>
-      <Squiggle />
+      <Squiggle animate={animateEntrance} />
     </div>
   );
 }
@@ -63,16 +64,16 @@ const EFFORT_LABELS: Record<string, string> = {
  * The record is written when a run first executes with the new level, so the
  * divider marks the point the change took effect.
  */
-export function EffortSwitchDivider({ level }: { level?: string }) {
+export function EffortSwitchDivider({ level, animateEntrance = false }: { level?: string; animateEntrance?: boolean }) {
   if (!level) return null;
   const label = EFFORT_LABELS[level] ?? level;
   return (
     <div className="my-3 flex items-center gap-3 select-none" title={`Effort: ${label}`}>
-      <Squiggle />
+      <Squiggle animate={animateEntrance} />
       <span className="shrink-0 text-[11px] text-muted-foreground">
         Effort <span className="font-medium text-foreground/70">{label}</span>
       </span>
-      <Squiggle />
+      <Squiggle animate={animateEntrance} />
     </div>
   );
 }

@@ -74,6 +74,21 @@ describe("message-converter tools_load continuation grouping", () => {
     expect(convertToThreadMessages(toolsLoadRun())).toBe(out);
   });
 
+  it("keeps the visual group identity while later transcript rows join it", () => {
+    const firstTurn = convertToThreadMessages(toolsLoadRun().slice(0, 1));
+    const withToolResult = convertToThreadMessages(toolsLoadRun().slice(0, 2));
+    const withContinuation = convertToThreadMessages(toolsLoadRun());
+
+    expect(firstTurn[0].id).toBe("msg-seq-10");
+    expect(withToolResult[0].id).toBe(firstTurn[0].id);
+    expect(withContinuation[0].id).toBe(firstTurn[0].id);
+    // Stable identity must not freeze the card. Its converted object and
+    // visible content still update as new rows arrive.
+    expect(withToolResult[0]).not.toBe(firstTurn[0]);
+    expect(withContinuation[0]).not.toBe(withToolResult[0]);
+    expect(JSON.stringify(withContinuation[0].content)).toContain("web_search is ready.");
+  });
+
   it("hides the duplicate continuation while the final assistant turn is still pending", () => {
     const out = convertToThreadMessages(toolsLoadRun().slice(0, 3));
 
@@ -130,6 +145,67 @@ describe("message-converter tools_load continuation grouping", () => {
       "system",
       "assistant",
     ]);
+  });
+});
+
+describe("message-converter in-place updates", () => {
+  it("updates an existing message without changing its UI identity", () => {
+    const original = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "Earlier answer.",
+        messageId: "old-answer",
+        transcriptSeqs: [7_010],
+      },
+    ]);
+    const updated = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "Earlier answer, now corrected.",
+        messageId: "old-answer",
+        transcriptSeqs: [7_010],
+      },
+    ]);
+
+    expect(updated[0].id).toBe(original[0].id);
+    expect(updated[0]).not.toBe(original[0]);
+    expect(JSON.stringify(updated[0].content)).toContain("now corrected");
+  });
+
+  it("does not remount an earlier group when a model boundary and reply arrive", () => {
+    const beforeSwap = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "First model response.",
+        messageId: "before-swap",
+        transcriptSeqs: [7_020],
+      },
+    ]);
+    const afterSwap = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "First model response.",
+        messageId: "before-swap",
+        transcriptSeqs: [7_020],
+      },
+      {
+        role: "system",
+        content: "Switched model",
+        modelChange: { provider: "anthropic", modelId: "claude-opus" },
+        messageId: "model-swap",
+        transcriptSeqs: [7_021],
+      },
+      {
+        role: "assistant",
+        content: "Second model response.",
+        messageId: "after-swap",
+        transcriptSeqs: [7_022],
+      },
+    ]);
+
+    expect(afterSwap[0].id).toBe(beforeSwap[0].id);
+    expect(afterSwap[0]).toBe(beforeSwap[0]);
+    expect(afterSwap.map((message) => message.role)).toEqual(["assistant", "system", "assistant"]);
   });
 });
 

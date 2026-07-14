@@ -6,8 +6,9 @@
 // drawn as a SystemNoticeCard. Any other system message renders nothing,
 // preserving the prior "system messages are hidden" behaviour.
 
-import { memo, useContext } from "react";
+import { memo, useContext, useState } from "react";
 import { useMessage } from "@assistant-ui/react";
+import { avatarPopClass } from "@/lib/avatarPop";
 import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
@@ -16,11 +17,12 @@ import { HiddenSystemNoticesContext } from "./contexts";
 export const SystemMessage = memo(function SystemMessage() {
   const message = useMessage();
   const hiddenNotices = useContext(HiddenSystemNoticesContext);
+  const [animateEntrance] = useState(() => avatarPopClass(message.createdAt) !== "");
   const custom = message.metadata?.custom as Record<string, unknown> | undefined;
   const compaction = custom?.compaction as { id?: string } | undefined;
 
   if (compaction) {
-    return <CompactionDivider entryId={compaction.id} />;
+    return <CompactionDivider entryId={compaction.id} animateEntrance={animateEntrance} />;
   }
 
   const modelChange = custom?.modelChange as
@@ -32,13 +34,14 @@ export const SystemMessage = memo(function SystemMessage() {
         provider={modelChange.provider}
         modelId={modelChange.modelId}
         thinkingLevel={modelChange.thinkingLevel}
+        animateEntrance={animateEntrance}
       />
     );
   }
 
   const thinkingChange = custom?.thinkingChange as { level?: string } | undefined;
   if (thinkingChange) {
-    return <EffortSwitchDivider level={thinkingChange.level} />;
+    return <EffortSwitchDivider level={thinkingChange.level} animateEntrance={animateEntrance} />;
   }
 
   const system = custom?.system as

@@ -7,6 +7,7 @@ import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 interface CompactionDividerProps {
   /** Compaction entry id from the gateway marker; used to fetch its summary. */
   entryId?: string;
+  animateEntrance?: boolean;
 }
 
 interface CompactionData {
@@ -25,11 +26,11 @@ function formatTokens(n: number): string {
 
 /** A thin repeating sine wave that fills its container width. Shared by the
  *  compaction and model-switch dividers. */
-export function Squiggle() {
+export function Squiggle({ animate = false }: { animate?: boolean }) {
   const id = useId().replace(/:/g, "");
   return (
     <svg
-      className="h-2 flex-1 text-border"
+      className={`h-2 flex-1 text-border ${animate ? "squiggle-zoom-in" : ""}`}
       preserveAspectRatio="none"
       aria-hidden="true"
     >
@@ -55,7 +56,7 @@ export function Squiggle() {
  * when the user expands the divider, so we never bloat chat.history with the
  * (often 10k+ char) summary text.
  */
-export function CompactionDivider({ entryId }: CompactionDividerProps) {
+export function CompactionDivider({ entryId, animateEntrance = false }: CompactionDividerProps) {
   const gw = useGateway();
   const { sessionKey } = useChatComposer();
   const [expanded, setExpanded] = useState(false);
@@ -109,7 +110,7 @@ export function CompactionDivider({ entryId }: CompactionDividerProps) {
   return (
     <div className="flex w-full flex-col items-center gap-1.5 py-1">
       <div className="flex w-full items-center gap-2 text-muted-foreground/50">
-        <Squiggle />
+        <Squiggle animate={animateEntrance} />
         <button
           type="button"
           onClick={toggle}
@@ -131,7 +132,7 @@ export function CompactionDivider({ entryId }: CompactionDividerProps) {
             className={`h-3 w-3 transition-transform ${expanded ? "rotate-180" : ""}`}
           />
         </button>
-        <Squiggle />
+        <Squiggle animate={animateEntrance} />
       </div>
 
       {expanded && (

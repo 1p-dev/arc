@@ -910,7 +910,15 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
     return `msg-team-${parts.map(encodeURIComponent).join(":")}`;
   }
   const seqs = msg.transcriptSeqs;
-  if (seqs && seqs.length > 0) return `msg-seq-${seqs.join("-")}`;
+  // One visible assistant card can absorb later transcript rows as tool
+  // results and continuation turns arrive. Its identity must belong to the
+  // first row in that visual group: keying on the whole sequence list changes
+  // the id on every append, which makes assistant-ui unmount and rebuild the
+  // card (replaying its avatar/message entrance animations). The complete
+  // sequence list still lives in metadata for delete/rewind/fork addressing
+  // and in the fingerprint below, so an expanded or edited group updates in
+  // place without losing any transcript information.
+  if (seqs && seqs.length > 0) return `msg-seq-${seqs[0]}`;
   // Optimistic/client sends and injected error messages have no transcript seq
   // yet but DO carry a stable, unique messageId (`client:<uuid>`, `error:<runId>`).
   // Key on it so the message keeps a chat-independent identity instead of a

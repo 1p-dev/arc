@@ -1026,6 +1026,75 @@ describe("useChatSync", () => {
   // under the SAME runId. The UI used to treat it as terminal, painting a false
   // error card and stopping the spinner between attempts.
   describe("fallbackPending attempt-level errors", () => {
+    it("keeps the fallback stream below an existing model-change boundary", async () => {
+      const gateway = new MockGatewayClient();
+      const sessionKey = "agent:test:aa:session-fallback-boundary";
+      gateway.historyPayload = {
+        messages: [
+          {
+            role: "assistant",
+            content: "Response from the first model.",
+            model: "first-model",
+            __openclaw: { id: "before-fallback", seq: 1 },
+          },
+          {
+            role: "system",
+            content: "Model change",
+            __openclaw: {
+              id: "fallback-boundary",
+              seq: 2,
+              kind: "model_change",
+              provider: "anthropic",
+              modelId: "fallback-model",
+            },
+          },
+        ],
+        status: null,
+        activeRunId: null,
+      };
+      const { result } = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+
+      await waitFor(() => {
+        expect(result.current.isLoadingHistory).toBe(false);
+        expect(result.current.messages.map((message) => message.role)).toEqual([
+          "assistant",
+          "system",
+        ]);
+      });
+
+      act(() => {
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "fallback-run",
+          stream: "lifecycle",
+          data: { phase: "start" },
+        });
+        gateway.emit("agent", {
+          sessionKey,
+          runId: "fallback-run",
+          stream: "assistant",
+          data: { text: "Response from the fallback model." },
+        });
+      });
+
+      await waitFor(() => {
+        expect(result.current.messages.map((message) => message.role)).toEqual([
+          "assistant",
+          "system",
+          "assistant",
+        ]);
+        expect(JSON.stringify(result.current.messages[0].content)).not.toContain(
+          "fallback model",
+        );
+        expect(JSON.stringify(result.current.messages[2].content)).toContain(
+          "fallback model",
+        );
+      });
+    });
+
     it("keeps the run active and injects no error card", async () => {
       const gateway = new MockGatewayClient();
       const sessionKey = "agent:test:aa:session-fallback-pending";

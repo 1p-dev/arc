@@ -7,6 +7,7 @@ import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/re
 import { useAuiState } from "@assistant-ui/store";
 import { ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
 import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
@@ -26,8 +27,8 @@ import {
   type ThreadNavigationVisibility,
 } from "./thread-navigation";
 
-/** Entrance bounce for genuinely-new messages. Gating on message recency
- *  (createdAt within ~2.5s of mount) -- not a global "live" flag -- means the
+/** Entrance bounce for genuinely-new messages. Gating on the shared, short
+ *  avatar-arrival window -- not a global "live" flag -- means the
  *  initial history load and scroll-up load-older (both old timestamps) never
  *  bounce; only a fresh send or streamed reply does. Latched at mount via
  *  useState so streaming / poll / reconcile re-renders never re-fire it. The
@@ -36,7 +37,7 @@ function withBounceIn(Comp: ComponentType): ComponentType {
   return function BounceInMessage() {
     const message = useMessage();
     const [bounce] = useState(
-      () => message.createdAt instanceof Date && Date.now() - message.createdAt.getTime() < 2500,
+      () => avatarPopClass(message.createdAt) !== "",
     );
     if (!bounce) return <Comp />;
     return (
