@@ -71,6 +71,7 @@ describe("assistant audio rendering", () => {
 
     const playButton = screen.getByRole("button", { name: "Play voice reply" });
     const disclosure = screen.getByRole("button", { name: "Show playback controls" });
+    const frame = screen.getByRole("group", { name: "voice reply" });
     const controlsId = disclosure.getAttribute("aria-controls");
     const controls = controlsId ? document.getElementById(controlsId) : null;
     const audio = container.querySelector("audio");
@@ -78,8 +79,12 @@ describe("assistant audio rendering", () => {
     expect(screen.queryByText("Read this first.")).not.toBeInTheDocument();
     expect(playButton).toHaveClass("h-11", "w-11");
     expect(disclosure).toHaveClass("h-11", "w-11");
+    expect(frame).toHaveClass("align-middle", "ring-1", "ring-inset", "ring-border");
+    expect(frame).not.toHaveClass("border");
+    expect(frame).toHaveClass("max-w-[94px]");
     expect(controls).toHaveClass("hidden");
     expect(audio).toHaveProperty("controls", true);
+    expect(audio).toHaveClass("compact-chat-audio", "h-11", "bg-transparent");
 
     fireEvent.click(playButton);
     await waitFor(() => expect(source.start).toHaveBeenCalledOnce());
@@ -102,7 +107,28 @@ describe("assistant audio rendering", () => {
 
     fireEvent.click(disclosure);
     expect(screen.getByRole("button", { name: "Hide playback controls" })).toBe(disclosure);
+    expect(screen.queryByRole("button", { name: "Play voice reply" })).toBeNull();
+    expect(frame).toHaveClass("min-w-[350px]", "max-w-[416px]");
     expect(controls).not.toHaveClass("hidden");
+    expect(controls).toHaveClass("h-11", "bg-transparent");
+    expect(controls).toHaveClass(
+      "animate-in",
+      "slide-in-from-left-4",
+      "motion-reduce:animate-none",
+    );
+    expect(frame.lastElementChild).toBe(disclosure);
+    expect(disclosure.querySelector("svg")).toHaveClass("rotate-180");
+
+    const speed = screen.getByRole("button", { name: "Playback speed 1×" });
+    expect(speed).toHaveClass("h-11");
+    fireEvent.click(speed);
+    expect(audio).toHaveProperty("playbackRate", 1.25);
+    expect(screen.getByRole("button", { name: "Playback speed 1.25×" })).toBe(speed);
+
+    fireEvent.click(disclosure);
+    expect(screen.getByRole("button", { name: "Play voice reply" })).toBeVisible();
+    expect(frame).toHaveClass("max-w-[94px]");
+    expect(controls).toHaveClass("hidden");
   });
 
   it("preserves the compact frame while the signed media URL is pending", () => {

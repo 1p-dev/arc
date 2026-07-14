@@ -478,6 +478,16 @@
   .voice-playback-active::after { animation: none; }
 }
 
+/* Let compact chat audio inherit the muted surface around native controls. */
+.compact-chat-audio {
+  background: transparent;
+}
+.compact-chat-audio::-webkit-media-controls-enclosure,
+.compact-chat-audio::-webkit-media-controls-panel {
+  background: transparent;
+  border-radius: 0;
+}
+
 /*
  * Automation card active border — overlay rotating glow in the card's
  * type colour. Mirrors .search-border-glow (no layout shift, masked to a

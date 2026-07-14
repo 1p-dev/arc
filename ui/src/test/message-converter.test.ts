@@ -150,7 +150,7 @@ describe("message-converter tools_load continuation grouping", () => {
 
 describe("message-converter audio_say presentation", () => {
   const spokenText = "Malta sun warms honey-coloured stone while the harbour moves slowly below.";
-  const canonicalAudioTag = `<audio controls data-compact="1" data-autoplay="1" data-caption="${spokenText}" src="workspace://voice-workspace/audio/malta.mp3"></audio>`;
+  const canonicalAudioTag = '<audio controls data-compact="1" data-autoplay="1" src="workspace://voice-workspace/audio/malta.mp3"></audio>';
   const renderedAudioTag = canonicalAudioTag.replace(
     "<audio",
     '<audio data-audio-say-result="1"',
@@ -248,15 +248,41 @@ describe("message-converter audio_say presentation", () => {
       },
     ]);
 
-    const content = out[0].content as readonly { type: string; text?: string }[];
+    const content = out[0].content as readonly { type: string; text?: string; toolCallId?: string }[];
     const textParts = content.filter((part) => part.type === "text").map((part) => part.text ?? "");
     const visibleText = textParts.filter((text) => !text.includes("<audio")).join("\n");
     const playerParts = textParts.filter((text) => text.includes("<audio"));
+    const toolCallIndex = content.findIndex((part) => part.toolCallId === "say-success");
+    const playerIndex = content.findIndex((part) => part.text === renderedAudioTag);
+    const finalTranscriptIndex = content.findIndex((part) => part.text === spokenText);
 
     expect(playerParts).toEqual([renderedAudioTag]);
     expect(visibleText.split(spokenText)).toHaveLength(2);
     expect(JSON.stringify(out)).not.toContain("guessed.mp3");
-    expect(content.at(-1)).toEqual({ type: "text", text: renderedAudioTag });
+    expect(toolCallIndex).toBeLessThan(playerIndex);
+    expect(playerIndex).toBeLessThan(finalTranscriptIndex);
+  });
+
+  it("places the automatic player immediately after the tool call and before reply text", () => {
+    const out = convertToThreadMessages([
+      audioSayCall("", "say-first", 8_015),
+      audioSayResult("say-first", 8_016, { audioTag: canonicalAudioTag }),
+      {
+        role: "assistant",
+        content: [{ type: "text", text: spokenText }],
+        messageId: "audio-finish-8017",
+        transcriptSeqs: [8_017],
+      },
+    ]);
+
+    const content = out[0].content as readonly { type: string; text?: string; toolCallId?: string }[];
+    const toolCallIndex = content.findIndex((part) => part.toolCallId === "say-first");
+    const playerIndex = content.findIndex((part) => part.text === renderedAudioTag);
+    const transcriptIndex = content.findIndex((part) => part.text === spokenText);
+
+    expect(playerIndex).toBe(toolCallIndex + 1);
+    expect(playerIndex).toBeLessThan(transcriptIndex);
+    expect(renderedAudioTag).not.toContain("data-caption");
   });
 
   it("adds the exact spoken wording when the model omits it from the reply", () => {
@@ -273,8 +299,8 @@ describe("message-converter audio_say presentation", () => {
 
     const content = out[0].content as readonly { type: string; text?: string }[];
     expect(content).toContainEqual({ type: "text", text: spokenText });
-    expect(content.findIndex((part) => part.text === spokenText)).toBeLessThan(
-      content.findIndex((part) => part.text === renderedAudioTag),
+    expect(content.findIndex((part) => part.text === renderedAudioTag)).toBeLessThan(
+      content.findIndex((part) => part.text === spokenText),
     );
   });
 

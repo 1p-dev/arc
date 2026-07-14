@@ -24,7 +24,7 @@
  */
 
 import { forwardRef, memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Loader2, Volume2 } from "lucide-react";
+import { ChevronRight, Loader2, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,11 @@ import { cn } from "@/lib/utils";
 const audioElementCache = new Map<string, HTMLAudioElement>();
 const AUDIO_OUTPUT_PRIME_SECONDS = 0.25;
 const AUDIO_CONTEXT_SUSPEND_DELAY_MS = 1_000;
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
+
+function formatPlaybackRate(rate: number): string {
+  return `${rate}×`;
+}
 
 type PendingAudioPrime = {
   cancelled: boolean;
@@ -131,8 +136,6 @@ export function getOrCreatePersistentAudio(src: string): HTMLAudioElement {
     el.controls = true;
     el.preload = "metadata";
     el.src = src;
-    el.className = "block w-full h-10";
-    el.style.borderRadius = "0";
     audioElementCache.set(src, el);
 
     if (isRenderDebugEnabled()) {
@@ -143,6 +146,9 @@ export function getOrCreatePersistentAudio(src: string): HTMLAudioElement {
       console.log(`[audio-debug] CREATE    ${label}`);
     }
   }
+  // Re-apply presentation for cached nodes too, including after hot reloads.
+  el.className = "compact-chat-audio block h-11 w-full min-w-0 bg-transparent";
+  el.style.borderRadius = "0";
   return el;
 }
 
@@ -189,6 +195,7 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
     const controlsId = useId();
     const [controlsOpen, setControlsOpen] = useState(false);
     const [playingSrc, setPlayingSrc] = useState<string | null>(null);
+    const [playbackRate, setPlaybackRate] = useState(1);
     useAttachPersistentAudio(containerRef, src);
 
     useLayoutEffect(() => {
@@ -198,14 +205,18 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
       const handleStop = () => {
         setPlayingSrc((current) => current === src ? null : current);
       };
+      const handleRateChange = () => setPlaybackRate(el.playbackRate);
       el.addEventListener("play", handlePlay);
       el.addEventListener("pause", handleStop);
       el.addEventListener("ended", handleStop);
+      el.addEventListener("ratechange", handleRateChange);
       if (!el.paused && !el.ended) handlePlay();
+      handleRateChange();
       return () => {
         el.removeEventListener("play", handlePlay);
         el.removeEventListener("pause", handleStop);
         el.removeEventListener("ended", handleStop);
+        el.removeEventListener("ratechange", handleRateChange);
       };
     }, [src]);
 
@@ -230,6 +241,15 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
       void playAudioWithOutputPrime(el).catch(() => setPlayingSrc(null));
     }, [src]);
 
+    const cyclePlaybackRate = useCallback(() => {
+      if (!src) return;
+      const el = getOrCreatePersistentAudio(src);
+      const nextRate = PLAYBACK_RATES.find((rate) => rate > el.playbackRate + Number.EPSILON)
+        ?? PLAYBACK_RATES[0];
+      el.playbackRate = nextRate;
+      setPlaybackRate(nextRate);
+    }, [src]);
+
     // Forwarded refs receive the canonical cached audio element, rather than
     // the empty React-owned container span.
     useLayoutEffect(() => {
@@ -250,29 +270,69 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
     return (
       <span
         className={cn(
-          "not-prose my-1 inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-1 rounded-xl border border-border bg-muted/40 py-0",
-          controlsOpen && "w-full max-w-[320px]",
+          "not-prose my-1 inline-flex w-full align-middle items-center gap-1 rounded-xl bg-muted/40 py-0 ring-1 ring-inset ring-border transition-[max-width] duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+          controlsOpen
+            ? "min-w-[350px] max-w-[416px]"
+            : pendingTranscription
+              ? "max-w-[142px]"
+              : "max-w-[94px]",
         )}
         role="group"
         aria-label={subject}
         aria-busy={pendingTranscription || !src ? true : undefined}
       >
-        <Button
-          type="button"
-          size="icon"
-          variant={isPlaying ? "secondary" : "ghost"}
+        {!controlsOpen && (
+          <Button
+            type="button"
+            size="icon"
+            variant={isPlaying ? "secondary" : "ghost"}
+            className={cn(
+              "h-11 w-11 shrink-0 [&_svg]:size-5",
+              isPlaying && "voice-playback-active",
+            )}
+            disabled={!src}
+            aria-label={playbackLabel}
+            aria-pressed={isPlaying}
+            title={playbackLabel}
+            onClick={togglePlayback}
+          >
+            <Volume2 aria-hidden="true" />
+          </Button>
+        )}
+        <span
+          id={controlsId}
+          ref={containerRef}
           className={cn(
-            "h-11 w-11 shrink-0 [&_svg]:size-5",
-            isPlaying && "voice-playback-active",
+            "h-11 min-w-0 flex-1 overflow-hidden bg-transparent",
+            controlsOpen
+              ? "block animate-in fade-in-0 slide-in-from-left-4 duration-200 [animation-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none"
+              : "hidden",
           )}
-          disabled={!src}
-          aria-label={playbackLabel}
-          aria-pressed={isPlaying}
-          title={playbackLabel}
-          onClick={togglePlayback}
-        >
-          <Volume2 aria-hidden="true" />
-        </Button>
+          aria-hidden={!controlsOpen}
+        />
+        {pendingTranscription && (
+          <span
+            className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground"
+            role="status"
+            aria-label="Transcribing voice recording"
+          >
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          </span>
+        )}
+        {controlsOpen && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-11 min-w-11 shrink-0 px-2 text-xs tabular-nums"
+            disabled={!src}
+            aria-label={`Playback speed ${formatPlaybackRate(playbackRate)}`}
+            title={`Playback speed: ${formatPlaybackRate(playbackRate)}`}
+            onClick={cyclePlaybackRate}
+          >
+            {formatPlaybackRate(playbackRate)}
+          </Button>
+        )}
         <Button
           type="button"
           size="icon"
@@ -285,29 +345,14 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
           title={controlsOpen ? "Hide playback controls" : "Show playback controls"}
           onClick={() => setControlsOpen((open) => !open)}
         >
-          <ChevronDown
+          <ChevronRight
             aria-hidden="true"
-            className={cn(controlsOpen && "rotate-180")}
+            className={cn(
+              "transition-transform duration-200 motion-reduce:transition-none",
+              controlsOpen && "rotate-180",
+            )}
           />
         </Button>
-        {pendingTranscription && (
-          <span
-            className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground"
-            role="status"
-            aria-label="Transcribing voice recording"
-          >
-            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-          </span>
-        )}
-        <span
-          id={controlsId}
-          ref={containerRef}
-          className={cn(
-            "h-10 w-full basis-full overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800",
-            controlsOpen ? "block" : "hidden",
-          )}
-          aria-hidden={!controlsOpen}
-        />
       </span>
     );
   },

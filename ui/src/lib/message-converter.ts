@@ -605,6 +605,7 @@ type ToolCallPart = {
 type ContentPart = TextPart | ImagePart | FilePart | AudioPart | ReasoningPart | ToolCallPart;
 
 type AudioSayPresentation = {
+  readonly toolCallId: string;
   readonly audioTag: string;
   readonly spokenText?: string;
 };
@@ -770,6 +771,7 @@ function collectAudioSayPresentations(blocks: ChatContentBlock[]): {
       const markedAudioTag = markAudioSayResultTag(parsed.audioTag);
       if (!markedAudioTag) continue;
       presentationByCall.set(block.tool_use_id, {
+        toolCallId: block.tool_use_id,
         audioTag: markedAudioTag,
         spokenText: spokenTextByCall.get(block.tool_use_id) || undefined,
       });
@@ -1061,12 +1063,18 @@ function convertContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
     for (const presentation of audioSay.presentations) {
       const spokenText = presentation.spokenText?.trim();
       const comparableSpokenText = spokenText ? normaliseComparableText(spokenText) : "";
+      const presentationParts: TextPart[] = [
+        { type: "text", text: presentation.audioTag },
+      ];
       if (spokenText && comparableSpokenText && !comparableVisibleText.includes(comparableSpokenText)) {
-        parts.push({ type: "text", text: spokenText });
+        presentationParts.push({ type: "text", text: spokenText });
         visibleText = `${visibleText}\n${spokenText}`;
         comparableVisibleText = normaliseComparableText(visibleText);
       }
-      parts.push({ type: "text", text: presentation.audioTag });
+      const toolCallIndex = parts.findIndex(
+        (part) => part.type === "tool-call" && part.toolCallId === presentation.toolCallId,
+      );
+      parts.splice(toolCallIndex >= 0 ? toolCallIndex + 1 : parts.length, 0, ...presentationParts);
     }
   }
 
