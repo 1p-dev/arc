@@ -174,6 +174,49 @@ describe("fallback continuation", () => {
     );
   });
 
+  it("continues an auth-profile retry without persisting the user turn again", async () => {
+    const sessionManager = SessionManager.inMemory("auth-profile-continuation-test");
+    type PersistableMessage = Parameters<SessionManager["appendMessage"]>[0];
+    sessionManager.appendMessage(userMessage as PersistableMessage);
+    sessionManager.appendMessage(failedAssistant as PersistableMessage);
+    sessionManager.appendMessage({
+      ...failedAssistant,
+      errorMessage: "second account unavailable",
+      timestamp: 3,
+    } as PersistableMessage);
+    let currentMessages = sessionManager.buildSessionContext().messages;
+    const continueRun = vi.fn(async () => undefined);
+    const waitForRetry = vi.fn(async () => undefined);
+    const session = {
+      agent: {
+        get state() {
+          return { messages: currentMessages };
+        },
+        replaceMessages(messages: AgentMessage[]) {
+          currentMessages = [...messages];
+        },
+        continue: continueRun,
+      },
+      waitForRetry,
+    } as unknown as AgentSession;
+
+    await continueFailedTurn(session);
+
+    const ordinaryUserMessages = sessionManager
+      .getEntries()
+      .filter(
+        (entry) =>
+          entry.type === "message" &&
+          entry.message.role === "user" &&
+          (entry.message as { provenance?: { kind?: unknown } }).provenance?.kind !==
+            "internal_system",
+      );
+    expect(ordinaryUserMessages).toHaveLength(1);
+    expect(currentMessages).toEqual([userMessage]);
+    expect(continueRun).toHaveBeenCalledOnce();
+    expect(waitForRetry).toHaveBeenCalledOnce();
+  });
+
   it("removes a timed-out assistant only from model context before continuing", async () => {
     const timedOutAssistant = {
       ...failedAssistant,

@@ -3099,7 +3099,7 @@ export async function runEmbeddedAttempt(
         // A trailing user-role leaf means the previous run died before it
         // produced a reply. Close the turn with an assistant notice instead of
         // dropping the message from the chain -- see run/interrupted-turn.ts.
-        if (!params.fallbackTransition && closeInterruptedTurnIfNeeded(sessionManager)) {
+        if (!params.resumeFailedTurn && closeInterruptedTurnIfNeeded(sessionManager)) {
           const sessionContext = sessionManager.buildSessionContext();
           activeSession.agent.replaceMessages(sessionContext.messages);
           log.warn(
@@ -3205,9 +3205,9 @@ export async function runEmbeddedAttempt(
           // SessionManager and would fork the parentId chain mid-run -- so it
           // lands in both the model's in-memory context (seen this turn) and the
           // transcript (seen on replay), ordered [metadata][user]. display:false
-          // keeps it out of the UI. Skip on a fallback retry: the first attempt
-          // already injected + persisted it.
-          if (params.inboundSystemContext && !params.isFallbackRetry) {
+          // keeps it out of the UI. Skip when continuing a persisted turn: the
+          // first attempt already injected it.
+          if (params.inboundSystemContext && !params.resumeFailedTurn) {
             await activeSession.sendCustomMessage(
               {
                 customType: INBOUND_CONTEXT_CUSTOM_TYPE,
@@ -3222,10 +3222,10 @@ export async function runEmbeddedAttempt(
           // Only pass images option if there are actually images to pass
           // This avoids potential issues with models that don't expect the images parameter
           if (params.resumeFailedTurn) {
-            if (!fallbackSystemEntry?.idempotencyKey) {
+            if (params.fallbackTransition && !fallbackSystemEntry?.idempotencyKey) {
               throw new Error("Fallback continuation is missing its typed system entry");
             }
-            await abortable(continueFailedTurn(activeSession, fallbackSystemEntry.idempotencyKey));
+            await abortable(continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey));
           } else if (imageResult.images.length > 0) {
             await abortable(activeSession.prompt(effectivePrompt, { images: imageResult.images }));
           } else {

@@ -8,6 +8,8 @@ import { redactIdentifier } from "../logging/redact-identifier.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 
+process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
+
 const runEmbeddedAttemptMock = vi.fn<(params: unknown) => Promise<EmbeddedRunAttemptResult>>();
 const resolveCopilotApiTokenMock = vi.fn();
 const { computeBackoffMock, sleepWithAbortMock } = vi.hoisted(() => ({
@@ -58,22 +60,26 @@ const installRunEmbeddedMocks = () => {
   vi.doMock("./pi-embedded-runner/run/attempt.js", () => ({
     runEmbeddedAttempt: (params: unknown) => runEmbeddedAttemptMock(params),
   }));
-  vi.doMock("../plugins/provider-runtime.js", () => ({
-    prepareProviderRuntimeAuth: async (params: {
-      provider: string;
-      context: { apiKey: string };
-    }) => {
-      if (params.provider !== "github-copilot") {
-        return undefined;
-      }
-      const token = await resolveCopilotApiTokenMock(params.context.apiKey);
-      return {
-        apiKey: token.token,
-        baseUrl: token.baseUrl,
-        expiresAt: token.expiresAt,
-      };
-    },
-  }));
+  vi.doMock("../plugins/provider-runtime.js", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../plugins/provider-runtime.js")>();
+    return {
+      ...actual,
+      prepareProviderRuntimeAuth: async (params: {
+        provider: string;
+        context: { apiKey: string };
+      }) => {
+        if (params.provider !== "github-copilot") {
+          return undefined;
+        }
+        const token = await resolveCopilotApiTokenMock(params.context.apiKey);
+        return {
+          apiKey: token.token,
+          baseUrl: token.baseUrl,
+          expiresAt: token.expiresAt,
+        };
+      },
+    };
+  });
   vi.doMock("../infra/backoff.js", () => ({
     computeBackoff: (
       policy: { initialMs: number; maxMs: number; factor: number; jitter: number },
@@ -463,6 +469,19 @@ async function runAutoPinnedPromptErrorRotationCase(params: {
   });
 }
 
+function expectInitialPromptThenFailedTurnContinuation() {
+  const firstAttempt = runEmbeddedAttemptMock.mock.calls[0]?.[0] as
+    | { resumeFailedTurn?: boolean; fallbackTransition?: unknown }
+    | undefined;
+  const secondAttempt = runEmbeddedAttemptMock.mock.calls[1]?.[0] as
+    | { resumeFailedTurn?: boolean; fallbackTransition?: unknown }
+    | undefined;
+  expect(firstAttempt).toMatchObject({ resumeFailedTurn: false });
+  expect(secondAttempt).toMatchObject({ resumeFailedTurn: true });
+  expect(firstAttempt?.fallbackTransition).toBeUndefined();
+  expect(secondAttempt?.fallbackTransition).toBeUndefined();
+}
+
 function mockSingleSuccessfulAttempt() {
   runEmbeddedAttemptMock.mockResolvedValueOnce(
     makeAttempt({
@@ -776,6 +795,7 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       runId: "run:auto",
     });
     expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
+    expectInitialPromptThenFailedTurnContinuation();
   });
 
   it("rotates for overloaded assistant failures across auto-pinned profiles", async () => {
@@ -875,6 +895,16 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     );
     expect(sleepWithAbortMock).toHaveBeenCalledTimes(1);
     expect(sleepWithAbortMock).toHaveBeenCalledWith(321, undefined);
+  });
+
+  it("continues the persisted turn after prompt-stage profile rotation", async () => {
+    const { usageStats } = await runAutoPinnedPromptErrorRotationCase({
+      errorMessage: "rate limit",
+      sessionKey: "agent:test:prompt-continuation",
+      runId: "run:prompt-continuation",
+    });
+    expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
+    expectInitialPromptThenFailedTurnContinuation();
   });
 
   it("rotates on timeout without cooling down the timed-out profile", async () => {

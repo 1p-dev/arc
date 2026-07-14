@@ -23,6 +23,19 @@ function isFailedAssistantMessage(message: Record<string, unknown> | undefined):
   );
 }
 
+function stripTrailingFailedAssistantMessages(session: AgentSession): void {
+  const messages = session.agent.state.messages;
+  let keepCount = messages.length;
+  while (keepCount > 0 && isFailedAssistantMessage(asMessageRecord(messages[keepCount - 1]))) {
+    keepCount -= 1;
+  }
+  if (keepCount < messages.length) {
+    // Keep provider failures in the durable transcript for diagnosis, but
+    // remove the failed retry suffix from the next provider request.
+    session.agent.replaceMessages(messages.slice(0, keepCount));
+  }
+}
+
 function matchesFallbackTransition(params: {
   message: unknown;
   transition: ModelFallbackTransition;
@@ -76,13 +89,7 @@ export function appendFallbackTransitionSystemEntry(params: {
 }): SystemEntryAgentMessage {
   const { transition } = params;
   if (params.resumeFailedTurn) {
-    const messages = params.session.agent.state.messages;
-    const trailingMessage = asMessageRecord(messages.at(-1));
-    if (isFailedAssistantMessage(trailingMessage)) {
-      // Match Pi's automatic-retry behaviour: keep the error in the durable
-      // transcript, but replace it in model context with the typed explanation.
-      params.session.agent.replaceMessages(messages.slice(0, -1));
-    }
+    stripTrailingFailedAssistantMessages(params.session);
   }
   const stateMatch = params.session.agent.state.messages.findLast((message) =>
     matchesFallbackTransition({ message, transition, runId: params.runId }),
@@ -131,32 +138,35 @@ export function appendFallbackTransitionSystemEntry(params: {
   return entry;
 }
 
-/** Continue from the typed fallback entry without appending another user prompt. */
+/** Continue an already-persisted turn without appending another user prompt. */
 export async function continueFailedTurn(
   session: AgentSession,
-  fallbackEntryIdempotencyKey: string,
+  fallbackEntryIdempotencyKey?: string,
 ): Promise<void> {
-  let messages = session.agent.state.messages;
-  const trailingMessage = asMessageRecord(messages.at(-1));
-  if (isFailedAssistantMessage(trailingMessage)) {
-    // Defensive parity with Pi's automatic retry for direct helper callers.
-    session.agent.replaceMessages(messages.slice(0, -1));
-    messages = session.agent.state.messages;
-  }
+  stripTrailingFailedAssistantMessages(session);
+  const messages = session.agent.state.messages;
   // History sanitization removes openclawSystem before the provider seam but
   // preserves the stable entry identity and internal-system provenance.
-  const hasFallbackEntry = messages.some((message) => {
-    const record = asMessageRecord(message);
-    const provenance = asMessageRecord(record?.provenance);
-    return (
-      record?.idempotencyKey === fallbackEntryIdempotencyKey &&
-      record.role === "user" &&
-      provenance?.kind === "internal_system"
-    );
-  });
-  if (!hasFallbackEntry || asMessageRecord(messages.at(-1))?.role === "assistant") {
+  const hasFallbackEntry =
+    fallbackEntryIdempotencyKey === undefined ||
+    messages.some((message) => {
+      const record = asMessageRecord(message);
+      const provenance = asMessageRecord(record?.provenance);
+      return (
+        record?.idempotencyKey === fallbackEntryIdempotencyKey &&
+        record.role === "user" &&
+        provenance?.kind === "internal_system"
+      );
+    });
+  if (
+    !hasFallbackEntry ||
+    messages.length === 0 ||
+    asMessageRecord(messages.at(-1))?.role === "assistant"
+  ) {
     throw new Error(
-      "Fallback continuation requires its typed system entry in the current model context",
+      fallbackEntryIdempotencyKey
+        ? "Fallback continuation requires its typed system entry in the current model context"
+        : "Failed-turn continuation requires a non-assistant message in the current model context",
     );
   }
 
