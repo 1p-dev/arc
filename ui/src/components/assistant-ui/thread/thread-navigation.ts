@@ -16,6 +16,24 @@ export interface ThreadNavigationVisibility {
 const START_OF_REPLY_CLEARANCE_PX = 24;
 const START_OF_REPLY_TOP_GAP_PX = 16;
 
+interface ThreadNavigationMessage {
+  id: string;
+  role: string;
+}
+
+/** Returns the latest assistant reply only when no newer user turn supersedes
+ * it. Trailing system notices belong to the surrounding turn and are skipped. */
+export function findCurrentAssistantReplyId(
+  messages: readonly ThreadNavigationMessage[],
+): string | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message?.role === "user") return null;
+    if (message?.role === "assistant") return message.id;
+  }
+  return null;
+}
+
 /** Keeps the contextual thread controls driven by geometry rather than by
  * assistant-ui's internal scroll state. */
 export function deriveThreadNavigationVisibility(

@@ -22,6 +22,7 @@ import { AssistantMessage } from "./AssistantMessage";
 import { SystemMessage } from "./SystemMessage";
 import {
   deriveThreadNavigationVisibility,
+  findCurrentAssistantReplyId,
   findThreadMessageElement,
   getThreadMessageScrollTop,
   type ThreadNavigationVisibility,
@@ -439,13 +440,9 @@ const Thread = ({
   // the Thread remounts per session. Driven off the aui message count so it's
   // agnostic to chat type/surface. See `.chat-thread-reveal` in index.css.
   const messageCount = useAuiState((s) => s.thread.messages.length);
-  const latestAssistantMessageId = useAuiState((s) => {
-    for (let index = s.thread.messages.length - 1; index >= 0; index -= 1) {
-      const message = s.thread.messages[index];
-      if (message?.role === "assistant") return message.id;
-    }
-    return null;
-  });
+  const latestAssistantMessageId = useAuiState((s) =>
+    findCurrentAssistantReplyId(s.thread.messages),
+  );
   const [threadRevealed, setThreadRevealed] = useState(false);
 
   // Delayed settle skeleton: only if the thread is still hidden 300ms after

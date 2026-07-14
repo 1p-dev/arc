@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   deriveThreadNavigationVisibility,
+  findCurrentAssistantReplyId,
   findThreadMessageElement,
   getThreadMessageScrollTop,
   type ThreadNavigationMetrics,
@@ -19,6 +20,34 @@ const baseMetrics: ThreadNavigationMetrics = {
 };
 
 describe("thread navigation", () => {
+  it("targets the latest assistant reply when it follows the user turn", () => {
+    expect(
+      findCurrentAssistantReplyId([
+        { id: "prompt", role: "user" },
+        { id: "reply", role: "assistant" },
+      ]),
+    ).toBe("reply");
+  });
+
+  it("drops the reply target when a newer user prompt is last", () => {
+    expect(
+      findCurrentAssistantReplyId([
+        { id: "reply", role: "assistant" },
+        { id: "next-prompt", role: "user" },
+      ]),
+    ).toBeNull();
+  });
+
+  it("does not cross a newer user prompt when a system notice trails it", () => {
+    expect(
+      findCurrentAssistantReplyId([
+        { id: "reply", role: "assistant" },
+        { id: "next-prompt", role: "user" },
+        { id: "notice", role: "system" },
+      ]),
+    ).toBeNull();
+  });
+
   it("shows the start control while the latest long reply crosses the viewport", () => {
     expect(deriveThreadNavigationVisibility(baseMetrics, 300)).toEqual({
       nearBottom: false,
