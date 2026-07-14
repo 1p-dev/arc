@@ -73,6 +73,7 @@ Routes not in the sidebar but reachable from the UI:
 
 The chat page is the default and the one the user spends most time on.
 
+- **Chat controls** float at the top-right of the conversation and take no space from the transcript. An **information** button (the *i* icon) opens the chat's details — its title, the agent it's with, when it was created, how many agents are taking part, the last message's age, the message count, and the model — with a pencil to rename. A **more** button (vertical dots) opens rename, fork, pin / unpin, and, when the chat has subagent chats, a toggle to show or hide them inline.
 - **Composer** at the bottom. Type, send. Slash commands live here (`/model` to switch model for this session, `/verbose`, etc.).
 - **Model picker** in the composer footer shows the active model; click to open a multi-column picker filtered by provider with a search box.
 - **Preview / canvas pane** on the right when `workspace_preview` or `preview_url` has been called. Refreshes automatically as files change.

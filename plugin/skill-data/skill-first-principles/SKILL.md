@@ -45,6 +45,7 @@ It's **experience**, written down. Not the fundamentals the model already owns, 
 
 - **Don't re-teach the fundamentals.** TypeScript, grammar, arithmetic, how email works: the model has all of it. Re-explaining wastes space and defocuses the intelligence.
 - **Don't prescribe the obvious steps.** Skip "first open a document, then add a heading". State the goal and the constraints, then let it sequence (Unless this is extremely important to the creator)
+- **State what a thing is, not what it isn't.** Say where something lives and what it does, then stop. Negative reinforcement -- "it's not in the header", "this isn't the settings page" -- usually just re-emphasises the wrong idea and spends the reader's attention for nothing. Only say what something is *not* when it heads off a specific, likely misconception (for instance, that moving this chat's project also changes the header's own selection), and then say it once.
 - **Do document what's specific.** What's available here? How does it behave? What does *done* look like? What's the failure mode, the thing that goes wrong?
 - **Do capture the way.** The non-obvious convention, the order things must happen in, the preference, the quirk, the judgement that only makes sense once you've been burned by getting it wrong.
 - **Trust the model to compose.** Given what's available and a clear goal, it can plan and execute. Don't pre-chew the plan unless the plan itself is the non-obvious part.

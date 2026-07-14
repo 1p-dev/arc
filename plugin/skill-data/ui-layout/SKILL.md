@@ -14,7 +14,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 
 | Region | Skill | What it holds |
 |---|---|---|
-| Top bar | the `ui-header` skill | project identity and selector, search, chat pin/rename, usage and account chips, notes/inbox shortcuts |
+| Top bar | the `ui-header` skill | project identity and selector, search, usage and account chips, notes/inbox shortcuts |
 | Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
 | Mobile bar | -- (here) | on a narrow screen the sidebar and profile collapse into the top bar; the same items, folded |
 
@@ -22,7 +22,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 
 The current project's avatar sits at the left of the top bar and opens the Dashboard. Beside it, the dark clipped-name and chevron control opens a searchable menu of the other projects; the avatar does not open the menu. The current project is already represented in the header, so it is omitted from the list. Each row has pencil and pin controls, shown on hover on desktop and permanently on mobile; pinned favourites form a separated group at the top. The pencil selects that project and opens `/project/manage`. The footer opens the current project's Manage page or creates a project. The selector only appears when projects are enabled. The active project scopes the whole app, and the browser remembers the choice. For the project model and membership editing, use the `projects` skill and the Manage Project page.
 
-On desktop the project identity occupies the same width the operator set with the sidebar's draggable edge. Its left edge follows the sidebar rows, while contextual back, pin and chat-title controls begin at the draggable seam. The topbar colour transition follows it.
+On desktop the project identity occupies the same width the operator set with the sidebar's draggable edge. Its left edge follows the sidebar rows, while the contextual back control begins at the draggable seam. The topbar colour transition follows it. The open chat's own title and controls float over the chat surface at its top-right.
 
 ## The sidebar
 
