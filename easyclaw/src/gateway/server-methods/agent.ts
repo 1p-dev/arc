@@ -455,6 +455,17 @@ export const agentHandlers: GatewayRequestHandlers = {
       agentId: transcriptionAgentId,
       log: context.logGateway,
     });
+    if (audioResult.voiceTranscriptionFailed) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.UNAVAILABLE,
+          "Voice transcription failed. Check the Groq speech-to-text key and try again.",
+        ),
+      );
+      return;
+    }
     message = audioResult.message;
     normalizedAttachments = audioResult.nonAudioAttachments;
 

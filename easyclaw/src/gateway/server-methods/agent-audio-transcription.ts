@@ -13,7 +13,7 @@
 import fs from "node:fs/promises";
 import { resolveAgentDir } from "../../agents/agent-scope.js";
 import type { OpenClawConfig } from "../../config/config.js";
-import { transcribeAudioFile } from "../../media-understanding/transcribe-audio.js";
+import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { withTempDownloadPath } from "../../plugin-sdk/temp-path.js";
 
 // Accept ChatAttachment-shaped input (content: unknown) and runtime-check
@@ -34,9 +34,10 @@ interface NormalizedAttachment {
 interface TranscribeResult {
   message: string;
   nonAudioAttachments: ChatAttachmentLike[];
+  voiceTranscriptionFailed?: true;
 }
 
-type AudioFileTranscriber = typeof transcribeAudioFile;
+type AudioFileTranscriber = typeof transcribeAudioFileWithProvider;
 
 function asNormalized(att: ChatAttachmentLike): NormalizedAttachment | null {
   if (typeof att.content !== "string") {
@@ -76,7 +77,7 @@ export async function transcribeAudioAttachments(params: {
     return { message: params.message, nonAudioAttachments: params.attachments };
   }
 
-  const transcribeFile = params.transcribeFile ?? transcribeAudioFile;
+  const transcribeFile = params.transcribeFile ?? transcribeAudioFileWithProvider;
   const transcripts: string[] = [];
   const agentDir =
     params.agentDir ?? (params.agentId ? resolveAgentDir(params.cfg, params.agentId) : undefined);
@@ -96,6 +97,8 @@ export async function transcribeAudioAttachments(params: {
             cfg: params.cfg,
             agentDir,
             mime: att.mimeType || "audio/webm",
+            provider: "groq",
+            model: "whisper-large-v3-turbo",
           });
         },
       );
@@ -112,9 +115,13 @@ export async function transcribeAudioAttachments(params: {
   }
 
   const cleanedMessage = params.message.replace(/^\[Audio message\]\s*/i, "").trim();
-  const message =
-    transcripts.length > 0
-      ? [transcripts.join("\n\n"), cleanedMessage].filter(Boolean).join("\n\n")
-      : params.message;
+  if (transcripts.length === 0) {
+    return {
+      message: params.message,
+      nonAudioAttachments,
+      voiceTranscriptionFailed: true,
+    };
+  }
+  const message = [transcripts.join("\n\n"), cleanedMessage].filter(Boolean).join("\n\n");
   return { message, nonAudioAttachments };
 }

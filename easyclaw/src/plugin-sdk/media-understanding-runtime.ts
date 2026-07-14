@@ -6,4 +6,5 @@ export {
   describeVideoFile,
   runMediaUnderstandingFile,
   transcribeAudioFile,
+  transcribeAudioFileWithProvider,
 } from "../media-understanding/runtime.js";

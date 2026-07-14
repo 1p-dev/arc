@@ -12,6 +12,8 @@ describe("transcribeAudioAttachments", () => {
         cfg: OpenClawConfig;
         agentDir?: string;
         mime?: string;
+        provider: string;
+        model?: string;
       }) => {
         seenPaths.push(params.filePath);
         const bytes = await fs.readFile(params.filePath, "utf8");
@@ -51,6 +53,8 @@ describe("transcribeAudioAttachments", () => {
         cfg,
         agentDir: "C:/state/agents/main/agent",
         mime: "audio/webm",
+        provider: "groq",
+        model: "whisper-large-v3-turbo",
       }),
     );
     expect(transcribeFile).toHaveBeenNthCalledWith(
@@ -59,6 +63,8 @@ describe("transcribeAudioAttachments", () => {
         cfg,
         agentDir: "C:/state/agents/main/agent",
         mime: "audio/mp4",
+        provider: "groq",
+        model: "whisper-large-v3-turbo",
       }),
     );
     expect(result.message).toBe(
@@ -88,5 +94,29 @@ describe("transcribeAudioAttachments", () => {
     });
 
     expect(result.message).toBe("Spoken request.");
+  });
+
+  it("reports a failed voice transcription instead of sending the placeholder to the agent", async () => {
+    const result = await transcribeAudioAttachments({
+      message: "[Audio message]",
+      attachments: [
+        {
+          content: Buffer.from("clip").toString("base64"),
+          mimeType: "audio/webm",
+          fileName: "clip.webm",
+        },
+      ],
+      cfg: {} as OpenClawConfig,
+      agentDir: "C:/state/agents/main/agent",
+      transcribeFile: async () => {
+        throw new Error("missing Groq credential");
+      },
+    });
+
+    expect(result).toEqual({
+      message: "[Audio message]",
+      nonAudioAttachments: [],
+      voiceTranscriptionFailed: true,
+    });
   });
 });

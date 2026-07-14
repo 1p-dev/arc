@@ -5,7 +5,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
-import { describeImageFile, runMediaUnderstandingFile } from "./runtime.js";
+import {
+  describeImageFile,
+  runMediaUnderstandingFile,
+  transcribeAudioFileWithProvider,
+} from "./runtime.js";
 
 describe("media-understanding runtime helpers", () => {
   afterEach(() => {
@@ -88,5 +92,94 @@ describe("media-understanding runtime helpers", () => {
       model: undefined,
       output: undefined,
     });
+  });
+
+  it("transcribes through exactly the requested provider", async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-runtime-"));
+    const audioPath = path.join(tempDir, "sample.webm");
+    await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
+
+    const pluginRegistry = createEmptyPluginRegistry();
+    pluginRegistry.mediaUnderstandingProviders.push({
+      pluginId: "strict-stt",
+      pluginName: "Strict STT",
+      source: "test",
+      provider: {
+        id: "strict-stt",
+        capabilities: ["audio"],
+        transcribeAudio: async (request) => ({
+          text: "strict transcript",
+          model: request.model,
+        }),
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+
+    const cfg = {
+      models: {
+        providers: {
+          "strict-stt": {
+            apiKey: "test-key",
+            models: [],
+          },
+        },
+      },
+    } as unknown as OpenClawConfig;
+
+    const result = await transcribeAudioFileWithProvider({
+      filePath: audioPath,
+      mime: "audio/webm",
+      cfg,
+      agentDir: tempDir,
+      provider: "strict-stt",
+      model: "stt-v1",
+    });
+
+    expect(result.text).toBe("strict transcript");
+    expect(result.provider).toBe("strict-stt");
+    expect(result.model).toBe("stt-v1");
+  });
+
+  it("does not auto-detect a fallback when the requested provider fails", async () => {
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-media-runtime-"));
+    const audioPath = path.join(tempDir, "sample.webm");
+    await fs.writeFile(audioPath, Buffer.alloc(2048, 1));
+
+    const pluginRegistry = createEmptyPluginRegistry();
+    pluginRegistry.mediaUnderstandingProviders.push({
+      pluginId: "strict-stt",
+      pluginName: "Strict STT",
+      source: "test",
+      provider: {
+        id: "strict-stt",
+        capabilities: ["audio"],
+        transcribeAudio: async () => {
+          throw new Error("strict provider failed");
+        },
+      },
+    });
+    setActivePluginRegistry(pluginRegistry);
+
+    const cfg = {
+      models: {
+        providers: {
+          "strict-stt": {
+            apiKey: "test-key",
+            models: [],
+          },
+        },
+      },
+    } as unknown as OpenClawConfig;
+
+    await expect(
+      transcribeAudioFileWithProvider({
+        filePath: audioPath,
+        mime: "audio/webm",
+        cfg,
+        agentDir: tempDir,
+        provider: "strict-stt",
+        model: "stt-v1",
+      }),
+    ).rejects.toThrow("strict provider failed");
   });
 });

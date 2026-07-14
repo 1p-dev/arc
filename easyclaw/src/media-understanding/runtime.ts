@@ -3,6 +3,7 @@ import path from "node:path";
 import type { MsgContext } from "../auto-reply/templating.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { getMediaUnderstandingProvider } from "./provider-registry.js";
+import { runProviderEntry } from "./runner.entries.js";
 import {
   buildProviderRegistry,
   createMediaAttachmentCache,
@@ -143,4 +144,56 @@ export async function transcribeAudioFile(params: {
 }): Promise<{ text: string | undefined }> {
   const result = await runMediaUnderstandingFile({ ...params, capability: "audio" });
   return { text: result.text };
+}
+
+/**
+ * Transcribe one file through exactly one provider. Unlike the general media
+ * helper, this does not auto-detect local CLIs or try another provider. It is
+ * intended for product paths with a defined speech-to-text provider contract.
+ */
+export async function transcribeAudioFileWithProvider(params: {
+  filePath: string;
+  cfg: OpenClawConfig;
+  agentDir?: string;
+  mime?: string;
+  provider: string;
+  model?: string;
+}): Promise<RunMediaUnderstandingFileResult> {
+  const ctx = buildFileContext(params);
+  const attachments = normalizeMediaAttachments(ctx);
+  if (attachments.length === 0) {
+    return { text: undefined };
+  }
+
+  const providerRegistry = buildProviderRegistry(undefined, params.cfg);
+  const cache = createMediaAttachmentCache(attachments, {
+    localPathRoots: [path.dirname(params.filePath)],
+  });
+
+  try {
+    const output = await runProviderEntry({
+      capability: "audio",
+      entry: {
+        type: "provider",
+        provider: params.provider,
+        model: params.model,
+      },
+      cfg: params.cfg,
+      ctx,
+      attachmentIndex: 0,
+      cache,
+      agentDir: params.agentDir,
+      providerRegistry,
+      config: params.cfg.tools?.media?.audio,
+    });
+    const text = output?.text?.trim();
+    return {
+      text: text || undefined,
+      provider: output?.provider,
+      model: output?.model,
+      output: output ?? undefined,
+    };
+  } finally {
+    await cache.cleanup();
+  }
 }

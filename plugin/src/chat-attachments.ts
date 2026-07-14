@@ -17,7 +17,7 @@ import {
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { resolveAgentDir } from "openclaw/plugin-sdk/agent-runtime";
-import { transcribeAudioFile } from "openclaw/plugin-sdk/media-understanding-runtime";
+import { transcribeAudioFileWithProvider } from "openclaw/plugin-sdk/media-understanding-runtime";
 
 export type ChatAppendRole = "user" | "assistant";
 
@@ -156,7 +156,7 @@ export function extractAttachmentManifestFromText(text: string): {
 export async function transcribeAudioAttachmentRefs(
   refs: readonly ChatAttachmentManifestRef[],
   options: {
-    config: Parameters<typeof transcribeAudioFile>[0]["cfg"];
+    config: Parameters<typeof transcribeAudioFileWithProvider>[0]["cfg"];
     agentId: string;
     logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
   },
@@ -180,11 +180,13 @@ export async function transcribeAudioAttachmentRefs(
       }
 
       agentDir ??= resolveAgentDir(options.config, options.agentId);
-      const result = await transcribeAudioFile({
+      const result = await transcribeAudioFileWithProvider({
         filePath: absolute,
         cfg: options.config,
         agentDir,
         mime: ref.mimeType || "audio/webm",
+        provider: "groq",
+        model: "whisper-large-v3-turbo",
       });
       const transcript = result.text?.trim() ?? "";
       if (!transcript) continue;

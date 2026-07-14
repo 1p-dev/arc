@@ -94,11 +94,21 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       if (role === "user") {
         const extracted = extractAttachmentManifestFromText(message);
         if (extracted.attachments.length > 0) {
+          const hasAudioAttachment = extracted.attachments.some((attachment) =>
+            attachment.mimeType.startsWith("audio/"),
+          );
           const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
             config: api.config ?? {},
             agentId,
             logger: api.logger,
           });
+          if (hasAudioAttachment && transcripts.length === 0) {
+            respond(false, {
+              error: "transcription_failed",
+              message: "Voice transcription failed. Check the Groq speech-to-text key and try again.",
+            });
+            return;
+          }
           if (transcripts.length > 0) {
             const cleanedText = extracted.text
               .replace(/^\[Audio message\]\s*/i, "")
