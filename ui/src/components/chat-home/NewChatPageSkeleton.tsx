@@ -58,30 +58,14 @@ export function NewChatComposerSkeleton() {
         data-skeleton="composer-shell"
         className="flex min-h-[84px] w-full border-t border-border bg-card md:min-h-[118px] md:rounded-[40px] md:border md:border-border/80 md:shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)]"
       >
-        <div className="flex min-w-0 flex-1 flex-col gap-1 px-3 pb-2 pt-2.5">
-          <div className="px-2 py-1">
-            <Skeleton className="h-4 w-40 rounded-md sm:w-48" />
-          </div>
-          <div className="min-h-0 flex-1" />
-          <div className="flex min-w-0 items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-              <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
-              <Skeleton
-                data-skeleton="composer-model"
-                className="h-10 w-24 shrink-0 rounded-xl sm:w-[132px]"
-              />
-              <div className="h-4 w-px shrink-0 bg-border/60" />
-              <Skeleton
-                data-skeleton="composer-effort"
-                className="h-10 w-14 shrink-0 rounded-xl sm:w-[72px]"
-              />
-              <Skeleton className="ml-1 h-8 w-8 shrink-0 rounded-full" />
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
-              <Skeleton className="h-7 w-7 rounded-full" />
-              <Skeleton className="h-8 w-8 rounded-full" />
-              <Skeleton className="h-8 w-8 rounded-full bg-primary/30" />
-            </div>
+        <div className="flex min-w-0 flex-1 items-end justify-between gap-2 px-3 pb-2 pt-2.5">
+          <Skeleton data-skeleton="composer-avatar" className="h-9 w-9 shrink-0 rounded-full" />
+          <div className="flex shrink-0 items-center gap-1">
+            <Skeleton data-skeleton="composer-action" className="h-8 w-8 rounded-full" />
+            <Skeleton
+              data-skeleton="composer-action"
+              className="h-8 w-8 rounded-full bg-primary/30"
+            />
           </div>
         </div>
       </div>

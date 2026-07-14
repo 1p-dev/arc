@@ -31,18 +31,15 @@ describe("new chat page skeleton", () => {
       "min-h-[56px]",
     );
     expect(container.querySelector('[data-skeleton="composer"]')).toHaveClass("md:max-w-[795px]");
-    expect(container.querySelector('[data-skeleton="composer-shell"]')).toHaveClass(
+    const composerShell = container.querySelector('[data-skeleton="composer-shell"]');
+    expect(composerShell).toHaveClass(
       "md:min-h-[118px]",
       "md:rounded-[40px]",
     );
-    expect(container.querySelector('[data-skeleton="composer-model"]')).toHaveClass(
-      "h-10",
-      "sm:w-[132px]",
-    );
-    expect(container.querySelector('[data-skeleton="composer-effort"]')).toHaveClass(
-      "h-10",
-      "sm:w-[72px]",
-    );
+    expect(composerShell?.querySelector('[data-skeleton="composer-avatar"]')).toBeInTheDocument();
+    expect(composerShell?.querySelectorAll('[data-skeleton="composer-action"]')).toHaveLength(2);
+    expect(container.querySelector('[data-skeleton="composer-model"]')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-skeleton="composer-effort"]')).not.toBeInTheDocument();
     expect(container.querySelector('[data-skeleton="prompt-carousel"]')?.firstElementChild?.firstElementChild).toHaveClass(
       "h-[72px]",
     );
