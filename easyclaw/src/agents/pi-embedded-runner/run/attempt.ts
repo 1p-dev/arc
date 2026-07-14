@@ -98,6 +98,7 @@ import {
   applySkillEnvOverridesFromSnapshot,
   resolveSkillsPromptForRun,
 } from "../../skills.js";
+import { finalizeSystemMessagesForModel } from "../../system-message-context.js";
 import { buildSystemPromptParams } from "../../system-prompt-params.js";
 import { buildSystemPromptReport } from "../../system-prompt-report.js";
 import { drainPendingTeamChatPostsIntoSessionManager } from "../../team-chat/post-delivery.js";
@@ -1119,6 +1120,9 @@ export function wrapStreamFnSanitizeMalformedToolCalls(
     if (transcriptPolicy?.validateAnthropicTurns) {
       nextMessages = stripTrailingAssistantPrefillTurns(nextMessages);
     }
+    // Recalculate the one-time system-message explanation against the exact
+    // provider payload after history limiting, compaction, and context engines.
+    nextMessages = finalizeSystemMessagesForModel(nextMessages);
     if (nextMessages === messages) {
       return baseFn(model, context, options);
     }

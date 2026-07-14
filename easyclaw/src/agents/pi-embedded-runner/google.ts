@@ -8,7 +8,6 @@ import {
   hasInterSessionUserProvenance,
   normalizeInputProvenance,
 } from "../../sessions/input-provenance.js";
-import { normalizeSystemEntryMeta } from "../../sessions/system-entry.js";
 import {
   buildTeamChatModelText,
   normalizeTeamChatRecord,
@@ -29,6 +28,7 @@ import {
   stripToolResultDetails,
   sanitizeToolUseResultPairing,
 } from "../session-transcript-repair.js";
+import { prepareSystemMessagesForModel } from "../system-message-context.js";
 import type { TranscriptPolicy } from "../transcript-policy.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import {
@@ -703,16 +703,11 @@ export async function sanitizeSessionHistory(params: {
   const withoutAborted = params.messages.filter(
     (m) => !(m as unknown as Record<string, unknown>).openclawAbort,
   );
-  // Drop system entries (errors, limits, notices) that policy marks as not for
-  // the model -- UI-only timeline records. Forwarded ones survive and reach the
-  // model as ordinary user-role provenance lines. See sessions/system-entry.ts.
-  const withoutUnforwardedSystem = withoutAborted.filter((m) => {
-    const systemMeta = normalizeSystemEntryMeta(
-      (m as unknown as Record<string, unknown>).openclawSystem,
-    );
-    return !systemMeta || systemMeta.forwardToModel;
-  });
-  const withInterSessionMarkers = annotateInterSessionUserMessages(withoutUnforwardedSystem);
+  // Every typed system entry is agent context. Convert legacy assistant-role
+  // notices and user-role entries into the same labelled user-context shape;
+  // UI visibility remains a separate concern.
+  const withSystemMessages = prepareSystemMessagesForModel(withoutAborted);
+  const withInterSessionMarkers = annotateInterSessionUserMessages(withSystemMessages);
   const canonicalizedAssistantHistory = canonicalizeAssistantHistoryMessages({
     messages: withInterSessionMarkers,
     sessionId: params.sessionId,

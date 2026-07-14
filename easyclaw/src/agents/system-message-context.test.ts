@@ -1,0 +1,129 @@
+import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import { describe, expect, it } from "vitest";
+import {
+  finalizeSystemMessagesForModel,
+  prepareSystemMessagesForModel,
+  SYSTEM_MESSAGE_MODEL_EXPLANATION,
+  SYSTEM_MESSAGE_MODEL_PREFIX,
+} from "./system-message-context.js";
+
+function systemMessage(params: {
+  text: string;
+  role?: "user" | "assistant";
+  forwardToModel?: boolean;
+}): AgentMessage {
+  const role = params.role ?? "user";
+  return {
+    role,
+    content: role === "assistant" ? [{ type: "text", text: params.text }] : params.text,
+    timestamp: 1,
+    provenance: { kind: "internal_system" },
+    openclawSystem: {
+      type: "system-notice",
+      severity: "info",
+      forwardToModel: params.forwardToModel ?? true,
+    },
+  } as unknown as AgentMessage;
+}
+
+function messageText(message: AgentMessage): string {
+  const content = (message as unknown as { content?: unknown }).content;
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content
+    .filter((block): block is { type: "text"; text: string } =>
+      Boolean(
+        block &&
+        typeof block === "object" &&
+        (block as { type?: unknown }).type === "text" &&
+        typeof (block as { text?: unknown }).text === "string",
+      ),
+    )
+    .map((block) => block.text)
+    .join("\n");
+}
+
+describe("system message model context", () => {
+  it("keeps legacy false entries and labels every system message", () => {
+    const ordinary = { role: "user", content: "operator message", timestamp: 2 } as AgentMessage;
+    const result = finalizeSystemMessagesForModel(
+      prepareSystemMessagesForModel([
+        systemMessage({ text: "[system] First notice", forwardToModel: false }),
+        ordinary,
+        systemMessage({ text: "Second notice" }),
+      ]),
+    );
+
+    expect(result).toHaveLength(3);
+    expect(result[0]?.role).toBe("user");
+    expect(result[0]).not.toHaveProperty("openclawSystem");
+    expect(messageText(result[0]!)).toBe(
+      `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nFirst notice`,
+    );
+    expect(result[1]).toBe(ordinary);
+    expect(messageText(result[2]!)).toBe(`${SYSTEM_MESSAGE_MODEL_PREFIX}\n\nSecond notice`);
+  });
+
+  it("converts legacy assistant-role system entries into user context", () => {
+    const [result] = finalizeSystemMessagesForModel(
+      prepareSystemMessagesForModel([
+        systemMessage({ text: "[Response interrupted by user]", role: "assistant" }),
+      ]),
+    );
+
+    expect(result?.role).toBe("user");
+    expect(result).not.toHaveProperty("api");
+    expect(messageText(result!)).toContain("[Response interrupted by user]");
+  });
+
+  it("explains the first surviving message after history limiting", () => {
+    const prepared = prepareSystemMessagesForModel([
+      systemMessage({ text: "Old notice" }),
+      systemMessage({ text: "Surviving notice" }),
+    ]);
+    const result = finalizeSystemMessagesForModel(prepared.slice(1));
+
+    expect(messageText(result[0]!)).toBe(
+      `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\nSurviving notice`,
+    );
+  });
+
+  it("repeats the explanation after each compaction boundary", () => {
+    const compaction = {
+      role: "compactionSummary",
+      summary: "Earlier context",
+      tokensBefore: 100,
+      timestamp: 3,
+    } as unknown as AgentMessage;
+    const result = finalizeSystemMessagesForModel(
+      prepareSystemMessagesForModel([
+        systemMessage({ text: "Before compaction" }),
+        systemMessage({ text: "Still before compaction" }),
+        compaction,
+        systemMessage({ text: "After compaction" }),
+        systemMessage({ text: "Still after compaction" }),
+      ]),
+    );
+    const texts = result.filter((message) => message.role === "user").map(messageText);
+
+    expect(texts.filter((text) => text.includes(SYSTEM_MESSAGE_MODEL_EXPLANATION))).toHaveLength(2);
+    expect(texts[0]).toContain(SYSTEM_MESSAGE_MODEL_EXPLANATION);
+    expect(texts[1]).not.toContain(SYSTEM_MESSAGE_MODEL_EXPLANATION);
+    expect(texts[2]).toContain(SYSTEM_MESSAGE_MODEL_EXPLANATION);
+    expect(texts[3]).not.toContain(SYSTEM_MESSAGE_MODEL_EXPLANATION);
+  });
+
+  it("does not reinterpret operator text that resembles the label", () => {
+    const message = {
+      role: "user",
+      content: `${SYSTEM_MESSAGE_MODEL_PREFIX} ordinary operator text`,
+      timestamp: 1,
+    } as AgentMessage;
+
+    expect(finalizeSystemMessagesForModel([message])).toEqual([message]);
+  });
+});

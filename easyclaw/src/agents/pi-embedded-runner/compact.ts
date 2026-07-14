@@ -81,6 +81,7 @@ import {
   resolveSkillsPromptForRun,
   type SkillSnapshot,
 } from "../skills.js";
+import { finalizeSystemMessagesForModel } from "../system-message-context.js";
 import { resolveTranscriptPolicy } from "../transcript-policy.js";
 import {
   compactWithSafetyTimeout,
@@ -1087,8 +1088,9 @@ export async function compactEmbeddedPiSessionDirect(
         const limited = transcriptPolicy.repairToolUseResultPairing
           ? sanitizeToolUseResultPairing(truncated)
           : truncated;
-        if (limited.length > 0) {
-          session.agent.replaceMessages(limited);
+        const modelVisible = finalizeSystemMessagesForModel(limited);
+        if (modelVisible.length > 0) {
+          session.agent.replaceMessages(modelVisible);
         }
         const hookRunner = asCompactionHookRunner(getGlobalHookRunner());
         const observedTokenCount = normalizeObservedTokenCount(params.currentTokenCount);

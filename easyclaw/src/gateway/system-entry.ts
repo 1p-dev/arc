@@ -1,5 +1,5 @@
-import path from "node:path";
 import fs from "node:fs";
+import path from "node:path";
 import { resolveSessionFilePath } from "../config/sessions.js";
 import {
   formatSystemEntryText,
@@ -29,7 +29,10 @@ const IDEMPOTENCY_TAIL_BYTES = 1024 * 1024;
  *  Reads only the trailing IDEMPOTENCY_TAIL_BYTES of large transcripts (whole
  *  file when smaller) -- safe because dedup only guards same-run duplicates,
  *  which are always recent. Exported for direct testing. */
-export function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyKey: string): boolean {
+export function transcriptHasIdempotencyKey(
+  transcriptPath: string,
+  idempotencyKey: string,
+): boolean {
   try {
     let content: string;
     const size = fs.statSync(transcriptPath).size;
@@ -39,7 +42,13 @@ export function transcriptHasIdempotencyKey(transcriptPath: string, idempotencyK
       const fd = fs.openSync(transcriptPath, "r");
       try {
         const buf = Buffer.allocUnsafe(IDEMPOTENCY_TAIL_BYTES);
-        const bytesRead = fs.readSync(fd, buf, 0, IDEMPOTENCY_TAIL_BYTES, size - IDEMPOTENCY_TAIL_BYTES);
+        const bytesRead = fs.readSync(
+          fd,
+          buf,
+          0,
+          IDEMPOTENCY_TAIL_BYTES,
+          size - IDEMPOTENCY_TAIL_BYTES,
+        );
         content = buf.toString("utf-8", 0, bytesRead);
       } finally {
         fs.closeSync(fd);
@@ -84,9 +93,8 @@ export type AppendSystemEntryResult = {
  * stay consistent.
  *
  * Stored as a `role: "user"` message with `internal_system` provenance and the
- * typed `openclawSystem` metadata. Forwarded entries (per policy) reach the
- * model as ordinary user-role provenance lines in transcript order; non-
- * forwarded entries are dropped at the wire by sanitizeSessionHistory.
+ * typed `openclawSystem` metadata. Every entry reaches the model as labelled
+ * user-role context in transcript order; UI visibility is independent.
  *
  * No-ops (returning ok:false) when the session has no resolvable transcript on
  * disk yet -- a stray system event should not fabricate an empty conversation.
@@ -101,10 +109,8 @@ export function appendSystemEntry(params: {
   idempotencyKey?: string;
   now?: number;
   /**
-   * Per-entry override of the type-level forwarding policy. Use sparingly --
-   * the policy table is the default answer; an override is for emitters whose
-   * events share a type but differ in model relevance (e.g. a `system-notice`
-   * that is purely a UI timeline record).
+   * @deprecated System entries always reach the model. This input remains only
+   * for source compatibility and is ignored.
    */
   forwardToModel?: boolean;
 }): AppendSystemEntryResult {
@@ -139,7 +145,7 @@ export function appendSystemEntry(params: {
   const meta: SystemEntryMeta = {
     type: params.type,
     severity: params.severity ?? "info",
-    forwardToModel: params.forwardToModel ?? systemForwardingPolicy(params.type).forwardToModel,
+    forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
     ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
     ...(params.data ? { data: params.data } : {}),
   };

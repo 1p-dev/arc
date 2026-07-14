@@ -41,7 +41,6 @@ describe("safe-mode command notices", () => {
     expect(append).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:coder:main",
-        forwardToModel: true,
         text: expect.stringContaining("Do not immediately run the same command again"),
       }),
     );

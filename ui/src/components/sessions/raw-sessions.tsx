@@ -638,7 +638,6 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
           <span className="text-[11px] font-mono text-rose-600 dark:text-rose-400 shrink-0">
             {msg.system.type}
             {msg.system.severity && msg.system.severity !== "info" && ` · ${msg.system.severity}`}
-            {msg.system.forwardToModel === false && " · ui-only"}
           </span>
         )}
         <span className="text-xs text-muted-foreground truncate flex-1 font-mono">
@@ -727,8 +726,8 @@ function MessageRow({ msg, prevTimestamp }: { msg: TranscriptMessage; prevTimest
               )}
               {msg.system?.forwardToModel != null && (
                 <MetaCell
-                  label="Forward to model"
-                  value={msg.system.forwardToModel ? "yes" : "no (ui-only)"}
+                  label="Legacy forwarding flag"
+                  value={`${msg.system.forwardToModel} (ignored)`}
                   mono
                 />
               )}

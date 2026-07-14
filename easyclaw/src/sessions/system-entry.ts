@@ -4,8 +4,8 @@
  * A "system entry" is a first-class, non-conversational event recorded in line
  * with the conversation: API errors, rate/usage limits, provider overload,
  * gateway restarts, compaction, model fallback, and generic notices. It is the
- * single, typed shape every such event flows through, so the UI can render it
- * as its own thing and the model can (optionally) reason about it.
+ * single, typed shape every such event flows through, so the model always has
+ * the context while the UI can render or omit it independently.
  *
  * Storage: a system entry is persisted as a normal `role: "user"` transcript
  * message (so it joins the parentId chain via SessionManager.appendMessage and
@@ -14,21 +14,21 @@
  *     end-user instruction (mirrors the inter_session provenance mechanism);
  *   - `openclawSystem: SystemEntryMeta` -- the typed metadata below.
  *
- * The human-facing text lives in the message content (prefixed with
- * SYSTEM_EVENT_TEXT_PREFIX). The model sees forwarded entries as ordinary
- * user-role provenance lines, in transcript order, as they happened.
+ * The stored text lives in the message content (prefixed with
+ * SYSTEM_EVENT_TEXT_PREFIX). The model adapter rewrites every entry as labelled
+ * user-role context, in transcript order, as it happened.
  *
- * This module is pure (no IO): types, the forwarding policy, and validation.
+ * This module is pure (no IO): types, compatibility policy, and validation.
  * The writer lives in `gateway/system-entry.ts`; the reader surfaces the meta
  * under `__openclaw.kind === "system"` in `gateway/session-utils.fs.ts`; the
- * wire filter lives in `agents/pi-embedded-runner/google.ts`.
+ * wire adapter lives in `agents/system-message-context.ts`.
  */
 
 /**
  * The classification of a system event. `type` is the extensibility axis: a new
- * event is a new value here plus (optionally) a row in SYSTEM_FORWARDING_POLICY.
- * Adding a value should not require touching readers, the renderer, or the wire
- * filter -- they switch on the typed field, not on guesses.
+ * event is a new value here. Adding one should not require touching readers,
+ * the renderer, or the model adapter because they use the typed metadata rather
+ * than guessing from the text.
  */
 export const SYSTEM_ENTRY_TYPE_VALUES = [
   "api-error", // generic provider/API failure not covered by a sharper type
@@ -63,10 +63,9 @@ export type SystemEntryMeta = {
   type: SystemEntryType;
   severity: SystemSeverity;
   /**
-   * Whether the entry reaches the model. Derived from the type via
-   * systemForwardingPolicy at write time and stored on the entry so the wire
-   * filter does not need to recompute policy (and so policy changes do not
-   * retroactively alter already-written history).
+   * Legacy forwarding flag retained for transcript and plugin compatibility.
+   * Typed system entries now always reach the model, including old records that
+   * stored this as false.
    */
   forwardToModel: boolean;
   /**
@@ -83,34 +82,21 @@ export type SystemEntryMeta = {
   data?: Record<string, unknown>;
 };
 
-/** The decision of how a system event of a given type is handled. */
+/** Compatibility shape for callers of the former per-type forwarding policy. */
 export type SystemForwardingPolicy = {
-  /** Does this entry reach the model at all. */
+  /** System entries always reach the model. */
   forwardToModel: boolean;
 };
 
 /**
- * Per-type forwarding policy. v1 answers a single question (does the model see
- * it). The return is an object, not a bare boolean, so the policy can grow
- * (e.g. an `onCompaction` disposition, severity gating) without changing call
- * sites. Defaults below; types not listed forward to the model.
+ * Compatibility API for existing callers. Model visibility is now an invariant
+ * of the system-entry type rather than a per-entry policy.
  */
-const SYSTEM_FORWARDING_POLICY: Partial<Record<SystemEntryType, SystemForwardingPolicy>> = {
-  // Compaction already handles the overflow path; the inline notice is UI-only.
-  "context-overflow": { forwardToModel: false },
-  // A detail-less "the run didn't finish" notice carries nothing the model can
-  // act on; it's a UI affordance (offer the user a "continue"). Don't forward it.
-  "run-incomplete": { forwardToModel: false },
-  // The model already learns about pressure through its per-turn system-prompt
-  // section (system-prompt.ts); the transcript card is for the human timeline.
-  "resource-pressure": { forwardToModel: false },
-};
-
-export function systemForwardingPolicy(type: SystemEntryType): SystemForwardingPolicy {
-  return SYSTEM_FORWARDING_POLICY[type] ?? { forwardToModel: true };
+export function systemForwardingPolicy(_type: SystemEntryType): SystemForwardingPolicy {
+  return { forwardToModel: true };
 }
 
-/** Prefix on the human-facing message content so the model reads it as a system annotation. */
+/** Prefix retained in stored transcript content for compatibility and UI conversion. */
 export const SYSTEM_EVENT_TEXT_PREFIX = "[system]";
 
 /** Build the stored message content for a system entry: "[system] <text>". */
@@ -161,12 +147,9 @@ export function normalizeSystemEntryMeta(value: unknown): SystemEntryMeta | unde
   return {
     type: record.type,
     severity,
-    // Default to the policy when absent (e.g. an entry written before the field
-    // existed), so the wire filter has a definite answer.
-    forwardToModel:
-      typeof record.forwardToModel === "boolean"
-        ? record.forwardToModel
-        : systemForwardingPolicy(record.type).forwardToModel,
+    // Old transcripts can contain false. The current invariant deliberately
+    // upgrades those records at read time so every typed entry reaches the agent.
+    forwardToModel: true,
     rollupKey: normalizeOptionalString(record.rollupKey),
     ...(data ? { data } : {}),
   };

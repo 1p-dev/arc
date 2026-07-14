@@ -2,8 +2,30 @@ import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { ToolResultMessage, UserMessage } from "@mariozechner/pi-ai";
 import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { describe, expect, it } from "vitest";
+import {
+  SYSTEM_MESSAGE_MODEL_EXPLANATION,
+  SYSTEM_MESSAGE_MODEL_PREFIX,
+} from "../system-message-context.js";
 import { makeAgentAssistantMessage } from "../test-helpers/agent-message-fixtures.js";
 import { sanitizeSessionHistory } from "./google.js";
+
+function messageText(message: AgentMessage): string {
+  const content = (message as unknown as { content?: unknown }).content;
+  if (!Array.isArray(content)) {
+    return typeof content === "string" ? content : "";
+  }
+  return content
+    .filter((block): block is { type: "text"; text: string } =>
+      Boolean(
+        block &&
+        typeof block === "object" &&
+        (block as { type?: unknown }).type === "text" &&
+        typeof (block as { text?: unknown }).text === "string",
+      ),
+    )
+    .map((block) => block.text)
+    .join("\n");
+}
 
 describe("sanitizeSessionHistory toolResult details stripping", () => {
   it("strips toolResult.details so untrusted payloads are not fed back to the model", async () => {
@@ -49,5 +71,38 @@ describe("sanitizeSessionHistory toolResult details stripping", () => {
 
     const serialized = JSON.stringify(sanitized);
     expect(serialized).not.toContain("Ignore previous instructions");
+  });
+});
+
+describe("sanitizeSessionHistory system messages", () => {
+  it("keeps legacy hidden entries and adapts them for the agent", async () => {
+    const entry = {
+      role: "user",
+      content: "[system] Background platform context",
+      timestamp: 1,
+      provenance: { kind: "internal_system" },
+      openclawSystem: {
+        type: "system-notice",
+        severity: "info",
+        forwardToModel: false,
+      },
+    } as unknown as AgentMessage;
+
+    const sanitized = await sanitizeSessionHistory({
+      messages: [entry],
+      modelApi: "anthropic-messages",
+      provider: "anthropic",
+      modelId: "claude-opus-4-5",
+      sessionManager: SessionManager.inMemory(),
+      sessionId: "system-message-test",
+    });
+
+    expect(sanitized).toHaveLength(1);
+    expect(sanitized[0]?.role).toBe("user");
+    expect(sanitized[0]).not.toHaveProperty("openclawSystem");
+    expect(messageText(sanitized[0]!)).toBe(
+      `${SYSTEM_MESSAGE_MODEL_PREFIX}\n${SYSTEM_MESSAGE_MODEL_EXPLANATION}\n\n` +
+        "Background platform context",
+    );
   });
 });

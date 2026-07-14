@@ -7,12 +7,12 @@ import {
 } from "./system-entry.js";
 
 describe("systemForwardingPolicy", () => {
-  it("forwards by default", () => {
+  it("forwards every system-entry type", () => {
     expect(systemForwardingPolicy("rate-limit").forwardToModel).toBe(true);
     expect(systemForwardingPolicy("billing").forwardToModel).toBe(true);
-  });
-  it("keeps context-overflow off the wire (compaction handles it)", () => {
-    expect(systemForwardingPolicy("context-overflow").forwardToModel).toBe(false);
+    expect(systemForwardingPolicy("context-overflow").forwardToModel).toBe(true);
+    expect(systemForwardingPolicy("run-incomplete").forwardToModel).toBe(true);
+    expect(systemForwardingPolicy("resource-pressure").forwardToModel).toBe(true);
   });
 });
 
@@ -52,8 +52,11 @@ describe("normalizeSystemEntryMeta", () => {
     });
   });
 
-  it("falls back to policy when forwardToModel is absent", () => {
-    expect(normalizeSystemEntryMeta({ type: "context-overflow" })?.forwardToModel).toBe(false);
+  it("upgrades absent and legacy false flags to the always-visible policy", () => {
+    expect(normalizeSystemEntryMeta({ type: "context-overflow" })?.forwardToModel).toBe(true);
+    expect(
+      normalizeSystemEntryMeta({ type: "system-notice", forwardToModel: false })?.forwardToModel,
+    ).toBe(true);
     expect(normalizeSystemEntryMeta({ type: "rate-limit" })?.forwardToModel).toBe(true);
   });
 });

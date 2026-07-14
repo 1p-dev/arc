@@ -18,7 +18,7 @@ describe("tool-guard system entry type", () => {
   });
 
   it("forwards to the model by default so the agent sees the guard fired and stops", () => {
-    // Not in SYSTEM_FORWARDING_POLICY => defaults to forwardToModel:true.
+    // Every valid system-entry type is model-visible.
     expect(systemForwardingPolicy("tool-guard").forwardToModel).toBe(true);
   });
 

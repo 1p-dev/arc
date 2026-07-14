@@ -62,7 +62,6 @@ export async function changeSessionProjects(
       sessionKey: assignment.sessionKey,
       type: "system-notice",
       severity: "info",
-      forwardToModel: true,
       text: projectChangeNoticeText(previousProjectName, projectName),
       rollupKey: "project-assignment",
       idempotencyKey:

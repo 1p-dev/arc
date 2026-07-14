@@ -19,8 +19,7 @@ const log = createSubsystemLogger("resource-monitor");
 // Turns pressure alert actions (#138 Phase 2) into durable `resource-pressure`
 // system entries on the main session, so the user's timeline shows when
 // pressure rose, when the system reacted, and when it cleared. The entries are
-// UI-facing (forwardToModel is false by policy); the model hears about
-// pressure through its per-turn system-prompt section instead.
+// available to the agent on replay. The UI may show or omit them independently.
 //
 // Lives gateway-side (not in the monitor) so infra/ stays free of gateway
 // imports; wired from server.impl.ts next to the other event subscriptions.
@@ -32,8 +31,8 @@ function mib(bytes: number | null | undefined): string {
 }
 
 /** Tell the agent that owned a memory-heavy command why the previous
- * instance disappeared. This is deliberately forwarded to the model so it
- * does not blindly repeat the same command after reconnecting. */
+ * instance disappeared, so it does not blindly repeat the same command after
+ * reconnecting. */
 export function writeSafeModeCommandNotices(deps?: {
   append?: typeof appendSystemEntry;
   status?: SafeModeStatus;
@@ -56,7 +55,6 @@ export function writeSafeModeCommandNotices(deps?: {
         type: "resource-pressure",
         severity: "error",
         text,
-        forwardToModel: true,
         rollupKey: "resource:command-crash",
         idempotencyKey: `resource-command-crash:${status.prevMarker?.atMs ?? status.sinceMs}:${responsible.sessionKey}`,
         data: {
