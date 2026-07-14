@@ -56,7 +56,12 @@ show up"*, you reached for the wrong tool. Switch to `audio_say`.
 
 ## Workflow
 
-### 1. Try the tool first
+### 1. Call the tool before writing the reply
+
+Make `audio_say` the first response action. Do not emit a preamble, title,
+transcript, or any other assistant text before the tool call. This puts the tool
+activity and successful player at the start of the reply, so the operator can
+begin listening without waiting for later text to stream.
 
 ```
 audio_say({ text: "<short text to speak>" })
@@ -66,17 +71,18 @@ Wait for the tool result. Never predict a workspace path or write an `<audio>`
 tag before the call has completed. A failed or pending call must not look like
 playable audio.
 
-The tool auto-resolves provider, voice, and workspace. On success it returns
-`{ workspaceUrl, workspaceLink, audioTag, provider, voiceId, ... }`. The web UI
-uses that result automatically. Do not paste `audioTag` or `workspaceLink` into
-your reply unless the operator explicitly asks for the file itself.
+The tool auto-resolves provider, voice, and workspace. On success, the web UI
+renders its media result automatically at the tool call's position. Treat the
+returned player metadata as internal. Do not paste an audio tag or workspace
+link into the reply unless the operator explicitly asks for the file itself.
 
-Write the exact wording passed to `audio_say` as ordinary reply text. This is
-the readable transcript and must match what the operator hears. The operator
-sees that text at normal message size, followed by a compact speaker button. The
-speaker plays or pauses the clip and gains a rotating border while playback is
-active. The adjacent disclosure opens the full timeline and volume controls
-inline. The player has no separate title or caption.
+After the tool succeeds, write the exact wording passed to `audio_say` as
+ordinary reply text. This is the readable transcript and must match what the
+operator hears. The operator sees the tool activity and compact speaker button
+first, followed by that transcript at normal message size. The speaker plays or
+pauses the clip and gains a rotating border while playback is active. The
+adjacent disclosure opens the full timeline, speed, and volume controls inline.
+The player has no separate title or caption.
 
 ### 2. Handle `no_credential`
 
