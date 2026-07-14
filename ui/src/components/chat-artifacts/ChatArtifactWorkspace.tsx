@@ -81,6 +81,7 @@ export interface WorkspaceTarget {
 interface ChatArtifactWorkspaceProps {
   agentName: string;
   sessionKey?: string;
+  composerDraftId?: string;
   initialMessages?: SessionMessage[];
   autoSendMessage?: string | AutoSendMessageConfig;
   welcomeMessage?: ReactNode;
@@ -317,6 +318,7 @@ function buildInitialHydration(
 function ChatArtifactWorkspaceView({
   agentName,
   sessionKey,
+  composerDraftId,
   hydration,
   autoSendMessage,
   artifacts,
@@ -351,6 +353,7 @@ function ChatArtifactWorkspaceView({
 }: {
   agentName: string;
   sessionKey?: string;
+  composerDraftId?: string;
   hydration: InitialHydration;
   autoSendMessage?: string | AutoSendMessageConfig;
   artifacts: typeof initialArtifactState;
@@ -1516,6 +1519,7 @@ function ChatArtifactWorkspaceView({
     <AgentRuntimeProvider
       agentName={agentName}
       sessionKey={sessionKey}
+      composerDraftId={composerDraftId}
       initialMessages={hydration.messages}
       autoSendMessage={forgeAutoSend ?? autoSendMessage}
       scrollToMessageIndex={scrollToMessageIndex}
@@ -1725,6 +1729,7 @@ function ChatArtifactWorkspaceView({
 export default function ChatArtifactWorkspace({
   agentName,
   sessionKey,
+  composerDraftId,
   initialMessages,
   autoSendMessage,
   welcomeMessage,
@@ -1837,6 +1842,7 @@ export default function ChatArtifactWorkspace({
       <ChatArtifactWorkspaceView
         agentName={agentName}
         sessionKey={effectiveSessionKey}
+        composerDraftId={composerDraftId}
         hydration={hydration}
         autoSendMessage={effectiveAutoSend}
         artifacts={artifacts}

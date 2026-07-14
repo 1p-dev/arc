@@ -94,6 +94,7 @@ export function useChatLoadingHistory() { return useChatHistoryState().loading; 
 
 interface ChatComposerCtx {
   sessionKey: string;
+  draftId: string;
   agentName: string;
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
@@ -125,6 +126,7 @@ interface ChatComposerCtx {
 
 const ChatComposerContext = createContext<ChatComposerCtx>({
   sessionKey: "",
+  draftId: "",
   agentName: "",
   queuedMessages: [],
   queuedCount: 0,
@@ -218,6 +220,7 @@ export function useChatUploadProgress(): ChatUploadProgressState {
 export function AgentRuntimeProvider({
   agentName,
   sessionKey,
+  composerDraftId,
   initialMessages,
   autoSendMessage,
   scrollToMessageIndex,
@@ -233,6 +236,8 @@ export function AgentRuntimeProvider({
   agentName: string;
   /** Explicit session key to continue. If omitted, a new key is generated. */
   sessionKey?: string;
+  /** Stable logical identity for composer drafts when the runtime session key is temporary. */
+  composerDraftId?: string;
   /** Pre-loaded messages (from session preview) to seed the thread. */
   initialMessages?: SessionMessage[];
   /** If set, automatically sends this message once after mount. */
@@ -274,6 +279,7 @@ export function AgentRuntimeProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sessionKey],
   );
+  const draftId = composerDraftId ?? sessionKey ?? effectiveKey;
   const stampNewChatProject = useCallback(() => {
     if (!sessionKey && projectsEnabled && selectedProjectId !== DEFAULT_PROJECT_ID) {
       void stampSessionProject(gateway, effectiveKey, selectedProjectId).catch(() => {});
@@ -878,6 +884,7 @@ export function AgentRuntimeProvider({
 
   const chatComposerCtx = useMemo<ChatComposerCtx>(() => ({
     sessionKey: effectiveKey,
+    draftId,
     agentName,
     queuedMessages,
     queuedCount,
@@ -896,6 +903,7 @@ export function AgentRuntimeProvider({
     sendMessage,
   }), [
     effectiveKey,
+    draftId,
     agentName,
     queuedMessages,
     queuedCount,

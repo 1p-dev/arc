@@ -1,7 +1,7 @@
 // The chat composer: pending-attachment thumbnails, the send/queue button,
 // attach + voice controls, draft persistence, and the composer form itself.
 
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
 import { ArrowUp, AudioLines, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PencilLine, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
@@ -30,6 +30,13 @@ import { useAudioRecording } from "@/contexts/AudioRecordingContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceEnabled } from "@/gateway/voiceGatewayApi";
 import { describeChatAttachmentUploadError } from "@/lib/chat-attachment-store";
+import {
+  createComposerDraftScheduler,
+  readComposerDraft,
+  removeComposerDraft,
+  writeComposerDraft,
+  type ComposerDraftScheduler,
+} from "@/lib/composer-drafts";
 import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentSessions, useSingleModel, splitModelRef } from "@/monitors/hooks";
@@ -369,44 +376,94 @@ const VoiceCallButton = ({ onClick }: { onClick?: () => void }) => {
   );
 };
 
-// Subscribes to composer.text in isolation and debounces the localStorage
-// write. Returns null. Mounted inside Composer so the parent doesn't have
-// to re-subscribe to text on every keystroke (which would force every
-// sibling button to re-render).
-const ComposerDraftPersister = ({ draftKey }: { draftKey: string | null }) => {
+// Subscribes to composer.text in isolation so the full composer does not
+// re-render on every keypress. Saves one second after the user pauses, with a
+// five-second maximum wait during continuous typing. Paste follows the same
+// text-change path, and unmount always flushes the latest unsent value.
+const ComposerDraftPersister = ({
+  draftId,
+  discardRef,
+}: {
+  draftId: string;
+  discardRef: MutableRefObject<(() => void) | null>;
+}) => {
+  const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastKeyRef = useRef<string | null>(null);
+  const latestTextRef = useRef(text);
+  const lastPersistedTextRef = useRef<string | null>(null);
+  const restoredRef = useRef(false);
+  const discardPendingRef = useRef(false);
+  const discardedTextRef = useRef<string | null>(null);
+  const persistLatestRef = useRef<() => void>(() => {});
+  const schedulerRef = useRef<ComposerDraftScheduler | null>(null);
+  latestTextRef.current = text;
+
+  persistLatestRef.current = () => {
+    if (discardPendingRef.current) return;
+    const latest = latestTextRef.current;
+    writeComposerDraft(draftId, latest);
+    lastPersistedTextRef.current = latest;
+  };
+  if (!schedulerRef.current) {
+    schedulerRef.current = createComposerDraftScheduler(() => persistLatestRef.current());
+  }
 
   useEffect(() => {
-    if (!draftKey) return;
-    if (lastKeyRef.current !== draftKey) lastKeyRef.current = draftKey;
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      if (text) {
-        window.localStorage.setItem(draftKey, text);
+    if (restoredRef.current) return;
+    restoredRef.current = true;
+    const saved = readComposerDraft(draftId) ?? "";
+    lastPersistedTextRef.current = saved;
+    if (aui.composer().getState().text !== saved) aui.composer().setText(saved);
+  }, [aui, draftId]);
+
+  useEffect(() => {
+    const scheduler = schedulerRef.current;
+    if (!scheduler || !restoredRef.current) return;
+
+    if (discardPendingRef.current) {
+      if (!text) {
+        discardPendingRef.current = false;
+        discardedTextRef.current = null;
+        lastPersistedTextRef.current = "";
+      } else if (text !== discardedTextRef.current) {
+        discardPendingRef.current = false;
+        discardedTextRef.current = null;
       } else {
-        window.localStorage.removeItem(draftKey);
+        scheduler.cancel();
+        return;
       }
-    }, 300);
+    }
+
+    if (text === lastPersistedTextRef.current) {
+      scheduler.cancel();
+      return;
+    }
+    scheduler.schedule();
+  }, [text]);
+
+  const discard = useCallback(() => {
+    schedulerRef.current?.cancel();
+    discardPendingRef.current = true;
+    discardedTextRef.current = latestTextRef.current;
+    removeComposerDraft(draftId);
+  }, [draftId]);
+
+  useEffect(() => {
+    discardRef.current = discard;
     return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
+      if (discardRef.current === discard) discardRef.current = null;
     };
-  }, [draftKey, text]);
+  }, [discard, discardRef]);
 
   // Flush on unmount so navigating away doesn't lose an in-flight draft.
   useEffect(() => {
     return () => {
-      const key = lastKeyRef.current;
-      if (!key) return;
-      if (text) {
-        window.localStorage.setItem(key, text);
-      } else {
-        window.localStorage.removeItem(key);
-      }
+      schedulerRef.current?.cancel();
+      if (discardPendingRef.current) return;
+      if (latestTextRef.current === lastPersistedTextRef.current) return;
+      writeComposerDraft(draftId, latestTextRef.current);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [draftId]);
 
   return null;
 };
@@ -495,13 +552,20 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // Lifted so both the ContextUsageIndicator gauge AND the model picker's
   // "Compaction Needed" row can open the same compact-now confirm dialog.
   const [compactConfirmOpen, setCompactConfirmOpen] = useState(false);
-  const { queuedCount, sessionKey: composerSessionKey, agentName: composerAgentName } = useChatComposer();
+  const {
+    queuedCount,
+    sessionKey: composerSessionKey,
+    draftId: composerDraftId,
+    agentName: composerAgentName,
+  } = useChatComposer();
   const queueComposerDraft = useQueueComposerDraft();
+  const discardDraftRef = useRef<(() => void) | null>(null);
   // Every send from the input funnels through here (form submit / Enter, Enter-
   // to-queue while running, mobile keyboard-dismiss). On any of them, jump the
   // thread to the bottom (onSend == the "scroll to end" pill) so the scroll lock
   // re-engages and follows the reply -- even when the message is only queued.
   const handleSend = useCallback(() => {
+    discardDraftRef.current?.();
     onSend?.();
     queueComposerDraft();
     // Queuing/steering a message mid-run mounts the queue panel above the
@@ -594,21 +658,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       toast.error(`Failed to attach pasted text: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, [aui]);
-
-  // Persist composer draft to localStorage. The save itself runs in a
-  // separate leaf component so the parent doesn't subscribe to composerText
-  // (which fires on every keystroke and would cascade re-renders across
-  // every child here).
-  const draftKey = composerSessionKey ? `agency-agent:composer-draft:${composerSessionKey}` : null;
-  const draftRestoredRef = useRef(false);
-  useEffect(() => {
-    if (!draftKey || draftRestoredRef.current) return;
-    draftRestoredRef.current = true;
-    const saved = window.localStorage.getItem(draftKey);
-    if (saved) {
-      aui.composer().setText(saved);
-    }
-  }, [draftKey, aui]);
 
   // One-shot prompt handoff (e.g. the topbar "Explain this to me" button starts
   // a new chat seeded with a prompt). Runs independently of the draft key so it
@@ -822,7 +871,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
         )}
       >
         <div className="flex flex-col flex-1 min-w-0">
-          <ComposerDraftPersister draftKey={draftKey} />
+          <ComposerDraftPersister
+            key={composerDraftId}
+            draftId={composerDraftId}
+            discardRef={discardDraftRef}
+          />
           <SystemMessageGuard />
           <StopRestoreGuard />
           <div className={cn("flex gap-2 pt-3 empty:hidden flex-wrap", compact ? "px-1.5" : "px-3")}>

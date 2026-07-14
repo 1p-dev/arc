@@ -16,8 +16,10 @@ import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { selectorTriggerOpen, selectorChevron, selectorPanelMotion } from "@/components/chat/selectorSource";
 import { useSession, parseAgentIdFromKey } from "@/contexts/SessionContext";
+import { useProject } from "@/contexts/ProjectContext";
 import { useJobsApi } from "@/gateway/jobsApi";
 import { useGatewayStatus } from "@/gateway/hooks";
+import { chatComposerDraftId } from "@/lib/composer-drafts";
 import type { AgentEntry } from "@/monitors/agents";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
@@ -809,6 +811,7 @@ export default function Dashboard() {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
+  const { selectedProjectId } = useProject();
   const { "*": chatPath } = useParams();
   const isMobile = useIsMobile();
   const [searchParams] = useSearchParams();
@@ -1244,6 +1247,14 @@ export default function Dashboard() {
 
   // When a session is active, derive the agent from the session key (not the dropdown)
   const effectiveAgentId = parseAgentIdFromKey(renderSessionKey ?? "") ?? selected?.id ?? "none";
+  const composerDraftId = chatComposerDraftId({
+    // Use the route, not a possibly stale activeSession, as the identity
+    // boundary. Blank chats are partitioned by their canonical agent URL and
+    // selected project; persisted chats keep their stable session identity.
+    sessionKey: sessionKeyFromPath,
+    agentId: effectiveAgentId,
+    projectId: selectedProjectId,
+  });
 
   const handleAgentSelect = (index: number) => {
     intendedAgentIdRef.current = agents[index]?.id ?? null;
@@ -1290,6 +1301,7 @@ export default function Dashboard() {
           key={runtimeKey}
           agentName={effectiveAgentId}
           sessionKey={renderSessionKey}
+          composerDraftId={composerDraftId}
           initialMessages={activeSession && activeSession.key === renderSessionKey ? activeSession.messages : undefined}
           namedWorkspaceId={agentWorkspaceId}
           scrollToMessageIndex={scrollToMessageIndex}
