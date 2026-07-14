@@ -136,7 +136,7 @@ describe("SystemResourcesChip", () => {
     const activeJobsBadge = activeJobsButton.querySelector<HTMLElement>(".automation-glow");
     expect(activeJobsBadge).toBeTruthy();
     expect(activeJobsBadge?.className).toContain("bg-white");
-    expect(activeJobsBadge?.className).toContain("text-primary");
+    expect(activeJobsBadge?.className).toContain("text-[hsl(var(--brand-950))]");
     expect(activeJobsBadge?.style.getPropertyValue("--auto-glow")).toBe("var(--primary)");
     fireEvent.click(activeJobsButton);
     expect(getByLabelText("Current route").textContent).toBe("/jobs?view=active");

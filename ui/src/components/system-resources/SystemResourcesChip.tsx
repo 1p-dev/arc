@@ -157,7 +157,7 @@ export function SystemResourcesChip({
           title="Open active jobs"
         >
           <span
-            className="automation-glow flex h-5 min-w-[1.2rem] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-primary shadow-sm"
+            className="automation-glow flex h-5 min-w-[1.2rem] items-center justify-center rounded-full bg-white px-1 text-[11px] font-bold text-[hsl(var(--brand-950))] shadow-sm"
             style={{ ["--auto-glow"]: "var(--primary)" } as CSSProperties}
           >
             <span className="relative z-[1]">{activeJobs > 9 ? "9+" : activeJobs}</span>
