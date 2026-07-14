@@ -8,7 +8,9 @@ import {
   getProjectInitials,
   getProjectInitialsColor,
 } from "@/lib/project-avatar";
-import type { Project } from "@/monitors/projects";
+import { DEFAULT_PROJECT_ID, type Project } from "@/monitors/projects";
+
+const EASY_MARK_URL = "/easy-mark.svg";
 
 const SIZE_CLASSES = {
   sm: "h-4 w-4 rounded-[3px] text-[7px]",
@@ -118,6 +120,24 @@ export function ProjectAvatar({
         </span>
       ) : glyph;
     }
+  }
+
+  if (
+    avatar.kind === "default" &&
+    project.id === DEFAULT_PROJECT_ID &&
+    !imageFailed
+  ) {
+    return (
+      <img
+        src={EASY_MARK_URL}
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        draggable={false}
+        className={cn(baseClass, "object-contain")}
+        onError={() => setImageFailed(true)}
+      />
+    );
   }
 
   const DefaultIcon = getProjectIconOption(null).icon;

@@ -20,7 +20,11 @@ import {
 } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import type { Project, ProjectAvatar as ProjectAvatarValue } from "@/monitors/projects";
+import {
+  DEFAULT_PROJECT_ID,
+  type Project,
+  type ProjectAvatar as ProjectAvatarValue,
+} from "@/monitors/projects";
 
 type IconSearchResult = { name: string; label: string };
 
@@ -293,7 +297,9 @@ export function ProjectAvatarPicker({
               disabled={saving || avatar.kind === "default"}
               onClick={() => void saveAvatar({ kind: "default" })}
             >
-              Use regular project icon
+              {project.id === DEFAULT_PROJECT_ID
+                ? "Use Easy logo"
+                : "Use regular project icon"}
             </Button>
           </div>
         </PopoverContent>
