@@ -1,0 +1,95 @@
+import type { Run, Task, TaskActivity } from "./types.js";
+
+const IN_FLIGHT_TASK_STATUSES = new Set<Task["status"]>(["claimed", "planning"]);
+const RUNNABLE_TASK_STATUSES = new Set<Task["status"]>(["pending", "approved"]);
+const TERMINAL_TASK_STATUSES = new Set<Task["status"]>([
+  "done",
+  "failed",
+  "dropped",
+  "cancelled",
+]);
+
+export type OrchestratorResumeTrigger =
+  | { kind: "task-reset"; taskId: string }
+  | { kind: "unhandled-failure"; taskId: string }
+  | { kind: "idle-tasks" }
+  | { kind: "pending-runs" }
+  | { kind: "stale-active-run"; runId: string };
+
+export function hasInFlightTask(tasks: Task[]): boolean {
+  return tasks.some((task) => IN_FLIGHT_TASK_STATUSES.has(task.status));
+}
+
+export function hasProgressAfter(
+  since: string | undefined,
+  tasks: Task[],
+  activities: TaskActivity[],
+): boolean {
+  if (!since) return false;
+  const sinceMs = new Date(since).getTime();
+  if (!Number.isFinite(sinceMs)) return false;
+
+  if (
+    tasks.some((task) => {
+      const timestamp = task.completedAt ?? task.claimedAt;
+      return timestamp ? new Date(timestamp).getTime() > sinceMs : false;
+    })
+  ) {
+    return true;
+  }
+
+  return activities.some((activity) => new Date(activity.timestamp).getTime() > sinceMs);
+}
+
+export function hasSupersedingWork(
+  since: string | undefined,
+  tasks: Task[],
+  activities: TaskActivity[],
+): boolean {
+  return hasInFlightTask(tasks) || hasProgressAfter(since, tasks, activities);
+}
+
+export function resumeTriggerStillApplies(params: {
+  trigger: OrchestratorResumeTrigger;
+  tasks: Task[];
+  runs: Run[];
+  activities: TaskActivity[];
+  now: number;
+  idleThresholdMs: number;
+}): boolean {
+  const { trigger, tasks, runs, activities, now, idleThresholdMs } = params;
+
+  // A coordinator or worker has started doing useful work since the trigger
+  // was observed. Do not start another coordinator or raise an attention alert.
+  if (hasInFlightTask(tasks)) return false;
+
+  switch (trigger.kind) {
+    case "task-reset": {
+      const task = tasks.find((entry) => entry.id === trigger.taskId);
+      return Boolean(task && RUNNABLE_TASK_STATUSES.has(task.status));
+    }
+    case "unhandled-failure":
+      return tasks.some((task) => task.id === trigger.taskId && task.status === "failed");
+    case "idle-tasks": {
+      const hasRunnableTask = tasks.some((task) => RUNNABLE_TASK_STATUSES.has(task.status));
+      if (!hasRunnableTask) return false;
+      return !activities.some(
+        (activity) => now - new Date(activity.timestamp).getTime() < idleThresholdMs,
+      );
+    }
+    case "pending-runs":
+      return (
+        runs.some((run) => run.status === "pending") &&
+        !runs.some((run) => run.status === "active")
+      );
+    case "stale-active-run": {
+      const run = runs.find((entry) => entry.id === trigger.runId);
+      if (run?.status !== "active") return false;
+      const runTasks = tasks.filter((task) => task.runId === trigger.runId);
+      return (
+        runTasks.length > 0 &&
+        runTasks.every((task) => TERMINAL_TASK_STATUSES.has(task.status))
+      );
+    }
+  }
+}

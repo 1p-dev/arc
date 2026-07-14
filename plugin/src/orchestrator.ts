@@ -4,6 +4,7 @@ import {
   appendActivity,
   buildActivity,
   clearSessionNudges,
+  getJob,
   getSessionNudgeState,
   listActivities,
   listJobs,
@@ -16,6 +17,7 @@ import {
   updateTaskFields,
   updateRun,
 } from "./registry.js";
+import { withJobLock } from "./job-mutex.js";
 import { ensureJobWorkspace, makeCoordinationSessionKey, transcriptAgeMs } from "./coordination-context.js";
 import { buildJobResumePrompt } from "./job-prompt.js";
 import { pollRunningSyncOperations } from "./tools/workspace-sync.js";
@@ -30,6 +32,12 @@ import {
 } from "./operator-engagement.js";
 import { runDbMaintenance } from "./events/store.js";
 import type { CompletionDelivery, Job, Task, TaskResumeNudge } from "./types.js";
+import {
+  hasProgressAfter,
+  hasSupersedingWork,
+  resumeTriggerStillApplies,
+  type OrchestratorResumeTrigger,
+} from "./orchestrator-reconciliation.js";
 
 const POLL_INTERVAL_MS = 30_000;
 // 15 min was the operator-confirmed planner ceiling after job df80a3df:
@@ -102,6 +110,84 @@ function setNeedsResume(job: Job, reason: string): void {
     needsResumeReason: reason,
     needsResumeSince: job.orchestrator?.needsResumeSince ?? new Date().toISOString(),
   };
+}
+
+function syncJobSnapshot(target: Job, source: Job): void {
+  Object.assign(target, source);
+}
+
+function resumeLimitAttentionAt(job: Job): string | undefined {
+  if (job.orchestrator?.bailedOutAt) return job.orchestrator.bailedOutAt;
+  if (
+    job.orchestrator?.needsOperatorAt &&
+    job.orchestrator.needsOperatorReason?.startsWith("Resume blocked by maxResumeAttempts=")
+  ) {
+    return job.orchestrator.needsOperatorAt;
+  }
+  return undefined;
+}
+
+async function reconcileResumeAttention(job: Job, log: TaggedLogger): Promise<boolean> {
+  const resumeAttentionAt = resumeLimitAttentionAt(job);
+  if (!resumeAttentionAt) return true;
+
+  return withJobLock(job.id, async () => {
+    const currentJob = await getJob(job.id);
+    if (!currentJob || currentJob.status !== "active") return false;
+
+    const currentAttentionAt = resumeLimitAttentionAt(currentJob);
+    if (!currentAttentionAt) {
+      syncJobSnapshot(job, currentJob);
+      return true;
+    }
+    if (currentJob.orchestrator?.pendingReview) return false;
+
+    const [tasks, activities] = await Promise.all([
+      listTasks(job.id),
+      listActivities(job.id),
+    ]);
+    if (!hasSupersedingWork(currentAttentionAt, tasks, activities)) return false;
+
+    currentJob.orchestrator = clearOperatorAttention(currentJob.orchestrator);
+    currentJob.updatedAt = new Date().toISOString();
+    await saveJob(currentJob);
+    syncJobSnapshot(job, currentJob);
+    log.info(
+      { evt: "resume-attention-superseded", job: job.id },
+      "live work superseded the resume attention alert",
+    );
+    return true;
+  });
+}
+
+async function clearSupersededResumeRequest(job: Job, log: TaggedLogger): Promise<void> {
+  const since = job.orchestrator?.needsResumeSince;
+  if (!job.orchestrator?.needsResume || !since) return;
+
+  await withJobLock(job.id, async () => {
+    const currentJob = await getJob(job.id);
+    if (!currentJob?.orchestrator?.needsResume || currentJob.status !== "active") return;
+    const currentSince = currentJob.orchestrator.needsResumeSince;
+    const [tasks, activities] = await Promise.all([
+      listTasks(job.id),
+      listActivities(job.id),
+    ]);
+    if (!hasProgressAfter(currentSince, tasks, activities)) return;
+
+    currentJob.orchestrator = {
+      ...currentJob.orchestrator,
+      needsResume: false,
+      needsResumeReason: undefined,
+      needsResumeSince: undefined,
+    };
+    currentJob.updatedAt = new Date().toISOString();
+    await saveJob(currentJob);
+    syncJobSnapshot(job, currentJob);
+    log.info(
+      { evt: "resume-request-superseded", job: job.id },
+      "new coordinator progress cleared a stale resume request",
+    );
+  });
 }
 
 async function alertOperator(job: Job, message: string): Promise<void> {
@@ -688,11 +774,15 @@ export async function checkJob(
   // do not spawn, do not log "idle coordinator" once per tick (that line
   // alone burned through one instance's quota overnight). Sticky across restarts;
   // an operator must clear `bailedOutAt` to re-arm the loop.
-  if (job.orchestrator?.bailedOutAt) return;
+  if (job.orchestrator?.bailedOutAt) {
+    if (!(await reconcileResumeAttention(job, log))) return;
+  }
 
   // Same hard stop for a job that closed dirty (terminal with failed work) and
   // is awaiting operator attention (#29). Don't auto-complete, resume, or spawn.
-  if (job.orchestrator?.needsOperatorAt) return;
+  if (job.orchestrator?.needsOperatorAt) {
+    if (!(await reconcileResumeAttention(job, log))) return;
+  }
 
   // Pending operator input: the coordinator hit a decision only the operator
   // can make and bubbled it to the calling thread via job_request_input. The
@@ -717,7 +807,7 @@ export async function checkJob(
   // with failures must NOT silently flip to `completed` -- that is the "appeared
   // completed while internal state was dirty" symptom. Park it for the operator.
   {
-    const term = classifyTerminal(runs);
+    const term = classifyTerminal(runs, tasks);
     if (term.allClean) {
       job.status = "completed";
       // Clean completion clears any stale operator-attention flag so the
@@ -777,6 +867,7 @@ export async function checkJob(
 
   let needsResume = false;
   let resumeReason = "";
+  let resumeTrigger: OrchestratorResumeTrigger | null = null;
 
   for (const task of tasks) {
     if (task.status !== "claimed" || !task.claimedAt) continue;
@@ -841,6 +932,7 @@ export async function checkJob(
     await resetTask(job, task, tasks, reason, log);
     needsResume = true;
     resumeReason = reason;
+    resumeTrigger = { kind: "task-reset", taskId: task.id };
   }
 
   for (const task of tasks) {
@@ -891,6 +983,7 @@ export async function checkJob(
     await resetTask(job, task, tasks, reason, log);
     needsResume = true;
     resumeReason = reason;
+    resumeTrigger = { kind: "task-reset", taskId: task.id };
   }
 
   for (const task of tasks) {
@@ -919,6 +1012,7 @@ export async function checkJob(
     await alertOperator(job, `Task "${task.title}" in job "${job.title}" failed with no escalation. Result: ${task.result?.slice(0, 200) ?? "(none)"}`);
     needsResume = true;
     resumeReason = `Unhandled failure: "${task.title}"`;
+    resumeTrigger = { kind: "unhandled-failure", taskId: task.id };
   }
 
   if (!needsResume) {
@@ -929,6 +1023,7 @@ export async function checkJob(
       if (allRecent.length === 0) {
         needsResume = true;
         resumeReason = `${pendingCount} pending task(s) with no active work`;
+        resumeTrigger = { kind: "idle-tasks" };
         // Dedup so a multi-minute idle window doesn't dump one line every 30s.
         // `sig` includes the pending count so a transition (4 -> 3) re-emits.
         log.infoDedup(
@@ -945,6 +1040,7 @@ export async function checkJob(
     if (pendingRuns > 0 && activeRuns === 0) {
       needsResume = true;
       resumeReason = `${pendingRuns} pending run(s) awaiting coordinator start`;
+      resumeTrigger = { kind: "pending-runs" };
       log.infoDedup(
         { evt: "pending-run", job: job.id, pendingRuns: String(pendingRuns), sig: String(pendingRuns) },
         resumeReason,
@@ -1006,6 +1102,7 @@ export async function checkJob(
       resumeReason =
         `Run ${run.id} has all tasks terminal but is still active. ` +
         `Call run_complete(jobId, runId="${run.id}", summary=...) to finalise it, then job_close if appropriate.`;
+      resumeTrigger = { kind: "stale-active-run", runId: run.id };
       log.infoDedup(
         { evt: "stale-active-run", job: job.id, run: run.id, sig: run.id },
         "all tasks terminal; coordinator must call run_complete",
@@ -1014,57 +1111,117 @@ export async function checkJob(
     }
   }
 
-  if (needsResume) {
-    if (canSetNeedsResume(job)) {
-      setNeedsResume(job, resumeReason);
-      await saveJob(job);
-    } else if (
-      resumeBudgetExhausted(job, MAX_RESUME_ATTEMPTS) &&
-      !job.orchestrator?.needsResume &&
-      !job.orchestrator?.operatorAlertedAt
-    ) {
-      const cap = resolveMaxResumeAttempts(job, MAX_RESUME_ATTEMPTS);
-      // cap === 0 means the job forbade auto-resume entirely; phrase the alert
-      // for that case rather than "failed after 0 attempts".
-      const trayMsg =
-        cap === 0
-          ? `Job "${job.title}" needs to resume coordinator work, but its safety config disables automatic resume (maxResumeAttempts=0). Paused for operator action: ${resumeReason}`
-          : `Coordinator for job "${job.title}" has failed to resume after ${cap} attempts. Manual intervention required.`;
-      await alertOperator(job, trayMsg);
-      const bubbled = await bubbleAttentionToCaller(
-        job,
-        subagentRun,
-        {
-          headline: trayMsg,
-          reason: resumeReason,
-          recommendedActions: [
-            "Retry: I'll call job_resume once you tell me what was fixed.",
-            "Close: I'll call job_close to mark it done and clear the badge.",
-            "Cancel: I'll call job_cancel to abandon the work.",
-          ],
-        },
-        log,
-      );
-      const nowIso = new Date().toISOString();
-      job.orchestrator = {
-        ...job.orchestrator,
-        operatorAlertedAt: nowIso,
-        operatorBubbleAt: bubbled ? nowIso : undefined,
-        // Bail out for good. Without this gate, the orchestrator keeps
-        // logging "idle coordinator" every 30s and any reset of
-        // resumeAttempts (e.g. a partially successful coordinator run that
-        // immediately rate-limits again) would let the alert spam back to
-        // life. Bailing here puts the burden on the operator: clear
-        // bailedOutAt manually before the loop runs again.
-        bailedOutAt: nowIso,
-      };
-      await saveJob(job);
-      log.warn(
-        { evt: "bailed-out", job: job.id, cap: String(cap) },
-        "awaiting operator action",
-      );
-    }
+  if (!needsResume) {
+    await clearSupersededResumeRequest(job, log);
+    return;
   }
+
+  if (!resumeTrigger) return;
+
+  await withJobLock(job.id, async () => {
+    const currentJob = await getJob(job.id);
+    if (!currentJob || currentJob.status !== "active") return;
+    const [latestTasks, latestRuns, latestActivities] = await Promise.all([
+      listTasks(job.id),
+      listRuns(job.id),
+      listActivities(job.id),
+    ]);
+    if (
+      !resumeTriggerStillApplies({
+        trigger: resumeTrigger,
+        tasks: latestTasks,
+        runs: latestRuns,
+        activities: latestActivities,
+        now: Date.now(),
+        idleThresholdMs: IDLE_THRESHOLD_MS,
+      })
+    ) {
+      if (
+        currentJob.orchestrator?.needsResume &&
+        hasProgressAfter(
+          currentJob.orchestrator.needsResumeSince,
+          latestTasks,
+          latestActivities,
+        )
+      ) {
+        currentJob.orchestrator = {
+          ...currentJob.orchestrator,
+          needsResume: false,
+          needsResumeReason: undefined,
+          needsResumeSince: undefined,
+        };
+        currentJob.updatedAt = new Date().toISOString();
+        await saveJob(currentJob);
+      }
+      syncJobSnapshot(job, currentJob);
+      log.info(
+        { evt: "resume-trigger-superseded", job: job.id, trigger: resumeTrigger.kind },
+        "latest job state no longer requires coordinator recovery",
+      );
+      return;
+    }
+
+    if (canSetNeedsResume(currentJob)) {
+      setNeedsResume(currentJob, resumeReason);
+      await saveJob(currentJob);
+      syncJobSnapshot(job, currentJob);
+      return;
+    }
+
+    if (
+      !resumeBudgetExhausted(currentJob, MAX_RESUME_ATTEMPTS) ||
+      currentJob.orchestrator?.needsResume ||
+      currentJob.orchestrator?.operatorAlertedAt
+    ) {
+      syncJobSnapshot(job, currentJob);
+      return;
+    }
+
+    const cap = resolveMaxResumeAttempts(currentJob, MAX_RESUME_ATTEMPTS);
+    // cap === 0 means the job forbade auto-resume entirely; phrase the alert
+    // for that case rather than "failed after 0 attempts".
+    const trayMsg =
+      cap === 0
+        ? `Job "${currentJob.title}" needs to resume coordinator work, but its safety config disables automatic resume (maxResumeAttempts=0). Paused for operator action: ${resumeReason}`
+        : `Coordinator for job "${currentJob.title}" has failed to resume after ${cap} attempts. Manual intervention required.`;
+    await alertOperator(currentJob, trayMsg);
+    const bubbled = await bubbleAttentionToCaller(
+      currentJob,
+      subagentRun,
+      {
+        headline: trayMsg,
+        reason: resumeReason,
+        recommendedActions: [
+          "Retry: I'll call job_resume once you tell me what was fixed.",
+          "Close: I'll call job_close to mark it done and clear the badge.",
+          "Cancel: I'll call job_cancel to abandon the work.",
+        ],
+      },
+      log,
+    );
+    const nowIso = new Date().toISOString();
+    currentJob.orchestrator = {
+      ...currentJob.orchestrator,
+      needsOperatorAt: nowIso,
+      needsOperatorReason: `Resume blocked by maxResumeAttempts=${cap}.`,
+      operatorAlertedAt: nowIso,
+      operatorBubbleAt: bubbled ? nowIso : undefined,
+      // Bail out for good. Without this gate, the orchestrator keeps
+      // logging "idle coordinator" every 30s and any reset of
+      // resumeAttempts (e.g. a partially successful coordinator run that
+      // immediately rate-limits again) would let the alert spam back to
+      // life. Bailing here puts the burden on the operator: clear
+      // bailedOutAt manually before the loop runs again.
+      bailedOutAt: nowIso,
+    };
+    currentJob.updatedAt = nowIso;
+    await saveJob(currentJob);
+    syncJobSnapshot(job, currentJob);
+    log.warn(
+      { evt: "bailed-out", job: currentJob.id, cap: String(cap) },
+      "awaiting operator action",
+    );
+  });
 }
 
 async function startupRecovery(log: TaggedLogger): Promise<void> {
