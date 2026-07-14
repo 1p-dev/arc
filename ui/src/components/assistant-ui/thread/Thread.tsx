@@ -370,10 +370,10 @@ function ThreadNavigationPills({
         aria-hidden={!visibility.startOfReplyVisible}
         tabIndex={visibility.startOfReplyVisible ? 0 : -1}
         className={cn(
-          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-lg hover:bg-muted transition-[max-width,transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
+          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border-border bg-background py-1.5 text-xs font-medium text-foreground shadow-lg hover:bg-muted transition-[max-width,transform,opacity,padding,border-width] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
           visibility.startOfReplyVisible
-            ? "max-w-40 scale-100 opacity-100 translate-y-0 pointer-events-auto"
-            : "max-w-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
+            ? "max-w-40 border px-3 scale-100 opacity-100 translate-y-0 pointer-events-auto"
+            : "max-w-0 border-0 px-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
         )}
       >
         <ArrowUp className="h-3.5 w-3.5" />
@@ -385,10 +385,10 @@ function ThreadNavigationPills({
         aria-hidden={!bottomVisible}
         tabIndex={bottomVisible ? 0 : -1}
         className={cn(
-          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[max-width,transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
+          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full bg-primary py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[max-width,transform,opacity,padding] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
           bottomVisible
-            ? "max-w-40 scale-100 opacity-100 translate-y-0 pointer-events-auto"
-            : "max-w-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
+            ? "max-w-40 px-3 scale-100 opacity-100 translate-y-0 pointer-events-auto"
+            : "max-w-0 px-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
         )}
       >
         <ArrowDown className="h-3.5 w-3.5" />
