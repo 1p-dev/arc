@@ -41,6 +41,7 @@ import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects, isSystemAgentTag } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
+import { AgentChatButton } from "@/components/AgentChatButton";
 
 // -- File tabs we show in the Info view ----------------------------------------
 
@@ -491,6 +492,13 @@ export default function AgentDetail() {
             />
             {agent?.isDefault && (
               <span className="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-full bg-primary/10 text-primary shrink-0">Default agent</span>
+            )}
+            {agent?.id && (
+              <AgentChatButton
+                agentId={agent.id}
+                agentName={name}
+                className="ml-auto"
+              />
             )}
           </div>
           <div className={`grid transition-all duration-150 ease-in-out ${compact ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr] opacity-100"}`}>

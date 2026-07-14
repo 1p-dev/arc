@@ -22,6 +22,8 @@ import { useProject } from "@/contexts/ProjectContext";
 import { isEntityInProject, useProjectLinks } from "@/hooks/useProjectLinks";
 import { ProjectScopedEmptyState } from "@/components/ProjectScopedEmptyState";
 import { ResponsiveTab, ResponsiveTabHeader, TabHeaderOverflow } from "@/components/ui/responsive-tab-header";
+import { AgentChatButton } from "@/components/AgentChatButton";
+import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 
 const AGENTS_ASSIST_DEF = defineAssist({
   id: "agents",
@@ -169,7 +171,8 @@ export default function Agents() {
   useAssistDefinition(AGENTS_ASSIST_DEF, "page");
   const navigate = useNavigate();
   const gw = useContext(GatewayContext);
-  const { resetChat, setSelectedAgentId } = useSession();
+  const { resetChat } = useSession();
+  const startAgentChat = useStartAgentChat();
   const { data, loading, error } = useAgentsMonitor();
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
   const projectLinks = useProjectLinks("agent");
@@ -419,15 +422,9 @@ export default function Agents() {
           const usageEntry = usage[agent.id];
           const gradient = BANNER_GRADIENTS[i % BANNER_GRADIENTS.length];
 
-          const quickChat = () => {
-            // Order matters: resetChat() rescopes to "main", so the
-            // agent selection must come after it.
-            resetChat();
-            setSelectedAgentId(agent.id);
-            navigate("/");
-          };
+          const quickChat = () => startAgentChat(agent.id);
           // Right-click menu for the card: open (the card's click action)
-          // and the hover-only Quick chat shortcut, which stays.
+          // and the same direct chat action as the visible button.
           const rowActions: RowAction[] = [
             { key: "open", label: "Open", icon: FolderOpen, onSelect: () => navigate(`/agents/${agent.id}`) },
             { key: "quick-chat", label: "Quick chat", icon: MessageCircle, onSelect: quickChat },
@@ -440,7 +437,7 @@ export default function Agents() {
               onOpenChange={(open) => { if (!open) menuClosedAtRef.current = Date.now(); }}
             >
             <div
-              className="bg-card rounded-2xl border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer group relative flex flex-col"
+              className="bg-card rounded-2xl border border-border shadow-[0_2px_12px_-4px_hsl(var(--brand-icon)/0.12)] hover:border-brand-icon/40 hover:shadow-[0_8px_24px_-6px_hsl(var(--brand-icon)/0.3)] transition-all duration-200 cursor-pointer relative flex flex-col"
               onClick={() => { if (Date.now() - menuClosedAtRef.current < 200) return; navigate(`/agents/${agent.id}`); }}
             >
               {/* Navy banner with a gradient wash — clips its own rounded top. */}
@@ -460,17 +457,11 @@ export default function Agents() {
                 {agent.sandbox ? <AgentAvatarLock size="lg" /> : null}
               </div>
 
-              {/* Quick-chat shortcut — hovered out of the banner corner. */}
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  quickChat();
-                }}
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/10 backdrop-blur border border-white/15 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-white/20 text-white z-10"
-                title={`Chat with ${name}`}
-              >
-                <MessageCircle className="w-4 h-4" />
-              </button>
+              <AgentChatButton
+                agentId={agent.id}
+                agentName={name}
+                appearance="overlay"
+              />
 
               {/* Body — name, status, description, tags (clears the 36px avatar overlap). */}
               <div className="pt-12 pb-5 px-5 flex-1 flex flex-col items-center text-center gap-2">
