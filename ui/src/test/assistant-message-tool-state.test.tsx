@@ -1,0 +1,130 @@
+/** @vitest-environment jsdom */
+
+import type { ReactNode } from "react";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
+
+const testState = vi.hoisted(() => ({
+  message: null as Record<string, unknown> | null,
+  threadIsRunning: true,
+}));
+
+vi.mock("@assistant-ui/react", () => ({
+  MessagePrimitive: {
+    Root: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  },
+  useMessage: () => testState.message,
+}));
+
+vi.mock("@assistant-ui/store", () => ({
+  useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) =>
+    selector({ thread: { isRunning: testState.threadIsRunning } }),
+}));
+
+vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
+  useChatComposer: () => ({ agentName: "main" }),
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [{ id: "main", name: "Mai" }],
+}));
+
+vi.mock("@/lib/agentAvatar", () => ({
+  getAgentAvatarUrl: () => "/mai.png",
+  handleAvatarError: vi.fn(),
+}));
+
+vi.mock("@/lib/avatarPop", () => ({
+  avatarPopClass: () => "",
+}));
+
+vi.mock("@/components/chat/TeamChatMessageCard", () => ({
+  TeamChatMessageCard: () => null,
+  extractTeammateReplyFromToolResult: () => null,
+}));
+
+vi.mock("@/components/chat/AudioMessagePart", () => ({
+  AudioMessagePart: () => null,
+}));
+
+vi.mock("@/components/chat/TodoCard", () => ({
+  TodoCard: () => null,
+}));
+
+vi.mock("@/components/chat/CompactionRunningIndicator", () => ({
+  CompactionRunningIndicator: () => null,
+  OC_COMPACTING_SENTINEL: "__compacting__",
+}));
+
+vi.mock("@/components/assistant-ui/thread/activity", () => ({
+  ActivityGroup: ({ isActive }: { isActive: boolean }) => (
+    <div data-testid="activity-group" data-active={String(isActive)} />
+  ),
+  UserPromptCardWrapper: () => null,
+}));
+
+vi.mock("@/components/assistant-ui/thread/disclosure", () => ({
+  ArtifactStreamingIndicator: () => null,
+}));
+
+vi.mock("@/components/assistant-ui/thread/message-parts", () => ({
+  MessageCopyButton: () => null,
+  MessageOverflowMenu: () => null,
+  MessageTime: () => null,
+  UserFilePart: () => null,
+  UserImagePart: () => null,
+}));
+
+vi.mock("@/components/assistant-ui/thread/smart-text", () => ({
+  SmartText: ({ text }: { text: string }) => <span>{text}</span>,
+}));
+
+function renderRunningToolMessage(result?: unknown) {
+  testState.message = {
+    content: [{
+      type: "tool-call",
+      toolCallId: "tool-1",
+      toolName: "context_search",
+      args: { query: "status" },
+      ...(result === undefined ? {} : { result }),
+    }],
+    createdAt: new Date("2026-07-14T15:42:05Z"),
+    isLast: true,
+    status: { type: "running" },
+    metadata: { custom: { agentId: "main" } },
+  };
+
+  render(
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <AssistantMessage />
+    </MemoryRouter>,
+  );
+}
+
+describe("assistant tool activity hand-off", () => {
+  beforeEach(() => {
+    testState.message = null;
+    testState.threadIsRunning = true;
+  });
+
+  it("settles a completed tool and moves progress to the reserved footer", () => {
+    renderRunningToolMessage({ ok: true });
+
+    expect(screen.getByTestId("activity-group")).toHaveAttribute("data-active", "false");
+    expect(screen.getByRole("status", { name: "Thinking" })).toBeInTheDocument();
+    expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/waiting for model/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps a genuinely running tool active and the footer loader hidden", () => {
+    renderRunningToolMessage();
+
+    expect(screen.getByTestId("activity-group")).toHaveAttribute("data-active", "true");
+    expect(screen.queryByRole("status", { name: "Thinking" })).not.toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Thinking", hidden: true })).toBeInTheDocument();
+    expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/waiting for model/i)).not.toBeInTheDocument();
+  });
+});

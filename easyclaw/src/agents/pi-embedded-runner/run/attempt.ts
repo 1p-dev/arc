@@ -127,6 +127,10 @@ import { log } from "../logger.js";
 import { buildEmbeddedMessageActionDiscoveryInput } from "../message-action-discovery-input.js";
 import { buildModelAliasLines } from "../model.js";
 import {
+  resolveProviderFirstContentTimeoutMs,
+  wrapStreamFnFirstContentTimeout,
+} from "../provider-first-content-timeout.js";
+import {
   clearActiveEmbeddedRun,
   type EmbeddedPiQueueHandle,
   setActiveEmbeddedRun,
@@ -2703,6 +2707,15 @@ export async function runEmbeddedAttempt(
         activeSession.agent.streamFn,
         params.sessionKey,
       );
+      activeSession.agent.streamFn = wrapStreamFnFirstContentTimeout(activeSession.agent.streamFn, {
+        timeoutMs: resolveProviderFirstContentTimeoutMs(),
+        onTimeout: ({ provider, model, timeoutMs }) => {
+          log.warn(
+            `provider first-content stall: runId=${params.runId} sessionId=${params.sessionId} ` +
+              `provider=${provider} model=${model} timeoutMs=${timeoutMs}`,
+          );
+        },
+      });
 
       try {
         const prior = await sanitizeSessionHistory({

@@ -1,0 +1,404 @@
+import {
+  Agent,
+  type AgentMessage,
+  type AgentTool,
+  type StreamFn,
+} from "@mariozechner/pi-agent-core";
+import {
+  createAssistantMessageEventStream,
+  type AssistantMessage,
+  type Model,
+} from "@mariozechner/pi-ai";
+import {
+  AuthStorage,
+  createAgentSession,
+  DefaultResourceLoader,
+  SessionManager,
+  SettingsManager,
+  type AgentSession,
+  type AgentSessionEvent,
+} from "@mariozechner/pi-coding-agent";
+import { Type } from "@sinclair/typebox";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runWithModelFallback, type ModelFallbackTransition } from "../../model-fallback.js";
+import { wrapStreamFnFirstContentTimeout } from "../provider-first-content-timeout.js";
+import {
+  appendFallbackTransitionSystemEntry,
+  continueFailedTurn,
+} from "./fallback-continuation.js";
+
+const usage = {
+  input: 1,
+  output: 1,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 2,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+const fallbackModel: Model<"openai-completions"> = {
+  id: "fallback-model",
+  name: "Fallback model",
+  api: "openai-completions",
+  provider: "fallback-provider",
+  baseUrl: "https://example.invalid",
+  reasoning: false,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 16_000,
+  maxTokens: 2_048,
+};
+
+const userMessage = {
+  role: "user",
+  content: [{ type: "text", text: "original task" }],
+  timestamp: 1,
+} as AgentMessage;
+
+const failedAssistant = {
+  role: "assistant",
+  content: [],
+  stopReason: "error",
+  errorMessage: "primary model failed",
+  api: "openai-completions",
+  provider: "primary-provider",
+  model: "primary-model",
+  usage,
+  timestamp: 2,
+} as AgentMessage;
+
+const transition: ModelFallbackTransition = {
+  fromProvider: "primary-provider",
+  fromModel: "primary-model",
+  toProvider: fallbackModel.provider,
+  toModel: fallbackModel.id,
+  reason: "primary model failed",
+  attempt: 1,
+};
+
+function toolUseMessage(): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [
+      {
+        type: "toolCall",
+        id: "fallback-probe-call",
+        name: "fallback_probe",
+        arguments: {},
+      },
+    ],
+    stopReason: "toolUse",
+    api: fallbackModel.api,
+    provider: fallbackModel.provider,
+    model: fallbackModel.id,
+    usage,
+    timestamp: 3,
+  };
+}
+
+function stopMessage(text: string): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [{ type: "text", text }],
+    stopReason: "stop",
+    api: fallbackModel.api,
+    provider: fallbackModel.provider,
+    model: fallbackModel.id,
+    usage,
+    timestamp: 5,
+  };
+}
+
+function stalledMessage(timeoutMs: number): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [],
+    stopReason: "error",
+    errorMessage: `Provider response stalled before first content (${timeoutMs}ms).`,
+    api: fallbackModel.api,
+    provider: fallbackModel.provider,
+    model: fallbackModel.id,
+    usage,
+    timestamp: 5,
+  };
+}
+
+function completedStream(message: AssistantMessage) {
+  const stream = createAssistantMessageEventStream();
+  if (message.stopReason === "error" || message.stopReason === "aborted") {
+    stream.push({ type: "error", reason: message.stopReason, error: message });
+  } else {
+    stream.push({ type: "done", reason: message.stopReason, message });
+  }
+  stream.end();
+  return stream;
+}
+
+function messageText(message: unknown): string {
+  if (!message || typeof message !== "object") {
+    return "";
+  }
+  const content = (message as { content?: unknown }).content;
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content
+    .filter(
+      (block): block is { type: "text"; text: string } =>
+        block !== null &&
+        typeof block === "object" &&
+        (block as { type?: unknown }).type === "text" &&
+        typeof (block as { text?: unknown }).text === "string",
+    )
+    .map((block) => block.text)
+    .join("\n");
+}
+
+function createRealPiHarness(baseStreamFn: StreamFn, onTimeout = vi.fn()) {
+  const probeExecute = vi.fn(async () => ({
+    content: [{ type: "text" as const, text: "PROBE_OK" }],
+    details: {},
+  }));
+  const probeTool = {
+    name: "fallback_probe",
+    label: "fallback_probe",
+    description: "Return a deterministic probe result",
+    parameters: Type.Object({}),
+    execute: probeExecute,
+  } satisfies AgentTool;
+  const streamFn = wrapStreamFnFirstContentTimeout(baseStreamFn, {
+    timeoutMs: 50,
+    onTimeout,
+  });
+  const agent = new Agent({
+    initialState: {
+      model: fallbackModel,
+      tools: [probeTool],
+      messages: [userMessage, failedAssistant],
+    },
+    streamFn,
+  });
+  const session = { agent } as unknown as AgentSession;
+  const sessionManager = SessionManager.inMemory("real-pi-fallback-continuation");
+  type PersistableMessage = Parameters<SessionManager["appendMessage"]>[0];
+  sessionManager.appendMessage(userMessage as PersistableMessage);
+  sessionManager.appendMessage(failedAssistant as PersistableMessage);
+  const entry = appendFallbackTransitionSystemEntry({
+    session,
+    sessionManager,
+    transition,
+    runId: "real-pi-fallback-run",
+    resumeFailedTurn: true,
+    now: 3,
+  });
+
+  return { agent, entry, onTimeout, probeExecute, session };
+}
+
+async function createRetryAwareSession(streamFn: StreamFn) {
+  const settingsManager = SettingsManager.inMemory({
+    retry: { enabled: true, maxRetries: 1, baseDelayMs: 1 },
+  });
+  const resourceLoader = new DefaultResourceLoader({
+    cwd: process.cwd(),
+    settingsManager,
+    noExtensions: true,
+    noSkills: true,
+    noPromptTemplates: true,
+    noThemes: true,
+  });
+  const sessionManager = SessionManager.inMemory("real-pi-stall-fallback");
+  const { session } = await createAgentSession({
+    cwd: process.cwd(),
+    authStorage: AuthStorage.inMemory({
+      [fallbackModel.provider]: { type: "api_key", key: "test-key" },
+    }),
+    model: fallbackModel,
+    tools: [],
+    resourceLoader,
+    sessionManager,
+    settingsManager,
+  });
+  session.agent.streamFn = streamFn;
+  return session;
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("fallback continuation with the real Pi agent loop", () => {
+  it("continues through a tool result and requests the final answer", async () => {
+    const contexts: Array<Array<{ role?: string; content?: unknown }>> = [];
+    let callCount = 0;
+    const baseStreamFn = vi.fn<StreamFn>((_model, context) => {
+      callCount += 1;
+      contexts.push(context.messages.map((message) => ({ ...message })));
+      return completedStream(callCount === 1 ? toolUseMessage() : stopMessage("FINAL_OK"));
+    });
+    const harness = createRealPiHarness(baseStreamFn);
+
+    await continueFailedTurn(harness.session, harness.entry.idempotencyKey);
+
+    expect(baseStreamFn).toHaveBeenCalledTimes(2);
+    expect(harness.probeExecute).toHaveBeenCalledOnce();
+    expect(harness.onTimeout).not.toHaveBeenCalled();
+    expect(harness.agent.state.isStreaming).toBe(false);
+    expect(messageText(harness.agent.state.messages.at(-1))).toBe("FINAL_OK");
+
+    const followUpContext = contexts[1] ?? [];
+    expect(followUpContext.slice(-2).map((message) => message.role)).toEqual([
+      "assistant",
+      "toolResult",
+    ]);
+    expect(messageText(followUpContext.at(-1))).toContain("PROBE_OK");
+    expect(
+      harness.agent.state.messages.filter(
+        (message) =>
+          message.role === "user" &&
+          (message as { provenance?: { kind?: string } }).provenance?.kind !== "internal_system",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("aborts a silent provider subcall after the tool result", async () => {
+    vi.useFakeTimers();
+    let callCount = 0;
+    let silentSignal: AbortSignal | undefined;
+    let markSecondCallStarted: (() => void) | undefined;
+    const secondCallStarted = new Promise<void>((resolve) => {
+      markSecondCallStarted = resolve;
+    });
+    const baseStreamFn = vi.fn<StreamFn>((_model, _context, options) => {
+      callCount += 1;
+      if (callCount === 1) {
+        return completedStream(toolUseMessage());
+      }
+
+      const stream = createAssistantMessageEventStream();
+      silentSignal = options?.signal;
+      stream.push({ type: "start", partial: stopMessage("") });
+      silentSignal?.addEventListener(
+        "abort",
+        () => {
+          stream.push({
+            type: "error",
+            reason: "error",
+            error: stalledMessage(50),
+          });
+          stream.end();
+        },
+        { once: true },
+      );
+      markSecondCallStarted?.();
+      return stream;
+    });
+    const onTimeout = vi.fn();
+    const harness = createRealPiHarness(baseStreamFn, onTimeout);
+
+    const continuation = continueFailedTurn(harness.session, harness.entry.idempotencyKey);
+    await secondCallStarted;
+    expect(harness.probeExecute).toHaveBeenCalledOnce();
+    expect(silentSignal?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(50);
+    await expect(continuation).resolves.toBeUndefined();
+
+    expect(baseStreamFn).toHaveBeenCalledTimes(2);
+    expect(onTimeout).toHaveBeenCalledOnce();
+    expect(onTimeout).toHaveBeenCalledWith({
+      provider: fallbackModel.provider,
+      model: fallbackModel.id,
+      timeoutMs: 50,
+      message: expect.stringContaining("stalled before first content"),
+    });
+    expect(silentSignal?.aborted).toBe(true);
+    expect(harness.agent.state.isStreaming).toBe(false);
+    expect(harness.agent.state.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      stopReason: "error",
+      errorMessage: expect.stringContaining("stalled before first content"),
+    });
+  });
+
+  it("hands a first-content stall to Easy fallback without Pi auto-retrying", async () => {
+    const baseStreamFn = vi.fn<StreamFn>((_model, _context, options) => {
+      const stream = createAssistantMessageEventStream();
+      stream.push({ type: "start", partial: stopMessage("") });
+      options?.signal?.addEventListener("abort", () => stream.end(), { once: true });
+      return stream;
+    });
+    const onTimeout = vi.fn();
+    const streamFn = wrapStreamFnFirstContentTimeout(baseStreamFn, {
+      timeoutMs: 20,
+      onTimeout,
+    });
+    const candidateCalls: string[] = [];
+    const retryEvents: AgentSessionEvent[] = [];
+
+    const result = await runWithModelFallback({
+      cfg: undefined,
+      provider: fallbackModel.provider,
+      model: fallbackModel.id,
+      fallbacksOverride: ["next-provider/next-model"],
+      run: async (provider, model) => {
+        candidateCalls.push(`${provider}/${model}`);
+        if (provider === "next-provider" && model === "next-model") {
+          return "NEXT_OK";
+        }
+
+        const session = await createRetryAwareSession(streamFn);
+        let resolveRetryEnded: (() => void) | undefined;
+        const retryEnded = new Promise<void>((resolve) => {
+          resolveRetryEnded = resolve;
+        });
+        const agentEnded = new Promise<void>((resolve) => {
+          session.subscribe((event) => {
+            if (event.type === "auto_retry_start" || event.type === "auto_retry_end") {
+              retryEvents.push(event);
+            }
+            if (event.type === "auto_retry_end") {
+              resolveRetryEnded?.();
+            }
+            if (event.type === "agent_end") {
+              resolve();
+            }
+          });
+        });
+        try {
+          await session.agent.prompt("original task");
+          await agentEnded;
+          if (session.isRetrying) {
+            await retryEnded;
+          }
+          const lastMessage = session.agent.state.messages.at(-1);
+          if (lastMessage?.role === "assistant" && lastMessage.stopReason === "error") {
+            throw new Error(lastMessage.errorMessage);
+          }
+          throw new Error("expected the provider stall to finish the Pi attempt with an error");
+        } finally {
+          session.dispose();
+        }
+      },
+    });
+
+    expect(result.result).toBe("NEXT_OK");
+    expect(candidateCalls).toEqual([
+      `${fallbackModel.provider}/${fallbackModel.id}`,
+      "next-provider/next-model",
+    ]);
+    expect(result.attempts).toMatchObject([
+      {
+        provider: fallbackModel.provider,
+        model: fallbackModel.id,
+        reason: "timeout",
+      },
+    ]);
+    expect(baseStreamFn).toHaveBeenCalledOnce();
+    expect(onTimeout).toHaveBeenCalledOnce();
+    expect(retryEvents).toEqual([]);
+  });
+});

@@ -1,7 +1,7 @@
 // Assistant message rendering: splits content into text / activity / media /
 // tool-call segments and renders each, with thinking + artifact indicators.
 
-import { Fragment, memo, useContext, useMemo } from "react";
+import { Fragment, memo, useContext, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import {
@@ -157,6 +157,11 @@ export const AssistantMessage = memo(function AssistantMessage() {
     return agents.find((a) => a.id === aid) ?? { id: aid ?? "main" };
   }, [agents, agentName, message.metadata]);
   const senderAvatarUrl = getAgentAvatarUrl(senderAgent);
+  // A cohesive assistant card can receive later tool/result/continuation rows.
+  // Decide its avatar entrance once when the card mounts; a later timestamp
+  // update must not re-add the animation class and make the same avatar pop
+  // again mid-run.
+  const [senderAvatarPopClass] = useState(() => avatarPopClass(message.createdAt));
   const navigate = useNavigate();
   const senderDisplayName = (senderAgent as { name?: string; identity?: { name?: string } }).identity?.name
     ?? (senderAgent as { name?: string }).name
@@ -190,13 +195,17 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
   const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
 
+  const lastSegment = segments[segments.length - 1];
+  const lastActivityHasRunningPart =
+    lastSegment?.kind === "activity" && lastSegment.parts.some((part) => part.isRunning);
+
   // The activity ribbon, compaction widget, and artifact card each animate
-  // their own running state -- the footer equalizer yields to them so two
-  // "working" animations never show at once. Opacity only: the footer box
-  // must never change height.
+  // their own running state. Once the last activity finishes, move progress
+  // into the already-reserved footer slot while the model continues. Opacity
+  // only: the footer box must never change height.
   const showFooterEqualizer =
     isRunning && !isCompacting && !showArtifactIndicator &&
-    segments[segments.length - 1]?.kind !== "activity";
+    (lastSegment?.kind !== "activity" || !lastActivityHasRunningPart);
 
   // Safe to bail now -- all hooks above ran unconditionally.
   if (isModelDirectiveAck || isA2AControl) return null;
@@ -228,7 +237,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             src={senderAvatarUrl}
             alt={senderDisplayName}
             onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-            className={`w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition ${avatarPopClass(message.createdAt)}`}
+            className={`w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition ${senderAvatarPopClass}`}
             draggable={false}
           />
         </button>
@@ -260,10 +269,6 @@ export const AssistantMessage = memo(function AssistantMessage() {
                 }
                 if (seg.kind === "activity") {
                   const anyRunning = seg.parts.some((p) => p.isRunning);
-                  // For the last activity segment in a running message,
-                  // treat it as active if the message is still running.
-                  const isLastSeg = i === segments.length - 1;
-                  const isActive = anyRunning || (isLastSeg && isRunning && !showArtifactIndicator);
                   // Teammate replies that came back inside sessions_send tool
                   // results exist ONLY in that JSON -- surface each as a
                   // team-chat message under the pills so the operator sees the
@@ -278,7 +283,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                     <Fragment key={`a-${i}`}>
                       <ActivityGroup
                         parts={seg.parts}
-                        isActive={isActive}
+                        isActive={anyRunning}
                         model={msgModel}
                         usage={msgUsage}
                       />
