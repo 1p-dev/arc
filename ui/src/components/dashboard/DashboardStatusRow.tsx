@@ -238,7 +238,15 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
   const attentionCards = automations.cards.filter(
     (card) => card.stateKey === "needs_input" || card.stateKey === "attention",
   );
-  const liveJobs = liveCards.filter((card) => card.kind === "job").length;
+  const liveJobCards = liveCards.filter((card) => card.kind === "job");
+  const liveJobs = liveJobCards.length;
+  const onlyLiveJob = liveJobCards.length === 1 ? liveJobCards[0] : null;
+  const liveJobsHref = onlyLiveJob?.href ?? "/jobs?view=active";
+  const liveTasksHref = onlyLiveJob
+    ? `${onlyLiveJob.href}/tasks`
+    : liveJobCards.length > 0
+      ? "/jobs?view=active"
+      : "/automations?tab=active";
   const liveHref = liveCards.length === 1 ? liveCards[0].href : "/automations?tab=active";
   const attentionHref = attentionCards.length === 1
     ? attentionCards[0].href
@@ -285,13 +293,20 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
               href: "/manage/active-agents/by-project",
               ariaLabel: "Open active agents",
             },
-            { label: "Jobs", value: automations.loading ? "–" : liveJobs },
+            {
+              label: "Jobs",
+              value: automations.loading ? "–" : liveJobs,
+              href: liveJobsHref,
+              ariaLabel: onlyLiveJob ? `Open ${onlyLiveJob.title} job` : "Open active jobs",
+            },
             {
               label: "Tasks",
               value: resourceReady ? snapshot?.activity.activeTasks ?? 0 : "–",
               detail: resourceReady && snapshot?.activity.queuedTasks
                 ? `${snapshot.activity.queuedTasks} queued`
                 : undefined,
+              href: liveTasksHref,
+              ariaLabel: onlyLiveJob ? `Open ${onlyLiveJob.title} tasks` : "Open active work",
             },
           ]}
         />

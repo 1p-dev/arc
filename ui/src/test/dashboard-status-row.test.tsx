@@ -221,6 +221,14 @@ describe("DashboardStatusRow", () => {
       "href",
       "/manage/active-agents/by-project",
     );
+    expect(screen.getByRole("link", { name: "Open Prepare launch job" })).toHaveAttribute(
+      "href",
+      "/jobs/job-1",
+    );
+    expect(screen.getByRole("link", { name: "Open Prepare launch tasks" })).toHaveAttribute(
+      "href",
+      "/jobs/job-1/tasks",
+    );
 
     const attention = screen.getByRole("link", { name: "Open Approve campaign" });
     expect(attention).toHaveAttribute("href", "/jobs/job-2");
@@ -264,6 +272,28 @@ describe("DashboardStatusRow", () => {
     );
     expect(screen.getByRole("link", { name: "Open automations needing attention" }))
       .toHaveTextContent("0All clear");
+  });
+
+  it("links aggregate job and task counts to the active jobs view", () => {
+    state.feed.cards = [
+      automationCard({}),
+      automationCard({
+        id: "job:job-3",
+        title: "Review launch",
+        href: "/jobs/job-3",
+      }),
+    ];
+
+    renderStatusRow();
+
+    expect(screen.getByRole("link", { name: "Open active jobs" })).toHaveAttribute(
+      "href",
+      "/jobs?view=active",
+    );
+    expect(screen.getByRole("link", { name: "Open active work" })).toHaveAttribute(
+      "href",
+      "/jobs?view=active",
+    );
   });
 
   it("omits the project description row when no description exists", () => {
