@@ -86,6 +86,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "agent.examplePrompts",
     "skills.status",
     "voicewake.get",
+    "sessions.active",
     "sessions.list",
     "sessions.get",
     "sessions.preview",

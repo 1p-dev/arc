@@ -25,6 +25,10 @@ disable-model-invocation: true
 - **`oc_active_runs`** (toolset `sessions`) — read-only view of that set.
   Optional `sessionKey` param to filter to one conversation. Returns the entries
   with `ageMs` plus `distinctInstances`.
+- **The Active agents page.** `/manage/active-agents/by-project` is the operator's
+  current-process view of genuinely live, stoppable conversations. It groups
+  them by project, links to each chat, and has a **Stop agent** control that
+  preserves the conversation and partial reply.
 - **The lazy restart notice.** When a session gets its next run, the gateway
   checks the set for a leftover entry on that session from an older `instanceId`.
   That can only mean the previous run died with its process — a restart
@@ -46,8 +50,9 @@ disable-model-invocation: true
 
 ## What this is not
 
-- Not a kill switch — the tool only reads. Aborting a live run is
-  `sessions.abort` / the chat Stop control.
+- Not a kill switch. The tool only reads. The operator can stop a live run
+  from its chat or the Active agents page; there is no general assistant tool
+  for stopping an arbitrary operator conversation.
 - Not the job/worker ledger — task workers are `worker_list` / `worker_status`.
 - The set is best-effort bookkeeping for diagnosis; the transcript remains the
   source of truth for what the user actually saw.

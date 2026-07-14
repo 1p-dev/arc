@@ -58,6 +58,8 @@ export type SessionIndexRow = {
 export type SessionIndexListOptions = {
   agentId?: string;
   projectId?: string;
+  /** Match only these exact session keys. An explicit empty array matches none. */
+  sessionKeys?: string[];
   excludeAgentIds?: string[];
   excludeSessionKeyContains?: string[];
   /** Keep matching keys even when they also match an excluded fragment. */
@@ -931,6 +933,27 @@ function appendSessionKeyVisibilityCondition(
   );
 }
 
+const SESSION_INDEX_KEY_BATCH_SIZE = 400;
+
+function cleanSessionIndexKeys(keys: string[]): string[] {
+  return [...new Set(keys.map((key) => key.trim()).filter(Boolean))];
+}
+
+function appendExactSessionKeysCondition(
+  conditions: string[],
+  bindings: unknown[],
+  sessionKeys: string[] | undefined,
+): void {
+  if (sessionKeys === undefined) return;
+  const clean = cleanSessionIndexKeys(sessionKeys).slice(0, SESSION_INDEX_KEY_BATCH_SIZE);
+  if (clean.length === 0) {
+    conditions.push("0 = 1");
+    return;
+  }
+  conditions.push(`sessionKey IN (${clean.map(() => "?").join(",")})`);
+  bindings.push(...clean);
+}
+
 /** List sessions from the index with optional filtering. */
 export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRow[] {
   const db = getDb();
@@ -948,6 +971,7 @@ export function sessionIndexList(opts?: SessionIndexListOptions): SessionIndexRo
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
   }
+  appendExactSessionKeysCondition(conditions, bindings, opts?.sessionKeys);
   const excludeAgentIds = (opts?.excludeAgentIds ?? [])
     .map((v) => v.trim())
     .filter(Boolean);
@@ -996,12 +1020,6 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
   return row ? rowToSessionIndex(row) : null;
 }
 
-const SESSION_INDEX_KEY_BATCH_SIZE = 400;
-
-function cleanSessionIndexKeys(keys: string[]): string[] {
-  return [...new Set(keys.map((key) => key.trim()).filter(Boolean))];
-}
-
 /** Return non-empty stored titles keyed by exact session key. */
 export function sessionIndexTitlesByKeys(keys: string[]): Record<string, string> {
   const db = getDb();
@@ -1045,7 +1063,7 @@ export function sessionIndexCountsByKeys(keys: string[]): Record<string, number>
 }
 
 /** Count sessions matching filter. */
-export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "unread" | "includeDeleted">): number {
+export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId" | "projectId" | "sessionKeys" | "excludeAgentIds" | "excludeSessionKeyContains" | "allowSessionKeyContains" | "isPinned" | "unread" | "includeDeleted">): number {
   const db = getDb();
   const conditions: string[] = [];
   const bindings: unknown[] = [];
@@ -1061,6 +1079,7 @@ export function sessionIndexCount(opts?: Pick<SessionIndexListOptions, "agentId"
     conditions.push("projectId = ?");
     bindings.push(opts.projectId);
   }
+  appendExactSessionKeysCondition(conditions, bindings, opts?.sessionKeys);
   const excludeAgentIds = (opts?.excludeAgentIds ?? [])
     .map((v) => v.trim())
     .filter(Boolean);

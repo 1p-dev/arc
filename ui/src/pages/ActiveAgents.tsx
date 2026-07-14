@@ -1,0 +1,453 @@
+import { useMemo } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Bot,
+  ExternalLink,
+  FolderKanban,
+  Loader2,
+  MessageSquareText,
+  RefreshCw,
+  Square,
+} from "lucide-react";
+
+import EmptyState from "@/components/EmptyState";
+import PageShell from "@/components/PageShell";
+import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { useProject } from "@/contexts/ProjectContext";
+import {
+  type ActiveAgentConversation,
+  useActiveAgentConversations,
+} from "@/hooks/useActiveAgentConversations";
+import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { relativeTime } from "@/lib/relativeTime";
+import { useAgentList } from "@/monitors/hooks";
+import {
+  DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
+  type Project,
+} from "@/monitors/projects";
+import { defineAssist } from "@/site-assist/schema";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+
+const ACTIVE_AGENTS_ROUTE = "/manage/active-agents/by-project";
+
+const ACTIVE_AGENTS_ASSIST_DEF = defineAssist({
+  id: "active-agents",
+  title: "Active agents",
+  coverage: {
+    level: "partial",
+    notes:
+      "I can explain the live conversations and help you open the right chat. Stopping an arbitrary run is an operator action on the page.",
+  },
+  summary:
+    "A live view of agents currently replying or working, grouped by the project that owns each conversation. Each card opens the chat and can stop its active run without deleting the conversation.",
+  context:
+    "Use the project, agent and sort selectors to narrow the live list. The centre of each card shows the latest durable message and changes to the live assistant reply while it streams.",
+  skills: ["ui-active-agents"],
+  panel: {
+    title: "Active agents",
+    placeholder: "Ask about the agents working now…",
+  },
+});
+
+function cleanLine(text: string | null | undefined): string {
+  return text?.replace(/\s+/g, " ").trim() ?? "";
+}
+
+function formatDateTime(value: string | number | null | undefined): string {
+  if (value == null) return "Unknown";
+  const date = typeof value === "number" ? new Date(value) : new Date(value);
+  if (Number.isNaN(date.getTime())) return "Unknown";
+  return new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function formatRunDuration(startedAt: number): string {
+  const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1_000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+}
+
+function chatPath(sessionKey: string): string {
+  return `/chat/${sessionKey.split(":").map(encodeURIComponent).join("/")}`;
+}
+
+function projectFallback(projectId: string): Pick<Project, "id" | "name" | "avatar"> | null {
+  if (projectId === DEFAULT_PROJECT_ID) {
+    return { id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME, avatar: { kind: "default" } };
+  }
+  return null;
+}
+
+function ActiveConversationCard({
+  conversation,
+  agent,
+  stopping,
+  onStop,
+}: {
+  conversation: ActiveAgentConversation;
+  agent: ReturnType<typeof useAgentList>[number] | undefined;
+  stopping: boolean;
+  onStop: () => void;
+}) {
+  const agentName = agent?.identity?.name || agent?.name || conversation.agentId || "Unknown agent";
+  const title = conversation.session?.title?.trim() || "Untitled conversation";
+  const liveText = cleanLine(conversation.liveText);
+  const durableLine = cleanLine(conversation.latestLine?.text || conversation.session?.lastText);
+  const latestText = liveText || durableLine || "Waiting for the next update…";
+  const role = liveText
+    ? `${agentName} · live`
+    : conversation.latestLine?.role === "user"
+      ? "You"
+      : conversation.latestLine?.role === "assistant"
+        ? agentName
+        : "Latest message";
+  const updatedAt = conversation.liveUpdatedAt
+    ?? (Date.parse(conversation.session?.updatedAt ?? "") || conversation.startedAt);
+  const agentLike = agent ?? { id: conversation.agentId, name: agentName };
+  const href = chatPath(conversation.sessionKey);
+
+  return (
+    <Card className="overflow-hidden transition-[border-color,box-shadow] hover:border-brand-icon/30 hover:shadow-md">
+      <div className="grid min-w-0 md:grid-cols-[minmax(0,2.2fr)_minmax(14rem,0.8fr)]">
+        <Link
+          to={href}
+          aria-label={`Open ${title}`}
+          className="group grid min-w-0 gap-5 p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:grid-cols-[minmax(12rem,0.72fr)_minmax(0,1.5fr)] md:p-6"
+        >
+          <div className="flex min-w-0 items-center gap-4 md:items-start">
+            <div className="relative shrink-0">
+              <img
+                src={getAgentAvatarUrl(agentLike)}
+                alt={agentName}
+                loading="lazy"
+                decoding="async"
+                onError={handleAvatarError(agentLike)}
+                className="h-16 w-16 rounded-2xl border border-border bg-muted object-cover shadow-sm"
+              />
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-card bg-[hsl(var(--status-running))]"
+              >
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+              </span>
+            </div>
+            <div className="min-w-0 pt-0.5">
+              <div className="truncate text-base font-semibold text-foreground group-hover:text-brand-icon">
+                {agentName}
+              </div>
+              <div className="mt-1 truncate text-xs text-muted-foreground">
+                {agent?.profile?.description || agent?.profile?.domain || conversation.agentId}
+              </div>
+              <Badge variant="running" className="mt-2">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-current" />
+                Running
+                {conversation.runs.length > 1 ? ` · ${conversation.runs.length} runs` : ""}
+              </Badge>
+            </div>
+          </div>
+
+          <div className="min-w-0 rounded-xl border border-border/70 bg-muted/30 px-4 py-3.5 transition-colors group-hover:bg-muted/50">
+            <div className="flex min-w-0 items-center gap-2">
+              <MessageSquareText className="h-4 w-4 shrink-0 text-brand-icon" />
+              <h3 className="truncate text-sm font-semibold text-foreground">{title}</h3>
+            </div>
+            <div className="mt-3 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              {liveText ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[hsl(var(--status-running))]" /> : null}
+              {role}
+            </div>
+            <p className="mt-1.5 line-clamp-2 min-h-10 text-sm leading-5 text-foreground/80">
+              {latestText}
+            </p>
+          </div>
+        </Link>
+
+        <div className="flex min-w-0 flex-col border-t border-border p-5 md:border-l md:border-t-0 md:p-6">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs md:grid-cols-1">
+            <div>
+              <dt className="text-muted-foreground">Run started</dt>
+              <dd className="mt-0.5 font-medium tabular-nums text-foreground">
+                {formatRunDuration(conversation.startedAt)} ago
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Chat created</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {formatDateTime(conversation.session?.createdAt || conversation.startedAt)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Last updated</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {conversation.liveUpdatedAt ? "Live now" : relativeTime(new Date(updatedAt).toISOString())}
+              </dd>
+            </div>
+          </dl>
+          <div className="mt-5 grid grid-cols-2 gap-2 md:mt-auto md:grid-cols-1">
+            <Button asChild variant="outline" className="h-11">
+              <Link to={href}>
+                <ExternalLink />
+                Open chat
+              </Link>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 border-destructive/35 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              disabled={stopping}
+              onClick={onStop}
+            >
+              {stopping ? <Loader2 className="animate-spin" /> : <Square className="fill-current" />}
+              {stopping ? "Stopping…" : "Stop agent"}
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export default function ActiveAgents() {
+  useAssistDefinition(ACTIVE_AGENTS_ASSIST_DEF, "page");
+  const navigate = useNavigate();
+  const { projectId: routeProjectId } = useParams<{ projectId?: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { projects, loading: projectsLoading } = useProject();
+  const agents = useAgentList();
+  const {
+    conversations,
+    loading,
+    error,
+    stoppingSessionKey,
+    refresh,
+    stopConversation,
+  } = useActiveAgentConversations();
+  const agentFilter = searchParams.get("agent") || "all";
+  const sort = searchParams.get("sort") === "oldest" ? "oldest" : "updated";
+
+  const projectById = useMemo(
+    () => new Map(projects.map((project) => [project.id, project])),
+    [projects],
+  );
+  const agentById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
+  const activeAgentIds = useMemo(
+    () => [...new Set(conversations.map((conversation) => conversation.agentId))]
+      .sort((a, b) => {
+        const aName = agentById.get(a)?.identity?.name || agentById.get(a)?.name || a;
+        const bName = agentById.get(b)?.identity?.name || agentById.get(b)?.name || b;
+        return aName.localeCompare(bName);
+      }),
+    [agentById, conversations],
+  );
+  const projectOptions = useMemo(() => {
+    const options = new Map(projects.map((project) => [project.id, project.name]));
+    for (const conversation of conversations) {
+      if (!options.has(conversation.projectId)) {
+        options.set(
+          conversation.projectId,
+          conversation.projectId === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "Global",
+        );
+      }
+    }
+    if (routeProjectId && !options.has(routeProjectId)) options.set(routeProjectId, "Global");
+    return [...options.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [conversations, projects, routeProjectId]);
+
+  const filtered = useMemo(() => {
+    const rows = conversations.filter((conversation) => {
+      if (routeProjectId && conversation.projectId !== routeProjectId) return false;
+      return agentFilter === "all" || conversation.agentId === agentFilter;
+    });
+    return rows.sort((a, b) => {
+      if (sort === "oldest") return a.startedAt - b.startedAt;
+      const aUpdated = a.liveUpdatedAt ?? (Date.parse(a.session?.updatedAt ?? "") || a.startedAt);
+      const bUpdated = b.liveUpdatedAt ?? (Date.parse(b.session?.updatedAt ?? "") || b.startedAt);
+      return bUpdated - aUpdated;
+    });
+  }, [agentFilter, conversations, routeProjectId, sort]);
+
+  const groups = useMemo(() => {
+    const grouped = new Map<string, ActiveAgentConversation[]>();
+    for (const conversation of filtered) {
+      const rows = grouped.get(conversation.projectId) ?? [];
+      rows.push(conversation);
+      grouped.set(conversation.projectId, rows);
+    }
+    return [...grouped.entries()].sort(([a], [b]) => {
+      const aName = projectById.get(a)?.name || (a === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "Global");
+      const bName = projectById.get(b)?.name || (b === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "Global");
+      return aName.localeCompare(bName);
+    });
+  }, [filtered, projectById]);
+
+  const updateSearch = (key: "agent" | "sort", value: string) => {
+    const next = new URLSearchParams(searchParams);
+    if ((key === "agent" && value === "all") || (key === "sort" && value === "updated")) {
+      next.delete(key);
+    } else {
+      next.set(key, value);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const selectProject = (value: string) => {
+    const suffix = searchParams.toString() ? `?${searchParams.toString()}` : "";
+    navigate(value === "all" ? `${ACTIVE_AGENTS_ROUTE}${suffix}` : `${ACTIVE_AGENTS_ROUTE}/${encodeURIComponent(value)}${suffix}`);
+  };
+
+  const selectedProjectName = routeProjectId
+    ? projectById.get(routeProjectId)?.name || (routeProjectId === DEFAULT_PROJECT_ID ? DEFAULT_PROJECT_NAME : "this project")
+    : null;
+
+  return (
+    <PageShell maxWidth="wide" padding="px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
+      <h1 className="sr-only">Active agents</h1>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">
+            {routeProjectId
+              ? `Live conversations in ${selectedProjectName}.`
+              : "Live conversations grouped by project."}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {loading ? "Checking active runs…" : `${filtered.length} active ${filtered.length === 1 ? "conversation" : "conversations"}`}
+          </p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={() => void refresh()} disabled={loading}>
+          <RefreshCw className={loading ? "animate-spin" : ""} />
+          Refresh
+        </Button>
+      </div>
+
+      <Card className="mb-7 p-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+            Project
+            <Select value={routeProjectId || "all"} onValueChange={selectProject} disabled={projectsLoading}>
+              <SelectTrigger aria-label="Filter by project">
+                <SelectValue placeholder="All projects" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All projects</SelectItem>
+                {projectOptions.map(([projectId, name]) => (
+                  <SelectItem key={projectId} value={projectId}>{name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+            Agent
+            <Select value={agentFilter} onValueChange={(value) => updateSearch("agent", value)}>
+              <SelectTrigger aria-label="Filter by agent">
+                <SelectValue placeholder="All agents" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All agents</SelectItem>
+                {activeAgentIds.map((agentId) => {
+                  const agent = agentById.get(agentId);
+                  return (
+                    <SelectItem key={agentId} value={agentId}>
+                      {agent?.identity?.name || agent?.name || agentId}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+            Sort
+            <Select value={sort} onValueChange={(value) => updateSearch("sort", value)}>
+              <SelectTrigger aria-label="Sort active conversations">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="updated">Latest activity</SelectItem>
+                <SelectItem value="oldest">Longest running</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+        </div>
+      </Card>
+
+      {error ? (
+        <Card className="mb-5 border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          {error}
+        </Card>
+      ) : null}
+
+      {loading && conversations.length === 0 ? (
+        <div className="flex min-h-64 items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" />
+          Loading active conversations…
+        </div>
+      ) : groups.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={Bot}
+            title="No agents are working right now"
+            description={routeProjectId || agentFilter !== "all"
+              ? "Try another selector or return to all projects."
+              : "Active conversations will appear here as soon as an agent starts replying."}
+          />
+        </Card>
+      ) : (
+        <div className="space-y-8">
+          {groups.map(([projectId, projectConversations]) => {
+            const project = projectById.get(projectId) ?? projectFallback(projectId);
+            const projectName = project?.name || "Global";
+            return (
+              <section key={projectId} aria-labelledby={`active-project-${projectId}`}>
+                <div className="mb-3 flex items-center gap-3 px-1">
+                  {project ? (
+                    <ProjectAvatar project={project} size="lg" className="bg-brand-icon/10" />
+                  ) : (
+                    <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-brand-icon/10 text-brand-icon">
+                      <FolderKanban className="h-5 w-5" />
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h2 id={`active-project-${projectId}`} className="truncate text-base font-semibold text-foreground">
+                      {projectName}
+                    </h2>
+                    <p className="text-xs text-muted-foreground">Active conversations</p>
+                  </div>
+                  <Badge variant="secondary">{projectConversations.length}</Badge>
+                </div>
+                <div className="space-y-3">
+                  {projectConversations.map((conversation) => (
+                    <ActiveConversationCard
+                      key={conversation.sessionKey}
+                      conversation={conversation}
+                      agent={agentById.get(conversation.agentId)}
+                      stopping={stoppingSessionKey === conversation.sessionKey}
+                      onStop={() => void stopConversation(conversation)}
+                    />
+                  ))}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
+    </PageShell>
+  );
+}

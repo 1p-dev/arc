@@ -38,6 +38,7 @@ import { PROJECT_ROUTE } from "./lib/project-routes";
 // The Suspense boundary lives in <Layout> around the <Outlet>, so the topbar
 // and sidebar stay mounted while a page chunk downloads.
 const Activity = lazyWithRetry(() => import("./pages/Activity"));
+const ActiveAgents = lazyWithRetry(() => import("./pages/ActiveAgents"));
 const AgentDetail = lazyWithRetry(() => import("./pages/AgentDetail"));
 const Agents = lazyWithRetry(() => import("./pages/Agents"));
 const DashboardPage = lazyWithRetry(() => import("./pages/Dashboard"));
@@ -152,6 +153,12 @@ const App = () => (
                     <Route path="/manage/flows/:runId" element={<FlowRunDetail />} />
                     <Route path="/manage/alerts" element={<Alerts />} />
                     <Route path="/manage/contacts" element={<Contacts />} />
+                    <Route
+                      path="/manage/active-agents"
+                      element={<Navigate to="/manage/active-agents/by-project" replace />}
+                    />
+                    <Route path="/manage/active-agents/by-project" element={<ActiveAgents />} />
+                    <Route path="/manage/active-agents/by-project/:projectId" element={<ActiveAgents />} />
                     <Route path="/manage/webhooks" element={<Webhooks />} />
                     <Route path="/manage/memories" element={<Memories />} />
                     <Route path="/manage/memories/:slug" element={<Memories />} />

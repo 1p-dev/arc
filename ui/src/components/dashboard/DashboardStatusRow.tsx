@@ -21,6 +21,8 @@ interface Metric {
   label: string;
   value: ReactNode;
   detail?: string;
+  href?: string;
+  ariaLabel?: string;
 }
 
 const STATUS_CARD_CLASS =
@@ -43,16 +45,18 @@ function StatusCard({
   accentClass?: string;
   className?: string;
 }) {
-  return (
-    <Link to={href} aria-label={ariaLabel} className={cn(STATUS_CARD_CLASS, className)}>
-      <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-        <span className={accentClass}>{icon}</span>
-        <span className="min-w-0 flex-1 truncate">{title}</span>
-        <ChevronRight aria-hidden className="h-4 w-4 shrink-0" />
-      </div>
-      <div className={`mt-auto grid gap-2 ${metrics.length === 1 ? "grid-cols-1" : "grid-cols-3"}`}>
-        {metrics.map((metric) => (
-          <div key={metric.label} className="min-w-0">
+  const header = (
+    <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+      <span className={accentClass}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{title}</span>
+      <ChevronRight aria-hidden className="h-4 w-4 shrink-0" />
+    </div>
+  );
+  const metricsGrid = (
+    <div className={`mt-auto grid gap-2 ${metrics.length === 1 ? "grid-cols-1" : "grid-cols-3"}`}>
+      {metrics.map((metric) => {
+        const content = (
+          <>
             <div className="whitespace-nowrap text-xl font-semibold tabular-nums text-foreground">
               {metric.value}
             </div>
@@ -62,9 +66,46 @@ function StatusCard({
             {metric.detail ? (
               <div className="truncate text-xs text-muted-foreground/75">{metric.detail}</div>
             ) : null}
+          </>
+        );
+        return metric.href ? (
+          <Link
+            key={metric.label}
+            to={metric.href}
+            aria-label={metric.ariaLabel}
+            className="min-w-0 rounded-lg -m-1 p-1 transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {content}
+          </Link>
+        ) : (
+          <div key={metric.label} className="min-w-0">
+            {content}
           </div>
-        ))}
+        );
+      })}
+    </div>
+  );
+  const hasMetricLink = metrics.some((metric) => Boolean(metric.href));
+
+  if (hasMetricLink) {
+    return (
+      <div className={cn(STATUS_CARD_CLASS, className)}>
+        <Link
+          to={href}
+          aria-label={ariaLabel}
+          className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {header}
+        </Link>
+        {metricsGrid}
       </div>
+    );
+  }
+
+  return (
+    <Link to={href} aria-label={ariaLabel} className={cn(STATUS_CARD_CLASS, className)}>
+      {header}
+      {metricsGrid}
     </Link>
   );
 }
@@ -241,6 +282,8 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
             {
               label: "Agents",
               value: resourceReady ? resources.data?.agentsRunning ?? 0 : "–",
+              href: "/manage/active-agents/by-project",
+              ariaLabel: "Open active agents",
             },
             { label: "Jobs", value: automations.loading ? "–" : liveJobs },
             {

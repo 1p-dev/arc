@@ -78,6 +78,7 @@ const BASE_METHODS = [
   "secrets.reload",
   "secrets.resolve",
   "sessions.list",
+  "sessions.active",
   "sessions.subscribe",
   "sessions.unsubscribe",
   "sessions.messages.subscribe",

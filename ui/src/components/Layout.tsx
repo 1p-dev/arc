@@ -64,6 +64,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
   "/manage/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
+  "/manage/active-agents/by-project": { title: "Active agents", subtitle: "Live conversations by project" },
   "/manage/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },
   "/manage/messaging": { title: "Messaging", subtitle: "Connected platforms and accounts" },
   "/manage/observe": { title: "Observe", subtitle: "Trace viewer over captured LLM calls" },
@@ -1524,6 +1525,8 @@ export default function Layout() {
     ? { title: "Settings", subtitle: "Gateway and platform configuration" }
     : location.pathname.startsWith("/cron/")
     ? { title: "Scheduled Jobs", subtitle: "Run history" }
+    : location.pathname.startsWith("/manage/active-agents/by-project/")
+    ? pageInfo["/manage/active-agents/by-project"]
     : dynamicInfo[location.pathname] ?? pageInfo[location.pathname] ?? { title: "Page" };
 
   const showJobsBackButton = location.pathname.startsWith("/jobs/");

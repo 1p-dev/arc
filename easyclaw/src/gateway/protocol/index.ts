@@ -230,6 +230,8 @@ import {
   type SecretsResolveResult,
   SecretsResolveParamsSchema,
   SecretsResolveResultSchema,
+  type SessionsActiveParams,
+  SessionsActiveParamsSchema,
   type SessionsAbortParams,
   SessionsAbortParamsSchema,
   type SessionsCompactParams,
@@ -378,6 +380,9 @@ export const validateSecretsResolveParams = ajv.compile<SecretsResolveParams>(
 );
 export const validateSecretsResolveResult = ajv.compile<SecretsResolveResult>(
   SecretsResolveResultSchema,
+);
+export const validateSessionsActiveParams = ajv.compile<SessionsActiveParams>(
+  SessionsActiveParamsSchema,
 );
 export const validateSessionsListParams = ajv.compile<SessionsListParams>(SessionsListParamsSchema);
 export const validateSessionsPreviewParams = ajv.compile<SessionsPreviewParams>(
@@ -624,6 +629,7 @@ export {
   NodePendingDrainResultSchema,
   NodePendingEnqueueParamsSchema,
   NodePendingEnqueueResultSchema,
+  SessionsActiveParamsSchema,
   SessionsListParamsSchema,
   SessionsPreviewParamsSchema,
   SessionsResolveParamsSchema,
@@ -791,6 +797,7 @@ export type {
   NodePendingDrainResult,
   NodePendingEnqueueParams,
   NodePendingEnqueueResult,
+  SessionsActiveParams,
   SessionsListParams,
   SessionsPreviewParams,
   SessionsResolveParams,

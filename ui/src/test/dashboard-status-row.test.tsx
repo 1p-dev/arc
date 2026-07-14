@@ -211,11 +211,16 @@ describe("DashboardStatusRow", () => {
 
     const live = screen.getByRole("link", { name: "Open Prepare launch" });
     expect(live).toHaveAttribute("href", "/jobs/job-1");
-    expect(live).toHaveClass("transition-[border-color,box-shadow]");
-    expect(live).not.toHaveClass("hover:-translate-y-0.5");
-    expect(live).toHaveTextContent("4Agents");
-    expect(live).toHaveTextContent("1Jobs");
-    expect(live).toHaveTextContent("3Tasks2 queued");
+    const liveCard = live.parentElement;
+    expect(liveCard).toHaveClass("transition-[border-color,box-shadow]");
+    expect(liveCard).not.toHaveClass("hover:-translate-y-0.5");
+    expect(liveCard).toHaveTextContent("4Agents");
+    expect(liveCard).toHaveTextContent("1Jobs");
+    expect(liveCard).toHaveTextContent("3Tasks2 queued");
+    expect(screen.getByRole("link", { name: "Open active agents" })).toHaveAttribute(
+      "href",
+      "/manage/active-agents/by-project",
+    );
 
     const attention = screen.getByRole("link", { name: "Open Approve campaign" });
     expect(attention).toHaveAttribute("href", "/jobs/job-2");

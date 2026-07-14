@@ -97,6 +97,40 @@ describe("sessionIndexList", () => {
     expect(sessionIndexCount(scoped)).toBe(1);
   });
 
+  it("filters exact session keys before pagination and keeps count aligned", () => {
+    const project = createProject({ name: "Active runs" });
+    insertRow({
+      sessionKey: "agent:main:aa:new-unrelated",
+      projectId: project.id,
+      updatedAt: "2026-05-03T00:00:00.000Z",
+    });
+    insertRow({
+      sessionKey: "agent:main:aa:requested",
+      projectId: project.id,
+      updatedAt: "2026-05-01T00:00:00.000Z",
+    });
+    insertRow({
+      sessionKey: "agent:main:aa:other-project",
+      updatedAt: "2026-05-04T00:00:00.000Z",
+    });
+
+    const filters = {
+      projectId: project.id,
+      sessionKeys: ["agent:main:aa:requested", "agent:main:aa:other-project"],
+    };
+    expect(sessionIndexList({ ...filters, limit: 1 }).map((row) => row.sessionKey)).toEqual([
+      "agent:main:aa:requested",
+    ]);
+    expect(sessionIndexCount(filters)).toBe(1);
+  });
+
+  it("treats an explicit empty session-key filter as matching no rows", () => {
+    insertRow({ sessionKey: "agent:main:aa:one" });
+
+    expect(sessionIndexList({ sessionKeys: [] })).toEqual([]);
+    expect(sessionIndexCount({ sessionKeys: [] })).toBe(0);
+  });
+
   it("filters hidden agents and key fragments before applying the limit", () => {
     insertRow({
       sessionKey: "agent:passthrough:openai:1",

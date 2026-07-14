@@ -45,5 +45,6 @@ Readings update every few seconds by themselves. If the page says the reading is
 - Jobs (pause or close heavy background work) -- `/jobs`
 - Usage (token and cost spend, a different kind of "usage") -- `/usage`
 - Automations overview -- `/automations`
+- Active agents (live conversations and the operator Stop control) -- `/manage/active-agents/by-project`
 
 The `page.navigate` panel command can take the operator to any of these; the `web-ui-pages` skill is the authority for routes not listed here.

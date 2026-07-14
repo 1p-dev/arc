@@ -12,7 +12,7 @@ import {
   RESOLUTION_RAW,
   RESOLUTION_TEN_MINUTES,
 } from "../../infra/resource-store.js";
-import { getActiveAgentRunCount } from "../active-runs.js";
+import { countActiveAgents } from "../active-session-runs.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -34,7 +34,7 @@ function readTimeRange(params: Record<string, unknown>): { fromMs: number; toMs:
 }
 
 export const systemResourcesHandlers: GatewayRequestHandlers = {
-  "system.resources.status": ({ respond }) => {
+  "system.resources.status": ({ respond, context }) => {
     const snapshot = getResourceMonitorSnapshot();
     respond(
       true,
@@ -42,7 +42,7 @@ export const systemResourcesHandlers: GatewayRequestHandlers = {
         available: snapshot !== null,
         stale: isResourceSnapshotStale(snapshot),
         snapshot,
-        agentsRunning: getActiveAgentRunCount(),
+        agentsRunning: countActiveAgents(context.chatAbortControllers),
         // Additive (#138 Phase 3): the load governor's posture for the UI
         // badge; older UIs ignore unknown fields.
         governor: getResourceGovernorStatus(),

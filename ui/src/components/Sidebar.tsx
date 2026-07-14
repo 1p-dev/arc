@@ -1004,6 +1004,7 @@ const AUTOMATIONS_PATHS = ["/automations", "/manage/flows", "/jobs", "/cron"] as
 
 const manageNavItems: NavItem[] = [
   { to: PROJECT_ROUTE, label: "Project", icon: FolderOpen },
+  { to: "/manage/active-agents/by-project", label: "Active agents", icon: Bot },
   { to: "/manage/memories", label: "Memories", icon: Brain },
   { to: "/workspaces", label: "Workspaces", icon: HardDrive },
   { to: "/manage/contacts", label: "Contacts", icon: Contact },

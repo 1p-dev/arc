@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { ChevronRight } from "lucide-react";
 import { formatBytes } from "@/lib/bytes";
 import {
   displayProcessName,
@@ -158,10 +159,20 @@ export function SystemResourcesPanel({
             {activity.activeTasks} active · {activity.queuedTasks} queued
           </span>
         </div>
-        <div className="px-3 py-2 flex items-center justify-between text-xs">
-          <span className="text-muted-foreground">Agents running</span>
-          <span className="tabular-nums text-foreground">{agentsRunning}</span>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            onClose();
+            navigate("/manage/active-agents/by-project");
+          }}
+          className="group flex w-full items-center justify-between px-3 py-2 text-xs transition-colors hover:bg-accent"
+        >
+          <span className="text-muted-foreground transition-colors group-hover:text-foreground">Agents running</span>
+          <span className="flex items-center gap-1 tabular-nums text-foreground">
+            {agentsRunning}
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+          </span>
+        </button>
         <div className="px-3 py-2 flex items-center justify-between text-xs">
           <span className="text-muted-foreground">Jobs</span>
           <span className="tabular-nums text-foreground">{activeJobs} active</span>

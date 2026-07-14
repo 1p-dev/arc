@@ -1,0 +1,291 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
+
+import type { GatewayClient } from "@/gateway/client";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import type { SessionIndexRow } from "@/gateway/jobsApi";
+
+const ACTIVE_REFRESH_MS = 5_000;
+const INDEX_BATCH_SIZE = 400;
+const PREVIEW_BATCH_SIZE = 64;
+
+export type ActiveAgentRun = {
+  sessionKey: string;
+  sessionId: string;
+  runId: string;
+  agentId: string;
+  projectId: string;
+  startedAt: number;
+  origin: "chat" | "agent";
+};
+
+export type ActiveConversationLine = {
+  role: "user" | "assistant" | "tool" | "system" | "other";
+  text: string;
+};
+
+export type ActiveAgentConversation = {
+  sessionKey: string;
+  sessionId: string;
+  agentId: string;
+  projectId: string;
+  startedAt: number;
+  runs: ActiveAgentRun[];
+  session: SessionIndexRow | null;
+  latestLine: ActiveConversationLine | null;
+  liveText: string | null;
+  liveUpdatedAt: number | null;
+};
+
+type LiveLine = { text: string; at: number };
+
+function chunks<T>(values: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let offset = 0; offset < values.length; offset += size) {
+    result.push(values.slice(offset, offset + size));
+  }
+  return result;
+}
+
+async function fetchSessionRows(
+  gateway: GatewayClient,
+  sessionKeys: string[],
+): Promise<Record<string, SessionIndexRow>> {
+  const rows: Record<string, SessionIndexRow> = {};
+  const responses = await Promise.all(
+    chunks(sessionKeys, INDEX_BATCH_SIZE).map((batch) =>
+      gateway.request("session_index.list", {
+        sessionKeys: batch,
+        limit: batch.length,
+        slim: true,
+        includeTotal: false,
+      }),
+    ),
+  );
+  for (const response of responses) {
+    if (!response.ok || !response.payload) continue;
+    const payload = response.payload as { sessions?: SessionIndexRow[] };
+    for (const row of payload.sessions ?? []) rows[row.sessionKey] = row;
+  }
+  return rows;
+}
+
+async function fetchSessionPreviews(
+  gateway: GatewayClient,
+  sessionKeys: string[],
+): Promise<Record<string, ActiveConversationLine[]>> {
+  const previews: Record<string, ActiveConversationLine[]> = {};
+  const responses = await Promise.all(
+    chunks(sessionKeys, PREVIEW_BATCH_SIZE).map((batch) =>
+      gateway.request("sessions.preview", { keys: batch, limit: 4, maxChars: 320 }),
+    ),
+  );
+  for (const response of responses) {
+    if (!response.ok || !response.payload) continue;
+    const payload = response.payload as {
+      previews?: Array<{ key: string; items?: ActiveConversationLine[] }>;
+    };
+    for (const preview of payload.previews ?? []) previews[preview.key] = preview.items ?? [];
+  }
+  return previews;
+}
+
+function latestConversationLine(lines: ActiveConversationLine[]): ActiveConversationLine | null {
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index];
+    if (line?.text?.trim() && (line.role === "user" || line.role === "assistant")) return line;
+  }
+  return [...lines].reverse().find((line) => line?.text?.trim()) ?? null;
+}
+
+export function useActiveAgentConversations(): {
+  conversations: ActiveAgentConversation[];
+  loading: boolean;
+  error: string | null;
+  stoppingSessionKey: string | null;
+  refresh: () => Promise<void>;
+  stopConversation: (conversation: ActiveAgentConversation) => Promise<void>;
+} {
+  const gateway = useGateway();
+  const { status } = useGatewayStatus();
+  const [runs, setRuns] = useState<ActiveAgentRun[]>([]);
+  const [rowsByKey, setRowsByKey] = useState<Record<string, SessionIndexRow>>({});
+  const [previewsByKey, setPreviewsByKey] = useState<Record<string, ActiveConversationLine[]>>({});
+  const [liveByKey, setLiveByKey] = useState<Record<string, LiveLine>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [stoppingSessionKey, setStoppingSessionKey] = useState<string | null>(null);
+  const requestSequence = useRef(0);
+  const runsRef = useRef<ActiveAgentRun[]>([]);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const frameRef = useRef<number | null>(null);
+  const pendingLiveRef = useRef<Record<string, LiveLine>>({});
+
+  useEffect(() => {
+    runsRef.current = runs;
+  }, [runs]);
+
+  const refresh = useCallback(async () => {
+    if (status !== "connected") {
+      setLoading(false);
+      setError("Waiting for the gateway connection.");
+      return;
+    }
+    const sequence = ++requestSequence.current;
+    setError(null);
+    try {
+      const response = await gateway.request("sessions.active", {});
+      if (!response.ok || !response.payload) {
+        throw new Error(response.error?.message ?? "Active conversations are unavailable.");
+      }
+      const payload = response.payload as { runs?: ActiveAgentRun[] };
+      const nextRuns = Array.isArray(payload.runs) ? payload.runs : [];
+      const sessionKeys = [...new Set(nextRuns.map((run) => run.sessionKey).filter(Boolean))];
+      const [rowsResult, previewsResult] = await Promise.allSettled([
+        fetchSessionRows(gateway, sessionKeys),
+        fetchSessionPreviews(gateway, sessionKeys),
+      ]);
+      if (sequence !== requestSequence.current) return;
+      setRuns(nextRuns);
+      setRowsByKey(rowsResult.status === "fulfilled" ? rowsResult.value : {});
+      setPreviewsByKey(previewsResult.status === "fulfilled" ? previewsResult.value : {});
+      setLiveByKey((current) => {
+        const activeKeys = new Set(sessionKeys);
+        return Object.fromEntries(
+          Object.entries(current).filter(([sessionKey]) => activeKeys.has(sessionKey)),
+        );
+      });
+    } catch (caught) {
+      if (sequence !== requestSequence.current) return;
+      setError(caught instanceof Error ? caught.message : "Could not load active conversations.");
+    } finally {
+      if (sequence === requestSequence.current) setLoading(false);
+    }
+  }, [gateway, status]);
+
+  const queueRefresh = useCallback((delay = 120) => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      void refresh();
+    }, delay);
+  }, [refresh]);
+
+  useEffect(() => {
+    void refresh();
+    if (status !== "connected") return;
+    const interval = setInterval(() => void refresh(), ACTIVE_REFRESH_MS);
+    return () => clearInterval(interval);
+  }, [refresh, status]);
+
+  useEffect(() => {
+    if (status !== "connected") return;
+    const flushLiveText = () => {
+      frameRef.current = null;
+      const pending = pendingLiveRef.current;
+      pendingLiveRef.current = {};
+      setLiveByKey((current) => ({ ...current, ...pending }));
+    };
+    const onAgent = (raw: unknown) => {
+      const event = raw as {
+        sessionKey?: unknown;
+        runId?: unknown;
+        stream?: unknown;
+        data?: { text?: unknown; phase?: unknown; fallbackPending?: unknown };
+      };
+      const sessionKey = typeof event.sessionKey === "string" ? event.sessionKey : "";
+      const runId = typeof event.runId === "string" ? event.runId : "";
+      if (event.stream === "assistant" && typeof event.data?.text === "string") {
+        if (!runsRef.current.some((run) => run.runId === runId || run.sessionKey === sessionKey)) return;
+        pendingLiveRef.current[sessionKey] = { text: event.data.text, at: Date.now() };
+        if (frameRef.current === null) frameRef.current = requestAnimationFrame(flushLiveText);
+        return;
+      }
+      if (event.stream === "lifecycle") {
+        const phase = event.data?.phase;
+        if (phase === "start" || phase === "end" || (phase === "error" && event.data?.fallbackPending !== true)) {
+          queueRefresh();
+        }
+      }
+    };
+    const onChat = (raw: unknown) => {
+      const event = raw as { state?: unknown };
+      if (event.state === "aborted" || event.state === "final" || event.state === "error") {
+        queueRefresh();
+      }
+    };
+    const unsubscribeAgent = gateway.on("agent", onAgent);
+    const unsubscribeChat = gateway.on("chat", onChat);
+    const unsubscribeSessions = gateway.on("sessions.changed", () => queueRefresh());
+    return () => {
+      unsubscribeAgent();
+      unsubscribeChat();
+      unsubscribeSessions();
+    };
+  }, [gateway, queueRefresh, status]);
+
+  useEffect(() => () => {
+    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current);
+  }, []);
+
+  const conversations = useMemo(() => {
+    const grouped = new Map<string, ActiveAgentRun[]>();
+    for (const run of runs) {
+      const current = grouped.get(run.sessionKey) ?? [];
+      current.push(run);
+      grouped.set(run.sessionKey, current);
+    }
+    return [...grouped.entries()].map(([sessionKey, activeRuns]) => {
+      const sortedRuns = [...activeRuns].sort((a, b) => a.startedAt - b.startedAt);
+      const first = sortedRuns[0];
+      const live = liveByKey[sessionKey] ?? null;
+      return {
+        sessionKey,
+        sessionId: first.sessionId,
+        agentId: first.agentId,
+        projectId: first.projectId,
+        startedAt: first.startedAt,
+        runs: sortedRuns,
+        session: rowsByKey[sessionKey] ?? null,
+        latestLine: latestConversationLine(previewsByKey[sessionKey] ?? []),
+        liveText: live?.text ?? null,
+        liveUpdatedAt: live?.at ?? null,
+      } satisfies ActiveAgentConversation;
+    });
+  }, [liveByKey, previewsByKey, rowsByKey, runs]);
+
+  const stopConversation = useCallback(async (conversation: ActiveAgentConversation) => {
+    setStoppingSessionKey(conversation.sessionKey);
+    try {
+      const responses = await Promise.all(
+        conversation.runs.map((run) =>
+          gateway.request("sessions.abort", { key: conversation.sessionKey, runId: run.runId }),
+        ),
+      );
+      const failure = responses.find((response) => !response.ok);
+      if (failure) throw new Error(failure.error?.message ?? "The agent could not be stopped.");
+      setRuns((current) => current.filter((run) => run.sessionKey !== conversation.sessionKey));
+      setLiveByKey((current) => {
+        const next = { ...current };
+        delete next[conversation.sessionKey];
+        return next;
+      });
+      toast.success(conversation.runs.length > 1 ? "Agent runs stopped" : "Agent stopped");
+    } catch (caught) {
+      toast.error(caught instanceof Error ? caught.message : "The agent could not be stopped.");
+    } finally {
+      setStoppingSessionKey(null);
+      queueRefresh(0);
+    }
+  }, [gateway, queueRefresh]);
+
+  return {
+    conversations,
+    loading,
+    error,
+    stoppingSessionKey,
+    refresh,
+    stopConversation,
+  };
+}

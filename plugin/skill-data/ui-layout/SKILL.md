@@ -31,7 +31,7 @@ The **agent scope switcher** by the chat list is a finer filter nested inside th
 The left navigation, grouped:
 
 - **Everyday** -- Dashboard, New chat, Agents, and **Automations** (which expands to Active, Flows, Jobs, and Scheduled).
-- **Manage** -- Memories, Workspaces, Alerts, Contacts, Webhooks, Communications (the messaging connections), Skills, Usage, and Messages.
+- **Manage** -- Project, Active agents, Memories, Workspaces and Contacts, followed by the System group for Alerts, Webhooks, Communications, Skills, Usage, Resources, Messages, Devices and Backups. Active agents is the live cross-project monitor; it is not the recent-chat history below the navigation.
 - **Advanced / Development** (behind the operator's dev toggles) -- Devices, Backups, and the diagnostic pages (system logs, sessions, Voice, Observe).
 
 Only one section opens at a time -- opening one collapses the rest.

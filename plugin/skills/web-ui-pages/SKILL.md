@@ -32,7 +32,7 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 |-------|------|------------------------|
 | `/` | New chat | Start a fresh chat with the main agent. |
 | `/chat/<agentId>` | New chat with an agent | Start a fresh (blank) chat pre-selected to a specific agent, e.g. `/chat/Example Org`. A single path segment is treated as an agent id; it does not resume any history. The default agent `main` uses the bare `/chat` (i.e. `/chat/main` canonicalises to `/chat`). |
-| `/dashboard` | Dashboard | Landing dashboard — active jobs, recent agents, quick actions. |
+| `/dashboard` | Dashboard | Landing dashboard: active work, recent agents and quick actions. The Agents figure in Live work opens the Active agents page. |
 | `/chat/<sessionPath>` | Open chat | Re-open a specific chat session. `sessionPath` is the sessionKey with `:` replaced by `/` (e.g. sessionKey `agent:main:abcd1234` → `/chat/agent/main/abcd1234`). Session paths always start with `agent/` and have ≥3 segments, so they never collide with the single-segment `/chat/<agentId>` form above. |
 | `/agents` | Agents | Grid of every agent (default team + forged). Click into one to open its detail. |
 | `/agents/new` | Agent Forge | Create a new agent (name, avatar, role, tool profile, initial skills). |
@@ -67,6 +67,8 @@ Always use real markdown links. Never paste a bare path like `/jobs` as plain te
 
 | Route | Page | What the user does here |
 |-------|------|------------------------|
+| `/manage/active-agents/by-project` | Active agents | Live agent conversations across all projects, grouped by the project that owns each chat. Filter by project, agent or sort order; open a chat or stop its active run without deleting it. |
+| `/manage/active-agents/by-project/<projectId>` | Active agents in one project | The same live list narrowed to one exact project. Add `?agent=<agentId>` to narrow to one active agent, and `?sort=oldest` for longest-running first. Use a real project ID, not its name. |
 | `/manage/flows` | Flows | Live + historical Flowdown runs. Search, filter, paginate. |
 | `/manage/flows/library` | Flow library | Saved Flowdown artifacts. |
 | `/manage/flows/runs` | Flow runs | Run history view. |
@@ -123,6 +125,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Flow run** — `/manage/flows/<runId>`
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from `memory_system_list`, not the title)
+- **Active conversations**: `/manage/active-agents/by-project` · one project `/manage/active-agents/by-project/<projectId>` · one agent add `?agent=<agentId>`
 - **New chat with an agent** — `/chat/<agentId>` (blank chat, agent pre-selected; single segment)
 - **Chat session** — `/chat/<sessionPath>` where `sessionPath = sessionKey.replace(/:/g, "/")` (starts `agent/…`, ≥3 segments)
 - **Search scoped** — `/search?scope=sessions&pinned=1`

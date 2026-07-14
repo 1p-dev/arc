@@ -23,6 +23,7 @@ The grid of every agent on the instance -- the default team and any the operator
 
 - **Editing one agent** -- its profile, skills, tools, workspace, voice -- is on that agent's **detail page** (tabs: Info, Skills, Workspace, Task, Advanced). This skill has no dedicated panel there, so you cannot ride alongside it: either make the change through Forge, or point the operator to the tab they need.
 - **Chatting with one agent** no longer lives on the detail page -- there is **no Chat tab** any more. It happens on the main chat surface: opening an agent (its card, or its detail page) scopes the sidebar and the New-chat target to that agent, so an old `/agents/<id>/chat` link simply lands the operator in a chat with them. To start one, point at `/chat/<agentId>` (the `web-ui-pages` skill has the link rules).
+- **Watching agents that are working now** is on [Active agents](/manage/active-agents/by-project). It groups genuinely live conversations by project and links each card to the exact chat. The `ui-active-agents` skill carries that page.
 - **Organising by tag** is done in the grid (the operator drags the tag tabs). Treat tags as their filing system; reference a tag by name when you point them at a group.
 
 ## Memory

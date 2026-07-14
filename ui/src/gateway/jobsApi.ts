@@ -832,6 +832,7 @@ export type SessionIndexRow = {
 
 export type SessionIndexListParams = {
   agentId?: string;
+  sessionKeys?: string[];
   excludeAgentIds?: string[];
   excludeSessionKeyContains?: string[];
   isPinned?: boolean;

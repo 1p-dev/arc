@@ -44,6 +44,7 @@ Selecting a project scopes these lists, so they are the common destinations from
 - Workspaces -- `/workspaces`
 - Memories -- `/manage/memories`
 - Jobs -- `/jobs`
+- Active conversations in this project -- `/manage/active-agents/by-project/<projectId>`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.
 

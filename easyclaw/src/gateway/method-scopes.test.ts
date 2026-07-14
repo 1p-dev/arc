@@ -9,6 +9,7 @@ import { coreGatewayHandlers } from "./server-methods.js";
 
 describe("method scope resolution", () => {
   it.each([
+    ["sessions.active", ["operator.read"]],
     ["sessions.resolve", ["operator.read"]],
     ["config.schema.lookup", ["operator.read"]],
     ["sessions.create", ["operator.write"]],

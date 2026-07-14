@@ -19,7 +19,7 @@ When projects are enabled, the global header shows the current project's avatar 
 
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
-| **Dashboard** | `/dashboard` | Landing dashboard — active jobs, recent agents, quick actions. |
+| **Dashboard** | `/dashboard` | Landing dashboard: active work, recent agents and quick actions. The live Agents figure opens the Active agents monitor. |
 | **New chat** | `/` or `/chat/*` | The main conversation surface. Chats with an agent (default is the main agent, **Agency**). Recent sessions appear in the sidebar below; clicking one reopens the conversation. |
 | **Agents** | `/agents` | Grid of every agent (default team + forged). Shows avatar, name, role, model, and recent-activity indicator. Click an agent to open their detail page (`/agents/:name`). |
 | **Automations** | `/automations` | Overview of active + recent automations. Expands to **Active** (`/automations`), **Flows** (`/manage/flows`), **Jobs** (`/jobs`), and **Scheduled** (`/cron`). Cards link into the specific run/flow/job. |
@@ -31,6 +31,7 @@ The Manage group is where operators tend to live when they are shaping the platf
 | Entry | Route | What the user does here |
 |-------|-------|------------------------|
 | **Project** | `/project` | Manages the **currently selected** project through Overview (`/project`), Manage (`/project/manage`), and Advanced (`/project/advanced`). Advanced starts a logged, confirmation-gated assistant deletion review. Switch, pin, manage, or create projects from the dark project-name selector in the header; the selected project scopes the whole app. Feature-gated: shows only when projects are enabled. |
+| **Active agents** | `/manage/active-agents/by-project` | Live conversation cards grouped by project. Filter by project or agent, watch the latest reply move, open the exact chat, or stop the run without deleting the conversation. |
 | **Memories** | `/manage/memories` | Saved long-term memories, grouped by memory system. Click a system to open it (`/manage/memories/:slug`) — entries, per-system search, and its Fold binding. |
 | **Workspaces** | `/workspaces` | List of all workspaces (default + agent + named). Create, delete, pin, and **Connect storage** for a cloud drive. Click a workspace to open its files (`/workspaces/:id`). |
 | **Alerts** | `/manage/alerts` | Operator alert rules — how the platform reaches the operator. |
@@ -105,6 +106,7 @@ The UI is event-driven, so several spots update without the user doing anything:
 
 - **Sidebar "Flows" badge** — count of currently-active flow runs. Live.
 - **Agent cards on the Agents page** — session count, heartbeat indicator.
+- **Active agents page**: genuinely running conversations, with the latest assistant reply moving in the card while it streams.
 - **Jobs page chips** — `active` count updates as runs move through state.
 - **Chat composer** — streaming assistant tokens, tool-call activity, interruption hints.
 - **Voice orb** — audio-reactive pulsing + word captions while the agent is speaking.

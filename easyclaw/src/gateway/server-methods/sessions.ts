@@ -28,11 +28,13 @@ import {
 } from "../../routing/session-key.js";
 import { formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { announceSessionSettingsChange } from "../../sessions/settings-change.js";
+import { listActiveSessionRuns } from "../active-session-runs.js";
 import { dropIndexBestEffort } from "../chat-history-index.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import {
   ErrorCodes,
   errorShape,
+  validateSessionsActiveParams,
   validateSessionsAbortParams,
   validateSessionsCompactParams,
   validateSessionsCreateParams,
@@ -485,6 +487,19 @@ async function handleSessionSend(params: {
   }
 }
 export const sessionsHandlers: GatewayRequestHandlers = {
+  "sessions.active": ({ params, respond, context }) => {
+    if (!assertValidParams(params, validateSessionsActiveParams, "sessions.active", respond)) {
+      return;
+    }
+    respond(
+      true,
+      {
+        ts: Date.now(),
+        runs: listActiveSessionRuns(context.chatAbortControllers),
+      },
+      undefined,
+    );
+  },
   "sessions.list": ({ params, respond }) => {
     if (!assertValidParams(params, validateSessionsListParams, "sessions.list", respond)) {
       return;
