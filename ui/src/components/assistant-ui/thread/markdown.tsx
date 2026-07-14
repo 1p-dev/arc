@@ -1,7 +1,7 @@
 // Markdown rendering: link/media transforms, code blocks, inline images and
 // workspace media, plus the memoised MarkdownText component.
 
-import { Children, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
+import { Children, isValidElement, memo, useContext, useEffect, useMemo, useState, type ComponentPropsWithoutRef, type HTMLAttributes, type ReactNode } from "react";
 import type { Element as HastElement } from "hast";
 import { Check, Copy, FileText, Folder, ImageOff, PanelRightOpen } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -414,8 +414,8 @@ function fetchSignedUrlOnce(
  *  instead of the WaveSurfer-based FileViewer (which is overkill for ~60s
  *  pronunciations and voice replies). `autoplay` is honoured only for the one
  *  source selected from a post-hydration transcript delta.
- *  `caption` adds a dark transcript tab beneath the player so the assistant's
- *  spoken text is visibly attached to its audio bubble.
+ *  `caption` adds the assistant's spoken text above the player so the answer
+ *  remains the primary content and the playback action follows it.
  *
  *  Wrapped in React.memo + paired with a stable `key={src}` at every call
  *  site so streaming markdown re-renders don't tear down the audio element
@@ -425,7 +425,6 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   bumpRender("InlineWorkspaceMedia");
   const gateway = useGateway();
   const autoplayTarget = useContext(ChatAudioAutoplayTargetContext);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const parsed = useMemo(() => {
     if (!src.startsWith(WORKSPACE_LINK_PREFIX)) return null;
@@ -496,7 +495,7 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     const inferredMime = mime.getType(resolvedSrc.split("?")[0]) ?? (mediaType === "video" ? "video/mp4" : "audio/mpeg");
     const inferredName = resolvedSrc.split("/").pop()?.split("?")[0] ?? "";
     if (compact && mediaType === "audio") {
-      return <CompactAudio ref={audioRef} src={resolvedSrc} caption={caption} variant="assistant" />;
+      return <CompactAudio src={resolvedSrc} caption={caption} variant="assistant" />;
     }
     return (
       <div className="not-prose my-2 rounded-lg border border-border overflow-hidden">
@@ -505,21 +504,11 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     );
   }
 
-  // For compact audio: render a dimension-matched placeholder until the
-  // signed URL is ready, then render the audio element ONCE with the real
-  // src. The earlier "always render with empty src" approach caused
-  // browser emptied + loadstart cycles every time signedUrl flipped --
-  // verified via the [audio-debug] logs, every audio went through
-  // MOUNT (empty src) -> emptied -> loadstart -> loadeddata on page
-  // reload, with the visible "0:00 / --:--" flash. Deferring the mount
-  // gives the browser one clean load with no empty intermediate.
+  // Keep the complete text-and-controls frame mounted while the signed URL is
+  // resolving. CompactAudio does not create an <audio> node until src exists,
+  // so the browser still gets one clean media load without an empty-src cycle.
   if (compact && mediaType === "audio") {
-    if (!signedUrl) {
-      return (
-        <span className="not-prose my-1 block w-full min-w-[260px] max-w-[320px] h-10 rounded-xl bg-zinc-100 dark:bg-zinc-800" aria-label="loading audio" />
-      );
-    }
-    return <CompactAudio ref={audioRef} src={signedUrl} caption={caption} variant="assistant" />;
+    return <CompactAudio src={signedUrl} caption={caption} variant="assistant" />;
   }
 
   if (!signedUrl) {
@@ -537,6 +526,48 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
     </div>
   );
 });
+
+/**
+ * Stable renderer for Markdown audio nodes. Keeping this component at module
+ * scope is important: an inline renderer becomes a new React component type
+ * on every streamed text update, which tears down the whole audio frame.
+ */
+function MarkdownAudio({
+  node,
+  src,
+}: ComponentPropsWithoutRef<"audio"> & { node?: HastElement; children?: ReactNode }) {
+  let mediaSrc = src ?? "";
+  if (!mediaSrc && node?.children) {
+    for (const child of node.children) {
+      if (child.type === "element" && child.tagName === "source" && typeof child.properties?.src === "string") {
+        mediaSrc = child.properties.src;
+        break;
+      }
+    }
+  }
+
+  // `data-compact` (set by audio_say for clips up to about 60 seconds) opts
+  // into the small native player. `data-autoplay` is only permission to try;
+  // transcript state still selects one newly observed source. `data-caption`
+  // carries the spoken answer shown above the controls.
+  const compact = Boolean(node?.properties?.dataCompact);
+  const autoplay = Boolean(node?.properties?.dataAutoplay);
+  const captionProp = node?.properties?.dataCaption;
+  const caption = typeof captionProp === "string" && captionProp.trim()
+    ? captionProp
+    : undefined;
+
+  return (
+    <InlineWorkspaceMedia
+      key={mediaSrc}
+      src={mediaSrc}
+      mediaType="audio"
+      compact={compact}
+      autoplay={autoplay}
+      caption={caption}
+    />
+  );
+}
 
 /** Resolves relative gateway paths (`/__files__/`, `/__jobs__/`) against the
  *  gateway origin so markdown images work outside same-origin deployments
@@ -758,34 +789,7 @@ const MarkdownTextInner = ({ text, onArtifactOpen, onWorkspaceOpen, onPreviewUrl
           }
           return <InlineWorkspaceMedia src={mediaSrc} mediaType="video" />;
         },
-        audio: ({ node, src, children, ...props }: ComponentPropsWithoutRef<"audio"> & { node?: HastElement; children?: React.ReactNode }) => {
-          let mediaSrc = src ?? "";
-          if (!mediaSrc && node?.children) {
-            for (const child of node.children) {
-              if (child.type === "element" && child.tagName === "source" && typeof child.properties?.src === "string") {
-                mediaSrc = child.properties.src;
-                break;
-              }
-            }
-          }
-          // `data-compact` (set by audio_say for clips <= ~60s) opts into the
-          // small native HTML5 player instead of the WaveSurfer viewer.
-          // `data-autoplay` requests one-shot autoplay (the UI gates that on
-          // a newly observed source in the latest post-hydration turn, so this
-          // flag is permission-to-try, not a mandate). `data-caption` carries
-          // the spoken text so it can render as a transcript tab beneath the
-          // player, framing the audio + its source text as one unit (with the
-          // assistant-coloured caption distinguishing it from operator
-          // voice notes). rehype-sanitize maps data-* attributes to camelCase
-          // HAST properties.
-          const compact = Boolean(node?.properties?.dataCompact);
-          const autoplay = Boolean(node?.properties?.dataAutoplay);
-          const captionProp = node?.properties?.dataCaption;
-          const caption = typeof captionProp === "string" && captionProp.trim()
-            ? captionProp
-            : undefined;
-          return <InlineWorkspaceMedia key={mediaSrc} src={mediaSrc} mediaType="audio" compact={compact} autoplay={autoplay} caption={caption} />;
-        },
+        audio: MarkdownAudio,
         img: ({ node: _node, src, alt, title }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => (
           <InlineImage
             src={typeof src === "string" ? src : undefined}
