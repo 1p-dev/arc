@@ -29,6 +29,13 @@ interface RTVIMessage {
 
 // ── Callbacks (same shape as LiveKitVoiceCallbacks) ─────────────────
 
+export interface UserTranscriptData {
+  text: string;
+  final: boolean;
+  /** True only once Pipecat has dispatched the completed turn to the agent. */
+  accepted: boolean;
+}
+
 export interface VoiceCallbacks {
   onConnected?: () => void;
   onDisconnected?: () => void;
@@ -41,7 +48,7 @@ export interface VoiceCallbacks {
   onUserStartedSpeaking?: () => void;
   onUserStoppedSpeaking?: () => void;
   onBotOutput?: (data: { text: string; aggregated_by?: string }) => void;
-  onUserTranscript?: (data: { text: string }) => void;
+  onUserTranscript?: (data: UserTranscriptData) => void;
   /** The assistant ended the call ([hangup] tag): shut down cleanly, do not reconnect. */
   onHangup?: () => void;
 }
@@ -297,6 +304,7 @@ export class WebSocketVoiceClient {
 
   // Heartbeat: detect silent TCP death (no close frame)
   private _heartbeatTimer = 0;
+  private _clientReadyTimer = 0;
   private static HEARTBEAT_TIMEOUT_MS = 15_000;
 
   // Mic capture
@@ -313,6 +321,7 @@ export class WebSocketVoiceClient {
   private playAnalyser: AnalyserNode | null = null;
   private remoteLevelRaf = 0;
   private _serverSampleRate = 24_000; // updated from first audio frame
+  private _acceptBotAudio = true;
 
   // Interrupted-text tracking
   private _ttsWords: string[] = [];
@@ -326,74 +335,105 @@ export class WebSocketVoiceClient {
   async connect(wsUrl: string): Promise<void> {
     this._disconnecting = false;
     this._connected = false;
-    this._setupWs(wsUrl);
+    this._acceptBotAudio = true;
 
-    // Start playback context FIRST so early audio frames are not dropped.
-    await this.startPlayback();
+    try {
+      // Start playback context FIRST so early audio frames are not dropped.
+      await this.startPlayback();
 
-    // Start mic capture.
-    await this.startMic();
+      // Start mic capture before opening the socket.
+      await this.startMic();
+
+      await this._setupWs(wsUrl);
+    } catch (error) {
+      this.cleanup();
+      throw error;
+    }
   }
 
   /** Wire up a WebSocket for a single call attempt. */
-  private _setupWs(wsUrl: string): void {
-    this.ws = new WebSocket(wsUrl);
-    this.ws.binaryType = "arraybuffer";
+  private _setupWs(wsUrl: string): Promise<void> {
+    const socket = new WebSocket(wsUrl);
+    this.ws = socket;
+    socket.binaryType = "arraybuffer";
 
-    this.ws.onopen = () => {
-      this._connected = true;
-      this.callbacks.onConnected?.();
-      this.resetHeartbeat();
-      setTimeout(() => this.sendClientReady(), 300);
-    };
+    return new Promise((resolve, reject) => {
+      let opened = false;
+      const isCurrent = () => this.ws === socket;
 
-    this.ws.onclose = (ev) => {
-      const wasConnected = this._connected;
-      this._connected = false;
-      this.clearHeartbeat();
-      const reason = ev.reason || `Voice call ended unexpectedly (code ${ev.code})`;
-      if (this._disconnecting) {
-        this.cleanup();
-        this.callbacks.onDisconnected?.();
-        return;
-      }
-      this.cleanup();
-      if (wasConnected || ev.code !== 1000) {
-        this.callbacks.onError?.(reason);
-      }
-      this.callbacks.onDisconnected?.();
-    };
+      socket.onopen = () => {
+        if (!isCurrent()) return;
+        opened = true;
+        this._connected = true;
+        this.callbacks.onConnected?.();
+        this.resetHeartbeat();
+        this._clientReadyTimer = window.setTimeout(() => {
+          if (isCurrent()) this.sendClientReady();
+        }, 300);
+        resolve();
+      };
 
-    this.ws.onerror = () => {
-      if (!this._disconnecting) this.callbacks.onError?.("WebSocket connection error");
-    };
-
-    this.ws.onmessage = async (ev) => {
-      this.resetHeartbeat();
-      try {
-        if (typeof ev.data === "string") {
-          try {
-            const msg = JSON.parse(ev.data) as RTVIMessage;
-            this.dispatchRTVIMessage(msg);
-          } catch { /* ignore non-JSON text */ }
+      socket.onclose = (ev) => {
+        if (!isCurrent()) return;
+        const wasConnected = this._connected;
+        this._connected = false;
+        this.clearHeartbeat();
+        const reason = ev.reason || `Voice call ended unexpectedly (code ${ev.code})`;
+        if (!opened) {
+          this.cleanup();
+          reject(new Error(reason));
           return;
         }
-        const frame = await deserializeFrame(ev.data);
-        if (!frame) return;
-        if (frame.type === "audio") {
-          this.handleAudioFrame(frame.audio, frame.sampleRate);
-        } else if (frame.type === "message") {
-          this.dispatchRTVIMessage(frame.message);
+        if (this._disconnecting) {
+          this.cleanup();
+          this.callbacks.onDisconnected?.();
+          return;
         }
-      } catch (err) {
-        console.error("[WS] frame error:", err);
-      }
-    };
+        this.cleanup();
+        if (wasConnected || ev.code !== 1000) {
+          this.callbacks.onError?.(reason);
+        }
+        this.callbacks.onDisconnected?.();
+      };
+
+      socket.onerror = () => {
+        if (!isCurrent()) return;
+        if (!opened) {
+          reject(new Error("WebSocket connection error"));
+          return;
+        }
+        if (!this._disconnecting) this.callbacks.onError?.("WebSocket connection error");
+      };
+
+      socket.onmessage = async (ev) => {
+        if (!isCurrent()) return;
+        this.resetHeartbeat();
+        try {
+          if (typeof ev.data === "string") {
+            try {
+              const msg = JSON.parse(ev.data) as RTVIMessage;
+              if (isCurrent()) this.dispatchRTVIMessage(msg);
+            } catch { /* ignore non-JSON text */ }
+            return;
+          }
+          const frame = await deserializeFrame(ev.data);
+          if (!frame || !isCurrent()) return;
+          if (frame.type === "audio") {
+            this.handleAudioFrame(frame.audio, frame.sampleRate);
+          } else if (frame.type === "message") {
+            this.dispatchRTVIMessage(frame.message);
+          }
+        } catch (err) {
+          console.error("[WS] frame error:", err);
+        }
+      };
+    });
   }
 
   async disconnect(): Promise<void> {
     this._disconnecting = true;
     this.cleanup();
+    this.callbacks.onDisconnected?.();
   }
 
   enableMic(enabled: boolean): void {
@@ -502,6 +542,8 @@ export class WebSocketVoiceClient {
   }
 
   private handleAudioFrame(audio: Int16Array, sampleRate: number): void {
+    if (!this._acceptBotAudio) return;
+
     // If the server sample rate changed, recreate the playback context
     if (sampleRate && sampleRate !== this._serverSampleRate && this.playCtx) {
       this._serverSampleRate = sampleRate;
@@ -595,12 +637,22 @@ export class WebSocketVoiceClient {
         }
         break;
       }
-      case "user-transcription":
-      case "user-llm-text": {
+      case "user-transcription": {
         const text = (msg.data?.text as string) ?? "";
         // Filter non-speech noise (coughs, sighs, etc.) from display.
         if (text && !/^\s*\([^)]+\)\s*$/.test(text)) {
-          this.callbacks.onUserTranscript?.({ text });
+          this.callbacks.onUserTranscript?.({
+            text,
+            final: msg.data?.final === true,
+            accepted: false,
+          });
+        }
+        break;
+      }
+      case "user-llm-text": {
+        const text = (msg.data?.text as string) ?? "";
+        if (text) {
+          this.callbacks.onUserTranscript?.({ text, final: true, accepted: true });
         }
         break;
       }
@@ -619,13 +671,18 @@ export class WebSocketVoiceClient {
           void this.sendInterruptedText(this._ttsWords.join(" "));
         }
         // Interrupt playback when user starts speaking
+        this._acceptBotAudio = false;
         this.playWorklet?.port.postMessage({ event: "interrupt" });
         this.callbacks.onUserStartedSpeaking?.();
         break;
       case "user-stopped-speaking":
+        // Any audio after the accepted user turn closes belongs to the next
+        // response (including the send beep and hold sound).
+        this._acceptBotAudio = true;
         this.callbacks.onUserStoppedSpeaking?.();
         break;
       case "bot-started-speaking":
+        this._acceptBotAudio = true;
         this._botIsSpeaking = true;
         this._ttsWords = [];
         this.callbacks.onBotStartedSpeaking?.();
@@ -682,7 +739,12 @@ export class WebSocketVoiceClient {
 
   private cleanup(): void {
     this._connected = false;
+    this._acceptBotAudio = true;
     this.clearHeartbeat();
+    if (this._clientReadyTimer) {
+      clearTimeout(this._clientReadyTimer);
+      this._clientReadyTimer = 0;
+    }
 
     // Stop animation frames
     if (this.localLevelRaf) {

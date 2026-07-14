@@ -341,7 +341,7 @@ export default function VoicePage() {
       onUserTranscript: (data) => {
         const text = data.text.trim();
         if (text) {
-          setTranscript((current) => appendUserTranscript(current, text, true));
+          setTranscript((current) => appendUserTranscript(current, text, data.final));
         }
       },
       onBotOutput: (data) => {

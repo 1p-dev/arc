@@ -57,6 +57,12 @@ from voice_bot.config import AppConfig
 from voice_bot.control.openclaw import OpenClawControlError, end_voice_session, start_voice_session, update_voice_config
 from voice_bot.models import SessionDescriptor
 from voice_bot.providers import build_stt_service, build_tts_service, build_realtime_service
+from voice_bot.turn_admission import (
+    AdmissionDecision,
+    AssistantAudioActivityProcessor,
+    AssistantTurnActivity,
+    TranscriptAdmissionProcessor,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -1350,13 +1356,19 @@ class SayFilterProcessor(FrameProcessor):
     tail the moment it closes.
     """
 
-    def __init__(self, **kwargs):
+    def __init__(
+        self,
+        assistant_activity: AssistantTurnActivity | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
+        self._assistant_activity = assistant_activity
         self._inside = False
         self._buf = ""        # marker-detection buffer
         self._spoken = ""     # confirmed spoken text pending sentence emission
         self._raw = ""        # diagnostic: full text received this response
         self._dropped = False  # diagnostic: a non-speech chunk was dropped
+        self._emitted_spoken = False
 
     def _reset(self) -> None:
         self._inside = False
@@ -1364,6 +1376,7 @@ class SayFilterProcessor(FrameProcessor):
         self._spoken = ""
         self._raw = ""
         self._dropped = False
+        self._emitted_spoken = False
 
     async def _emit_spoken(self, direction: FrameDirection, flush_tail: bool) -> None:
         """Stream the spoken buffer to TTS as AggregatedTextFrames, fast.
@@ -1389,6 +1402,7 @@ class SayFilterProcessor(FrameProcessor):
                 self._dropped = True
                 logger.info("say-filter: dropping non-speech chunk %r", t)
                 return
+            self._emitted_spoken = True
             await self.push_frame(
                 _AggregatedTextFrame(t, _AggregationType.SENTENCE), direction
             )
@@ -1489,6 +1503,8 @@ class SayFilterProcessor(FrameProcessor):
                 # received so the stray fragment's origin (gateway delta stream,
                 # marker, continuation span) is visible in one line.
                 logger.info("say-filter: dropped a non-speech chunk; raw response was %r", self._raw)
+            if not self._emitted_spoken and self._assistant_activity:
+                self._assistant_activity.response_without_speech()
             self._reset()
             await self.push_frame(frame, direction)
             return
@@ -1659,6 +1675,31 @@ async def run_voice_session(
 
     interrupted_tracker = _InterruptedTextTracker()
     noise_filter = NonSpeechFilter(interrupted_tracker)
+    assistant_activity = AssistantTurnActivity()
+
+    def _report_admission(decision: AdmissionDecision) -> None:
+        if decision.action not in {"drop", "promote"}:
+            return
+        report(
+            "stt_admission",
+            message=(
+                "Ignored a weak transcript interruption"
+                if decision.action == "drop"
+                else "Accepted a continued interruption"
+            ),
+            data={
+                "action": decision.action,
+                "reason": decision.reason,
+                "final": decision.final,
+                "assistantGeneration": decision.assistant_generation,
+            },
+        )
+
+    transcript_admission = TranscriptAdmissionProcessor(
+        assistant_activity,
+        hold_seconds=0.9,
+        on_decision=_report_admission,
+    )
     context_aggregator = _build_context_aggregator(session)
 
     # Periodic transcript flush: persists partial speech to session history
@@ -1712,13 +1753,15 @@ async def run_voice_session(
     # Say-filter: only text inside [[e:say]] ... [[/e:say]] is spoken. Placed
     # right before TTS (after the first-token tracker) so the tracker still
     # sees the full reply and never treats a no-say reply as an empty response.
-    say_filter = SayFilterProcessor()
+    say_filter = SayFilterProcessor(assistant_activity)
+    assistant_audio_activity = AssistantAudioActivityProcessor(assistant_activity)
 
     pipeline = Pipeline(
         [
             transport.input(),
             stt,
             noise_filter,
+            transcript_admission,
             phase_processor,
             transcript_flush,
             context_aggregator.user(),
@@ -1730,6 +1773,7 @@ async def run_voice_session(
             error_speaker,
             say_filter,
             tts,
+            assistant_audio_activity,
             transport.output(),
             context_aggregator.assistant(),
             context_reset,
@@ -1771,6 +1815,11 @@ async def run_voice_session(
     _patched = False
     for obs in task._observer._observers:
         if isinstance(obs, RTVIObserver):
+            # Raw STT frames are observed at their source before downstream
+            # filters run. Ignore those copies so only text accepted by the
+            # admission processor can reach the browser transcript.
+            obs.add_ignored_source(stt)
+            obs.add_ignored_source(noise_filter)
             async def _always_send(frame, _obs=obs):
                 await _obs._send_aggregated_llm_text(frame)
             obs._handle_aggregated_llm_text = _always_send

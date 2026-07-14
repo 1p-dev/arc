@@ -305,20 +305,17 @@ def build_stt_service(session: SessionDescriptor, config: AppConfig):
             # cut-off (2026-06-10). The turn-stop timeout in bot.py was
             # reduced by the same factor (0.8 -> 0.68).
             vad_silence_threshold_secs=1.02,
-            # ElevenLabs realtime VAD confidence for committing a transcription.
-            # Eased back 0.9 -> 0.6: noise rejection is now done UPSTREAM (the
-            # browser noise gate + auto-gain-off cut ambient before it is sent,
-            # and the Silero VAD's min_volume=0.8 energy gate handles the rest),
-            # so this gate no longer needs to be aggressive. Keeping it permissive
-            # means short/quiet commands like "hang up" still transcribe reliably
-            # instead of being double-gated. Raise it if background still commits.
-            vad_threshold=0.6,
+            # Reject marginal ambient/echo frames at the STT boundary. The
+            # browser volume gate cannot distinguish a nearby voice from the
+            # caller, and the context aggregator's Silero VAD runs after STT, so
+            # neither can prevent a false transcript from being emitted.
+            vad_threshold=0.85,
             # Min contiguous speech for a segment to commit. Lowered 300 -> 200:
-            # with vad_threshold raised to 0.8 fewer frames of a quick utterance
+            # with vad_threshold raised to 0.85 fewer frames of a quick utterance
             # clear the bar, so a fast "hang up" no longer accumulated 300ms and
             # sat as an interim transcript until later speech (operator: "if I say
             # it slowly it works"). 200ms lets a quick two-word command commit;
-            # the 0.8 threshold still gates ambient noise (it never clears the
+            # the 0.85 threshold still gates ambient noise (it never clears the
             # bar, regardless of how long it lasts).
             min_speech_duration_ms=200,
             min_silence_duration_ms=425,
