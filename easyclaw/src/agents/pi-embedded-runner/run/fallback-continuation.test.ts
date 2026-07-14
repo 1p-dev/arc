@@ -2,6 +2,7 @@ import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { SessionManager, type AgentSession } from "@mariozechner/pi-coding-agent";
 import { describe, expect, it, vi } from "vitest";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
+import { prepareSystemMessagesForModel } from "../../system-message-context.js";
 import {
   appendFallbackTransitionSystemEntry,
   continueFailedTurn,
@@ -142,7 +143,7 @@ describe("fallback continuation", () => {
     expect(entry).toMatchObject({
       role: "user",
       content:
-        "[system] Model fell back from xai/grok-4.5 to openai-codex/gpt-5.6-terra (model not found).",
+        "[system] Attempting model fallback from xai/grok-4.5 to openai-codex/gpt-5.6-terra (model not found).",
       timestamp: 3,
       idempotencyKey: "run-1:model-fallback",
       provenance: { kind: "internal_system" },
@@ -192,6 +193,25 @@ describe("fallback continuation", () => {
 
     expect(harness.replaceAgentMessages).toHaveBeenCalledWith([userMessage]);
     expect(harness.appendToTranscript).toHaveBeenCalledOnce();
+    expect(harness.continueRun).toHaveBeenCalledOnce();
+  });
+
+  it("continues after history sanitization removes private system metadata", async () => {
+    const harness = createHarness([userMessage, failedAssistant]);
+
+    appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-sanitized",
+      resumeFailedTurn: true,
+    });
+    const sanitized = prepareSystemMessagesForModel(harness.session.agent.state.messages);
+    expect(sanitized.at(-1)).not.toHaveProperty("openclawSystem");
+    harness.session.agent.replaceMessages(sanitized);
+
+    await continueFailedTurn(harness.session, "run-sanitized:model-fallback");
+
     expect(harness.continueRun).toHaveBeenCalledOnce();
   });
 

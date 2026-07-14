@@ -111,7 +111,7 @@ export function appendFallbackTransitionSystemEntry(params: {
   const entry = buildSystemEntryMessage({
     type: "model-fallback",
     severity: "warn",
-    text: `Model fell back from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
+    text: `Attempting model fallback from ${from} to ${to}${reason ? ` (${reason})` : ""}.`,
     rollupKey: `${transition.fromProvider}:model-fallback`,
     data: {
       fromProvider: transition.fromProvider,
@@ -143,11 +143,15 @@ export async function continueFailedTurn(
     session.agent.replaceMessages(messages.slice(0, -1));
     messages = session.agent.state.messages;
   }
+  // History sanitization removes openclawSystem before the provider seam but
+  // preserves the stable entry identity and internal-system provenance.
   const hasFallbackEntry = messages.some((message) => {
     const record = asMessageRecord(message);
+    const provenance = asMessageRecord(record?.provenance);
     return (
       record?.idempotencyKey === fallbackEntryIdempotencyKey &&
-      normalizeSystemEntryMeta(record.openclawSystem)?.type === "model-fallback"
+      record.role === "user" &&
+      provenance?.kind === "internal_system"
     );
   });
   if (!hasFallbackEntry || asMessageRecord(messages.at(-1))?.role === "assistant") {
