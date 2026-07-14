@@ -1,5 +1,4 @@
 import { Search, ChevronDown } from "lucide-react";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -22,6 +21,7 @@ import { useGatewayStatus } from "@/gateway/hooks";
 import { chatComposerDraftId } from "@/lib/composer-drafts";
 import type { AgentEntry } from "@/monitors/agents";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
+import { NewChatPageSkeleton } from "@/components/chat-home/NewChatPageSkeleton";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
 
 
@@ -1423,10 +1423,7 @@ export default function Dashboard() {
           placeholder={isForgeSession ? "Write to the forge..." : flowEditTarget ? "Edit this flow..." : `Ask ${name} something...`}
         />
       ) : agentsLoading ? (
-        <div className="flex flex-col items-center justify-center flex-1 gap-3">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-4 w-32" />
-        </div>
+        <NewChatPageSkeleton />
       ) : (
         <div className="flex items-center justify-center flex-1 text-sm text-muted-foreground">
           No agents available
