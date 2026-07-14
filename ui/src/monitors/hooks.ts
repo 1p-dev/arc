@@ -715,6 +715,23 @@ export function splitModelRef(ref: string | null | undefined): [string | null, s
 const singleModelCache = new Map<string, ModelChoice | null>();
 const singleModelInflight = new Map<string, Promise<ModelChoice | null>>();
 
+interface SingleModelLookupState {
+  key: string | null;
+  model: ModelChoice | null;
+  settled: boolean;
+}
+
+export interface SingleModelLookupResult {
+  model: ModelChoice | null;
+  settled: boolean;
+}
+
+function readSingleModelLookup(key: string | null): SingleModelLookupState {
+  if (!key) return { key, model: null, settled: true };
+  if (!singleModelCache.has(key)) return { key, model: null, settled: false };
+  return { key, model: singleModelCache.get(key) ?? null, settled: true };
+}
+
 function fetchSingleModel(gw: GatewayClient, provider: string, id: string): Promise<ModelChoice | null> {
   const key = `${provider}/${id}`;
   if (singleModelCache.has(key)) return Promise.resolve(singleModelCache.get(key) ?? null);
@@ -736,25 +753,62 @@ function fetchSingleModel(gw: GatewayClient, provider: string, id: string): Prom
   return p;
 }
 
+/** Resolve one model's metadata and expose whether the current key has settled. */
+export function useSingleModelLookup(
+  provider: string | null,
+  modelId: string | null,
+): SingleModelLookupResult {
+  const gw = useContext(GatewayContext);
+  const key = provider && modelId ? `${provider}/${modelId}` : null;
+  const [lookup, setLookup] = useState<SingleModelLookupState>(() => readSingleModelLookup(key));
+
+  // A model switch can change the lookup key without remounting this hook. Swap
+  // to the new key during render so metadata from the previous model cannot
+  // paint for one frame while the effect below starts its request.
+  const currentLookup = lookup.key === key ? lookup : readSingleModelLookup(key);
+  if (lookup.key !== key) setLookup(currentLookup);
+
+  useEffect(() => {
+    if (!key || !provider || !modelId) return;
+    let cancelled = false;
+
+    const resolve = () => {
+      if (singleModelCache.has(key)) {
+        const model = singleModelCache.get(key) ?? null;
+        setLookup((current) =>
+          current.key === key ? { key, model, settled: true } : current,
+        );
+        return;
+      }
+      if (gw.status !== "connected") return;
+      void fetchSingleModel(gw, provider, modelId).then((model) => {
+        if (cancelled) return;
+        setLookup((current) =>
+          current.key === key ? { key, model, settled: true } : current,
+        );
+      });
+    };
+
+    resolve();
+    const unsubscribe = gw.onStatus((status) => {
+      if (status === "connected") resolve();
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [gw, key, provider, modelId]);
+
+  return { model: currentLookup.model, settled: currentLookup.settled };
+}
+
 /**
  * Resolve ONE model's display metadata via the lightweight models.get RPC,
- * instead of pulling the full ~120 KB catalogue. For surfaces that only need the
- * current/selected model (composer model chip, context gauge). Deduped + cached
- * by provider/id. Returns null until resolved, on an unknown id, or on an older
- * gateway without models.get -- callers then fall back to the raw id for display.
+ * instead of pulling the full ~120 KB catalogue. For surfaces that only need
+ * the model row and do not need to distinguish loading from an unknown id.
  */
 export function useSingleModel(provider: string | null, modelId: string | null): ModelChoice | null {
-  const gw = useContext(GatewayContext);
-  const [model, setModel] = useState<ModelChoice | null>(
-    provider && modelId ? (singleModelCache.get(`${provider}/${modelId}`) ?? null) : null,
-  );
-  useEffect(() => {
-    if (!provider || !modelId || gw.status !== "connected") return;
-    let cancelled = false;
-    fetchSingleModel(gw, provider, modelId).then((m) => { if (!cancelled) setModel(m); });
-    return () => { cancelled = true; };
-  }, [gw, provider, modelId]);
-  return model;
+  return useSingleModelLookup(provider, modelId).model;
 }
 
 // --- Authoritative per-session context usage --------------------------------

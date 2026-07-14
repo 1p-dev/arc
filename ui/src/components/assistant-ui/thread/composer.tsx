@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { EffortMenu } from "@/components/chat/EffortMenu";
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
+import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
@@ -39,7 +40,7 @@ import {
 } from "@/lib/composer-drafts";
 import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
-import { useAgentSessions, useSingleModel, splitModelRef } from "@/monitors/hooks";
+import { useAgentSessions, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { CompactLayoutContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
@@ -605,7 +606,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // lookup -- the composer doesn't need the whole catalogue, only the current
   // model's window for the token-fit hint.
   const [fitProvider, fitModelId] = splitModelRef(chatModel?.activeModel ?? chatModel?.effectiveModel ?? null);
-  const activeModelForFit = useSingleModel(fitProvider, fitModelId);
+  const activeModelLookup = useSingleModelLookup(fitProvider, fitModelId);
+  const activeModelForFit = activeModelLookup.model;
+  const modelControlsReady =
+    chatModel?.modelReady === true && (!fitModelId || activeModelLookup.settled);
   const currentSessionTokens = useMemo(() => {
     if (!currentSessionRow) return undefined;
     const lastTurn = currentSessionRow.lastTurnPromptTokens ?? 0;
@@ -953,6 +957,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     mini level menu. Thin divider between the zones; the effort
                     zone renders nothing for models without a controllable
                     effort surface. */}
+                <ComposerModelControlsReveal ready={modelControlsReady}>
                 <div className="flex items-center shrink-0 min-w-0">
                   <ModelMenuPopover
                     currentSessionTokens={currentSessionTokens}
@@ -965,6 +970,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                   <EffortMenu />
                 </div>
                 {!hideAttachments && <ComposerAddAttachmentButton />}
+                </ComposerModelControlsReveal>
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <ContextUsageIndicator
