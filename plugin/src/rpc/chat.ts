@@ -88,12 +88,17 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
     }
 
     try {
+      const { agentId, sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
       let finalMessage = message;
       let effectiveDisplayText = displayText;
       if (role === "user") {
         const extracted = extractAttachmentManifestFromText(message);
         if (extracted.attachments.length > 0) {
-          const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, api.logger);
+          const transcripts = await transcribeAudioAttachmentRefs(extracted.attachments, {
+            config: api.config ?? {},
+            agentId,
+            logger: api.logger,
+          });
           if (transcripts.length > 0) {
             const cleanedText = extracted.text
               .replace(/^\[Audio message\]\s*/i, "")
@@ -109,7 +114,6 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         }
       }
 
-      const { agentId, sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
       const timestamp = Date.now();
       // Append through the gateway's own pi (plugin-sdk seam) rather than a
       // plugin-bundled copy of pi-coding-agent — one canonical SessionManager,

@@ -14,6 +14,9 @@ export interface ChatAttachmentRef {
   fileName: string;
   mimeType: string;
   size: number;
+  /** Transport marker for microphone recordings. The attachment skill ignores
+   *  these once the recording has been transcribed into the user turn. */
+  origin?: "voice-recorder";
 }
 
 interface UploadProgressInfo {
@@ -520,6 +523,7 @@ export function extractAttachmentManifest(text: string): {
               fileName: ref.fileName,
               mimeType: ref.mimeType,
               size: ref.size,
+              ...(ref.origin === "voice-recorder" ? { origin: ref.origin } : {}),
             });
           }
         }

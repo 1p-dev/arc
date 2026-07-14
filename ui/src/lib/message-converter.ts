@@ -36,6 +36,8 @@ export type RawChatMessage = {
   content: string | ChatContentBlock[];
   createdAt?: Date;
   timestamp?: string | number;
+  /** Optimistic-only state for voice recordings awaiting gateway transcription. */
+  voiceTranscriptionPending?: boolean;
   /** Stable message identity used for merge-by-ID in useChatSync.
    *  Server messages derive this from `__openclaw.id` or `__openclaw.seq`.
    *  Optimistic (client-side) messages use a client-generated UUID. */
@@ -581,7 +583,16 @@ type FilePart = {
   readonly path?: string;
   readonly size?: number;
 };
-type AudioPart = { readonly type: "audio"; readonly url: string };
+type AudioPart = {
+  readonly type: "audio";
+  readonly url: string;
+  readonly filename?: string;
+  readonly mimeType?: string;
+  readonly workspaceId?: string;
+  readonly path?: string;
+  readonly size?: number;
+  readonly origin?: "voice-recorder";
+};
 type ReasoningPart = { readonly type: "reasoning"; readonly text: string };
 type ToolCallPart = {
   readonly type: "tool-call";
@@ -832,7 +843,16 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
     } else if (block.type === "audio") {
       const url = extractAudioUrl(block);
       if (url) {
-        parts.push({ type: "audio", url });
+        parts.push({
+          type: "audio",
+          url,
+          filename: typeof block.fileName === "string" ? block.fileName : undefined,
+          mimeType: typeof block.mimeType === "string" ? block.mimeType : undefined,
+          workspaceId: typeof block.workspaceId === "string" ? block.workspaceId : undefined,
+          path: typeof block.path === "string" ? block.path : undefined,
+          size: typeof block.size === "number" ? block.size : undefined,
+          origin: block.origin === "voice-recorder" ? "voice-recorder" : undefined,
+        });
       }
     } else if (block.type === "file") {
       const url = extractFileUrl(block);
@@ -1147,26 +1167,35 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
     if (seqs?.length) userCustom.transcriptSeqs = seqs;
     if (msg.interSession) userCustom.interSession = msg.interSession;
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
+    if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
     const metadata = Object.keys(userCustom).length > 0 ? { custom: userCustom } : undefined;
     if (typeof msg.content === "string") {
       if (!msg.content) return null;
-      // Strip the <chat-attachments> manifest and render its file/clipboard
-      // cards synchronously from the first paint. Without this the manifest
-      // shows raw (or the message shows text-only) until the async
-      // injectPersistedAttachments lands and the card pops in -- the "starts
-      // raw, then settles" jump. The signed download URL still fills in via
-      // injection later; the card height is identical with or without it, so
-      // no layout shift. Images/audio need a resolvable src to render, so they
-      // keep coming through injection (their refs stay stripped from display).
+      // Strip the <chat-attachments> manifest and reserve file/audio cards on
+      // the first paint. The async attachment pass supplies signed URLs later,
+      // while these stable placeholders prevent the controls from popping in.
       const { text: strippedText, attachments } = extractAttachmentManifest(msg.content);
       const displayText = cleanUserDisplayText(strippedText);
-      const fileRefs = attachments.filter(
-        (a) => !a.mimeType.startsWith("image/") && !a.mimeType.startsWith("audio/"),
+      const displayRefs = attachments.filter((attachment) =>
+        !attachment.mimeType.startsWith("image/"),
       );
-      if (fileRefs.length > 0) {
+      if (displayRefs.length > 0) {
         const parts: ContentPart[] = [];
         if (displayText.trim()) parts.push({ type: "text", text: displayText });
-        for (const ref of fileRefs) {
+        for (const ref of displayRefs) {
+          if (ref.mimeType.startsWith("audio/")) {
+            parts.push({
+              type: "audio",
+              url: "",
+              filename: ref.fileName,
+              mimeType: ref.mimeType,
+              workspaceId: ref.workspaceId,
+              path: ref.path,
+              size: ref.size,
+              origin: ref.origin,
+            });
+            continue;
+          }
           parts.push({
             type: "file",
             data: "",

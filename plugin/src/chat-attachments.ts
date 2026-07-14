@@ -1,8 +1,8 @@
 /**
  * Helpers for the `chat.appendMessage` gateway path: locating/creating
  * the target session file, encoding/decoding the attachment manifest
- * embedded in the message text, and transcribing audio attachments via
- * Groq Whisper when a key is configured.
+ * embedded in the message text, and transcribing audio attachments through
+ * EasyClaw's shared media-understanding service.
  */
 
 import { randomUUID } from "crypto";
@@ -16,6 +16,8 @@ import {
 } from "./tools/debug-utils.js";
 import { workspaceGet } from "./tools/workspace-manager.js";
 import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
+import { resolveAgentDir } from "openclaw/plugin-sdk/agent-runtime";
+import { transcribeAudioFile } from "openclaw/plugin-sdk/media-understanding-runtime";
 
 export type ChatAppendRole = "user" | "assistant";
 
@@ -25,6 +27,7 @@ export type ChatAttachmentManifestRef = {
   fileName: string;
   mimeType: string;
   size: number;
+  origin?: "voice-recorder";
 };
 
 const CHAT_ATTACHMENT_MANIFEST_START = "<chat-attachments>";
@@ -135,6 +138,7 @@ export function extractAttachmentManifestFromText(text: string): {
               fileName: ref.fileName,
               mimeType: ref.mimeType,
               size: ref.size,
+              ...(ref.origin === "voice-recorder" ? { origin: ref.origin } : {}),
             });
           }
         }
@@ -151,12 +155,14 @@ export function extractAttachmentManifestFromText(text: string): {
 
 export async function transcribeAudioAttachmentRefs(
   refs: readonly ChatAttachmentManifestRef[],
-  logger?: { info?: (msg: string) => void; warn?: (msg: string) => void },
+  options: {
+    config: Parameters<typeof transcribeAudioFile>[0]["cfg"];
+    agentId: string;
+    logger?: { info?: (msg: string) => void; warn?: (msg: string) => void };
+  },
 ): Promise<string[]> {
-  const groqKey = process.env.GROQ_API_KEY;
-  if (!groqKey) return [];
-
   const transcripts: string[] = [];
+  let agentDir: string | undefined;
   for (const ref of refs) {
     if (!ref.mimeType.startsWith("audio/")) continue;
     try {
@@ -169,38 +175,25 @@ export async function transcribeAudioAttachmentRefs(
         absolute === workspaceRoot
         || absolute.startsWith(`${workspaceRoot}${nodePath.sep}`);
       if (!inWorkspace) {
-        logger?.warn?.(`chat.appendMessage: rejected out-of-workspace audio path (${ref.path})`);
+        options.logger?.warn?.(`chat.appendMessage: rejected out-of-workspace audio path (${ref.path})`);
         continue;
       }
 
-      const audioBuffer = await fs.readFile(absolute);
-      const audioBlob = new Blob([audioBuffer], { type: ref.mimeType || "audio/webm" });
-      const form = new FormData();
-      form.append("file", audioBlob, ref.fileName || "recording.webm");
-      form.append("model", "whisper-large-v3-turbo");
-
-      const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${groqKey}` },
-        body: form,
+      agentDir ??= resolveAgentDir(options.config, options.agentId);
+      const result = await transcribeAudioFile({
+        filePath: absolute,
+        cfg: options.config,
+        agentDir,
+        mime: ref.mimeType || "audio/webm",
       });
-      if (!response.ok) {
-        const errorText = await response.text().catch(() => "unknown");
-        logger?.warn?.(
-          `chat.appendMessage: audio transcription failed (${response.status}): ${errorText.slice(0, 200)}`,
-        );
-        continue;
-      }
-
-      const payload = (await response.json()) as { text?: string };
-      const transcript = typeof payload.text === "string" ? payload.text.trim() : "";
+      const transcript = result.text?.trim() ?? "";
       if (!transcript) continue;
       transcripts.push(transcript);
-      logger?.info?.(
+      options.logger?.info?.(
         `chat.appendMessage: transcribed audio attachment ${ref.fileName} -> ${transcript.length} chars`,
       );
     } catch (error) {
-      logger?.warn?.(`chat.appendMessage: audio transcription error: ${String(error)}`);
+      options.logger?.warn?.(`chat.appendMessage: audio transcription error: ${String(error)}`);
     }
   }
   return transcripts;

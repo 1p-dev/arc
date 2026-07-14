@@ -362,32 +362,11 @@ export const agentHandlers: GatewayRequestHandlers = {
       return;
     }
     const rawAttachments = normalizeRpcAttachmentsToChatAttachments(request.attachments);
+    let message = (request.message ?? "").trim();
+    let normalizedAttachments = rawAttachments;
+    let images: Array<{ type: "image"; data: string; mimeType: string }> = [];
     const requestedBestEffortDeliver =
       typeof request.bestEffortDeliver === "boolean" ? request.bestEffortDeliver : undefined;
-
-    // Transcribe audio attachments before parsing (images pass through).
-    const audioResult = await transcribeAudioAttachments({
-      message: (request.message ?? "").trim(),
-      attachments: rawAttachments,
-      log: context.logGateway,
-    });
-    let message = audioResult.message;
-    const normalizedAttachments = audioResult.nonAudioAttachments;
-
-    let images: Array<{ type: "image"; data: string; mimeType: string }> = [];
-    if (normalizedAttachments.length > 0) {
-      try {
-        const parsed = await parseMessageWithAttachments(message, normalizedAttachments, {
-          maxBytes: 5_000_000,
-          log: context.logGateway,
-        });
-        message = parsed.message.trim();
-        images = parsed.images;
-      } catch (err) {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
-        return;
-      }
-    }
 
     const isKnownGatewayChannel = (value: string): boolean => isGatewayMessageChannel(value);
     const channelHints = [request.channel, request.replyChannel]
@@ -464,6 +443,35 @@ export const agentHandlers: GatewayRequestHandlers = {
         return;
       }
     }
+
+    // Webchat recordings arrive as base64 RPC attachments. Route them through
+    // the same provider-aware media-understanding service used by channels and
+    // extensions, then let the ordinary attachment parser handle images.
+    const transcriptionAgentId = agentId ?? resolveAgentIdFromSessionKey(requestedSessionKey);
+    const audioResult = await transcribeAudioAttachments({
+      message,
+      attachments: rawAttachments,
+      cfg,
+      agentId: transcriptionAgentId,
+      log: context.logGateway,
+    });
+    message = audioResult.message;
+    normalizedAttachments = audioResult.nonAudioAttachments;
+
+    if (normalizedAttachments.length > 0) {
+      try {
+        const parsed = await parseMessageWithAttachments(message, normalizedAttachments, {
+          maxBytes: 5_000_000,
+          log: context.logGateway,
+        });
+        message = parsed.message.trim();
+        images = parsed.images;
+      } catch (err) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, String(err)));
+        return;
+      }
+    }
+
     let resolvedSessionId = request.sessionId?.trim() || undefined;
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;

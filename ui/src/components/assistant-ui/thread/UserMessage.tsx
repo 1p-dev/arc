@@ -65,6 +65,9 @@ export const UserMessage = memo(function UserMessage() {
   const rawText = typeof message.content === "string"
     ? message.content
     : extractMessageText(getUserContentParts(message.content));
+  const voiceTranscriptionPending = (
+    message.metadata?.custom as Record<string, unknown> | undefined
+  )?.voiceTranscriptionPending === true;
 
   // Hoisted ABOVE the early-return cascade so the hook fires
   // unconditionally on every render (Rules of Hooks). The same parsed
@@ -389,7 +392,11 @@ export const UserMessage = memo(function UserMessage() {
                 />
               ))}
               {audioUrls.map((url, index) => (
-                <AudioMessagePart key={`audio-${index}`} url={url} />
+                <AudioMessagePart
+                  key={`audio-${index}`}
+                  url={url || undefined}
+                  pendingTranscription={voiceTranscriptionPending}
+                />
               ))}
             </div>
           )}
@@ -436,7 +443,11 @@ export const UserMessage = memo(function UserMessage() {
           {audioUrls.length > 0 && (
             <div className={`${hasText ? "mt-2" : ""} space-y-2`}>
               {audioUrls.map((url, index) => (
-                <AudioMessagePart key={`audio-${index}`} url={url} />
+                <AudioMessagePart
+                  key={`audio-${index}`}
+                  url={url || undefined}
+                  pendingTranscription={voiceTranscriptionPending}
+                />
               ))}
             </div>
           )}
@@ -469,32 +480,22 @@ export const UserMessage = memo(function UserMessage() {
           <span className="text-[11px] italic truncate min-w-0">&ldquo;{interruptedAt}&rdquo;</span>
         </div>
       )}
-      {/* Voice note with a transcript: render the transcript as a caption tab
-          on the audio bubble instead of as a separate text block above it.
-          The captioned figure provides its own frame, so skip the muted
-          bubble (otherwise we double-frame and it shrinks to short captions). */}
-      {audioUrls.length > 0 && hasText && !interruptedAt ? (
-        <div className="mt-2 max-w-[95vw] sm:max-w-[80%]">
-          {audioUrls.map((url, i) => (
-            <div key={i} className={i === 0 ? "" : "mt-2"}>
-              <AudioMessagePart url={url} caption={i === 0 ? textContent : undefined} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div
-          className="mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
-        >
-          {interruptedAt ? (
-            <SmartText text={textContent} />
-          ) : (
-            <MessagePrimitive.Content components={smartTextComponents} />
-          )}
-          {audioUrls.map((url, i) => (
-            <AudioMessagePart key={i} url={url} />
-          ))}
-        </div>
-      )}
+      <div
+        className="mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
+      >
+        {interruptedAt ? (
+          <SmartText text={textContent} />
+        ) : (
+          <MessagePrimitive.Content components={smartTextComponents} />
+        )}
+        {audioUrls.map((url, i) => (
+          <AudioMessagePart
+            key={i}
+            url={url || undefined}
+            pendingTranscription={voiceTranscriptionPending}
+          />
+        ))}
+      </div>
       <span className="flex h-[30px] items-center gap-2 mt-1">
         <span className="text-xs text-muted-foreground">
           <MessageTime date={message.createdAt} />

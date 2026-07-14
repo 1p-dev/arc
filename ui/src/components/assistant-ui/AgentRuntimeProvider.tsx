@@ -835,6 +835,7 @@ export function AgentRuntimeProvider({
         },
         signal: uploadAbort.signal,
       });
+      const voiceRef: ChatAttachmentRef = { ...ref, origin: "voice-recorder" };
       const url = await buildSignedWorkspaceFileUrl(gateway, ref, {
         fileName: ref.fileName,
       });
@@ -849,9 +850,10 @@ export function AgentRuntimeProvider({
         path: ref.path,
         size: ref.size,
         url,
+        origin: "voice-recorder",
       };
       await sendMessage(
-        appendAttachmentManifest("", [ref]),
+        appendAttachmentManifest("", [voiceRef]),
         undefined,
         [attachment],
         "",
@@ -892,11 +894,12 @@ export function AgentRuntimeProvider({
         mimeType,
         file: blob,
       });
+      const voiceRef: ChatAttachmentRef = { ...ref, origin: "voice-recorder" };
 
       const res = await gateway.request("chat.appendMessage", {
         sessionKey: effectiveKey,
         role: "user",
-        message: appendAttachmentManifest("", [ref]),
+        message: appendAttachmentManifest("", [voiceRef]),
         displayText: "Voice note",
         idempotencyKey: `audio-chunk:${fileName}`,
       });

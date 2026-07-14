@@ -127,6 +127,8 @@ export interface RpcAttachment {
   path?: string;
   size?: number;
   url?: string;
+  /** Identifies recordings whose transcript is produced by the voice-send pipeline. */
+  origin?: "voice-recorder";
 }
 
 interface PendingSend {
@@ -1384,6 +1386,7 @@ function buildAttachmentContentBlock(
       size: ref.size,
       workspaceId: ref.workspaceId,
       path: ref.path,
+      origin: ref.origin,
     } as ChatContentBlock;
   }
 
@@ -1428,6 +1431,7 @@ function buildOptimisticUserMessage(
           size: att.size,
           workspaceId: att.workspaceId,
           path: att.path,
+          origin: att.origin,
         } as ChatContentBlock);
       } else if (att.content) {
         blocks.push({
@@ -1469,6 +1473,7 @@ function buildOptimisticUserMessage(
           size: att.size,
           workspaceId: att.workspaceId,
           path: att.path,
+          origin: att.origin,
         } as ChatContentBlock);
       }
       continue;
@@ -1492,6 +1497,9 @@ function buildOptimisticUserMessage(
     role: "user",
     content: blocks.length > 0 ? blocks : text,
     createdAt: new Date(),
+    voiceTranscriptionPending: attachments.some(
+      (attachment) => attachment.origin === "voice-recorder",
+    ),
   };
 }
 

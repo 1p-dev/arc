@@ -1,10 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 /**
- * Persistent HTML5 audio controls for operator notes and assistant voice replies.
+ * Persistent HTML5 audio controls for operator recordings and assistant voice replies.
  *
  * Used in two directions:
- *  - **Operator voice attachments** (AudioMessagePart) -- transcript from
- *    Groq Whisper renders as the caption, dark zinc tab.
+ *  - **Operator voice attachments** (AudioMessagePart) use the same compact
+ *    controls beneath the ordinary user transcript bubble.
  *  - **Assistant inline TTS replies** (`audio_say` via InlineWorkspaceMedia)
  *    use a compact speaker button, with the native controls behind an inline
  *    disclosure. Spoken text is rendered as ordinary message text.
@@ -24,7 +24,7 @@
  */
 
 import { forwardRef, memo, useCallback, useId, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Volume2 } from "lucide-react";
+import { ChevronDown, Loader2, Volume2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
 import { cn } from "@/lib/utils";
@@ -178,10 +178,11 @@ interface CompactAudioProps {
   src?: string;
   caption?: string;
   variant?: CompactAudioVariant;
+  pendingTranscription?: boolean;
 }
 
 export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>(
-  function CompactAudio({ src, caption, variant = "operator" }, ref) {
+  function CompactAudio({ src, variant = "operator", pendingTranscription = false }, ref) {
     bumpRender("CompactAudio");
 
     const containerRef = useRef<HTMLSpanElement>(null);
@@ -191,7 +192,7 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
     useAttachPersistentAudio(containerRef, src);
 
     useLayoutEffect(() => {
-      if (variant !== "assistant" || !src) return;
+      if (!src) return;
       const el = getOrCreatePersistentAudio(src);
       const handlePlay = () => setPlayingSrc(src);
       const handleStop = () => {
@@ -206,7 +207,7 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
         el.removeEventListener("pause", handleStop);
         el.removeEventListener("ended", handleStop);
       };
-    }, [src, variant]);
+    }, [src]);
 
     const isPlaying = Boolean(src && playingSrc === src);
     const togglePlayback = useCallback(() => {
@@ -244,118 +245,90 @@ export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>
       };
     }, [ref, src]);
 
-    if (variant === "assistant") {
-      return (
-        <span
-          className={cn(
-            "not-prose my-1 inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-1 rounded-xl border border-border bg-muted/40 py-0",
-            controlsOpen && "w-full max-w-[320px]",
-          )}
-          role="group"
-          aria-label="voice reply"
-          aria-busy={src ? undefined : true}
-        >
-          <Button
-            type="button"
-            size="icon"
-            variant={isPlaying ? "secondary" : "ghost"}
-            className={cn(
-              "h-11 w-11 shrink-0 [&_svg]:size-5",
-              isPlaying && "voice-playback-active",
-            )}
-            disabled={!src}
-            aria-label={isPlaying ? "Pause voice reply" : "Play voice reply"}
-            aria-pressed={isPlaying}
-            title={isPlaying ? "Pause voice reply" : "Play voice reply"}
-            onClick={togglePlayback}
-          >
-            <Volume2 aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="h-11 w-11 shrink-0 [&_svg]:size-5"
-            disabled={!src}
-            aria-label={controlsOpen ? "Hide playback controls" : "Show playback controls"}
-            aria-expanded={controlsOpen}
-            aria-controls={controlsId}
-            title={controlsOpen ? "Hide playback controls" : "Show playback controls"}
-            onClick={() => setControlsOpen((open) => !open)}
-          >
-            <ChevronDown
-              aria-hidden="true"
-              className={cn(controlsOpen && "rotate-180")}
-            />
-          </Button>
-          <span
-            id={controlsId}
-            ref={containerRef}
-            className={cn(
-              "h-10 w-full basis-full overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800",
-              controlsOpen ? "block" : "hidden",
-            )}
-            aria-hidden={!controlsOpen}
-          />
-        </span>
-      );
-    }
-
-    const audioSlot = (
-      <span
-        ref={containerRef}
-        className="block h-10 w-full bg-zinc-100 dark:bg-zinc-800"
-        aria-label={src ? undefined : "loading audio"}
-        aria-busy={src ? undefined : true}
-      />
-    );
-
-    if (!caption) {
-      return (
-        <span className="not-prose my-1 block h-10 min-w-[260px] max-w-[320px] overflow-hidden rounded-xl">
-          {audioSlot}
-        </span>
-      );
-    }
-
-    const transcript = (
-      <span
-        className="block bg-zinc-900 px-3 py-2 text-xs italic leading-snug !text-white dark:bg-zinc-800"
-      >
-        {caption}
-      </span>
-    );
-
+    const subject = variant === "operator" ? "voice recording" : "voice reply";
+    const playbackLabel = `${isPlaying ? "Pause" : "Play"} ${subject}`;
     return (
-      // We use spans (not figure/figcaption) because the assistant's audio
-      // markdown can render inside a ReactMarkdown <p>, and <figure>/<div>
-      // as a descendant of <p> trips React's validateDOMNesting warning
-      // (which can cause hydration mismatches and silent remounts).
-      //
-      // bg-zinc-100 matches Chrome's native <audio controls> panel colour
-      // so the rounded pill doesn't show a silhouette against a different-
-      // coloured frame; dark mode mirrors with zinc-800.
       <span
-        className="not-prose my-3 block w-full min-w-[260px] max-w-[320px] overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800"
+        className={cn(
+          "not-prose my-1 inline-flex max-w-full flex-wrap items-center gap-x-1 gap-y-1 rounded-xl border border-border bg-muted/40 py-0",
+          controlsOpen && "w-full max-w-[320px]",
+        )}
         role="group"
-        aria-label="audio with transcript"
-        aria-busy={src ? undefined : true}
+        aria-label={subject}
+        aria-busy={pendingTranscription || !src ? true : undefined}
       >
-        {audioSlot}
-        {transcript}
+        <Button
+          type="button"
+          size="icon"
+          variant={isPlaying ? "secondary" : "ghost"}
+          className={cn(
+            "h-11 w-11 shrink-0 [&_svg]:size-5",
+            isPlaying && "voice-playback-active",
+          )}
+          disabled={!src}
+          aria-label={playbackLabel}
+          aria-pressed={isPlaying}
+          title={playbackLabel}
+          onClick={togglePlayback}
+        >
+          <Volume2 aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="h-11 w-11 shrink-0 [&_svg]:size-5"
+          disabled={!src}
+          aria-label={controlsOpen ? "Hide playback controls" : "Show playback controls"}
+          aria-expanded={controlsOpen}
+          aria-controls={controlsId}
+          title={controlsOpen ? "Hide playback controls" : "Show playback controls"}
+          onClick={() => setControlsOpen((open) => !open)}
+        >
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(controlsOpen && "rotate-180")}
+          />
+        </Button>
+        {pendingTranscription && (
+          <span
+            className="flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground"
+            role="status"
+            aria-label="Transcribing voice recording"
+          >
+            <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
+          </span>
+        )}
+        <span
+          id={controlsId}
+          ref={containerRef}
+          className={cn(
+            "h-10 w-full basis-full overflow-hidden rounded-xl bg-zinc-100 dark:bg-zinc-800",
+            controlsOpen ? "block" : "hidden",
+          )}
+          aria-hidden={!controlsOpen}
+        />
       </span>
     );
   },
 ));
 
 interface AudioMessagePartProps {
-  url: string;
-  /** Optional transcript / label rendered as a dark caption tab beneath the player. */
+  url?: string;
+  /** Retained for callers migrating from the former captioned player. */
   caption?: string;
+  pendingTranscription?: boolean;
 }
 
-/** Operator voice attachment renderer -- thin wrapper around CompactAudio
+/** Operator voice attachment renderer, a thin wrapper around CompactAudio
  *  pinned to the operator variant. */
-export function AudioMessagePart({ url, caption }: AudioMessagePartProps) {
-  return <CompactAudio src={url} caption={caption} variant="operator" />;
+export function AudioMessagePart({ url, caption, pendingTranscription }: AudioMessagePartProps) {
+  return (
+    <CompactAudio
+      src={url}
+      caption={caption}
+      variant="operator"
+      pendingTranscription={pendingTranscription}
+    />
+  );
 }

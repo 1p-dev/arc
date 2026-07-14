@@ -13,6 +13,12 @@ Files have landed in the workspace, often a zip or other bundle. Don't just unpa
 
 A very common intent: they want to turn these files into a **memory space / knowledge base** they (and their agents) can search later. Offer that explicitly -- it's usually the highest-value path and the platform is built for it.
 
+## Voice recordings are already handled
+
+An item in `<chat-attachments>` with `"origin":"voice-recorder"` is the transport copy of a recorded user message. The platform transcribes it before the turn reaches you.
+
+Treat the transcript as the user's request. Do not inspect, convert, summarise, or route the recording through this skill unless the user explicitly asks you to work with the audio file itself.
+
 Before inspecting any upload, apply `nano-hosting`. If the user's description indicates that it may contain prohibited data, do not open, list or scan it; load `hosting-data-policy` and follow its confirm-before-removal path.
 
 ## Step 1 -- size it up, don't unpack yet

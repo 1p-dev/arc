@@ -792,3 +792,55 @@ describe("message-converter user command display cleaning", () => {
     expect(out[0].content).toBe("hello there");
   });
 });
+
+describe("message-converter voice recording state", () => {
+  it("carries the optimistic transcription state into message metadata", () => {
+    const out = convertToThreadMessages([
+      {
+        role: "user",
+        content: [{ type: "audio", url: "blob:https://easy.test/voice" }],
+        messageId: "client:voice-1",
+        voiceTranscriptionPending: true,
+      },
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].metadata?.custom).toMatchObject({ voiceTranscriptionPending: true });
+  });
+
+  it("reserves an audio part from the persisted manifest while its URL is signed", () => {
+    const manifest = JSON.stringify([
+      {
+        workspaceId: "agent-workspace",
+        path: "attachments/2026/jul/14/recording.webm",
+        fileName: "recording.webm",
+        mimeType: "audio/webm",
+        size: 4_096,
+        origin: "voice-recorder",
+      },
+    ]);
+    const out = convertToThreadMessages([
+      {
+        role: "user",
+        content: `The transcribed words.\n\n<chat-attachments>${manifest}</chat-attachments>`,
+        messageId: "voice-2",
+        transcriptSeqs: [42],
+      },
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].content).toEqual([
+      { type: "text", text: "The transcribed words." },
+      {
+        type: "audio",
+        url: "",
+        filename: "recording.webm",
+        mimeType: "audio/webm",
+        workspaceId: "agent-workspace",
+        path: "attachments/2026/jul/14/recording.webm",
+        size: 4_096,
+        origin: "voice-recorder",
+      },
+    ]);
+  });
+});

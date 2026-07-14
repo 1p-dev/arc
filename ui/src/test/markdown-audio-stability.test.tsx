@@ -132,17 +132,37 @@ describe("assistant audio rendering", () => {
     expect(container.querySelector("audio")).not.toBeNull();
   });
 
-  it("keeps operator voice-note transcripts below their native player", () => {
-    const { container } = render(
+  it("uses the compact player for operator recordings and drops the pending spinner", () => {
+    const { container, rerender } = render(
       <CompactAudio
         src="https://media.example.test/operator.mp3"
-        caption="Operator transcript."
+        variant="operator"
+        pendingTranscription
+      />,
+    );
+
+    const frame = screen.getByRole("group", { name: "voice recording" });
+    expect(screen.getByRole("button", { name: "Play voice recording" })).toHaveClass(
+      "h-11",
+      "w-11",
+    );
+    expect(screen.getByRole("button", { name: "Show playback controls" })).toHaveClass(
+      "h-11",
+      "w-11",
+    );
+    expect(screen.getByRole("status", { name: "Transcribing voice recording" })).toBeVisible();
+    expect(frame.querySelectorAll("button")).toHaveLength(2);
+    expect(container.querySelector("audio")).not.toBeNull();
+
+    rerender(
+      <CompactAudio
+        src="https://media.example.test/operator.mp3"
         variant="operator"
       />,
     );
 
-    const frame = screen.getByRole("group", { name: "audio with transcript" });
-    expect(frame.firstElementChild).toContainElement(container.querySelector("audio"));
-    expect(frame.lastElementChild).toHaveTextContent("Operator transcript.");
+    expect(screen.getByRole("group", { name: "voice recording" })).toBe(frame);
+    expect(screen.queryByRole("status", { name: "Transcribing voice recording" })).toBeNull();
+    expect(frame.querySelectorAll("button")).toHaveLength(2);
   });
 });
