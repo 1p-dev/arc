@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { ThreadPrimitive, ComposerPrimitive, useMessage } from "@assistant-ui/react";
 import { useAuiState } from "@assistant-ui/store";
-import { ArrowDown, Loader2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/hooks/useNow";
 import VoiceOrb from "@/components/voice/VoiceOrb";
@@ -19,6 +19,12 @@ import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { SystemMessage } from "./SystemMessage";
+import {
+  deriveThreadNavigationVisibility,
+  findThreadMessageElement,
+  getThreadMessageScrollTop,
+  type ThreadNavigationVisibility,
+} from "./thread-navigation";
 
 /** Entrance bounce for genuinely-new messages. Gating on message recency
  *  (createdAt within ~2.5s of mount) -- not a global "live" flag -- means the
@@ -247,24 +253,26 @@ function NowProvider({ children }: { children: ReactNode }) {
   return <NowContext.Provider value={now}>{children}</NowContext.Provider>;
 }
 
-/** Floating jump-to-bottom affordance above the composer, shown whenever the
- *  operator is scrolled clear of the bottom (~20% of a screen). One slot, two
- *  labels: "New messages" when content has arrived/grown below since they left
- *  the bottom, otherwise "Scroll to end" (just reading back through history).
- *  Clicking jumps to the bottom with an instant scroll so assistant-ui re-pins
- *  and follows the stream. Driven off the viewport DOM node, not assistant-ui
+/** Contextual thread navigation above the composer. "Start of reply" appears
+ *  only while the operator is part-way through the latest long assistant
+ *  reply. The existing jump-to-bottom control appears whenever they are clear
+ *  of the bottom. Both are driven by viewport geometry, not assistant-ui
  *  internals. */
-function ScrollToBottomPill({
+function ThreadNavigationPills({
   viewportRef,
   contentRef,
-  onJump,
+  latestAssistantMessageId,
+  onJumpToBottom,
+  onJumpToReplyStart,
 }: {
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
+  latestAssistantMessageId: string | null;
   /** Shared engage-and-hold jump (same as the composer's on-send scroll): a
    *  plain one-shot scrollTo lands short while content is still settling and
    *  strands the operator above the bottom with the latch stuck released. */
-  onJump: () => void;
+  onJumpToBottom: () => void;
+  onJumpToReplyStart: () => void;
 }) {
   // Identity of the newest message, keyed by its timestamp. The window is
   // end-anchored, so the last message is always the newest; its createdAt is
@@ -280,22 +288,50 @@ function ScrollToBottomPill({
   });
   const isRunning = useAuiState((s) => s.thread.isRunning);
 
-  const [nearBottom, setNearBottom] = useState(true);
+  const [visibility, setVisibility] = useState<ThreadNavigationVisibility>({
+    nearBottom: true,
+    startOfReplyVisible: false,
+  });
   const seenKeyRef = useRef(newestKey);
 
-  // Pure geometry for show/hide: counts as "following" within the same band as
-  // the scroll lock (SCROLL_LOCK_FRACTION of the content height), so the pill is
-  // hidden exactly while the lock is still pulling new content to the bottom.
   // Recompute on scroll and on resize of EITHER the content (a reply growing, or
-  // history loading in, fires no scroll event) OR the viewport's own box -- the
-  // composer expanding/collapsing (multi-row growth, the queued-draft chip,
-  // attachments) shrinks the viewport's clientHeight with no scroll event, which
-  // otherwise leaves this judgement stale and the pill flickers / "keeps missing".
+  // history loading in, fires no scroll event) OR the viewport's own box. Keep
+  // only the two derived booleans in React state so routine scroll events that
+  // do not cross a visibility boundary do not trigger a render.
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
-    const update = () =>
-      setNearBottom(el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_LOCK_PX);
+    let replyElement = latestAssistantMessageId
+      ? findThreadMessageElement(el, latestAssistantMessageId)
+      : null;
+    const update = () => {
+      if (
+        latestAssistantMessageId &&
+        (!replyElement?.isConnected || replyElement.dataset.messageId !== latestAssistantMessageId)
+      ) {
+        replyElement = findThreadMessageElement(el, latestAssistantMessageId);
+      }
+      const viewportRect = el.getBoundingClientRect();
+      const replyRect = replyElement?.getBoundingClientRect();
+      const next = deriveThreadNavigationVisibility(
+        {
+          scrollTop: el.scrollTop,
+          scrollHeight: el.scrollHeight,
+          viewportTop: viewportRect.top,
+          viewportHeight: el.clientHeight,
+          replyTop: replyRect?.top ?? null,
+          replyBottom: replyRect?.bottom ?? null,
+          replyHeight: replyRect?.height ?? null,
+        },
+        SCROLL_LOCK_PX,
+      );
+      setVisibility((current) =>
+        current.nearBottom === next.nearBottom &&
+        current.startOfReplyVisible === next.startOfReplyVisible
+          ? current
+          : next,
+      );
+    };
     update();
     el.addEventListener("scroll", update, { passive: true });
     const ro = new ResizeObserver(update);
@@ -305,14 +341,14 @@ function ScrollToBottomPill({
       el.removeEventListener("scroll", update);
       ro.disconnect();
     };
-  }, [viewportRef, contentRef]);
+  }, [viewportRef, contentRef, latestAssistantMessageId]);
 
   // While at the bottom, the newest message counts as seen.
   useEffect(() => {
-    if (nearBottom) seenKeyRef.current = newestKey;
-  }, [nearBottom, newestKey]);
+    if (visibility.nearBottom) seenKeyRef.current = newestKey;
+  }, [visibility.nearBottom, newestKey]);
 
-  const visible = !nearBottom;
+  const bottomVisible = !visibility.nearBottom;
   // Reading back through history (newest message unchanged, nothing running) ->
   // "Scroll to end"; a reply appended or streaming below since we left the
   // bottom -> "New messages". The "seen" key is cleared above on return to the
@@ -320,19 +356,39 @@ function ScrollToBottomPill({
   const hasNew = isRunning || newestKey !== seenKeyRef.current;
 
   return (
-    // Always mounted so the pill can animate both in and out; visibility and
-    // interactivity toggle by class. The springy easing gives the bounce.
-    <div className="pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center z-20">
+    // Always mounted so the controls can animate both in and out; visibility
+    // and interactivity toggle by class. The springy easing gives the bounce.
+    <div
+      className={cn(
+        "pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center px-2 z-20",
+        visibility.startOfReplyVisible && bottomVisible ? "gap-2" : "gap-0",
+      )}
+    >
       <button
         type="button"
-        onClick={onJump}
-        aria-hidden={!visible}
-        tabIndex={visible ? 0 : -1}
+        onClick={onJumpToReplyStart}
+        aria-hidden={!visibility.startOfReplyVisible}
+        tabIndex={visibility.startOfReplyVisible ? 0 : -1}
         className={cn(
-          "inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
-          visible
-            ? "scale-100 opacity-100 translate-y-0 pointer-events-auto"
-            : "scale-50 opacity-0 translate-y-1 pointer-events-none",
+          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground shadow-lg hover:bg-muted transition-[max-width,transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
+          visibility.startOfReplyVisible
+            ? "max-w-40 scale-100 opacity-100 translate-y-0 pointer-events-auto"
+            : "max-w-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
+        )}
+      >
+        <ArrowUp className="h-3.5 w-3.5" />
+        Start of reply
+      </button>
+      <button
+        type="button"
+        onClick={onJumpToBottom}
+        aria-hidden={!bottomVisible}
+        tabIndex={bottomVisible ? 0 : -1}
+        className={cn(
+          "inline-flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap rounded-full bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-lg ring-1 ring-black/5 hover:bg-primary/90 transition-[max-width,transform,opacity] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]",
+          bottomVisible
+            ? "max-w-40 scale-100 opacity-100 translate-y-0 pointer-events-auto"
+            : "max-w-0 scale-50 opacity-0 translate-y-1 pointer-events-none",
         )}
       >
         <ArrowDown className="h-3.5 w-3.5" />
@@ -382,6 +438,13 @@ const Thread = ({
   // the Thread remounts per session. Driven off the aui message count so it's
   // agnostic to chat type/surface. See `.chat-thread-reveal` in index.css.
   const messageCount = useAuiState((s) => s.thread.messages.length);
+  const latestAssistantMessageId = useAuiState((s) => {
+    for (let index = s.thread.messages.length - 1; index >= 0; index -= 1) {
+      const message = s.thread.messages[index];
+      if (message?.role === "assistant") return message.id;
+    }
+    return null;
+  });
   const [threadRevealed, setThreadRevealed] = useState(false);
 
   // Delayed settle skeleton: only if the thread is still hidden 300ms after
@@ -591,6 +654,25 @@ const Thread = ({
     };
     requestAnimationFrame(tick);
   }, []);
+
+  // Leave the follow latch released after an explicit jump up. An instant jump
+  // avoids a smooth-scroll frame near the bottom re-arming the latch and pulling
+  // the operator straight back down if the reply is still streaming.
+  const scrollToLatestReplyStart = useCallback(() => {
+    const el = viewportRef.current;
+    if (!el || !latestAssistantMessageId) return;
+    const reply = findThreadMessageElement(el, latestAssistantMessageId);
+    if (!reply) return;
+    const viewportRect = el.getBoundingClientRect();
+    const replyRect = reply.getBoundingClientRect();
+    lockReleasedRef.current = true;
+    stickToBottomRef.current = false;
+    el.scrollTop = getThreadMessageScrollTop({
+      currentScrollTop: el.scrollTop,
+      viewportTop: viewportRect.top,
+      messageTop: replyRect.top,
+    });
+  }, [latestAssistantMessageId]);
 
   // The streaming follow. assistant-ui's autoScroll only re-pins within 1px of
   // the bottom, so a fast reply outruns it and strands you short. While the lock
@@ -847,7 +929,13 @@ const Thread = ({
         <FlowingRope active={threadIsRunning} />
       </div>
       <div className="relative">
-        <ScrollToBottomPill viewportRef={viewportRef} contentRef={contentRef} onJump={scrollToBottom} />
+        <ThreadNavigationPills
+          viewportRef={viewportRef}
+          contentRef={contentRef}
+          latestAssistantMessageId={latestAssistantMessageId}
+          onJumpToBottom={scrollToBottom}
+          onJumpToReplyStart={scrollToLatestReplyStart}
+        />
         {aboveComposer != null && (
           // Match the composer's width + position exactly (same flat/compact/
           // centred-max-width logic as composer.tsx) so the agent bar lines up
