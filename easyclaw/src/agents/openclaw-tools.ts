@@ -51,6 +51,10 @@ export function createOpenClawTools(
     sandboxBrowserBridgeUrl?: string;
     allowHostBrowserControl?: boolean;
     agentSessionKey?: string;
+    /** Provider serving the current model attempt. */
+    modelProvider?: string;
+    /** Model serving the current attempt. */
+    modelId?: string;
     agentChannel?: GatewayMessageChannel;
     agentAccountId?: string;
     /** Delivery target (e.g. telegram:group:123:topic:456) for topic/thread routing. */
@@ -298,6 +302,8 @@ export function createOpenClawTools(
         config: options?.config,
       }),
       sessionKey: options?.agentSessionKey,
+      modelProvider: options?.modelProvider,
+      modelId: options?.modelId,
       sessionId: options?.sessionId,
       teamChatChain: options?.teamChatChain,
       teamChat: options?.teamChat,

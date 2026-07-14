@@ -513,6 +513,8 @@ export function createOpenClawCodingTools(options?: {
       sandboxBrowserBridgeUrl: sandbox?.browser?.bridgeUrl,
       allowHostBrowserControl: sandbox ? sandbox.browserAllowHostControl : true,
       agentSessionKey: options?.sessionKey,
+      modelProvider: options?.modelProvider,
+      modelId: options?.modelId,
       teamChatChain: options?.teamChatChain,
       teamChat: options?.teamChat,
       agentChannel: resolveGatewayMessageChannel(options?.messageProvider),

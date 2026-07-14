@@ -279,7 +279,13 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // --- Runtime self-identity (model + signed-in provider account) ---
   // Tiered/loadable (not in any always-on group): the models-providers router
   // skill points agents here and tells them to tools_load these when needed.
-  api.registerTool((ctx: any) => createWhoamiTool({ sessionKey: ctx?.sessionKey }));
+  api.registerTool((ctx: any) =>
+    createWhoamiTool({
+      sessionKey: ctx?.sessionKey,
+      modelProvider: ctx?.modelProvider,
+      modelId: ctx?.modelId,
+    }),
+  );
   api.registerTool(() => createProvidersInfoTool());
   api.registerTool((ctx: any) => createModelsTool({ sessionKey: ctx?.sessionKey }));
   api.registerTool((ctx: any) => createRoutingTool({ sessionKey: ctx?.sessionKey }));

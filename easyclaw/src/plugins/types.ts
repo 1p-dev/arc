@@ -107,6 +107,10 @@ export type OpenClawPluginToolContext = {
   agentDir?: string;
   agentId?: string;
   sessionKey?: string;
+  /** Provider serving the current model attempt. */
+  modelProvider?: string;
+  /** Model serving the current attempt. */
+  modelId?: string;
   /** Ephemeral session UUID — regenerated on /new and /reset. Use for per-conversation isolation. */
   sessionId?: string;
   /** Trusted causal context for team-chat tools in this run. */

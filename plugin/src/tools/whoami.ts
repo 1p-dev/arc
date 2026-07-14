@@ -64,9 +64,21 @@ function findProviderById(status: OnboardStatus, profileId: string | null): Prov
   return status.providers.find((x) => x.id === profileId);
 }
 
-export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
+type WhoamiRegistrationContext = {
+  sessionKey?: string;
+  modelProvider?: string;
+  modelId?: string;
+};
+
+function cleanText(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
   const registrationSessionKey =
     typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
+  const registrationModelProvider = cleanText(registrationCtx?.modelProvider);
+  const registrationModelId = cleanText(registrationCtx?.modelId);
   return {
     name: "whoami",
     label: "Who am I (model + account)",
@@ -80,16 +92,22 @@ export function createWhoamiTool(registrationCtx?: { sessionKey?: string }) {
         const usage = sessionKey ? await getSessionContextUsage(sessionKey) : null;
         const status = await loadProviderStatus();
 
-        // Prefer the session override: it is set the instant the operator
-        // switches model, whereas the last-run fields (usage.model/.modelProvider)
-        // only catch up after the next completed turn. Without this, whoami
-        // reports the PREVIOUS model right after a switch.
+        // The registration context comes from the attempt that constructed this
+        // tool, so it remains authoritative during fallback. Session fields are
+        // persisted only after that attempt completes.
+        const runtimeModelId = cleanText(ctx?.modelId) ?? registrationModelId;
+        const runtimeModelProvider =
+          cleanText(ctx?.modelProvider) ?? registrationModelProvider;
         const lastRunModel = usage?.model ?? null;
-        const model = usage?.modelOverride ?? lastRunModel;
-        const provider =
-          (usage?.modelOverride ? (usage?.providerOverride ?? usage?.modelProvider) : usage?.modelProvider) ??
-          null;
-        const switchPending = !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
+        const selectedModel = usage?.modelOverride ?? lastRunModel;
+        const selectedProvider =
+          (usage?.modelOverride
+            ? (usage?.providerOverride ?? usage?.modelProvider)
+            : usage?.modelProvider) ?? null;
+        const model = runtimeModelId ?? selectedModel;
+        const provider = runtimeModelProvider ?? selectedProvider;
+        const switchPending =
+          !runtimeModelId && !!usage?.modelOverride && usage.modelOverride !== lastRunModel;
 
         // Which ACCOUNT (auth profile) under this provider is live? A provider can
         // hold several accounts (e.g. two Claude subscriptions), and the fallback

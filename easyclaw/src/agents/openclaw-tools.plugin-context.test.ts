@@ -12,12 +12,15 @@ vi.mock("../plugins/tools.js", () => ({
   getPluginToolMeta: vi.fn(() => undefined),
 }));
 
-import { createOpenClawTools } from "./openclaw-tools.js";
-import { createOpenClawCodingTools } from "./pi-tools.js";
+let createOpenClawTools: typeof import("./openclaw-tools.js").createOpenClawTools;
+let createOpenClawCodingTools: typeof import("./pi-tools.js").createOpenClawCodingTools;
 
 describe("createOpenClawTools plugin context", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    vi.resetModules();
     resolvePluginToolsMock.mockClear();
+    ({ createOpenClawTools } = await import("./openclaw-tools.js"));
+    ({ createOpenClawCodingTools } = await import("./pi-tools.js"));
   });
 
   it("forwards trusted requester sender identity to plugin tool context", () => {
@@ -76,6 +79,23 @@ describe("createOpenClawTools plugin context", () => {
     expect(resolvePluginToolsMock).toHaveBeenCalledWith(
       expect.objectContaining({
         allowGatewaySubagentBinding: true,
+      }),
+    );
+  });
+
+  it("forwards the current model attempt through coding tools", () => {
+    createOpenClawCodingTools({
+      config: {} as never,
+      modelProvider: "openai-codex",
+      modelId: "gpt-5.6-terra",
+    });
+
+    expect(resolvePluginToolsMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        context: expect.objectContaining({
+          modelProvider: "openai-codex",
+          modelId: "gpt-5.6-terra",
+        }),
       }),
     );
   });
