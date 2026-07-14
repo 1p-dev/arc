@@ -325,7 +325,7 @@ export const FIELD_HELP: Record<string, string> = {
   "tools.exec.node":
     "Node binding configuration for exec tooling when command execution is delegated through connected nodes. Use explicit node binding only when multi-node routing is required.",
   "tools.agentToAgent":
-    "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which target agents can be reached.",
+    "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which agents may participate on either side.",
   "tools.agentToAgent.enabled":
     "Whether one agent may message another at runtime. Defaults to true (cross-agent messaging is on by default); set to false to hard-disable it for this deployment. Sandboxed and passthrough agents are always excluded regardless of this flag.",
   "tools.agentToAgent.allow":
@@ -1173,7 +1173,7 @@ export const FIELD_HELP: Record<string, string> = {
   "session.sendPolicy.rules[].match.rawKeyPrefix":
     "Matches the raw, unnormalized session-key prefix for exact full-key policy targeting. Use this when normalized keyPrefix is too broad and you need agent-prefixed or transport-specific precision.",
   "session.agentToAgent":
-    "Legacy agent-to-agent settings retained so existing configuration remains valid. Current team chat does not read these values.",
+    "Legacy agent-to-agent settings retained so existing configuration remains valid. Current team chat does not read these values; use tools.agentToAgent for active participant policy.",
   "session.agentToAgent.maxPingPongTurns":
     "Deprecated compatibility field. It is ignored; current team chat uses a fixed 14-hop guard scoped to each causal chain.",
   "session.threadBindings":

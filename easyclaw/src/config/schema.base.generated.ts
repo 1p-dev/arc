@@ -13139,7 +13139,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "tools.agentToAgent": {
       label: "Agent-to-Agent Tool Access",
-      help: "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which target agents can be reached.",
+      help: "Policy for cross-agent session tool calls (sessions_send / sessions_history / cross-agent visibility). Enabled by default in code for every agent except sandboxed and passthrough agents; set enabled=false to hard-disable, or use allow to scope which agents may participate on either side.",
       tags: ["tools"],
     },
     "tools.agentToAgent.enabled": {
@@ -13148,7 +13148,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["tools"],
     },
     "tools.agentToAgent.allow": {
-      label: "Agent-to-Agent Target Allowlist",
+      label: "Agent-to-Agent Participant Allowlist",
       help: 'Optional allowlist of agent IDs permitted to message each other. Empty / unset / ["*"] means allow-all (the default); any other non-empty list restricts cross-agent messaging to the named agent ids on both sides.',
       tags: ["access", "tools"],
     },
@@ -14877,7 +14877,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "session.agentToAgent": {
       label: "Legacy Agent-to-Agent Settings",
-      help: "Legacy agent-to-agent settings retained so existing configuration remains valid. Current team chat does not read these values.",
+      help: "Legacy agent-to-agent settings retained so existing configuration remains valid. Current team chat does not read these values; use tools.agentToAgent for active participant policy.",
       tags: ["storage"],
     },
     "session.agentToAgent.maxPingPongTurns": {
