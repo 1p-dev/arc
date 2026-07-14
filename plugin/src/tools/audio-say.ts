@@ -306,9 +306,9 @@ export function createAudioSayTool(callerAgentId: string = "") {
       const compact = written.size <= COMPACT_THRESHOLD_BYTES;
       const approxSeconds = Math.round(written.size / 16000);
       // Autoplay opt-in only for compact (short) clips. The UI still gates
-      // autoplay on freshness (timestamp parsed out of the audio path) +
-      // hydration grace + per-session set, so this flag is permission-to-
-      // try, not a mandate. `data-caption` carries the spoken text so the
+      // autoplay against an authoritative history baseline and selects only a
+      // newly observed source in the latest turn, so this flag is permission
+      // to try, not a mandate. `data-caption` carries the spoken text so the
       // UI can render it as a transcript tab below the player -- same
       // framing as operator voice notes, different colour.
       const captionAttr = ` data-caption="${escapeHtmlAttr(text)}"`;

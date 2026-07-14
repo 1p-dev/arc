@@ -1788,6 +1788,37 @@ describe("useChatSync", () => {
     expect(reconnectPages.some(([, params]) => !("after" in params))).toBe(true);
   });
 
+  it("keeps a seeded session outside the authoritative history baseline until opening sync completes", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:seeded-history-baseline";
+    const initialGate = deferred();
+    gateway.historyPageGate = initialGate.promise;
+    gateway.historyPayload = {
+      messages: [{ role: "assistant", content: "Authoritative history." }],
+      status: null,
+      activeRunId: null,
+    };
+
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, {
+        agentId: "test",
+        initialMessages: [{ role: "assistant", content: "Seeded history." }],
+      }),
+      { wrapper: createWrapper(gateway) },
+    );
+
+    expect(result.current.isLoadingHistory).toBe(false);
+    expect(result.current.initialHistoryReady).toBe(false);
+    await waitFor(() => expect(gateway.historyPageRequestsInFlight).toBe(1));
+
+    await act(async () => {
+      initialGate.resolve();
+    });
+    gateway.historyPageGate = null;
+
+    await waitFor(() => expect(result.current.initialHistoryReady).toBe(true));
+  });
+
   it("loads prior history when the first snapshot races a run starting in another browser", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:open-mid-run";

@@ -32,7 +32,7 @@ import { bumpRender, isRenderDebugEnabled } from "@/lib/render-debug";
 const audioElementCache = new Map<string, HTMLAudioElement>();
 
 /** Look up (or create) the persistent audio element for this src. */
-export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: boolean }): HTMLAudioElement {
+export function getOrCreatePersistentAudio(src: string): HTMLAudioElement {
   let el = audioElementCache.get(src);
   if (!el) {
     el = document.createElement("audio");
@@ -41,7 +41,6 @@ export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: bool
     el.src = src;
     el.className = "block w-full h-10";
     el.style.borderRadius = "0";
-    if (opts?.autoplay) el.dataset.autoplay = "1";
     audioElementCache.set(src, el);
 
     if (isRenderDebugEnabled()) {
@@ -57,11 +56,11 @@ export function getOrCreatePersistentAudio(src: string, opts?: { autoplay?: bool
 
 /** Attach the cached audio element to the given container span. Returns
  *  a cleanup function that detaches but does NOT destroy the element. */
-function useAttachPersistentAudio(containerRef: React.RefObject<HTMLSpanElement>, src: string, autoplay?: boolean): void {
+function useAttachPersistentAudio(containerRef: React.RefObject<HTMLSpanElement>, src: string): void {
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const el = getOrCreatePersistentAudio(src, { autoplay });
+    const el = getOrCreatePersistentAudio(src);
     container.appendChild(el);
     if (isRenderDebugEnabled()) {
       const label = src.split("/").pop()?.split("?")[0] ?? src;
@@ -76,7 +75,7 @@ function useAttachPersistentAudio(containerRef: React.RefObject<HTMLSpanElement>
         console.log(`[audio-debug] DETACH    ${label}  (kept in cache)`);
       }
     };
-  }, [containerRef, src, autoplay]);
+  }, [containerRef, src]);
 }
 
 type CompactAudioVariant = "operator" | "assistant";
@@ -93,16 +92,15 @@ const CAPTION_VARIANT_CLASS: Record<CompactAudioVariant, string> = {
 interface CompactAudioProps {
   src: string;
   caption?: string;
-  autoplay?: boolean;
   variant?: CompactAudioVariant;
 }
 
 export const CompactAudio = memo(forwardRef<HTMLAudioElement, CompactAudioProps>(
-  function CompactAudio({ src, caption, autoplay, variant = "operator" }, ref) {
+  function CompactAudio({ src, caption, variant = "operator" }, ref) {
     bumpRender("CompactAudio");
 
     const containerRef = useRef<HTMLSpanElement>(null);
-    useAttachPersistentAudio(containerRef, src, autoplay);
+    useAttachPersistentAudio(containerRef, src);
 
     // Forwarded refs (used by the autoplay coordinator in InlineWorkspaceMedia)
     // get the cached audio element rather than nothing -- the coordinator can

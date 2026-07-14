@@ -44,6 +44,12 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePresence";
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
+import {
+  ChatAudioAutoplayTargetContext,
+  createChatAudioAutoplayState,
+  getLatestTurnAutoplaySources,
+  reconcileChatAudioAutoplayState,
+} from "@/lib/chat-audio-autoplay";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
 
@@ -344,6 +350,7 @@ export function AgentRuntimeProvider({
     queuedCount,
     isRunning,
     isLoadingHistory,
+    initialHistoryReady,
     isQueuePaused,
     modelOverride,
     sessionThinkingLevel,
@@ -580,6 +587,31 @@ export function AgentRuntimeProvider({
     },
     [windowedMessages, totalMessages],
   );
+
+  // The first authoritative snapshot is a baseline, never a playback event.
+  // After that, select only a newly added autoplay source from the latest
+  // conversational turn. Reconcile during render so a session change cannot
+  // leak the previous chat's target through one committed frame.
+  const latestAutoplaySources = useMemo(
+    () => getLatestTurnAutoplaySources(threadMessages),
+    [threadMessages],
+  );
+  const autoplaySnapshot = {
+    scopeKey: effectiveKey,
+    historyReady: initialHistoryReady,
+    latestSources: latestAutoplaySources,
+  };
+  const [audioAutoplayState, setAudioAutoplayState] = useState(
+    () => createChatAudioAutoplayState(autoplaySnapshot),
+  );
+  const reconciledAudioAutoplayState = reconcileChatAudioAutoplayState(
+    audioAutoplayState,
+    autoplaySnapshot,
+  );
+  if (reconciledAudioAutoplayState !== audioAutoplayState) {
+    setAudioAutoplayState(reconciledAudioAutoplayState);
+  }
+  const audioAutoplayTarget = reconciledAudioAutoplayState.targetSource;
 
   // Bumped whenever the user presses Stop. assistant-ui restores the cancelled
   // message back into the composer on cancel; the composer watches this nonce to
@@ -934,9 +966,11 @@ export function AgentRuntimeProvider({
       <ChatComposerContext.Provider value={chatComposerCtx}>
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
+      <ChatAudioAutoplayTargetContext.Provider value={audioAutoplayTarget}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
+      </ChatAudioAutoplayTargetContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>
       </ChatComposerContext.Provider>

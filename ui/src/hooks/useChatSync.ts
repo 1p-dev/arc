@@ -197,6 +197,10 @@ export interface UseChatSyncResult {
    *  Thread drive its open skeleton off the single authoritative loader instead
    *  of a separate seed fetch in SessionContext. */
   isLoadingHistory: boolean;
+  /** True only after the first authoritative history snapshot and its
+   *  subscription catch-up have completed. Unlike `isLoadingHistory`, this is
+   *  false for seeded sessions until the server baseline is confirmed. */
+  initialHistoryReady: boolean;
   isQueuePaused: boolean;
   /** Session-level model override (provider/model) from the server, if any. */
   modelOverride: string | null;
@@ -1678,6 +1682,17 @@ export function useChatSync(
   const [isLoadingHistory, setIsLoadingHistory] = useState(
     () => (options?.initialMessages?.length ?? 0) === 0,
   );
+  // Seeded messages provide an immediate paint, but they are not the complete
+  // autoplay baseline until the authoritative snapshot + subscription catch-up
+  // has closed the opening race. Key the state so a session switch reads false
+  // synchronously, before the new session's first effect runs.
+  const [initialHistoryState, setInitialHistoryState] = useState<{
+    sessionKey: string | null;
+    ready: boolean;
+  }>(() => ({ sessionKey, ready: false }));
+  const initialHistoryReady = sessionKey === null || (
+    initialHistoryState.sessionKey === sessionKey && initialHistoryState.ready
+  );
   // Older history pages loaded on demand via chat.history.page (server-backed
   // pagination beyond the polled tail). Kept separate from serverMessages so the
   // poll / stream / merge logic is completely untouched; combined only at render
@@ -2900,6 +2915,11 @@ export function useChatSync(
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
       await syncTranscriptDelta("initial-message-subscribe-catch-up");
       if (cancelled || !isMountedRef.current || sessionKeyRef.current !== key) return;
+      setInitialHistoryState((previous) => (
+        previous.sessionKey === key && previous.ready
+          ? previous
+          : { sessionKey: key, ready: true }
+      ));
       setIsLoadingHistory(false);
       schedulePoll();
       if (restoreNeedsPumpRef.current) {
@@ -4964,6 +4984,7 @@ export function useChatSync(
     queuedCount,
     isRunning,
     isLoadingHistory,
+    initialHistoryReady,
     isQueuePaused,
     modelOverride,
     sessionThinkingLevel,
