@@ -31,6 +31,7 @@ export type GatewaySessionRow = {
   origin?: SessionEntry["origin"];
   updatedAt: number | null;
   sessionId?: string;
+  easySessionVersion?: SessionEntry["easySessionVersion"];
   systemSent?: boolean;
   abortedLastRun?: boolean;
   thinkingLevel?: string;

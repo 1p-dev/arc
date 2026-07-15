@@ -21,7 +21,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
-import type { RawChatMessage, ChatContentBlock } from "@/lib/message-converter";
+import type {
+  AssistantUsageAccounting,
+  ChatContentBlock,
+  RawChatMessage,
+} from "@/lib/message-converter";
 import { mapRawChatMessages } from "@/lib/message-converter";
 import type { TransformAssistantText } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { OC_COMPACTING_SENTINEL } from "@/components/chat/CompactionRunningIndicator";
@@ -1172,6 +1176,109 @@ function mergeTranscriptDelta(
     return message.role !== "user" || !incomingUserTexts.has(messageText(message));
   });
   return upsertTranscriptMessages(retained, incoming);
+}
+
+const EMPTY_USAGE_ACCOUNTING: AssistantUsageAccounting = {
+  version: 1,
+  epoch: 0,
+  sinceCompaction: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+};
+
+function addUsageCount(left: number, right: number | undefined): number {
+  const normalized =
+    typeof right === "number" && Number.isFinite(right) && right > 0
+      ? Math.floor(right)
+      : 0;
+  return Math.min(Number.MAX_SAFE_INTEGER, left + normalized);
+}
+
+/** Replay only the already-loaded usage metadata. Paged history provides an
+ * authoritative ledger checkpoint on every supported assistant row, so this
+ * remains correct even when the browser has not loaded the start of a long
+ * compaction segment. Live rows after that checkpoint are then added once. */
+function usageAccountingAfterMessages(messages: RawChatMessage[]): AssistantUsageAccounting {
+  let accounting = EMPTY_USAGE_ACCOUNTING;
+  for (const message of messages) {
+    if (message.compaction) {
+      accounting = {
+        version: 1,
+        epoch: Math.min(Number.MAX_SAFE_INTEGER, accounting.epoch + 1),
+        sinceCompaction: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      continue;
+    }
+    if (message.role !== "assistant") continue;
+    if (message.usageAccounting?.version === 1) {
+      accounting = message.usageAccounting;
+      continue;
+    }
+    if (!message.usage) continue;
+    accounting = {
+      version: 1,
+      epoch: accounting.epoch,
+      sinceCompaction: {
+        input: addUsageCount(accounting.sinceCompaction.input, message.usage.input),
+        output: addUsageCount(accounting.sinceCompaction.output, message.usage.output),
+        cacheRead: addUsageCount(accounting.sinceCompaction.cacheRead, message.usage.cacheRead),
+        cacheWrite: addUsageCount(accounting.sinceCompaction.cacheWrite, message.usage.cacheWrite),
+      },
+    };
+  }
+  return accounting;
+}
+
+/** Add the cumulative ledger to a persisted live push without another history
+ * request. Exact id/seq replacement prevents a duplicate push being counted
+ * twice; an out-of-order row derives from rows strictly before its sequence and
+ * the normal cursor repair later supplies authoritative metadata to successors. */
+export function attachLiveUsageAccounting(
+  current: RawChatMessage[],
+  incoming: RawChatMessage[],
+  easySessionVersion: unknown,
+): RawChatMessage[] {
+  if (easySessionVersion !== 1) {
+    return incoming.map((message) => {
+      if (!message.usageAccounting) return message;
+      const legacyMessage = { ...message };
+      delete legacyMessage.usageAccounting;
+      return legacyMessage;
+    });
+  }
+
+  let working = current;
+  const accounted: RawChatMessage[] = [];
+  for (const message of incoming) {
+    let next = message;
+    if (message.role === "assistant" && message.usage && !message.usageAccounting) {
+      const messageSeq = maxTranscriptSeq(message);
+      const existingIndex = working.findIndex((candidate) =>
+        sameTranscriptMessage(candidate, message),
+      );
+      const before = working.filter((candidate, index) => {
+        if (sameTranscriptMessage(candidate, message)) return false;
+        if (messageSeq === null) return existingIndex < 0 || index < existingIndex;
+        const candidateSeq = maxTranscriptSeq(candidate);
+        return candidateSeq !== null && candidateSeq < messageSeq;
+      });
+      const previous = usageAccountingAfterMessages(before);
+      next = {
+        ...message,
+        usageAccounting: {
+          version: 1,
+          epoch: previous.epoch,
+          sinceCompaction: {
+            input: addUsageCount(previous.sinceCompaction.input, message.usage.input),
+            output: addUsageCount(previous.sinceCompaction.output, message.usage.output),
+            cacheRead: addUsageCount(previous.sinceCompaction.cacheRead, message.usage.cacheRead),
+            cacheWrite: addUsageCount(previous.sinceCompaction.cacheWrite, message.usage.cacheWrite),
+          },
+        },
+      };
+    }
+    accounted.push(next);
+    working = mergeTranscriptDelta(working, [next]);
+  }
+  return accounted;
 }
 
 function upsertTeamChatMessages(
@@ -3561,6 +3668,7 @@ export function useChatSync(
         message?: unknown;
         messageId?: unknown;
         messageSeq?: unknown;
+        easySessionVersion?: unknown;
       };
       if (event.sessionKey !== sessionKey) return;
       if (!event.message || typeof event.message !== "object" || Array.isArray(event.message)) {
@@ -3583,6 +3691,11 @@ export function useChatSync(
             : {}),
         }];
       }
+      mapped = attachLiveUsageAccounting(
+        serverMessagesRef.current,
+        mapped,
+        event.easySessionVersion,
+      );
       const rawMessage = event.message as { timestamp?: unknown };
       chatDebug.log(
         "ws",

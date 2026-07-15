@@ -491,6 +491,7 @@ describe("session.message websocket events", () => {
       entries: {
         main: {
           sessionId: "sess-main",
+          easySessionVersion: 1,
           updatedAt: Date.now(),
           modelProvider: "openai",
           model: "gpt-5.4",
@@ -573,6 +574,7 @@ describe("session.message websocket events", () => {
           sessionKey: "agent:main:main",
           messageId: "msg-usage",
           messageSeq: 1,
+          easySessionVersion: 1,
           totalTokens: 2_400,
           totalTokensFresh: true,
           contextTokens: 123_456,
@@ -582,6 +584,7 @@ describe("session.message websocket events", () => {
           status: "running",
           startedAt: 123,
           session: {
+            easySessionVersion: 1,
             totalTokens: 2_400,
             contextTokens: 123_456,
             modelProvider: "openai",
@@ -595,6 +598,7 @@ describe("session.message websocket events", () => {
           phase: "message",
           messageId: "msg-usage",
           messageSeq: 1,
+          easySessionVersion: 1,
           totalTokens: 2_400,
           totalTokensFresh: true,
           contextTokens: 123_456,
@@ -604,6 +608,7 @@ describe("session.message websocket events", () => {
           status: "running",
           startedAt: 123,
           session: {
+            easySessionVersion: 1,
             totalTokens: 2_400,
             contextTokens: 123_456,
             modelProvider: "openai",

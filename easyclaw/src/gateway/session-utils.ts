@@ -1220,6 +1220,7 @@ export function buildGatewaySessionRow(params: {
     origin,
     updatedAt,
     sessionId: entry?.sessionId,
+    easySessionVersion: entry?.easySessionVersion,
     systemSent: entry?.systemSent,
     abortedLastRun: entry?.abortedLastRun,
     thinkingLevel: entry?.thinkingLevel,
