@@ -21,8 +21,9 @@ import {
 } from "@/components/chat/AudioMessagePart";
 import { bumpRender } from "@/lib/render-debug";
 import {
+  AGENT_AUDIO_AUTOPLAY_GROUP,
   ChatAudioPlaybackEventsContext,
-  ChatAudioAutoplayTargetContext,
+  ChatAudioAutoplayTargetsContext,
 } from "@/lib/chat-audio-autoplay";
 
 const mediaSanitizeSchema = {
@@ -458,10 +459,10 @@ function fetchSignedUrlOnce(
  *  site so streaming markdown re-renders don't tear down the audio element
  *  (which would reset metadata, restart the network fetch, and flicker the
  *  controls back to "0:00"). */
-const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, caption }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean; caption?: string }) {
+const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType, compact, autoplay, autoplayGroup = AGENT_AUDIO_AUTOPLAY_GROUP, caption }: { src: string; mediaType: "video" | "audio"; compact?: boolean; autoplay?: boolean; autoplayGroup?: string; caption?: string }) {
   bumpRender("InlineWorkspaceMedia");
   const gateway = useGateway();
-  const autoplayTarget = useContext(ChatAudioAutoplayTargetContext);
+  const autoplayTargets = useContext(ChatAudioAutoplayTargetsContext);
   const playbackEvents = useContext(ChatAudioPlaybackEventsContext);
 
   const parsed = useMemo(() => {
@@ -514,7 +515,8 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   }, [cacheKey, gateway, signedUrl]);
 
   const playableAudioUrl = parsed ? signedUrl : directUrl;
-  const selectedForAutoplay = autoplay && autoplayTarget === src;
+  const selectedForAutoplay =
+    autoplay && autoplayTargets[autoplayGroup] === src;
 
   // Autoplay: compact-only and transcript-selected. The audio element lives in
   // the persistent cache, so look it up by its resolved media URL rather than
@@ -586,10 +588,16 @@ function MarkdownAudio({
 
   // `data-compact` (set by audio_say for clips up to about 60 seconds) opts
   // into the small native player. `data-autoplay` is only permission to try;
-  // transcript state still selects one newly observed source. `data-caption`
-  // is retained for older transcript records but is not a player title.
+  // transcript state still selects one newly observed source. An optional
+  // `data-autoplay-group` selects an independent target channel and defaults
+  // to agent-audio. `data-caption` is retained for older transcript records
+  // but is not a player title.
   const compact = Boolean(node?.properties?.dataCompact);
   const autoplay = Boolean(node?.properties?.dataAutoplay);
+  const autoplayGroupProp = node?.properties?.dataAutoplayGroup;
+  const autoplayGroup = typeof autoplayGroupProp === "string" && autoplayGroupProp.trim()
+    ? autoplayGroupProp
+    : AGENT_AUDIO_AUTOPLAY_GROUP;
   const captionProp = node?.properties?.dataCaption;
   const caption = typeof captionProp === "string" && captionProp.trim()
     ? captionProp
@@ -602,6 +610,7 @@ function MarkdownAudio({
       mediaType="audio"
       compact={compact}
       autoplay={autoplay}
+      autoplayGroup={autoplayGroup}
       caption={caption}
     />
   );

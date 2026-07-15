@@ -46,10 +46,11 @@ import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import {
   ChatAudioPlaybackEventsContext,
-  ChatAudioAutoplayTargetContext,
+  ChatAudioAutoplayTargetsContext,
   createChatAudioPlaybackEvents,
   createChatAudioAutoplayState,
-  getLatestTurnAutoplaySources,
+  getChatAudioAutoplayTargets,
+  getLatestAutoplaySourcesByGroup,
   reconcileChatAudioAutoplayState,
 } from "@/lib/chat-audio-autoplay";
 
@@ -591,17 +592,19 @@ export function AgentRuntimeProvider({
   );
 
   // The first authoritative snapshot is a baseline, never a playback event.
-  // After that, select only a newly added autoplay source from the latest
-  // conversational turn. Reconcile during render so a session change cannot
-  // leak the previous chat's target through one committed frame.
-  const latestAutoplaySources = useMemo(
-    () => getLatestTurnAutoplaySources(threadMessages),
+  // After that, select newly added autoplay sources independently by group.
+  // Operator messages do not advance the agent-audio group, so an upload that
+  // lands after an assistant clip cannot suppress its pending playback.
+  // Reconcile during render so a session change cannot leak the previous
+  // chat's targets through one committed frame.
+  const latestAutoplaySourcesByGroup = useMemo(
+    () => getLatestAutoplaySourcesByGroup(threadMessages),
     [threadMessages],
   );
   const autoplaySnapshot = {
     scopeKey: effectiveKey,
     historyReady: initialHistoryReady,
-    latestSources: latestAutoplaySources,
+    sourcesByGroup: latestAutoplaySourcesByGroup,
   };
   const [audioAutoplayState, setAudioAutoplayState] = useState(
     () => createChatAudioAutoplayState(autoplaySnapshot),
@@ -613,7 +616,10 @@ export function AgentRuntimeProvider({
   if (reconciledAudioAutoplayState !== audioAutoplayState) {
     setAudioAutoplayState(reconciledAudioAutoplayState);
   }
-  const audioAutoplayTarget = reconciledAudioAutoplayState.targetSource;
+  const audioAutoplayTargets = useMemo(
+    () => getChatAudioAutoplayTargets(reconciledAudioAutoplayState),
+    [reconciledAudioAutoplayState],
+  );
   // New event channel per chat. A voice reply from a chat that is being left
   // may finish after its React tree unmounts; keeping the channel scoped to the
   // session prevents that old completion from opening the new chat's mic.
@@ -978,13 +984,13 @@ export function AgentRuntimeProvider({
       <ChatComposerContext.Provider value={chatComposerCtx}>
       <MessageWindowContext.Provider value={messageWindowCtx}>
       <ChatHistoryContext.Provider value={chatHistoryState}>
-      <ChatAudioAutoplayTargetContext.Provider value={audioAutoplayTarget}>
+      <ChatAudioAutoplayTargetsContext.Provider value={audioAutoplayTargets}>
       <ChatAudioPlaybackEventsContext.Provider value={audioPlaybackEvents}>
         <AssistantRuntimeProvider runtime={runtime}>
           {children}
         </AssistantRuntimeProvider>
       </ChatAudioPlaybackEventsContext.Provider>
-      </ChatAudioAutoplayTargetContext.Provider>
+      </ChatAudioAutoplayTargetsContext.Provider>
       </ChatHistoryContext.Provider>
       </MessageWindowContext.Provider>
       </ChatComposerContext.Provider>

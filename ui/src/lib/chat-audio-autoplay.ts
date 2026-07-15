@@ -10,38 +10,62 @@ export interface AutoplayMessageLike {
   content: string | readonly TextContentPart[];
 }
 
+export const AGENT_AUDIO_AUTOPLAY_GROUP = "agent-audio";
+
+export type ChatAudioAutoplaySourcesByGroup = Readonly<
+  Record<string, readonly string[]>
+>;
+
+export type ChatAudioAutoplayTargetsByGroup = Readonly<
+  Record<string, string | null>
+>;
+
 const AUDIO_TAG_RE = /<audio\b[^>]*>/gi;
 const AUTOPLAY_ATTRIBUTE_RE = /\sdata-autoplay(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=[\s/>])/i;
+const AUTOPLAY_GROUP_ATTRIBUTE_RE = /\sdata-autoplay-group\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 const SRC_ATTRIBUTE_RE = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 
-/** Return autoplay-enabled audio sources in document order. */
-export function extractAutoplayAudioSources(text: string): string[] {
-  const sources: string[] = [];
+interface GroupedAutoplayAudioSource {
+  groupKey: string;
+  source: string;
+}
+
+function extractGroupedAutoplayAudioSources(text: string): GroupedAutoplayAudioSource[] {
+  const sources: GroupedAutoplayAudioSource[] = [];
   for (const match of text.matchAll(AUDIO_TAG_RE)) {
     const tag = match[0];
     if (!AUTOPLAY_ATTRIBUTE_RE.test(tag)) continue;
     const srcMatch = SRC_ATTRIBUTE_RE.exec(tag);
-    const src = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3];
-    if (src) sources.push(src);
+    const source = srcMatch?.[1] ?? srcMatch?.[2] ?? srcMatch?.[3];
+    if (!source) continue;
+    const groupMatch = AUTOPLAY_GROUP_ATTRIBUTE_RE.exec(tag);
+    const explicitGroup = groupMatch?.[1] ?? groupMatch?.[2] ?? groupMatch?.[3];
+    sources.push({
+      groupKey: explicitGroup?.trim() || AGENT_AUDIO_AUTOPLAY_GROUP,
+      source,
+    });
   }
   return sources;
 }
 
+/** Return autoplay-enabled audio sources in document order. */
+export function extractAutoplayAudioSources(text: string): string[] {
+  return extractGroupedAutoplayAudioSources(text).map(({ source }) => source);
+}
+
 /**
- * Return autoplay sources from the latest conversational turn.
- *
- * Trailing system notices do not change the turn. A newer user turn clears the
- * selection, so an old assistant clip cannot become eligible while the next
- * reply is starting. Only the latest assistant message is inspected, which
- * makes prepending older history irrelevant.
+ * Return the latest source set for each independently advancing autoplay
+ * group. Operator and system messages do not advance `agent-audio`, so a
+ * pending assistant clip remains eligible while a later operator recording is
+ * uploaded. The next assistant message still replaces the group's source set,
+ * including with an empty set for a text-only reply.
  */
-export function getLatestTurnAutoplaySources(
+export function getLatestAutoplaySourcesByGroup(
   messages: readonly AutoplayMessageLike[],
-): string[] {
+): ChatAudioAutoplaySourcesByGroup {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index];
-    if (message.role === "system") continue;
-    if (message.role !== "assistant") return [];
+    if (message.role !== "assistant") continue;
 
     const text = typeof message.content === "string"
       ? message.content
@@ -50,28 +74,38 @@ export function getLatestTurnAutoplaySources(
           .map((part) => part.text as string)
           .join("\n");
 
-    const seen = new Set<string>();
-    return extractAutoplayAudioSources(text).filter((source) => {
-      if (seen.has(source)) return false;
+    const sourcesByGroup: Record<string, string[]> = {
+      [AGENT_AUDIO_AUTOPLAY_GROUP]: [],
+    };
+    const seenByGroup = new Map<string, Set<string>>();
+    for (const { groupKey, source } of extractGroupedAutoplayAudioSources(text)) {
+      const seen = seenByGroup.get(groupKey) ?? new Set<string>();
+      if (seen.has(source)) continue;
       seen.add(source);
-      return true;
-    });
+      seenByGroup.set(groupKey, seen);
+      (sourcesByGroup[groupKey] ??= []).push(source);
+    }
+    return sourcesByGroup;
   }
-  return [];
+  return { [AGENT_AUDIO_AUTOPLAY_GROUP]: [] };
 }
 
-export interface ChatAudioAutoplayState {
-  scopeKey: string;
-  historyReady: boolean;
+export interface ChatAudioAutoplayGroupState {
   latestSourcesSignature: string;
   observedSources: ReadonlySet<string>;
   targetSource: string | null;
 }
 
+export interface ChatAudioAutoplayState {
+  scopeKey: string;
+  historyReady: boolean;
+  groups: Readonly<Record<string, ChatAudioAutoplayGroupState>>;
+}
+
 export interface ChatAudioAutoplaySnapshot {
   scopeKey: string;
   historyReady: boolean;
-  latestSources: readonly string[];
+  sourcesByGroup: ChatAudioAutoplaySourcesByGroup;
 }
 
 function sourceSignature(sources: readonly string[]): string {
@@ -81,12 +115,19 @@ function sourceSignature(sources: readonly string[]): string {
 export function createChatAudioAutoplayState(
   snapshot: ChatAudioAutoplaySnapshot,
 ): ChatAudioAutoplayState {
+  const groups: Record<string, ChatAudioAutoplayGroupState> = {};
+  for (const [groupKey, sources] of Object.entries(snapshot.sourcesByGroup)) {
+    groups[groupKey] = {
+      latestSourcesSignature: sourceSignature(sources),
+      observedSources: new Set(sources),
+      targetSource: null,
+    };
+  }
+
   return {
     scopeKey: snapshot.scopeKey,
     historyReady: snapshot.historyReady,
-    latestSourcesSignature: sourceSignature(snapshot.latestSources),
-    observedSources: new Set(snapshot.latestSources),
-    targetSource: null,
+    groups,
   };
 }
 
@@ -99,14 +140,14 @@ export function reconcileChatAudioAutoplayState(
   state: ChatAudioAutoplayState,
   snapshot: ChatAudioAutoplaySnapshot,
 ): ChatAudioAutoplayState {
-  const signature = sourceSignature(snapshot.latestSources);
-
   if (state.scopeKey !== snapshot.scopeKey) {
     return createChatAudioAutoplayState(snapshot);
   }
 
   if (!snapshot.historyReady) {
-    if (!state.historyReady && state.latestSourcesSignature === signature) return state;
+    if (!state.historyReady && groupSourcesMatch(state.groups, snapshot.sourcesByGroup)) {
+      return state;
+    }
     return createChatAudioAutoplayState(snapshot);
   }
 
@@ -114,26 +155,76 @@ export function reconcileChatAudioAutoplayState(
     return createChatAudioAutoplayState(snapshot);
   }
 
-  if (state.latestSourcesSignature === signature) return state;
+  const groupKeys = new Set([
+    ...Object.keys(state.groups),
+    ...Object.keys(snapshot.sourcesByGroup),
+  ]);
+  let changed = false;
+  const groups: Record<string, ChatAudioAutoplayGroupState> = {};
 
-  const observedSources = new Set(state.observedSources);
-  const newlyObserved: string[] = [];
-  for (const source of snapshot.latestSources) {
-    if (observedSources.has(source)) continue;
-    observedSources.add(source);
-    newlyObserved.push(source);
+  for (const groupKey of groupKeys) {
+    const sources = snapshot.sourcesByGroup[groupKey] ?? [];
+    const signature = sourceSignature(sources);
+    const current = state.groups[groupKey];
+    if (current?.latestSourcesSignature === signature) {
+      groups[groupKey] = current;
+      continue;
+    }
+
+    changed = true;
+    const observedSources = new Set(current?.observedSources);
+    const newlyObserved: string[] = [];
+    for (const source of sources) {
+      if (observedSources.has(source)) continue;
+      observedSources.add(source);
+      newlyObserved.push(source);
+    }
+    groups[groupKey] = {
+      latestSourcesSignature: signature,
+      observedSources,
+      targetSource: newlyObserved.at(-1) ?? null,
+    };
   }
 
+  if (!changed) return state;
   return {
     ...state,
-    latestSourcesSignature: signature,
-    observedSources,
-    targetSource: newlyObserved.at(-1) ?? null,
+    groups,
   };
 }
 
-/** Stable source key selected for one-shot autoplay in the current chat. */
-export const ChatAudioAutoplayTargetContext = createContext<string | null>(null);
+function groupSourcesMatch(
+  groups: Readonly<Record<string, ChatAudioAutoplayGroupState>>,
+  sourcesByGroup: ChatAudioAutoplaySourcesByGroup,
+): boolean {
+  const groupKeys = new Set([
+    ...Object.keys(groups),
+    ...Object.keys(sourcesByGroup),
+  ]);
+  for (const groupKey of groupKeys) {
+    if (
+      groups[groupKey]?.latestSourcesSignature !==
+      sourceSignature(sourcesByGroup[groupKey] ?? [])
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function getChatAudioAutoplayTargets(
+  state: ChatAudioAutoplayState,
+): ChatAudioAutoplayTargetsByGroup {
+  const targets: Record<string, string | null> = {};
+  for (const [groupKey, group] of Object.entries(state.groups)) {
+    targets[groupKey] = group.targetSource;
+  }
+  return targets;
+}
+
+/** Stable source keys selected for one-shot autoplay in the current chat. */
+export const ChatAudioAutoplayTargetsContext =
+  createContext<ChatAudioAutoplayTargetsByGroup>({});
 
 export interface ChatAudioPlaybackEvents {
   readonly scopeKey: string;

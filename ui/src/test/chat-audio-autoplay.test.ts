@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  AGENT_AUDIO_AUTOPLAY_GROUP,
   createChatAudioPlaybackEvents,
   createChatAudioAutoplayState,
   extractAutoplayAudioSources,
-  getLatestTurnAutoplaySources,
+  getChatAudioAutoplayTargets,
+  getLatestAutoplaySourcesByGroup,
   reconcileChatAudioAutoplayState,
   type AutoplayMessageLike,
   type ChatAudioAutoplaySnapshot,
@@ -27,9 +29,16 @@ function snapshot(
   return {
     scopeKey: "chat-a",
     historyReady: true,
-    latestSources,
+    sourcesByGroup: { [AGENT_AUDIO_AUTOPLAY_GROUP]: latestSources },
     ...overrides,
   };
+}
+
+function targetSource(
+  state: ReturnType<typeof createChatAudioAutoplayState>,
+  groupKey = AGENT_AUDIO_AUTOPLAY_GROUP,
+): string | null | undefined {
+  return state.groups[groupKey]?.targetSource;
 }
 
 describe("chat audio autoplay", () => {
@@ -41,7 +50,7 @@ describe("chat audio autoplay", () => {
     ].join("\n"))).toEqual(["first.mp3", "second.mp3"]);
   });
 
-  it("reads only the latest conversational turn and ignores trailing system notices", () => {
+  it("reads the latest assistant group update across newer operator messages", () => {
     const messages = [
       assistant(audio("old.mp3")),
       user("Next question"),
@@ -49,11 +58,32 @@ describe("chat audio autoplay", () => {
       system("Run completed"),
     ];
 
-    expect(getLatestTurnAutoplaySources(messages)).toEqual(["new.mp3", "latest.mp3"]);
-    expect(getLatestTurnAutoplaySources([
+    expect(getLatestAutoplaySourcesByGroup(messages)).toEqual({
+      [AGENT_AUDIO_AUTOPLAY_GROUP]: ["new.mp3", "latest.mp3"],
+    });
+    expect(getLatestAutoplaySourcesByGroup([
+      ...messages,
+      user('<audio controls src="operator.webm"></audio>'),
+    ])).toEqual({
+      [AGENT_AUDIO_AUTOPLAY_GROUP]: ["new.mp3", "latest.mp3"],
+    });
+    expect(getLatestAutoplaySourcesByGroup([
       ...messages,
       user("Another question"),
-    ])).toEqual([]);
+      assistant("A text-only reply"),
+    ])).toEqual({ [AGENT_AUDIO_AUTOPLAY_GROUP]: [] });
+  });
+
+  it("routes explicitly grouped audio without sharing the agent target", () => {
+    const groupedAudio = [
+      audio("agent.mp3"),
+      '<audio data-autoplay="1" data-autoplay-group="alert-audio" src="alert.mp3"></audio>',
+    ].join("\n");
+
+    expect(getLatestAutoplaySourcesByGroup([assistant(groupedAudio)])).toEqual({
+      [AGENT_AUDIO_AUTOPLAY_GROUP]: ["agent.mp3"],
+      "alert-audio": ["alert.mp3"],
+    });
   });
 
   it("does not select any voice clips while initial history becomes ready", () => {
@@ -62,7 +92,7 @@ describe("chat audio autoplay", () => {
 
     state = reconcileChatAudioAutoplayState(state, snapshot(["old-a.mp3", "old-b.mp3"]));
 
-    expect(state.targetSource).toBeNull();
+    expect(targetSource(state)).toBeNull();
   });
 
   it("selects only the latest newly added voice clip", () => {
@@ -73,40 +103,102 @@ describe("chat audio autoplay", () => {
       snapshot(["old.mp3", "new.mp3", "latest.mp3"]),
     );
 
-    expect(state.targetSource).toBe("latest.mp3");
+    expect(targetSource(state)).toBe("latest.mp3");
+  });
+
+  it("keeps pending agent audio selected when a newer operator recording arrives", () => {
+    const initialMessages = [user("Please say this")];
+    let state = createChatAudioAutoplayState({
+      scopeKey: "chat-a",
+      historyReady: true,
+      sourcesByGroup: getLatestAutoplaySourcesByGroup(initialMessages),
+    });
+
+    const withAgentAudio = [...initialMessages, assistant(audio("agent.mp3"))];
+    state = reconcileChatAudioAutoplayState(state, {
+      scopeKey: "chat-a",
+      historyReady: true,
+      sourcesByGroup: getLatestAutoplaySourcesByGroup(withAgentAudio),
+    });
+    expect(targetSource(state)).toBe("agent.mp3");
+
+    const withOperatorAudio = [
+      ...withAgentAudio,
+      user('<audio controls src="operator.webm"></audio>'),
+    ];
+    const afterOperatorAudio = reconcileChatAudioAutoplayState(state, {
+      scopeKey: "chat-a",
+      historyReady: true,
+      sourcesByGroup: getLatestAutoplaySourcesByGroup(withOperatorAudio),
+    });
+
+    expect(afterOperatorAudio).toBe(state);
+    expect(targetSource(afterOperatorAudio)).toBe("agent.mp3");
+  });
+
+  it("updates autoplay targets independently by key group", () => {
+    let state = createChatAudioAutoplayState({
+      scopeKey: "chat-a",
+      historyReady: true,
+      sourcesByGroup: {
+        [AGENT_AUDIO_AUTOPLAY_GROUP]: [],
+        "operator-audio": [],
+      },
+    });
+    state = reconcileChatAudioAutoplayState(state, {
+      scopeKey: "chat-a",
+      historyReady: true,
+      sourcesByGroup: {
+        [AGENT_AUDIO_AUTOPLAY_GROUP]: ["agent.mp3"],
+        "operator-audio": [],
+      },
+    });
+    state = reconcileChatAudioAutoplayState(state, {
+      scopeKey: "chat-a",
+      historyReady: true,
+      sourcesByGroup: {
+        [AGENT_AUDIO_AUTOPLAY_GROUP]: ["agent.mp3"],
+        "operator-audio": ["operator.webm"],
+      },
+    });
+
+    expect(getChatAudioAutoplayTargets(state)).toEqual({
+      [AGENT_AUDIO_AUTOPLAY_GROUP]: "agent.mp3",
+      "operator-audio": "operator.webm",
+    });
   });
 
   it("does not replay the previous voice when a text-only reply becomes latest", () => {
     let state = createChatAudioAutoplayState(snapshot([]));
     state = reconcileChatAudioAutoplayState(state, snapshot(["voice.mp3"]));
-    expect(state.targetSource).toBe("voice.mp3");
+    expect(targetSource(state)).toBe("voice.mp3");
 
     state = reconcileChatAudioAutoplayState(state, snapshot([]));
-    expect(state.targetSource).toBeNull();
+    expect(targetSource(state)).toBeNull();
   });
 
-  it("does not replay a previously observed clip after rerender or a new user turn", () => {
+  it("does not replay a previously observed clip after rerender or group reset", () => {
     let state = createChatAudioAutoplayState(snapshot(["voice.mp3"]));
     const unchanged = reconcileChatAudioAutoplayState(state, snapshot(["voice.mp3"]));
     expect(unchanged).toBe(state);
-    expect(unchanged.targetSource).toBeNull();
+    expect(targetSource(unchanged)).toBeNull();
 
     state = reconcileChatAudioAutoplayState(state, snapshot([]));
-    expect(state.targetSource).toBeNull();
+    expect(targetSource(state)).toBeNull();
     state = reconcileChatAudioAutoplayState(state, snapshot(["voice.mp3"]));
-    expect(state.targetSource).toBeNull();
+    expect(targetSource(state)).toBeNull();
   });
 
   it("treats a session switch as history baseline rather than a playback event", () => {
     let state = createChatAudioAutoplayState(snapshot([]));
     state = reconcileChatAudioAutoplayState(state, snapshot(["fresh.mp3"]));
-    expect(state.targetSource).toBe("fresh.mp3");
+    expect(targetSource(state)).toBe("fresh.mp3");
 
     state = reconcileChatAudioAutoplayState(
       state,
       snapshot(["other-history.mp3"], { scopeKey: "chat-b" }),
     );
-    expect(state.targetSource).toBeNull();
+    expect(targetSource(state)).toBeNull();
   });
 
   it("publishes natural playback completion only to current subscribers", () => {
