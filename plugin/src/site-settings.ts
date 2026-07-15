@@ -10,6 +10,10 @@ const DEFAULT_SITE_SETTINGS: SiteSettings = {
 
 const MAX_LOGO_DATA_URL_CHARS = 3_000_000;
 
+/** Internal source-format marker for aspect-preserving site-logo uploads.
+ * Legacy square-canvas sources have no marker and are invalidated once. */
+const SITE_LOGO_FORMAT_VERSION = 1;
+
 const MAX_HELP_URL_CHARS = 2048;
 
 /**
@@ -74,6 +78,11 @@ export interface SiteSettings {
   updatedAt?: number;
 }
 
+type StoredSiteSettings = SiteSettings & {
+  /** Persisted internally; never exposed through site.settings or settings.json. */
+  siteLogoFormatVersion?: number;
+};
+
 type GatewayApi = {
   registerGatewayMethod: (method: string, handler: (ctx: any) => any) => void;
   logger?: { warn?: (message: string) => void };
@@ -102,7 +111,7 @@ async function writeJsonFile(filePath: string, value: unknown): Promise<void> {
   await fs.rename(tmpPath, filePath);
 }
 
-async function readSiteSettingsFile(stateDir: string): Promise<SiteSettings | null> {
+async function readSiteSettingsFile(stateDir: string): Promise<StoredSiteSettings | null> {
   try {
     return normaliseSiteSettings(JSON.parse(await fs.readFile(siteSettingsPath(stateDir), "utf-8")));
   } catch {
@@ -159,15 +168,24 @@ function cleanTopbarColor(value: unknown): string | undefined {
   return cleanOptionalString(value, 64);
 }
 
-function normaliseSiteSettings(raw: unknown): SiteSettings {
+function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   const value = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
-  const settings: SiteSettings = {
+  const settings: StoredSiteSettings = {
     siteName: cleanString(value.siteName, DEFAULT_SITE_SETTINGS.siteName, 80),
     siteDescription: cleanString(value.siteDescription, DEFAULT_SITE_SETTINGS.siteDescription, 240),
     userName: cleanString(value.userName, DEFAULT_SITE_SETTINGS.userName, 80),
   };
-  const logo = cleanLogoDataUrl(value.siteLogoDataUrl);
-  if (logo) settings.siteLogoDataUrl = logo;
+  // Site logos saved before raw/aspect-preserving output were square canvases.
+  // Treat an unmarked source as absent so it is omitted from the next settings
+  // write and boot reconciliation clears its hosted derivatives. A new upload
+  // stamps the marker below.
+  if (value.siteLogoFormatVersion === SITE_LOGO_FORMAT_VERSION) {
+    const logo = cleanLogoDataUrl(value.siteLogoDataUrl);
+    if (logo) {
+      settings.siteLogoDataUrl = logo;
+      settings.siteLogoFormatVersion = SITE_LOGO_FORMAT_VERSION;
+    }
+  }
   const topbarLogo = cleanLogoDataUrl(value.topbarLogoDataUrl);
   if (topbarLogo) settings.topbarLogoDataUrl = topbarLogo;
   const topbarColor = cleanTopbarColor(value.topbarColor);
@@ -193,7 +211,7 @@ function normaliseSiteSettings(raw: unknown): SiteSettings {
   return settings;
 }
 
-export async function readSiteSettings(stateDir: string): Promise<SiteSettings> {
+export async function readSiteSettings(stateDir: string): Promise<StoredSiteSettings> {
   const fileSettings = await readSiteSettingsFile(stateDir);
   if (fileSettings) return fileSettings;
 
@@ -215,7 +233,7 @@ export async function writeSiteSettings(
     userRole?: string | null;
     brandingCompletedAt?: string | null;
   },
-): Promise<SiteSettings> {
+): Promise<StoredSiteSettings> {
   const current = await readSiteSettings(stateDir);
   const raw = patch && typeof patch === "object" ? patch as Record<string, unknown> : {};
   const merged: Record<string, unknown> = { ...current };
@@ -226,8 +244,13 @@ export async function writeSiteSettings(
 
   if ("siteLogoDataUrl" in raw) {
     const logo = cleanLogoDataUrl(raw.siteLogoDataUrl);
-    if (logo) merged.siteLogoDataUrl = logo;
-    else delete merged.siteLogoDataUrl;
+    if (logo) {
+      merged.siteLogoDataUrl = logo;
+      merged.siteLogoFormatVersion = SITE_LOGO_FORMAT_VERSION;
+    } else {
+      delete merged.siteLogoDataUrl;
+      delete merged.siteLogoFormatVersion;
+    }
   }
 
   // Topbar logo (light-on-dark variant for the navy topbar). Optional —
@@ -336,13 +359,19 @@ export function toClientSettings(
   // materialise — the boot reconcile writes one before any real GET).
   const out: SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } = {
     ...settings,
-    hasSiteLogo: index ? index.hasLogo : Boolean(settings.siteLogoDataUrl),
+    // Source presence is the first gate: during boot a legacy source may have
+    // normalised away while the old BrandingIndex still says hasLogo=true.
+    // Requiring both prevents that stale hosted logo from flashing before the
+    // asynchronous reconcile removes it. With no index, source presence keeps
+    // the pre-first-materialise compatibility path.
+    hasSiteLogo: Boolean(settings.siteLogoDataUrl) && (index ? index.hasLogo : true),
     hasTopbarLogo: index ? index.hasTopbarLogo : Boolean(settings.topbarLogoDataUrl),
     hasUserAvatar: index ? index.hasUserAvatar : Boolean(settings.userAvatarDataUrl),
   };
   delete out.siteLogoDataUrl;
   delete out.topbarLogoDataUrl;
   delete out.userAvatarDataUrl;
+  delete (out as StoredSiteSettings).siteLogoFormatVersion;
   if (opts?.includeHelpUrl !== false) {
     const helpUrl = resolveHelpUrl();
     if (helpUrl) out.helpUrl = helpUrl;

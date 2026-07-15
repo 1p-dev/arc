@@ -41,7 +41,11 @@ import {
   readBrandingIndex,
   brandSourceHash,
 } from "../../plugin/src/branding/materialise.js";
-import { toClientSettings } from "../../plugin/src/site-settings.js";
+import {
+  readSiteSettings,
+  toClientSettings,
+  writeSiteSettings,
+} from "../../plugin/src/site-settings.js";
 import { reconcileBranding } from "../../plugin/src/branding/reconcile.js";
 import {
   ICONS,
@@ -347,6 +351,100 @@ describe("site-settings/toClientSettings", () => {
     );
     expect(client.hasSiteLogo).toBe(false);
     expect(client.hasUserAvatar).toBe(true);
+  });
+
+  it("does not expose a stale indexed logo after its legacy source normalises away", () => {
+    const client = toClientSettings(
+      {
+        siteName: "Meadow",
+        siteDescription: "desc",
+        userName: "Op",
+      },
+      { hasLogo: true, hasTopbarLogo: false, hasUserAvatar: false } as any,
+    );
+    expect(client.hasSiteLogo).toBe(false);
+  });
+});
+
+describe("site-settings site-logo format migration", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    sharpControl.fail = false;
+    dir = await makeTmpDir();
+  });
+
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("drops an unmarked legacy site logo while preserving unrelated settings and clears hosted assets", async () => {
+    await materialiseBranding(
+      dir,
+      brandSourceFromSettings({
+        siteName: "Legacy",
+        siteDescription: "legacy desc",
+        siteLogoDataUrl: PNG_DATA_URL,
+        updatedAt: 1,
+      }),
+    );
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
+
+    await fs.writeFile(
+      path.join(dir, "site-settings.json"),
+      JSON.stringify({
+        siteName: "Legacy",
+        siteDescription: "legacy desc",
+        userName: "Operator",
+        siteLogoDataUrl: PNG_DATA_URL,
+        topbarLogoDataUrl: PNG_DATA_URL,
+        userAvatarDataUrl: PNG_DATA_URL,
+        topbarColor: "#111111",
+        accentColor: "#222222",
+        topbarIconColor: "#eeeeee",
+        userRole: "Owner",
+        logoScale: 1.5,
+        updatedAt: 2,
+      }),
+      "utf-8",
+    );
+
+    const settings = await readSiteSettings(dir);
+    expect(settings.siteLogoDataUrl).toBeUndefined();
+    expect((settings as Record<string, unknown>).siteLogoFormatVersion).toBeUndefined();
+    expect(settings).toMatchObject({
+      siteName: "Legacy",
+      siteDescription: "legacy desc",
+      userName: "Operator",
+      topbarLogoDataUrl: PNG_DATA_URL,
+      userAvatarDataUrl: PNG_DATA_URL,
+      topbarColor: "#111111",
+      accentColor: "#222222",
+      topbarIconColor: "#eeeeee",
+      userRole: "Owner",
+      logoScale: 1.5,
+      updatedAt: 2,
+    });
+
+    await reconcileBranding(dir, brandSourceFromSettings(settings));
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
+  });
+
+  it("stamps a valid new site logo, hides the marker from clients, and removes it when cleared", async () => {
+    const saved = await writeSiteSettings(dir, { siteLogoDataUrl: PNG_DATA_URL });
+    const persisted = JSON.parse(await fs.readFile(path.join(dir, "site-settings.json"), "utf-8"));
+    expect(persisted.siteLogoDataUrl).toBe(PNG_DATA_URL);
+    expect(persisted.siteLogoFormatVersion).toBe(1);
+
+    const client = toClientSettings(saved, await readBrandingIndex(dir));
+    expect(client.hasSiteLogo).toBe(true);
+    expect((client as Record<string, unknown>).siteLogoFormatVersion).toBeUndefined();
+
+    await writeSiteSettings(dir, { siteLogoDataUrl: null });
+    const cleared = JSON.parse(await fs.readFile(path.join(dir, "site-settings.json"), "utf-8"));
+    expect(cleared.siteLogoDataUrl).toBeUndefined();
+    expect(cleared.siteLogoFormatVersion).toBeUndefined();
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
   });
 });
 
