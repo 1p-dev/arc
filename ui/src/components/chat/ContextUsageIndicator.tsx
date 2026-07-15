@@ -68,6 +68,90 @@ function formatTokens(n: number | undefined): string {
   return String(Math.round(n));
 }
 
+function CompactConversationDialog({
+  open,
+  onOpenChange,
+  onCompactRequest,
+  usage,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCompactRequest: () => void;
+  usage?: {
+    effective: number;
+    contextWindow: number;
+    pct: number;
+    pctRounded: number;
+    barClass: string;
+  };
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Compact this thread now?</DialogTitle>
+          <DialogDescription className="space-y-2">
+            <span className="block">
+              Compacting is useful: it summarises the older parts of this
+              conversation and frees up room in the model's context window so
+              the chat can keep going without slowing down or hitting the
+              limit.
+            </span>
+            <span className="block">
+              But it isn't free. The summary <em>is</em> the new memory of
+              everything before this point. Fine detail in older messages may
+              be paraphrased or dropped, and the assistant cannot re-read the
+              originals afterwards.
+            </span>
+            <span className="block">
+              Automatic compaction is active on this thread -- it will
+              trigger on its own as the context fills up. Manually
+              compacting now is only worthwhile if you want a clean break
+              or you're about to switch to a smaller model.
+            </span>
+            {usage ? (
+              <span className="block pt-1">
+                <span className="flex items-center justify-between text-xs tabular-nums text-muted-foreground mb-1">
+                  <span>
+                    {formatTokens(usage.effective)} / {formatTokens(usage.contextWindow)}
+                  </span>
+                  <span>{usage.pctRounded}%</span>
+                </span>
+                <span className="block h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <span
+                    className={`block h-full rounded-full transition-all ${usage.barClass}`}
+                    style={{ width: `${usage.pct}%` }}
+                  />
+                </span>
+              </span>
+            ) : null}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="sm:flex-row sm:justify-between">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onOpenChange(false);
+              onCompactRequest();
+            }}
+            className="bg-muted text-muted-foreground hover:bg-muted/80"
+          >
+            Compact now
+          </Button>
+          <Button
+            type="button"
+            autoFocus
+            onClick={() => onOpenChange(false)}
+          >
+            Not now
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /**
  * Choose the most-honest "current prompt size" we can. Prefers
  * lastTurnPromptTokens (the actual last-turn outgoing prompt). Falls back
@@ -165,7 +249,7 @@ export function ContextUsageIndicator({
   const activeModel = useSingleModel(activeProvider, activeModelKey);
 
   let contextWindow: number | undefined;
-  let effective: number;
+  let effective: number | undefined;
   if (sessionKey) {
     // Authoritative path: window = what the GATEWAY resolved for THIS session,
     // numerator = model-reported last-turn prompt size. Render nothing until it
@@ -173,17 +257,30 @@ export function ContextUsageIndicator({
     // `effective <= 0` means the server couldn't trust any figure (e.g. it
     // rejected an over-window/stale last-turn value -> source "none"); hide the
     // gauge rather than show a misleading 0%. It self-heals on the next turn.
-    if (!usage || !usage.contextWindow || usage.contextWindow <= 0 || usage.effective <= 0)
-      return null;
-    contextWindow = usage.contextWindow;
-    effective = usage.effective;
+    if (usage && usage.contextWindow > 0 && usage.effective > 0) {
+      contextWindow = usage.contextWindow;
+      effective = usage.effective;
+    }
   } else {
     // Legacy fallback. Don't render when we have neither a window nor a row.
     contextWindow = activeModel?.contextWindow;
     const picked = pickEffectiveTokens(sessionRow, contextWindow);
-    if (!sessionRow || !contextWindow || contextWindow <= 0) return null;
-    effective =
-      picked?.tokens ?? sessionRow.lastTurnPromptTokens ?? sessionRow.inputTokens ?? 0;
+    if (sessionRow && contextWindow && contextWindow > 0) {
+      effective =
+        picked?.tokens ?? sessionRow.lastTurnPromptTokens ?? sessionRow.inputTokens ?? 0;
+    }
+  }
+  // The controlled dialog must remain available even before usage settles:
+  // the mobile overflow and model picker both open it from external triggers.
+  // The gauge itself still stays hidden until it has honest usage numbers.
+  if (!contextWindow || contextWindow <= 0 || !effective || effective <= 0) {
+    return onCompactRequest && confirmOpen ? (
+      <CompactConversationDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        onCompactRequest={onCompactRequest}
+      />
+    ) : null;
   }
   // Clamp % at 100% so an over-window value just pins the ring full.
   const pct = Math.min(100, Math.max(0, (effective / contextWindow) * 100));
@@ -327,77 +424,12 @@ export function ContextUsageIndicator({
           {gauge}
         </button>
       </ComposerActionTooltip>
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Compact this thread now?</DialogTitle>
-            <DialogDescription className="space-y-2">
-              <span className="block">
-                Compacting is useful: it summarises the older parts of this
-                conversation and frees up room in the model's context window so
-                the chat can keep going without slowing down or hitting the
-                limit.
-              </span>
-              <span className="block">
-                But it isn't free. The summary <em>is</em> the new memory of
-                everything before this point. Fine detail in older messages may
-                be paraphrased or dropped, and the assistant cannot re-read the
-                originals afterwards.
-              </span>
-              <span className="block">
-                Automatic compaction is active on this thread -- it will
-                trigger on its own as the context fills up. Manually
-                compacting now is only worthwhile if you want a clean break
-                or you're about to switch to a smaller model.
-              </span>
-              {/* Visual usage bar -- no prose. Width clamped to 100%; if the
-                  underlying value exceeds the window the bar pins full and
-                  the colour goes destructive. */}
-              <span className="block pt-1">
-                <span className="flex items-center justify-between text-xs tabular-nums text-muted-foreground mb-1">
-                  <span>
-                    {formatTokens(effective)} / {formatTokens(contextWindow)}
-                  </span>
-                  <span>{pctRounded}%</span>
-                </span>
-                <span className="block h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                  <span
-                    className={`block h-full rounded-full transition-all ${barClass}`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </span>
-              </span>
-            </DialogDescription>
-          </DialogHeader>
-          {/*
-            "Compact now" on the LEFT in muted grey (the heavier choice;
-            auto-compaction makes this optional). "Not now" on the RIGHT
-            in primary blue, autoFocused as the safer default. Dialog
-            doesn't ship the AlertDialog flex-row-reverse trick, so the
-            DOM order matches visual order directly.
-          */}
-          <DialogFooter className="sm:flex-row sm:justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setConfirmOpen(false);
-                onCompactRequest();
-              }}
-              className="bg-muted text-muted-foreground hover:bg-muted/80"
-            >
-              Compact now
-            </Button>
-            <Button
-              type="button"
-              autoFocus
-              onClick={() => setConfirmOpen(false)}
-            >
-              Not now
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <CompactConversationDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        onCompactRequest={onCompactRequest}
+        usage={{ effective, contextWindow, pct, pctRounded, barClass }}
+      />
     </>
   );
 }

@@ -2,12 +2,19 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PencilLine, Phone, Square, X } from "lucide-react";
+import { ArrowUp, Camera, ClipboardList, FileText, Gauge, Loader2, Mic, MoreHorizontal, Paperclip, PencilLine, Phone, Square, Volume2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { Progress } from "@/components/ui/progress";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -289,10 +296,10 @@ const SendOrCancel = memo(() => {
           description="Stop the agent's current reply."
         >
           <ComposerPrimitive.Cancel
-            className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full border border-border bg-background text-foreground flex items-center justify-center hover:bg-accent transition-colors"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground transition-colors hover:bg-accent md:h-8 md:w-8"
             aria-label="Stop reply"
           >
-            <Square className="w-3.5 h-3.5 fill-current" />
+            <Square className="h-[18px] w-[18px] fill-current md:h-3.5 md:w-3.5" />
           </ComposerPrimitive.Cancel>
         </ComposerActionTooltip>
       )}
@@ -309,14 +316,14 @@ const SendOrCancel = memo(() => {
               type="button"
               onClick={queueComposerDraft}
               className={cn(
-                "relative z-[1] shrink-0 flex h-8 w-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 items-center justify-center rounded-full transition-colors",
+                "relative z-[1] flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors md:h-8 md:w-8",
                 queueMode
                   ? "border border-border bg-background text-foreground hover:bg-accent"
                   : "bg-foreground text-background hover:bg-foreground/80",
               )}
               aria-label={queueMode ? "Add to queue" : "Send"}
             >
-              <ArrowUp className="w-4 h-4" />
+              <ArrowUp className="h-5 w-5 md:h-4 md:w-4" />
             </button>
           </ComposerActionTooltip>
         </div>
@@ -371,10 +378,10 @@ const ComposerAddAttachmentButton = memo(() => {
           type="button"
           onClick={handleClick}
           disabled={disabled}
-          className="w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer disabled:cursor-default disabled:opacity-60"
+          className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:cursor-default disabled:opacity-60 md:h-8 md:w-8"
           aria-label="Attach files"
         >
-          <Paperclip className="w-4 h-4" />
+          <Paperclip className="h-5 w-5 md:h-4 md:w-4" />
         </button>
       </ComposerActionTooltip>
     </>
@@ -429,9 +436,9 @@ const VoiceCallButton = ({
             onClick={handleClick}
             disabled={disabled}
             aria-label="Voice call"
-            className="flex h-8 w-8 min-h-[36px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground sm:min-h-0 sm:min-w-0"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground md:h-8 md:w-8"
           >
-            <Phone className="h-4 w-4" />
+            <Phone className="h-5 w-5 md:h-4 md:w-4" />
           </button>
         </span>
       </ComposerActionTooltip>
@@ -1236,12 +1243,12 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 />
               </FreshHoverIntentBoundary>
             ) : (
-              <div className="flex items-center justify-between gap-2 min-w-0">
+              <div className="flex min-w-0 flex-col items-stretch gap-1 md:flex-row md:items-center md:justify-between md:gap-2">
                 {/* Left group: agent + model labels can shrink/truncate so the
                     rigid action buttons on the right stay on screen. min-w-0
                     is required for flex children to actually shrink below
                     their intrinsic content width. */}
-                <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden">
+                <div className="flex w-full min-w-0 items-center gap-1 overflow-hidden md:flex-1">
                   {extra}
                   {/* Split chip (operator design 2026-07-05): the model-name zone
                       opens the full picker; the adjoining effort zone opens a
@@ -1258,32 +1265,36 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                           effort zone does -- a model with no controllable effort
                           surface shows the model chip alone, not a dangling
                           separator. */}
-                      <EffortMenu />
+                      {!isMobile ? <EffortMenu /> : null}
                     </div>
-                    <ContextUsageIndicator
-                      sessionRow={currentSessionRow}
-                      sessionKey={composerSessionKey}
-                      confirmOpen={compactConfirmOpen}
-                      onConfirmOpenChange={setCompactConfirmOpen}
-                      onCompactRequest={() => {
-                        // Inject the `/compact` slash command into the composer
-                        // and send it. chat.send treats `/compact` as a server-
-                        // side command, acks immediately, and runs the actual
-                        // compaction asynchronously (see useChatSync's
-                        // sendSlashCommand).
-                        aui.composer().setText("/compact");
-                        aui.composer().send();
-                      }}
-                    />
+                    <div className={isMobile ? "hidden" : "contents"}>
+                      <ContextUsageIndicator
+                        sessionRow={currentSessionRow}
+                        sessionKey={composerSessionKey}
+                        confirmOpen={compactConfirmOpen}
+                        onConfirmOpenChange={setCompactConfirmOpen}
+                        onCompactRequest={() => {
+                          // Inject the `/compact` slash command into the composer
+                          // and send it. chat.send treats `/compact` as a server-
+                          // side command, acks immediately, and runs the actual
+                          // compaction asynchronously (see useChatSync's
+                          // sendSlashCommand).
+                          aui.composer().setText("/compact");
+                          aui.composer().send();
+                        }}
+                      />
+                    </div>
                   </ComposerModelControlsReveal>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="flex w-full shrink-0 items-center gap-1 md:w-auto">
                   {!hideAttachments && <ComposerAddAttachmentButton />}
-                  <SpeakBackButton
-                    enabled={speakBackEnabled}
-                    pending={speakBackPending}
-                    onChange={handleSpeakBackChange}
-                  />
+                  {!isMobile ? (
+                    <SpeakBackButton
+                      enabled={speakBackEnabled}
+                      pending={speakBackPending}
+                      onChange={handleSpeakBackChange}
+                    />
+                  ) : null}
                   <ComposerActionTooltip
                     icon={<Mic className="h-4 w-4" />}
                     title="Voice Message"
@@ -1293,15 +1304,64 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                       type="button"
                       onClick={handleStartRecording}
                       aria-label="Record audio"
-                      className="shrink-0 w-8 h-8 min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 rounded-full hover:bg-accent flex items-center justify-center transition-colors text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:h-8 md:w-8"
                     >
-                      <Mic className="w-4 h-4" />
+                      <Mic className="h-5 w-5 md:h-4 md:w-4" />
                     </button>
                   </ComposerActionTooltip>
                   {showComposerVoiceCall && (
                     <VoiceCallButton onClick={onVoiceCall} disabled={speakBackEnabled} />
                   )}
-                  <SendOrCancel />
+                  <div className="ml-auto flex items-center gap-1 md:ml-0">
+                    {isMobile ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            aria-label="More composer options"
+                          >
+                            <MoreHorizontal className="h-5 w-5" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                          align="end"
+                          side="top"
+                          arrow
+                          className="w-60 rounded-xl p-1 shadow-lg"
+                        >
+                          <EffortMenu variant="submenu" />
+                          <DropdownMenuCheckboxItem
+                            checked={speakBackEnabled}
+                            disabled={speakBackPending}
+                            onCheckedChange={(checked) => handleSpeakBackChange(checked === true)}
+                            className="min-h-11 cursor-pointer gap-2"
+                          >
+                            {speakBackPending ? (
+                              <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
+                            ) : (
+                              <Volume2 className="h-5 w-5 shrink-0 text-muted-foreground" />
+                            )}
+                            <span>Speak back</span>
+                            <span className="ml-auto text-xs text-muted-foreground">
+                              {speakBackPending ? "Saving..." : speakBackEnabled ? "On" : "Off"}
+                            </span>
+                          </DropdownMenuCheckboxItem>
+                          <DropdownMenuItem
+                            onSelect={() => setCompactConfirmOpen(true)}
+                            className="min-h-11 cursor-pointer gap-2"
+                          >
+                            <Gauge className="h-5 w-5 shrink-0 text-muted-foreground" />
+                            <span className="flex flex-col">
+                              <span>Context &amp; compact</span>
+                              <span className="text-xs text-muted-foreground">Review before compacting</span>
+                            </span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                    <SendOrCancel />
+                  </div>
                 </div>
               </div>
             )}

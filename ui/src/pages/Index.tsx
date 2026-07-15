@@ -419,7 +419,7 @@ function AgentSelector({
           src={getAgentAvatarUrl(selected ?? { name })}
           onError={handleAvatarError(selected ?? { name })}
           alt={name}
-          className="w-8 h-8 rounded-full object-cover"
+          className="h-9 w-9 rounded-full object-cover md:h-8 md:w-8"
         />
       </span>
     );
@@ -485,12 +485,12 @@ function AgentSelector({
         <DrawerTrigger asChild>
           <button
             type="button"
-            className="flex items-center gap-1.5 shrink-0 rounded-full pl-1 pr-2.5 py-1 bg-muted/60 hover:bg-accent transition-colors"
+            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-muted/60 pl-1 pr-2.5 transition-colors hover:bg-accent"
             title={`Talking to ${name}`}
           >
-            <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="w-8 h-8 rounded-full object-cover" />
-            <span className="text-[11px] font-normal text-foreground max-w-[84px] truncate">{name}</span>
-            <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
+            <img data-agent-avatar-target src={getAgentAvatarUrl(selected ?? { name })} onError={handleAvatarError(selected ?? { name })} alt={name} className="h-9 w-9 rounded-full object-cover" />
+            <span className="max-w-[84px] truncate text-xs font-normal text-foreground">{name}</span>
+            <ChevronDown className="h-5 w-5 shrink-0 text-muted-foreground" />
           </button>
         </DrawerTrigger>
         <DrawerContent className="max-h-[85vh]">

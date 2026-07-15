@@ -3,13 +3,17 @@ import { beforeEach, vi } from "vitest";
 
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 
-vi.mock("@/monitors/hooks", () => ({
-  splitModelRef: () => [undefined, undefined],
-  useSessionContextUsage: () => ({
+const state = vi.hoisted(() => ({
+  contextUsage: {
     contextWindow: 128_000,
     effective: 64_000,
     model: "Claude Opus 4.1",
-  }),
+  } as { contextWindow: number; effective: number; model: string } | null,
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  splitModelRef: () => [undefined, undefined],
+  useSessionContextUsage: () => state.contextUsage,
   useSingleModel: () => undefined,
 }));
 
@@ -18,6 +22,11 @@ vi.mock("@/contexts/ChatModelContext", () => ({
 }));
 
 beforeEach(() => {
+  state.contextUsage = {
+    contextWindow: 128_000,
+    effective: 64_000,
+    model: "Claude Opus 4.1",
+  };
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -71,5 +80,24 @@ describe("ContextUsageIndicator", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Compact now" }));
     expect(onCompactRequest).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an externally opened confirmation available while usage is loading", () => {
+    state.contextUsage = null;
+    const onCompactRequest = vi.fn();
+
+    render(
+      <ContextUsageIndicator
+        sessionRow={undefined}
+        sessionKey="agent:main:test-thread"
+        confirmOpen
+        onConfirmOpenChange={vi.fn()}
+        onCompactRequest={onCompactRequest}
+      />,
+    );
+
+    expect(screen.getByRole("dialog", { name: "Compact this thread now?" })).toBeInTheDocument();
+    expect(screen.queryByText("64k / 128k")).not.toBeInTheDocument();
+    expect(onCompactRequest).not.toHaveBeenCalled();
   });
 });
