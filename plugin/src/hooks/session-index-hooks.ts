@@ -1,13 +1,17 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk";
 
 import {
+  SESSION_USAGE_SCHEMA_VERSION,
   sessionIndexAddTokens,
+  sessionIndexGetUsage,
+  sessionIndexOnCompaction,
   sessionIndexOnEnd,
   sessionIndexOnMessage,
   sessionIndexOnStart,
-  sessionIndexSetLastTurnPromptTokens,
   sessionIndexSetModelProvider,
 } from "../session-index.js";
+import { invalidateContextUsageCache } from "../tools/context-usage.js";
+import { loadSessionMeta } from "../tools/debug-utils.js";
 import { hasDynamicSurface } from "../surface-presence.js";
 import {
   emitChatCompactionEnd,
@@ -16,6 +20,48 @@ import {
 } from "../events/publishers.js";
 import { autoTouchForSession as autoTouchForSessionV4 } from "../runtime/dispatcher.js";
 import { derivePromptTokensFromRawUsage } from "./last-call-usage.js";
+
+const MAX_UNSUPPORTED_USAGE_MEMO = 512;
+const unsupportedUsageSessions = new Map<string, string>();
+
+function rememberUnsupportedUsage(sessionKey: string, sessionId: string): void {
+  unsupportedUsageSessions.delete(sessionKey);
+  unsupportedUsageSessions.set(sessionKey, sessionId);
+  if (unsupportedUsageSessions.size <= MAX_UNSUPPORTED_USAGE_MEMO) return;
+  const oldest = unsupportedUsageSessions.keys().next().value;
+  if (typeof oldest === "string") unsupportedUsageSessions.delete(oldest);
+}
+
+async function selfHealUsageTracking(params: {
+  sessionKey: string;
+  sessionId: string;
+  agentId?: string;
+}): Promise<void> {
+  const indexed = sessionIndexGetUsage(params.sessionKey);
+  if (
+    indexed?.sessionId === params.sessionId &&
+    indexed.usageSchemaVersion === SESSION_USAGE_SCHEMA_VERSION
+  ) {
+    return;
+  }
+  if (unsupportedUsageSessions.get(params.sessionKey) === params.sessionId) return;
+
+  const meta = await loadSessionMeta(params.sessionKey);
+  const authoritativeSessionId = typeof meta?.sessionId === "string" ? meta.sessionId : "";
+  if (authoritativeSessionId !== params.sessionId) return;
+  if (meta?.easySessionVersion !== SESSION_USAGE_SCHEMA_VERSION) {
+    rememberUnsupportedUsage(params.sessionKey, params.sessionId);
+    return;
+  }
+
+  unsupportedUsageSessions.delete(params.sessionKey);
+  sessionIndexOnStart({
+    sessionKey: params.sessionKey,
+    sessionId: params.sessionId,
+    agentId: params.agentId,
+    easySessionVersion: SESSION_USAGE_SCHEMA_VERSION,
+  });
+}
 
 /**
  * Install the four hooks that keep the per-session SQLite index in sync
@@ -44,7 +90,15 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     const sessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
     if (!sessionKey) return;
     try {
-      sessionIndexOnStart({ sessionKey, sessionId, agentId: ctx.agentId });
+      unsupportedUsageSessions.delete(sessionKey);
+      sessionIndexOnStart({
+        sessionKey,
+        sessionId,
+        agentId: ctx.agentId,
+        easySessionVersion:
+          typeof _event.easySessionVersion === "number" ? _event.easySessionVersion : undefined,
+      });
+      invalidateContextUsageCache(sessionKey);
       emitSessionIndexUpdated(sessionKey, { action: "session_start", agentId: ctx.agentId });
     } catch (err) {
       api.logger.warn(`session-index: session_start failed: ${err}`);
@@ -134,16 +188,23 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
     }
   });
 
-  api.on("llm_output", (_event: any, ctx: any) => {
+  api.on("llm_output", async (_event: any, ctx: any) => {
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : "";
     if (!sessionKey) return;
     const usage = _event.usage;
     if (!usage) return;
+    const contextSessionId = typeof ctx.sessionId === "string" ? ctx.sessionId : "";
+    const eventSessionId = typeof _event.sessionId === "string" ? _event.sessionId : "";
+    if (contextSessionId && eventSessionId && contextSessionId !== eventSessionId) return;
+    const sessionId = contextSessionId || eventSessionId;
+    if (!sessionId) return;
     // `usage` is the per-turn TOTAL accumulated across every model sub-call of
     // the agentic tool loop (`getUsageTotals()`). Its `input`/`output` are the
     // right thing to ADD to the CUMULATIVE columns -- those are meant to grow.
     const input = typeof usage.input === "number" ? usage.input : 0;
     const output = typeof usage.output === "number" ? usage.output : 0;
+    const cacheRead = typeof usage.cacheRead === "number" ? usage.cacheRead : 0;
+    const cacheWrite = typeof usage.cacheWrite === "number" ? usage.cacheWrite : 0;
     // `lastTurnPromptTokens` must be the TRUE current context-window occupancy
     // = the FINAL sub-call's outgoing prompt only, NOT the summed `usage`. With
     // prompt caching each sub-call re-reports the cached prefix in `cacheRead`,
@@ -162,11 +223,31 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
         (_event.lastAssistant as { usage?: unknown } | undefined)?.usage,
       );
     }
-    if (input === 0 && output === 0 && lastTurnPromptTokens === 0) return;
+    if (
+      input === 0 &&
+      output === 0 &&
+      cacheRead === 0 &&
+      cacheWrite === 0 &&
+      lastTurnPromptTokens === 0
+    ) return;
+    try {
+      await selfHealUsageTracking({ sessionKey, sessionId, agentId: ctx.agentId });
+    } catch (err) {
+      api.logger.warn(`session-index: usage version check failed: ${err}`);
+    }
     try {
       // Pass `undefined` (not 0) when we have no last-call figure so the column
       // KEEPS its previous good value rather than being clobbered.
-      sessionIndexAddTokens(sessionKey, input, output, lastTurnPromptTokens || undefined);
+      sessionIndexAddTokens({
+        sessionKey,
+        sessionId,
+        input,
+        output,
+        cacheRead,
+        cacheWrite,
+        lastTurnPromptTokens: lastTurnPromptTokens || undefined, // secret-scan-ok -- numeric usage count
+      });
+      invalidateContextUsageCache(sessionKey);
     } catch (err) {
       api.logger.warn(`session-index: llm_output failed: ${err}`);
     }
@@ -211,23 +292,18 @@ export function installSessionIndexHooks(api: OpenClawPluginApi): void {
       // available -- the overflow recovery path in run.ts doesn't always have
       // a tokensAfter value to hand off, and a missing tokenCount must NOT
       // suppress the UI's "Compacting…" indicator dismissal. The session-index
-      // updates below still gate on the count.
+      // prompt-size update below gates on the count; the detailed usage
+      // segment resets regardless.
       emitChatCompactionEnd(sessionKey, {
         agentId: ctx.agentId,
         tokensAfter: tokenCountValid ? tokenCount : undefined,
         compactedCount:
           typeof _event.compactedCount === "number" ? _event.compactedCount : undefined,
       });
-      if (tokenCountValid) {
-        sessionIndexSetLastTurnPromptTokens(sessionKey, tokenCount as number);
-      }
-      // Broadcast even when no usable tokenCount is available. The DB write
-      // needs a number; the broadcast just tells watchers "session changed,
-      // re-fetch". Without an unconditional broadcast, the overflow path
-      // (which often has no tokensAfter) leaves the sidebar + picker stale
-      // until the next llm_output, even though chat.compaction.end already
-      // triggered a doFetch on the active thread. Recipients re-fetch from
-      // the DB which now reflects whatever the row currently is.
+      sessionIndexOnCompaction(sessionKey, tokenCountValid ? (tokenCount as number) : undefined);
+      invalidateContextUsageCache(sessionKey);
+      // Broadcast even when no usable tokenCount is available so watchers
+      // re-fetch the reset segment after every compaction path.
       emitSessionIndexUpdated(sessionKey, { action: "after_compaction", agentId: ctx.agentId });
     } catch (err) {
       api.logger.warn(`session-index: after_compaction failed: ${err}`);

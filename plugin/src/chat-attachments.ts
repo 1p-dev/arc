@@ -9,6 +9,10 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import {
+  createEasySessionTranscriptHeader,
+  CURRENT_EASY_SESSION_VERSION,
+} from "openclaw/plugin-sdk/session-transcript";
+import {
   getStateDir,
   loadSessionMeta,
   parseAgentIdFromKey,
@@ -52,49 +56,68 @@ export async function ensureAppendableSession(sessionKey: string): Promise<{
   sessionId: string;
   filePath: string;
   created: boolean;
+  easySessionVersion?: number;
 }> {
   const meta = await loadSessionMeta(sessionKey);
   const agentId =
     (meta as { __agentDir?: string } | undefined)?.__agentDir
     ?? parseAgentIdFromKey(sessionKey)
     ?? "main";
-  const created = !meta;
-  const sessionId =
+  const proposedSessionId =
     typeof meta?.sessionId === "string" && meta.sessionId.trim().length > 0
       ? meta.sessionId
       : randomUUID();
-
-  let filePath = meta ? await resolveSessionFile(meta, sessionKey) : null;
   const sessionsDir = nodePath.join(getStateDir(), "agents", agentId, "sessions");
   await fs.mkdir(sessionsDir, { recursive: true });
 
-  if (!filePath) {
-    filePath = nodePath.join(sessionsDir, `${sessionId}.jsonl`);
+  // Resolve identity and version inside the point-write lock. A creator that
+  // won after our initial point read is authoritative; never replace its id or
+  // version with the speculative values above.
+  let created = false;
+  const storePath = nodePath.join(sessionsDir, "sessions.json");
+  const stored = await SessionStore.mutate(storePath, sessionKey, (existing) => {
+    const source = existing ?? meta;
+    created = !source;
+    const base: Record<string, unknown> =
+      source && typeof source === "object" ? { ...(source as Record<string, unknown>) } : {};
+    delete base.__agentDir;
+    const authoritativeSessionId =
+      typeof base.sessionId === "string" && base.sessionId.trim().length > 0
+        ? base.sessionId
+        : proposedSessionId;
+    base.sessionId = authoritativeSessionId;
+    if (created) base.easySessionVersion = CURRENT_EASY_SESSION_VERSION;
+    if (typeof base.sessionFile !== "string" || base.sessionFile.trim().length === 0) {
+      base.sessionFile = nodePath.join(sessionsDir, `${authoritativeSessionId}.jsonl`);
+    }
+    base.updatedAt = Date.now();
+    return base as never;
+  });
+  if (!stored || typeof stored.sessionId !== "string" || !stored.sessionId.trim()) {
+    throw new Error("SessionStore did not return an appendable session entry");
   }
+
+  const sessionId = stored.sessionId;
+  const easySessionVersion =
+    typeof stored.easySessionVersion === "number" ? stored.easySessionVersion : undefined;
+  const resolutionMeta = { ...stored, __agentDir: agentId };
+  let filePath = await resolveSessionFile(resolutionMeta, sessionKey);
+  if (!filePath) filePath = nodePath.join(sessionsDir, `${sessionId}.jsonl`);
 
   try {
     await fs.access(filePath);
   } catch {
-    await fs.writeFile(filePath, "", "utf-8");
+    const initialContents = easySessionVersion === CURRENT_EASY_SESSION_VERSION
+      ? `${JSON.stringify(createEasySessionTranscriptHeader({ sessionId }))}\n`
+      : "";
+    try {
+      await fs.writeFile(filePath, initialContents, { encoding: "utf-8", flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
   }
 
-  // Upsert the entry into the shared SQLite session store (the per-agent
-  // sessions.json was migrated into the DB). mutate hands us the current entry
-  // under a write lock so we merge rather than clobber a concurrent turn's write.
-  const storePath = nodePath.join(sessionsDir, "sessions.json");
-  await SessionStore.mutate(storePath, sessionKey, (existing) => {
-    const base: Record<string, unknown> =
-      existing && typeof existing === "object"
-        ? { ...(existing as Record<string, unknown>) }
-        : (meta && typeof meta === "object" ? { ...(meta as Record<string, unknown>) } : {});
-    delete base.__agentDir;
-    base.sessionId = sessionId;
-    base.sessionFile = filePath;
-    base.updatedAt = Date.now();
-    return base as never;
-  });
-
-  return { agentId, sessionId, filePath, created };
+  return { agentId, sessionId, filePath, created, easySessionVersion };
 }
 
 export function appendAttachmentManifestToText(text: string, refs: readonly ChatAttachmentManifestRef[]): string {

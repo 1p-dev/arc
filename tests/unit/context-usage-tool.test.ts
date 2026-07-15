@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const getSessionContextUsage = vi.hoisted(() => vi.fn());
+
+vi.mock("../../plugin/src/session-context-usage.js", () => ({
+  getSessionContextUsage,
+}));
+
+import {
+  createContextUsageTool,
+  invalidateContextUsageCache,
+} from "../../plugin/src/tools/context-usage.js";
+
+const sessionKey = "agent:main:aa:context-usage-cache";
+
+beforeEach(() => {
+  getSessionContextUsage.mockReset();
+  invalidateContextUsageCache(sessionKey);
+});
+
+describe("oc_context_usage cache", () => {
+  it("returns a cached result until a session usage write invalidates it", async () => {
+    const legacy = {
+      sessionKey,
+      model: "claude-opus-4-8",
+      tokenUsage: { supported: false, schemaVersion: 0 },
+    };
+    const tracked = {
+      sessionKey,
+      model: "claude-opus-4-8",
+      tokenUsage: {
+        supported: true,
+        schemaVersion: 1,
+        lastTurn: {
+          input: 10,
+          output: 2,
+          cacheRead: 90,
+          cacheWrite: 0,
+          prompt: 100,
+          total: 102,
+        },
+        sinceCompaction: {
+          input: 10,
+          output: 2,
+          cacheRead: 90,
+          cacheWrite: 0,
+          prompt: 100,
+          total: 102,
+          turnCount: 1,
+        },
+      },
+    };
+    getSessionContextUsage.mockResolvedValueOnce(legacy).mockResolvedValueOnce(tracked);
+    const tool = createContextUsageTool({ sessionKey });
+
+    await expect(tool.execute("first", {}, {})).resolves.toMatchObject({
+      status: "ok",
+      cached: false,
+      tokenUsage: { supported: false, schemaVersion: 0 },
+    });
+    await expect(tool.execute("cached", {}, {})).resolves.toMatchObject({
+      status: "ok",
+      cached: true,
+      tokenUsage: { supported: false, schemaVersion: 0 },
+    });
+    expect(getSessionContextUsage).toHaveBeenCalledTimes(1);
+
+    invalidateContextUsageCache(sessionKey);
+    await expect(tool.execute("fresh", {}, {})).resolves.toMatchObject({
+      status: "ok",
+      cached: false,
+      tokenUsage: { supported: true, schemaVersion: 1 },
+    });
+    expect(getSessionContextUsage).toHaveBeenCalledTimes(2);
+  });
+});

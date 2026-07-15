@@ -37,6 +37,16 @@ function insertRow(params: {
   sessionKey: string;
   inputTokens: number;
   lastTurnPromptTokens: number;
+  tracked?: {
+    lastTurn: { input: number; output: number; cacheRead: number; cacheWrite: number };
+    sinceCompaction: {
+      input: number;
+      output: number;
+      cacheRead: number;
+      cacheWrite: number;
+      turnCount: number;
+    };
+  };
 }) {
   getDb()
     .prepare(
@@ -51,6 +61,35 @@ function insertRow(params: {
       params.inputTokens,
       params.lastTurnPromptTokens,
     );
+  if (params.tracked) {
+    getDb()
+      .prepare(
+        `UPDATE session_index SET
+           usageSchemaVersion = 1,
+           lastTurnInputTokens = ?,
+           lastTurnOutputTokens = ?,
+           lastTurnCacheReadTokens = ?,
+           lastTurnCacheWriteTokens = ?,
+           sinceCompactionInputTokens = ?,
+           sinceCompactionOutputTokens = ?,
+           sinceCompactionCacheReadTokens = ?,
+           sinceCompactionCacheWriteTokens = ?,
+           sinceCompactionTurnCount = ?
+         WHERE sessionKey = ?`,
+      )
+      .run(
+        params.tracked.lastTurn.input,
+        params.tracked.lastTurn.output,
+        params.tracked.lastTurn.cacheRead,
+        params.tracked.lastTurn.cacheWrite,
+        params.tracked.sinceCompaction.input,
+        params.tracked.sinceCompaction.output,
+        params.tracked.sinceCompaction.cacheRead,
+        params.tracked.sinceCompaction.cacheWrite,
+        params.tracked.sinceCompaction.turnCount,
+        params.sessionKey,
+      );
+  }
 }
 
 describe("getSessionContextUsage over-window guard", () => {
@@ -102,6 +141,51 @@ describe("getSessionContextUsage over-window guard", () => {
     expect(usage!.source).toBe("cumulative-capped");
     expect(usage!.effective).toBe(1_000_000);
     expect(usage!.pct).toBe(100);
+    expect(usage!.tokenUsage).toEqual({ supported: false, schemaVersion: 0 });
+  });
+});
+
+describe("getSessionContextUsage detailed token accounting", () => {
+  it("returns derived last-reply and since-compaction totals for v1 sessions", async () => {
+    insertRow({
+      sessionKey: "agent:main:aa:tracked",
+      inputTokens: 400,
+      lastTurnPromptTokens: 357_075,
+      tracked: {
+        lastTurn: { input: 2, output: 331, cacheRead: 356_323, cacheWrite: 750 },
+        sinceCompaction: {
+          input: 102,
+          output: 531,
+          cacheRead: 456_323,
+          cacheWrite: 950,
+          turnCount: 3,
+        },
+      },
+    });
+
+    const usage = await getSessionContextUsage("agent:main:aa:tracked");
+    expect(usage?.tokenUsage).toEqual({
+      supported: true,
+      schemaVersion: 1,
+      lastTurn: {
+        input: 2,
+        output: 331,
+        cacheRead: 356_323,
+        cacheWrite: 750,
+        prompt: 357_075,
+        total: 357_406,
+      },
+      sinceCompaction: {
+        input: 102,
+        output: 531,
+        cacheRead: 456_323,
+        cacheWrite: 950,
+        prompt: 457_375,
+        total: 457_906,
+        turnCount: 3,
+      },
+    });
+    expect(usage?.lastTurnPromptTokens).toBe(357_075);
   });
 });
 

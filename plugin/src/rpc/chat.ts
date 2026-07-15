@@ -2,6 +2,7 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import {
   appendTranscriptMessage,
+  CURRENT_EASY_SESSION_VERSION,
   type TranscriptAppendableMessage,
 } from "openclaw/plugin-sdk/session-transcript";
 import * as nodePath from "path";
@@ -88,7 +89,8 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
     }
 
     try {
-      const { agentId, sessionId, filePath, created } = await ensureAppendableSession(sessionKey);
+      const { agentId, sessionId, filePath, created, easySessionVersion } =
+        await ensureAppendableSession(sessionKey);
       let finalMessage = message;
       let effectiveDisplayText = displayText;
       if (role === "user") {
@@ -138,7 +140,12 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
         }) as TranscriptAppendableMessage,
       );
 
-      sessionIndexOnStart({ sessionKey, sessionId, agentId });
+      sessionIndexOnStart({
+        sessionKey,
+        sessionId,
+        agentId,
+        easySessionVersion,
+      });
       sessionIndexOnMessage({
         sessionKey,
         text: effectiveDisplayText,
@@ -261,13 +268,22 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       // 4. Write the new session: a fresh header (new id + parentSession link)
       //    followed by the coherent path, so pi infers the chosen entry as the
       //    leaf and buildSessionContext walks the whole thread up to it.
+      const sourceEasySessionVersion =
+        storeMeta?.easySessionVersion === CURRENT_EASY_SESSION_VERSION
+          ? CURRENT_EASY_SESSION_VERSION
+          : undefined;
       const baseHeader = (extract.header ?? { type: "session", version: 3 }) as Record<string, unknown>;
-      const newHeader = {
+      const newHeader: Record<string, unknown> = {
         ...baseHeader,
         type: "session",
         id: newSessionId,
         parentSession: sourceFile,
       };
+      if (sourceEasySessionVersion !== undefined) {
+        newHeader.easySessionVersion = sourceEasySessionVersion;
+      } else {
+        delete newHeader.easySessionVersion;
+      }
       await writeRangesFromSource({
         sourceFile,
         destination: newFile,
@@ -282,13 +298,21 @@ export function registerChatRpcs(api: OpenClawPluginApi): void {
       const storePath = nodePath.join(sessionsDir, "sessions.json");
       await SessionStore.upsert(storePath, newSessionKey, {
         sessionId: newSessionId,
+        ...(sourceEasySessionVersion !== undefined
+          ? { easySessionVersion: sourceEasySessionVersion }
+          : {}),
         sessionFile: newFile,
         updatedAt: Date.now(),
         label: storeMeta?.label ? `Fork of ${storeMeta.label}` : undefined,
       } as never);
 
       // 6. Register in the session index (SQLite)
-      sessionIndexOnStart({ sessionKey: newSessionKey, sessionId: newSessionId, agentId: sourceAgentId });
+      sessionIndexOnStart({
+        sessionKey: newSessionKey,
+        sessionId: newSessionId,
+        agentId: sourceAgentId,
+        easySessionVersion: sourceEasySessionVersion,
+      });
 
       // Derive a title for the fork
       const sourceRow = sessionIndexGet(sourceSessionKey);

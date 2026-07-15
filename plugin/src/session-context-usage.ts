@@ -27,8 +27,38 @@
  * with the gateway so all data is locally readable.
  */
 
-import { sessionIndexGet } from "./session-index.js";
+import {
+  SESSION_USAGE_SCHEMA_VERSION,
+  sessionIndexGetUsage,
+  type SessionIndexUsageRow,
+} from "./session-index.js";
 import { loadSessionMeta } from "./tools/debug-utils.js";
+
+export interface TokenUsageTotals {
+  /** Uncached input reported by the provider across the relevant model calls. */
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** Full processed prompt: input + cacheRead + cacheWrite. */
+  prompt: number;
+  /** Full processed prompt + output. */
+  total: number;
+}
+
+export type TokenUsageTracking =
+  | {
+      supported: false;
+      schemaVersion: number;
+    }
+  | {
+      supported: true;
+      schemaVersion: typeof SESSION_USAGE_SCHEMA_VERSION;
+      /** Provider totals across every model call folded into the last completed reply. */
+      lastTurn: TokenUsageTotals;
+      /** Provider totals accumulated since the most recent compaction hook. */
+      sinceCompaction: TokenUsageTotals & { turnCount: number };
+    };
 
 export interface SessionContextUsage {
   sessionKey: string;
@@ -72,6 +102,8 @@ export interface SessionContextUsage {
   lastTurnPromptTokens: number;
   /** Cumulative input tokens across every turn of the session. */
   inputTokens: number;
+  /** Version-gated provider usage for the last reply and current compaction segment. */
+  tokenUsage: TokenUsageTracking;
   /**
    * The "current prompt size" we recommend any fit / capacity check uses
    * (see the docstring above for the picking logic).
@@ -100,7 +132,7 @@ export async function getSessionContextUsage(
   sessionKey: string,
 ): Promise<SessionContextUsage | null> {
   if (!sessionKey) return null;
-  const row = sessionIndexGet(sessionKey);
+  const row = sessionIndexGetUsage(sessionKey);
 
   let model: string | null = null;
   let modelProvider: string | null = null;
@@ -189,6 +221,8 @@ export async function getSessionContextUsage(
             ? "filling"
             : "ok";
 
+  const tokenUsage = buildTokenUsage(row);
+
   return {
     sessionKey,
     model,
@@ -201,9 +235,53 @@ export async function getSessionContextUsage(
     contextWindow,
     lastTurnPromptTokens: lastTurn,
     inputTokens: cumulative,
+    tokenUsage,
     effective,
     pct: pct == null ? null : Math.round(pct * 10) / 10,
     bucket,
     source,
+  };
+}
+
+function usageTotals(
+  input: number,
+  output: number,
+  cacheRead: number,
+  cacheWrite: number,
+): TokenUsageTotals {
+  const prompt = input + cacheRead + cacheWrite;
+  return {
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    prompt,
+    total: prompt + output,
+  };
+}
+
+function buildTokenUsage(row: SessionIndexUsageRow | null): TokenUsageTracking {
+  const schemaVersion = row?.usageSchemaVersion ?? 0;
+  if (schemaVersion !== SESSION_USAGE_SCHEMA_VERSION || !row) {
+    return { supported: false, schemaVersion };
+  }
+  return {
+    supported: true,
+    schemaVersion: SESSION_USAGE_SCHEMA_VERSION,
+    lastTurn: usageTotals(
+      row.lastTurnInputTokens,
+      row.lastTurnOutputTokens,
+      row.lastTurnCacheReadTokens,
+      row.lastTurnCacheWriteTokens,
+    ),
+    sinceCompaction: {
+      ...usageTotals(
+        row.sinceCompactionInputTokens,
+        row.sinceCompactionOutputTokens,
+        row.sinceCompactionCacheReadTokens,
+        row.sinceCompactionCacheWriteTokens,
+      ),
+      turnCount: row.sinceCompactionTurnCount,
+    },
   };
 }

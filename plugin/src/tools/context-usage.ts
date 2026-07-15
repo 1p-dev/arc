@@ -25,6 +25,11 @@ interface CachedEntry {
 const CACHE_TTL_MS = 60_000;
 const cache = new Map<string, CachedEntry>();
 
+/** Make the next tool call observe a completed turn/session/compaction write. */
+export function invalidateContextUsageCache(sessionKey: string): void {
+  if (sessionKey) cache.delete(sessionKey);
+}
+
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
 }
@@ -40,7 +45,7 @@ export function createContextUsageTool(registrationCtx?: { sessionKey?: string }
     name: "oc_context_usage",
     label: "Context usage",
     description:
-      "Self-check current prompt size vs the active model's window. Returns `{pct, bucket, lastTurnPromptTokens, contextWindow, model}`. Throttled to 60s per session.",
+      "Current prompt/window plus provider token use for the last reply and since compaction (`tokenUsage`; legacy sessions are unsupported). Throttled to 60s per session.",
     parameters: {
       type: "object",
       properties: {},

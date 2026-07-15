@@ -55,6 +55,26 @@ export type SessionIndexRow = {
   titleSetByAuto: boolean;
 };
 
+export const SESSION_USAGE_SCHEMA_VERSION = 1 as const;
+
+/** Narrow point-read used by context/tool usage surfaces. These fields stay
+ * out of SessionIndexRow so session list payloads do not grow. */
+export type SessionIndexUsageRow = {
+  sessionId: string;
+  inputTokens: number;
+  lastTurnPromptTokens: number;
+  usageSchemaVersion: number;
+  lastTurnInputTokens: number;
+  lastTurnOutputTokens: number;
+  lastTurnCacheReadTokens: number;
+  lastTurnCacheWriteTokens: number;
+  sinceCompactionInputTokens: number;
+  sinceCompactionOutputTokens: number;
+  sinceCompactionCacheReadTokens: number;
+  sinceCompactionCacheWriteTokens: number;
+  sinceCompactionTurnCount: number;
+};
+
 export type SessionIndexListOptions = {
   agentId?: string;
   projectId?: string;
@@ -103,6 +123,12 @@ export const MICRO_COLUMNS = [
 
 function now(): string {
   return new Date().toISOString();
+}
+
+function normalizeTokenCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0;
 }
 
 /** Placeholder title for voice-call sessions until the caller actually says something. */
@@ -317,10 +343,19 @@ export function sessionIndexOnStart(params: {
   sessionKey: string;
   sessionId: string;
   agentId?: string;
+  easySessionVersion?: number;
 }): void {
   const db = getDb();
   const ts = now();
   const agentId = params.agentId || deriveAgentId(params.sessionKey);
+  const usageSchemaVersion =
+    params.easySessionVersion === SESSION_USAGE_SCHEMA_VERSION
+      ? SESSION_USAGE_SCHEMA_VERSION
+      : 0;
+  const resetUsageSegmentSql =
+    `session_index.sessionId <> excluded.sessionId OR ` +
+    `(session_index.usageSchemaVersion <> ${SESSION_USAGE_SCHEMA_VERSION} ` +
+    `AND excluded.usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION})`;
 
   // Set a humanised title for channel sessions (e.g. "Telegram: 555000123")
   // so they are readable even before the first user message arrives.
@@ -331,9 +366,13 @@ export function sessionIndexOnStart(params: {
   // exactly when the seed is what fills the (previously absent) title, so the
   // LLM auto-titler may later replace it. Existing titles and their provenance
   // are never touched here (COALESCE keeps the old title).
+  // chat.appendMessage also calls this helper for an existing generation.
+  // Preserve its usage segment unless the session id changes; an explicit v1
+  // may only promote a same-generation provisional row that missed session_start.
   db.prepare(
-    `INSERT INTO session_index (sessionKey, sessionId, agentId, title, titleSource, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO session_index
+       (sessionKey, sessionId, agentId, title, titleSource, usageSchemaVersion, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        sessionId = excluded.sessionId,
        agentId   = excluded.agentId,
@@ -341,6 +380,17 @@ export function sessionIndexOnStart(params: {
        titleSource = CASE
          WHEN session_index.title IS NULL AND excluded.title IS NOT NULL THEN 'derived'
          ELSE session_index.titleSource END,
+       lastTurnPromptTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnPromptTokens END,
+       usageSchemaVersion = CASE WHEN ${resetUsageSegmentSql} THEN excluded.usageSchemaVersion ELSE session_index.usageSchemaVersion END,
+       lastTurnInputTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnInputTokens END,
+       lastTurnOutputTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnOutputTokens END,
+       lastTurnCacheReadTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnCacheReadTokens END,
+       lastTurnCacheWriteTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.lastTurnCacheWriteTokens END,
+       sinceCompactionInputTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionInputTokens END,
+       sinceCompactionOutputTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionOutputTokens END,
+       sinceCompactionCacheReadTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionCacheReadTokens END,
+       sinceCompactionCacheWriteTokens = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionCacheWriteTokens END,
+       sinceCompactionTurnCount = CASE WHEN ${resetUsageSegmentSql} THEN 0 ELSE session_index.sinceCompactionTurnCount END,
        updatedAt = excluded.updatedAt,
        deletedAt = NULL`,
   ).run(...sqlParams(
@@ -349,6 +399,7 @@ export function sessionIndexOnStart(params: {
     agentId,
     initialTitle,
     initialTitle != null ? "derived" : null,
+    usageSchemaVersion,
     ts,
     ts,
   ));
@@ -710,6 +761,52 @@ export function sessionIndexSetLastTurnPromptTokens(sessionKey: string, tokens: 
   ).run(...sqlParams(Math.floor(tokens), now(), sessionKey));
 }
 
+/** Reset the detailed usage segment after compaction. Legacy rows keep their
+ * unsupported counters but still receive a valid post-compaction prompt size. */
+export function sessionIndexOnCompaction(
+  sessionKey: string,
+  lastTurnPromptTokens?: number,
+): boolean {
+  if (!sessionKey) return false;
+  const hasPromptTokens =
+    typeof lastTurnPromptTokens === "number" &&
+    Number.isFinite(lastTurnPromptTokens) &&
+    lastTurnPromptTokens >= 0;
+  const promptTokens = hasPromptTokens ? Math.floor(lastTurnPromptTokens) : 0; // secret-scan-ok -- numeric usage count
+  const db = getDb();
+  const result = hasPromptTokens
+    ? db.prepare(
+      `UPDATE session_index SET
+         lastTurnPromptTokens = ?,
+         lastTurnInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnInputTokens END,
+         lastTurnOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnOutputTokens END,
+         lastTurnCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnCacheReadTokens END,
+         lastTurnCacheWriteTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE lastTurnCacheWriteTokens END,
+         sinceCompactionInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionInputTokens END,
+         sinceCompactionOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionOutputTokens END,
+         sinceCompactionCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionCacheReadTokens END,
+         sinceCompactionCacheWriteTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionCacheWriteTokens END,
+         sinceCompactionTurnCount = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN 0 ELSE sinceCompactionTurnCount END,
+         updatedAt = ?
+       WHERE sessionKey = ?`,
+    ).run(...sqlParams(promptTokens, now(), sessionKey))
+    : db.prepare(
+      `UPDATE session_index SET
+         lastTurnInputTokens = 0,
+         lastTurnOutputTokens = 0,
+         lastTurnCacheReadTokens = 0,
+         lastTurnCacheWriteTokens = 0,
+         sinceCompactionInputTokens = 0,
+         sinceCompactionOutputTokens = 0,
+         sinceCompactionCacheReadTokens = 0,
+         sinceCompactionCacheWriteTokens = 0,
+         sinceCompactionTurnCount = 0,
+         updatedAt = ?
+       WHERE sessionKey = ? AND usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION}`,
+    ).run(...sqlParams(now(), sessionKey));
+  return Number(result.changes) > 0;
+}
+
 /** Who is setting a session title via sessionIndexSetTitle:
  *  - `"user"`   -- an explicit human rename (locks the title).
  *  - `"auto"`   -- the LLM auto-titler (at-most-once).
@@ -854,48 +951,74 @@ export function sessionIndexSetKind(sessionKey: string, kind: string | null): vo
  * picker's fit check, since cumulative inputTokens can vastly exceed the
  * actual prompt size on long sessions and falsely block valid switches.
  */
-export function sessionIndexAddTokens(
-  sessionKey: string,
-  input: number,
-  output: number,
-  lastTurnPromptTokens?: number,
-): void {
-  if (!sessionKey) return;
+export function sessionIndexAddTokens(params: {
+  sessionKey: string;
+  sessionId: string;
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+  lastTurnPromptTokens?: number;
+}): boolean {
+  const sessionKey = params.sessionKey.trim();
+  const sessionId = params.sessionId.trim();
+  if (!sessionKey || !sessionId) return false;
   const db = getDb();
   const ts = now();
   const agentId = deriveAgentId(sessionKey);
-  // Ensure row exists
+  const input = normalizeTokenCount(params.input);
+  const output = normalizeTokenCount(params.output);
+  const cacheRead = normalizeTokenCount(params.cacheRead);
+  const cacheWrite = normalizeTokenCount(params.cacheWrite);
+  const lastTurnPromptTokens = normalizeTokenCount(params.lastTurnPromptTokens); // secret-scan-ok -- numeric usage count
+  if (input + output + cacheRead + cacheWrite + lastTurnPromptTokens === 0) return false;
+  // Ensure the row exists without letting a stale event resurrect another generation.
   db.prepare(
-    `INSERT INTO session_index (sessionKey, agentId, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO session_index (sessionKey, sessionId, agentId, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(sessionKey) DO UPDATE SET
        agentId   = COALESCE(session_index.agentId, excluded.agentId),
-       deletedAt = NULL`,
-  ).run(...sqlParams(sessionKey, agentId, ts, ts));
+       deletedAt = NULL
+     WHERE session_index.sessionId = excluded.sessionId`,
+  ).run(...sqlParams(sessionKey, sessionId, agentId, ts, ts));
 
-  const updateLastTurn =
-    typeof lastTurnPromptTokens === "number" && Number.isFinite(lastTurnPromptTokens) && lastTurnPromptTokens > 0;
-
-  if (updateLastTurn) {
-    db.prepare(
-      `UPDATE session_index SET
-         inputTokens          = inputTokens + ?,
-         outputTokens         = outputTokens + ?,
-         totalTokens          = totalTokens + ? + ?,
-         lastTurnPromptTokens = ?,
-         updatedAt            = ?
-       WHERE sessionKey = ?`,
-    ).run(...sqlParams(input, output, input, output, lastTurnPromptTokens, ts, sessionKey));
-  } else {
-    db.prepare(
-      `UPDATE session_index SET
-         inputTokens  = inputTokens + ?,
-         outputTokens = outputTokens + ?,
-         totalTokens  = totalTokens + ? + ?,
-         updatedAt    = ?
-       WHERE sessionKey = ?`,
-    ).run(...sqlParams(input, output, input, output, ts, sessionKey));
-  }
+  const result = db.prepare(
+    `UPDATE session_index SET
+       inputTokens = inputTokens + ?,
+       outputTokens = outputTokens + ?, -- secret-scan-ok: numeric usage count
+       totalTokens = totalTokens + ? + ?,
+       lastTurnPromptTokens = CASE WHEN ? > 0 THEN ? ELSE lastTurnPromptTokens END,
+       lastTurnInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN ? ELSE lastTurnInputTokens END,
+       lastTurnOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN ? ELSE lastTurnOutputTokens END,
+       lastTurnCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN ? ELSE lastTurnCacheReadTokens END,
+       lastTurnCacheWriteTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN ? ELSE lastTurnCacheWriteTokens END,
+       sinceCompactionInputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN sinceCompactionInputTokens + ? ELSE sinceCompactionInputTokens END,
+       sinceCompactionOutputTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN sinceCompactionOutputTokens + ? ELSE sinceCompactionOutputTokens END,
+       sinceCompactionCacheReadTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN sinceCompactionCacheReadTokens + ? ELSE sinceCompactionCacheReadTokens END,
+       sinceCompactionCacheWriteTokens = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN sinceCompactionCacheWriteTokens + ? ELSE sinceCompactionCacheWriteTokens END,
+       sinceCompactionTurnCount = CASE WHEN usageSchemaVersion = ${SESSION_USAGE_SCHEMA_VERSION} THEN sinceCompactionTurnCount + 1 ELSE sinceCompactionTurnCount END,
+       updatedAt = ?
+     WHERE sessionKey = ? AND sessionId = ?`,
+  ).run(...sqlParams(
+    input,
+    output,
+    input,
+    output,
+    lastTurnPromptTokens,
+    lastTurnPromptTokens,
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    input,
+    output,
+    cacheRead,
+    cacheWrite,
+    ts,
+    sessionKey,
+    sessionId,
+  ));
+  return Number(result.changes) > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -1018,6 +1141,45 @@ export function sessionIndexGet(sessionKey: string): SessionIndexRow | null {
     "SELECT * FROM session_index WHERE sessionKey = ?",
   ).get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
   return row ? rowToSessionIndex(row) : null;
+}
+
+/** Read only the fields needed by the context/usage RPC and agent tool. */
+export function sessionIndexGetUsage(sessionKey: string): SessionIndexUsageRow | null {
+  if (!sessionKey) return null;
+  const row = getDb().prepare(
+    `SELECT
+       sessionId,
+       inputTokens,
+       lastTurnPromptTokens,
+       usageSchemaVersion,
+       lastTurnInputTokens,
+       lastTurnOutputTokens,
+       lastTurnCacheReadTokens,
+       lastTurnCacheWriteTokens,
+       sinceCompactionInputTokens,
+       sinceCompactionOutputTokens,
+       sinceCompactionCacheReadTokens,
+       sinceCompactionCacheWriteTokens,
+       sinceCompactionTurnCount
+     FROM session_index
+     WHERE sessionKey = ?`,
+  ).get(...sqlParams(sessionKey)) as Record<string, unknown> | undefined;
+  if (!row) return null;
+  return {
+    sessionId: row.sessionId != null ? String(row.sessionId) : "",
+    inputTokens: normalizeTokenCount(row.inputTokens), // secret-scan-ok -- numeric usage count
+    lastTurnPromptTokens: normalizeTokenCount(row.lastTurnPromptTokens), // secret-scan-ok -- numeric usage count
+    usageSchemaVersion: normalizeTokenCount(row.usageSchemaVersion),
+    lastTurnInputTokens: normalizeTokenCount(row.lastTurnInputTokens), // secret-scan-ok -- numeric usage count
+    lastTurnOutputTokens: normalizeTokenCount(row.lastTurnOutputTokens), // secret-scan-ok -- numeric usage count
+    lastTurnCacheReadTokens: normalizeTokenCount(row.lastTurnCacheReadTokens), // secret-scan-ok -- numeric usage count
+    lastTurnCacheWriteTokens: normalizeTokenCount(row.lastTurnCacheWriteTokens), // secret-scan-ok -- numeric usage count
+    sinceCompactionInputTokens: normalizeTokenCount(row.sinceCompactionInputTokens), // secret-scan-ok -- numeric usage count
+    sinceCompactionOutputTokens: normalizeTokenCount(row.sinceCompactionOutputTokens), // secret-scan-ok -- numeric usage count
+    sinceCompactionCacheReadTokens: normalizeTokenCount(row.sinceCompactionCacheReadTokens), // secret-scan-ok -- numeric usage count
+    sinceCompactionCacheWriteTokens: normalizeTokenCount(row.sinceCompactionCacheWriteTokens), // secret-scan-ok -- numeric usage count
+    sinceCompactionTurnCount: normalizeTokenCount(row.sinceCompactionTurnCount),
+  };
 }
 
 /** Return non-empty stored titles keyed by exact session key. */
