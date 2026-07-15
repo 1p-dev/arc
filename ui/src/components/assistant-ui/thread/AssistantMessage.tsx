@@ -38,6 +38,7 @@ import { EasyLoader } from "@/components/EasyLoader";
 import {
   AssistantMessageFooterMetadata,
   type AssistantMessageUsage,
+  type AssistantMessageUsageAccounting,
 } from "./AssistantMessageFooterMetadata";
 
 function useMessageSegments(message: MessageState) {
@@ -240,6 +241,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
   const msgProvider = typeof customMeta?.provider === "string" ? customMeta.provider : undefined;
   const msgUsage = customMeta?.usage as AssistantMessageUsage | undefined;
+  const msgUsageAccounting = customMeta?.usageAccounting as
+    | AssistantMessageUsageAccounting
+    | undefined;
 
   const lastSegment = segments[segments.length - 1];
   const lastActivityHasRunningPart =
@@ -422,6 +426,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                     model={msgModel}
                     provider={msgProvider}
                     usage={msgUsage}
+                    usageAccounting={msgUsageAccounting}
                   />
                 </span>
                 <MessageCopyButton text={extractMessageText(message.content)} />

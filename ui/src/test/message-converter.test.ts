@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { convertToThreadMessages, mapRawChatMessages, type RawChatMessage } from "@/lib/message-converter";
+import {
+  convertToThreadMessages,
+  extractSeedMeta,
+  mapRawChatMessages,
+  type RawChatMessage,
+} from "@/lib/message-converter";
 
 const scheduledToolsLoadResult = JSON.stringify({
   status: "ok",
@@ -372,6 +377,46 @@ describe("message-converter in-place updates", () => {
     });
   });
 
+  it("refreshes cumulative usage without changing message identity", () => {
+    const base = {
+      role: "assistant" as const,
+      content: "Same answer.",
+      messageId: "accounting-update",
+      transcriptSeqs: [7_016],
+      usage: { input: 100, output: 20, cacheRead: 900 },
+    };
+    const original = convertToThreadMessages([
+      {
+        ...base,
+        usageAccounting: {
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 100, output: 20, cacheRead: 900, cacheWrite: 0 },
+        },
+      },
+    ]);
+    const updated = convertToThreadMessages([
+      {
+        ...base,
+        usageAccounting: {
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 200, output: 40, cacheRead: 1_800, cacheWrite: 0 },
+        },
+      },
+    ]);
+
+    expect(updated[0].id).toBe(original[0].id);
+    expect(updated[0]).not.toBe(original[0]);
+    expect(updated[0].metadata?.custom).toMatchObject({
+      usageAccounting: {
+        version: 1,
+        epoch: 0,
+        sinceCompaction: { input: 200, output: 40, cacheRead: 1_800, cacheWrite: 0 },
+      },
+    });
+  });
+
   it("does not remount an earlier group when a model boundary and reply arrive", () => {
     const beforeSwap = convertToThreadMessages([
       {
@@ -423,7 +468,19 @@ describe("message-converter assistant footer metadata", () => {
           cache_read_input_tokens: 1_800,
           cache_creation_input_tokens: 400,
         },
-        __openclaw: { seq: 7_030 },
+        __openclaw: {
+          seq: 7_030,
+          usageLedger: {
+            version: 1,
+            epoch: 2,
+            sinceCompaction: {
+              input: 500,
+              output: 180,
+              cacheRead: 12_000,
+              cacheWrite: 900,
+            },
+          },
+        },
       },
     ]);
 
@@ -431,7 +488,82 @@ describe("message-converter assistant footer metadata", () => {
       provider: "anthropic",
       model: "claude-opus-4-8",
       usage: { input: 200, output: 80, cacheRead: 1_800, cacheWrite: 400 },
+      usageAccounting: {
+        version: 1,
+        epoch: 2,
+        sinceCompaction: { input: 500, output: 180, cacheRead: 12_000, cacheWrite: 900 },
+      },
     });
+  });
+
+  it("keeps OpenAI cache buckets exclusive for paged and seeded history", () => {
+    const message = {
+      role: "assistant",
+      content: "Cached OpenAI answer.",
+      usage: {
+        input_tokens: 10_000,
+        output_tokens: 250,
+        input_tokens_details: { cached_tokens: 8_000, cache_write_tokens: 500 },
+      },
+      __openclaw: { seq: 7_031 },
+    };
+
+    expect(mapRawChatMessages([message])[0].usage).toEqual({
+      input: 1_500,
+      output: 250,
+      cacheRead: 8_000,
+      cacheWrite: 500,
+    });
+    expect(extractSeedMeta(message).usage).toEqual({
+      input: 1_500,
+      output: 250,
+      cacheRead: 8_000,
+      cacheWrite: 500,
+    });
+  });
+
+  it("carries the versioned usage ledger through seeded history", () => {
+    expect(
+      extractSeedMeta({
+        role: "assistant",
+        content: "Seeded answer.",
+        __openclaw: {
+          seq: 7_031,
+          usageLedger: {
+            version: 1,
+            epoch: 3,
+            sinceCompaction: { input: 7, output: 8, cacheRead: 9, cacheWrite: 10 },
+          },
+        },
+      }),
+    ).toMatchObject({
+      usageAccounting: {
+        version: 1,
+        epoch: 3,
+        sinceCompaction: { input: 7, output: 8, cacheRead: 9, cacheWrite: 10 },
+      },
+    });
+  });
+
+  it("ignores malformed or unsupported usage ledgers", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "assistant",
+        content: "Legacy answer.",
+        usage: { input: 100, output: 20 },
+        __openclaw: {
+          seq: 7_032,
+          usageLedger: {
+            version: 2,
+            epoch: 0,
+            sinceCompaction: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 },
+          },
+        },
+      },
+    ]);
+
+    expect(mapped[0].usage).toEqual({ input: 100, output: 20 });
+    expect(mapped[0].usageAccounting).toBeUndefined();
   });
 
   it("aggregates usage across model calls folded into one assistant reply", () => {
@@ -442,6 +574,11 @@ describe("message-converter assistant footer metadata", () => {
         provider: "anthropic",
         model: "claude-sonnet-4-5",
         usage: { input: 1_000, output: 100, cacheRead: 2_000 },
+        usageAccounting: {
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 1_000, output: 100, cacheRead: 2_000, cacheWrite: 0 },
+        },
         messageId: "call-one",
         transcriptSeqs: [7_031],
       },
@@ -451,6 +588,11 @@ describe("message-converter assistant footer metadata", () => {
         provider: "openrouter",
         model: "anthropic/claude-opus-4.8",
         usage: { input: 200, output: 300, cacheRead: 4_000, cacheWrite: 500 },
+        usageAccounting: {
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 1_200, output: 400, cacheRead: 6_000, cacheWrite: 500 },
+        },
         messageId: "call-two",
         transcriptSeqs: [7_032],
       },
@@ -461,11 +603,61 @@ describe("message-converter assistant footer metadata", () => {
       provider: "openrouter",
       model: "anthropic/claude-opus-4.8",
       usage: { input: 1_200, output: 400, cacheRead: 6_000, cacheWrite: 500 },
+      usageAccounting: {
+        version: 1,
+        epoch: 0,
+        sinceCompaction: { input: 1_200, output: 400, cacheRead: 6_000, cacheWrite: 500 },
+      },
     });
   });
 });
 
 describe("message-converter compaction handling", () => {
+  it("keeps the post-compaction accounting epoch separate", () => {
+    const out = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "Before.",
+        messageId: "before-compaction",
+        transcriptSeqs: [1],
+        usage: { input: 100, output: 20 },
+        usageAccounting: {
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 },
+        },
+      },
+      {
+        role: "system",
+        content: "Compaction",
+        compaction: { id: "comp-epoch" },
+        messageId: "comp-epoch",
+        transcriptSeqs: [2],
+      },
+      {
+        role: "assistant",
+        content: "After.",
+        messageId: "after-compaction",
+        transcriptSeqs: [3],
+        usage: { input: 5, output: 2, cacheRead: 10 },
+        usageAccounting: {
+          version: 1,
+          epoch: 1,
+          sinceCompaction: { input: 5, output: 2, cacheRead: 10, cacheWrite: 0 },
+        },
+      },
+    ]);
+
+    expect(out).toHaveLength(3);
+    expect(out[2].metadata?.custom).toMatchObject({
+      usageAccounting: {
+        version: 1,
+        epoch: 1,
+        sinceCompaction: { input: 5, output: 2, cacheRead: 10, cacheWrite: 0 },
+      },
+    });
+  });
+
   it("routes a compaction marker to a system divider item carrying the entry id", () => {
     const msgs: RawChatMessage[] = [
       { role: "user", content: "hello", messageId: "u1", transcriptSeqs: [1] },

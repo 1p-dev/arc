@@ -2,14 +2,14 @@ import { Cpu, Gauge } from "lucide-react";
 
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { displayModelName, resolveProviderFamily } from "@/components/modelProviders";
+import type {
+  AssistantUsageAccounting,
+  AssistantUsageBuckets,
+} from "@/lib/message-converter";
 import { formatModelLabel, formatTokenCount } from "./utils";
 
-export interface AssistantMessageUsage {
-  input?: number;
-  output?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-}
+export type AssistantMessageUsage = AssistantUsageBuckets;
+export type AssistantMessageUsageAccounting = AssistantUsageAccounting;
 
 interface ModelIdentity {
   friendlyName: string;
@@ -59,7 +59,7 @@ function formatExactTokens(value: number): string {
 function ModelDetails({ model, provider }: { model: string; provider?: string }) {
   const identity = resolveModelIdentity(model, provider);
   const details = (
-    <div className="mt-2">
+    <div>
       <section aria-label="Model details">
         <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
           Model details
@@ -88,6 +88,7 @@ function ModelDetails({ model, provider }: { model: string; provider?: string })
       title={identity.friendlyName}
       description={details}
       panelClassName="w-80"
+      descriptionBelowHeader
     >
       <span
         tabIndex={0}
@@ -100,72 +101,107 @@ function ModelDetails({ model, provider }: { model: string; provider?: string })
   );
 }
 
-function UsageDetails({ usage }: { usage: AssistantMessageUsage }) {
-  const input = tokenValue(usage.input);
+interface ResolvedUsage {
+  input: number;
+  uncachedInput: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  total: number;
+}
+
+function resolveUsage(usage: AssistantMessageUsage): ResolvedUsage {
+  const uncachedInput = tokenValue(usage.input);
   const output = tokenValue(usage.output);
   const cacheRead = tokenValue(usage.cacheRead);
   const cacheWrite = tokenValue(usage.cacheWrite);
-  const prompt = input + cacheRead + cacheWrite;
-  const total = prompt + output;
-  if (total <= 0) return null;
+  const input = uncachedInput + cacheRead + cacheWrite;
+  return {
+    input,
+    uncachedInput,
+    output,
+    cacheRead,
+    cacheWrite,
+    total: input + output,
+  };
+}
 
-  const cacheRate = prompt > 0 && cacheRead > 0
-    ? Math.round((cacheRead / prompt) * 100)
+function UsageBreakdown({ usage }: { usage: ResolvedUsage }) {
+  return (
+    <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 tabular-nums">
+      <dt>Input</dt>
+      <dd className="text-right font-medium text-popover-foreground">
+        {formatExactTokens(usage.input)}
+      </dd>
+      <dt className="pl-2 text-popover-foreground/60">Uncached</dt>
+      <dd className="text-right font-medium text-popover-foreground">
+        {formatExactTokens(usage.uncachedInput)}
+      </dd>
+      {usage.cacheRead > 0 ? (
+        <>
+          <dt className="pl-2 text-popover-foreground/60">Cache read</dt>
+          <dd className="text-right font-medium text-popover-foreground">
+            {formatExactTokens(usage.cacheRead)}
+          </dd>
+        </>
+      ) : null}
+      {usage.cacheWrite > 0 ? (
+        <>
+          <dt className="pl-2 text-popover-foreground/60">Cache write</dt>
+          <dd className="text-right font-medium text-popover-foreground">
+            {formatExactTokens(usage.cacheWrite)}
+          </dd>
+        </>
+      ) : null}
+      <dt>Output</dt>
+      <dd className="text-right font-medium text-popover-foreground">
+        {formatExactTokens(usage.output)}
+      </dd>
+      <dt className="border-t border-border/70 pt-1">Total processed</dt>
+      <dd className="border-t border-border/70 pt-1 text-right font-semibold text-popover-foreground">
+        {formatExactTokens(usage.total)}
+      </dd>
+    </dl>
+  );
+}
+
+function UsageDetails({
+  usage,
+  accounting,
+}: {
+  usage: AssistantMessageUsage;
+  accounting: AssistantMessageUsageAccounting;
+}) {
+  const turn = resolveUsage(usage);
+  const cumulative = resolveUsage(accounting.sinceCompaction);
+  if (cumulative.total <= 0) return null;
+
+  const cacheRate = cumulative.input > 0 && cumulative.cacheRead > 0
+    ? Math.round((cumulative.cacheRead / cumulative.input) * 100)
     : 0;
-  const cacheSummary = cacheRead > 0
+  const cacheSummary = cumulative.cacheRead > 0
     ? `${cacheRate}% cached`
-    : cacheWrite > 0
-      ? `${formatTokenCount(cacheWrite)} cache write`
+    : cumulative.cacheWrite > 0
+      ? `${formatTokenCount(cumulative.cacheWrite)} cache write`
       : null;
+  const turnHasCacheRead = turn.cacheRead > 0;
   const details = (
-    <div className="mt-2 space-y-2.5">
-      <section aria-label="Token usage">
+    <div className="space-y-2.5">
+      <section aria-label="This prompt">
         <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
-          Token usage
+          This prompt
         </h3>
-        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums">
-          <dt>Prompt</dt>
-          <dd className="text-right font-medium text-popover-foreground">
-            {formatExactTokens(prompt)}
-          </dd>
-          <dt>Uncached input</dt>
-          <dd className="text-right font-medium text-popover-foreground">
-            {formatExactTokens(input)}
-          </dd>
-          {cacheRead > 0 ? (
-            <>
-              <dt>Cache read</dt>
-              <dd className="text-right font-medium text-popover-foreground">
-                {formatExactTokens(cacheRead)}
-              </dd>
-            </>
-          ) : null}
-          {cacheWrite > 0 ? (
-            <>
-              <dt>Cache write</dt>
-              <dd className="text-right font-medium text-popover-foreground">
-                {formatExactTokens(cacheWrite)}
-              </dd>
-            </>
-          ) : null}
-          <dt>Output</dt>
-          <dd className="text-right font-medium text-popover-foreground">
-            {formatExactTokens(output)}
-          </dd>
-          <dt className="border-t border-border/70 pt-1">Total processed</dt>
-          <dd className="border-t border-border/70 pt-1 text-right font-semibold text-popover-foreground">
-            {formatExactTokens(total)}
-          </dd>
-          {cacheRead > 0 ? (
-            <>
-              <dt>Prompt cached</dt>
-              <dd className="text-right font-medium text-popover-foreground">{cacheRate}%</dd>
-            </>
-          ) : null}
-        </dl>
+        <UsageBreakdown usage={turn} />
+      </section>
+      <section aria-label="Since last compaction" className="border-t border-border/70 pt-2">
+        <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
+          Since last compaction
+        </h3>
+        <UsageBreakdown usage={cumulative} />
       </section>
       <p className="border-t border-border/70 pt-2">
-        Provider-reported totals across all model calls folded into this reply.
+        Provider-reported usage. Cached tokens are included in Input; the first prompt also
+        includes the base system and tool prompt.
       </p>
     </div>
   );
@@ -175,15 +211,16 @@ function UsageDetails({ usage }: { usage: AssistantMessageUsage }) {
       icon={<Gauge className="h-4 w-4" />}
       title="Token usage"
       description={details}
-      badge={cacheRead > 0 ? "Cache hit" : cacheWrite > 0 ? "Cache write" : undefined}
+      badge={turnHasCacheRead ? "Cache hit" : turn.cacheWrite > 0 ? "Cache write" : undefined}
       panelClassName="w-80"
+      descriptionBelowHeader
     >
       <span
         tabIndex={0}
-        aria-label={`Token usage: ${formatExactTokens(total)} total${cacheSummary ? `, ${cacheSummary}` : ""}`}
+        aria-label={`Token usage: ${formatExactTokens(cumulative.total)} since last compaction, ${formatExactTokens(turn.total)} this prompt${cacheSummary ? `, ${cacheSummary}` : ""}`}
         className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
-        <span>{formatTokenCount(total)} tokens</span>
+        <span>{formatTokenCount(cumulative.total)} tokens</span>
         {cacheSummary ? (
           <>
             <span aria-hidden="true">·</span>
@@ -199,13 +236,15 @@ export function AssistantMessageFooterMetadata({
   model,
   provider,
   usage,
+  usageAccounting,
 }: {
   model?: string;
   provider?: string;
   usage?: AssistantMessageUsage;
+  usageAccounting?: AssistantMessageUsageAccounting;
 }) {
-  const hasUsage = usage && [usage.input, usage.output, usage.cacheRead, usage.cacheWrite]
-    .some((value) => tokenValue(value) > 0);
+  const hasUsage = usage && usageAccounting?.version === 1 &&
+    resolveUsage(usageAccounting.sinceCompaction).total > 0;
   if (!model && !hasUsage) return null;
 
   return (
@@ -216,10 +255,10 @@ export function AssistantMessageFooterMetadata({
           <ModelDetails model={model} provider={provider} />
         </>
       ) : null}
-      {hasUsage && usage ? (
+      {hasUsage && usage && usageAccounting ? (
         <>
           <span aria-hidden="true">·</span>
-          <UsageDetails usage={usage} />
+          <UsageDetails usage={usage} accounting={usageAccounting} />
         </>
       ) : null}
     </>

@@ -31,6 +31,19 @@ export type ChatContentBlock = {
   [key: string]: unknown;
 };
 
+export type AssistantUsageBuckets = {
+  input?: number;
+  output?: number;
+  cacheRead?: number;
+  cacheWrite?: number;
+};
+
+export type AssistantUsageAccounting = {
+  version: 1;
+  epoch: number;
+  sinceCompaction: Required<AssistantUsageBuckets>;
+};
+
 export type RawChatMessage = {
   role: "user" | "assistant" | "system" | "toolResult";
   content: string | ChatContentBlock[];
@@ -51,12 +64,9 @@ export type RawChatMessage = {
   /** Provider used for this assistant message (e.g. "anthropic", "openai-codex"). */
   provider?: string;
   /** Token usage for this assistant message. */
-  usage?: {
-    input?: number;
-    output?: number;
-    cacheRead?: number;
-    cacheWrite?: number;
-  };
+  usage?: AssistantUsageBuckets;
+  /** Version-gated cumulative usage emitted only for supported new sessions. */
+  usageAccounting?: AssistantUsageAccounting;
   /**
    * Transcript sequence number(s) from `__openclaw.seq`.
    * Single value for unmerged messages; multiple when tool-result pairing or
@@ -206,6 +216,95 @@ function readTeamChatRecord(value: unknown): UiTeamChatRecord | undefined {
   };
 }
 
+function readUsageLedger(value: unknown): AssistantUsageAccounting | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const ledger = value as Record<string, unknown>;
+  if (ledger.version !== 1 || !Number.isSafeInteger(ledger.epoch) || (ledger.epoch as number) < 0) {
+    return undefined;
+  }
+  if (
+    !ledger.sinceCompaction ||
+    typeof ledger.sinceCompaction !== "object" ||
+    Array.isArray(ledger.sinceCompaction)
+  ) {
+    return undefined;
+  }
+  const raw = ledger.sinceCompaction as Record<string, unknown>;
+  const keys = ["input", "output", "cacheRead", "cacheWrite"] as const;
+  if (keys.some((key) => !Number.isSafeInteger(raw[key]) || (raw[key] as number) < 0)) {
+    return undefined;
+  }
+  return {
+    version: 1,
+    epoch: ledger.epoch as number,
+    sinceCompaction: {
+      input: raw.input as number,
+      output: raw.output as number,
+      cacheRead: raw.cacheRead as number,
+      cacheWrite: raw.cacheWrite as number,
+    },
+  };
+}
+
+function finiteUsageValue(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+/** Normalise provider usage into exclusive uncached/cache buckets. OpenAI's
+ * nested token-detail shapes report prompt input inclusively, while Pi's flat
+ * `input`/`inputTokens` shapes are already exclusive. */
+function readAssistantUsage(value: unknown): AssistantUsageBuckets | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const rawInput = finiteUsageValue(
+    raw.input ?? raw.inputTokens ?? raw.input_tokens ?? raw.promptTokens ?? raw.prompt_tokens,
+  );
+  const inputDetails =
+    raw.input === undefined && raw.inputTokens === undefined && raw.input_tokens !== undefined
+      ? raw.input_tokens_details
+      : raw.input === undefined &&
+          raw.inputTokens === undefined &&
+          raw.input_tokens === undefined &&
+          raw.promptTokens === undefined &&
+          raw.prompt_tokens !== undefined
+        ? raw.prompt_tokens_details
+        : undefined;
+  const details =
+    inputDetails && typeof inputDetails === "object" && !Array.isArray(inputDetails)
+      ? (inputDetails as Record<string, unknown>)
+      : undefined;
+  const inclusiveCacheRead = finiteUsageValue(details?.cached_tokens) ?? 0;
+  const inclusiveCacheWrite = finiteUsageValue(details?.cache_write_tokens) ?? 0;
+  const input =
+    rawInput === undefined
+      ? undefined
+      : Math.max(0, rawInput - inclusiveCacheRead - inclusiveCacheWrite);
+  const output = finiteUsageValue(
+    raw.output ??
+      raw.outputTokens ??
+      raw.output_tokens ??
+      raw.completionTokens ??
+      raw.completion_tokens,
+  );
+  const cacheRead = finiteUsageValue(
+    raw.cacheRead ??
+      raw.cache_read ??
+      raw.cache_read_input_tokens ??
+      raw.cached_tokens ??
+      (raw.prompt_tokens_details as Record<string, unknown> | undefined)?.cached_tokens ??
+      (raw.input_tokens_details as Record<string, unknown> | undefined)?.cached_tokens,
+  );
+  const cacheWrite = finiteUsageValue(
+    raw.cacheWrite ??
+      raw.cache_write ??
+      raw.cache_creation_input_tokens ??
+      (raw.prompt_tokens_details as Record<string, unknown> | undefined)?.cache_write_tokens ??
+      (raw.input_tokens_details as Record<string, unknown> | undefined)?.cache_write_tokens,
+  );
+  const usage = { input, output, cacheRead, cacheWrite };
+  return Object.values(usage).some((part) => part !== undefined) ? usage : undefined;
+}
+
 /** Per-message metadata that `chat.history` / `chat.history.page` attach via
  *  `__openclaw` plus the assistant `model`/`usage` fields. */
 export interface SeedMessageMeta {
@@ -215,6 +314,7 @@ export interface SeedMessageMeta {
   model?: string;
   provider?: string;
   usage?: RawChatMessage["usage"];
+  usageAccounting?: AssistantUsageAccounting;
   /** Compaction boundary marker, so a seeded `system` row renders the divider
    *  from the first paint instead of popping in on the later fetch. */
   compaction?: { id?: string };
@@ -244,6 +344,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
         modelId?: string;
         credentialType?: string;
         thinkingLevel?: string;
+        usageLedger?: unknown;
       }
     | undefined;
   if (typeof oc?.seq === "number") {
@@ -269,17 +370,8 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   if (msg.role === "assistant") {
     if (typeof msg.model === "string" && msg.model) meta.model = msg.model;
     if (typeof msg.provider === "string" && msg.provider) meta.provider = msg.provider;
-    const rawUsage = msg.usage as Record<string, unknown> | undefined;
-    if (rawUsage && typeof rawUsage === "object") {
-      const usage: NonNullable<RawChatMessage["usage"]> = {};
-      if (typeof rawUsage.input === "number") usage.input = rawUsage.input;
-      if (typeof rawUsage.output === "number") usage.output = rawUsage.output;
-      const cacheRead = rawUsage.cacheRead ?? rawUsage.cache_read_input_tokens ?? rawUsage.cache_read;
-      const cacheWrite = rawUsage.cacheWrite ?? rawUsage.cache_creation_input_tokens ?? rawUsage.cache_write;
-      if (typeof cacheRead === "number") usage.cacheRead = cacheRead;
-      if (typeof cacheWrite === "number") usage.cacheWrite = cacheWrite;
-      if (Object.keys(usage).length > 0) meta.usage = usage;
-    }
+    meta.usage = readAssistantUsage(msg.usage);
+    meta.usageAccounting = readUsageLedger(oc?.usageLedger);
   }
   return meta;
 }
@@ -360,6 +452,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           modelId?: string;
           credentialType?: string;
           thinkingLevel?: string;
+          usageLedger?: unknown;
         }
       | undefined;
     const ocSeq = typeof ocMeta?.seq === "number" ? ocMeta.seq : undefined;
@@ -425,17 +518,8 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       if (typeof msg.model === "string" && msg.model) {
         entry.model = msg.model;
       }
-      const rawUsage = msg.usage as Record<string, unknown> | undefined;
-      if (rawUsage && typeof rawUsage === "object") {
-        const usage: RawChatMessage["usage"] = {};
-        if (typeof rawUsage.input === "number") usage.input = rawUsage.input;
-        if (typeof rawUsage.output === "number") usage.output = rawUsage.output;
-        const cacheRead = rawUsage.cacheRead ?? rawUsage.cache_read_input_tokens ?? rawUsage.cache_read;
-        const cacheWrite = rawUsage.cacheWrite ?? rawUsage.cache_creation_input_tokens ?? rawUsage.cache_write;
-        if (typeof cacheRead === "number") usage.cacheRead = cacheRead;
-        if (typeof cacheWrite === "number") usage.cacheWrite = cacheWrite;
-        if (Object.keys(usage).length > 0) entry.usage = usage;
-      }
+      entry.usage = readAssistantUsage(msg.usage);
+      entry.usageAccounting = readUsageLedger(ocMeta?.usageLedger);
     }
 
     // Preserve EasyClaw toolResult metadata for pairing
@@ -1248,6 +1332,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   if (msg.provider) custom.provider = msg.provider;
   if (msg.model) custom.model = msg.model;
   if (msg.usage) custom.usage = msg.usage;
+  if (msg.usageAccounting) custom.usageAccounting = msg.usageAccounting;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
   if (seqs?.length) custom.transcriptSeqs = seqs;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
@@ -1351,6 +1436,9 @@ function fingerprint(msg: RawChatMessage): string {
   const usage = msg.usage
     ? `${msg.usage.input ?? ""},${msg.usage.output ?? ""},${msg.usage.cacheRead ?? ""},${msg.usage.cacheWrite ?? ""}`
     : "";
+  const usageAccounting = msg.usageAccounting
+    ? `${msg.usageAccounting.version},${msg.usageAccounting.epoch},${msg.usageAccounting.sinceCompaction.input},${msg.usageAccounting.sinceCompaction.output},${msg.usageAccounting.sinceCompaction.cacheRead},${msg.usageAccounting.sinceCompaction.cacheWrite}`
+    : "";
   if (msg.compaction) return `compaction:${msg.compaction.id ?? ts}`;
   let contentSig: string;
   if (typeof msg.content === "string") {
@@ -1379,7 +1467,7 @@ function fingerprint(msg: RawChatMessage): string {
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${team}${provider}/${model}:${usage}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${team}${provider}/${model}:${usage}:${usageAccounting}:${contentSig}`;
 }
 
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
@@ -1575,6 +1663,10 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
       provider: msg.provider ?? prev.provider,
       model: msg.model ?? prev.model,
       usage: mergeAssistantUsage(prev.usage, msg.usage),
+      // The ledger is already cumulative within its compaction epoch. The
+      // latest snapshot wins; adding snapshots would double-count every prior
+      // call folded into this cohesive reply.
+      usageAccounting: msg.usageAccounting ?? prev.usageAccounting,
       transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
       coveredSeqs: [...(prev.coveredSeqs ?? []), ...(msg.coveredSeqs ?? [])],
     };
