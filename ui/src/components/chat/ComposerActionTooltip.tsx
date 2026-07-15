@@ -11,6 +11,7 @@ interface ComposerActionTooltipProps {
   description: ReactNode;
   badge?: string;
   panelClassName?: string;
+  descriptionBelowHeader?: boolean;
 }
 
 export function ComposerActionTooltipPanel({
@@ -19,28 +20,49 @@ export function ComposerActionTooltipPanel({
   description,
   badge,
   panelClassName,
+  descriptionBelowHeader,
 }: Omit<ComposerActionTooltipProps, "children">) {
+  const iconPanel = (
+    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+      {icon}
+    </span>
+  );
+  const heading = (
+    <div className="flex min-w-0 items-center gap-2">
+      <span className="text-sm font-semibold leading-5 text-popover-foreground">{title}</span>
+      {badge ? (
+        <span className="rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-primary">
+          {badge}
+        </span>
+      ) : null}
+    </div>
+  );
+
   return (
     <div
       className={cn(
-        "flex w-60 max-w-[calc(100vw-2rem)] items-start gap-3 py-1 text-left",
+        "w-60 max-w-[calc(100vw-2rem)] py-1 text-left",
+        descriptionBelowHeader ? "block" : "flex items-start gap-3",
         panelClassName,
       )}
     >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-        {icon}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold leading-5 text-popover-foreground">{title}</span>
-          {badge ? (
-            <span className="rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-primary">
-              {badge}
-            </span>
-          ) : null}
-        </div>
-        <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{description}</div>
-      </div>
+      {descriptionBelowHeader ? (
+        <>
+          <div className="flex items-center gap-3">
+            {iconPanel}
+            {heading}
+          </div>
+          <div className="mt-2 text-xs leading-4 text-muted-foreground">{description}</div>
+        </>
+      ) : (
+        <>
+          {iconPanel}
+          <div className="min-w-0 flex-1">
+            {heading}
+            <div className="mt-0.5 text-xs leading-4 text-muted-foreground">{description}</div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -53,6 +75,7 @@ export function ComposerActionTooltip({
   description,
   badge,
   panelClassName,
+  descriptionBelowHeader,
 }: ComposerActionTooltipProps) {
   const hoverDelayMs = useFreshHoverDelay(300);
 
@@ -67,6 +90,7 @@ export function ComposerActionTooltip({
             description={description}
             badge={badge}
             panelClassName={panelClassName}
+            descriptionBelowHeader={descriptionBelowHeader}
           />
         </TooltipContent>
       </Tooltip>

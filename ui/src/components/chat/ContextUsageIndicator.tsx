@@ -222,7 +222,7 @@ export function ContextUsageIndicator({
         : "Plenty of room remains.";
 
   const tooltipDetails = (
-    <div className="mt-2 space-y-2.5">
+    <div className="space-y-2.5">
       <section aria-label="Usage">
         <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
           Usage
@@ -251,14 +251,9 @@ export function ContextUsageIndicator({
       </section>
 
       {onCompactRequest ? (
-        <section aria-label="Compact conversation" className="border-t border-border/70 pt-2">
-          <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
-            Compact conversation
-          </h3>
-          <p className="mt-0.5">
-            Click to open a confirmation. Nothing is compacted until you choose Compact now.
-          </p>
-        </section>
+        <p className="border-t border-border/70 pt-2">
+          Click to open a confirmation. Nothing is compacted until you choose Compact now.
+        </p>
       ) : null}
     </div>
   );
@@ -301,6 +296,7 @@ export function ContextUsageIndicator({
         title="Context usage"
         description={tooltipDetails}
         panelClassName="w-72"
+        descriptionBelowHeader
       >
         <div
           role="img"
@@ -320,6 +316,7 @@ export function ContextUsageIndicator({
         title="Context usage"
         description={tooltipDetails}
         panelClassName="w-72"
+        descriptionBelowHeader
       >
         <button
           type="button"

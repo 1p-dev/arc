@@ -46,13 +46,17 @@ describe("ContextUsageIndicator", () => {
     fireEvent.focus(trigger);
 
     const tooltip = await screen.findByRole("tooltip");
-    expect(within(tooltip).getByRole("heading", { name: "Usage" })).toBeInTheDocument();
+    const title = within(tooltip).getByText("Context usage");
+    const titleRow = title.parentElement?.parentElement;
+    expect(titleRow?.querySelector("svg")).not.toBeNull();
+    const usageHeading = within(tooltip).getByRole("heading", { name: "Usage" });
+    expect(titleRow?.nextElementSibling).toContainElement(usageHeading);
     expect(within(tooltip).getByText("64k / 128k (50%)")).toBeInTheDocument();
     expect(within(tooltip).getByText("Claude Opus 4.1")).toBeInTheDocument();
     expect(within(tooltip).getByRole("heading", { name: "Status" })).toBeInTheDocument();
     expect(
-      within(tooltip).getByRole("heading", { name: "Compact conversation" }),
-    ).toBeInTheDocument();
+      within(tooltip).queryByRole("heading", { name: "Compact conversation" }),
+    ).not.toBeInTheDocument();
     expect(
       within(tooltip).getByText(
         "Click to open a confirmation. Nothing is compacted until you choose Compact now.",
