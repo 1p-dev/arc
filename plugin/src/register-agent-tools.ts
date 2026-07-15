@@ -72,7 +72,11 @@ import { createCliMirrorTool } from "./tools/cli-mirror.js";
 import { createSessionDigestTool } from "./tools/session-digest.js";
 import { createSkillsSearchTool } from "./tools/skills-search.js";
 import { createToolsSearchTool } from "./tools/tools-search.js";
-import { createToolsLoadTool } from "./tools/tools-load.js";
+import {
+  configureToolsLoadRuntime,
+  createToolsLoadTool,
+  deliverToolsLoadContinuation,
+} from "./tools/tools-load.js";
 import { createToolsListTool } from "./tools/tools-list.js";
 import { createToolsManageTool } from "./tools/tools-manage.js";
 import { createSaveMemoryTool } from "./tools/save-memory.js";
@@ -187,6 +191,10 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // and worker_cancel. task_spawn_worker uses subagent.spawn below.
   const subagentRunForWake = (params: { sessionKey: string; message: string; deliver: boolean; idempotencyKey?: string }) =>
     api.runtime.subagent.run(params);
+  // The plugin is evaluated in gateway-bound and hook-only contexts. Retain one
+  // candidate per evaluation so a later hook-only registration cannot strand a
+  // tools_load continuation that needs the gateway runtime.
+  configureToolsLoadRuntime((params) => api.runtime.subagent.run(params));
 
   // --- Agent tools ---
   api.registerTool((ctx: any) =>
@@ -422,14 +430,11 @@ export function registerAgentTools(api: OpenClawPluginApi): void {
   // successful load (with a high loop-backstop budget per session).
   api.registerTool((ctx: any) => createToolsSearchTool(ctx.workspaceDir, ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => {
-    const deliverToSession = async (params: Parameters<typeof api.runtime.subagent.run>[0]) => {
-      return await api.runtime.subagent.run(params);
-    };
     // ctx.senderIsOwner: EasyClaw passes the run's owner flag into the plugin
     // tool context (openclaw-tools.ts). tools_load uses it to refuse owner-only
     // loads for a non-owner sender (e.g. a spawned subagent) up-front rather than
     // "loading" a name that can never dispatch.
-    return createToolsLoadTool(ctx.sessionKey, deliverToSession, ctx.agentId, ctx.senderIsOwner, {
+    return createToolsLoadTool(ctx.sessionKey, deliverToolsLoadContinuation, ctx.agentId, ctx.senderIsOwner, {
       channel: ctx.messageChannel,
       accountId: ctx.agentAccountId,
       to: ctx.messageTo,

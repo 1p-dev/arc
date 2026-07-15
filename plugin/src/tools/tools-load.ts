@@ -14,7 +14,7 @@
  * To keep the user from typing "continue", this tool **auto-bumps the
  * agent's own turn**: after loading, it schedules an internal continuation
  * message so the next turn fires automatically with the new schemas
- * attached. Hard cap of 5 auto-bumps per session so a misbehaving agent
+ * attached. Hard cap of 50 auto-bumps per session so a misbehaving agent
  * can't loop on loading.
  *
  * Loads PERSIST for the rest of the session. Re-loading an already-loaded
@@ -92,6 +92,73 @@ export type SessionDeliverFn = (params: {
   inputProvenance?: Parameters<PluginRuntime["subagent"]["run"]>[0]["inputProvenance"];
   teamChat?: Parameters<PluginRuntime["subagent"]["run"]>[0]["teamChat"];
 }) => Promise<{ runId?: string }>;
+
+interface SessionDeliveryRuntimeStore {
+  candidates: SessionDeliverFn[];
+  preferred?: SessionDeliverFn;
+}
+
+// EasyClaw evaluates the plugin in both gateway-bound and hook-only contexts.
+// Tool factories from either context can become the live registry, so retain
+// every delivery runtime on globalThis and discard only candidates that prove
+// they are unavailable. This mirrors the voice-prime runtime selection: a
+// later hook-only evaluation must never replace the usable gateway runtime.
+const deliveryRuntimeStore: SessionDeliveryRuntimeStore =
+  ((globalThis as any).__g1_toolLoadDeliveryRuntime ??= { candidates: [] });
+
+function registerSessionDeliveryRuntime(deliver: SessionDeliverFn): void {
+  if (!deliveryRuntimeStore.candidates.includes(deliver)) {
+    deliveryRuntimeStore.candidates.unshift(deliver);
+  }
+}
+
+/** Register one delivery candidate for each plugin evaluation context. */
+export function configureToolsLoadRuntime(deliver: SessionDeliverFn): void {
+  registerSessionDeliveryRuntime(deliver);
+}
+
+function isUnavailableSessionDeliveryRuntime(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /subagent methods are only available during a gateway request|requires a gateway request scope|No scope set/i.test(
+    message,
+  );
+}
+
+async function deliverWithAvailableRuntime(
+  params: Parameters<SessionDeliverFn>[0],
+): Promise<{ runId?: string }> {
+  const candidates = [
+    ...deliveryRuntimeStore.candidates,
+    ...(deliveryRuntimeStore.preferred ? [deliveryRuntimeStore.preferred] : []),
+  ].filter((candidate, index, all) => all.indexOf(candidate) === index);
+
+  let unavailableError: unknown;
+  for (const deliver of candidates) {
+    try {
+      const result = await deliver(params);
+      deliveryRuntimeStore.preferred = deliver;
+      deliveryRuntimeStore.candidates = [deliver];
+      return result;
+    } catch (error) {
+      if (!isUnavailableSessionDeliveryRuntime(error)) {
+        deliveryRuntimeStore.preferred = deliver;
+        throw error;
+      }
+      unavailableError = error;
+      deliveryRuntimeStore.candidates = deliveryRuntimeStore.candidates.filter(
+        (candidate) => candidate !== deliver,
+      );
+      if (deliveryRuntimeStore.preferred === deliver) {
+        deliveryRuntimeStore.preferred = undefined;
+      }
+    }
+  }
+
+  throw unavailableError ?? new Error("Tools load continuation runtime is unavailable.");
+}
+
+/** Shared dispatcher passed to every per-session tools_load factory. */
+export const deliverToolsLoadContinuation: SessionDeliverFn = deliverWithAvailableRuntime;
 
 export interface SessionDeliveryContext {
   channel?: string;
