@@ -843,9 +843,9 @@ describe("readSessionPreviewItemsFromTranscript", () => {
 
     expect(result.map((item) => item.role)).toEqual(["user", "assistant"]);
     expect(result.map((item) => item.text)).toEqual(["Run it", "All done."]);
-    expect(result.some((item) => item.text.includes("thinking") || item.text.includes("tool_result"))).toBe(
-      false,
-    );
+    expect(
+      result.some((item) => item.text.includes("thinking") || item.text.includes("tool_result")),
+    ).toBe(false);
   });
 
   test("drops toolResult turns and thinking/toolCall blocks in the real transcript shape", () => {
@@ -853,7 +853,9 @@ describe("readSessionPreviewItemsFromTranscript", () => {
     // role on a plain text block; assistant turns mix thinking + text + toolCall.
     const sessionId = "preview-real-shape";
     const lines = [
-      JSON.stringify({ message: { role: "user", content: [{ type: "text", text: "check the web" }] } }),
+      JSON.stringify({
+        message: { role: "user", content: [{ type: "text", text: "check the web" }] },
+      }),
       JSON.stringify({
         message: {
           role: "assistant",
@@ -867,7 +869,12 @@ describe("readSessionPreviewItemsFromTranscript", () => {
       JSON.stringify({
         message: {
           role: "toolResult",
-          content: [{ type: "text", text: '{ "url": "https://example.com", "body": "secret tool output" }' }],
+          content: [
+            {
+              type: "text",
+              text: '{ "url": "https://example.com", "body": "secret tool output" }',
+            },
+          ],
         },
       }),
       JSON.stringify({
