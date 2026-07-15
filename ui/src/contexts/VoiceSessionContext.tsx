@@ -56,6 +56,12 @@ type VoiceStore = ReturnType<typeof createVoiceStore>;
 
 const VoiceSessionContext = createContext<VoiceStore | null>(null);
 
+function useVoiceStore(): VoiceStore {
+  const store = useContext(VoiceSessionContext);
+  if (!store) throw new Error("Voice session hooks require VoiceSessionProvider");
+  return store;
+}
+
 export function VoiceSessionProvider({ children }: { children: ReactNode }) {
   // Stable store instance for the lifetime of the provider.
   const store = useMemo(() => createVoiceStore(), []);
@@ -75,8 +81,7 @@ export function VoiceSessionProvider({ children }: { children: ReactNode }) {
  * as props or effect dependencies without causing cascading re-renders.
  */
 export function useGlobalVoiceSession(ownerId: string, onForceEnd?: () => void) {
-  const store = useContext(VoiceSessionContext);
-  if (!store) throw new Error("useGlobalVoiceSession requires VoiceSessionProvider");
+  const store = useVoiceStore();
 
   // Keep cleanup ref fresh without re-renders.
   const forceEndRef = useRef(onForceEnd);
@@ -97,4 +102,9 @@ export function useGlobalVoiceSession(ownerId: string, onForceEnd?: () => void) 
   const onVoiceEnd = useCallback(() => store.endVoice(ownerId), [store, ownerId]);
 
   return { voiceMode, onVoiceCall, onVoiceEnd };
+}
+
+export function useAnyVoiceSessionActive(): boolean {
+  const store = useVoiceStore();
+  return useSyncExternalStore(store.subscribe, store.getActiveOwner) !== null;
 }

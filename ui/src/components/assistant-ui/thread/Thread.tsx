@@ -83,7 +83,7 @@ function AssistantMessageRow() {
 // run our own lock at this distance. Bump it up to make the lock stickier; drop
 // it to let go sooner.
 const SCROLL_LOCK_PX = 300;
-const MOBILE_RIBBON_OFFSET_PX = 25;
+const MOBILE_RIBBON_OFFSET_PX = 0;
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -1019,7 +1019,7 @@ const Thread = ({
           className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
           style={{
             bottom: isMobile
-              ? "0.5rem"
+              ? "calc(0.5rem - 20px)"
               : "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
           }}
         >

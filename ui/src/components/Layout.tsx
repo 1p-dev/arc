@@ -12,6 +12,7 @@ import { usePageSubtitle } from "@/contexts/PageSubtitleContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useOfflineReadingMode } from "@/contexts/OfflineReadingModeContext";
+import { useAnyVoiceSessionActive } from "@/contexts/VoiceSessionContext";
 import { colorToHslTriplet } from "@/lib/brand-color";
 import OperatorInbox from "./OperatorInbox";
 import { NotesButton } from "./notes/NotesButton";
@@ -1336,8 +1337,9 @@ export default function Layout() {
   // drops its bar reservation and safe-area inset when keyboardOpen, so the
   // composer sits flush on the keyboard with no empty band.
   const keyboardOpen = useKeyboardOpen();
+  const voiceSessionActive = useAnyVoiceSessionActive();
   const hideBottomBar =
-    offlineReadingMode || mobilePreviewActive || (isMobile && keyboardOpen);
+    offlineReadingMode || mobilePreviewActive || (isMobile && (keyboardOpen || voiceSessionActive));
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // Continue-reading mode removes every navigation surface. Close an open
   // mobile drawer during render so it cannot reappear when Easy recovers.
@@ -1943,8 +1945,8 @@ export default function Layout() {
           className={`flex-1 min-h-0 min-w-0 overflow-hidden relative z-10${assistTransitionCls}`}
           style={{
             // Reserve space for the bottom tab bar on mobile. Drop the 64px
-            // reservation whenever the bar is hidden (fullscreen Preview, or the
-            // keyboard is open). With the keyboard open also drop the safe-area
+            // reservation whenever the bar is hidden (fullscreen Preview, voice
+            // mode, or the keyboard). With the keyboard open also drop the safe-area
             // inset -- the home indicator is behind the keyboard -- so the
             // composer sits flush on top of the keyboard with no empty band. The
             // inline transition is mobile-only so it never overrides the desktop
