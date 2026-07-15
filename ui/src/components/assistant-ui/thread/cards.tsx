@@ -705,19 +705,28 @@ const SystemNoticeStrip = ({
 const ModeChangeNoticeCard = ({ text, data }: { text: string; data?: Record<string, unknown> }) => {
   const mode = typeof data?.mode === "string" ? data.mode : "";
   const enabled = data?.enabled === true;
+  const isSpeakBack = mode === "speak-back";
   const Icon = mode === "live-voice" ? AudioLines : Volume2;
   return (
     <div
       className={cn(
         "my-2 flex items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-xs",
-        enabled ? "border-l-4 border-l-brand-icon" : "border-l-2 border-l-border",
+        enabled && "border-l-4",
+        enabled && isSpeakBack && "border-l-[hsl(var(--status-active))]",
+        enabled && !isSpeakBack && "border-l-brand-icon",
+        !enabled && "border-l-2 border-l-border",
       )}
       role="status"
       data-conversation-mode={mode || undefined}
       data-enabled={enabled ? "true" : "false"}
     >
       <Icon
-        className={cn("h-4 w-4 shrink-0", enabled ? "text-brand-icon" : "text-muted-foreground")}
+        className={cn(
+          "h-4 w-4 shrink-0",
+          enabled && isSpeakBack && "text-[hsl(var(--status-active))]",
+          enabled && !isSpeakBack && "text-brand-icon",
+          !enabled && "text-muted-foreground",
+        )}
       />
       <div className="min-w-0 break-words text-foreground/80">{text}</div>
     </div>

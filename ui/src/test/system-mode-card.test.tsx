@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { SystemNoticeCard } from "@/components/assistant-ui/thread/cards";
 
 describe("SystemNoticeCard conversation modes", () => {
-  it("renders Speak back and live voice changes through the same mode widget", () => {
+  it("gives enabled Speak back and live voice modes distinct accents", () => {
     const { rerender } = render(
       <SystemNoticeCard
         system={{
@@ -16,22 +16,29 @@ describe("SystemNoticeCard conversation modes", () => {
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-conversation-mode", "speak-back");
-    expect(screen.getByRole("status")).toHaveAttribute("data-enabled", "true");
+    const speakBackCard = screen.getByRole("status");
+    expect(speakBackCard).toHaveAttribute("data-conversation-mode", "speak-back");
+    expect(speakBackCard).toHaveAttribute("data-enabled", "true");
+    expect(speakBackCard).toHaveClass("border-l-[hsl(var(--status-active))]");
+    expect(speakBackCard.querySelector("svg")).toHaveClass("text-[hsl(var(--status-active))]");
 
     rerender(
       <SystemNoticeCard
         system={{
           type: "mode-change",
           severity: "info",
-          data: { source: "conversation-mode", mode: "live-voice", enabled: false },
+          data: { source: "conversation-mode", mode: "live-voice", enabled: true },
         }}
-        text="Voice call ended: replies are written text again."
+        text="Voice call started."
       />,
     );
 
-    expect(screen.getByRole("status")).toHaveAttribute("data-conversation-mode", "live-voice");
-    expect(screen.getByRole("status")).toHaveAttribute("data-enabled", "false");
+    const liveVoiceCard = screen.getByRole("status");
+    expect(liveVoiceCard).toHaveAttribute("data-conversation-mode", "live-voice");
+    expect(liveVoiceCard).toHaveAttribute("data-enabled", "true");
+    expect(liveVoiceCard).toHaveClass("border-l-brand-icon");
+    expect(liveVoiceCard).not.toHaveClass("border-l-[hsl(var(--status-active))]");
+    expect(liveVoiceCard.querySelector("svg")).toHaveClass("text-brand-icon");
   });
 
   it("hides the legacy duplicate voice-interruption notice", () => {
