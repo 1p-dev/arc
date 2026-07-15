@@ -8,8 +8,13 @@ export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
 const SYSTEM_MESSAGE_TEXT_BLOCK = Symbol("openclaw-system-message-text-block");
 const LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY = new Map<string, number>([
   ["mode:speak-back", 1],
+  ["voice:call-state", 1],
   ["voice:call-started", 1],
   ["voice:call-ended", 1],
+]);
+const ROLLUP_KEY_ALIASES = new Map<string, string>([
+  ["voice:call-started", "voice:call-state"],
+  ["voice:call-ended", "voice:call-state"],
 ]);
 
 type TextBlock = {
@@ -111,9 +116,13 @@ function systemEntryRollup(message: AgentMessage): SystemEntryRollup | undefined
   if (!meta?.rollupKey) {
     return undefined;
   }
+  const key = ROLLUP_KEY_ALIASES.get(meta.rollupKey) ?? meta.rollupKey;
   return {
-    key: meta.rollupKey,
-    limit: meta.modelContextLimit ?? LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY.get(meta.rollupKey),
+    key,
+    limit:
+      meta.modelContextLimit ??
+      LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY.get(meta.rollupKey) ??
+      LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY.get(key),
   };
 }
 

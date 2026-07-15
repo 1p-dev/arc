@@ -297,7 +297,7 @@ export function handleMessageUpdate(
     ctx.state.lastStreamedAssistant = next;
     ctx.state.lastStreamedAssistantCleaned = cleanedText;
 
-    if (shouldEmit) {
+    if (shouldEmit && !ctx.params.suppressAssistantDisplay) {
       const data = buildAssistantStreamData({
         text: cleanedText,
         delta: deltaText,
@@ -386,7 +386,11 @@ export function handleMessageEnd(
     }
   }
 
-  if (!ctx.state.emittedAssistantUpdate && (cleanedText || hasMedia)) {
+  if (
+    !ctx.params.suppressAssistantDisplay &&
+    !ctx.state.emittedAssistantUpdate &&
+    (cleanedText || hasMedia)
+  ) {
     const data = buildAssistantStreamData({
       text: cleanedText,
       delta: cleanedText,

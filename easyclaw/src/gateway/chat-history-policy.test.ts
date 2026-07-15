@@ -89,6 +89,26 @@ describe("chat history policy", () => {
     });
   });
 
+  test("filters assistant records hidden by an internal system-entry turn", () => {
+    const visible = {
+      role: "assistant",
+      content: [{ type: "text", text: "visible reply" }],
+    };
+    const result = sanitizeChatHistoryMessages([
+      {
+        role: "assistant",
+        content: [{ type: "text", text: "hidden warm-up reply" }],
+        openclawDisplay: {
+          hidden: true,
+          reason: "internal-system-entry-turn",
+        },
+      },
+      visible,
+    ]);
+
+    expect(result).toEqual([visible]);
+  });
+
   test("builds bounded placeholders without losing cursor identity", () => {
     const placeholder = buildOversizedChatHistoryPlaceholder({
       message: {

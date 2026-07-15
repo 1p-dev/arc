@@ -61,6 +61,21 @@ export const SYSTEM_SEVERITY_VALUES = ["info", "warn", "error"] as const;
 export type SystemSeverity = (typeof SYSTEM_SEVERITY_VALUES)[number];
 
 /**
+ * A typed system entry used as the input for an internal agent turn. The
+ * idempotency key is required at this boundary so a repeated internal request
+ * can be discarded before it reaches the provider.
+ */
+export type InputSystemEntry = {
+  type: SystemEntryType;
+  text: string;
+  severity?: SystemSeverity;
+  rollupKey?: string;
+  modelContextLimit?: number;
+  data?: Record<string, unknown>;
+  idempotencyKey: string;
+};
+
+/**
  * The typed metadata stored on a system entry under `message.openclawSystem`
  * and surfaced on read under `message.__openclaw.system`.
  */

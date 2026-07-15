@@ -7,7 +7,7 @@ import {
   endVoiceSession,
   getVoiceSession,
   recordVoiceCallEnded,
-  recordVoiceCallStarted,
+  primeVoiceCall,
 } from "./voice-sessions.js";
 import { resolveVoiceCredentials } from "./voice-credentials.js";
 import { setAgentVoiceConfig } from "./voice-config.js";
@@ -345,7 +345,16 @@ export class VoiceTunnelClient {
         ttsCredentialId: runtime.ttsCredentialId,
       });
       if (!preexistingCall) {
-        recordVoiceCallStarted(session);
+        try {
+          await primeVoiceCall(session);
+        } catch (error) {
+          endVoiceSession({
+            sessionKey: session.sessionKey,
+            callId: session.callId,
+            instanceId: session.instanceId,
+          });
+          throw error;
+        }
         if (supportsPreparationAck) {
           armVoiceSessionPreparationLease(session);
         }

@@ -36,6 +36,7 @@ import {
   announceSessionSettingsChange,
   type SessionSettingsDelta,
 } from "../../sessions/settings-change.js";
+import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -289,7 +290,13 @@ export const agentHandlers: GatewayRequestHandlers = {
       extraSystemPrompt?: string;
       /** Caller-declared Model Router scope (e.g. "auto-title"). */
       routingScope?: string;
+      routing?: {
+        surface?: string;
+        voiceMode?: boolean;
+      };
       internalEvents?: AgentInternalEvent[];
+      inputSystemEntry?: InputSystemEntry;
+      suppressAssistantDisplay?: boolean;
       idempotencyKey: string;
       timeout?: number;
       bestEffortDeliver?: boolean;
@@ -926,6 +933,13 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
 
     const resolvedThreadId = explicitThreadId ?? deliveryPlan.resolvedThreadId;
+    const routingScope = request.routingScope?.trim() || undefined;
+    const routingSurface = request.routing?.surface?.trim() || undefined;
+    const routingVoiceMode = request.routing?.voiceMode;
+    const hasExplicitRouting =
+      routingScope !== undefined ||
+      routingSurface !== undefined ||
+      typeof routingVoiceMode === "boolean";
 
     dispatchAgentRunFromGateway({
       ingressOpts: {
@@ -951,8 +965,14 @@ export const agentHandlers: GatewayRequestHandlers = {
           currentThreadTs: resolvedThreadId != null ? String(resolvedThreadId) : undefined,
           // Caller-declared Model Router scope (e.g. the auto-titler sends
           // "auto-title"): explicit beats the session-key derivation.
-          ...(typeof request.routingScope === "string" && request.routingScope.trim()
-            ? { routing: { scope: request.routingScope.trim() } }
+          ...(hasExplicitRouting
+            ? {
+                routing: {
+                  ...(routingScope ? { scope: routingScope } : {}),
+                  ...(routingSurface ? { surface: routingSurface } : {}),
+                  ...(typeof routingVoiceMode === "boolean" ? { voiceMode: routingVoiceMode } : {}),
+                },
+              }
             : {}),
         },
         groupId: resolvedGroupId,
@@ -966,6 +986,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         lane: dispatchLane,
         extraSystemPrompt: request.extraSystemPrompt,
         internalEvents: request.internalEvents,
+        inputSystemEntry: request.inputSystemEntry,
+        suppressAssistantDisplay: request.suppressAssistantDisplay,
         inputProvenance,
         teamChat: teamChat
           ? {

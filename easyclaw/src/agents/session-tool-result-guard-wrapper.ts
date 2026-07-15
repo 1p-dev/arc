@@ -4,6 +4,7 @@ import {
   applyInputProvenanceToUserMessage,
   type InputProvenance,
 } from "../sessions/input-provenance.js";
+import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
 import { applyTeamChatToPersistedMessage, type TeamChatRunContext } from "../sessions/team-chat.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
 
@@ -25,6 +26,7 @@ export function guardSessionManager(
     sessionKey?: string;
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRunContext;
+    suppressAssistantDisplay?: boolean;
     allowSyntheticToolResults?: boolean;
   },
 ): GuardedSessionManager {
@@ -35,10 +37,17 @@ export function guardSessionManager(
   const hookRunner = getGlobalHookRunner();
   const beforeMessageWrite = hookRunner?.hasHooks("before_message_write")
     ? (event: { message: import("@mariozechner/pi-agent-core").AgentMessage }) => {
-        return hookRunner.runBeforeMessageWrite(event, {
+        const result = hookRunner.runBeforeMessageWrite(event, {
           agentId: opts?.agentId,
           sessionKey: opts?.sessionKey,
         });
+        if (!opts?.suppressAssistantDisplay || !result?.message) {
+          return result;
+        }
+        return {
+          ...result,
+          message: hideAssistantMessageForInternalTurn(result.message),
+        };
       }
     : undefined;
 
@@ -65,11 +74,15 @@ export function guardSessionManager(
 
   const guard = installSessionToolResultGuard(sessionManager, {
     sessionKey: opts?.sessionKey,
-    transformMessageForPersistence: (message) =>
-      applyTeamChatToPersistedMessage(
+    transformMessageForPersistence: (message) => {
+      const transformed = applyTeamChatToPersistedMessage(
         applyInputProvenanceToUserMessage(message, opts?.inputProvenance),
         opts?.teamChat,
-      ),
+      );
+      return opts?.suppressAssistantDisplay
+        ? hideAssistantMessageForInternalTurn(transformed)
+        : transformed;
+    },
     transformToolResultForPersistence: transform,
     allowSyntheticToolResults: opts?.allowSyntheticToolResults,
     beforeMessageWriteHook: beforeMessageWrite,

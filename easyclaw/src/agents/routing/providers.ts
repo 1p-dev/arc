@@ -109,14 +109,19 @@ export const ROUTING_PREDICATE_PROVIDERS: Record<string, PredicateProvider> = {
 };
 
 /**
- * Derive task/voice context from the platform's structured session keys, so
- * every spawn path (job workers, flow runtime calls, generic subagents, voice
- * sessions) routes correctly without threading new fields through the RPC
- * protocol. Conventions (all producers live in the orchestration plugin):
+ * Derive stable run context from the platform's structured session keys, so
+ * spawn paths (job workers, flow runtime calls, generic subagents) route
+ * correctly without threading new fields through the RPC protocol.
+ *
+ * A `:voice:` key identifies where a call was created, not whether that call
+ * is still active. Live voice callers must pass `surface: "voice"` and
+ * `voiceMode: true` explicitly; deriving either from the permanent key would
+ * keep voice routing active after hangup.
+ *
+ * Conventions (all producers live in the orchestration plugin):
  *   agent:<id>:subagent:job-<jobId>-<runId>  -> job worker
  *   agent:<id>:flow-runtime:<runId>:<callId> -> flow runtime call
  *   agent:<id>:subagent:<uuid>               -> generic spawned run
- *   agent:<id>:voice:<callId>                -> live voice session
  * Explicitly provided context always wins over the derived values.
  */
 export function deriveRoutingContextFromSessionKey(
@@ -132,9 +137,6 @@ export function deriveRoutingContextFromSessionKey(
   // shared passthrough agent.
   const segments = key.split(":");
   const scope = segments.length >= 4 && segments[2] ? { scope: segments[2] } : {};
-  if (key.includes(":voice:")) {
-    return { ...scope, voiceMode: true, surface: "voice" };
-  }
   const flowMatch = key.match(/:flow-runtime:([^:]+):/);
   if (flowMatch) {
     return { ...scope, taskKind: "flow", flowId: flowMatch[1] };

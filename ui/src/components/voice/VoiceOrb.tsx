@@ -12,7 +12,13 @@ import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { useWakeLock } from "@/hooks/useWakeLock";
-import { prepareVoiceSession, endPreparedVoiceSession, reportVoiceEvent, type VoiceEventKind } from "@/gateway/voiceGatewayApi";
+import {
+  prepareVoiceSession,
+  primeVoiceSession,
+  endPreparedVoiceSession,
+  reportVoiceEvent,
+  type VoiceEventKind,
+} from "@/gateway/voiceGatewayApi";
 import { startPreparedVoiceBotSession, endVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import type { VoiceStartRequest, VoiceStartResponse } from "@/gateway/voiceApi";
 
@@ -706,6 +712,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     return {
       ...request,
       sessionKey,
+      deferPrime: true,
       // Route the call through the agent this chat is bound to. Clear the
       // standalone form's speech overrides so the server resolves the whole
       // STT/TTS stack from that agent's validated voice configuration.
@@ -950,6 +957,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
       }
       if (!preservePreparedSessionOnFailure) voiceBotUrlRef.current = vbUrl;
+
+      await primeVoiceSession(gateway, {
+        sessionKey: preparedSession.sessionKey,
+        callId: preparedSession.callId,
+        instanceId: preparedSession.instanceId,
+      });
+      assertVoiceGeneration(callGenerationRef.current, generation);
 
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),

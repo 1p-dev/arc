@@ -66,9 +66,9 @@ type AttachInput = Omit<SurfaceAttachment, "attachedAt" | "refreshedAt">;
  * that add no new formatting contract -- extra web tabs, transient opens --
  * where transcript entries would just be spam.
  *
- * Voice is deliberately NOT entry-worthy here: its entries are owned by
- * recordVoiceCallStarted/Ended (voice-sessions.ts), which preserve the exact
- * legacy texts, rollup keys, and per-call idempotency keys.
+ * Voice is deliberately NOT entry-worthy here: voice-sessions.ts owns its
+ * typed start-prime and lane-serialised end entries, including per-call
+ * idempotency.
  */
 const SURFACE_DESCRIPTORS: Record<string, { label: string; entryWorthy: boolean; skill?: string }> = {
   webchat: { label: "webchat (Easy web app, replies render as markdown)", entryWorthy: false },
@@ -270,8 +270,7 @@ export function hasDynamicSurface(sessionKey: string, surface: string): boolean 
  * human-readable text (the UI renders it as a system card) with a model-only
  * `[e:INSTRUCTIONS]` skills_load block when the surface declares a skill --
  * the skill body then arrives in-stream as a tool result, keeping the prompt
- * prefix byte-stable. Voice passes explicit text/rollup/idempotency overrides
- * to preserve its legacy entry shape exactly.
+ * prefix byte-stable. Voice owns its transition entries separately.
  *
  * No-ops harmlessly on sessions whose transcript does not exist yet; there
  * the first-turn line from buildSurfaceContext carries the same information.

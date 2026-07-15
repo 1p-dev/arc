@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   endVoiceBotSession: vi.fn(),
   gateway: { request: vi.fn() },
   prepareVoiceSession: vi.fn(),
+  primeVoiceSession: vi.fn(),
   refreshCredentials: vi.fn(),
   reportVoiceEvent: vi.fn(),
   startPreparedVoiceBotSession: vi.fn(),
@@ -86,6 +87,7 @@ vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
 vi.mock("@/gateway/voiceGatewayApi", () => ({
   endPreparedVoiceSession: state.endPreparedVoiceSession,
   prepareVoiceSession: state.prepareVoiceSession,
+  primeVoiceSession: state.primeVoiceSession,
   reportVoiceEvent: state.reportVoiceEvent,
 }));
 vi.mock("@/gateway/voiceBotApi", () => ({
@@ -134,6 +136,7 @@ describe("VoiceOrb call finalisation", () => {
     state.disconnect.mockResolvedValue(undefined);
     state.endPreparedVoiceSession.mockResolvedValue(undefined);
     state.endVoiceBotSession.mockResolvedValue(undefined);
+    state.primeVoiceSession.mockResolvedValue(undefined);
     state.refreshCredentials.mockResolvedValue([
       { credentialId: "voice:elevenlabs:default", provider: "elevenlabs" },
     ]);
@@ -429,8 +432,16 @@ describe("VoiceOrb call finalisation", () => {
       "agent:main:aa:voice-first",
     );
     expect(state.applyPendingSessionSettings.mock.invocationCallOrder[0]).toBeLessThan(
+      state.primeVoiceSession.mock.invocationCallOrder[0],
+    );
+    expect(state.primeVoiceSession.mock.invocationCallOrder[0]).toBeLessThan(
       state.startPreparedVoiceBotSession.mock.invocationCallOrder[0],
     );
+    expect(state.primeVoiceSession).toHaveBeenCalledWith(state.gateway, {
+      sessionKey: "agent:main:aa:voice-first",
+      callId: "call-voice-first",
+      instanceId: "attempt-voice-first",
+    });
     expect(state.applyPendingSessionSettings).toHaveBeenNthCalledWith(
       2,
       "agent:main:aa:voice-first",
@@ -450,6 +461,45 @@ describe("VoiceOrb call finalisation", () => {
       "voiceModelProvider",
     );
     expect(state.prepareVoiceSession.mock.calls[0][1]).not.toHaveProperty("voiceModel");
+    expect(state.prepareVoiceSession.mock.calls[0][1]).toHaveProperty("deferPrime", true);
+  });
+
+  it("awaits an existing chat's prime before starting the voice bot", async () => {
+    const prime = deferred<void>();
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-existing",
+      callId: "call-voice-existing",
+      instanceId: "attempt-voice-existing",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.primeVoiceSession.mockReturnValue(prime.promise);
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-existing",
+      sessionKey: "agent:main:aa:voice-existing",
+      callId: "call-voice-existing",
+      wsUrl: "/ws/voice-session-existing",
+    });
+
+    renderOrb(vi.fn(), "agent:main:aa:voice-existing");
+
+    await waitFor(() => expect(state.primeVoiceSession).toHaveBeenCalledTimes(1));
+    expect(state.applyPendingSessionSettings).not.toHaveBeenCalled();
+    expect(state.startPreparedVoiceBotSession).not.toHaveBeenCalled();
+    expect(state.prepareVoiceSession.mock.calls[0][1]).toHaveProperty("deferPrime", true);
+    expect(state.primeVoiceSession).toHaveBeenCalledWith(state.gateway, {
+      sessionKey: "agent:main:aa:voice-existing",
+      callId: "call-voice-existing",
+      instanceId: "attempt-voice-existing",
+    });
+
+    prime.resolve(undefined);
+
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+    expect(state.primeVoiceSession.mock.invocationCallOrder[0]).toBeLessThan(
+      state.startPreparedVoiceBotSession.mock.invocationCallOrder[0],
+    );
   });
 
   it("reuses the prepared session key when a new chat reconnects", async () => {
@@ -496,7 +546,21 @@ describe("VoiceOrb call finalisation", () => {
       sessionKey: "agent:main:aa:voice-generated",
       callId: "call-reconnect",
       instanceId: "attempt-reconnect",
+      deferPrime: true,
     });
+    expect(state.primeVoiceSession).toHaveBeenCalledTimes(2);
+    expect(state.primeVoiceSession.mock.calls).toEqual([
+      [state.gateway, {
+        sessionKey: "agent:main:aa:voice-generated",
+        callId: "call-reconnect",
+        instanceId: "attempt-reconnect",
+      }],
+      [state.gateway, {
+        sessionKey: "agent:main:aa:voice-generated",
+        callId: "call-reconnect",
+        instanceId: "attempt-reconnect",
+      }],
+    ]);
   });
 
   it("does not adopt or end a newer gateway instance during reconnect", async () => {

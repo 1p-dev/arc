@@ -1,4 +1,5 @@
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type {
   TeamChatCausalChain,
   TeamChatMessageDescriptor,
@@ -34,6 +35,15 @@ export type SubagentRunParams = {
   to?: string;
   threadId?: string | number;
   idempotencyKey?: string;
+  /** Explicit per-run Model Router context. Never infer live state from a session key. */
+  routing?: {
+    surface?: string;
+    voiceMode?: boolean;
+  };
+  /** Run a typed system entry as the turn input instead of prompting with `message`. */
+  inputSystemEntry?: InputSystemEntry;
+  /** Persist the assistant result for model continuity without exposing it to user surfaces. */
+  suppressAssistantDisplay?: boolean;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
 };

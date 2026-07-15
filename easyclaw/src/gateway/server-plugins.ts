@@ -468,6 +468,11 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
           ...(params.extraSystemPrompt && { extraSystemPrompt: params.extraSystemPrompt }),
           ...(params.lane && { lane: params.lane }),
           ...(params.idempotencyKey && { idempotencyKey: params.idempotencyKey }),
+          ...(params.routing && { routing: params.routing }),
+          ...(params.inputSystemEntry && { inputSystemEntry: params.inputSystemEntry }),
+          ...(params.suppressAssistantDisplay !== undefined && {
+            suppressAssistantDisplay: params.suppressAssistantDisplay,
+          }),
           ...(params.inputProvenance && { inputProvenance: params.inputProvenance }),
           ...(params.teamChat && { teamChat: params.teamChat }),
         },

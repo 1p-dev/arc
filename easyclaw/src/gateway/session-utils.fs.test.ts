@@ -240,6 +240,28 @@ describe("readLastMessagePreviewFromTranscript", () => {
     expect(result).toBe("Real last");
   });
 
+  test("skips hidden internal-turn assistants in the last-message preview", () => {
+    const sessionId = "test-last-skip-hidden-assistant";
+    const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);
+    const lines = [
+      JSON.stringify({ message: { role: "user", content: "Voice call started" } }),
+      JSON.stringify({
+        message: {
+          role: "assistant",
+          content: "Ready.",
+          openclawDisplay: {
+            hidden: true,
+            reason: "internal-system-entry-turn",
+          },
+        },
+      }),
+    ];
+    fs.writeFileSync(transcriptPath, lines.join("\n"), "utf-8");
+
+    const result = readLastMessagePreviewFromTranscript(sessionId, storePath);
+    expect(result).toBe("Voice call started");
+  });
+
   test("returns null when no user/assistant messages exist", () => {
     const sessionId = "test-last-no-match";
     const transcriptPath = path.join(tmpDir, `${sessionId}.jsonl`);

@@ -3,6 +3,7 @@ import type { ClientToolDefinition } from "../../agents/pi-embedded-runner/run/p
 import type { SpawnedRunMetadata } from "../../agents/spawned-context.js";
 import type { ChannelOutboundTargetMode } from "../../channels/plugins/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
+import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 
 /** Image content block for Claude API multimodal messages. */
@@ -101,6 +102,10 @@ export type AgentCommandOpts = {
   runId?: string;
   extraSystemPrompt?: string;
   internalEvents?: AgentInternalEvent[];
+  /** Use a canonical typed system entry as this run's actual turn input. */
+  inputSystemEntry?: InputSystemEntry;
+  /** Keep the assistant result in model history but hide it from user surfaces. */
+  suppressAssistantDisplay?: boolean;
   inputProvenance?: InputProvenance;
   teamChat?: TeamChatRunContext;
   /**

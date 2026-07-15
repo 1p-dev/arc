@@ -423,6 +423,9 @@ function runAgentAttempt(params: {
   );
   const bootstrapPromptWarningSignature =
     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1];
+  if (params.opts.inputSystemEntry && isCliProvider(params.providerOverride, params.cfg)) {
+    throw new Error("Typed system-entry turns require the embedded agent runtime.");
+  }
   if (isCliProvider(params.providerOverride, params.cfg)) {
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
     const cliPrompt =
@@ -583,8 +586,11 @@ function runAgentAttempt(params: {
     config: params.cfg,
     skillsSnapshot: params.skillsSnapshot,
     prompt: effectivePrompt,
+    inputSystemEntry: params.opts.inputSystemEntry,
+    suppressAssistantDisplay: params.opts.suppressAssistantDisplay,
     images: params.resumeFailedTurn ? undefined : params.opts.images,
-    clientTools: params.opts.clientTools,
+    clientTools: params.opts.inputSystemEntry ? undefined : params.opts.clientTools,
+    disableTools: params.opts.inputSystemEntry ? true : undefined,
     provider: params.providerOverride,
     model: params.modelOverride,
     isFallbackRetry: params.isFallbackRetry,
@@ -948,6 +954,9 @@ async function agentCommandInternal(
     }
 
     if (acpResolution?.kind === "ready" && sessionKey) {
+      if (opts.inputSystemEntry) {
+        throw new Error("Typed system-entry turns require the embedded agent runtime.");
+      }
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
         sessionKey,

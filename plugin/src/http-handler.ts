@@ -19,7 +19,7 @@ import {
   endVoiceSession,
   getVoiceSession,
   recordVoiceCallEnded,
-  recordVoiceCallStarted,
+  primeVoiceCall,
   startVoiceSession,
 } from "./voice-sessions.js";
 import { setAgentVoiceConfig, getVoiceBotPublicUrl } from "./voice-config.js";
@@ -525,7 +525,16 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         ttsCredentialId: runtime.ttsCredentialId,
       });
       if (!preexistingCall) {
-        recordVoiceCallStarted(session);
+        try {
+          await primeVoiceCall(session);
+        } catch (error) {
+          endVoiceSession({
+            sessionKey: session.sessionKey,
+            callId: session.callId,
+            instanceId: session.instanceId,
+          });
+          throw error;
+        }
       }
       json(res, 200, {
         ok: true,

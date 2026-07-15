@@ -1,20 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { recordSurfaceChange } = vi.hoisted(() => ({
-  recordSurfaceChange: vi.fn(),
+const { appendSystemEntryInSessionLane } = vi.hoisted(() => ({
+  appendSystemEntryInSessionLane: vi.fn(),
+}));
+
+vi.mock("openclaw/plugin-sdk/system-entry", () => ({
+  appendSystemEntryInSessionLane,
 }));
 
 vi.mock("../../plugin/src/surface-presence.js", () => ({
   attachSurface: vi.fn(),
   detachSurface: vi.fn(),
-  recordSurfaceChange,
 }));
 
 import {
   acknowledgeVoiceSessionPreparation,
   armVoiceSessionPreparationLease,
+  buildVoiceCallStartedEntry,
+  configureVoicePrimeRuntime,
   endVoiceSession,
   getVoiceSession,
+  primeVoiceCall,
   recordVoiceCallEnded,
   startVoiceSession,
 } from "../../plugin/src/voice-sessions.js";
@@ -22,7 +28,7 @@ import {
 describe("voice call ended marker", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    recordSurfaceChange.mockReset();
+    appendSystemEntryInSessionLane.mockReset();
   });
 
   afterEach(() => {
@@ -31,9 +37,9 @@ describe("voice call ended marker", () => {
   });
 
   it("retries when a failed call ends before its transcript exists", async () => {
-    recordSurfaceChange
-      .mockReturnValueOnce({ ok: false, error: "transcript file not found" })
-      .mockReturnValue({ ok: true });
+    appendSystemEntryInSessionLane
+      .mockResolvedValueOnce({ ok: false, error: "transcript file not found" })
+      .mockResolvedValue({ ok: true });
     const session = startVoiceSession({
       agentId: "main",
       callId: "ended-marker-retry",
@@ -42,23 +48,28 @@ describe("voice call ended marker", () => {
     const ended = endVoiceSession({ sessionKey: session.sessionKey });
 
     recordVoiceCallEnded(ended!);
-    expect(recordSurfaceChange).toHaveBeenCalledTimes(1);
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
 
+    await Promise.resolve();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(recordSurfaceChange).toHaveBeenCalledTimes(2);
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledTimes(2);
   });
 
   it("does not write a stale ended marker after a new call becomes active", async () => {
-    recordSurfaceChange.mockReturnValue({ ok: false, error: "transcript file not found" });
+    appendSystemEntryInSessionLane.mockResolvedValue({
+      ok: false,
+      error: "transcript file not found",
+    });
     const sessionKey = "agent:main:aa:ended-marker-new-call";
     const first = startVoiceSession({ agentId: "main", callId: "ended-marker-new-call", sessionKey });
     const ended = endVoiceSession({ sessionKey });
     recordVoiceCallEnded(ended!);
 
     startVoiceSession({ agentId: "main", callId: first.callId, sessionKey });
+    await Promise.resolve();
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(recordSurfaceChange).toHaveBeenCalledTimes(1);
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
     endVoiceSession({ sessionKey });
   });
 
@@ -139,7 +150,7 @@ describe("voice call ended marker", () => {
   });
 
   it("ends an abandoned prepared call when its lease expires", async () => {
-    recordSurfaceChange.mockReturnValue({ ok: true });
+    appendSystemEntryInSessionLane.mockResolvedValue({ ok: true });
     const session = startVoiceSession({
       agentId: "main",
       callId: "abandoned-prepare",
@@ -150,8 +161,9 @@ describe("voice call ended marker", () => {
     await vi.advanceTimersByTimeAsync(1000);
 
     expect(getVoiceSession({ sessionKey: session.sessionKey })).toBeUndefined();
-    expect(recordSurfaceChange).toHaveBeenCalledWith(expect.objectContaining({
+    expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith(expect.objectContaining({
       idempotencyKey: `voice-end:${session.instanceId}`,
+      rollupKey: "voice:call-state",
     }));
   });
 
@@ -198,5 +210,39 @@ describe("voice call ended marker", () => {
       callId: session.callId,
       instanceId: session.instanceId,
     });
+  });
+});
+
+describe("voice call prime", () => {
+  it("uses the typed start entry as one invisible per-instance turn", async () => {
+    const run = vi.fn().mockResolvedValue({ runId: "prime-run" });
+    configureVoicePrimeRuntime(run);
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "typed-prime",
+      sessionKey: "agent:main:aa:typed-prime",
+    });
+
+    await expect(primeVoiceCall(session)).resolves.toEqual({ runId: "prime-run" });
+
+    const entry = buildVoiceCallStartedEntry(session);
+    expect(run).toHaveBeenCalledWith({
+      sessionKey: session.sessionKey,
+      message: "Prepare the live voice call from its typed call-start entry.",
+      deliver: false,
+      idempotencyKey: `voice-prime:${session.instanceId}`,
+      routing: { surface: "voice", voiceMode: true },
+      inputSystemEntry: entry,
+      suppressAssistantDisplay: true,
+    });
+    expect(entry).toMatchObject({
+      type: "mode-change",
+      rollupKey: "voice:call-state",
+      modelContextLimit: 1,
+      idempotencyKey: `voice-start:${session.instanceId}`,
+      data: { mode: "live-voice", enabled: true, event: "call-started" },
+    });
+    expect(entry.text).toContain("channel-voice skill is already loaded");
+    endVoiceSession({ sessionKey: session.sessionKey });
   });
 });

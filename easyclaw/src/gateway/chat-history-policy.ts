@@ -1,4 +1,5 @@
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
+import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { stripEnvelopeFromMessages } from "./chat-sanitize.js";
 import { getMaxChatHistoryMessagesBytes } from "./server-constants.js";
@@ -207,6 +208,10 @@ export function sanitizeChatHistoryMessages(messages: unknown[]): unknown[] {
   let changed = false;
   const result: unknown[] = [];
   for (const message of stripped) {
+    if (isAssistantMessageHidden(message)) {
+      changed = true;
+      continue;
+    }
     const sanitized = sanitizeChatHistoryMessage(message);
     changed ||= sanitized.changed;
     const text = extractAssistantTextForSilentCheck(sanitized.message);

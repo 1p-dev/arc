@@ -103,6 +103,22 @@ export async function prepareVoiceSession(
   };
 }
 
+export async function primeVoiceSession(
+  gateway: GatewayClient,
+  locator: { sessionKey: string; callId?: string; instanceId?: string },
+): Promise<void> {
+  const response = await gateway.request(
+    "voice.session.prime",
+    locator as unknown as Record<string, unknown>,
+  ) as GatewayResponse<{
+    runId?: string;
+    sessionKey?: string;
+    callId?: string;
+    instanceId?: string;
+  }>;
+  unwrap(response, "Failed to prime voice session");
+}
+
 export type VoiceEventKind = "error" | "no-response" | "reconnected" | "interrupted";
 
 /**

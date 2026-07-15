@@ -975,6 +975,28 @@ describe("gateway agent handler", () => {
     expect(callArgs.runContext?.messageChannel).toBe("webchat");
   });
 
+  it("forwards explicit Model Router context without deriving voice from the session key", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent({
+      message: "voice prime",
+      sessionKey: "agent:main:voice:call-1",
+      routing: { surface: "voice", voiceMode: true },
+      idempotencyKey: "voice-routing-context",
+    });
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      runContext?: {
+        routing?: { surface?: string; voiceMode?: boolean; scope?: string };
+      };
+    };
+    expect(callArgs.runContext?.routing).toEqual({
+      surface: "voice",
+      voiceMode: true,
+    });
+  });
+
   it("handles missing cliSessionIds gracefully", async () => {
     mockMainSessionEntry({});
 

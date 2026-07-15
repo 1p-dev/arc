@@ -1,5 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import {
+  SYSTEM_ENTRY_TYPE_VALUES,
+  SYSTEM_SEVERITY_VALUES,
+} from "../../../sessions/system-entry.js";
+import {
   InputProvenanceSchema,
   NonEmptyString,
   SessionLabelString,
@@ -109,6 +113,19 @@ export const SessionOverridesSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const InputSystemEntrySchema = Type.Object(
+  {
+    type: Type.Union(SYSTEM_ENTRY_TYPE_VALUES.map((value) => Type.Literal(value))),
+    text: NonEmptyString,
+    severity: Type.Optional(Type.Union(SYSTEM_SEVERITY_VALUES.map((value) => Type.Literal(value)))),
+    rollupKey: Type.Optional(NonEmptyString),
+    modelContextLimit: Type.Optional(Type.Integer({ minimum: 1 })),
+    data: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    idempotencyKey: NonEmptyString,
+  },
+  { additionalProperties: false },
+);
+
 export const AgentParamsSchema = Type.Object(
   {
     message: NonEmptyString,
@@ -141,7 +158,18 @@ export const AgentParamsSchema = Type.Object(
     // (the passthrough agent serves many purposes). Falls back to the
     // session-key scope segment when absent.
     routingScope: Type.Optional(Type.String()),
+    routing: Type.Optional(
+      Type.Object(
+        {
+          surface: Type.Optional(NonEmptyString),
+          voiceMode: Type.Optional(Type.Boolean()),
+        },
+        { additionalProperties: false },
+      ),
+    ),
     internalEvents: Type.Optional(Type.Array(AgentInternalEventSchema)),
+    inputSystemEntry: Type.Optional(InputSystemEntrySchema),
+    suppressAssistantDisplay: Type.Optional(Type.Boolean()),
     inputProvenance: Type.Optional(InputProvenanceSchema),
     teamChat: Type.Optional(TeamChatRunContextSchema),
     idempotencyKey: NonEmptyString,

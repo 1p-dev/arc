@@ -16,6 +16,7 @@ import {
   hasInterSessionUserProvenance,
   normalizeInputProvenance,
 } from "../sessions/input-provenance.js";
+import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import { normalizeSystemEntryMeta } from "../sessions/system-entry.js";
 import { invalidateSessionTranscriptMutation } from "../sessions/transcript-mutations.js";
 import { readDisplayedMidTurnText } from "../sessions/transcript-records.js";
@@ -908,6 +909,9 @@ function readLastMessagePreviewFromOpenTranscript(params: {
     try {
       const parsed = JSON.parse(line);
       const msg = parsed?.message as TranscriptMessage | undefined;
+      if (isAssistantMessageHidden(msg)) {
+        continue;
+      }
       if (msg?.role !== "user" && msg?.role !== "assistant") {
         continue;
       }

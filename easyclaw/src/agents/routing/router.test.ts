@@ -557,7 +557,7 @@ describe("legacy migration", () => {
 });
 
 describe("session-key context derivation", () => {
-  it("derives job, flow, generic run, and voice contexts (with scope)", () => {
+  it("derives stable run context without treating a voice key as a live call", () => {
     expect(
       deriveRoutingContextFromSessionKey("agent:main:subagent:job-abc123-run_9"),
     ).toEqual({ scope: "subagent", taskKind: "job", jobId: "abc123" });
@@ -572,8 +572,6 @@ describe("session-key context derivation", () => {
     });
     expect(deriveRoutingContextFromSessionKey("agent:x:voice:call-7")).toEqual({
       scope: "voice",
-      voiceMode: true,
-      surface: "voice",
     });
     // A bare 3-segment key's tail is an id, not a scope.
     expect(deriveRoutingContextFromSessionKey("agent:x:webchat")).toEqual({});

@@ -105,4 +105,32 @@ describe("sanitizeSessionHistory system messages", () => {
         "Background platform context",
     );
   });
+
+  it("keeps hidden assistant content but strips Easy display metadata before transport", async () => {
+    const entry = {
+      ...makeAgentAssistantMessage({
+        content: [{ type: "text", text: "Ready." }],
+        model: "gpt-5.2",
+        stopReason: "stop",
+        timestamp: 1,
+      }),
+      openclawDisplay: {
+        hidden: true,
+        reason: "internal-system-entry-turn",
+      },
+    } as unknown as AgentMessage;
+
+    const sanitized = await sanitizeSessionHistory({
+      messages: [entry],
+      modelApi: "anthropic-messages",
+      provider: "anthropic",
+      modelId: "claude-opus-4-5",
+      sessionManager: SessionManager.inMemory(),
+      sessionId: "hidden-assistant-test",
+    });
+
+    expect(sanitized).toHaveLength(1);
+    expect(sanitized[0]).not.toHaveProperty("openclawDisplay");
+    expect(messageText(sanitized[0]!)).toBe("Ready.");
+  });
 });

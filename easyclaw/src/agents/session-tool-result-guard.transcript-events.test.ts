@@ -58,6 +58,42 @@ describe("guardSessionManager transcript updates", () => {
     expect(updates[0]).not.toHaveProperty("messageSeq");
   });
 
+  it("persists hidden assistant metadata without broadcasting a transcript row", () => {
+    const updates: SessionTranscriptUpdate[] = [];
+    listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));
+
+    const sm = SessionManager.inMemory();
+    Object.assign(sm, {
+      getSessionFile: () => "/tmp/openclaw-hidden-internal-turn.jsonl",
+    });
+    const guarded = guardSessionManager(sm, {
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      suppressAssistantDisplay: true,
+    });
+    const appendMessage = guarded.appendMessage.bind(guarded) as unknown as (
+      message: AgentMessage,
+    ) => void;
+
+    appendMessage({
+      role: "assistant",
+      content: [{ type: "text", text: "Ready." }],
+      timestamp: Date.now(),
+    } as AgentMessage);
+
+    expect(updates).toEqual([]);
+    expect(guarded.getEntries().at(-1)).toMatchObject({
+      type: "message",
+      message: {
+        role: "assistant",
+        openclawDisplay: {
+          hidden: true,
+          reason: "internal-system-entry-turn",
+        },
+      },
+    });
+  });
+
   it("omits messageSeq after an external message creates a transcript gap", () => {
     const updates: SessionTranscriptUpdate[] = [];
     listeners.push(onSessionTranscriptUpdate((update) => updates.push(update)));

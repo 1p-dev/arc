@@ -540,6 +540,23 @@ describe("loadGatewayPlugins", () => {
     });
   });
 
+  test("forwards explicit Model Router context for a trusted subagent run", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    serverPluginsModule.setFallbackGatewayContext(createTestContext("voice-routing"));
+
+    await runtime.run({
+      sessionKey: "agent:main:voice:call-1",
+      message: "prepare voice",
+      deliver: false,
+      routing: { surface: "voice", voiceMode: true },
+    });
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      sessionKey: "agent:main:voice:call-1",
+      routing: { surface: "voice", voiceMode: true },
+    });
+  });
+
   test("rejects provider/model overrides for fallback runs without explicit authorization", async () => {
     const serverPlugins = serverPluginsModule;
     const runtime = await createSubagentRuntime(serverPlugins);

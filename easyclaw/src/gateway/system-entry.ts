@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
 import { resolveSessionFilePath } from "../config/sessions.js";
+import { enqueueCommandInLane } from "../process/command-queue.js";
 import {
   formatSystemEntryText,
   type SystemEntryMeta,
@@ -85,6 +87,23 @@ export type AppendSystemEntryResult = {
   error?: string;
 };
 
+export type AppendSystemEntryParams = {
+  sessionKey: string;
+  type: SystemEntryType;
+  text: string;
+  severity?: SystemSeverity;
+  rollupKey?: string;
+  modelContextLimit?: number;
+  data?: Record<string, unknown>;
+  idempotencyKey?: string;
+  now?: number;
+  /**
+   * @deprecated System entries always reach the model. This input remains only
+   * for source compatibility and is ignored.
+   */
+  forwardToModel?: boolean;
+};
+
 /**
  * Append a system entry to a session's transcript: a typed, in-line record of a
  * system event (error, limit, restart, notice). The single, canonical way to
@@ -100,22 +119,7 @@ export type AppendSystemEntryResult = {
  * No-ops (returning ok:false) when the session has no resolvable transcript on
  * disk yet -- a stray system event should not fabricate an empty conversation.
  */
-export function appendSystemEntry(params: {
-  sessionKey: string;
-  type: SystemEntryType;
-  text: string;
-  severity?: SystemSeverity;
-  rollupKey?: string;
-  modelContextLimit?: number;
-  data?: Record<string, unknown>;
-  idempotencyKey?: string;
-  now?: number;
-  /**
-   * @deprecated System entries always reach the model. This input remains only
-   * for source compatibility and is ignored.
-   */
-  forwardToModel?: boolean;
-}): AppendSystemEntryResult {
+export function appendSystemEntry(params: AppendSystemEntryParams): AppendSystemEntryResult {
   const { storePath, entry } = loadSessionEntry(params.sessionKey);
   const sessionId = entry?.sessionId;
   if (!sessionId) {
@@ -163,4 +167,19 @@ export function appendSystemEntry(params: {
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
+}
+
+/**
+ * Queue a system entry behind any active work for the same session before
+ * appending it through the canonical writer. Use this at asynchronous gateway
+ * boundaries where another turn may still hold a live SessionManager. Callers
+ * that already execute inside the session lane must use appendSystemEntry()
+ * directly to avoid queueing behind themselves.
+ */
+export function appendSystemEntryInSessionLane(
+  params: AppendSystemEntryParams,
+): Promise<AppendSystemEntryResult> {
+  return enqueueCommandInLane(resolveSessionLane(params.sessionKey), async () =>
+    appendSystemEntry(params),
+  );
 }

@@ -115,7 +115,7 @@ describe("system message model context", () => {
     expect(result[2]).toBe(ordinary);
   });
 
-  it("rolls up existing Speak-back and live-voice keys", () => {
+  it("rolls legacy start/end keys into one latest live-voice state", () => {
     const result = finalizeSystemMessagesForModel([
       systemMessage({ text: "Old Speak-back state", rollupKey: "mode:speak-back" }),
       systemMessage({ text: "Old voice start", rollupKey: "voice:call-started" }),
@@ -126,13 +126,13 @@ describe("system message model context", () => {
     ]);
     const texts = result.map(messageText);
 
-    expect(result).toHaveLength(3);
+    expect(result).toHaveLength(2);
     expect(texts.some((text) => text.includes("Old Speak-back state"))).toBe(false);
     expect(texts.some((text) => text.includes("Old voice start"))).toBe(false);
     expect(texts.some((text) => text.includes("Old voice end"))).toBe(false);
     expect(texts[0]).toContain("Latest Speak-back state");
-    expect(texts[1]).toContain("Latest voice start");
-    expect(texts[2]).toContain("Latest voice end");
+    expect(texts.some((text) => text.includes("Latest voice start"))).toBe(false);
+    expect(texts[1]).toContain("Latest voice end");
   });
 
   it("explains the first surviving message after history limiting", () => {

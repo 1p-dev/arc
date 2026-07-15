@@ -3,6 +3,7 @@ export interface VoiceStartRequest {
   callId?: string;
   instanceId?: string;
   sessionKey?: string;
+  deferPrime?: boolean;
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;

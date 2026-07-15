@@ -1,0 +1,216 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { SessionManager } from "@mariozechner/pi-coding-agent";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import {
+  enqueueCommandInLane,
+  getQueuedCommandCount,
+  setCommandLaneConcurrency,
+} from "../process/command-queue.js";
+
+const sessionState = vi.hoisted(() => ({
+  entries: new Map<string, { sessionId: string; transcriptPath: string }>(),
+}));
+
+vi.mock("./session-utils.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./session-utils.js")>();
+  return {
+    ...original,
+    loadSessionEntry: (sessionKey: string) => {
+      const fixture = sessionState.entries.get(sessionKey);
+      return {
+        cfg: {},
+        storePath: fixture
+          ? path.join(path.dirname(fixture.transcriptPath), "sessions.json")
+          : undefined,
+        entry: fixture
+          ? {
+              sessionId: fixture.sessionId,
+              sessionFile: fixture.transcriptPath,
+            }
+          : undefined,
+        canonicalKey: sessionKey,
+      };
+    },
+  };
+});
+
+let appendSystemEntryInSessionLane: (typeof import("./system-entry.js"))["appendSystemEntryInSessionLane"];
+
+type TranscriptMessageEntry = {
+  type?: string;
+  id?: string;
+  parentId?: string | null;
+  message?: {
+    role?: string;
+    content?: unknown;
+    idempotencyKey?: string;
+    openclawSystem?: { type?: string };
+  };
+};
+
+function createDeferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+function assistantMessage(text: string, timestamp: number) {
+  return {
+    role: "assistant" as const,
+    content: [{ type: "text" as const, text }],
+    api: "openai-responses" as const,
+    provider: "openclaw",
+    model: "test",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        total: 0,
+      },
+    },
+    stopReason: "stop" as const,
+    timestamp,
+  };
+}
+
+describe("appendSystemEntryInSessionLane", () => {
+  const tempDirs: string[] = [];
+
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ appendSystemEntryInSessionLane } = await import("./system-entry.js"));
+  });
+
+  function createTranscript(sessionKey: string) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-system-entry-lane-"));
+    tempDirs.push(dir);
+    const sessionManager = SessionManager.create(dir, dir);
+    sessionManager.appendMessage({ role: "user", content: "seed", timestamp: 0 });
+    sessionManager.appendMessage(assistantMessage("seeded", 0));
+    const sessionFile = sessionManager.getSessionFile();
+    if (!sessionFile) {
+      throw new Error("persisted SessionManager did not create a session file");
+    }
+    const transcriptPath = path.resolve(sessionFile);
+    const header = JSON.parse(fs.readFileSync(transcriptPath, "utf-8").split(/\r?\n/, 1)[0]!) as {
+      id?: string;
+    };
+    const sessionId = header.id;
+    if (!sessionId) {
+      throw new Error("persisted transcript did not contain a session id");
+    }
+    sessionState.entries.set(sessionKey, { sessionId, transcriptPath });
+    return { transcriptPath };
+  }
+
+  function readMessageEntries(transcriptPath: string): TranscriptMessageEntry[] {
+    return fs
+      .readFileSync(transcriptPath, "utf-8")
+      .split(/\r?\n/)
+      .filter((line) => line.trim().length > 0)
+      .map((line) => JSON.parse(line) as TranscriptMessageEntry)
+      .filter((entry) => entry.type === "message");
+  }
+
+  afterEach(() => {
+    sessionState.entries.clear();
+    for (const dir of tempDirs.splice(0)) {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("waits behind active work in the same session lane and appends to its leaf", async () => {
+    const sessionKey = `agent:main:lane-order-${Date.now()}`;
+    const { transcriptPath } = createTranscript(sessionKey);
+    const lane = resolveSessionLane(sessionKey);
+    setCommandLaneConcurrency(lane, 1);
+    const gate = createDeferred();
+
+    const firstTask = enqueueCommandInLane(lane, async () => {
+      await gate.promise;
+      const sessionManager = SessionManager.open(transcriptPath);
+      return sessionManager.appendMessage({
+        role: "user",
+        content: "first lane task",
+        timestamp: 1,
+      });
+    });
+    const appendTask = appendSystemEntryInSessionLane({
+      sessionKey,
+      type: "mode-change",
+      text: "Voice call ended.",
+      idempotencyKey: "voice-end:instance-1",
+      now: 2,
+    });
+
+    try {
+      expect(getQueuedCommandCount(lane)).toBe(1);
+      expect(readMessageEntries(transcriptPath)).toHaveLength(2);
+
+      gate.resolve();
+      const [firstMessageId, result] = await Promise.all([firstTask, appendTask]);
+
+      expect(result).toMatchObject({ ok: true, messageId: expect.any(String) });
+      const messages = readMessageEntries(transcriptPath);
+      expect(messages).toHaveLength(4);
+      expect(messages[2]).toMatchObject({
+        id: firstMessageId,
+        message: { role: "user", content: "first lane task" },
+      });
+      expect(messages[3]).toMatchObject({
+        parentId: firstMessageId,
+        message: {
+          role: "user",
+          content: "[system] Voice call ended.",
+          idempotencyKey: "voice-end:instance-1",
+          openclawSystem: { type: "mode-change" },
+        },
+      });
+    } finally {
+      gate.resolve();
+      await Promise.allSettled([firstTask, appendTask]);
+    }
+  });
+
+  it("does not wait for active work in a different session lane", async () => {
+    const blockedSessionKey = `agent:main:lane-blocked-${Date.now()}`;
+    const independentSessionKey = `agent:main:lane-independent-${Date.now()}`;
+    const blockedFixture = createTranscript(blockedSessionKey);
+    const independentFixture = createTranscript(independentSessionKey);
+    const blockedLane = resolveSessionLane(blockedSessionKey);
+    setCommandLaneConcurrency(blockedLane, 1);
+    const gate = createDeferred();
+
+    const blockedTask = enqueueCommandInLane(blockedLane, async () => {
+      await gate.promise;
+    });
+
+    try {
+      const result = await appendSystemEntryInSessionLane({
+        sessionKey: independentSessionKey,
+        type: "system-notice",
+        text: "Independent session notice.",
+        now: 3,
+      });
+
+      expect(result).toMatchObject({ ok: true, messageId: expect.any(String) });
+      expect(readMessageEntries(blockedFixture.transcriptPath)).toHaveLength(2);
+      expect(readMessageEntries(independentFixture.transcriptPath)).toHaveLength(3);
+    } finally {
+      gate.resolve();
+      await blockedTask;
+    }
+  });
+});

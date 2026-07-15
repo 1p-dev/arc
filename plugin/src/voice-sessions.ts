@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
+import { appendSystemEntryInSessionLane } from "openclaw/plugin-sdk/system-entry";
 
-import { attachSurface, detachSurface, recordSurfaceChange } from "./surface-presence.js";
+import { attachSurface, detachSurface } from "./surface-presence.js";
 
 /** The skill that carries the spoken-reply rules. While a call is live it is
  *  force-loaded into the prompt every turn -- derived from the active-call
@@ -78,6 +79,7 @@ const DEFAULT_TRANSPORT = "pipecat";
 type VoiceSessionState = {
   sessionsBySessionKey: Map<string, VoiceSessionRecord>;
   sessionKeyByCallId: Map<string, string>;
+  primeRun?: VoicePrimeRun;
   preparationLeases: Map<string, {
     instanceId: string;
     timer: ReturnType<typeof setTimeout>;
@@ -97,6 +99,34 @@ const sessionsBySessionKey = voiceState.sessionsBySessionKey;
 const sessionKeyByCallId = voiceState.sessionKeyByCallId;
 const preparationLeases = voiceState.preparationLeases;
 const endedMarkerRetries = voiceState.endedMarkerRetries;
+
+type VoicePrimeRun = (params: {
+  sessionKey: string;
+  message: string;
+  deliver: false;
+  idempotencyKey: string;
+  routing: {
+    surface: "voice";
+    voiceMode: true;
+  };
+  inputSystemEntry: VoiceCallSystemEntry;
+  suppressAssistantDisplay: true;
+}) => Promise<{ runId: string }>;
+
+export type VoiceCallSystemEntry = {
+  type: "mode-change";
+  text: string;
+  severity: "info";
+  rollupKey: string;
+  modelContextLimit: number;
+  data: Record<string, unknown>;
+  idempotencyKey: string;
+};
+
+/** Register the trusted gateway runtime used to issue the invisible prime. */
+export function configureVoicePrimeRuntime(run: VoicePrimeRun): void {
+  voiceState.primeRun = run;
+}
 
 /**
  * Is a voice call live on this session right now? The single source of truth
@@ -370,47 +400,55 @@ function cancelVoiceSessionPreparationLease(session: VoiceSessionRecord): void {
   preparationLeases.delete(session.sessionKey);
 }
 
-/**
- * Record a call start as an in-stream typed mode entry. The active-call
- * registry force-loads the voice skill for the same lifetime, whilst the
- * system entry preserves the transition in transcript order for the agent and
- * UI. Shared by every start path (gateway RPC, tunnel control, HTTP). No-ops
- * harmlessly on a fresh voice session whose transcript does not exist yet;
- * there the first-turn surface context carries the live state. Callers must
- * skip this for reconnects (a start against a sessionKey the registry already
- * holds).
- *
- * Thin wrapper over the shared surface-presence writer: text, rollup key, and
- * per-call idempotency key are the legacy voice shapes, passed explicitly so
- * the entries stay byte-identical. Also re-syncs the presence registry, so
- * repeated marker attempts keep it consistent.
- */
-export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
-  syncVoiceSurface(session);
-  // The channel-voice skill is force-loaded for as long as this call is in the
-  // registry (hasActiveVoiceCall, read by the prompt builder every turn) -- no
-  // pin to write here, so nothing to get stuck.
-  recordSurfaceChange({
-    sessionKey: session.sessionKey,
-    surface: "voice",
-    event: "attached",
-    instanceId: session.callId,
-    text: "Voice call started: replies on this session are now spoken aloud.",
+/** Build the single typed entry used both as the visible start card and prime input. */
+export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCallSystemEntry {
+  return {
     type: "mode-change",
-    rollupKey: "voice:call-started",
+    severity: "info",
+    text:
+      "Voice call started: replies on this session are now spoken aloud.\n\n" +
+      "[e:INSTRUCTIONS]\n" +
+      "Live voice mode is active and the channel-voice skill is already loaded. " +
+      "The caller has not spoken yet. Prepare for their first utterance without greeting, " +
+      "using tools, or producing a user-visible reply.\n" +
+      "[/e:INSTRUCTIONS]",
+    rollupKey: "voice:call-state",
     modelContextLimit: 1,
     data: {
       source: "conversation-mode",
+      surface: "voice",
+      instanceId: session.callId,
       mode: "live-voice",
       enabled: true,
       event: "call-started",
       callId: session.callId,
     },
-    // Scoped to instanceId, NOT callId: a restart on the same chat reuses the
-    // callId, so a callId-scoped key was deduped against the previous call and
-    // no fresh "started" marker was written -- the model then saw only the old
-    // "ended" entry and replied as text. A fresh instanceId writes a new marker.
+    // Scoped to instanceId, NOT callId: ending and restarting voice on the same
+    // chat is a new prime, whilst a reconnect of the live instance is not.
     idempotencyKey: `voice-start:${session.instanceId}`,
+  };
+}
+
+/**
+ * Prime a newly-started call from its typed start entry. The gateway runner
+ * appends the entry through its live SessionManager and continues from it, so a
+ * fresh chat gets a transcript without a synthetic user message and an active
+ * turn cannot fork the parent chain. The request key makes retries harmless.
+ */
+export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ runId: string }> {
+  syncVoiceSurface(session);
+  const run = voiceState.primeRun;
+  if (!run) {
+    throw new Error("Voice call preparation runtime is unavailable.");
+  }
+  return await run({
+    sessionKey: session.sessionKey,
+    message: "Prepare the live voice call from its typed call-start entry.",
+    deliver: false,
+    idempotencyKey: `voice-prime:${session.instanceId}`,
+    routing: { surface: "voice", voiceMode: true },
+    inputSystemEntry: buildVoiceCallStartedEntry(session),
+    suppressAssistantDisplay: true,
   });
 }
 
@@ -425,18 +463,18 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
   // No skill to unpin: ending the call removes it from the registry
   // (endVoiceSession), so hasActiveVoiceCall goes false and the prompt builder
   // simply stops force-loading channel-voice on the next turn.
-  const appendEndedMarker = () => recordSurfaceChange({
+  const appendEndedMarker = () => appendSystemEntryInSessionLane({
     sessionKey: session.sessionKey,
-    surface: "voice",
-    event: "detached",
-    instanceId: session.callId,
     text:
       "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
     type: "mode-change",
-    rollupKey: "voice:call-ended",
+    severity: "info",
+    rollupKey: "voice:call-state",
     modelContextLimit: 1,
     data: {
       source: "conversation-mode",
+      surface: "voice",
+      instanceId: session.callId,
       mode: "live-voice",
       enabled: false,
       event: "call-ended",
@@ -445,35 +483,45 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
     idempotencyKey: `voice-end:${session.instanceId}`,
   });
 
-  if (appendEndedMarker().ok) return;
-
-  // A call can fail before the first transcript file exists. Retry after the
-  // UI's diagnostic turn has had a chance to create it. Stop immediately if a
-  // newer call is active on the same chat so an old "ended" marker can never
-  // override the live state.
+  // The append sits behind any in-flight speech turn on the same session lane.
+  // If a call failed before its prime created a transcript, retry after the UI's
+  // diagnostic turn. A newer active call cancels every stale retry.
   const retryKey = `${session.sessionKey}:${session.instanceId}`;
   if (endedMarkerRetries.has(retryKey)) return;
-  const retryDelays = [1000, 3000, 10_000];
-  const timers = retryDelays.map((delayMs, index) => {
-    const timer = setTimeout(() => {
-      if (getVoiceSession({ sessionKey: session.sessionKey })) {
-        for (const pendingTimer of endedMarkerRetries.get(retryKey) ?? []) {
-          clearTimeout(pendingTimer);
+  endedMarkerRetries.set(retryKey, []);
+
+  const clearRetries = () => {
+    for (const timer of endedMarkerRetries.get(retryKey) ?? []) clearTimeout(timer);
+    endedMarkerRetries.delete(retryKey);
+  };
+  const scheduleRetries = () => {
+    const retryDelays = [1000, 3000, 10_000];
+    const timers = retryDelays.map((delayMs, index) => {
+      const timer = setTimeout(() => {
+        if (getVoiceSession({ sessionKey: session.sessionKey })) {
+          clearRetries();
+          return;
         }
-        endedMarkerRetries.delete(retryKey);
-        return;
-      }
-      if (appendEndedMarker().ok || index === retryDelays.length - 1) {
-        for (const pendingTimer of endedMarkerRetries.get(retryKey) ?? []) {
-          clearTimeout(pendingTimer);
-        }
-        endedMarkerRetries.delete(retryKey);
-      }
-    }, delayMs);
-    timer.unref?.();
-    return timer;
-  });
-  endedMarkerRetries.set(retryKey, timers);
+        void appendEndedMarker()
+          .then((result) => {
+            if (result.ok || index === retryDelays.length - 1) clearRetries();
+          })
+          .catch(() => {
+            if (index === retryDelays.length - 1) clearRetries();
+          });
+      }, delayMs);
+      timer.unref?.();
+      return timer;
+    });
+    endedMarkerRetries.set(retryKey, timers);
+  };
+
+  void appendEndedMarker()
+    .then((result) => {
+      if (result.ok) clearRetries();
+      else scheduleRetries();
+    })
+    .catch(scheduleRetries);
 }
 
 // The per-turn voice context line (formerly buildVoiceSessionContext) is

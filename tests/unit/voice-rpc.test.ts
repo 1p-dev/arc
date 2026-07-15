@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   armVoiceSessionPreparationLease,
+  configureVoicePrimeRuntime,
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
   getVoiceBotUrl,
@@ -9,12 +10,13 @@ const {
   hasVoiceBotUrl,
   listVoiceCredentials,
   recordVoiceCallEnded,
-  recordVoiceCallStarted,
+  primeVoiceCall,
   resolveVoiceCredentials,
   startVoiceSession,
   validateVoiceCredential,
 } = vi.hoisted(() => ({
   armVoiceSessionPreparationLease: vi.fn(),
+  configureVoicePrimeRuntime: vi.fn(),
   getAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
   getVoiceBotUrl: vi.fn(),
@@ -22,7 +24,7 @@ const {
   hasVoiceBotUrl: vi.fn(),
   listVoiceCredentials: vi.fn(),
   recordVoiceCallEnded: vi.fn(),
-  recordVoiceCallStarted: vi.fn(),
+  primeVoiceCall: vi.fn(),
   resolveVoiceCredentials: vi.fn(),
   startVoiceSession: vi.fn(),
   validateVoiceCredential: vi.fn(),
@@ -49,10 +51,11 @@ vi.mock("../../plugin/src/voice-config.js", () => ({
 }));
 vi.mock("../../plugin/src/voice-sessions.js", () => ({
   armVoiceSessionPreparationLease,
+  configureVoicePrimeRuntime,
   endVoiceSession: vi.fn(),
   getVoiceSession,
   recordVoiceCallEnded,
-  recordVoiceCallStarted,
+  primeVoiceCall,
   startVoiceSession,
 }));
 vi.mock("../../plugin/src/voice-credentials.js", () => ({
@@ -114,12 +117,26 @@ function makeApi() {
       });
       return response;
     },
+    async callPrime(overrides: Record<string, unknown> = {}) {
+      let response: { ok: boolean; payload?: any; error?: any } | undefined;
+      await handlers.get("voice.session.prime")?.({
+        params: {
+          sessionKey: session.sessionKey,
+          callId: session.callId,
+          instanceId: session.instanceId,
+          ...overrides,
+        },
+        respond(ok: boolean, payload?: any, error?: any) {
+          response = { ok, payload, error };
+        },
+      });
+      return response;
+    },
   };
 }
 
 describe("voice.session.start", () => {
   beforeEach(() => {
-    vi.useFakeTimers();
     process.env.OPENCLAW_GATEWAY_TOKEN = "voice-rpc-test-token"; // secret-scan-ok: test fixture
     delete (globalThis as Record<string, unknown>).__voiceTunnelClient;
     getAgentVoiceConfig.mockReset().mockReturnValue(undefined);
@@ -129,7 +146,8 @@ describe("voice.session.start", () => {
     hasVoiceBotUrl.mockReset().mockReturnValue(true);
     listVoiceCredentials.mockReset().mockReturnValue([]);
     recordVoiceCallEnded.mockReset();
-    recordVoiceCallStarted.mockReset();
+    configureVoicePrimeRuntime.mockReset();
+    primeVoiceCall.mockReset().mockResolvedValue({ runId: "voice-prime-run" });
     armVoiceSessionPreparationLease.mockReset();
     resolveVoiceCredentials.mockReset().mockReturnValue({});
     startVoiceSession.mockReset().mockReturnValue(session);
@@ -138,12 +156,10 @@ describe("voice.session.start", () => {
 
   afterEach(() => {
     delete process.env.OPENCLAW_GATEWAY_TOKEN;
-    vi.clearAllTimers();
-    vi.useRealTimers();
   });
 
-  it("starts a fresh call without dispatching an agent warm-up turn", async () => {
-    getVoiceSession.mockReturnValueOnce(undefined).mockReturnValue(session);
+  it("primes a fresh call from its typed start entry", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
     const api = makeApi();
 
     await expect(api.callStart()).resolves.toMatchObject({
@@ -151,17 +167,27 @@ describe("voice.session.start", () => {
       payload: { sessionKey: session.sessionKey, callId: session.callId },
     });
 
-    expect(api.runAgent).not.toHaveBeenCalled();
-    expect(recordVoiceCallStarted).toHaveBeenCalledTimes(1);
+    expect(primeVoiceCall).toHaveBeenCalledOnce();
+    expect(primeVoiceCall).toHaveBeenCalledWith(session);
     expect(armVoiceSessionPreparationLease).toHaveBeenCalledWith(session);
     expect(startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({
       instanceIdRequired: true,
     }));
+  });
 
-    await vi.advanceTimersByTimeAsync(10_000);
+  it("defers a new-chat prime until the UI has applied its session model", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined).mockReturnValueOnce(session);
+    const api = makeApi();
 
-    expect(api.runAgent).not.toHaveBeenCalled();
-    expect(recordVoiceCallStarted).toHaveBeenCalledTimes(3);
+    await expect(api.callStart({ deferPrime: true })).resolves.toMatchObject({ ok: true });
+    expect(primeVoiceCall).not.toHaveBeenCalled();
+
+    await expect(api.callPrime()).resolves.toMatchObject({
+      ok: true,
+      payload: { runId: "voice-prime-run" },
+    });
+    expect(primeVoiceCall).toHaveBeenCalledOnce();
+    expect(primeVoiceCall).toHaveBeenCalledWith(session);
   });
 
   it("does not duplicate the call marker when the live call reconnects", async () => {
@@ -169,15 +195,13 @@ describe("voice.session.start", () => {
     const api = makeApi();
 
     await expect(api.callStart()).resolves.toMatchObject({ ok: true });
-    await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(api.runAgent).not.toHaveBeenCalled();
-    expect(recordVoiceCallStarted).not.toHaveBeenCalled();
+    expect(primeVoiceCall).not.toHaveBeenCalled();
     expect(armVoiceSessionPreparationLease).not.toHaveBeenCalled();
   });
 
   it("ignores legacy per-call model overrides", async () => {
-    getVoiceSession.mockReturnValueOnce(undefined).mockReturnValue(session);
+    getVoiceSession.mockReturnValueOnce(undefined);
     const api = makeApi();
 
     await expect(api.callStart({
@@ -207,6 +231,6 @@ describe("voice.session.start", () => {
       },
     });
     expect(startVoiceSession).not.toHaveBeenCalled();
-    expect(recordVoiceCallStarted).not.toHaveBeenCalled();
+    expect(primeVoiceCall).not.toHaveBeenCalled();
   });
 });

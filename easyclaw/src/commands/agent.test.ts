@@ -20,7 +20,11 @@ import { writeRoutingTable } from "../agents/routing/store.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
-import { clearSessionStoreCacheForTest, loadSessionStore } from "../config/sessions.js";
+import {
+  clearSessionStoreCacheForTest,
+  loadSessionStore,
+  mutateSessionStoreEntry,
+} from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import {
@@ -713,7 +717,7 @@ describe("agentCommand", () => {
     it("temporarily routes a voice turn while preserving the chat model", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
-        const sessionKey = "agent:main:aa:voice-route";
+        const sessionKey = "agent:main:voice:voice-route";
         writeSessionStoreSeed(store, {
           [sessionKey]: {
             sessionId: "session-voice-route",
@@ -799,6 +803,74 @@ describe("agentCommand", () => {
           providerOverride: "openai",
           modelOverride: "gpt-4.1-mini",
         });
+      });
+    });
+
+    it("honors a manual model switch after a call ends on a voice-scoped key", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:voice:manual-switch";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-voice-manual-switch",
+            updatedAt: Date.now(),
+            providerOverride: "openai",
+            modelOverride: "gpt-4.1-mini",
+          },
+        });
+
+        seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);
+        writeRoutingTable({
+          rules: [
+            {
+              id: "voice-calls",
+              when: [{ provider: "surface", value: "voice" }],
+              use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
+            },
+          ],
+          default: { models: ["anthropic/claude-sonnet-4-6"] },
+        });
+        mockConfig(home, store, {
+          models: {
+            "anthropic/claude-haiku-4-5-20251001": {},
+            "anthropic/claude-opus-4-5": {},
+            "anthropic/claude-sonnet-4-6": {},
+            "openai/gpt-4.1-mini": {},
+          },
+        });
+        vi.mocked(loadModelCatalog).mockResolvedValue([
+          { id: "claude-haiku-4-5-20251001", name: "Haiku", provider: "anthropic" },
+          { id: "claude-opus-4-5", name: "Opus", provider: "anthropic" },
+          { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
+          { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+        ]);
+
+        await agentCommand(
+          {
+            message: "live voice turn",
+            sessionKey,
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+        expectLastRunProviderModel("anthropic", "claude-haiku-4-5-20251001");
+
+        await mutateSessionStoreEntry({
+          storePath: store,
+          sessionKey,
+          mutate: (entry) =>
+            entry
+              ? {
+                  ...entry,
+                  updatedAt: Date.now(),
+                  providerOverride: "anthropic",
+                  modelOverride: "claude-opus-4-5",
+                }
+              : undefined,
+        });
+
+        await agentCommand({ message: "post-call chat turn", sessionKey }, runtime);
+        expectLastRunProviderModel("anthropic", "claude-opus-4-5");
       });
     });
 

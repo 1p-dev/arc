@@ -8,6 +8,7 @@ import {
   hasInterSessionUserProvenance,
   normalizeInputProvenance,
 } from "../../sessions/input-provenance.js";
+import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
 import {
   buildTeamChatModelText,
   normalizeTeamChatRecord,
@@ -706,10 +707,11 @@ export async function sanitizeSessionHistory(params: {
   const withoutAborted = params.messages.filter(
     (m) => !(m as unknown as Record<string, unknown>).openclawAbort,
   );
+  const withoutDisplayMetadata = withoutAborted.map(stripMessageDisplayMetadata);
   // Every typed system entry is agent context. Convert legacy assistant-role
   // notices and user-role entries into the same labelled user-context shape;
   // UI visibility remains a separate concern.
-  const withSystemMessages = prepareSystemMessagesForModel(withoutAborted);
+  const withSystemMessages = prepareSystemMessagesForModel(withoutDisplayMetadata);
   const withInterSessionMarkers = annotateInterSessionUserMessages(withSystemMessages);
   const canonicalizedAssistantHistory = canonicalizeAssistantHistoryMessages({
     messages: withInterSessionMarkers,

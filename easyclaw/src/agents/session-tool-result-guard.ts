@@ -5,6 +5,7 @@ import type {
   PluginHookBeforeMessageWriteEvent,
   PluginHookBeforeMessageWriteResult,
 } from "../plugins/types.js";
+import { isAssistantMessageHidden } from "../sessions/message-display.js";
 import {
   buildTeamChatTranscriptMessage,
   extractTeamChatMessageDescriptors,
@@ -304,7 +305,7 @@ export function installSessionToolResultGuard(
     const sessionFile = (
       sessionManager as { getSessionFile?: () => string | null }
     ).getSessionFile?.();
-    if (sessionFile) {
+    if (sessionFile && !isAssistantMessageHidden(finalMessage)) {
       const messageId = typeof result === "string" ? result : undefined;
       const messageSeq = messageId
         ? getSessionTranscriptSeqForEntry(sessionManager, messageId)

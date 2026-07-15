@@ -4,6 +4,7 @@ import type { ReplyPayload } from "../../../auto-reply/types.js";
 import type { OpenClawConfig } from "../../../config/config.js";
 import type { enqueueCommand } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
+import type { InputSystemEntry } from "../../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../../sessions/team-chat.js";
 import type { ExecElevatedDefaults, ExecToolDefaults } from "../../bash-tools.js";
 import type { AgentStreamParams } from "../../command/types.js";
@@ -88,6 +89,10 @@ export type RunEmbeddedPiAgentParams = {
   config?: OpenClawConfig;
   skillsSnapshot?: SkillSnapshot;
   prompt: string;
+  /** Typed internal turn input; `prompt` remains a non-visible run description. */
+  inputSystemEntry?: InputSystemEntry;
+  /** Persist the assistant result while suppressing user-facing events and payloads. */
+  suppressAssistantDisplay?: boolean;
   /**
    * Inbound "untrusted metadata" (sender / conversation info) injected as a
    * HIDDEN custom_message immediately before the user turn, so the model reads

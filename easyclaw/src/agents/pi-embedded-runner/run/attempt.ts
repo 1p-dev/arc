@@ -180,6 +180,7 @@ import {
 } from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
+import { runInputSystemEntryTurn } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
@@ -1914,7 +1915,7 @@ export async function runEmbeddedAttempt(
             abortSessionForYield?.();
           },
         });
-    const toolsEnabled = supportsModelTools(params.model);
+    const toolsEnabled = !params.disableTools && supportsModelTools(params.model);
     const tools = sanitizeToolsForGoogle({
       tools: toolsEnabled ? toolsRaw : [],
       provider: params.provider,
@@ -2260,6 +2261,7 @@ export async function runEmbeddedAttempt(
         sessionKey: params.sessionKey,
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,
+        suppressAssistantDisplay: params.suppressAssistantDisplay,
         allowSyntheticToolResults: transcriptPolicy.allowSyntheticToolResults,
       });
       drainPendingTeamChatPostsIntoSessionManager(sessionManager, params.sessionKey);
@@ -2881,16 +2883,19 @@ export async function runEmbeddedAttempt(
         toolResultFormat: params.toolResultFormat,
         shouldEmitToolResult: params.shouldEmitToolResult,
         shouldEmitToolOutput: params.shouldEmitToolOutput,
-        onToolResult: params.onToolResult,
-        onReasoningStream: params.onReasoningStream,
-        onReasoningEnd: params.onReasoningEnd,
-        onBlockReply: params.onBlockReply,
-        onBlockReplyFlush: params.onBlockReplyFlush,
+        onToolResult: params.suppressAssistantDisplay ? undefined : params.onToolResult,
+        onReasoningStream: params.suppressAssistantDisplay ? undefined : params.onReasoningStream,
+        onReasoningEnd: params.suppressAssistantDisplay ? undefined : params.onReasoningEnd,
+        onBlockReply: params.suppressAssistantDisplay ? undefined : params.onBlockReply,
+        onBlockReplyFlush: params.suppressAssistantDisplay ? undefined : params.onBlockReplyFlush,
         blockReplyBreak: params.blockReplyBreak,
         blockReplyChunking: params.blockReplyChunking,
-        onPartialReply: params.onPartialReply,
-        onAssistantMessageStart: params.onAssistantMessageStart,
+        onPartialReply: params.suppressAssistantDisplay ? undefined : params.onPartialReply,
+        onAssistantMessageStart: params.suppressAssistantDisplay
+          ? undefined
+          : params.onAssistantMessageStart,
         onAgentEvent: params.onAgentEvent,
+        suppressAssistantDisplay: params.suppressAssistantDisplay,
         enforceFinalTag: params.enforceFinalTag,
         config: params.config,
         sessionKey: sandboxSessionKey,
@@ -3116,7 +3121,8 @@ export async function runEmbeddedAttempt(
         }
 
         log.debug(`embedded run prompt start: runId=${params.runId} sessionId=${params.sessionId}`);
-        const promptForModel = params.resumeFailedTurn ? "" : effectivePrompt;
+        const promptForModel =
+          params.resumeFailedTurn || params.inputSystemEntry ? "" : effectivePrompt;
         cacheTrace?.recordStage("prompt:before", {
           prompt: promptForModel,
           messages: activeSession.messages,
@@ -3139,31 +3145,33 @@ export async function runEmbeddedAttempt(
         try {
           // Idempotent cleanup for legacy sessions with persisted image payloads.
           // Called each run; only mutates already-answered user turns that still carry image blocks.
-          const didPruneImages = params.resumeFailedTurn
-            ? false
-            : pruneProcessedHistoryImages(activeSession.messages);
+          const didPruneImages =
+            params.resumeFailedTurn || params.inputSystemEntry
+              ? false
+              : pruneProcessedHistoryImages(activeSession.messages);
           if (didPruneImages) {
             activeSession.agent.replaceMessages(activeSession.messages);
           }
 
           // Detect and load images referenced in the prompt for vision-capable models.
           // Images are prompt-local only (pi-like behavior).
-          const imageResult = params.resumeFailedTurn
-            ? { images: [], detectedRefs: [], loadedCount: 0, skippedCount: 0 }
-            : await detectAndLoadPromptImages({
-                prompt: promptForModel,
-                workspaceDir: effectiveWorkspace,
-                model: params.model,
-                existingImages: params.images,
-                maxBytes: MAX_IMAGE_BYTES,
-                maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
-                workspaceOnly: effectiveFsWorkspaceOnly,
-                // Enforce sandbox path restrictions when sandbox is enabled
-                sandbox:
-                  sandbox?.enabled && sandbox?.fsBridge
-                    ? { root: sandbox.workspaceDir, bridge: sandbox.fsBridge }
-                    : undefined,
-              });
+          const imageResult =
+            params.resumeFailedTurn || params.inputSystemEntry
+              ? { images: [], detectedRefs: [], loadedCount: 0, skippedCount: 0 }
+              : await detectAndLoadPromptImages({
+                  prompt: promptForModel,
+                  workspaceDir: effectiveWorkspace,
+                  model: params.model,
+                  existingImages: params.images,
+                  maxBytes: MAX_IMAGE_BYTES,
+                  maxDimensionPx: resolveImageSanitizationLimits(params.config).maxDimensionPx,
+                  workspaceOnly: effectiveFsWorkspaceOnly,
+                  // Enforce sandbox path restrictions when sandbox is enabled
+                  sandbox:
+                    sandbox?.enabled && sandbox?.fsBridge
+                      ? { root: sandbox.workspaceDir, bridge: sandbox.fsBridge }
+                      : undefined,
+                });
 
           cacheTrace?.recordStage("prompt:images", {
             prompt: promptForModel,
@@ -3233,7 +3241,7 @@ export async function runEmbeddedAttempt(
           // transcript (seen on replay), ordered [metadata][user]. display:false
           // keeps it out of the UI. Skip when continuing a persisted turn: the
           // first attempt already injected it.
-          if (params.inboundSystemContext && !params.resumeFailedTurn) {
+          if (params.inboundSystemContext && !params.resumeFailedTurn && !params.inputSystemEntry) {
             await activeSession.sendCustomMessage(
               {
                 customType: INBOUND_CONTEXT_CUSTOM_TYPE,
@@ -3252,6 +3260,14 @@ export async function runEmbeddedAttempt(
               throw new Error("Fallback continuation is missing its typed system entry");
             }
             await abortable(continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey));
+          } else if (params.inputSystemEntry) {
+            await abortable(
+              runInputSystemEntryTurn({
+                session: activeSession,
+                sessionManager,
+                input: params.inputSystemEntry,
+              }),
+            );
           } else if (imageResult.images.length > 0) {
             await abortable(activeSession.prompt(effectivePrompt, { images: imageResult.images }));
           } else {
