@@ -344,7 +344,23 @@ describe("fallback continuation", () => {
     const harness = createHarness([userMessage, failedAssistant]);
 
     await expect(continueFailedTurn(harness.session, "missing:model-fallback")).rejects.toThrow(
-      "Fallback continuation requires its typed system entry in the current model context",
+      "Fallback continuation requires its typed system entry and an actionable current turn",
+    );
+    expect(harness.continueRun).not.toHaveBeenCalled();
+  });
+
+  it("refuses to continue when the fallback entry is the only turn input", async () => {
+    const harness = createHarness([]);
+    const entry = appendFallbackTransitionSystemEntry({
+      session: harness.session,
+      sessionManager: harness.sessionManager,
+      transition,
+      runId: "run-missing-task",
+      resumeFailedTurn: true,
+    });
+
+    await expect(continueFailedTurn(harness.session, entry.idempotencyKey!)).rejects.toThrow(
+      "Fallback continuation requires its typed system entry and an actionable current turn",
     );
     expect(harness.continueRun).not.toHaveBeenCalled();
   });

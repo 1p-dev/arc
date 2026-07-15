@@ -7,7 +7,7 @@ import {
   saveAuthProfileStore,
   updateAuthProfileStoreWithLock,
 } from "./store.js";
-import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
+import type { AuthProfileCredential, AuthProfileStore, OAuthCredential } from "./types.js";
 
 export function dedupeProfileIds(profileIds: string[]): string[] {
   return [...new Set(profileIds)];
@@ -117,6 +117,156 @@ export async function upsertAuthProfileWithLock(params: {
       return true;
     },
   });
+}
+
+export type OAuthRefreshUpdate = {
+  access: string;
+  refresh: string;
+  expires: number;
+  [key: string]: unknown;
+};
+
+export type RefreshOAuthProfileResult =
+  | { status: "updated"; store: AuthProfileStore; credential: OAuthCredential } // secret-scan-ok: type only
+  | { status: "exchange_failed"; error: unknown }
+  | {
+      status: "profile_not_found" | "provider_mismatch" | "store_unavailable";
+    };
+
+/** Keep provider I/O well inside AUTH_STORE_LOCK_OPTIONS.stale (30 seconds). */
+export const OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS = 20_000;
+
+async function exchangeOAuthCredentialWithTimeout(params: {
+  credential: OAuthCredential; // secret-scan-ok: type only
+  exchange: (
+    credential: Readonly<OAuthCredential>, // secret-scan-ok: type only
+    signal: AbortSignal,
+  ) => Promise<OAuthRefreshUpdate>;
+}): Promise<OAuthRefreshUpdate> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(
+        `OAuth token exchange timed out after ${OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS}ms`,
+      );
+      reject(error);
+      controller.abort(error);
+    }, OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      params.exchange(structuredClone(params.credential), controller.signal),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Refresh one OAuth credential while holding the canonical auth-store lock.
+ *
+ * The provider exchange runs under the same lock as the canonical no-CLI-sync
+ * read and metadata-preserving write. This is required for providers that rotate
+ * one-time refresh tokens: a post-exchange compare-and-swap can discard the only
+ * usable rotated token. The write clears transient failure state for this profile
+ * only while preserving its usage-meter cooldown and every unrelated store key.
+ */
+export async function refreshOAuthProfileWithLock(params: {
+  profileId: string;
+  provider: string;
+  exchange: (
+    credential: Readonly<OAuthCredential>, // secret-scan-ok: type only
+    signal: AbortSignal,
+  ) => Promise<OAuthRefreshUpdate>;
+  agentDir?: string;
+}): Promise<RefreshOAuthProfileResult> {
+  const result: {
+    status: RefreshOAuthProfileResult["status"];
+    credential?: OAuthCredential;
+    error?: unknown;
+  } = {
+    status: "store_unavailable",
+  };
+  const updatedStore = await updateAuthProfileStoreWithLock({
+    agentDir: params.agentDir,
+    loadMode: "canonical-no-external-sync",
+    updater: async (store) => {
+      const current = store.profiles[params.profileId];
+      if (!current || current.type !== "oauth") {
+        result.status = "profile_not_found";
+        return false;
+      }
+      if (
+        normalizeProviderIdForAuth(current.provider) !== normalizeProviderIdForAuth(params.provider)
+      ) {
+        result.status = "provider_mismatch";
+        return false;
+      }
+
+      let refreshed: OAuthRefreshUpdate;
+      try {
+        refreshed = await exchangeOAuthCredentialWithTimeout({
+          credential: current,
+          exchange: params.exchange,
+        });
+      } catch (error) {
+        result.status = "exchange_failed";
+        result.error = error;
+        return false;
+      }
+      if (
+        typeof refreshed?.access !== "string" ||
+        !refreshed.access.trim() ||
+        typeof refreshed.refresh !== "string" ||
+        !refreshed.refresh.trim() ||
+        typeof refreshed.expires !== "number" ||
+        !Number.isFinite(refreshed.expires) ||
+        refreshed.expires <= 0
+      ) {
+        result.status = "exchange_failed";
+        result.error = new Error("OAuth exchange returned an invalid credential update");
+        return false;
+      }
+
+      const credential: OAuthCredential = { // secret-scan-ok: runtime store value
+        ...current,
+        ...refreshed,
+        type: "oauth",
+        provider: current.provider,
+      };
+      store.profiles[params.profileId] = credential;
+      delete store.externalCliRemoved?.[params.profileId];
+
+      const failureState = store.usageStats?.[params.profileId];
+      if (failureState) {
+        store.usageStats![params.profileId] = {
+          ...failureState,
+          errorCount: 0,
+          cooldownUntil: undefined,
+          disabledUntil: undefined,
+          disabledReason: undefined,
+          failureCounts: undefined,
+        };
+      }
+      result.status = "updated";
+      result.credential = credential;
+      return true;
+    },
+  });
+
+  if (result.status === "exchange_failed") {
+    return { status: "exchange_failed", error: result.error };
+  }
+  if (!updatedStore || result.status !== "updated") {
+    return {
+      status: result.status === "updated" ? "store_unavailable" : result.status,
+    };
+  }
+  return { status: "updated", store: updatedStore, credential: result.credential! }; // secret-scan-ok: runtime result
 }
 
 export function listProfilesForProvider(store: AuthProfileStore, provider: string): string[] {

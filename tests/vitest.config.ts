@@ -37,6 +37,10 @@ export default defineConfig({
         replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/config-runtime.js"),
       },
       {
+        find: /^openclaw\/plugin-sdk\/provider-auth$/,
+        replacement: resolve(__dirname, "../easyclaw/dist/plugin-sdk/provider-auth.js"),
+      },
+      {
         find: /^openclaw\/plugin-sdk\/projects$/,
         replacement: resolve(__dirname, "../easyclaw/src/plugin-sdk/projects.ts"),
       },
@@ -55,10 +59,22 @@ export default defineConfig({
       { find: /^ws$/, replacement: resolve(__dirname, "../easyclaw/node_modules/ws/index.js") },
       // Vendored flowdown-runtime bare specifiers, so a backbone artifact (e.g. the
       // conductor) can be unit-tested with a mock rt without a vendored node_modules.
-      { find: /^flowdown-runtime\/stepper$/, replacement: resolve(__dirname, "../flowdown/runtime/js/lib/stepper.mjs") },
-      { find: /^flowdown-runtime\/state$/, replacement: resolve(__dirname, "../flowdown/runtime/js/lib/state.mjs") },
-      { find: /^flowdown-runtime\/helpers$/, replacement: resolve(__dirname, "../flowdown/runtime/js/helpers.mjs") },
-      { find: /^flowdown-runtime$/, replacement: resolve(__dirname, "../flowdown/runtime/js/flowdown-runtime.mjs") },
+      {
+        find: /^flowdown-runtime\/stepper$/,
+        replacement: resolve(__dirname, "../flowdown/runtime/js/lib/stepper.mjs"),
+      },
+      {
+        find: /^flowdown-runtime\/state$/,
+        replacement: resolve(__dirname, "../flowdown/runtime/js/lib/state.mjs"),
+      },
+      {
+        find: /^flowdown-runtime\/helpers$/,
+        replacement: resolve(__dirname, "../flowdown/runtime/js/helpers.mjs"),
+      },
+      {
+        find: /^flowdown-runtime$/,
+        replacement: resolve(__dirname, "../flowdown/runtime/js/flowdown-runtime.mjs"),
+      },
     ],
   },
 });

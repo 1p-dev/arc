@@ -1,7 +1,3 @@
-export function isPrePromptFailoverError(_error: unknown): boolean {
-  return false;
-}
-
 export async function runWithModelFallback(params: {
   provider: string;
   model: string;

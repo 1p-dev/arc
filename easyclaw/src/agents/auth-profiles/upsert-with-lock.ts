@@ -1,8 +1,11 @@
-import { withFileLock } from "../../infra/file-lock.js";
 import { saveJsonFileAtomic } from "../../infra/json-file.js";
-import { AUTH_STORE_LOCK_OPTIONS, AUTH_STORE_VERSION, log } from "./constants.js";
+import { AUTH_STORE_VERSION, log } from "./constants.js";
 import { ensureAuthStoreFile, resolveAuthStorePath } from "./paths.js";
-import { collectForeignStoreKeys, readAuthStoreFileStrict } from "./store.js";
+import {
+  collectForeignStoreKeys,
+  readAuthStoreFileStrict,
+  withAuthProfileStoreLock,
+} from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from "./types.js";
 
 function coerceAuthProfileStore(raw: unknown): AuthProfileStore {
@@ -48,28 +51,31 @@ export async function upsertAuthProfileWithLock(params: {
   ensureAuthStoreFile(authPath);
 
   try {
-    return await withFileLock(authPath, AUTH_STORE_LOCK_OPTIONS, async () => {
-      const read = readAuthStoreFileStrict(authPath);
-      if (read.kind === "unreadable") {
-        // The file exists but cannot be read/parsed. Coercing it would yield an
-        // EMPTY store, and saveJsonFileAtomic would then drop every existing
-        // profile -- the exact whole-store wipe we must never cause. Refuse the
-        // upsert rather than clobber; the caller (login/refresh) sees null.
-        log.error(
-          "refusing to upsert auth profile into an unreadable store (would drop existing profiles)",
-          {
-            path: authPath,
-            code: read.code,
-            detail: read.message,
-            profileId: params.profileId,
-          },
-        );
-        return null;
-      }
-      const store = coerceAuthProfileStore(read.kind === "ok" ? read.raw : {});
-      store.profiles[params.profileId] = params.credential;
-      saveJsonFileAtomic(authPath, store);
-      return store;
+    return await withAuthProfileStoreLock({
+      agentDir: params.agentDir,
+      task: async () => {
+        const read = readAuthStoreFileStrict(authPath);
+        if (read.kind === "unreadable") {
+          // The file exists but cannot be read/parsed. Coercing it would yield an
+          // EMPTY store, and saveJsonFileAtomic would then drop every existing
+          // profile -- the exact whole-store wipe we must never cause. Refuse the
+          // upsert rather than clobber; the caller (login/refresh) sees null.
+          log.error(
+            "refusing to upsert auth profile into an unreadable store (would drop existing profiles)",
+            {
+              path: authPath,
+              code: read.code,
+              detail: read.message,
+              profileId: params.profileId,
+            },
+          );
+          return null;
+        }
+        const store = coerceAuthProfileStore(read.kind === "ok" ? read.raw : {});
+        store.profiles[params.profileId] = params.credential;
+        saveJsonFileAtomic(authPath, store);
+        return store;
+      },
     });
   } catch {
     return null;

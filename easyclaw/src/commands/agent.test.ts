@@ -8,7 +8,7 @@ import { resolveAgentDir, resolveSessionAgentId } from "../agents/agent-scope.js
 import * as authProfilesModule from "../agents/auth-profiles.js";
 import * as cliRunnerModule from "../agents/cli-runner.js";
 import { resolveSession } from "../agents/command/session.js";
-import { FailoverError, MODEL_RESOLUTION_ERROR_CODE } from "../agents/failover-error.js";
+import { FailoverError } from "../agents/failover-error.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
@@ -1059,24 +1059,31 @@ describe("agentCommand", () => {
       resetModelFallbackFixture();
     });
 
-    async function runFallbackRetry(params: { firstError: unknown }) {
+    async function runFallbackRetry(params: {
+      firstError: unknown;
+      firstTurnPersisted: boolean;
+      chain?: string[];
+    }) {
       return withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
         // Chains live in the Model Router's routing store; seed a hermetic
         // throwaway routing.db (the machine's real ~/.openclaw/routing.db must
         // not leak into this test).
-        seedRoutingDefaultChain(["xai/grok-4.5", "openai/gpt-5.2"]);
+        const chain = params.chain ?? ["xai/grok-4.5", "openai/gpt-5.2"];
+        seedRoutingDefaultChain(chain);
         mockConfig(home, store, {
-          models: {
-            "xai/grok-4.5": {},
-            "openai/gpt-5.2": {},
-          },
+          models: Object.fromEntries(chain.map((model) => [model, {}])),
         });
         // mockReset drops once-queues a failing earlier test may have left
         // behind (clearAllMocks in beforeEach does not).
         vi.mocked(runEmbeddedPiAgent).mockReset();
         vi.mocked(runEmbeddedPiAgent)
-          .mockRejectedValueOnce(params.firstError as never)
+          .mockImplementationOnce(async (runParams) => {
+            if (params.firstTurnPersisted) {
+              runParams.onTurnPersisted?.();
+            }
+            throw params.firstError;
+          })
           .mockResolvedValueOnce({
             payloads: [{ text: "ok" }],
             meta: {
@@ -1101,6 +1108,7 @@ describe("agentCommand", () => {
           reason: "model_not_found",
           status: 403,
         }),
+        firstTurnPersisted: true,
       });
       expect(calls).toHaveLength(2);
       expect(calls[0]?.prompt).toBe("original task");
@@ -1119,14 +1127,19 @@ describe("agentCommand", () => {
       });
     });
 
-    it("keeps the original prompt when the failed attempt never reached session.prompt", async () => {
+    it("keeps the original prompt when Codex OAuth fails before session.prompt", async () => {
       const calls = await runFallbackRetry({
-        // Resolution-time model_not_found (stamped): nothing was persisted, so
-        // the retry must still carry the real task.
-        firstError: new FailoverError("Unknown model: xai/grok-4.5", {
-          reason: "model_not_found",
-          code: MODEL_RESOLUTION_ERROR_CODE,
-        }),
+        firstError: new FailoverError(
+          "OAuth token refresh failed for openai-codex: refresh_token_reused",
+          {
+            reason: "auth",
+            provider: "openai-codex",
+            profileId: "openai-codex:default",
+            status: 401,
+          },
+        ),
+        firstTurnPersisted: false,
+        chain: ["openai-codex/gpt-5.6-terra", "openai/gpt-5.2"],
       });
       expect(calls).toHaveLength(2);
       expect(calls[0]?.prompt).toBe("original task");
@@ -1134,12 +1147,57 @@ describe("agentCommand", () => {
       expect(calls[1]?.isFallbackRetry).toBe(true);
       expect(calls[1]?.resumeFailedTurn).toBe(false);
       expect(calls[1]?.fallbackTransition).toEqual({
-        fromProvider: "xai",
-        fromModel: "grok-4.5",
+        fromProvider: "openai-codex",
+        fromModel: "gpt-5.6-terra",
         toProvider: "openai",
         toModel: "gpt-5.2",
-        reason: "Unknown model: xai/grok-4.5",
+        reason: "OAuth token refresh failed for openai-codex: refresh_token_reused",
         attempt: 1,
+      });
+    });
+
+    it("starts after a pre-prompt failure, then resumes after a later persisted failure", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const chain = ["openai-codex/gpt-5.6-terra", "xai/grok-4.5", "openai/gpt-5.2"];
+        seedRoutingDefaultChain(chain);
+        mockConfig(home, store, {
+          models: Object.fromEntries(chain.map((model) => [model, {}])),
+        });
+        vi.mocked(runEmbeddedPiAgent).mockReset();
+        vi.mocked(runEmbeddedPiAgent)
+          .mockRejectedValueOnce(
+            new FailoverError("OAuth refresh failed", {
+              reason: "auth",
+              provider: "openai-codex",
+            }) as never,
+          )
+          .mockImplementationOnce(async (runParams) => {
+            runParams.onTurnPersisted?.();
+            throw new FailoverError("provider failed after prompt", {
+              reason: "overloaded",
+              provider: "xai",
+            });
+          })
+          .mockResolvedValueOnce({
+            payloads: [{ text: "ok" }],
+            meta: {
+              durationMs: 5,
+              agentMeta: { sessionId: "session-three", provider: "openai", model: "gpt-5.2" },
+            },
+          });
+
+        await agentCommand(
+          { message: "original task", sessionKey: "agent:main:subagent:retry-three" },
+          runtime,
+        );
+        const calls = vi.mocked(runEmbeddedPiAgent).mock.calls.map((call) => call[0]);
+        expect(calls.map((call) => call.resumeFailedTurn)).toEqual([false, false, true]);
+        expect(calls.map((call) => call.prompt)).toEqual([
+          "original task",
+          "original task",
+          "original task",
+        ]);
       });
     });
   });

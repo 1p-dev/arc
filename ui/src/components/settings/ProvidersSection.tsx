@@ -159,6 +159,12 @@ export function providerDisplayName(provider: string): string {
   return PROVIDER_DISPLAY[provider]?.name ?? provider;
 }
 
+/** Keep manual OAuth refresh account-scoped. Provider alone is ambiguous once
+ *  more than one subscription of the same provider is connected. */
+export function buildOAuthRefreshRequest(provider: string, profileId: string) {
+  return { provider, profileId };
+}
+
 function providerColor(provider: string): string {
   return PROVIDER_DISPLAY[provider]?.color ?? "bg-muted text-muted-foreground";
 }
@@ -813,7 +819,10 @@ export function ProvidersSection({
     setRefreshing(p.id);
     setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
     try {
-      const res = await gw.request("onboard.oauth.refresh", { provider: p.provider });
+      const res = await gw.request(
+        "onboard.oauth.refresh",
+        buildOAuthRefreshRequest(p.provider, p.id),
+      );
       if (res.ok) {
         const payload = res.payload as { expiresAt?: string };
         let timeStr = "8h";

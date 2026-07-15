@@ -6,23 +6,22 @@ import {
 } from "@mariozechner/pi-ai/oauth";
 import { loadConfig, type OpenClawConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
-import { withFileLock } from "../../infra/file-lock.js";
 import {
   formatProviderAuthProfileApiKeyWithPlugin,
   refreshProviderOAuthCredentialWithPlugin,
 } from "../../plugins/provider-runtime.runtime.js";
 import { resolveSecretRefString, type SecretRefResolveCache } from "../../secrets/resolve.js";
 import { refreshChutesTokens } from "../chutes-oauth.js";
-import { AUTH_STORE_LOCK_OPTIONS, log } from "./constants.js";
+import { log } from "./constants.js";
 import { resolveTokenExpiryState } from "./credential-state.js";
 import { formatAuthDoctorHint } from "./doctor.js";
 import { oauthDebugLog } from "./oauth-debug-log.js";
-import { ensureAuthStoreFile, resolveAuthStorePath } from "./paths.js";
 import { suggestOAuthProfileIdForLegacyDefault } from "./repair.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
   ensureAuthProfileStore,
   saveAuthProfileStore,
+  withAuthProfileStoreLock,
 } from "./store.js";
 import type { AuthProfileStore, OAuthCredential } from "./types.js";
 
@@ -172,109 +171,110 @@ async function refreshOAuthTokenWithLock(params: {
   profileId: string;
   agentDir?: string;
 }): Promise<{ apiKey: string; newCredentials: OAuthCredentials } | null> {
-  const authPath = resolveAuthStorePath(params.agentDir);
-  ensureAuthStoreFile(authPath);
+  // Lock the store being refreshed. The central mutation queue resolves symlink
+  // aliases to one real-path key, so agents sharing the canonical file still
+  // serialise while legacy independent stores do not block one another.
+  return await withAuthProfileStoreLock({
+    agentDir: params.agentDir,
+    task: async () => {
+      const store = ensureAuthProfileStore(params.agentDir);
+      const cred = store.profiles[params.profileId];
+      if (!cred || cred.type !== "oauth") {
+        return null;
+      }
 
-  // Use global lock (default agent's auth store) so all agents serialise OAuth
-  // refreshes -- prevents race conditions with symlinked auth-profiles.
-  return await withFileLock(resolveAuthStorePath(), AUTH_STORE_LOCK_OPTIONS, async () => {
-    const store = ensureAuthProfileStore(params.agentDir);
-    const cred = store.profiles[params.profileId];
-    if (!cred || cred.type !== "oauth") {
-      return null;
-    }
+      if (Date.now() < cred.expires) {
+        return {
+          apiKey: await buildOAuthApiKey(cred.provider, cred),
+          newCredentials: cred,
+        };
+      }
 
-    if (Date.now() < cred.expires) {
-      return {
-        apiKey: await buildOAuthApiKey(cred.provider, cred),
-        newCredentials: cred,
-      };
-    }
+      const pluginRefreshed = await refreshProviderOAuthCredentialWithPlugin({
+        provider: cred.provider,
+        context: cred,
+      });
+      if (pluginRefreshed) {
+        return {
+          apiKey: await buildOAuthApiKey(cred.provider, pluginRefreshed),
+          newCredentials: pluginRefreshed, // secret-scan-ok: provider runtime result
+        };
+      }
 
-    const pluginRefreshed = await refreshProviderOAuthCredentialWithPlugin({
-      provider: cred.provider,
-      context: cred,
-    });
-    if (pluginRefreshed) {
-      return {
-        apiKey: await buildOAuthApiKey(cred.provider, pluginRefreshed),
-        newCredentials: pluginRefreshed,
-      };
-    }
-
-    const oauthCreds: Record<string, OAuthCredentials> = { [cred.provider]: cred };
-    const refreshTail = cred.refresh ? cred.refresh.slice(-8) : "NONE";
-    oauthDebugLog("refresh_attempt", {
-      provider: cred.provider,
-      profileId: params.profileId,
-      expires: new Date(cred.expires).toISOString(),
-      refreshTail,
-      agentDir: params.agentDir || "default",
-    });
-
-    let result: { apiKey: string; newCredentials: OAuthCredentials } | null;
-    try {
-      result =
-        String(cred.provider) === "chutes"
-          ? await (async () => {
-              const newCredentials = await refreshChutesTokens({
-                credential: cred,
-              });
-              return { apiKey: newCredentials.access, newCredentials };
-            })()
-          : await (async () => {
-              const oauthProvider = resolveOAuthProvider(cred.provider);
-              if (!oauthProvider) {
-                return null;
-              }
-              if (typeof getOAuthApiKey !== "function") {
-                return null;
-              }
-              return await getOAuthApiKey(oauthProvider, oauthCreds);
-            })();
-    } catch (err) {
-      oauthDebugLog("refresh_FAILED", {
+      const oauthCreds: Record<string, OAuthCredentials> = { [cred.provider]: cred };
+      const refreshTail = cred.refresh ? cred.refresh.slice(-8) : "NONE";
+      oauthDebugLog("refresh_attempt", {
         provider: cred.provider,
         profileId: params.profileId,
+        expires: new Date(cred.expires).toISOString(),
         refreshTail,
-        error: err instanceof Error ? err.message : String(err),
+        agentDir: params.agentDir || "default",
       });
-      // Clear the in-memory cache on failure so the next attempt reads fresh
-      // credentials from disk. Without this, a stale cached token causes
-      // every subsequent refresh to fail with revoked refresh tokens, even
-      // after re-authentication writes a valid token to disk.
+
+      let result: { apiKey: string; newCredentials: OAuthCredentials } | null; // secret-scan-ok: type only
+      try {
+        result =
+          String(cred.provider) === "chutes"
+            ? await (async () => {
+                const newCredentials = await refreshChutesTokens({
+                  credential: cred,
+                });
+                return { apiKey: newCredentials.access, newCredentials }; // secret-scan-ok: runtime refresh result
+              })()
+            : await (async () => {
+                const oauthProvider = resolveOAuthProvider(cred.provider);
+                if (!oauthProvider) {
+                  return null;
+                }
+                if (typeof getOAuthApiKey !== "function") {
+                  return null;
+                }
+                return await getOAuthApiKey(oauthProvider, oauthCreds);
+              })();
+      } catch (err) {
+        oauthDebugLog("refresh_FAILED", {
+          provider: cred.provider,
+          profileId: params.profileId,
+          refreshTail,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        // Clear the in-memory cache on failure so the next attempt reads fresh
+        // credentials from disk. Without this, a stale cached token causes
+        // every subsequent refresh to fail with revoked refresh tokens, even
+        // after re-authentication writes a valid token to disk.
+        clearRuntimeAuthProfileStoreSnapshots();
+        oauthDebugLog("cache_cleared", { profileId: params.profileId, reason: "refresh_failed" });
+        throw err;
+      }
+
+      if (!result) {
+        return null;
+      }
+
+      oauthDebugLog("refresh_success", {
+        provider: cred.provider,
+        profileId: params.profileId,
+        newExpires: result.newCredentials.expires
+          ? new Date(result.newCredentials.expires).toISOString()
+          : "N/A",
+        newRefreshTail: result.newCredentials.refresh
+          ? result.newCredentials.refresh.slice(-8)
+          : "NONE",
+      });
+
+      store.profiles[params.profileId] = {
+        ...cred,
+        ...result.newCredentials,
+        type: "oauth",
+      };
+      saveAuthProfileStore(store, params.agentDir);
+      // Invalidate the in-memory cache so subsequent reads pick up fresh
+      // credentials from disk instead of returning stale (revoked) tokens.
       clearRuntimeAuthProfileStoreSnapshots();
-      oauthDebugLog("cache_cleared", { profileId: params.profileId, reason: "refresh_failed" });
-      throw err;
-    }
+      oauthDebugLog("cache_cleared", { profileId: params.profileId });
 
-    if (!result) {
-      return null;
-    }
-
-    oauthDebugLog("refresh_success", {
-      provider: cred.provider,
-      profileId: params.profileId,
-      newExpires: result.newCredentials.expires
-        ? new Date(result.newCredentials.expires).toISOString()
-        : "N/A",
-      newRefreshTail: result.newCredentials.refresh
-        ? result.newCredentials.refresh.slice(-8)
-        : "NONE",
-    });
-
-    store.profiles[params.profileId] = {
-      ...cred,
-      ...result.newCredentials,
-      type: "oauth",
-    };
-    saveAuthProfileStore(store, params.agentDir);
-    // Invalidate the in-memory cache so subsequent reads pick up fresh
-    // credentials from disk instead of returning stale (revoked) tokens.
-    clearRuntimeAuthProfileStoreSnapshots();
-    oauthDebugLog("cache_cleared", { profileId: params.profileId });
-
-    return result;
+      return result;
+    },
   });
 }
 

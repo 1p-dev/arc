@@ -478,10 +478,16 @@ export async function runMemoryFlushIfNeeded(params: {
     .join("\n\n");
   let postCompactionSessionId: string | undefined;
   try {
+    let fallbackAttemptIndex = 0;
+    let turnPersisted = false;
     await runWithModelFallback({
       ...resolveModelFallbackOptions(params.followupRun.run),
       runId: flushRunId,
+      includeFallbackTransition: true,
       run: async (provider, model, runOptions) => {
+        const isFallbackRetry =
+          runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
+        fallbackAttemptIndex += 1;
         const { embeddedContext, senderContext, runBaseParams } = buildEmbeddedRunExecutionParams({
           run: params.followupRun.run,
           sessionCtx: params.sessionCtx,
@@ -498,6 +504,12 @@ export async function runMemoryFlushIfNeeded(params: {
           allowGatewaySubagentBinding: true,
           trigger: "memory",
           memoryFlushWritePath,
+          isFallbackRetry,
+          resumeFailedTurn: isFallbackRetry && turnPersisted,
+          onTurnPersisted: () => {
+            turnPersisted = true;
+          },
+          fallbackTransition: runOptions?.fallbackTransition,
           prompt: resolveMemoryFlushPromptForRun({
             prompt: memoryFlushSettings.prompt,
             cfg: params.cfg,

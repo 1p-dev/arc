@@ -988,10 +988,17 @@ export async function runEmbeddedPiAgent(
       const contextEngine = await resolveContextEngine(params.config);
       try {
         let authRetryPending = false;
-        // Once an attempt reaches the embedded session, the current turn is
-        // durable. Every later in-run retry must continue that turn instead of
-        // submitting the original prompt again.
-        let resumeFailedTurn = params.resumeFailedTurn === true;
+        // Monotonic, explicit persistence state. Credential/model failures can
+        // happen after the embedded session exists but before prompt submission,
+        // so merely returning from an attempt is not evidence that a turn exists.
+        let turnPersisted = params.resumeFailedTurn === true;
+        const markTurnPersisted = () => {
+          if (turnPersisted) {
+            return;
+          }
+          turnPersisted = true;
+          params.onTurnPersisted?.();
+        };
         // Hoisted so the retry-limit error path can use the most recent API total.
         let lastTurnTotal: number | undefined;
         while (true) {
@@ -1056,7 +1063,8 @@ export async function runEmbeddedPiAgent(
             senderE164: params.senderE164,
             senderIsOwner: params.senderIsOwner,
             isFallbackRetry: params.isFallbackRetry,
-            resumeFailedTurn,
+            resumeFailedTurn: turnPersisted,
+            onTurnPersisted: markTurnPersisted,
             fallbackTransition: params.fallbackTransition,
             currentChannelId: params.currentChannelId,
             currentThreadTs: params.currentThreadTs,
@@ -1122,11 +1130,6 @@ export async function runEmbeddedPiAgent(
             bootstrapPromptWarningSignature:
               bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1],
           });
-
-          // runEmbeddedAttempt owns the only prompt submission seam. If this
-          // loop retries for profile rotation, auth refresh, thinking fallback,
-          // or overflow recovery, the user turn is already on the transcript.
-          resumeFailedTurn = true;
 
           const {
             aborted,

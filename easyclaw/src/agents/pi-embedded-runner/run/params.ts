@@ -65,6 +65,12 @@ export type RunEmbeddedPiAgentParams = {
    * session.prompt() has recorded the original turn.
    */
   resumeFailedTurn?: boolean;
+  /**
+   * Fires once when this run's actionable input is durably present in Pi's
+   * SessionManager. Model fallback and in-run auth rotation use this explicit
+   * boundary to decide whether to continue or submit the original input.
+   */
+  onTurnPersisted?: () => void;
   /** Typed model transition appended before a fallback candidate starts. */
   fallbackTransition?: ModelFallbackTransition;
   /** Current channel ID for auto-threading (Slack). */

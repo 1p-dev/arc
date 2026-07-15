@@ -44,7 +44,6 @@ import { formatAgentInternalEventsForPrompt } from "../agents/internal-events.js
 import { AGENT_LANE_SUBAGENT } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import {
-  isPrePromptFailoverError,
   maybeForceDevRateLimit,
   runWithModelFallback,
   shouldPromoteFallback,
@@ -396,10 +395,10 @@ function runAgentAttempt(params: {
   /**
    * A PREVIOUS failed attempt persisted the user turn (post-prompt failure), so
    * continue Pi's existing turn without appending another user message or
-   * resending its images. Pre-prompt failures still start the real task (see
-   * isPrePromptFailoverError).
+   * resending its images. Pre-prompt failures still start the real task.
    */
   resumeFailedTurn: boolean;
+  onTurnPersisted?: () => void;
   fallbackTransition?: ModelFallbackTransition;
   resolvedThinkLevel: ThinkLevel;
   timeoutMs: number;
@@ -597,6 +596,7 @@ function runAgentAttempt(params: {
     model: params.modelOverride,
     isFallbackRetry: params.isFallbackRetry,
     resumeFailedTurn: params.resumeFailedTurn,
+    onTurnPersisted: params.onTurnPersisted,
     fallbackTransition: params.fallbackTransition,
     authProfileId,
     authProfileIdSource: authProfileId ? params.sessionEntry?.authProfileOverrideSource : undefined,
@@ -1410,11 +1410,10 @@ async function agentCommandInternal(
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
       // still has to start the original task.
       let fallbackAttemptIndex = 0;
-      // session.prompt() persists the user turn before the provider call. A
-      // post-prompt fallback must continue it, while a pre-prompt failure
-      // (resolution-time model_not_found or the dev rate-limit force) must
-      // still start the real task.
-      let promptPersistedByFailedAttempt = false;
+      // A fallback continues only after Pi confirms the actionable input is in
+      // SessionManager. Error classes cannot reveal whether prompt submission
+      // happened (OAuth refresh can fail before it with the same auth reason).
+      let turnPersisted = false;
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -1428,11 +1427,6 @@ async function agentCommandInternal(
         // accumulated usage; undefined on a fresh session leaves behaviour
         // unchanged.
         sessionInputTokens: sessionEntry?.inputTokens,
-        onError: ({ error }) => {
-          if (!isPrePromptFailoverError(error)) {
-            promptPersistedByFailedAttempt = true;
-          }
-        },
         run: (providerOverride, modelOverride, runOptions) => {
           // Dev-only: force a rate-limit failover for listed models so the
           // fallback chain can be tested without a live rate limit.
@@ -1452,7 +1446,10 @@ async function agentCommandInternal(
             workspaceDir,
             body,
             isFallbackRetry,
-            resumeFailedTurn: isFallbackRetry && promptPersistedByFailedAttempt,
+            resumeFailedTurn: isFallbackRetry && turnPersisted,
+            onTurnPersisted: () => {
+              turnPersisted = true;
+            },
             fallbackTransition: runOptions?.fallbackTransition,
             resolvedThinkLevel,
             timeoutMs,

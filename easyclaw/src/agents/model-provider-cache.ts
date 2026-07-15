@@ -23,6 +23,7 @@ import { clearPluginManifestRegistryCache } from "../plugins/manifest-registry.j
 import { clearProviderRuntimeHookCache } from "../plugins/provider-runtime.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./auth-profiles/store.js";
 import { clearChutesModelCache } from "./chutes-models.js";
+import { clearCliCredentialCaches } from "./cli-credentials.js";
 import { resetModelCatalogCache } from "./model-catalog.js";
 import { clearOpencodeZenModelCache } from "./opencode-zen-models.js";
 import { emitCatalogChanged } from "./providers/events.js";
@@ -52,6 +53,7 @@ export function flushModelProviderCaches(): ModelProviderCacheFlushResult {
   };
 
   run("auth-profile-snapshots", clearRuntimeAuthProfileStoreSnapshots);
+  run("cli-credentials", clearCliCredentialCaches);
   run("model-catalog", resetModelCatalogCache);
   run("provider-runtime-hooks", clearProviderRuntimeHookCache);
   run("plugin-manifest-registry", clearPluginManifestRegistryCache);

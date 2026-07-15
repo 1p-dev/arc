@@ -74,6 +74,39 @@ describe("runCronIsolatedAgentTurn — interim ack retry", () => {
     await runTurnAndExpectOk(1, 1);
   });
 
+  it("continues a persisted cron turn when the model fallback changes provider", async () => {
+    const transition = {
+      fromProvider: "openai",
+      fromModel: "gpt-4",
+      toProvider: "anthropic",
+      toModel: "claude",
+      reason: "provider failed after prompt",
+      attempt: 1,
+    };
+    runEmbeddedPiAgentMock
+      .mockImplementationOnce(async (params) => {
+        params.onTurnPersisted?.();
+        throw new Error("provider failed after prompt");
+      })
+      .mockResolvedValueOnce({
+        payloads: [{ text: "completed by fallback" }],
+        meta: { agentMeta: { usage: { input: 10, output: 20 } } },
+      });
+    runWithModelFallbackMock.mockImplementationOnce(async ({ run }) => {
+      await run("openai", "gpt-4").catch(() => undefined);
+      const result = await run("anthropic", "claude", { fallbackTransition: transition });
+      return { result, provider: "anthropic", model: "claude", attempts: [] };
+    });
+
+    await runTurnAndExpectOk(1, 2);
+
+    const attempts = runEmbeddedPiAgentMock.mock.calls.map((call) => call[0]);
+    expect(attempts.map((attempt) => attempt.resumeFailedTurn)).toEqual([false, true]);
+    expect(attempts.map((attempt) => attempt.isFallbackRetry)).toEqual([false, true]);
+    expect(attempts[1]?.fallbackTransition).toEqual(transition);
+    expect(attempts[1]?.prompt).toBe(attempts[0]?.prompt);
+  });
+
   it("does not retry when descendants were spawned in this run even if they already settled", async () => {
     usePayloadTextExtraction();
     runEmbeddedPiAgentMock.mockResolvedValueOnce({

@@ -1,0 +1,120 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const paths = vi.hoisted(() => ({ root: "", canonicalDir: "", stateDir: "" }));
+const coreAuth = vi.hoisted(() => ({
+  loadAuthProfileStore: vi.fn(),
+  refreshOAuthProfileWithLock: vi.fn(),
+}));
+const cliProjection = vi.hoisted(() => ({ provisionCliFromCanonical: vi.fn() }));
+
+vi.mock("openclaw/plugin-sdk/provider-auth", () => coreAuth);
+vi.mock("openclaw/plugin-sdk/claude-cli", () => cliProjection);
+vi.mock("../../plugin/src/onboard-profile-id.js", () => ({
+  chooseOAuthProfileId: vi.fn(() => "openai-codex:account-b"),
+}));
+vi.mock("../../plugin/src/openclaw-paths.js", () => ({
+  getCanonicalAuthDir: () => paths.canonicalDir,
+  getConfigPath: () => `${paths.stateDir}/openclaw.json`,
+  getStateDir: () => paths.stateDir,
+  statePath: (...parts: string[]) => [paths.stateDir, ...parts].join("/"),
+}));
+vi.mock("../../plugin/src/auth-profiles-link.js", () => ({
+  ensureAuthProfileSymlinks: vi.fn(),
+  isAuthSingleStore: () => true,
+}));
+vi.mock("../../plugin/src/config-write.js", () => ({
+  composeAgentsIntoConfig: (config: unknown) => config,
+  mutateConfigFile: vi.fn(async () => true),
+  SKIP_WRITE: Symbol("skip-write"),
+}));
+vi.mock("../../plugin/src/config-atomic-write.js", () => ({
+  writeConfigAtomicSync: vi.fn(),
+}));
+vi.mock("../../plugin/src/gateway-loopback.js", () => ({
+  withLoopbackGateway: vi.fn(),
+}));
+
+describe("OpenAI OAuth connect CLI projection", () => {
+  let killSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    paths.root = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-oauth-connect-"));
+    paths.stateDir = path.join(paths.root, "state");
+    paths.canonicalDir = path.join(paths.root, "canonical");
+    fs.mkdirSync(paths.stateDir, { recursive: true });
+    fs.mkdirSync(paths.canonicalDir, { recursive: true });
+    killSpy = vi.spyOn(process, "kill").mockReturnValue(true);
+    cliProjection.provisionCliFromCanonical.mockReturnValue({
+      provisioned: false,
+      reason: "profile_not_selected",
+    });
+  });
+
+  afterEach(() => {
+    killSpy.mockRestore();
+    vi.unstubAllGlobals();
+    fs.rmSync(paths.root, { recursive: true, force: true });
+  });
+
+  it("passes a named connected profile as an exact projection guard", async () => {
+    const freshStore = {
+      version: 1,
+      profiles: {
+        "openai-codex:default": {
+          type: "oauth",
+          provider: "openai-codex",
+          access: "account-a-access",
+          refresh: "account-a-refresh",
+          expires: Date.now() + 60_000,
+        },
+        "openai-codex:account-b": {
+          type: "oauth",
+          provider: "openai-codex",
+          access: "account-b-access",
+          refresh: "account-b-refresh",
+          expires: Date.now() + 60_000,
+        },
+      },
+    };
+    coreAuth.loadAuthProfileStore.mockReturnValue(freshStore);
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          access_token: "account-b-access", // secret-scan-ok: test fixture
+          refresh_token: "account-b-refresh", // secret-scan-ok: test fixture
+          expires_in: 3600,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { handleOnboardOAuthCallback, handleOnboardOAuthStart } =
+      await import("../../plugin/src/onboard-auth.js");
+    const started = await handleOnboardOAuthStart({ provider: "openai-codex" });
+    expect(started.ok).toBe(true);
+    if (!started.ok) return;
+
+    const result = await handleOnboardOAuthCallback({
+      sessionId: started.sessionId,
+      callbackUrl: "http://localhost:1455/auth/callback?code=test-code",
+      stateDir: paths.stateDir,
+      log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    expect(result).toEqual({ ok: true, profileId: "openai-codex:account-b" });
+    expect(coreAuth.loadAuthProfileStore).toHaveBeenCalledWith({
+      mode: "canonical-no-external-sync",
+    });
+    expect(cliProjection.provisionCliFromCanonical).toHaveBeenCalledWith("codex", {
+      store: freshStore,
+      onlyIfProfileId: "openai-codex:account-b",
+    });
+    expect(cliProjection.provisionCliFromCanonical.mock.invocationCallOrder[0]).toBeLessThan(
+      killSpy.mock.invocationCallOrder[0],
+    );
+  });
+});

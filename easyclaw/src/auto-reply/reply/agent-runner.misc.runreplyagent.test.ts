@@ -25,20 +25,14 @@ const runWithModelFallbackMock = vi.fn();
 const runtimeErrorMock = vi.fn();
 
 vi.mock("../../agents/model-fallback.js", () => ({
-  isPrePromptFailoverError: (error: unknown) => {
-    if (!error || typeof error !== "object") {
-      return false;
-    }
-    const candidate = error as { code?: unknown; reason?: unknown };
-    return (
-      candidate.code === "dev_forced_rate_limit" ||
-      (candidate.code === "model_resolution" && candidate.reason === "model_not_found")
-    );
-  },
   runWithModelFallback: (params: {
     provider: string;
     model: string;
-    run: (provider: string, model: string) => Promise<unknown>;
+    run: (
+      provider: string,
+      model: string,
+      options?: { fallbackTransition?: Record<string, unknown> },
+    ) => Promise<unknown>;
   }) => runWithModelFallbackMock(params),
 }));
 
@@ -99,7 +93,11 @@ import { runReplyAgent } from "./agent-runner.js";
 type RunWithModelFallbackParams = {
   provider: string;
   model: string;
-  run: (provider: string, model: string) => Promise<unknown>;
+  run: (
+    provider: string,
+    model: string,
+    options?: { fallbackTransition?: Record<string, unknown> },
+  ) => Promise<unknown>;
 };
 
 beforeEach(() => {
@@ -1762,6 +1760,10 @@ describe("runReplyAgent fallback reasoning tags", () => {
   type EmbeddedPiAgentParams = {
     enforceFinalTag?: boolean;
     prompt?: string;
+    isFallbackRetry?: boolean;
+    resumeFailedTurn?: boolean;
+    onTurnPersisted?: () => void;
+    fallbackTransition?: Record<string, unknown>;
   };
 
   function createRun(params?: {
@@ -1880,6 +1882,58 @@ describe("runReplyAgent fallback reasoning tags", () => {
 
     expect(flushCall?.enforceFinalTag).toBe(true);
   });
+
+  it("continues a persisted memory-flush turn on model fallback", async () => {
+    const flushCalls: EmbeddedPiAgentParams[] = [];
+    runEmbeddedPiAgentMock.mockImplementation(async (params: EmbeddedPiAgentParams) => {
+      if (params.prompt?.includes("Pre-compaction memory flush.")) {
+        flushCalls.push(params);
+        if (flushCalls.length === 1) {
+          params.onTurnPersisted?.();
+          throw new Error("provider failed after prompt");
+        }
+        return { payloads: [], meta: {} };
+      }
+      return { payloads: [{ text: "ok" }], meta: {} };
+    });
+    runWithModelFallbackMock.mockImplementation(
+      async ({ provider, model, run }: RunWithModelFallbackParams) => {
+        try {
+          const result = await run(provider, model);
+          return { result, provider, model };
+        } catch {
+          const fallbackTransition = {
+            fromProvider: provider,
+            fromModel: model,
+            toProvider: "openai",
+            toModel: "gpt-5",
+            reason: "provider failed after prompt",
+            attempt: 1,
+          };
+          const result = await run("openai", "gpt-5", { fallbackTransition });
+          return { result, provider: "openai", model: "gpt-5" };
+        }
+      },
+    );
+
+    await createRun({
+      sessionEntry: {
+        sessionId: "session",
+        updatedAt: Date.now(),
+        totalTokens: 1_000_000,
+        compactionCount: 0,
+      },
+    });
+
+    expect(flushCalls).toHaveLength(2);
+    expect(flushCalls.map((attempt) => attempt.resumeFailedTurn)).toEqual([false, true]);
+    expect(flushCalls.map((attempt) => attempt.isFallbackRetry)).toEqual([false, true]);
+    expect(flushCalls[1]?.fallbackTransition).toMatchObject({
+      fromProvider: "anthropic",
+      toProvider: "openai",
+      attempt: 1,
+    });
+  });
 });
 
 describe("runReplyAgent response usage footer", () => {
@@ -1994,11 +2048,12 @@ describe("runReplyAgent transient HTTP retry", () => {
   it("retries once after transient 521 HTML failure and then succeeds", async () => {
     vi.useFakeTimers();
     runEmbeddedPiAgentMock
-      .mockRejectedValueOnce(
-        new Error(
+      .mockImplementationOnce(async (runParams: { onTurnPersisted?: () => void }) => {
+        runParams.onTurnPersisted?.();
+        throw new Error(
           `521 <!DOCTYPE html><html lang="en-US"><head><title>Web server is down</title></head><body>Cloudflare</body></html>`,
-        ),
-      )
+        );
+      })
       .mockResolvedValueOnce({
         payloads: [{ text: "Recovered response" }],
         meta: {},
@@ -2048,6 +2103,9 @@ describe("runReplyAgent transient HTTP retry", () => {
       isStreaming: false,
       typing,
       sessionCtx,
+      opts: {
+        images: [{ type: "image", data: "aW1hZ2U=", mimeType: "image/png" }],
+      },
       defaultModel: "anthropic/claude-opus-4-5",
       resolvedVerboseLevel: "off",
       isNewSession: false,
@@ -2061,6 +2119,15 @@ describe("runReplyAgent transient HTTP retry", () => {
     const result = await runPromise;
 
     expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(2);
+    const attempts = runEmbeddedPiAgentMock.mock.calls.map((call) => call[0]) as Array<{
+      resumeFailedTurn?: boolean;
+      isFallbackRetry?: boolean;
+      images?: unknown;
+    }>;
+    expect(attempts.map((attempt) => attempt.resumeFailedTurn)).toEqual([false, true]);
+    expect(attempts.map((attempt) => attempt.isFallbackRetry)).toEqual([false, true]);
+    expect(attempts[0]?.images).toHaveLength(1);
+    expect(attempts[1]?.images).toBeUndefined();
     expect(runtimeErrorMock).toHaveBeenCalledWith(
       expect.stringContaining("Transient HTTP provider error before reply"),
     );

@@ -24,7 +24,6 @@ import {
   FailoverError,
   isFailoverError,
   isTimeoutError,
-  MODEL_RESOLUTION_ERROR_CODE,
 } from "./failover-error.js";
 import {
   shouldAllowCooldownProbeForReason,
@@ -80,11 +79,9 @@ export function shouldPromoteFallback(
 }
 
 /**
- * `code` stamped on the FailoverError thrown by maybeForceDevRateLimit. The dev
- * force throws BEFORE the provider call (and before session.prompt persists the
- * user turn), so isPrePromptFailoverError must treat it as pre-prompt -- the
- * fallback must still start the real task instead of continuing an existing
- * failed turn.
+ * `code` stamped on the FailoverError thrown by maybeForceDevRateLimit. It
+ * remains useful in diagnostics; turn continuation is decided by the runner's
+ * explicit persistence signal rather than by this error code.
  */
 export const DEV_FORCED_RATE_LIMIT_ERROR_CODE = "dev_forced_rate_limit";
 
@@ -117,28 +114,6 @@ export function maybeForceDevRateLimit(provider: string, model: string): void {
       },
     );
   }
-}
-
-/**
- * True when a failed fallback attempt is known to have failed BEFORE
- * session.prompt() ran -- the user turn was never persisted, so the retry must
- * still send the real task. Only the resolution-time model_not_found thrown in
- * pi-embedded-runner/run.ts (MODEL_RESOLUTION_ERROR_CODE stamp) and the dev
- * rate-limit force (DEV_FORCED_RATE_LIMIT_ERROR_CODE, thrown before the run
- * starts) qualify: the reason alone is not enough, because providers surface
- * model_not_found from the live call too (e.g. xAI's 403 region gate), after
- * the prompt was appended to the session. Caveat: rare unclassified pre-prompt
- * failures (e.g. the context-window hard guard throws reason "unknown") are
- * indistinguishable from prompt-stage errors here.
- */
-export function isPrePromptFailoverError(error: unknown): boolean {
-  if (!isFailoverError(error)) {
-    return false;
-  }
-  if (error.code === DEV_FORCED_RATE_LIMIT_ERROR_CODE) {
-    return true;
-  }
-  return error.reason === "model_not_found" && error.code === MODEL_RESOLUTION_ERROR_CODE;
 }
 
 export type ModelFallbackTransition = {

@@ -23,6 +23,56 @@ function isFailedAssistantMessage(message: Record<string, unknown> | undefined):
   );
 }
 
+function isCompletedAssistantBoundary(message: Record<string, unknown> | undefined): boolean {
+  if (message?.role !== "assistant") {
+    return false;
+  }
+  return !["error", "aborted", "toolUse"].includes(String(message.stopReason ?? ""));
+}
+
+function isActionableTurnInput(message: Record<string, unknown> | undefined): boolean {
+  if (!message) {
+    return false;
+  }
+  if (message.role === "toolResult") {
+    return true;
+  }
+  if (message.role === "custom") {
+    return message.display !== false;
+  }
+  if (message.role !== "user") {
+    return false;
+  }
+  const provenance = asMessageRecord(message.provenance);
+  if (provenance?.kind !== "internal_system") {
+    return true;
+  }
+  // A keyed typed system entry can itself be an intentional turn input
+  // (inputSystemEntry). The fallback entry is excluded by identity below.
+  return typeof message.idempotencyKey === "string" && message.idempotencyKey.trim().length > 0;
+}
+
+function hasActionableCurrentTurn(params: {
+  messages: readonly unknown[];
+  fallbackEntryIdempotencyKey?: string;
+}): boolean {
+  const records = params.messages.map(asMessageRecord);
+  const fallbackIndex = params.fallbackEntryIdempotencyKey
+    ? records.findIndex((message) => message?.idempotencyKey === params.fallbackEntryIdempotencyKey)
+    : -1;
+  let segmentStart = 0;
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    if (isCompletedAssistantBoundary(records[index])) {
+      segmentStart = index + 1;
+      break;
+    }
+  }
+  return records.some(
+    (message, index) =>
+      index >= segmentStart && index !== fallbackIndex && isActionableTurnInput(message),
+  );
+}
+
 function stripTrailingFailedAssistantMessages(session: AgentSession): void {
   const messages = session.agent.state.messages;
   let keepCount = messages.length;
@@ -161,12 +211,13 @@ export async function continueFailedTurn(
   if (
     !hasFallbackEntry ||
     messages.length === 0 ||
-    asMessageRecord(messages.at(-1))?.role === "assistant"
+    asMessageRecord(messages.at(-1))?.role === "assistant" ||
+    !hasActionableCurrentTurn({ messages, fallbackEntryIdempotencyKey })
   ) {
     throw new Error(
       fallbackEntryIdempotencyKey
-        ? "Fallback continuation requires its typed system entry in the current model context"
-        : "Failed-turn continuation requires a non-assistant message in the current model context",
+        ? "Fallback continuation requires its typed system entry and an actionable current turn"
+        : "Failed-turn continuation requires an actionable current turn",
     );
   }
 

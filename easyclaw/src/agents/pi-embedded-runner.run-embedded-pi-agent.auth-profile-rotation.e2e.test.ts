@@ -341,15 +341,16 @@ const buildCopilotAssistant = (overrides: Partial<AssistantMessage> = {}) =>
 
 const mockFailedThenSuccessfulAttempt = (errorMessage = "rate limit") => {
   runEmbeddedAttemptMock
-    .mockResolvedValueOnce(
-      makeAttempt({
+    .mockImplementationOnce(async (rawParams) => {
+      (rawParams as { onTurnPersisted?: () => void }).onTurnPersisted?.();
+      return makeAttempt({
         assistantTexts: [],
         lastAssistant: buildAssistant({
           stopReason: "error",
           errorMessage,
         }),
-      }),
-    )
+      });
+    })
     .mockResolvedValueOnce(
       makeAttempt({
         assistantTexts: ["ok"],
@@ -361,13 +362,16 @@ const mockFailedThenSuccessfulAttempt = (errorMessage = "rate limit") => {
     );
 };
 
-const mockPromptErrorThenSuccessfulAttempt = (errorMessage: string) => {
+const mockPromptErrorThenSuccessfulAttempt = (errorMessage: string, firstTurnPersisted = true) => {
   runEmbeddedAttemptMock
-    .mockResolvedValueOnce(
-      makeAttempt({
+    .mockImplementationOnce(async (rawParams) => {
+      if (firstTurnPersisted) {
+        (rawParams as { onTurnPersisted?: () => void }).onTurnPersisted?.();
+      }
+      return makeAttempt({
         promptError: new Error(errorMessage),
-      }),
-    )
+      });
+    })
     .mockResolvedValueOnce(
       makeAttempt({
         assistantTexts: ["ok"],
@@ -905,6 +909,26 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
     expect(typeof usageStats["openai:p2"]?.lastUsed).toBe("number");
     expectInitialPromptThenFailedTurnContinuation();
+  });
+
+  it("re-submits the original prompt when profile rotation follows a pre-persistence error", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockPromptErrorThenSuccessfulAttempt("rate limit", false);
+
+      await runAutoPinnedOpenAiTurn({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:pre-persistence-rotation",
+        runId: "run:pre-persistence-rotation",
+      });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+      const attempts = runEmbeddedAttemptMock.mock.calls.map(
+        (call) => call[0] as { resumeFailedTurn?: boolean },
+      );
+      expect(attempts.map((attempt) => attempt.resumeFailedTurn)).toEqual([false, false]);
+    });
   });
 
   it("rotates on timeout without cooling down the timed-out profile", async () => {

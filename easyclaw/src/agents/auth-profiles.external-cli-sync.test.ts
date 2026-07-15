@@ -67,6 +67,39 @@ describe("syncExternalCliCredentials", () => {
     });
   });
 
+  it("never downgrades the same account from a newer canonical credential", () => {
+    const canonicalExpiry = Date.now() + 5 * 24 * 60 * 60_000;
+    const staleCliExpiry = Date.now() + 30 * 60_000;
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [OPENAI_CODEX_DEFAULT_PROFILE_ID]: codexCliCredential({
+          access: "canonical-access-token",
+          refresh: "canonical-refresh-token",
+          expires: canonicalExpiry,
+          accountId: "acct_same",
+        }),
+      },
+    };
+
+    expect(
+      sync(
+        store,
+        codexCliCredential({
+          access: "cached-cli-access-token",
+          refresh: "cached-cli-refresh-token",
+          expires: staleCliExpiry,
+          accountId: "acct_same",
+        }),
+      ),
+    ).toBe(false);
+    expect(store.profiles[OPENAI_CODEX_DEFAULT_PROFILE_ID]).toMatchObject({
+      access: "canonical-access-token",
+      refresh: "canonical-refresh-token",
+      expires: canonicalExpiry,
+    });
+  });
+
   it("does not resurrect a credential the operator removed (same account tombstoned)", () => {
     const store: AuthProfileStore = {
       version: 1,

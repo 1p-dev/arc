@@ -4,7 +4,7 @@ import { resolveSendableOutboundReplyParts } from "openclaw/plugin-sdk/reply-pay
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { runCliAgent } from "../../agents/cli-runner.js";
 import { getCliSessionId } from "../../agents/cli-session.js";
-import { isPrePromptFailoverError, runWithModelFallback } from "../../agents/model-fallback.js";
+import { runWithModelFallback } from "../../agents/model-fallback.js";
 import { isCliProvider } from "../../agents/model-selection.js";
 import {
   BILLING_ERROR_USER_MESSAGE,
@@ -144,6 +144,10 @@ export async function runAgentTurnWithFallback(params: {
   let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
     params.getActiveSessionEntry()?.systemPromptReport,
   );
+  // This state spans the outer transient-HTTP retry as well as candidates in
+  // one fallback cycle. Once the input is durable, no later retry may submit it
+  // again, even when the whole primary-to-fallback chain restarts.
+  let turnPersisted = false;
 
   while (true) {
     try {
@@ -220,24 +224,19 @@ export async function runAgentTurnWithFallback(params: {
       // Non-primary attempts must not re-apply hook model overrides
       // (before_model_resolve) -- see isFallbackRetry in the runner.
       let fallbackAttemptIndex = 0;
-      // session.prompt() persists the user turn before the provider call. A
-      // post-prompt fallback must continue it, while a pre-prompt failure must
-      // still start the real task.
-      let promptPersistedByFailedAttempt = false;
       const fallbackResult = await runWithModelFallback({
         ...resolveModelFallbackOptions(params.followupRun.run),
         runId,
         includeFallbackTransition: true,
-        onError: ({ error }) => {
-          if (!isPrePromptFailoverError(error)) {
-            promptPersistedByFailedAttempt = true;
-          }
-        },
         run: (provider, model, runOptions) => {
+          const resumesPersistedWholeCycle =
+            didRetryTransientHttpError && fallbackAttemptIndex === 0 && turnPersisted;
           const isFallbackRetry =
-            runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
+            runOptions?.fallbackTransition !== undefined ||
+            fallbackAttemptIndex > 0 ||
+            resumesPersistedWholeCycle;
           fallbackAttemptIndex += 1;
-          const resumeFailedTurn = isFallbackRetry && promptPersistedByFailedAttempt;
+          const resumeFailedTurn = isFallbackRetry && turnPersisted;
           const attemptPrompt = params.commandBody;
           // Images already travel with the persisted user turn. A continuation
           // reuses that history, so passing them again would duplicate them.
@@ -371,6 +370,9 @@ export async function runAgentTurnWithFallback(params: {
                 ...embeddedContext,
                 isFallbackRetry,
                 resumeFailedTurn,
+                onTurnPersisted: () => {
+                  turnPersisted = true;
+                },
                 fallbackTransition: runOptions?.fallbackTransition,
                 allowGatewaySubagentBinding: true,
                 trigger: params.isSentry ? "heartbeat" : "user",

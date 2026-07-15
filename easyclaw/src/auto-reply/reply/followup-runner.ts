@@ -7,7 +7,7 @@ import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { lookupContextTokens } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
-import { isPrePromptFailoverError, runWithModelFallback } from "../../agents/model-fallback.js";
+import { runWithModelFallback } from "../../agents/model-fallback.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
@@ -161,10 +161,9 @@ export function createFollowupRunner(params: {
       // Non-primary attempts must not re-apply hook model overrides
       // (before_model_resolve) -- see isFallbackRetry in the runner.
       let fallbackAttemptIndex = 0;
-      // session.prompt() persists the user turn before the provider call. A
-      // post-prompt fallback must continue it, while a pre-prompt failure must
-      // still start the real task.
-      let promptPersistedByFailedAttempt = false;
+      // Continue only after the embedded runner reports the real durable-input
+      // boundary; an auth error alone does not say whether prompt ran.
+      let turnPersisted = false;
       let deferredRunStarted = false;
       try {
         const fallbackResult = await runWithModelFallback({
@@ -179,16 +178,11 @@ export function createFollowupRunner(params: {
             agentId: queued.run.agentId,
             sessionKey: queued.run.sessionKey,
           }),
-          onError: ({ error }) => {
-            if (!isPrePromptFailoverError(error)) {
-              promptPersistedByFailedAttempt = true;
-            }
-          },
           run: async (provider, model, runOptions) => {
             const isFallbackRetry =
               runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
             fallbackAttemptIndex += 1;
-            const resumeFailedTurn = isFallbackRetry && promptPersistedByFailedAttempt;
+            const resumeFailedTurn = isFallbackRetry && turnPersisted;
             const attemptPrompt = queued.prompt;
             const authProfile = resolveRunAuthProfile(queued.run, provider);
             let attemptCompactionCount = 0;
@@ -237,6 +231,9 @@ export function createFollowupRunner(params: {
                 model,
                 isFallbackRetry,
                 resumeFailedTurn,
+                onTurnPersisted: () => {
+                  turnPersisted = true;
+                },
                 fallbackTransition: runOptions?.fallbackTransition,
                 ...authProfile,
                 thinkLevel: queued.run.thinkLevel,

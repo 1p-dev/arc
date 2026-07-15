@@ -182,6 +182,7 @@ import { pruneProcessedHistoryImages } from "./history-image-prune.js";
 import { detectAndLoadPromptImages } from "./images.js";
 import { runInputSystemEntryTurn } from "./input-system-entry.js";
 import { closeInterruptedTurnIfNeeded } from "./interrupted-turn.js";
+import { observeTurnPersistence } from "./turn-persistence.js";
 import type { EmbeddedRunAttemptParams, EmbeddedRunAttemptResult } from "./types.js";
 
 type PromptBuildHookRunner = {
@@ -2904,6 +2905,11 @@ export async function runEmbeddedAttempt(
         runAbortSignal: runAbortController.signal,
         deferAttemptTimeoutLifecycle: params.deferAttemptTimeoutLifecycle,
       });
+      const turnPersistenceObserver = observeTurnPersistence({
+        session: activeSession,
+        sessionManager,
+        onTurnPersisted: params.onTurnPersisted,
+      });
 
       const {
         assistantTexts,
@@ -3303,6 +3309,12 @@ export async function runEmbeddedAttempt(
             promptErrorSource = "prompt";
           }
         } finally {
+          // AgentSession queues persistence behind async extension events and
+          // prompt() does not drain those writes when no auto-retry is pending.
+          // Wait for only the concrete user/assistant writes emitted by this
+          // prompt; the same private queue also owns compaction and must not be
+          // drained here.
+          await turnPersistenceObserver.waitForPromptWrites();
           log.debug(
             `embedded run prompt end: runId=${params.runId} sessionId=${params.sessionId} durationMs=${Date.now() - promptStartedAt}`,
           );
@@ -3503,6 +3515,7 @@ export async function runEmbeddedAttempt(
           );
         }
         try {
+          turnPersistenceObserver.unsubscribe();
           unsubscribe();
         } catch (err) {
           // unsubscribe() should never throw; if it does, it indicates a serious bug.

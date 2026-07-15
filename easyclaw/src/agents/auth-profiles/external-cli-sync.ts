@@ -56,6 +56,16 @@ function credentialIdentity(cred: OAuthCredential): StoredAccountIdentity {
   };
 }
 
+function sameKnownAccount(a: StoredAccountIdentity, b: StoredAccountIdentity): boolean {
+  if (a.accountId && b.accountId) {
+    return a.accountId === b.accountId;
+  }
+  if (a.email && b.email) {
+    return a.email.toLowerCase() === b.email.toLowerCase();
+  }
+  return false;
+}
+
 /** Sync external CLI credentials into the store for a given provider. */
 function syncExternalCliCredentialsForProvider(
   store: AuthProfileStore,
@@ -95,12 +105,19 @@ function syncExternalCliCredentialsForProvider(
   // until the operator removes or moves the occupying account.
   if (existingOAuth) {
     const occupant = storedAccountIdentityForProfile(store, profileId);
-    if (occupant && provenDifferentAccount(occupant, credentialIdentity(creds))) {
+    const incoming = credentialIdentity(creds);
+    if (occupant && provenDifferentAccount(occupant, incoming)) {
       if (options.log !== false) {
         log.warn(
           `skipping external cli sync for ${provider}: ${profileId} holds a different account's credential`,
         );
       }
+      return tombstoneCleared;
+    }
+    // A cached CLI read can lag a just-rotated canonical credential for up to
+    // 15 minutes. For the same known account, canonical freshness is monotonic:
+    // never replace it with a credential carrying an older expiry.
+    if (occupant && sameKnownAccount(occupant, incoming) && creds.expires < existingOAuth.expires) {
       return tombstoneCleared;
     }
   }

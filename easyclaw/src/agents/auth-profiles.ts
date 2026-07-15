@@ -22,10 +22,13 @@ export {
   deleteAuthProfilesForProvider,
   listProfilesForProvider,
   markAuthProfileGood,
+  OAUTH_REFRESH_EXCHANGE_TIMEOUT_MS,
+  refreshOAuthProfileWithLock,
   setAuthProfileOrder,
   upsertAuthProfile,
   upsertAuthProfileWithLock,
 } from "./auth-profiles/profiles.js";
+export type { OAuthRefreshUpdate, RefreshOAuthProfileResult } from "./auth-profiles/profiles.js";
 export {
   repairOAuthProfileIdMismatch,
   suggestOAuthProfileIdForLegacyDefault,

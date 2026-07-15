@@ -472,6 +472,8 @@ export async function runCronIsolatedAgentTurn(params: {
     );
 
     const runPrompt = async (promptText: string) => {
+      let fallbackAttemptIndex = 0;
+      let turnPersisted = false;
       const fallbackResult = await runWithModelFallback({
         cfg: cfgWithAgentDefaults,
         provider,
@@ -483,7 +485,11 @@ export async function runCronIsolatedAgentTurn(params: {
         // Skip fallback candidates too small for this thread (same guard as the
         // manual /model switch); unset usage leaves behaviour unchanged.
         sessionInputTokens: cronSession.sessionEntry.inputTokens,
+        includeFallbackTransition: true,
         run: async (providerOverride, modelOverride, runOptions) => {
+          const isFallbackRetry =
+            runOptions?.fallbackTransition !== undefined || fallbackAttemptIndex > 0;
+          fallbackAttemptIndex += 1;
           if (abortSignal?.aborted) {
             throw new Error(abortReason());
           }
@@ -542,6 +548,12 @@ export async function runCronIsolatedAgentTurn(params: {
             lane: resolveNestedAgentLane(params.lane),
             provider: providerOverride,
             model: modelOverride,
+            isFallbackRetry,
+            resumeFailedTurn: isFallbackRetry && turnPersisted,
+            onTurnPersisted: () => {
+              turnPersisted = true;
+            },
+            fallbackTransition: runOptions?.fallbackTransition,
             authProfileId,
             authProfileIdSource,
             thinkLevel,

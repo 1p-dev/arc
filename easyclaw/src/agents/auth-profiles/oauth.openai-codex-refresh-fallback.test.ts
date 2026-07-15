@@ -43,7 +43,10 @@ vi.mock("@mariozechner/pi-ai/oauth", async () => {
   };
 });
 
-vi.mock("../../plugins/provider-runtime.runtime.js", () => ({
+// The runtime shim imports this module lazily. Mock the lazy target as well so
+// Vitest does not transform and initialise the full plugin graph while the auth
+// store lock is held.
+vi.mock("../../plugins/provider-runtime.js", () => ({
   refreshProviderOAuthCredentialWithPlugin: refreshProviderOAuthCredentialWithPluginMock,
   formatProviderAuthProfileApiKeyWithPlugin: formatProviderAuthProfileApiKeyWithPluginMock,
   buildProviderAuthDoctorHintWithPlugin: buildProviderAuthDoctorHintWithPluginMock,
@@ -73,6 +76,7 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     "OPENCLAW_STATE_DIR",
     "OPENCLAW_AGENT_DIR",
     "PI_CODING_AGENT_DIR",
+    "OPENCLAW_AUTH_SINGLE_STORE",
   ]);
   let tempRoot = "";
   let agentDir = "";
@@ -92,6 +96,9 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     process.env.OPENCLAW_STATE_DIR = tempRoot;
     process.env.OPENCLAW_AGENT_DIR = agentDir;
     process.env.PI_CODING_AGENT_DIR = agentDir;
+    // Keep this file hermetic on Windows, where os.homedir() continues to
+    // resolve the real user profile despite Vitest's HOME/USERPROFILE sandbox.
+    process.env.OPENCLAW_AUTH_SINGLE_STORE = "0";
   });
 
   afterEach(async () => {

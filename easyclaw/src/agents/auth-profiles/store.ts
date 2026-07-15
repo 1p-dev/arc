@@ -3,6 +3,7 @@ import type { OAuthCredentials } from "@mariozechner/pi-ai";
 import { resolveOAuthPath } from "../../config/paths.js";
 import { withFileLock } from "../../infra/file-lock.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../../infra/json-file.js";
+import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import {
   AUTH_STORE_LOCK_OPTIONS,
   AUTH_STORE_VERSION,
@@ -16,10 +17,16 @@ import type { AuthProfileCredential, AuthProfileStore, ProfileUsageStats } from 
 type LegacyAuthStore = Record<string, AuthProfileCredential>;
 type CredentialRejectReason = "non_object" | "invalid_type" | "missing_provider";
 type RejectedCredentialEntry = { key: string; reason: CredentialRejectReason };
+export type AuthProfileStoreLoadMode = "default" | "canonical-no-external-sync";
 type LoadAuthProfileStoreOptions = {
   allowKeychainPrompt?: boolean;
+  mode?: AuthProfileStoreLoadMode;
   readOnly?: boolean;
 };
+
+function shouldSyncExternalCliCredentials(options?: LoadAuthProfileStoreOptions): boolean {
+  return options?.mode !== "canonical-no-external-sync";
+}
 
 const AUTH_PROFILE_TYPES = new Set<AuthProfileCredential["type"]>(["api_key", "oauth", "token"]);
 
@@ -47,6 +54,19 @@ const loadedAuthStoreCache = new Map<
   string,
   { mtimeMs: number | null; syncedAtMs: number; store: AuthProfileStore }
 >();
+
+// acquireFileLock is intentionally re-entrant inside one process. Auth-store
+// mutations cannot be: every writer reloads and replaces the whole JSON file.
+// Serialise by resolved store path before taking the cross-process file lock.
+const authProfileStoreMutationQueue = new KeyedAsyncQueue();
+
+function resolveAuthProfileStoreMutationKey(authPath: string): string {
+  try {
+    return fs.realpathSync(authPath);
+  } catch {
+    return authPath;
+  }
+}
 
 function resolveRuntimeStoreKey(agentDir?: string): string {
   return resolveAuthStorePath(agentDir);
@@ -142,38 +162,55 @@ function writeCachedAuthProfileStore(
 
 export async function updateAuthProfileStoreWithLock(params: {
   agentDir?: string;
-  updater: (store: AuthProfileStore) => boolean;
+  loadMode?: AuthProfileStoreLoadMode;
+  updater: (store: AuthProfileStore) => boolean | Promise<boolean>;
 }): Promise<AuthProfileStore | null> {
   const authPath = resolveAuthStorePath(params.agentDir);
   ensureAuthStoreFile(authPath);
 
   try {
-    return await withFileLock(authPath, AUTH_STORE_LOCK_OPTIONS, async () => {
-      // Locked writers must reload from disk, not from any runtime snapshot.
-      // Otherwise a live gateway can overwrite fresher CLI/config-auth writes
-      // with stale in-memory auth state during usage/cooldown updates.
-      const store = loadAuthProfileStoreForAgent(params.agentDir);
-      // If the store is present-but-unreadable, loadAuthProfileStoreForAgent
-      // returns an EMPTY store and records a load error. Saving that (plus the
-      // updater's change) would clobber every existing profile. Background
-      // usage/cooldown writers must never destroy credentials over a transient
-      // read/permission/corruption error -- skip the write entirely.
-      if (getAuthStoreLoadError(params.agentDir)) {
-        log.warn(
-          "skipping auth store update: the store is currently unreadable (refusing to overwrite it)",
-          { path: authPath },
-        );
+    return await withAuthProfileStoreLock({
+      agentDir: params.agentDir,
+      task: async () => {
+        // Locked writers must reload from disk, not from any runtime snapshot.
+        // Otherwise a live gateway can overwrite fresher CLI/config-auth writes
+        // with stale in-memory auth state during usage/cooldown updates.
+        const store = loadAuthProfileStoreForAgent(params.agentDir, { mode: params.loadMode });
+        // If the store is present-but-unreadable, loadAuthProfileStoreForAgent
+        // returns an EMPTY store and records a load error. Saving that (plus the
+        // updater's change) would clobber every existing profile. Background
+        // usage/cooldown writers must never destroy credentials over a transient
+        // read/permission/corruption error -- skip the write entirely.
+        if (getAuthStoreLoadError(params.agentDir)) {
+          log.warn(
+            "skipping auth store update: the store is currently unreadable (refusing to overwrite it)",
+            { path: authPath },
+          );
+          return store;
+        }
+        const shouldSave = await params.updater(store);
+        if (shouldSave) {
+          saveAuthProfileStore(store, params.agentDir);
+        }
         return store;
-      }
-      const shouldSave = params.updater(store);
-      if (shouldSave) {
-        saveAuthProfileStore(store, params.agentDir);
-      }
-      return store;
+      },
     });
   } catch {
     return null;
   }
+}
+
+/** Serialise a whole auth-store mutation in-process and across processes. */
+export async function withAuthProfileStoreLock<T>(params: {
+  agentDir?: string;
+  task: () => Promise<T>;
+}): Promise<T> {
+  const authPath = resolveAuthStorePath(params.agentDir);
+  ensureAuthStoreFile(authPath);
+  const queueKey = resolveAuthProfileStoreMutationKey(authPath);
+  return await authProfileStoreMutationQueue.enqueue(queueKey, async () => {
+    return await withFileLock(authPath, AUTH_STORE_LOCK_OPTIONS, params.task);
+  });
 }
 
 /**
@@ -553,7 +590,10 @@ function syncExternalCliCredentialsTimed(
   return mutated;
 }
 
-export function loadAuthProfileStore(): AuthProfileStore {
+export function loadAuthProfileStore(options?: {
+  mode?: AuthProfileStoreLoadMode;
+}): AuthProfileStore {
+  const syncExternalCli = shouldSyncExternalCliCredentials(options);
   const authPath = resolveAuthStorePath();
   const state = loadCanonicalStoreState(authPath);
   if (state.status === "unreadable") {
@@ -568,7 +608,7 @@ export function loadAuthProfileStore(): AuthProfileStore {
   if (state.status === "ok") {
     const asStore = state.store;
     // Sync from external CLI tools on every load.
-    const synced = syncExternalCliCredentialsTimed(asStore);
+    const synced = syncExternalCli ? syncExternalCliCredentialsTimed(asStore) : false;
     if (synced) {
       saveJsonFileAtomic(authPath, asStore);
     }
@@ -582,12 +622,16 @@ export function loadAuthProfileStore(): AuthProfileStore {
       profiles: {},
     };
     applyLegacyStore(store, legacy);
-    syncExternalCliCredentialsTimed(store);
+    if (syncExternalCli) {
+      syncExternalCliCredentialsTimed(store);
+    }
     return store;
   }
 
   const store: AuthProfileStore = { version: AUTH_STORE_VERSION, profiles: {} };
-  syncExternalCliCredentialsTimed(store);
+  if (syncExternalCli) {
+    syncExternalCliCredentialsTimed(store);
+  }
   return store;
 }
 
@@ -596,8 +640,9 @@ function loadAuthProfileStoreForAgent(
   options?: LoadAuthProfileStoreOptions,
 ): AuthProfileStore {
   const readOnly = options?.readOnly === true;
+  const syncExternalCli = shouldSyncExternalCliCredentials(options);
   const authPath = resolveAuthStorePath(agentDir);
-  if (!readOnly) {
+  if (!readOnly && syncExternalCli) {
     const cached = readCachedAuthProfileStore(authPath, readAuthStoreMtimeMs(authPath));
     if (cached) {
       return cached;
@@ -616,7 +661,9 @@ function loadAuthProfileStoreForAgent(
     const asStore = state.store;
     // Runtime secret activation must remain read-only:
     // sync external CLI credentials in-memory, but never persist while readOnly.
-    const synced = syncExternalCliCredentialsTimed(asStore, { log: !readOnly });
+    const synced = syncExternalCli
+      ? syncExternalCliCredentialsTimed(asStore, { log: !readOnly })
+      : false;
     if (synced && !readOnly) {
       saveJsonFileAtomic(authPath, asStore);
     }
@@ -652,7 +699,9 @@ function loadAuthProfileStoreForAgent(
 
   const mergedOAuth = mergeOAuthFileIntoStore(store);
   // Keep external CLI credentials visible in runtime even during read-only loads.
-  const syncedCli = syncExternalCliCredentialsTimed(store, { log: !readOnly });
+  const syncedCli = syncExternalCli
+    ? syncExternalCliCredentialsTimed(store, { log: !readOnly })
+    : false;
   const forceReadOnly = process.env.OPENCLAW_AUTH_STORE_READONLY === "1";
   const shouldWrite = !readOnly && !forceReadOnly && (legacy !== null || mergedOAuth || syncedCli);
   if (shouldWrite) {
