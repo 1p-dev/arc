@@ -39,7 +39,11 @@ import {
   resolveOpenAIServiceTier,
   createOpenAICodexEffortWrapper,
 } from "./openai-stream-wrappers.js";
-import { createXaiEffortWrapper, createXaiFastModeWrapper } from "./xai-stream-wrappers.js";
+import {
+  createXaiEffortWrapper,
+  createXaiFastModeWrapper,
+  createXaiPromptCacheAffinityWrapper,
+} from "./xai-stream-wrappers.js";
 import { createZaiEffortWrapper } from "./zai-stream-wrappers.js";
 
 const defaultProviderRuntimeDeps = {
@@ -337,6 +341,11 @@ export function applyExtraParamsToAgent(
   // the level for xai models entirely; grok-4.3 always ran at provider-default
   // low). Fixed always-on models (grok-build) never receive the param.
   agent.streamFn = createXaiEffortWrapper(agent.streamFn, thinkingLevel);
+
+  // xAI caches prompts automatically, but its cache is server-local. Reuse
+  // the stable agent session ID as the documented Chat Completions routing
+  // header so later turns are sent back to the same cache server.
+  agent.streamFn = createXaiPromptCacheAffinityWrapper(agent.streamFn);
 
   // OpenAI-Codex: rewrite reasoning.effort for the levels pi-core cannot
   // express (max/ultra -- GPT-5.6 tiers), clamped to the curated ladder.

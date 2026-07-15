@@ -1,7 +1,101 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
 import type { Context, Model } from "@mariozechner/pi-ai";
 import { describe, expect, it } from "vitest";
-import { createXaiEffortWrapper, createXaiFastModeWrapper } from "./xai-stream-wrappers.js";
+import {
+  createXaiEffortWrapper,
+  createXaiFastModeWrapper,
+  createXaiPromptCacheAffinityWrapper,
+} from "./xai-stream-wrappers.js";
+
+function captureWrappedHeaders(params: {
+  api?: "openai-completions" | "openai-responses";
+  provider?: string;
+  sessionId?: string;
+  headers?: Record<string, string>;
+  modelHeaders?: Record<string, string>;
+}): Record<string, string> | undefined {
+  let capturedHeaders: Record<string, string> | undefined;
+  const baseStreamFn: StreamFn = (_model, _context, options) => {
+    capturedHeaders = options?.headers;
+    return {} as ReturnType<StreamFn>;
+  };
+
+  const wrapped = createXaiPromptCacheAffinityWrapper(baseStreamFn);
+  void wrapped(
+    {
+      api: params.api ?? "openai-completions",
+      provider: params.provider ?? "xai",
+      id: "grok-4.5",
+      headers: params.modelHeaders,
+    } as Model<"openai-completions">,
+    { messages: [] } as Context,
+    {
+      sessionId: params.sessionId,
+      headers: params.headers,
+    },
+  );
+
+  return capturedHeaders;
+}
+
+describe("xai prompt cache affinity wrapper", () => {
+  it("sets the stable session header while preserving caller headers", () => {
+    expect(
+      captureWrappedHeaders({
+        sessionId: " session-123 ",
+        headers: {
+          "X-Custom": "1",
+        },
+      }),
+    ).toEqual({
+      "X-Custom": "1",
+      "x-grok-conv-id": "session-123",
+    });
+  });
+
+  it("preserves an explicit conversation ID case-insensitively", () => {
+    expect(
+      captureWrappedHeaders({
+        sessionId: "session-123",
+        headers: {
+          "X-Custom": "1",
+          "X-Grok-Conv-Id": "application-session",
+        },
+      }),
+    ).toEqual({
+      "X-Custom": "1",
+      "X-Grok-Conv-Id": "application-session",
+    });
+
+    expect(
+      captureWrappedHeaders({
+        sessionId: "session-123",
+        modelHeaders: { "X-Grok-Conv-Id": "configured-session" },
+        headers: { "X-Custom": "1" },
+      }),
+    ).toEqual({ "X-Custom": "1" });
+  });
+
+  it("does not add the header without an xAI Chat Completions session", () => {
+    expect(captureWrappedHeaders({ headers: { "X-Custom": "1" } })).toEqual({
+      "X-Custom": "1",
+    });
+    expect(
+      captureWrappedHeaders({
+        provider: "openai",
+        sessionId: "session-123",
+        headers: { "X-Custom": "1" },
+      }),
+    ).toEqual({ "X-Custom": "1" });
+    expect(
+      captureWrappedHeaders({
+        api: "openai-responses",
+        sessionId: "session-123",
+        headers: { "X-Custom": "1" },
+      }),
+    ).toEqual({ "X-Custom": "1" });
+  });
+});
 
 function captureWrappedModelId(params: { modelId: string; fastMode: boolean }): string {
   let capturedModelId = "";
