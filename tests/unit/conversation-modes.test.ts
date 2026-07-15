@@ -65,6 +65,8 @@ describe("conversation Speak back mode", () => {
       expect.objectContaining({
         sessionKey,
         type: "mode-change",
+        rollupKey: "mode:speak-back",
+        modelContextLimit: 1,
         data: expect.objectContaining({
           source: "conversation-mode",
           mode: "speak-back",
@@ -101,6 +103,8 @@ describe("conversation Speak back mode", () => {
     expect(appendSystemEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "mode-change",
+        rollupKey: "mode:speak-back",
+        modelContextLimit: 1,
         data: expect.objectContaining({ mode: "speak-back", enabled: false }),
       }),
     );

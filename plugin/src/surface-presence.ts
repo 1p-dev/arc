@@ -285,6 +285,7 @@ export function recordSurfaceChange(opts: {
   skill?: string;
   type?: SystemEntryType;
   rollupKey?: string;
+  modelContextLimit?: number;
   idempotencyKey?: string;
   data?: Record<string, unknown>;
 }): void {
@@ -305,6 +306,7 @@ export function recordSurfaceChange(opts: {
     severity: "info",
     text,
     rollupKey: opts.rollupKey ?? `surface:${opts.surface}`,
+    modelContextLimit: opts.modelContextLimit,
     data: opts.data ?? {
       source: "surface",
       surface: opts.surface,

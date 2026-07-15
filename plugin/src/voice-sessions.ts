@@ -311,6 +311,7 @@ export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
     text: "Voice call started: replies on this session are now spoken aloud.",
     type: "mode-change",
     rollupKey: "voice:call-started",
+    modelContextLimit: 1,
     data: {
       source: "conversation-mode",
       mode: "live-voice",
@@ -346,6 +347,7 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
       "Voice call ended: replies are written text again. The channel-voice speech rules no longer apply.",
     type: "mode-change",
     rollupKey: "voice:call-ended",
+    modelContextLimit: 1,
     data: {
       source: "conversation-mode",
       mode: "live-voice",

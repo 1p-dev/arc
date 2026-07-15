@@ -11,6 +11,10 @@ function systemMessage(params: {
   text: string;
   role?: "user" | "assistant";
   forwardToModel?: boolean;
+  type?: "mode-change" | "system-notice";
+  data?: Record<string, unknown>;
+  rollupKey?: string;
+  modelContextLimit?: number;
 }): AgentMessage {
   const role = params.role ?? "user";
   return {
@@ -19,9 +23,14 @@ function systemMessage(params: {
     timestamp: 1,
     provenance: { kind: "internal_system" },
     openclawSystem: {
-      type: "system-notice",
+      type: params.type ?? "system-notice",
       severity: "info",
       forwardToModel: params.forwardToModel ?? true,
+      ...(params.data ? { data: params.data } : {}),
+      ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+      ...(params.modelContextLimit !== undefined
+        ? { modelContextLimit: params.modelContextLimit }
+        : {}),
     },
   } as unknown as AgentMessage;
 }
@@ -78,6 +87,52 @@ describe("system message model context", () => {
     expect(result?.role).toBe("user");
     expect(result).not.toHaveProperty("api");
     expect(messageText(result!)).toContain("[Response interrupted by user]");
+  });
+
+  it("rolls up only keys that opt into a model context limit", () => {
+    const ordinary = { role: "user", content: "operator message", timestamp: 2 } as AgentMessage;
+
+    const result = finalizeSystemMessagesForModel([
+      systemMessage({ text: "Old configured state", rollupKey: "custom:state" }),
+      systemMessage({ text: "Old audit event", rollupKey: "custom:audit" }),
+      systemMessage({ text: "Unkeyed notice" }),
+      ordinary,
+      systemMessage({
+        text: "Latest configured state",
+        rollupKey: "custom:state",
+        modelContextLimit: 1,
+      }),
+      systemMessage({ text: "Latest audit event", rollupKey: "custom:audit" }),
+    ]);
+    const texts = result.map(messageText);
+
+    expect(result).toHaveLength(5);
+    expect(texts.some((text) => text.includes("Old configured state"))).toBe(false);
+    expect(texts.some((text) => text.includes("Old audit event"))).toBe(true);
+    expect(texts.some((text) => text.includes("Latest audit event"))).toBe(true);
+    expect(texts.some((text) => text.includes("Unkeyed notice"))).toBe(true);
+    expect(texts.some((text) => text.includes("Latest configured state"))).toBe(true);
+    expect(result[2]).toBe(ordinary);
+  });
+
+  it("rolls up existing Speak-back and live-voice keys", () => {
+    const result = finalizeSystemMessagesForModel([
+      systemMessage({ text: "Old Speak-back state", rollupKey: "mode:speak-back" }),
+      systemMessage({ text: "Old voice start", rollupKey: "voice:call-started" }),
+      systemMessage({ text: "Old voice end", rollupKey: "voice:call-ended" }),
+      systemMessage({ text: "Latest Speak-back state", rollupKey: "mode:speak-back" }),
+      systemMessage({ text: "Latest voice start", rollupKey: "voice:call-started" }),
+      systemMessage({ text: "Latest voice end", rollupKey: "voice:call-ended" }),
+    ]);
+    const texts = result.map(messageText);
+
+    expect(result).toHaveLength(3);
+    expect(texts.some((text) => text.includes("Old Speak-back state"))).toBe(false);
+    expect(texts.some((text) => text.includes("Old voice start"))).toBe(false);
+    expect(texts.some((text) => text.includes("Old voice end"))).toBe(false);
+    expect(texts[0]).toContain("Latest Speak-back state");
+    expect(texts[1]).toContain("Latest voice start");
+    expect(texts[2]).toContain("Latest voice end");
   });
 
   it("explains the first surviving message after history limiting", () => {

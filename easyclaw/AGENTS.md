@@ -60,16 +60,18 @@ runtime jiti alias, install paths and state-dir conventions key off it.
   through `appendSystemEntry({ type, text, severity? })` in
   `gateway/system-entry.ts`. They persist as `role: "user"` messages tagged with
   `provenance.kind = "internal_system"`, `openclawSystem` metadata, and a stored
-  `[system]` prefix. Every valid typed entry reaches the model. The wire adapter
-  labels each one `[System message]`; the first visible entry in a session or
-  after a compaction boundary also explains that the operator interface may
-  omit these messages for convenience. The UI may hide them or render selected
-  types through converters. That omission is a presentation choice, not an
-  access-control or secrecy boundary. The legacy `forwardToModel` field remains
-  readable for transcript and plugin compatibility but no longer suppresses an
-  entry. Do not embed this context inside a visible user turn or invent another
-  transcript record type, because either leaks presentation details or breaks
-  the parent chain and compaction.
+  `[system]` prefix. Every valid typed entry reaches the model except superseded
+  keyed entries that explicitly opt into bounded model history with
+  `rollupKey` plus `modelContextLimit`. The wire adapter keeps the newest entries
+  up to that limit and labels each survivor `[System message]`; the first visible
+  entry in a session or after a compaction boundary also explains that the
+  operator interface may omit these messages for convenience. The UI may hide
+  them or render selected types through converters. That omission is a
+  presentation choice, not an access-control or secrecy boundary. The legacy
+  `forwardToModel` field remains readable for transcript and plugin compatibility
+  but no longer suppresses an entry. Do not embed this context inside a visible
+  user turn or invent another transcript record type, because either leaks
+  presentation details or breaks the parent chain and compaction.
 
 ## What changed vs upstream conventions
 

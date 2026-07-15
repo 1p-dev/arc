@@ -42,6 +42,7 @@ describe("normalizeSystemEntryMeta", () => {
       type: "rate-limit",
       forwardToModel: true,
       rollupKey: "anthropic:rate-limit",
+      modelContextLimit: 2,
       data: { httpStatus: 429 },
     });
     expect(meta).toEqual({
@@ -49,8 +50,18 @@ describe("normalizeSystemEntryMeta", () => {
       severity: "info",
       forwardToModel: true,
       rollupKey: "anthropic:rate-limit",
+      modelContextLimit: 2,
       data: { httpStatus: 429 },
     });
+  });
+
+  it("ignores invalid model context limits", () => {
+    expect(
+      normalizeSystemEntryMeta({ type: "mode-change", modelContextLimit: 0 })?.modelContextLimit,
+    ).toBeUndefined();
+    expect(
+      normalizeSystemEntryMeta({ type: "mode-change", modelContextLimit: 1.5 })?.modelContextLimit,
+    ).toBeUndefined();
   });
 
   it("upgrades absent and legacy false flags to the always-visible policy", () => {

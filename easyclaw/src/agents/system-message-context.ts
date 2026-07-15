@@ -6,6 +6,11 @@ export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
   "System messages provide platform context. The operator interface may omit them for convenience. Use their contents normally when relevant.";
 
 const SYSTEM_MESSAGE_TEXT_BLOCK = Symbol("openclaw-system-message-text-block");
+const LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY = new Map<string, number>([
+  ["mode:speak-back", 1],
+  ["voice:call-started", 1],
+  ["voice:call-ended", 1],
+]);
 
 type TextBlock = {
   type: "text";
@@ -95,6 +100,66 @@ function convertSystemMessage(message: AgentMessage): AgentMessage {
   return next as unknown as AgentMessage;
 }
 
+type SystemEntryRollup = {
+  key: string;
+  limit?: number;
+};
+
+function systemEntryRollup(message: AgentMessage): SystemEntryRollup | undefined {
+  const raw = message as unknown as Record<string, unknown>;
+  const meta = normalizeSystemEntryMeta(raw.openclawSystem);
+  if (!meta?.rollupKey) {
+    return undefined;
+  }
+  return {
+    key: meta.rollupKey,
+    limit: meta.modelContextLimit ?? LEGACY_MODEL_CONTEXT_LIMIT_BY_ROLLUP_KEY.get(meta.rollupKey),
+  };
+}
+
+/**
+ * A keyed entry can opt into bounded model history without changing the durable
+ * transcript. The newest explicit limit wins for that key and applies to older
+ * entries too, so enabling the policy also cleans up existing history. The small
+ * built-in map applies the new policy immediately to legacy Speak-back and voice
+ * entries that predate `modelContextLimit`.
+ */
+function rollUpSystemEntries(messages: AgentMessage[]): AgentMessage[] {
+  const groups = new Map<string, { indices: number[]; limit?: number }>();
+  for (let index = 0; index < messages.length; index += 1) {
+    const rollup = systemEntryRollup(messages[index]!);
+    if (!rollup) {
+      continue;
+    }
+    const group = groups.get(rollup.key) ?? { indices: [] };
+    group.indices.push(index);
+    if (rollup.limit !== undefined) {
+      group.limit = rollup.limit;
+    }
+    groups.set(rollup.key, group);
+  }
+
+  const firstRetainedIndexByKey = new Map<string, number>();
+  for (const [key, group] of groups) {
+    if (group.limit === undefined || group.indices.length <= group.limit) {
+      continue;
+    }
+    firstRetainedIndexByKey.set(key, group.indices[group.indices.length - group.limit]!);
+  }
+  if (firstRetainedIndexByKey.size === 0) {
+    return messages;
+  }
+
+  return messages.filter((message, index) => {
+    const rollup = systemEntryRollup(message);
+    if (!rollup) {
+      return true;
+    }
+    const firstRetained = firstRetainedIndexByKey.get(rollup.key);
+    return firstRetained === undefined || index >= firstRetained;
+  });
+}
+
 function applySystemMessageExplanations(
   messages: AgentMessage[],
   removeMarkers: boolean,
@@ -146,13 +211,15 @@ function applySystemMessageExplanations(
 }
 
 /**
- * Convert every typed transcript system entry into model-facing user context.
- * The marker stays on text blocks while history validation and limiting run so
- * the first surviving entry can receive the explanation at the provider seam.
+ * Convert typed transcript system entries into model-facing user context.
+ * Superseded opt-in keyed entries are rolled up first. The marker stays on text
+ * blocks while history validation and limiting run so the first surviving entry
+ * can receive the explanation at the provider seam.
  */
 export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMessage[] {
+  const rolledUp = rollUpSystemEntries(messages);
   let touched = false;
-  const converted = messages.map((message) => {
+  const converted = rolledUp.map((message) => {
     const raw = message as unknown as Record<string, unknown>;
     if (!normalizeSystemEntryMeta(raw.openclawSystem)) {
       return message;
@@ -160,7 +227,7 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
     touched = true;
     return convertSystemMessage(message);
   });
-  return applySystemMessageExplanations(touched ? converted : messages, false);
+  return applySystemMessageExplanations(touched ? converted : rolledUp, false);
 }
 
 /**

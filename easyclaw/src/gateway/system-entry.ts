@@ -93,8 +93,9 @@ export type AppendSystemEntryResult = {
  * stay consistent.
  *
  * Stored as a `role: "user"` message with `internal_system` provenance and the
- * typed `openclawSystem` metadata. Every entry reaches the model as labelled
- * user-role context in transcript order; UI visibility is independent.
+ * typed `openclawSystem` metadata. Entries reach the model as labelled user-role
+ * context in transcript order unless a keyed group explicitly opts into bounded
+ * model history; UI visibility and durable storage are independent.
  *
  * No-ops (returning ok:false) when the session has no resolvable transcript on
  * disk yet -- a stray system event should not fabricate an empty conversation.
@@ -105,6 +106,7 @@ export function appendSystemEntry(params: {
   text: string;
   severity?: SystemSeverity;
   rollupKey?: string;
+  modelContextLimit?: number;
   data?: Record<string, unknown>;
   idempotencyKey?: string;
   now?: number;
@@ -147,6 +149,9 @@ export function appendSystemEntry(params: {
     severity: params.severity ?? "info",
     forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
     ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+    ...(params.modelContextLimit !== undefined
+      ? { modelContextLimit: params.modelContextLimit }
+      : {}),
     ...(params.data ? { data: params.data } : {}),
   };
 

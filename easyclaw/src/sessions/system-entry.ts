@@ -17,8 +17,10 @@ import type { AgentMessage } from "@mariozechner/pi-agent-core";
  *   - `openclawSystem: SystemEntryMeta` -- the typed metadata below.
  *
  * The stored text lives in the message content (prefixed with
- * SYSTEM_EVENT_TEXT_PREFIX). The model adapter rewrites every entry as labelled
- * user-role context, in transcript order, as it happened.
+ * SYSTEM_EVENT_TEXT_PREFIX). The model adapter rewrites entries as labelled
+ * user-role context in transcript order. Selected keyed entries can opt into a
+ * bounded model-context history while every occurrence remains durable in the
+ * transcript.
  *
  * This module is pure (no IO): types, compatibility policy, and validation.
  * The writer lives in `gateway/system-entry.ts`; the reader surfaces the meta
@@ -67,15 +69,20 @@ export type SystemEntryMeta = {
   severity: SystemSeverity;
   /**
    * Legacy forwarding flag retained for transcript and plugin compatibility.
-   * Typed system entries now always reach the model, including old records that
-   * stored this as false.
+   * It never suppresses an entry, including old records that stored this as
+   * false. The model adapter may separately roll up superseded keyed entries.
    */
   forwardToModel: boolean;
   /**
-   * Grouping key for related events (e.g. "anthropic:rate-limit"). Recorded for
-   * future aggregation; not consumed in v1.
+   * Grouping key for related events (e.g. "anthropic:rate-limit"). This does not
+   * activate model-context rollup by itself; `modelContextLimit` is the opt-in.
    */
   rollupKey?: string;
+  /**
+   * Maximum number of entries with this `rollupKey` to include in model context.
+   * The durable transcript is never rewritten. Must be a positive safe integer.
+   */
+  modelContextLimit?: number;
   /**
    * Open key-value store for miscellaneous per-event context: provider, model,
    * httpStatus, retryAfter, rawError, fallbackTo, counts, etc. Deliberately
@@ -132,6 +139,7 @@ export function buildSystemEntryMessage(params: {
   text: string;
   severity?: SystemSeverity;
   rollupKey?: string;
+  modelContextLimit?: number;
   data?: Record<string, unknown>;
   idempotencyKey?: string;
   now?: number;
@@ -141,6 +149,9 @@ export function buildSystemEntryMessage(params: {
     severity: params.severity ?? "info",
     forwardToModel: systemForwardingPolicy(params.type).forwardToModel,
     ...(params.rollupKey ? { rollupKey: params.rollupKey } : {}),
+    ...(params.modelContextLimit !== undefined
+      ? { modelContextLimit: params.modelContextLimit }
+      : {}),
     ...(params.data ? { data: params.data } : {}),
   };
   return {
@@ -171,6 +182,10 @@ function normalizeOptionalString(value: unknown): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+function normalizeModelContextLimit(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
 /**
  * Validate and normalize a raw `openclawSystem` value read off a transcript
  * message. Returns undefined if it is not a well-formed system entry, so an
@@ -190,13 +205,15 @@ export function normalizeSystemEntryMeta(value: unknown): SystemEntryMeta | unde
     record.data && typeof record.data === "object" && !Array.isArray(record.data)
       ? (record.data as Record<string, unknown>)
       : undefined;
+  const modelContextLimit = normalizeModelContextLimit(record.modelContextLimit);
   return {
     type: record.type,
     severity,
-    // Old transcripts can contain false. The current invariant deliberately
-    // upgrades those records at read time so every typed entry reaches the agent.
+    // Old transcripts can contain false. Upgrade those records at read time so
+    // the forwarding flag never suppresses an entry; keyed rollup is separate.
     forwardToModel: true,
     rollupKey: normalizeOptionalString(record.rollupKey),
+    ...(modelContextLimit !== undefined ? { modelContextLimit } : {}),
     ...(data ? { data } : {}),
   };
 }

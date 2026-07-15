@@ -139,6 +139,7 @@ function appendModeEntry(record: ActiveModeRecord, enabled: boolean): AppendSyst
     severity: "info",
     text: modeEntryText(enabled),
     rollupKey: `mode:${SPEAK_BACK_MODE}`,
+    modelContextLimit: 1,
     data: {
       source: "conversation-mode",
       mode: SPEAK_BACK_MODE,
