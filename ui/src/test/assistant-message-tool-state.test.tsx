@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMessage";
@@ -9,14 +9,30 @@ import { AssistantMessage } from "@/components/assistant-ui/thread/AssistantMess
 const testState = vi.hoisted(() => ({
   message: null as Record<string, unknown> | null,
   threadIsRunning: true,
+  listeners: new Set<() => void>(),
+  emitMessageChange() {
+    for (const listener of this.listeners) listener();
+  },
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  },
 }));
 
-vi.mock("@assistant-ui/react", () => ({
-  MessagePrimitive: {
-    Root: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  },
-  useMessage: () => testState.message,
-}));
+vi.mock("@assistant-ui/react", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    MessagePrimitive: {
+      Root: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+    },
+    useMessage: () => useSyncExternalStore(
+      testState.subscribe.bind(testState),
+      () => testState.message,
+    ),
+  };
+});
 
 vi.mock("@assistant-ui/store", () => ({
   useAuiState: (selector: (state: { thread: { isRunning: boolean } }) => unknown) =>
@@ -126,5 +142,57 @@ describe("assistant tool activity hand-off", () => {
     expect(screen.getByRole("status", { name: "Thinking", hidden: true })).toBeInTheDocument();
     expect(screen.queryByText(/waiting for model/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/waiting for model/i)).not.toBeInTheDocument();
+  });
+
+  it("keeps voice transcript and activity nodes mounted when the player is inserted", () => {
+    const spokenText = "A short spoken answer.";
+    testState.message = {
+      content: [
+        { type: "text", text: spokenText },
+        {
+          type: "tool-call",
+          toolCallId: "audio-say-1",
+          toolName: "audio_say",
+          args: { text: spokenText },
+        },
+      ],
+      createdAt: new Date("2026-07-15T10:00:00Z"),
+      isLast: true,
+      status: { type: "running" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    const transcript = screen.getByText(spokenText);
+    const activity = screen.getByTestId("activity-group");
+
+    act(() => {
+      testState.message = {
+        ...testState.message,
+        content: [
+          {
+            type: "tool-call",
+            toolCallId: "audio-say-1",
+            toolName: "audio_say",
+            args: { text: spokenText },
+            result: "ok",
+          },
+          {
+            type: "text",
+            text: '<audio data-audio-say-result="1" src="workspace://voice/audio/reply.mp3"></audio>',
+          },
+          { type: "text", text: spokenText },
+        ],
+      };
+      testState.emitMessageChange();
+    });
+
+    expect(screen.getByText(spokenText)).toBe(transcript);
+    expect(screen.getByTestId("activity-group")).toBe(activity);
   });
 });

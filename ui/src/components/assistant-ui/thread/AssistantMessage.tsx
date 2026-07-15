@@ -48,21 +48,38 @@ function useMessageSegments(message: MessageState) {
   const content = Array.isArray(message.content) ? message.content : [];
 
   type Segment =
-    | { kind: "text"; texts: Array<{ text: string }> }
-    | { kind: "activity"; parts: ActivityPart[] }
-    | { kind: "media"; parts: UserContentPart[] }
-    | { kind: "todo"; result: unknown; isRunning: boolean }
-    | { kind: "user-prompt"; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean };
+    | { kind: "text"; key: string; text: string }
+    | { kind: "activity"; key: string; parts: ActivityPart[] }
+    | { kind: "media"; key: string; parts: UserContentPart[] }
+    | { kind: "todo"; key: string; result: unknown; isRunning: boolean }
+    | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean };
 
   const segments: Segment[] = [];
+  let proseTextIndex = 0;
+  let activityIndex = 0;
+  let mediaIndex = 0;
+  let todoIndex = 0;
+  let promptIndex = 0;
+  const audioSourceOccurrences = new Map<string, number>();
 
   for (const part of content) {
     if (part.type === "text" && part.text.length > 0) {
-      const last = segments[segments.length - 1];
-      if (last?.kind === "text") {
-        last.texts.push({ text: part.text });
+      const audioSource = audioSayResultSource(part.text);
+      if (audioSource) {
+        const occurrence = audioSourceOccurrences.get(audioSource) ?? 0;
+        audioSourceOccurrences.set(audioSource, occurrence + 1);
+        segments.push({
+          kind: "text",
+          key: `audio-say:${audioSource}:${occurrence}`,
+          text: part.text,
+        });
       } else {
-        segments.push({ kind: "text", texts: [{ text: part.text }] });
+        // Key prose independently from generated player markup. The live
+        // overlay can present text before a tool while the durable transcript
+        // later presents tool, player, then the same text. A visual-position
+        // key remounts that text on every hand-off; its prose ordinal does not.
+        segments.push({ kind: "text", key: `text:${proseTextIndex}`, text: part.text });
+        proseTextIndex += 1;
       }
     } else if (
       (part.type === "image" && typeof part.image === "string") ||
@@ -73,23 +90,32 @@ function useMessageSegments(message: MessageState) {
       if (last?.kind === "media") {
         last.parts.push(part as UserContentPart);
       } else {
-        segments.push({ kind: "media", parts: [part as UserContentPart] });
+        segments.push({
+          kind: "media",
+          key: `media:${mediaIndex}`,
+          parts: [part as UserContentPart],
+        });
+        mediaIndex += 1;
       }
     } else if (part.type === "tool-call" && part.toolName === "user_prompt") {
       // user_prompt tool calls get their own segment for inline form rendering
       segments.push({
         kind: "user-prompt",
+        key: `user-prompt:${part.toolCallId ?? promptIndex}`,
         toolCallId: part.toolCallId,
         args: (part.args ?? {}) as Record<string, unknown>,
         result: part.result,
         isRunning: part.result === undefined && !part.isError && isRunning,
       });
+      promptIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "todo") {
       segments.push({
         kind: "todo",
+        key: `todo:${part.toolCallId ?? todoIndex}`,
         result: part.result,
         isRunning: part.result === undefined && !part.isError && isRunning,
       });
+      todoIndex += 1;
     } else if (part.type === "tool-call") {
       const actPart: ActivityPart = {
         type: "tool-call",
@@ -104,7 +130,12 @@ function useMessageSegments(message: MessageState) {
       if (last?.kind === "activity") {
         last.parts.push(actPart);
       } else {
-        segments.push({ kind: "activity", parts: [actPart] });
+        segments.push({
+          kind: "activity",
+          key: `activity:${activityIndex}`,
+          parts: [actPart],
+        });
+        activityIndex += 1;
       }
     } else if (part.type === "reasoning" && part.text) {
       const actPart: ActivityPart = {
@@ -116,7 +147,12 @@ function useMessageSegments(message: MessageState) {
       if (last?.kind === "activity") {
         last.parts.push(actPart);
       } else {
-        segments.push({ kind: "activity", parts: [actPart] });
+        segments.push({
+          kind: "activity",
+          key: `activity:${activityIndex}`,
+          parts: [actPart],
+        });
+        activityIndex += 1;
       }
     }
   }
@@ -125,6 +161,14 @@ function useMessageSegments(message: MessageState) {
 }
 
 const MODEL_DIRECTIVE_ACK_RE = /^Model (set to|reset to default)\s.+\.\s*$/;
+const AUDIO_SAY_RESULT_TAG_RE = /<audio\b[^>]*\sdata-audio-say-result(?:\s*=|(?=[\s/>]))/i;
+const AUDIO_SOURCE_ATTRIBUTE_RE = /\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
+
+function audioSayResultSource(text: string): string | null {
+  if (!AUDIO_SAY_RESULT_TAG_RE.test(text)) return null;
+  const match = AUDIO_SOURCE_ATTRIBUTE_RE.exec(text);
+  return match?.[1] ?? match?.[2] ?? match?.[3] ?? "pending";
+}
 
 export const AssistantMessage = memo(function AssistantMessage() {
   const message = useMessage();
@@ -175,8 +219,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const isCompacting =
     segments.length === 1 &&
     segments[0].kind === "text" &&
-    segments[0].texts.length === 1 &&
-    segments[0].texts[0].text.trim() === OC_COMPACTING_SENTINEL;
+    segments[0].text.trim() === OC_COMPACTING_SENTINEL;
 
   const isLast = message.isLast;
   // Gate on hasAnyContent so a stale artifactStreaming=true from the previous
@@ -187,8 +230,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
   const teamChat = customMeta?.teamChat as UiTeamChatRecord | undefined;
   const teamChatText = teamChat
     ? segments
-        .flatMap((segment) => (segment.kind === "text" ? segment.texts : []))
-        .map((part) => part.text)
+        .flatMap((segment) => (segment.kind === "text" ? [segment.text] : []))
         .join("\n")
         .trim()
     : "";
@@ -258,14 +300,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
             <CompactionRunningIndicator />
           ) : (
             <>
-              {segments.map((seg, i) => {
+              {segments.map((seg) => {
                 if (seg.kind === "text") {
-                  return seg.texts.map((t, j) => (
-                    <SmartText
-                      key={`t-${i}-${j}`}
-                      text={t.text}
-                    />
-                  ));
+                  return <SmartText key={seg.key} text={seg.text} />;
                 }
                 if (seg.kind === "activity") {
                   const anyRunning = seg.parts.some((p) => p.isRunning);
@@ -280,7 +317,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                     return parsed ? [parsed] : [];
                   });
                   return (
-                    <Fragment key={`a-${i}`}>
+                    <Fragment key={seg.key}>
                       <ActivityGroup
                         parts={seg.parts}
                         isActive={anyRunning}
@@ -289,7 +326,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                       />
                       {teammateReplies.map((r, j) => (
                         <TeamChatMessageCard
-                          key={`a-${i}-reply-${j}`}
+                          key={`${seg.key}-reply-${j}`}
                           embedded
                           sourceSessionKey={r.sessionKey}
                           text={r.reply}
@@ -301,7 +338,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                 if (seg.kind === "user-prompt") {
                   return (
                     <UserPromptCardWrapper
-                      key={`up-${i}`}
+                      key={seg.key}
                       args={seg.args}
                       toolCallId={seg.toolCallId}
                       result={seg.result}
@@ -311,17 +348,17 @@ export const AssistantMessage = memo(function AssistantMessage() {
                   );
                 }
                 if (seg.kind === "todo") {
-                  return <TodoCard key={`todo-${i}`} result={seg.result} isRunning={seg.isRunning} />;
+                  return <TodoCard key={seg.key} result={seg.result} isRunning={seg.isRunning} />;
                 }
                 if (seg.kind === "media") {
                   const fileParts = extractFileParts(seg.parts);
                   const imageParts = extractImageParts(seg.parts);
                   const audioUrls = extractAudioParts(seg.parts);
                   return (
-                    <div key={`m-${i}`} className="my-2 space-y-2">
+                    <div key={seg.key} className="my-2 space-y-2">
                       {fileParts.map((part, index) => (
                         <UserFilePart
-                          key={`file-${i}-${index}-${part.filename ?? "attachment"}`}
+                          key={`file-${seg.key}-${index}-${part.filename ?? "attachment"}`}
                           data={part.data}
                           filename={part.filename}
                           mimeType={part.mimeType}
@@ -331,7 +368,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                       ))}
                       {imageParts.map((part, index) => (
                         <UserImagePart
-                          key={`image-${i}-${index}-${part.filename ?? "image"}`}
+                          key={`image-${seg.key}-${index}-${part.filename ?? "image"}`}
                           image={part.image}
                           filename={part.filename}
                           mimeType={part.mimeType}
@@ -340,7 +377,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
                         />
                       ))}
                       {audioUrls.map((url, index) => (
-                        <AudioMessagePart key={`audio-${i}-${index}`} url={url} />
+                        <AudioMessagePart key={`audio-${seg.key}-${index}`} url={url} />
                       ))}
                     </div>
                   );

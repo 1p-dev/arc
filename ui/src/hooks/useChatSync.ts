@@ -1256,6 +1256,7 @@ function appendClientIdMarker(text: string, clientId: string): string {
 function buildStreamingMessage(
   text: string,
   tools: ActiveTool[],
+  createdAt = new Date(),
 ): RawChatMessage {
   const blocks: ChatContentBlock[] = [];
 
@@ -1287,7 +1288,7 @@ function buildStreamingMessage(
   return {
     role: "assistant",
     content: blocks,
-    createdAt: new Date(),
+    createdAt,
   };
 }
 
@@ -3199,7 +3200,17 @@ export function useChatSync(
     last.toolCount = toolCount;
     last.toolsDone = toolsDone;
 
-    setStreamingMessage(buildStreamingMessage(effectiveText, streamToolsRef.current));
+    // One visual reply must keep one arrival timestamp. Tool start/result
+    // events rebuild the overlay, but treating each rebuild as newly created
+    // re-arms message/avatar entrance animations whenever assistant-ui has to
+    // reconcile the live overlay with a durable transcript row.
+    setStreamingMessage((previous) =>
+      buildStreamingMessage(
+        effectiveText,
+        streamToolsRef.current,
+        previous?.createdAt,
+      ),
+    );
   }, []);
 
   // Animation loop: progressively reveal characters from streamTextRef

@@ -649,6 +649,61 @@ describe("useChatSync", () => {
     });
   });
 
+  it("keeps one arrival timestamp while a streaming tool reply changes", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:stable-streaming-arrival";
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "lifecycle",
+        data: { phase: "start" },
+      });
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "start",
+          name: "audio_say",
+          toolCallId: "stable-audio-tool",
+          args: { text: "A short spoken answer." },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("stable-audio-tool");
+    });
+    const createdAt = result.current.messages.at(-1)?.createdAt;
+    expect(createdAt).toBeInstanceOf(Date);
+
+    act(() => {
+      gateway.emit("agent", {
+        sessionKey,
+        runId: "active-run",
+        stream: "tool",
+        data: {
+          phase: "result",
+          name: "audio_say",
+          toolCallId: "stable-audio-tool",
+          result: "voice/audio/reply.mp3",
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(JSON.stringify(result.current.messages)).toContain("voice/audio/reply.mp3");
+    });
+    expect(result.current.messages.at(-1)?.createdAt).toBe(createdAt);
+  });
+
   it("marks a live tool complete even when its result has no payload", async () => {
     const gateway = new MockGatewayClient();
     const sessionKey = "agent:test:aa:empty-tool-result";
