@@ -13,12 +13,21 @@ import { CompactionDivider } from "@/components/chat/CompactionDivider";
 import { EffortSwitchDivider, ModelSwitchDivider } from "@/components/chat/ModelSwitchDivider";
 import { SystemNoticeCard } from "./cards";
 import { HiddenSystemNoticesContext } from "./contexts";
+import type { UiSystemTimelineEntry } from "@/lib/message-converter";
 
-export const SystemMessage = memo(function SystemMessage() {
-  const message = useMessage();
+type SystemEntryRendererProps = {
+  content: unknown;
+  createdAt?: Date;
+  custom?: Record<string, unknown>;
+};
+
+const SystemEntryRenderer = memo(function SystemEntryRenderer({
+  content,
+  createdAt,
+  custom,
+}: SystemEntryRendererProps) {
   const hiddenNotices = useContext(HiddenSystemNoticesContext);
-  const [animateEntrance] = useState(() => avatarPopClass(message.createdAt) !== "");
-  const custom = message.metadata?.custom as Record<string, unknown> | undefined;
+  const [animateEntrance] = useState(() => avatarPopClass(createdAt) !== "");
   const compaction = custom?.compaction as { id?: string } | undefined;
 
   if (compaction) {
@@ -59,13 +68,23 @@ export const SystemMessage = memo(function SystemMessage() {
         return null;
       }
     }
-    const raw = Array.isArray(message.content)
-      ? message.content
-          .filter((p): p is { type: "text"; text: string } => p.type === "text")
+    const raw = Array.isArray(content)
+      ? content
+          .filter(
+            (part): part is { type: "text"; text: string } =>
+              Boolean(
+                part &&
+                typeof part === "object" &&
+                "type" in part &&
+                part.type === "text" &&
+                "text" in part &&
+                typeof part.text === "string",
+              ),
+          )
           .map((p) => p.text)
           .join("")
-      : typeof message.content === "string"
-        ? message.content
+      : typeof content === "string"
+        ? content
         : "";
     // [e:INSTRUCTIONS] ... [/e:INSTRUCTIONS] blocks are model-facing only
     // (e.g. the call-started entry's skills_load directive) -- strip them
@@ -78,4 +97,38 @@ export const SystemMessage = memo(function SystemMessage() {
     return <SystemNoticeCard system={system} text={text} />;
   }
   return null;
+});
+
+export const SystemMessage = memo(function SystemMessage() {
+  const message = useMessage();
+  return (
+    <SystemEntryRenderer
+      content={message.content}
+      createdAt={message.createdAt}
+      custom={message.metadata?.custom as Record<string, unknown> | undefined}
+    />
+  );
+});
+
+/** Render system markers folded onto the current stable user/assistant row.
+ * Each entry retains its own key, timestamp and entrance animation while the
+ * containing assistant-ui message never changes position in the runtime list. */
+export const InlineSystemTimeline = memo(function InlineSystemTimeline() {
+  const message = useMessage();
+  const timeline = (message.metadata?.custom as { timelineAfter?: UiSystemTimelineEntry[] } | undefined)
+    ?.timelineAfter;
+  if (!timeline?.length) return null;
+
+  return (
+    <>
+      {timeline.map((entry) => (
+        <SystemEntryRenderer
+          key={entry.id}
+          content={entry.content}
+          createdAt={entry.createdAt}
+          custom={entry.custom}
+        />
+      ))}
+    </>
+  );
 });

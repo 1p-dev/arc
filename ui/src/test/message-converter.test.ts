@@ -4,6 +4,7 @@ import {
   extractSeedMeta,
   mapRawChatMessages,
   type RawChatMessage,
+  type UiSystemTimelineEntry,
 } from "@/lib/message-converter";
 
 const scheduledToolsLoadResult = JSON.stringify({
@@ -145,10 +146,10 @@ describe("message-converter tools_load continuation grouping", () => {
       messageId: "model-change",
       transcriptSeqs: [15],
     });
-    expect(convertToThreadMessages(withSystem).map((message) => message.role)).toEqual([
-      "assistant",
-      "system",
-      "assistant",
+    const converted = convertToThreadMessages(withSystem);
+    expect(converted.map((message) => message.role)).toEqual(["assistant", "assistant"]);
+    expect(converted[0].metadata?.custom?.timelineAfter).toMatchObject([
+      { custom: { modelChange: { provider: "anthropic", modelId: "claude-opus" } } },
     ]);
   });
 });
@@ -448,9 +449,22 @@ describe("message-converter in-place updates", () => {
       },
     ]);
 
+    // The first row receives the divider metadata, so its value updates, but
+    // its assistant-ui key stays fixed and the later reply keeps its own key.
+    // React therefore updates one row without remounting anything below it.
     expect(afterSwap[0].id).toBe(beforeSwap[0].id);
-    expect(afterSwap[0]).toBe(beforeSwap[0]);
-    expect(afterSwap.map((message) => message.role)).toEqual(["assistant", "system", "assistant"]);
+    expect(afterSwap[0]).not.toBe(beforeSwap[0]);
+    expect(afterSwap.map((message) => message.role)).toEqual(["assistant", "assistant"]);
+    expect(afterSwap.map((message) => message.id)).toEqual([
+      "msg-seq-7020",
+      "msg-seq-7022",
+    ]);
+    expect(afterSwap[0].metadata?.custom?.timelineAfter).toMatchObject([
+      {
+        id: "msg-seq-7021",
+        custom: { modelChange: { provider: "anthropic", modelId: "claude-opus" } },
+      },
+    ]);
   });
 });
 
@@ -648,8 +662,8 @@ describe("message-converter compaction handling", () => {
       },
     ]);
 
-    expect(out).toHaveLength(3);
-    expect(out[2].metadata?.custom).toMatchObject({
+    expect(out).toHaveLength(2);
+    expect(out[1].metadata?.custom).toMatchObject({
       usageAccounting: {
         version: 1,
         epoch: 1,
@@ -658,7 +672,7 @@ describe("message-converter compaction handling", () => {
     });
   });
 
-  it("routes a compaction marker to a system divider item carrying the entry id", () => {
+  it("folds a compaction divider onto the preceding stable row", () => {
     const msgs: RawChatMessage[] = [
       { role: "user", content: "hello", messageId: "u1", transcriptSeqs: [1] },
       {
@@ -673,15 +687,21 @@ describe("message-converter compaction handling", () => {
 
     const out = convertToThreadMessages(msgs);
 
-    const divider = out.find((m) => m.role === "system");
-    expect(divider).toBeDefined();
-    const custom = divider!.metadata?.custom as { compaction?: { id?: string } } | undefined;
-    expect(custom?.compaction?.id).toBe("comp-abc");
+    expect(out.map((message) => message.role)).toEqual(["user", "assistant"]);
+    const timeline = out[0].metadata?.custom?.timelineAfter as
+      | UiSystemTimelineEntry[]
+      | undefined;
+    expect(timeline).toHaveLength(1);
+    expect(timeline?.[0]).toMatchObject({
+      id: "msg-seq-2",
+      custom: { compaction: { id: "comp-abc" } },
+    });
     // The divider renders its own UI; the text content is intentionally empty.
-    expect(divider!.content).toBe("");
+    expect(timeline?.[0].content).toBe("");
     // It must not collapse the surrounding user/assistant turns.
     expect(out.some((m) => m.role === "user")).toBe(true);
     expect(out.some((m) => m.role === "assistant")).toBe(true);
+    expect(convertToThreadMessages(msgs)).toBe(out);
   });
 
   it("still renders a plain (non-compaction) system message as text", () => {
@@ -701,10 +721,15 @@ describe("message-converter compaction handling", () => {
       { role: "assistant", content: "mid", messageId: "am", transcriptSeqs: [5] },
       { role: "system", content: "Compaction", compaction: { id: "c2" }, messageId: "c2", transcriptSeqs: [6] },
     ]);
-    const ids = out
-      .filter((m) => m.role === "system")
-      .map((m) => (m.metadata?.custom as { compaction?: { id?: string } } | undefined)?.compaction?.id);
-    expect(ids).toEqual(["c1", "c2"]);
+    const leading = out[0].metadata?.custom as { compaction?: { id?: string } } | undefined;
+    const trailing = out[1].metadata?.custom?.timelineAfter as
+      | UiSystemTimelineEntry[]
+      | undefined;
+    expect(leading?.compaction?.id).toBe("c1");
+    expect(trailing?.[0]).toMatchObject({
+      id: "msg-seq-6",
+      custom: { compaction: { id: "c2" } },
+    });
   });
 });
 
@@ -840,6 +865,29 @@ describe("message-converter team-chat identity", () => {
 });
 
 describe("message-converter system entries", () => {
+  it("folds a visible system card without shifting the following message id", () => {
+    const out = convertToThreadMessages([
+      { role: "user", content: "Start", messageId: "u-card", transcriptSeqs: [70] },
+      {
+        role: "user",
+        content: "[system] Gateway restarted.",
+        messageId: "system-card",
+        transcriptSeqs: [71],
+        system: { type: "gateway-restarted", severity: "info" },
+      },
+      { role: "assistant", content: "Back online", messageId: "a-card", transcriptSeqs: [72] },
+    ]);
+
+    expect(out.map((message) => message.id)).toEqual(["msg-seq-70", "msg-seq-72"]);
+    expect(out[0].metadata?.custom?.timelineAfter).toMatchObject([
+      {
+        id: "msg-seq-71",
+        content: "Gateway restarted.",
+        custom: { system: { type: "gateway-restarted", severity: "info" } },
+      },
+    ]);
+  });
+
   it("routes a system-notice to the system slot from the raw openclawSystem field (no __openclaw.kind)", () => {
     // The paged history reader (chat.history.page) and the live broadcasters
     // attach only {id,seq} and never lift kind:"system" -- but they preserve the

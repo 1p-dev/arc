@@ -21,7 +21,7 @@ import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
-import { SystemMessage } from "./SystemMessage";
+import { InlineSystemTimeline, SystemMessage } from "./SystemMessage";
 import {
   attachThreadNavigationGestureForwarding,
   deriveThreadNavigationVisibility,
@@ -54,6 +54,26 @@ function withBounceIn(Comp: ComponentType): ComponentType {
 }
 const BounceUserMessage = withBounceIn(UserMessage);
 const BounceAssistantMessage = withBounceIn(AssistantMessage);
+
+/** Keep the folded system timeline as a DOM sibling of the message bubble so
+ * it occupies the same visual position as the former standalone system row. */
+function UserMessageRow() {
+  return (
+    <>
+      <BounceUserMessage />
+      <InlineSystemTimeline />
+    </>
+  );
+}
+
+function AssistantMessageRow() {
+  return (
+    <>
+      <BounceAssistantMessage />
+      <InlineSystemTimeline />
+    </>
+  );
+}
 
 // How close to the bottom (in px) keeps the thread auto-following new content.
 // assistant-ui's own autoScroll only re-pins within 1px of the bottom (far too
@@ -919,8 +939,8 @@ const Thread = ({
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} />
         <ThreadPrimitive.Messages
           components={{
-            UserMessage: BounceUserMessage,
-            AssistantMessage: BounceAssistantMessage,
+            UserMessage: UserMessageRow,
+            AssistantMessage: AssistantMessageRow,
             SystemMessage,
           }}
         />

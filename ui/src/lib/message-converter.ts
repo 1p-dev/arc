@@ -721,6 +721,17 @@ export type ThreadMessageLike = {
   };
 };
 
+/** A visible system timeline marker rendered beside a stable user/assistant
+ * row instead of occupying its own assistant-ui message slot. Keeping these
+ * markers out of the runtime list prevents every later index-keyed row from
+ * remounting when a model switch or system notice arrives mid-stream. */
+export type UiSystemTimelineEntry = {
+  readonly id: string;
+  readonly content: ThreadMessageLike["content"];
+  readonly createdAt?: Date;
+  readonly custom?: Record<string, unknown>;
+};
+
 // ---------------------------------------------------------------------------
 // Conversion
 // ---------------------------------------------------------------------------
@@ -1214,7 +1225,16 @@ function stableMessageId(msg: RawChatMessage, index: number): string {
 }
 
 /** Convert a single raw gateway message to a ThreadMessageLike. */
-function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike | null {
+type RawSystemTimelineEntry = {
+  message: RawChatMessage;
+  sourceIndex: number;
+};
+
+function convertMessage(
+  msg: RawChatMessage,
+  index: number,
+  timelineAfter: readonly RawSystemTimelineEntry[] = [],
+): ThreadMessageLike | null {
   const role = msg.role;
   if (role !== "user" && role !== "assistant" && role !== "system") return null;
 
@@ -1264,6 +1284,19 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
     return { role, content: text, id, createdAt, metadata };
   }
 
+  const convertedTimeline = timelineAfter.length > 0
+    ? timelineAfter.flatMap(({ message, sourceIndex }): UiSystemTimelineEntry[] => {
+        const converted = convertMessage(message, sourceIndex);
+        if (converted?.role !== "system" || !converted.id) return [];
+        return [{
+          id: converted.id,
+          content: converted.content,
+          createdAt: converted.createdAt,
+          custom: converted.metadata?.custom,
+        }];
+      })
+    : undefined;
+
   // User messages: preserve text and image parts
   if (role === "user") {
     const userCustom: Record<string, unknown> = {};
@@ -1271,6 +1304,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
     if (msg.interSession) userCustom.interSession = msg.interSession;
     if (msg.teamChat) userCustom.teamChat = msg.teamChat;
     if (msg.voiceTranscriptionPending) userCustom.voiceTranscriptionPending = true;
+    if (convertedTimeline?.length) userCustom.timelineAfter = convertedTimeline;
     const metadata = Object.keys(userCustom).length > 0 ? { custom: userCustom } : undefined;
     if (typeof msg.content === "string") {
       if (!msg.content) return null;
@@ -1335,6 +1369,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   if (msg.usageAccounting) custom.usageAccounting = msg.usageAccounting;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
   if (seqs?.length) custom.transcriptSeqs = seqs;
+  if (convertedTimeline?.length) custom.timelineAfter = convertedTimeline;
   const metadata = Object.keys(custom).length > 0 ? { custom } : undefined;
 
   if (typeof msg.content === "string") {
@@ -1417,7 +1452,10 @@ const CACHE_GC_THRESHOLD = 500;
  *  visible as every audio bubble reloading on every parent re-render. */
 let prevOutput: ThreadMessageLike[] = [];
 
-function fingerprint(msg: RawChatMessage): string {
+function fingerprint(
+  msg: RawChatMessage,
+  timelineAfter: readonly RawSystemTimelineEntry[] = [],
+): string {
   const role = msg.role;
   // Row identity participates so a cache entry can never be served for a
   // DIFFERENT row that happens to occupy the same id slot (seq-less rows
@@ -1439,7 +1477,22 @@ function fingerprint(msg: RawChatMessage): string {
   const usageAccounting = msg.usageAccounting
     ? `${msg.usageAccounting.version},${msg.usageAccounting.epoch},${msg.usageAccounting.sinceCompaction.input},${msg.usageAccounting.sinceCompaction.output},${msg.usageAccounting.sinceCompaction.cacheRead},${msg.usageAccounting.sinceCompaction.cacheWrite}`
     : "";
-  if (msg.compaction) return `compaction:${msg.compaction.id ?? ts}`;
+  const systemSig = msg.compaction
+    ? `compaction:${msg.compaction.id ?? ts}`
+    : msg.modelChange
+      ? `model:${msg.modelChange.provider ?? ""}/${msg.modelChange.modelId ?? ""}:${msg.modelChange.credentialType ?? ""}:${msg.modelChange.thinkingLevel ?? ""}`
+      : msg.thinkingChange
+        ? `effort:${msg.thinkingChange.level ?? ""}`
+        : msg.system
+          ? `system:${msg.system.type}:${msg.system.severity}:${msg.system.rollupKey ?? ""}:${JSON.stringify(msg.system.data ?? {})}`
+          : "";
+  const timelineSig = timelineAfter.length > 0
+    ? timelineAfter
+        .map(({ message, sourceIndex }) =>
+          `${stableMessageId(message, sourceIndex)}=${fingerprint(message)}`,
+        )
+        .join(";")
+    : "";
   let contentSig: string;
   if (typeof msg.content === "string") {
     contentSig = `s${msg.content.length}`;
@@ -1467,7 +1520,49 @@ function fingerprint(msg: RawChatMessage): string {
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${team}${provider}/${model}:${usage}:${usageAccounting}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${team}${provider}/${model}:${usage}:${usageAccounting}:${systemSig}:${timelineSig}:${contentSig}`;
+}
+
+type FoldedTimelineRow = {
+  message: RawChatMessage;
+  sourceIndex: number;
+  timelineAfter: RawSystemTimelineEntry[];
+};
+
+/** These are the system-role rows that SystemMessage actually renders. Plain
+ * system rows retain their existing standalone behaviour. Folding happens
+ * only after assistant continuations have merged, so removing the visual row
+ * cannot accidentally merge replies across a real transcript boundary. */
+function isVisibleSystemTimelineEntry(message: RawChatMessage): boolean {
+  return Boolean(
+    message.system ||
+    (message.role === "system" &&
+      (message.compaction || message.modelChange || message.thinkingChange)),
+  );
+}
+
+function canCarrySystemTimeline(message: RawChatMessage): boolean {
+  return (message.role === "user" || message.role === "assistant") && !message.system;
+}
+
+function foldSystemTimelineEntries(messages: RawChatMessage[]): FoldedTimelineRow[] {
+  const rows: FoldedTimelineRow[] = [];
+
+  for (let sourceIndex = 0; sourceIndex < messages.length; sourceIndex++) {
+    const message = messages[sourceIndex];
+    const previous = rows.at(-1);
+    if (
+      isVisibleSystemTimelineEntry(message) &&
+      previous &&
+      canCarrySystemTimeline(previous.message)
+    ) {
+      previous.timelineAfter.push({ message, sourceIndex });
+      continue;
+    }
+    rows.push({ message, sourceIndex, timelineAfter: [] });
+  }
+
+  return rows;
 }
 
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
@@ -1483,12 +1578,18 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
   // Third pass: merge consecutive assistant messages into one
   const merged = mergeConsecutiveAssistant(withoutDuplicateToolsLoadedRows);
 
+  // Fourth pass: keep rendered system markers out of assistant-ui's indexed
+  // message list when there is a stable row immediately before them. They are
+  // rendered after that row instead, preserving chronology without shifting
+  // or remounting every message below the insertion point.
+  const foldedRows = foldSystemTimelineEntries(merged);
+
   const result: ThreadMessageLike[] = [];
   const seenIds = new Set<string>();
 
-  for (let i = 0; i < merged.length; i++) {
-    const m = merged[i];
-    const baseId = stableMessageId(m, i);
+  for (let i = 0; i < foldedRows.length; i++) {
+    const { message: m, sourceIndex, timelineAfter } = foldedRows[i];
+    const baseId = stableMessageId(m, sourceIndex);
     // assistant-ui hard-crashes (MessageRepository performOp/link) if two
     // messages in one array share an id. Distinct rows CAN race into the same
     // stable id -- e.g. a live team-chat preview alongside its durable row
@@ -1501,7 +1602,7 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
       id = `${baseId}~${m.messageId ?? i}`;
       for (let n = 2; seenIds.has(id); n++) id = `${baseId}~${m.messageId ?? i}~${n}`;
     }
-    const fp = fingerprint(m);
+    const fp = fingerprint(m, timelineAfter);
     seenIds.add(id);
 
     const cached = convertedCache.get(id);
@@ -1511,7 +1612,7 @@ export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessa
       result.push(cached.converted);
       continue;
     }
-    const converted = convertMessage(m, i);
+    const converted = convertMessage(m, sourceIndex, timelineAfter);
     if (converted) {
       const withId = converted.id === id ? converted : { ...converted, id };
       convertedCache.set(id, { fingerprint: fp, converted: withId });
