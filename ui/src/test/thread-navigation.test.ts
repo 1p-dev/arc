@@ -2,10 +2,13 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  attachThreadNavigationGestureForwarding,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
   findThreadMessageElement,
+  forwardThreadNavigationScroll,
   getThreadMessageScrollTop,
+  getThreadNavigationWheelDelta,
   type ThreadNavigationMetrics,
 } from "@/components/assistant-ui/thread/thread-navigation";
 
@@ -115,5 +118,78 @@ describe("thread navigation", () => {
         messageTop: 80,
       }),
     ).toBe(0);
+  });
+
+  it("normalises pixel, line, and page wheel deltas", () => {
+    expect(
+      getThreadNavigationWheelDelta({ deltaY: 80, deltaMode: 0, viewportHeight: 500 }),
+    ).toBe(80);
+    expect(
+      getThreadNavigationWheelDelta({ deltaY: 3, deltaMode: 1, viewportHeight: 500 }),
+    ).toBe(48);
+    expect(
+      getThreadNavigationWheelDelta({ deltaY: -1, deltaMode: 2, viewportHeight: 500 }),
+    ).toBe(-500);
+  });
+
+  it("forwards overlay scroll gestures after registering operator intent", () => {
+    const viewport = { scrollTop: 600 };
+    const intentAt: number[] = [];
+
+    expect(
+      forwardThreadNavigationScroll(viewport, -120, (deltaY) => {
+        intentAt.push(viewport.scrollTop, deltaY);
+      }),
+    ).toBe(true);
+    expect(intentAt).toEqual([600, -120]);
+    expect(viewport.scrollTop).toBe(480);
+    expect(forwardThreadNavigationScroll(viewport, 0, () => undefined)).toBe(false);
+  });
+
+  it("passes gestures over a button through without intercepting its click", () => {
+    const controls = document.createElement("div");
+    const button = document.createElement("button");
+    controls.append(button);
+    const viewport = document.createElement("div");
+    viewport.scrollTop = 600;
+    Object.defineProperty(viewport, "clientHeight", { value: 500 });
+    const intents: number[] = [];
+    let clicks = 0;
+    button.addEventListener("click", () => {
+      clicks += 1;
+    });
+    const detach = attachThreadNavigationGestureForwarding({
+      controls,
+      getViewport: () => viewport,
+      onScrollGesture: (deltaY) =>
+        forwardThreadNavigationScroll(viewport, deltaY, (intent) => intents.push(intent)),
+    });
+
+    const wheel = new WheelEvent("wheel", {
+      bubbles: true,
+      cancelable: true,
+      deltaY: -2,
+      deltaMode: 1,
+    });
+    button.dispatchEvent(wheel);
+    const touchEvent = (type: string, clientY: number | null) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "touches", {
+        value: clientY == null ? [] : [{ clientY }],
+      });
+      return event as TouchEvent;
+    };
+    button.dispatchEvent(touchEvent("touchstart", 300));
+    const touchMove = touchEvent("touchmove", 250);
+    button.dispatchEvent(touchMove);
+    button.click();
+
+    expect(wheel.defaultPrevented).toBe(true);
+    expect(touchMove.defaultPrevented).toBe(true);
+    expect(intents).toEqual([-32, 50]);
+    expect(viewport.scrollTop).toBe(618);
+    expect(clicks).toBe(1);
+
+    detach();
   });
 });

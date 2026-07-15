@@ -22,9 +22,11 @@ import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { SystemMessage } from "./SystemMessage";
 import {
+  attachThreadNavigationGestureForwarding,
   deriveThreadNavigationVisibility,
   findCurrentAssistantReplyId,
   findThreadMessageElement,
+  forwardThreadNavigationScroll,
   getThreadMessageScrollTop,
   type ThreadNavigationVisibility,
 } from "./thread-navigation";
@@ -247,6 +249,7 @@ function ThreadNavigationPills({
   latestAssistantMessageId,
   onJumpToBottom,
   onJumpToReplyStart,
+  onScrollGesture,
 }: {
   viewportRef: RefObject<HTMLDivElement>;
   contentRef: RefObject<HTMLDivElement>;
@@ -256,6 +259,7 @@ function ThreadNavigationPills({
    *  strands the operator above the bottom with the latch stuck released. */
   onJumpToBottom: () => void;
   onJumpToReplyStart: () => void;
+  onScrollGesture: (deltaY: number) => boolean;
 }) {
   // Identity of the newest message, keyed by its timestamp. The window is
   // end-anchored, so the last message is always the newest; its createdAt is
@@ -276,6 +280,21 @@ function ThreadNavigationPills({
     startOfReplyVisible: false,
   });
   const seenKeyRef = useRef(newestKey);
+  const controlsRef = useRef<HTMLDivElement>(null);
+
+  // These controls sit beside, rather than inside, the scroll viewport. Native
+  // wheel/touch gestures therefore have no scrollable ancestor to reach while
+  // a button is hovered. Forward only the gesture; clicks and keyboard input
+  // remain ordinary button interactions.
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    return attachThreadNavigationGestureForwarding({
+      controls,
+      getViewport: () => viewportRef.current,
+      onScrollGesture,
+    });
+  }, [onScrollGesture, viewportRef]);
 
   // Recompute on scroll and on resize of EITHER the content (a reply growing, or
   // history loading in, fires no scroll event) OR the viewport's own box. Keep
@@ -342,6 +361,7 @@ function ThreadNavigationPills({
     // Always mounted so the controls can animate both in and out; visibility
     // and interactivity toggle by class. The springy easing gives the bounce.
     <div
+      ref={controlsRef}
       className={cn(
         "pointer-events-none absolute inset-x-0 bottom-full mb-2 flex justify-center px-2 z-20",
         visibility.startOfReplyVisible && bottomVisible ? "gap-2" : "gap-0",
@@ -511,6 +531,14 @@ const Thread = ({
   // until they're back at the very bottom (sending or tapping the pill both land
   // there and re-arm it).
   const lockReleasedRef = useRef(false);
+  const navigationScrollIntentRef = useRef<(deltaY: number) => void>(() => undefined);
+  const forwardNavigationScroll = useCallback((deltaY: number) => {
+    const el = viewportRef.current;
+    if (!el) return false;
+    return forwardThreadNavigationScroll(el, deltaY, (nextDeltaY) => {
+      navigationScrollIntentRef.current(nextDeltaY);
+    });
+  }, []);
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -534,6 +562,14 @@ const Thread = ({
     let scrollbarDrag = false;
     const markInput = () => { lastInputAt = Date.now(); };
     const userIntent = () => scrollbarDrag || Date.now() - lastInputAt < 1500;
+    const registerScrollIntent = (deltaY = 0) => {
+      markInput();
+      if (deltaY < 0 && dist() > 2) {
+        lockReleasedRef.current = true;
+        recompute();
+      }
+    };
+    navigationScrollIntentRef.current = registerScrollIntent;
     const onPointerDown = (e: PointerEvent) => {
       // Only a press on the scrollbar itself is scroll intent (target is the
       // viewport, offsetX past clientWidth = the scrollbar strip). Content
@@ -564,23 +600,28 @@ const Thread = ({
     // Wheel up is the operator's intent even before the scroll lands, so release a
     // frame earlier and stop the band re-pinning them mid-gesture.
     const onWheel = (e: WheelEvent) => {
-      markInput();
-      if (e.deltaY < 0 && dist() > 2) { lockReleasedRef.current = true; recompute(); }
+      registerScrollIntent(e.deltaY);
+    };
+    const onTouchMove = () => {
+      registerScrollIntent();
     };
     recompute();
     el.addEventListener("scroll", onScroll, { passive: true });
     el.addEventListener("wheel", onWheel, { passive: true });
     el.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointerup", onPointerUp);
-    el.addEventListener("touchmove", markInput, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
     el.addEventListener("keydown", onKeyDown);
     return () => {
       el.removeEventListener("scroll", onScroll);
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("pointerup", onPointerUp);
-      el.removeEventListener("touchmove", markInput);
+      el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("keydown", onKeyDown);
+      if (navigationScrollIntentRef.current === registerScrollIntent) {
+        navigationScrollIntentRef.current = () => undefined;
+      }
     };
   }, []);
 
@@ -893,6 +934,7 @@ const Thread = ({
           latestAssistantMessageId={latestAssistantMessageId}
           onJumpToBottom={scrollToBottom}
           onJumpToReplyStart={scrollToLatestReplyStart}
+          onScrollGesture={forwardNavigationScroll}
         />
         {aboveComposer != null && (
           // Match the composer's width + position exactly (same flat/compact/
