@@ -81,8 +81,8 @@ function WaveformCanvas({
     <canvas
       ref={canvasRef}
       className={cn(
-        "h-7 w-full transition-[filter,opacity] duration-150",
-        paused && "grayscale opacity-50",
+        "h-7 w-full transition-opacity duration-200 ease-out motion-reduce:transition-none",
+        paused ? "opacity-0" : "opacity-100",
       )}
       style={{ imageRendering: "pixelated" }}
     />

@@ -198,8 +198,9 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
     expect(screen.getByText("0:08")).toHaveClass("text-sm", "text-foreground");
     expect(screen.getByTestId("audio-recorder-row").querySelector("canvas")).toHaveClass(
-      "grayscale",
-      "opacity-50",
+      "opacity-0",
+      "transition-opacity",
+      "motion-reduce:transition-none",
     );
     expect(screen.getByRole("button", { name: "Send recording" })).toBeEnabled();
 
