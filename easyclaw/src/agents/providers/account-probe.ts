@@ -15,6 +15,9 @@ import { resolveDefaultAgentWorkspaceDir } from "../workspace.js";
 
 const PROBE_PROMPT = "Reply with OK. Do not use tools.";
 
+/** Lowest portable output allowance for provider diagnostic requests. */
+export const MIN_PROVIDER_PROBE_OUTPUT_TOKENS = 16;
+
 export type ProviderProbeStatus =
   | "ok"
   | "auth"
@@ -73,6 +76,9 @@ export async function probeProviderAccount(params: {
   timeoutMs: number;
   maxTokens: number;
 }): Promise<ProviderAccountProbeResult> {
+  const maxTokens = Number.isFinite(params.maxTokens) // secret-scan-ok -- numeric output budget
+    ? Math.max(MIN_PROVIDER_PROBE_OUTPUT_TOKENS, Math.floor(params.maxTokens))
+    : MIN_PROVIDER_PROBE_OUTPUT_TOKENS;
   const agentId = resolveDefaultAgentId(params.config);
   const agentDir = resolveOpenClawAgentDir();
   const workspaceDir =
@@ -135,7 +141,7 @@ export async function probeProviderAccount(params: {
       thinkLevel: "off",
       reasoningLevel: "off",
       verboseLevel: "off",
-      streamParams: { maxTokens: params.maxTokens }, // secret-scan-ok -- token count, not a token value
+      streamParams: { maxTokens }, // secret-scan-ok -- token count, not a token value
     });
     // Most provider failures throw in probe mode. Keep this final guard because
     // bounded runner failures (for example retry-limit or timeout completion)

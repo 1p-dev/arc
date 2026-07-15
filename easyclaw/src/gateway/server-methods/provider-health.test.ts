@@ -113,6 +113,9 @@ describe("provider health RPC", () => {
       profileId: "zai:default",
     });
     expect(result.ok).toBe(true);
+    expect(mocks.probeProviderAccount).toHaveBeenCalledWith(
+      expect.objectContaining({ maxTokens: 16 }),
+    );
     expect((result.payload as { result: { issue: ProviderIssueLike } }).result.issue).toMatchObject(
       {
         reason: "billing",

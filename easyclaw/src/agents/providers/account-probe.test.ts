@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 describe("probeProviderAccount", () => {
-  it("marks an account probe as isolated instead of clearing or rotating state", async () => {
+  it("isolates the account and raises a too-small output allowance to the portable minimum", async () => {
     const result = await probeProviderAccount({
       config: {},
       provider: "zai",
@@ -59,6 +59,7 @@ describe("probeProviderAccount", () => {
         disableTools: true,
         provider: "zai",
         model: "glm-5.2",
+        streamParams: { maxTokens: 16 },
       }),
     );
   });

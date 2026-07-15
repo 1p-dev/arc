@@ -46,6 +46,7 @@ import { isRich } from "./list.format.js";
 import {
   describeProbeSummary,
   formatProbeLatency,
+  MIN_PROVIDER_PROBE_OUTPUT_TOKENS,
   runAuthProbes,
   sortProbeResults,
   type AuthProbeSummary,
@@ -209,10 +210,16 @@ export async function modelsStatusCommand(
   if (!Number.isFinite(probeConcurrency) || probeConcurrency <= 0) {
     throw new Error("--probe-concurrency must be > 0.");
   }
-  const probeMaxTokens = opts.probeMaxTokens ? Number(opts.probeMaxTokens) : 8;
-  if (!Number.isFinite(probeMaxTokens) || probeMaxTokens <= 0) {
+  const requestedProbeMaxTokens = opts.probeMaxTokens // secret-scan-ok -- numeric output budget
+    ? Number(opts.probeMaxTokens)
+    : MIN_PROVIDER_PROBE_OUTPUT_TOKENS;
+  if (!Number.isFinite(requestedProbeMaxTokens) || requestedProbeMaxTokens <= 0) {
     throw new Error("--probe-max-tokens must be > 0.");
   }
+  const probeMaxTokens = Math.max(
+    MIN_PROVIDER_PROBE_OUTPUT_TOKENS,
+    Math.floor(requestedProbeMaxTokens),
+  );
 
   const aliasIndex = buildModelAliasIndex({ cfg, defaultProvider: DEFAULT_PROVIDER });
   const rawCandidates = [

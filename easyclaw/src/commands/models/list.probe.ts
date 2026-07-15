@@ -16,6 +16,7 @@ import {
 } from "../../agents/model-selection.js";
 import {
   mapFailoverReasonToProbeStatus,
+  MIN_PROVIDER_PROBE_OUTPUT_TOKENS,
   probeProviderAccount,
   type ProviderProbeStatus,
 } from "../../agents/providers/account-probe.js";
@@ -80,7 +81,7 @@ export type AuthProbeOptions = {
   maxTokens: number;
 };
 
-export { mapFailoverReasonToProbeStatus };
+export { mapFailoverReasonToProbeStatus, MIN_PROVIDER_PROBE_OUTPUT_TOKENS };
 
 function buildCandidateMap(modelCandidates: string[]): Map<string, string[]> {
   const map = new Map<string, string[]>();

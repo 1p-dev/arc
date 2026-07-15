@@ -2,7 +2,10 @@ import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { resolveProfilesUnavailableReason } from "../../agents/auth-profiles/usage.js";
 import { normalizeProviderIdForAuth, parseModelRef } from "../../agents/model-selection.js";
-import { probeProviderAccount } from "../../agents/providers/account-probe.js";
+import {
+  MIN_PROVIDER_PROBE_OUTPUT_TOKENS,
+  probeProviderAccount,
+} from "../../agents/providers/account-probe.js";
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
 import { loadConfig } from "../../config/config.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -176,7 +179,7 @@ export const providerHealthHandlers: GatewayRequestHandlers = {
         model: parsedModel.model,
         profileId,
         timeoutMs: 60_000,
-        maxTokens: 8,
+        maxTokens: MIN_PROVIDER_PROBE_OUTPUT_TOKENS, // secret-scan-ok -- numeric output budget
       });
       const issue =
         result.status === "ok"
