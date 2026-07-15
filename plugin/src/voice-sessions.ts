@@ -296,7 +296,7 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
  * Thin wrapper over the shared surface-presence writer: text, rollup key, and
  * per-call idempotency key are the legacy voice shapes, passed explicitly so
  * the entries stay byte-identical. Also re-syncs the presence registry, so
- * the warm-up retry path keeps it consistent.
+ * repeated marker attempts keep it consistent.
  */
 export function recordVoiceCallStarted(session: VoiceSessionRecord): void {
   syncVoiceSurface(session);

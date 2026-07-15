@@ -97,12 +97,10 @@ describe("surface presence drives reply formatting", () => {
         callId,
         transport: "test",
       });
-      // Let the warm-up run and the delayed call-started retries settle
-      // (recordVoiceCallStarted re-attempts at 3s/10s for fresh transcripts).
-      await sleep(15_000);
 
       const history = await historyDump();
       expect(history).toContain("Voice call started");
+      expect(history).not.toContain("[[oc:voice-warmup]]");
 
       const reply = await sendAndWait(
         "Tell me briefly what you can help me with around the house.",
