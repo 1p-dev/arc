@@ -226,6 +226,25 @@ describe("voice call ended marker", () => {
 });
 
 describe("voice call prime", () => {
+  it("keeps the gateway runner when a hook-only plugin context registers later", async () => {
+    const gatewayRun = vi.fn().mockResolvedValue({ runId: "gateway-prime-run" });
+    const hookOnlyRun = vi.fn().mockRejectedValue(
+      new Error("Plugin runtime subagent methods are only available during a gateway request."),
+    );
+    configureVoicePrimeRuntime(gatewayRun);
+    configureVoicePrimeRuntime(hookOnlyRun);
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "multi-context-prime",
+      sessionKey: "agent:main:aa:multi-context-prime",
+    });
+
+    await expect(primeVoiceCall(session)).resolves.toEqual({ runId: "gateway-prime-run" });
+
+    expect(hookOnlyRun).toHaveBeenCalledOnce();
+    expect(gatewayRun).toHaveBeenCalledOnce();
+  });
+
   it("uses the typed start entry as one invisible per-instance turn", async () => {
     const run = vi.fn().mockResolvedValue({ runId: "prime-run" });
     configureVoicePrimeRuntime(run);

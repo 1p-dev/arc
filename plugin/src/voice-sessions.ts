@@ -83,7 +83,8 @@ const DEFAULT_TRANSPORT = "pipecat";
 type VoiceSessionState = {
   sessionsBySessionKey: Map<string, VoiceSessionRecord>;
   sessionKeyByCallId: Map<string, string>;
-  primeRun?: VoicePrimeRun;
+  primeRuns: VoicePrimeRun[];
+  preferredPrimeRun?: VoicePrimeRun;
   preparationLeases: Map<string, {
     instanceId: string;
     timer: ReturnType<typeof setTimeout>;
@@ -92,11 +93,14 @@ type VoiceSessionState = {
 };
 
 const _gv = globalThis as Record<string, unknown>;
-const voiceState = (_gv.__g1_voiceSessionState as Partial<VoiceSessionState> | undefined) ?? {};
-voiceState.sessionsBySessionKey ??= new Map<string, VoiceSessionRecord>();
-voiceState.sessionKeyByCallId ??= new Map<string, string>();
-voiceState.preparationLeases ??= new Map();
-voiceState.endedMarkerRetries ??= new Map();
+const partialVoiceState =
+  (_gv.__g1_voiceSessionState as Partial<VoiceSessionState> | undefined) ?? {};
+partialVoiceState.sessionsBySessionKey ??= new Map<string, VoiceSessionRecord>();
+partialVoiceState.sessionKeyByCallId ??= new Map<string, string>();
+partialVoiceState.primeRuns ??= [];
+partialVoiceState.preparationLeases ??= new Map();
+partialVoiceState.endedMarkerRetries ??= new Map();
+const voiceState = partialVoiceState as VoiceSessionState;
 _gv.__g1_voiceSessionState = voiceState;
 
 const sessionsBySessionKey = voiceState.sessionsBySessionKey;
@@ -127,9 +131,58 @@ export type VoiceCallSystemEntry = {
   idempotencyKey: string;
 };
 
-/** Register the trusted gateway runtime used to issue the invisible prime. */
+/**
+ * Register a trusted gateway runtime that can issue the invisible prime.
+ *
+ * EasyClaw can evaluate this plugin in both gateway-bound and hook-only
+ * contexts. Keep every candidate until one works instead of allowing a later
+ * hook-only evaluation to replace the usable gateway runner.
+ */
 export function configureVoicePrimeRuntime(run: VoicePrimeRun): void {
-  voiceState.primeRun = run;
+  if (!voiceState.primeRuns.includes(run)) {
+    voiceState.primeRuns.unshift(run);
+  }
+}
+
+function isUnavailableVoicePrimeRuntime(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /subagent methods are only available during a gateway request|requires a gateway request scope|No scope set/i.test(
+    message,
+  );
+}
+
+async function runVoicePrime(
+  params: Parameters<VoicePrimeRun>[0],
+): Promise<{ runId: string }> {
+  const candidates = [
+    ...voiceState.primeRuns,
+    ...(voiceState.preferredPrimeRun ? [voiceState.preferredPrimeRun] : []),
+  ].filter((run, index, all) => all.indexOf(run) === index);
+  if (candidates.length === 0) {
+    throw new Error("Voice call preparation runtime is unavailable.");
+  }
+
+  let unavailableError: unknown;
+  for (const run of candidates) {
+    try {
+      const result = await run(params);
+      voiceState.preferredPrimeRun = run;
+      voiceState.primeRuns = [run];
+      return result;
+    } catch (error) {
+      if (!isUnavailableVoicePrimeRuntime(error)) {
+        voiceState.preferredPrimeRun = run;
+        throw error;
+      }
+      unavailableError = error;
+      voiceState.primeRuns = voiceState.primeRuns.filter((candidate) => candidate !== run);
+      if (voiceState.preferredPrimeRun === run) {
+        voiceState.preferredPrimeRun = undefined;
+      }
+    }
+  }
+
+  throw unavailableError ?? new Error("Voice call preparation runtime is unavailable.");
 }
 
 /**
@@ -446,10 +499,6 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
  */
 export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ runId: string }> {
   syncVoiceSurface(session);
-  const run = voiceState.primeRun;
-  if (!run) {
-    throw new Error("Voice call preparation runtime is unavailable.");
-  }
   // The instance id is the routing lifecycle boundary. Calling prime again for
   // the same instance is a reconnect and preserves a model selected mid-call;
   // a fresh instance resets to the automatic voice route before its warm-up.
@@ -458,7 +507,7 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
     instanceId: session.instanceId,
   });
   try {
-    return await run({
+    return await runVoicePrime({
       sessionKey: session.sessionKey,
       message: "Prepare the live voice call from its typed call-start entry.",
       deliver: false,
