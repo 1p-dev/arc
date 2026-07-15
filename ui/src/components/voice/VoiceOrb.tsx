@@ -958,12 +958,16 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       }
       if (!preservePreparedSessionOnFailure) voiceBotUrlRef.current = vbUrl;
 
-      await primeVoiceSession(gateway, {
+      // Prime the agent lane independently. The speech connection must not
+      // wait for this hidden turn: caller turns naturally queue behind it.
+      void primeVoiceSession(gateway, {
         sessionKey: preparedSession.sessionKey,
         callId: preparedSession.callId,
         instanceId: preparedSession.instanceId,
+      }).catch((primeError) => {
+        if (callGenerationRef.current !== generation) return;
+        console.warn("[voice] agent prime failed after speech connection started", primeError);
       });
-      assertVoiceGeneration(callGenerationRef.current, generation);
 
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
@@ -975,8 +979,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         preparedPayload.realtimeMode = true;
         preparedPayload.realtimeVoice = preparedPayload.ttsVoiceId ?? "alloy";
       }
-      // Let the voice bot shorten its local TTS connection cue in an existing
-      // conversation. The cue is not an agent turn and is never persisted.
+      // Tell the voice bot this call resumes an existing conversation. Local
+      // TTS connection cues are not agent turns and are never persisted.
       if (resumedRef.current) preparedPayload.resumed = true;
       if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
       if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken; // secret-scan-ok: short-lived runtime token

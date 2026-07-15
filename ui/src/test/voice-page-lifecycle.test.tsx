@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   getPreparedVoiceSession: vi.fn(),
   getVoiceBotCall: vi.fn(),
   prepareVoiceSession: vi.fn(),
+  primeVoiceSession: vi.fn(),
   refreshCredentials: vi.fn(),
   startPreparedVoiceBotSession: vi.fn(),
 }));
@@ -85,6 +86,7 @@ vi.mock("@/gateway/voiceGatewayApi", () => ({
   endPreparedVoiceSession: state.endPreparedVoiceSession,
   getPreparedVoiceSession: state.getPreparedVoiceSession,
   prepareVoiceSession: state.prepareVoiceSession,
+  primeVoiceSession: state.primeVoiceSession,
 }));
 
 vi.mock("@/gateway/voiceBotApi", () => ({
@@ -122,6 +124,7 @@ describe("VoicePage call lifecycle", () => {
     state.endVoiceBotSession.mockResolvedValue(undefined);
     state.getPreparedVoiceSession.mockResolvedValue(null);
     state.getVoiceBotCall.mockResolvedValue(null);
+    state.primeVoiceSession.mockResolvedValue(undefined);
     state.refreshCredentials.mockResolvedValue([]);
   });
 
@@ -207,5 +210,39 @@ describe("VoicePage call lifecycle", () => {
       callId: "call-page-terminal",
       instanceId: "attempt-page-terminal",
     });
+  });
+
+  it("connects the voice bot without waiting for the agent prime", async () => {
+    const prime = deferred<void>();
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionKey: "agent:main:aa:voice-page-fast",
+      callId: "call-page-fast",
+      instanceId: "attempt-page-fast",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.primeVoiceSession.mockReturnValue(prime.promise);
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-page-fast",
+      sessionKey: "agent:main:aa:voice-page-fast",
+      callId: "call-page-fast",
+      wsUrl: "/ws/voice-page-fast",
+    });
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start call" }));
+
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+    expect(state.prepareVoiceSession.mock.calls[0][1]).toHaveProperty("deferPrime", true);
+    expect(state.primeVoiceSession).toHaveBeenCalledWith(state.gateway, {
+      sessionKey: "agent:main:aa:voice-page-fast",
+      callId: "call-page-fast",
+      instanceId: "attempt-page-fast",
+    });
+    expect(state.primeVoiceSession.mock.invocationCallOrder[0]).toBeLessThan(
+      state.startPreparedVoiceBotSession.mock.invocationCallOrder[0],
+    );
+
+    prime.resolve(undefined);
   });
 });

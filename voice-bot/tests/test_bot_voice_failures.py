@@ -234,19 +234,22 @@ class SharedSessionCleanupTests(unittest.IsolatedAsyncioTestCase):
 
 
 class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
-    async def test_new_call_queues_full_tts_only_connection_cue(self):
+    async def test_new_call_queues_connecting_then_ready_tts_only_cues(self):
         task = Mock()
         task.queue_frame = AsyncMock()
 
         await bot_module._queue_startup_greeting(task, make_session())
 
-        task.queue_frame.assert_awaited_once()
-        frame = task.queue_frame.await_args.args[0]
-        self.assertIsInstance(frame, bot_module.TTSSpeakFrame)
-        self.assertEqual(frame.text, "The connection is ready, I'm listening.")
-        self.assertFalse(frame.append_to_context)
+        self.assertEqual(task.queue_frame.await_count, 2)
+        frames = [call.args[0] for call in task.queue_frame.await_args_list]
+        self.assertTrue(all(isinstance(frame, bot_module.TTSSpeakFrame) for frame in frames))
+        self.assertEqual(
+            [frame.text for frame in frames],
+            ["Just a moment, connecting.", "Listening, go ahead!"],
+        )
+        self.assertTrue(all(frame.append_to_context is False for frame in frames))
 
-    async def test_existing_chat_queues_short_connection_cue(self):
+    async def test_existing_chat_uses_the_same_connection_sequence(self):
         task = Mock()
         task.queue_frame = AsyncMock()
 
@@ -255,8 +258,11 @@ class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
             make_session(resumed=True),
         )
 
-        frame = task.queue_frame.await_args.args[0]
-        self.assertEqual(frame.text, "Listening.")
+        frames = [call.args[0] for call in task.queue_frame.await_args_list]
+        self.assertEqual(
+            [frame.text for frame in frames],
+            ["Just a moment, connecting.", "Listening, go ahead!"],
+        )
 
 
 class FakeTransport:
@@ -330,10 +336,13 @@ class RealtimeExceptionTests(unittest.IsolatedAsyncioTestCase):
             processors.index(realtime_service),
             processors.index(downstream_error_handler),
         )
-        task.queue_frame.assert_awaited_once()
-        greeting = task.queue_frame.await_args.args[0]
-        self.assertIsInstance(greeting, bot_module.TTSSpeakFrame)
-        self.assertEqual(greeting.text, "The connection is ready, I'm listening.")
+        self.assertEqual(task.queue_frame.await_count, 2)
+        greetings = [call.args[0] for call in task.queue_frame.await_args_list]
+        self.assertTrue(all(isinstance(frame, bot_module.TTSSpeakFrame) for frame in greetings))
+        self.assertEqual(
+            [frame.text for frame in greetings],
+            ["Just a moment, connecting.", "Listening, go ahead!"],
+        )
 
 
 if __name__ == "__main__":

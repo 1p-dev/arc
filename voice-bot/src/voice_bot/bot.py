@@ -190,22 +190,23 @@ class NonSpeechFilter(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
-GREETING_TEXT = "The connection is ready, I'm listening."
-# A call started part-way through an existing conversation only needs the
-# shorter connection cue. Both greetings go directly to TTS: neither creates
-# an agent turn nor appears in the chat transcript.
-GREETING_RESUMED = "Listening."
+STARTUP_CUES = (
+    "Just a moment, connecting.",
+    "Listening, go ahead!",
+)
 
 
 async def _queue_startup_greeting(
     task: PipelineTask,
     session: SessionDescriptor,
 ) -> None:
-    greeting = GREETING_RESUMED if session.resumed else GREETING_TEXT
-    logger.info("queuing greeting: %r (resumed=%s)", greeting, session.resumed)
-    await task.queue_frame(
-        TTSSpeakFrame(text=greeting, append_to_context=False),
-    )
+    # These are local connection-status cues spoken by the configured TTS
+    # voice. They never enter the agent context or the chat transcript.
+    logger.info("queuing startup cues (resumed=%s)", session.resumed)
+    for text in STARTUP_CUES:
+        await task.queue_frame(
+            TTSSpeakFrame(text=text, append_to_context=False),
+        )
 
 
 # Phrases spoken to the user when pipeline errors occur.

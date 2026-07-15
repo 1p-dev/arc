@@ -464,7 +464,7 @@ describe("VoiceOrb call finalisation", () => {
     expect(state.prepareVoiceSession.mock.calls[0][1]).toHaveProperty("deferPrime", true);
   });
 
-  it("awaits an existing chat's prime before starting the voice bot", async () => {
+  it("starts an existing chat's voice bot without waiting for the agent prime", async () => {
     const prime = deferred<void>();
     state.prepareVoiceSession.mockResolvedValue({
       sessionId: "",
@@ -486,7 +486,8 @@ describe("VoiceOrb call finalisation", () => {
 
     await waitFor(() => expect(state.primeVoiceSession).toHaveBeenCalledTimes(1));
     expect(state.applyPendingSessionSettings).not.toHaveBeenCalled();
-    expect(state.startPreparedVoiceBotSession).not.toHaveBeenCalled();
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+    expect(state.startPreparedVoiceBotSession).toHaveBeenCalledTimes(1);
     expect(state.prepareVoiceSession.mock.calls[0][1]).toHaveProperty("deferPrime", true);
     expect(state.primeVoiceSession).toHaveBeenCalledWith(state.gateway, {
       sessionKey: "agent:main:aa:voice-existing",
@@ -495,8 +496,6 @@ describe("VoiceOrb call finalisation", () => {
     });
 
     prime.resolve(undefined);
-
-    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
     expect(state.primeVoiceSession.mock.invocationCallOrder[0]).toBeLessThan(
       state.startPreparedVoiceBotSession.mock.invocationCallOrder[0],
     );

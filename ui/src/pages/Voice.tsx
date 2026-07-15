@@ -10,7 +10,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { useVoiceSettings, type VoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { endPreparedVoiceSession, getPreparedVoiceSession, prepareVoiceSession } from "@/gateway/voiceGatewayApi";
+import {
+  endPreparedVoiceSession,
+  getPreparedVoiceSession,
+  prepareVoiceSession,
+  primeVoiceSession,
+} from "@/gateway/voiceGatewayApi";
 import { useVoiceCredentials } from "@/hooks/useVoiceCredentials";
 import { endVoiceBotSession, getVoiceBotCall, startPreparedVoiceBotSession, buildVoiceBotWsUrl } from "@/gateway/voiceBotApi";
 import { type VoiceCallStatusResponse, type VoiceStartRequest, type VoiceStartResponse } from "@/gateway/voiceApi";
@@ -534,6 +539,7 @@ export default function VoicePage() {
 
     const requestData: VoiceStartRequest & { realtimeMode?: boolean; realtimeVoice?: string } = {
       ...normaliseForm(form),
+      deferPrime: true,
       // The unified Realtime path owns both speech directions, so it is valid
       // only when STT and TTS are both configured for OpenAI.
       realtimeMode: form.sttProvider === "openai" && form.ttsProvider === "openai",
@@ -571,6 +577,17 @@ export default function VoicePage() {
       vbUrl = preparedSession.voiceBotUrl ?? null;
       if (!vbUrl) throw new Error("Gateway did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the gateway.");
       voiceBotUrlRef.current = vbUrl;
+
+      // Prime the agent lane independently. The speech connection must not
+      // wait for this hidden turn: caller turns naturally queue behind it.
+      void primeVoiceSession(gateway, {
+        sessionKey: preparedSession.sessionKey,
+        callId: preparedSession.callId,
+        instanceId: preparedSession.instanceId,
+      }).catch((primeError) => {
+        if (callGenerationRef.current !== generation) return;
+        console.warn("[voice] agent prime failed after speech connection started", primeError);
+      });
 
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
