@@ -22,6 +22,7 @@ describe("oc_context_usage cache", () => {
   it("returns a cached result until a session usage write invalidates it", async () => {
     const legacy = {
       sessionKey,
+      authProfileId: "anthropic:default",
       model: "claude-opus-4-8",
       tokenUsage: { supported: false, schemaVersion: 0 },
     };
@@ -53,11 +54,14 @@ describe("oc_context_usage cache", () => {
     getSessionContextUsage.mockResolvedValueOnce(legacy).mockResolvedValueOnce(tracked);
     const tool = createContextUsageTool({ sessionKey });
 
-    await expect(tool.execute("first", {}, {})).resolves.toMatchObject({
+    const first = await tool.execute("first", {}, {});
+    expect(first).toMatchObject({
       status: "ok",
       cached: false,
       tokenUsage: { supported: false, schemaVersion: 0 },
     });
+    expect(first).not.toHaveProperty("sessionKey");
+    expect(first).not.toHaveProperty("authProfileId");
     await expect(tool.execute("cached", {}, {})).resolves.toMatchObject({
       status: "ok",
       cached: true,

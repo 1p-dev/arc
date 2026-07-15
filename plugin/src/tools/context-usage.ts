@@ -37,6 +37,15 @@ function err(code: string, message: string) {
   return { status: "error", error: code, message };
 }
 
+function toAgentVisibleUsage(value: SessionContextUsage) {
+  const {
+    sessionKey: _sessionKey,
+    authProfileId: _authProfileId,
+    ...usage
+  } = value;
+  return usage;
+}
+
 export function createContextUsageTool(registrationCtx?: { sessionKey?: string }) {
   const registrationSessionKey =
     typeof registrationCtx?.sessionKey === "string" ? registrationCtx.sessionKey : "";
@@ -59,14 +68,14 @@ export function createContextUsageTool(registrationCtx?: { sessionKey?: string }
       const now = Date.now();
       const hit = cache.get(sessionKey);
       if (hit && now - hit.at < CACHE_TTL_MS) {
-        return ok({ ...hit.value, cached: true, cacheAgeMs: now - hit.at });
+        return ok({ ...toAgentVisibleUsage(hit.value), cached: true, cacheAgeMs: now - hit.at });
       }
 
       try {
         const value = await getSessionContextUsage(sessionKey);
         if (!value) return err("not_found", "no session_index row for this session");
         cache.set(sessionKey, { at: now, value });
-        return ok({ ...value, cached: false });
+        return ok({ ...toAgentVisibleUsage(value), cached: false });
       } catch (e) {
         return err("usage_lookup_failed", e instanceof Error ? e.message : String(e));
       }
