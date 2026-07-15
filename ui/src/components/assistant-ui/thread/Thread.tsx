@@ -963,15 +963,15 @@ const Thread = ({
       {centered && centerFooter}
 
       {/* Voice orb -- absolute overlay, animates up from below. On phones
-          the orb scales down to ~50vw (capped at 140px) so it doesn't
-          dominate the screen, and the lift above the bottom-tab nav is
-          larger so it isn't tucked under the tab icons. */}
+          the page shell already reserves the bottom-tab bar and safe area,
+          so only a small local gap is needed here. Adding the tab height a
+          second time leaves the whole speech surface floating too high. */}
       {voiceMode && (
         <div
           className="absolute left-0 right-0 flex items-center justify-center z-40 pointer-events-none animate-[voice-orb-in_400ms_ease-out_both]"
           style={{
             bottom: isMobile
-              ? "calc(80px + env(safe-area-inset-bottom, 0px))"
+              ? "0.5rem"
               : "calc(0.75rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
