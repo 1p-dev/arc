@@ -1336,7 +1336,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                           arrow
                           className="w-60 rounded-xl p-1 shadow-lg"
                         >
-                          <div className="max-h-[calc(100dvh-5rem)] overflow-y-auto">
+                          <div className="max-h-[calc(100dvh-5rem)] overflow-x-hidden overflow-y-auto">
                             <EffortMenu variant="mobile-panel" />
                             <DropdownMenuCheckboxItem
                               checked={speakBackEnabled}
