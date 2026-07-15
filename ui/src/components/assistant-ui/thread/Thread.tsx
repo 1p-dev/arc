@@ -462,6 +462,7 @@ const Thread = ({
   // Share it with the composer below so this thread adds no duplicate listener.
   const keyboardOpen = useKeyboardOpen();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
+  const [voiceResponseActive, setVoiceResponseActive] = useState(false);
 
   // Open reveal (see the settle-then-reveal effect below, after the viewport
   // refs are declared). Latched so it fires once on load and never replays on
@@ -973,7 +974,7 @@ const Thread = ({
             : undefined,
         }}
       >
-        <FlowingRope active={threadIsRunning} />
+        <FlowingRope active={threadIsRunning || (voiceMode && voiceResponseActive)} />
       </div>
       <div className="relative">
         <ThreadNavigationPills
@@ -1033,6 +1034,7 @@ const Thread = ({
               sessionKey={voiceSessionKey}
               agentId={agentName}
               onSessionCreated={onVoiceSessionCreated}
+              onResponseActivityChange={setVoiceResponseActive}
               // Already-in-progress chat -> voice-bot greets with a short
               // "Listening." instead of the full connection line.
               resumed={messageCount > 0}

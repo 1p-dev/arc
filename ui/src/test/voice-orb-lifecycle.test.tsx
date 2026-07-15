@@ -11,6 +11,10 @@ const state = vi.hoisted(() => ({
     onConnected?: () => void;
     onDisconnected?: () => void;
     onError?: (message: string, code?: string, details?: Record<string, unknown>) => void;
+    onUserTranscript?: (data: { text?: string; accepted?: boolean }) => void;
+    onUserStartedSpeaking?: () => void;
+    onBotStartedSpeaking?: () => void;
+    onBotStoppedSpeaking?: () => void;
   },
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -544,6 +548,83 @@ describe("VoiceOrb call finalisation", () => {
     );
   });
 
+  it("reports continuous response activity until spoken playback finishes", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-activity",
+      callId: "call-voice-activity",
+      instanceId: "attempt-voice-activity",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-activity",
+      sessionKey: "agent:main:aa:voice-activity",
+      callId: "call-voice-activity",
+      wsUrl: "/ws/voice-session-activity",
+    });
+    const onResponseActivityChange = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-activity"
+          onResponseActivityChange={onResponseActivityChange}
+        />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      state.callbacks?.onUserTranscript?.({ text: "Can you help?", accepted: true });
+      state.callbacks?.onBotStartedSpeaking?.();
+    });
+    expect(onResponseActivityChange.mock.calls).toEqual([[true]]);
+
+    act(() => state.callbacks?.onBotStoppedSpeaking?.());
+    expect(onResponseActivityChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("ends response activity when the voice model returns no response", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-no-response",
+      callId: "call-voice-no-response",
+      instanceId: "attempt-voice-no-response",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-no-response",
+      sessionKey: "agent:main:aa:voice-no-response",
+      callId: "call-voice-no-response",
+      wsUrl: "/ws/voice-session-no-response",
+    });
+    const onResponseActivityChange = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-no-response"
+          onResponseActivityChange={onResponseActivityChange}
+        />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      state.callbacks?.onUserTranscript?.({ text: "Are you there?", accepted: true });
+      state.callbacks?.onError?.("No model response", "voice_llm_no_response");
+    });
+    expect(onResponseActivityChange.mock.calls).toEqual([[true], [false]]);
+  });
+
   it("reuses the prepared session key when a new chat reconnects", async () => {
     state.prepareVoiceSession
       .mockResolvedValueOnce({
@@ -590,13 +671,8 @@ describe("VoiceOrb call finalisation", () => {
       instanceId: "attempt-reconnect",
       deferPrime: true,
     });
-    expect(state.primeVoiceSession).toHaveBeenCalledTimes(2);
+    expect(state.primeVoiceSession).toHaveBeenCalledTimes(1);
     expect(state.primeVoiceSession.mock.calls).toEqual([
-      [state.gateway, {
-        sessionKey: "agent:main:aa:voice-generated",
-        callId: "call-reconnect",
-        instanceId: "attempt-reconnect",
-      }],
       [state.gateway, {
         sessionKey: "agent:main:aa:voice-generated",
         callId: "call-reconnect",

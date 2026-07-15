@@ -439,12 +439,14 @@ export interface VoiceOrbProps {
   agentId?: string;
   /** Called when the voice session is created with the backend session key. */
   onSessionCreated?: (sessionKey: string) => void;
+  /** Reports an accepted caller turn through completion of spoken playback. */
+  onResponseActivityChange?: (active: boolean) => void;
   /** Compatibility hint that the chat already has history. It must not
    *  trigger an agent or TTS turn when the call starts. */
   resumed?: boolean;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, resumed }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, onResponseActivityChange, resumed }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
   const navigate = useNavigate();
 
@@ -493,6 +495,18 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const disconnectNotifiedRef = useRef(false);
   const wasConnectedRef = useRef(false);
   const terminalHandledGenerationRef = useRef<number | null>(null);
+  const responseActivityRef = useRef(false);
+  const onResponseActivityChangeRef = useRef(onResponseActivityChange);
+  onResponseActivityChangeRef.current = onResponseActivityChange;
+
+  // The browser voice lifecycle outlasts the gateway/model run: accepted
+  // caller text can finish rendering before TTS begins. Keep one stable signal
+  // across that handoff so surrounding UI does not go idle between the two.
+  const setResponseActivity = useCallback((active: boolean) => {
+    if (responseActivityRef.current === active) return;
+    responseActivityRef.current = active;
+    onResponseActivityChangeRef.current?.(active);
+  }, []);
 
   const { settings: form } = useVoiceSettings();
   const gateway = useGateway();
@@ -597,6 +611,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   }, []);
 
   const clearOrbUiState = useCallback(() => {
+    setResponseActivity(false);
     setWords([]);
     setAudioLevel(0);
     setLocalAudioLevel(0);
@@ -612,7 +627,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     clearTimeout(fadingTimerRef.current);
     clearTimeout(wordIdleTimerRef.current);
     clearTimeout(userStopTimerRef.current);
-  }, []);
+  }, [setResponseActivity]);
 
   const endCallResources = useCallback((
     call: VoiceStartResponse | null,
@@ -767,6 +782,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           intentionalDisconnectRef.current = true;
           reconnectAbortRef.current = true;
           reconnectingRef.current = false;
+          setResponseActivity(false);
           terminalErrorHandlerRef.current?.(msg, code, details);
           return;
         }
@@ -780,6 +796,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         // (the LLM is the broken thing). Point at the session model / Model
         // Router, then record the failure as an in-line system entry.
         if (code === "voice_llm_no_response") {
+          setResponseActivity(false);
+          setWaiting(true);
           toast.error("Voice can't reach the language model.", {
             description: "Check this chat's model or its Voice calls rule in Agent Models.",
             duration: 12_000,
@@ -792,6 +810,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           return;
         }
 
+        setResponseActivity(false);
         setError(msg);
         // Auto-dismiss transient errors after 5s so the orb recovers.
         setTimeout(() => setError((prev) => (prev === msg ? null : prev)), 5000);
@@ -820,6 +839,18 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         const text = (data.text ?? "").trim();
         if (!text) return;
         latestUserTranscriptRef.current = text;
+        if (data.accepted) {
+          // user-llm-text is the authoritative turn boundary. Move straight
+          // into the waiting state instead of holding the final transcript for
+          // 3.5s, which previously left the orb blank during the TTS handoff.
+          clearTimeout(userStopTimerRef.current);
+          userSpeakingRef.current = false;
+          setUserSpeaking(false);
+          setUserText("");
+          setWaiting(true);
+          setResponseActivity(true);
+          return;
+        }
         setUserText(text.split(/\s+/).slice(-16).join(" "));
       },
       onBotOutput: (data) => {
@@ -840,6 +871,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       },
       onUserStartedSpeaking: () => {
         if (!isCurrentClient()) return;
+        setResponseActivity(false);
         userSpeakingRef.current = true;
         botSpeakingRef.current = false;
         clearTimeout(userStopTimerRef.current);
@@ -861,6 +893,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       },
       onBotStartedSpeaking: () => {
         if (!isCurrentClient()) return;
+        setResponseActivity(true);
         botSpeakingRef.current = true;
         userSpeakingRef.current = false;
         setWaiting(false);
@@ -870,6 +903,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       },
       onBotStoppedSpeaking: () => {
         if (!isCurrentClient()) return;
+        setResponseActivity(false);
         botSpeakingRef.current = false;
         // The bot has yielded the floor — start draining the word stream
         // immediately (instead of waiting on the 1500ms-idle timer) and arm
@@ -892,7 +926,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     clientRef.current = client;
     clientGenerationRef.current = generation;
     return client;
-  }, [navigate]);
+  }, [navigate, setResponseActivity]);
 
   const establishVoiceConnection = useCallback(async (
     generation: number,
@@ -960,16 +994,18 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       }
       if (!preservePreparedSessionOnFailure) voiceBotUrlRef.current = vbUrl;
 
-      // Prime the agent lane independently. The speech connection must not
-      // wait for this hidden turn: caller turns naturally queue behind it.
-      void primeVoiceSession(gateway, {
-        sessionKey: preparedSession.sessionKey,
-        callId: preparedSession.callId,
-        instanceId: preparedSession.instanceId,
-      }).catch((primeError) => {
-        if (callGenerationRef.current !== generation) return;
-        console.warn("[voice] agent prime failed after speech connection started", primeError);
-      });
+      // Prime once when the call starts. A transport recovery reuses the live
+      // voice session and must not enqueue another hidden agent turn.
+      if (!preservePreparedSessionOnFailure) {
+        void primeVoiceSession(gateway, {
+          sessionKey: preparedSession.sessionKey,
+          callId: preparedSession.callId,
+          instanceId: preparedSession.instanceId,
+        }).catch((primeError) => {
+          if (callGenerationRef.current !== generation) return;
+          console.warn("[voice] agent prime failed after speech connection started", primeError);
+        });
+      }
 
       const preparedPayload: Record<string, unknown> = {
         ...(preparedSession.session ?? {}),
@@ -1125,6 +1161,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           await endCallResources(activeCall, activeVoiceBotUrl);
           callRef.current = null;
           voiceBotUrlRef.current = null;
+          setResponseActivity(false);
           setWaiting(false);
           setPhase("idle");
           setError(err.message);
@@ -1152,6 +1189,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     await endCallResources(activeCall, activeVoiceBotUrl);
     callRef.current = null;
     voiceBotUrlRef.current = null;
+    setResponseActivity(false);
     setWaiting(false);
     setPhase("idle");
     setError(lastError ? `Could not reconnect: ${lastError}` : "Could not reconnect within 10 seconds");
@@ -1162,6 +1200,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     endCallResources,
     establishVoiceConnection,
     sendModeSpecificReconnectActions,
+    setResponseActivity,
     startReconnectSound,
     stopReconnectSound,
   ]);
@@ -1258,6 +1297,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     reconnectAbortRef.current = false;
     reconnectingRef.current = false;
     stopReconnectSound();
+    setResponseActivity(false);
     setPhase("connecting");
     setError(null);
     setWords([]);
@@ -1348,6 +1388,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       voiceBotUrlRef.current = null;
       clientRef.current = null;
       clientGenerationRef.current = null;
+      setResponseActivity(false);
       setPhase("idle");
       notifyDisconnected();
     }
@@ -1360,6 +1401,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     notifyDisconnected,
     ready,
     refreshCredentials,
+    setResponseActivity,
     stopReconnectSound,
     voiceSendRef,
   ]);
@@ -1417,6 +1459,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       intentionalDisconnectRef.current = true;
       reconnectAbortRef.current = true;
       reconnectingRef.current = false;
+      setResponseActivity(false);
       stopReconnectSound();
       const client = clientRef.current;
       const activeCall = callRef.current;
@@ -1428,7 +1471,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (client) void client.disconnect();
       if (activeCall) void endCallResourcesRef.current(activeCall, activeVoiceBotUrl);
     };
-  }, [stopReconnectSound]);
+  }, [setResponseActivity, stopReconnectSound]);
 
   const cursor = phase === "disconnecting" ? "wait" : "pointer";
   const orbStyles = error
