@@ -950,7 +950,16 @@ const Thread = ({
         {isMobile && <OverlayScrollbar scrollRef={viewportRef} size="wide" alwaysVisible />}
       </div>
 
-      <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: isMobile ? "calc(env(safe-area-inset-bottom, 0px) + 16px)" : "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
+      <div
+        className="absolute left-0 right-0 pointer-events-none z-0"
+        style={{
+          bottom: isMobile
+            ? "calc(env(safe-area-inset-bottom, 0px) + 16px)"
+            : "env(safe-area-inset-bottom, 0px)",
+          height: "200px",
+          transform: isMobile ? "translateY(100px)" : undefined,
+        }}
+      >
         <FlowingRope active={threadIsRunning} />
       </div>
       <div className="relative">
