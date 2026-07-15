@@ -27,6 +27,7 @@ import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
+import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
 import { ContextUsageIndicator } from "@/components/chat/ContextUsageIndicator";
 import { SpeakBackButton } from "@/components/chat/SpeakBackButton";
 import { useAudioRecorder } from "@/hooks/useAudioRecorder";
@@ -1098,7 +1099,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
             )}
           >
             {recorderOpen ? (
-              <div
+              <FreshHoverIntentBoundary
                 className="composer-recorder-reveal"
                 data-voice-call={showComposerVoiceCall ? "true" : "false"}
               >
@@ -1126,7 +1127,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     onAutoSubmitSensitivityChange={handleAutoSubmitSensitivityChange}
                   />
                 )}
-              </div>
+              </FreshHoverIntentBoundary>
             ) : (
               <div className="flex items-center justify-between gap-2 min-w-0">
                 {/* Left group: agent + model labels can shrink/truncate so the
