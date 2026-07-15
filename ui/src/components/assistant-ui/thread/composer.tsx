@@ -1336,36 +1336,38 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                           arrow
                           className="w-60 rounded-xl p-1 shadow-lg"
                         >
-                          <EffortMenu variant="submenu" />
-                          <DropdownMenuCheckboxItem
-                            checked={speakBackEnabled}
-                            disabled={speakBackPending}
-                            onCheckedChange={(checked) => handleSpeakBackChange(checked === true)}
-                            className="min-h-11 cursor-pointer gap-2 pl-2 [&>span:first-child]:hidden"
-                          >
-                            {speakBackPending ? (
-                              <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
-                            ) : (
-                              <Volume2 className="h-5 w-5 shrink-0 text-muted-foreground" />
-                            )}
-                            <span>Speak back</span>
-                            <span className="ml-auto text-xs text-muted-foreground">
-                              {speakBackPending ? "Saving..." : speakBackEnabled ? "On" : "Off"}
-                            </span>
-                          </DropdownMenuCheckboxItem>
-                          <DropdownMenuItem
-                            onSelect={() => setCompactConfirmOpen(true)}
-                            className="min-h-11 cursor-pointer gap-2"
-                          >
-                            <ContextUsageGaugeIcon
-                              percentage={currentSessionContextPercentage}
-                              className="h-5 w-5 shrink-0"
-                            />
-                            <span className="flex flex-col">
-                              <span>Context &amp; compact</span>
-                              <span className="text-xs text-muted-foreground">Review before compacting</span>
-                            </span>
-                          </DropdownMenuItem>
+                          <div className="max-h-[calc(100dvh-5rem)] overflow-y-auto">
+                            <EffortMenu variant="mobile-panel" />
+                            <DropdownMenuCheckboxItem
+                              checked={speakBackEnabled}
+                              disabled={speakBackPending}
+                              onCheckedChange={(checked) => handleSpeakBackChange(checked === true)}
+                              className="min-h-11 cursor-pointer gap-2 pl-2 [&>span:first-child]:hidden"
+                            >
+                              {speakBackPending ? (
+                                <Loader2 className="h-5 w-5 shrink-0 animate-spin" />
+                              ) : (
+                                <Volume2 className="h-5 w-5 shrink-0 text-muted-foreground" />
+                              )}
+                              <span>Speak back</span>
+                              <span className="ml-auto text-xs text-muted-foreground">
+                                {speakBackPending ? "Saving..." : speakBackEnabled ? "On" : "Off"}
+                              </span>
+                            </DropdownMenuCheckboxItem>
+                            <DropdownMenuItem
+                              onSelect={() => setCompactConfirmOpen(true)}
+                              className="min-h-11 cursor-pointer gap-2"
+                            >
+                              <ContextUsageGaugeIcon
+                                percentage={currentSessionContextPercentage}
+                                className="h-5 w-5 shrink-0"
+                              />
+                              <span className="flex flex-col">
+                                <span>Context &amp; compact</span>
+                                <span className="text-xs text-muted-foreground">Review before compacting</span>
+                              </span>
+                            </DropdownMenuItem>
+                          </div>
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : null}
