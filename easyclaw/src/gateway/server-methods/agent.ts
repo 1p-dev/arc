@@ -32,6 +32,10 @@ import { defaultRuntime } from "../../runtime.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { formatModelFitRefusal, type ModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
+import {
+  announceSessionSettingsChange,
+  type SessionSettingsDelta,
+} from "../../sessions/settings-change.js";
 import { normalizeTeamChatRunContext, type TeamChatRunContext } from "../../sessions/team-chat.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import {
@@ -486,6 +490,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     let resolvedSessionId = request.sessionId?.trim() || undefined;
     let sessionEntry: SessionEntry | undefined;
     let sessionOverridesError: ReturnType<typeof errorShape> | undefined;
+    let sessionOverridesChanges: SessionSettingsDelta | undefined;
     let sessionOverridesModelRefused: ModelFitRefusal | undefined;
     let bestEffortDeliver = requestedBestEffortDeliver ?? false;
     let cfgForAgent: ReturnType<typeof loadConfig> | undefined;
@@ -704,6 +709,7 @@ export const agentHandlers: GatewayRequestHandlers = {
               sessionOverridesError = applied.error;
               return merged;
             }
+            sessionOverridesChanges = applied.changes;
             // A refused model switch is not a hard failure: the applier kept
             // the current model, so let the turn run and surface a notice
             // afterwards (parity with the /model directive path) instead of
@@ -721,6 +727,12 @@ export const agentHandlers: GatewayRequestHandlers = {
         clearAcceptPending({ sessionKey: canonicalSessionKey, runId: idem });
         respond(false, undefined, sessionOverridesError);
         return;
+      }
+      if (sessionOverridesChanges) {
+        announceSessionSettingsChange({
+          sessionKey: canonicalSessionKey,
+          delta: sessionOverridesChanges,
+        });
       }
       if (sessionOverridesModelRefused) {
         enqueueSystemEvent(formatModelFitRefusal(sessionOverridesModelRefused), {

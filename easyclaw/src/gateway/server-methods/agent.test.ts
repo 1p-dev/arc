@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { BARE_SESSION_RESET_PROMPT } from "../../auto-reply/reply/session-reset-prompt.js";
+import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import {
   applyTeamChatToPersistedMessage,
   type TeamChatRunContext,
@@ -554,6 +555,47 @@ describe("gateway agent handler", () => {
         senderIsOwner: false,
       }),
     );
+  });
+
+  it("announces a first-turn model supplied through sessionOverrides", async () => {
+    resetSystemEventsForTest();
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    mocks.updateSessionStore.mockImplementation(async (_path, updater) => {
+      const store = {
+        "agent:main:main": buildExistingMainStoreEntry(),
+      };
+      return await updater(store);
+    });
+    mocks.agentCommand.mockResolvedValue({
+      payloads: [{ text: "ok" }],
+      meta: { durationMs: 100 },
+    });
+    const context = {
+      ...makeContext(),
+      loadGatewayModelCatalog: async () => [{ provider: "openai", id: "gpt-5.2", name: "GPT-5.2" }],
+    } as GatewayRequestContext;
+
+    try {
+      await invokeAgent(
+        {
+          message: "First turn from a voice recording",
+          agentId: "main",
+          sessionKey: "agent:main:main",
+          sessionOverrides: { model: "openai/gpt-5.2" },
+          idempotencyKey: "test-session-overrides-announcement",
+        },
+        {
+          context,
+          client: {
+            connect: { scopes: ["operator.admin"] },
+          } as AgentHandlerArgs["client"],
+        },
+      );
+
+      expect(peekSystemEvents("agent:main:main")).toContain("Model switched to openai/gpt-5.2.");
+    } finally {
+      resetSystemEventsForTest();
+    }
   });
 
   it("preserves cliSessionIds from existing session entry", async () => {
