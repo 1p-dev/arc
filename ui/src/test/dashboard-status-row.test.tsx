@@ -173,7 +173,7 @@ describe("DashboardStatusRow", () => {
       "h-auto",
       "w-full",
       "max-h-24",
-      "max-w-[28rem]",
+      "max-w-full",
       "object-contain",
     );
     expect(within(branding).getByText("Move the work that matters")).toBeInTheDocument();
@@ -190,12 +190,12 @@ describe("DashboardStatusRow", () => {
     );
     expect(overview.firstElementChild).not.toHaveClass("px-1");
     expect(overview.firstElementChild).toHaveClass(
-      "2xl:grid-cols-[fit-content(28rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]",
+      "2xl:grid-cols-[fit-content(16rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]",
     );
     expect(overviewLinks[0]).toBe(branding);
     expect(branding).toHaveClass("min-w-0");
     expect(branding).toHaveClass("w-full");
-    expect(branding).toHaveClass("2xl:w-fit", "2xl:max-w-[28rem]");
+    expect(branding).toHaveClass("2xl:w-fit", "2xl:max-w-[16rem]");
     expect(branding).toHaveClass("transition-[border-color,box-shadow]");
     expect(branding).not.toHaveClass("hover:-translate-y-0.5");
 

@@ -126,7 +126,7 @@ function BrandLogo({ candidates, name }: { candidates: string[]; name: string })
     <img
       src={logoSrc}
       alt={name}
-      className="h-auto w-full max-h-24 max-w-[28rem] object-contain object-left"
+      className="h-auto w-full max-h-24 max-w-full object-contain object-left"
       onError={() => setCandidateIndex((index) => index + 1)}
     />
   );
@@ -145,7 +145,7 @@ function BrandingCard() {
     <Link
       to="/settings"
       aria-label="Open branding settings"
-      className="group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring 2xl:w-fit 2xl:max-w-[28rem]"
+      className="group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-5 shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-brand-icon/35 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring 2xl:w-fit 2xl:max-w-[16rem]"
     >
       <div
         aria-hidden
@@ -273,7 +273,7 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
 
   return (
     <section aria-label="Dashboard overview" className="w-full">
-      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[fit-content(28rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
+      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-[fit-content(16rem)_minmax(0,1.35fr)_minmax(16rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
         <BrandingCard />
         <CurrentProjectCard project={selectedProject} loading={projectLoading} />
         <StatusCard
