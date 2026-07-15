@@ -29,7 +29,6 @@ import { EffortMenu } from "@/components/chat/EffortMenu";
 import { ModelMenuPopover } from "@/components/chat/ModelMenuPopover";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
 import { SlashCommandPalette } from "@/components/chat/SlashCommandPalette";
 import { AudioRecorder } from "@/components/chat/AudioRecorder";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
@@ -608,7 +607,7 @@ const StopRestoreGuard = () => {
 
 const RECORDER_HELP_HOVER_DELAY_MS = 500;
 
-export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onSend, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean }) => {
+export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onSend, homeQuickActions, keyboardOpen }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean; keyboardOpen: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
   // When the OS keyboard is open on mobile, the bottom safe-area inset (the home
@@ -616,7 +615,6 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   // wasted blank row above the keyboard. Drop the composer's bottom padding then
   // so the input sits flush on the keyboard. Only non-zero on iOS, so this is a
   // no-op in a desktop responsive view.
-  const keyboardOpen = useKeyboardOpen();
   // Squeezed side chats (wide preview, the site-assist panel) always use the
   // flat composer -- Thread publishes `squeezed` via CompactLayoutContext.
   const squeezed = useContext(CompactLayoutContext);

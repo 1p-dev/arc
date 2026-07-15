@@ -15,6 +15,8 @@ import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useKeyboardOpen } from "@/hooks/use-keyboard-open";
+import { BOTTOM_TAB_BAR_HEIGHT_PX } from "@/components/mobile/BottomTabBar";
 import { useMessageWindow, useChatHistoryState } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { ArtifactStreamingContext, CompactLayoutContext, HiddenSystemNoticesContext, MessageCallbacksContext, NowContext, type MessageCallbacks } from "./contexts";
 import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
@@ -455,6 +457,9 @@ const Thread = ({
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
+  // This is the same focus signal Layout uses to slide the mobile tab bar out.
+  // Share it with the composer below so this thread adds no duplicate listener.
+  const keyboardOpen = useKeyboardOpen();
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
 
   // Open reveal (see the settle-then-reveal effect below, after the viewport
@@ -957,7 +962,14 @@ const Thread = ({
             ? "calc(env(safe-area-inset-bottom, 0px) + 16px)"
             : "env(safe-area-inset-bottom, 0px)",
           height: "200px",
-          transform: isMobile ? "translateY(75px)" : undefined,
+          transform: !isMobile
+            ? undefined
+            : keyboardOpen
+              ? `translateY(calc(75px + ${BOTTOM_TAB_BAR_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px)))`
+              : "translateY(75px)",
+          transition: isMobile
+            ? "transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1)"
+            : undefined,
         }}
       >
         <FlowingRope active={threadIsRunning} />
@@ -993,7 +1005,7 @@ const Thread = ({
             hero. NOT `centered`: that's forced off on mobile (Index passes
             centerOnEmpty={...&& !isMobile}) so the phone uses the top-aligned
             layout, which would hide the row exactly where we want it. */}
-        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} />
+        <Composer extra={composerExtra} placeholder={placeholder} compact={compact} started={messageCount > 0} minRows={centered ? 2 : 1} onNewChat={onNewChat} onVoiceCall={onVoiceCall} voiceMode={voiceMode} onVoiceEnd={onVoiceEnd} hideAttachments={hideAttachments} hideVoiceCall={hideVoiceCall} onSend={scrollToBottom} homeQuickActions={!voiceSessionKey} keyboardOpen={keyboardOpen} />
       </div>
       {centered && centerFooter}
 
