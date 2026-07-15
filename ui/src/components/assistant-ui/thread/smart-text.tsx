@@ -12,6 +12,7 @@ import {
   parseInternalContext,
   parseSubagentContext,
   parseSayBlocks,
+  stripVoiceControlTagsForDisplay,
 } from "./parsing";
 import { InternalEventCard, SubagentContextCard, parseSystemEventCard } from "./cards";
 import { MarkdownText } from "./markdown";
@@ -21,10 +22,13 @@ import { getUserContentParts } from "./message-helpers";
 /** A spoken `[[e:say]]` block, rendered as a quoted line with a speaker icon
  *  so the reader can see what the assistant said aloud. */
 function VoiceQuote({ text }: { text: string }) {
+  const displayText = stripVoiceControlTagsForDisplay(text);
+  if (!displayText) return null;
+
   return (
     <div className="my-1.5 flex gap-2 rounded-md border-l-2 border-brand-icon/50 bg-brand-icon/5 pl-2.5 pr-3 py-1.5">
       <AudioLines className="h-3.5 w-3.5 shrink-0 mt-1 text-brand-icon/80" strokeWidth={2.25} />
-      <p className="text-[15px] leading-relaxed text-foreground/90 min-w-0">{text}</p>
+      <p className="text-[15px] leading-relaxed text-foreground/90 min-w-0">{displayText}</p>
     </div>
   );
 }

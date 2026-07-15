@@ -328,6 +328,20 @@ const VOICE_INTERRUPT_MARKER = "[[e:voice-interrupt]]";
 // when there is no say block so callers can fast-path to plain rendering.
 export type SayPart = { type: "text" | "say"; content: string };
 
+const VOICE_CONTROL_TAG_RE = /\[[^\][\r\n]{1,100}\]/g;
+
+/** Remove inline speech-engine controls from the user-visible voice quote.
+ *  The raw say-block text stays untouched for the voice-bot pipeline. */
+export function stripVoiceControlTagsForDisplay(text: string): string {
+  return text
+    .replace(VOICE_CONTROL_TAG_RE, " ")
+    .replace(/[ \t]+([,.;!?])/g, "$1")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/^[ \t]+|[ \t]+$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export function parseSayBlocks(text: string): { parts: SayPart[]; hasSay: boolean } {
   const OPEN = "[[e:say]]";
   const CLOSE = "[[/e:say]]";
