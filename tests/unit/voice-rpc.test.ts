@@ -83,7 +83,8 @@ const session = {
 
 function makeApi() {
   const handlers = new Map<string, (request: any) => Promise<void>>();
-  const runAgent = vi.fn().mockResolvedValue({ runId: "unexpected" });
+  const runAgent = vi.fn().mockResolvedValue({ runId: "voice-prime-run" });
+  const waitForRun = vi.fn().mockResolvedValue({ status: "ok" });
   const api = {
     logger: {
       debug: vi.fn(),
@@ -94,12 +95,13 @@ function makeApi() {
     registerGatewayMethod(name: string, handler: (request: any) => Promise<void>) {
       handlers.set(name, handler);
     },
-    runtime: { subagent: { run: runAgent } },
+    runtime: { subagent: { run: runAgent, waitForRun } },
   };
   installVoiceTunnelAndRpcs(api as any, "/state");
 
   return {
     runAgent,
+    waitForRun,
     async callStart(overrides: Record<string, unknown> = {}) {
       let response: { ok: boolean; payload?: any; error?: any } | undefined;
       await handlers.get("voice.session.start")?.({
@@ -173,6 +175,36 @@ describe("voice.session.start", () => {
     expect(startVoiceSession).toHaveBeenCalledWith(expect.objectContaining({
       instanceIdRequired: true,
     }));
+  });
+
+  it("waits for the hidden preparation run before the call can continue", async () => {
+    const api = makeApi();
+    const runPrime = configureVoicePrimeRuntime.mock.calls[0]?.[0];
+    if (!runPrime) throw new Error("voice prime runtime was not configured");
+
+    await expect(runPrime({ sessionKey: session.sessionKey })).resolves.toEqual({
+      runId: "voice-prime-run",
+    });
+
+    expect(api.runAgent).toHaveBeenCalledWith({ sessionKey: session.sessionKey });
+    expect(api.waitForRun).toHaveBeenCalledWith({
+      runId: "voice-prime-run",
+      timeoutMs: 90_000,
+    });
+  });
+
+  it("surfaces a failed hidden preparation run before audio starts", async () => {
+    const api = makeApi();
+    api.waitForRun.mockResolvedValueOnce({
+      status: "error",
+      error: "Typed voice preparation is unavailable for this runtime.",
+    });
+    const runPrime = configureVoicePrimeRuntime.mock.calls[0]?.[0];
+    if (!runPrime) throw new Error("voice prime runtime was not configured");
+
+    await expect(runPrime({ sessionKey: session.sessionKey })).rejects.toThrow(
+      "Typed voice preparation is unavailable for this runtime.",
+    );
   });
 
   it("defers a new-chat prime until the UI has applied its session model", async () => {

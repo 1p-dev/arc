@@ -294,6 +294,34 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  it("fails closed before dispatching typed system-entry turns to ACP", async () => {
+    await withAcpSessionEnv(async () => {
+      const runTurn = vi.fn(async (_params: unknown) => {});
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+
+      await expect(
+        agentCommand(
+          {
+            message: "Prepare the live voice call.",
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: {
+              type: "mode-change",
+              text: "Voice call started.",
+              idempotencyKey: "voice-start:acp-prime",
+            },
+            suppressAssistantDisplay: true,
+            deliver: false,
+          },
+          runtime,
+        ),
+      ).rejects.toThrow(
+        "Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.",
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+      expect(runEmbeddedPiAgentSpy).not.toHaveBeenCalled();
+    });
+  });
+
   it("persists typed team-chat replies and emits the callback transcript event", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       const runTurn = createRunTurnFromTextDeltas(["ACP team answer"]);

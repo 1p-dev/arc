@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { describe, expect, it } from "vitest";
+import { hideAssistantMessageForInternalTurn } from "../sessions/message-display.js";
 import {
   finalizeSystemMessagesForModel,
   prepareSystemMessagesForModel,
@@ -54,6 +55,14 @@ function messageText(message: AgentMessage): string {
     )
     .map((block) => block.text)
     .join("\n");
+}
+
+function hiddenInternalAssistant(text: string): AgentMessage {
+  return hideAssistantMessageForInternalTurn({
+    role: "assistant",
+    content: [{ type: "text", text }],
+    timestamp: 1,
+  } as AgentMessage);
 }
 
 describe("system message model context", () => {
@@ -133,6 +142,48 @@ describe("system message model context", () => {
     expect(texts[0]).toContain("Latest Speak-back state");
     expect(texts.some((text) => text.includes("Latest voice start"))).toBe(false);
     expect(texts[1]).toContain("Latest voice end");
+  });
+
+  it("removes the hidden assistant paired with a superseded voice start", () => {
+    const result = finalizeSystemMessagesForModel([
+      systemMessage({
+        text: "Superseded voice start",
+        rollupKey: "voice:call-state",
+        modelContextLimit: 1,
+      }),
+      hiddenInternalAssistant("Superseded hidden prime reply"),
+      systemMessage({
+        text: "Current voice end",
+        rollupKey: "voice:call-state",
+        modelContextLimit: 1,
+      }),
+    ]);
+
+    expect(result).toHaveLength(1);
+    expect(messageText(result[0]!)).toContain("Current voice end");
+    expect(result.some((message) => messageText(message).includes("Superseded"))).toBe(false);
+  });
+
+  it("retains the hidden assistant paired with the current voice start", () => {
+    const result = finalizeSystemMessagesForModel([
+      systemMessage({
+        text: "Superseded voice start",
+        rollupKey: "voice:call-state",
+        modelContextLimit: 1,
+      }),
+      hiddenInternalAssistant("Superseded hidden prime reply"),
+      systemMessage({
+        text: "Current voice start",
+        rollupKey: "voice:call-state",
+        modelContextLimit: 1,
+      }),
+      hiddenInternalAssistant("Current hidden prime reply"),
+    ]);
+
+    expect(result).toHaveLength(2);
+    expect(messageText(result[0]!)).toContain("Current voice start");
+    expect(messageText(result[1]!)).toBe("Current hidden prime reply");
+    expect(result[1]).not.toHaveProperty("openclawDisplay");
   });
 
   it("explains the first surviving message after history limiting", () => {

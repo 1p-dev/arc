@@ -3378,7 +3378,7 @@
           "exportName": "GatewayRequestHandlerOptions",
           "kind": "type",
           "source": {
-            "line": 116,
+            "line": 117,
             "path": "src/gateway/server-methods/types.ts"
           }
         },

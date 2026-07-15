@@ -1,3 +1,4 @@
+import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import type {
   ModelRoutingConfig,
@@ -5,7 +6,6 @@ import type {
   RoutingRule,
 } from "../../config/types.model-routing.js";
 import type { ModelCapabilityGrade } from "../../config/types.models.js";
-import { curatedModelsForRole } from "../../catalog/curated-models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_MODEL, DEFAULT_PROVIDER } from "../defaults.js";
 import {
@@ -36,6 +36,7 @@ import {
   resetRoutingStoreFailure,
   routingStoreRevision,
 } from "./store.js";
+import { shouldVoiceRouteOverrideSessionModel } from "./voice-session.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -400,15 +401,19 @@ function inferRuleRole(rule: RoutingRule, predicates: CompiledPredicate[]): stri
   return inferred.size === 1 ? inferred.values().next().value : undefined;
 }
 
-function explicitlyTargetsVoice(
-  predicates: CompiledPredicate[],
-  context: RoutingContext,
-): boolean {
+function explicitlyTargetsVoice(predicates: CompiledPredicate[], context: RoutingContext): boolean {
   if (context.voiceMode !== true && context.surface !== "voice") return false;
   return predicates.some((predicate) => {
     if (predicate.provider === "surface" || predicate.provider === "voice") return true;
     return predicate.provider === "scope" && context.scope === "voice";
   });
+}
+
+function liveVoiceRouteHasPriority(context: RoutingContext): boolean {
+  if (context.voiceMode !== true && context.surface !== "voice") {
+    return false;
+  }
+  return shouldVoiceRouteOverrideSessionModel(context.sessionId);
 }
 
 function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
@@ -684,14 +689,36 @@ export function resolveRoute(params: {
 
   const activation = getRouteActivation(ctx.sessionId);
   if (activation) {
-    const chain = resolveListRef({ use: activation.use, compiled, where: "activation" });
+    const isLiveVoiceActivation =
+      activation.owner === "voice" && (ctx.voiceMode === true || ctx.surface === "voice");
+    // A model picked after this call instance started takes control for the
+    // rest of the call. Skip the temporary voice activation so the ordinary
+    // per-chat/rule/default chain resolves and the caller can apply the sticky
+    // session selection on top of it.
+    if (!isLiveVoiceActivation || liveVoiceRouteHasPriority(ctx)) {
+      const chain = resolveListRef({ use: activation.use, compiled, where: "activation" });
+      if (chain && chain.refs.length > 0) {
+        return toResolved({
+          chain,
+          source: "activation",
+          role: activation.role,
+          voiceSpecific: isLiveVoiceActivation,
+          sessionId: ctx.sessionId,
+        });
+      }
+      if (chain) {
+        bypassed.push(...chain.dropped);
+      }
+    }
+  }
+
+  const sessionRoute = ctx.sessionRouting ?? getSessionRoute(ctx.sessionId);
+  if (sessionRoute) {
+    const chain = resolveListRef({ use: sessionRoute, compiled, where: "session" });
     if (chain && chain.refs.length > 0) {
       return toResolved({
-        chain,
-        source: "activation",
-        role: activation.role,
-        voiceSpecific:
-          activation.owner === "voice" && (ctx.voiceMode === true || ctx.surface === "voice"),
+        chain: withBypassed(chain),
+        source: "session",
         sessionId: ctx.sessionId,
       });
     }
@@ -700,25 +727,18 @@ export function resolveRoute(params: {
     }
   }
 
-  const sessionRoute = ctx.sessionRouting ?? getSessionRoute(ctx.sessionId);
-  if (sessionRoute) {
-    const chain = resolveListRef({ use: sessionRoute, compiled, where: "session" });
-    if (chain && chain.refs.length > 0) {
-      return toResolved({ chain: withBypassed(chain), source: "session", sessionId: ctx.sessionId });
-    }
-    if (chain) {
-      bypassed.push(...chain.dropped);
-    }
-  }
-
   for (const rule of compiled.rules) {
     if (rule.predicates.every((pred) => matchesPredicate(pred, ctx))) {
+      const voiceSpecific = explicitlyTargetsVoice(rule.predicates, ctx);
+      if (voiceSpecific && !liveVoiceRouteHasPriority(ctx)) {
+        continue;
+      }
       return toResolved({
         chain: withBypassed(rule.chain),
         source: "rule",
         role: rule.role,
         matchedRuleId: rule.id,
-        voiceSpecific: explicitlyTargetsVoice(rule.predicates, ctx),
+        voiceSpecific,
         sessionId: ctx.sessionId,
       });
     }

@@ -12,11 +12,16 @@ import { FailoverError, MODEL_RESOLUTION_ERROR_CODE } from "../agents/failover-e
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelSelectionModule from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
+import { writeRoutingTable } from "../agents/routing/store.js";
+import {
+  beginVoiceRoutingSession,
+  noteVoiceRoutingModelSelection,
+  resetVoiceRoutingSessionsForTests,
+} from "../agents/routing/voice-session.js";
 import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import { writeRoutingTable } from "../agents/routing/store.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
@@ -712,6 +717,7 @@ describe("agentCommand", () => {
   describe("voice model routing", () => {
     afterEach(() => {
       resetModelFallbackFixture();
+      resetVoiceRoutingSessionsForTests();
     });
 
     it("temporarily routes a voice turn while preserving the chat model", async () => {
@@ -751,6 +757,7 @@ describe("agentCommand", () => {
           { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
         ]);
 
+        beginVoiceRoutingSession({ sessionKey, instanceId: "call-1" });
         await agentCommand(
           {
             message: "voice turn",
@@ -769,6 +776,42 @@ describe("agentCommand", () => {
           providerOverride: "openai",
           modelOverride: "gpt-4.1-mini",
         });
+
+        noteVoiceRoutingModelSelection(sessionKey);
+        await agentCommand(
+          {
+            message: "voice turn after model selection",
+            sessionKey,
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+
+        // A reconnect is the same generation and must not restore the voice
+        // route over the operator's mid-call selection.
+        beginVoiceRoutingSession({ sessionKey, instanceId: "call-1" });
+        await agentCommand(
+          {
+            message: "voice turn after reconnect",
+            sessionKey,
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+
+        // A genuine later call starts with automatic voice routing again.
+        beginVoiceRoutingSession({ sessionKey, instanceId: "call-2" });
+        await agentCommand(
+          {
+            message: "voice turn in a new call",
+            sessionKey,
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+        expectLastRunProviderModel("anthropic", "claude-haiku-4-5-20251001");
 
         await agentCommand({ message: "chat turn", sessionKey }, runtime);
         expectLastRunProviderModel("openai", "gpt-4.1-mini");
@@ -894,10 +937,7 @@ describe("agentCommand", () => {
               id: "voice-calls",
               when: [{ provider: "voice", value: "on" }],
               use: {
-                models: [
-                  "anthropic/claude-haiku-4-5-20251001",
-                  "anthropic/claude-sonnet-4-6",
-                ],
+                models: ["anthropic/claude-haiku-4-5-20251001", "anthropic/claude-sonnet-4-6"],
               },
             },
           ],
@@ -1490,6 +1530,53 @@ describe("agentCommand", () => {
             }),
           }),
         );
+      });
+    } finally {
+      vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+    }
+  });
+
+  it("fails closed before dispatching typed system-entry turns to CLI backends", async () => {
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(
+      (provider) => provider.trim().toLowerCase() === "claude-cli",
+    );
+    try {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:voice:cli-prime";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-cli-prime",
+            updatedAt: Date.now(),
+            providerOverride: "claude-cli",
+            modelOverride: "opus",
+          },
+        });
+        mockConfig(home, store, {
+          model: { primary: "claude-cli/opus", fallbacks: [] },
+          models: { "claude-cli/opus": {} },
+        });
+
+        await expect(
+          agentCommand(
+            {
+              message: "Prepare the live voice call.",
+              sessionKey,
+              inputSystemEntry: {
+                type: "mode-change",
+                text: "Voice call started.",
+                idempotencyKey: "voice-start:cli-prime",
+              },
+              suppressAssistantDisplay: true,
+              deliver: false,
+            },
+            runtime,
+          ),
+        ).rejects.toThrow(
+          "Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.",
+        );
+        expect(runCliAgentSpy).not.toHaveBeenCalled();
+        expect(runEmbeddedPiAgent).not.toHaveBeenCalled();
       });
     } finally {
       vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);

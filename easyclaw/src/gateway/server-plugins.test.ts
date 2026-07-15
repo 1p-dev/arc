@@ -119,6 +119,11 @@ function getLastDispatchedClientScopes(): string[] {
   return Array.isArray(scopes) ? scopes : [];
 }
 
+function getLastDispatchedClientInternal(): Record<string, unknown> | undefined {
+  const call = handleGatewayRequest.mock.calls.at(-1)?.[0];
+  return call?.client?.internal;
+}
+
 async function loadTestModules() {
   serverPluginsModule = await import("./server-plugins.js");
   runtimeModule = await import("../plugins/runtime/index.js");
@@ -554,6 +559,31 @@ describe("loadGatewayPlugins", () => {
     expect(getLastDispatchedParams()).toMatchObject({
       sessionKey: "agent:main:voice:call-1",
       routing: { surface: "voice", voiceMode: true },
+    });
+  });
+
+  test("marks typed system-entry turns as trusted internal gateway work", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    serverPluginsModule.setFallbackGatewayContext(createTestContext("voice-system-entry"));
+
+    await runtime.run({
+      sessionKey: "agent:main:voice:call-1",
+      message: "prepare voice",
+      deliver: false,
+      inputSystemEntry: {
+        type: "mode-change",
+        text: "Voice call started.",
+        idempotencyKey: "voice-start:attempt-1",
+      },
+      suppressAssistantDisplay: true,
+    });
+
+    expect(getLastDispatchedParams()).toMatchObject({
+      inputSystemEntry: { idempotencyKey: "voice-start:attempt-1" },
+      suppressAssistantDisplay: true,
+    });
+    expect(getLastDispatchedClientInternal()).toMatchObject({
+      allowInternalSystemEntry: true,
     });
   });
 

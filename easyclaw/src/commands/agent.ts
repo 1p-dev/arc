@@ -424,7 +424,9 @@ function runAgentAttempt(params: {
   const bootstrapPromptWarningSignature =
     bootstrapPromptWarningSignaturesSeen[bootstrapPromptWarningSignaturesSeen.length - 1];
   if (params.opts.inputSystemEntry && isCliProvider(params.providerOverride, params.cfg)) {
-    throw new Error("Typed system-entry turns require the embedded agent runtime.");
+    throw new Error(
+      "Live voice cannot start with a CLI-backed model. Select an API-backed model and try again.",
+    );
   }
   if (isCliProvider(params.providerOverride, params.cfg)) {
     const cliSessionId = getCliSessionId(params.sessionEntry, params.providerOverride);
@@ -955,7 +957,9 @@ async function agentCommandInternal(
 
     if (acpResolution?.kind === "ready" && sessionKey) {
       if (opts.inputSystemEntry) {
-        throw new Error("Typed system-entry turns require the embedded agent runtime.");
+        throw new Error(
+          "Live voice cannot start in an ACP coding session. Open a regular agent chat and try again.",
+        );
       }
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
@@ -1184,8 +1188,9 @@ async function agentCommandInternal(
     // top below. A route that explicitly targets live voice temporarily wins
     // instead, while the stored chat selection remains intact for the next
     // non-voice turn. The route's fallbacks feed runWithModelFallback unchanged.
-    // Task/voice context not passed explicitly is derived from the structured
-    // session key, so job/flow/voice spawns route without protocol changes.
+    // Job/flow context not passed explicitly can derive from the structured
+    // session key. Live voice is runtime state and must be declared explicitly;
+    // the permanent :voice: key alone does not mean a call is still active.
     const runContext = resolveAgentRunContext(opts);
     const messageChannel = resolveMessageChannel(
       runContext.messageChannel,

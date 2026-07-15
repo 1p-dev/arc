@@ -214,6 +214,7 @@ function resolveRequestedFallbackModelRef(params: {
 
 function createSyntheticOperatorClient(params?: {
   allowModelOverride?: boolean;
+  allowInternalSystemEntry?: boolean;
   scopes?: string[];
 }): GatewayRequestOptions["client"] {
   return {
@@ -231,6 +232,7 @@ function createSyntheticOperatorClient(params?: {
     },
     internal: {
       allowModelOverride: params?.allowModelOverride === true,
+      allowInternalSystemEntry: params?.allowInternalSystemEntry === true,
     },
   };
 }
@@ -249,6 +251,7 @@ async function dispatchGatewayMethod<T>(
   params: Record<string, unknown>,
   options?: {
     allowSyntheticModelOverride?: boolean;
+    allowInternalSystemEntry?: boolean;
     syntheticScopes?: string[];
   },
 ): Promise<T> {
@@ -261,6 +264,24 @@ async function dispatchGatewayMethod<T>(
     );
   }
 
+  const baseClient =
+    scope?.client ??
+    createSyntheticOperatorClient({
+      allowModelOverride: options?.allowSyntheticModelOverride === true,
+      allowInternalSystemEntry: options?.allowInternalSystemEntry === true,
+      scopes: options?.syntheticScopes,
+    });
+  const requestClient =
+    options?.allowInternalSystemEntry && baseClient
+      ? {
+          ...baseClient,
+          internal: {
+            ...baseClient.internal,
+            allowInternalSystemEntry: true,
+          },
+        }
+      : baseClient;
+
   let result: { ok: boolean; payload?: unknown; error?: ErrorShape } | undefined;
   await handleGatewayRequest({
     req: {
@@ -269,12 +290,7 @@ async function dispatchGatewayMethod<T>(
       method,
       params,
     },
-    client:
-      scope?.client ??
-      createSyntheticOperatorClient({
-        allowModelOverride: options?.allowSyntheticModelOverride === true,
-        scopes: options?.syntheticScopes,
-      }),
+    client: requestClient,
     isWebchatConnect,
     respond: (ok, payload, error) => {
       if (!result) {
@@ -478,6 +494,8 @@ function createGatewaySubagentRuntime(): PluginRuntime["subagent"] {
         },
         {
           allowSyntheticModelOverride,
+          allowInternalSystemEntry:
+            params.inputSystemEntry !== undefined || params.suppressAssistantDisplay !== undefined,
         },
       );
       const runId = payload?.runId;

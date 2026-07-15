@@ -1,4 +1,8 @@
 import { randomUUID } from "crypto";
+import {
+  beginVoiceRoutingSession,
+  endVoiceRoutingSession,
+} from "openclaw/plugin-sdk/routing";
 import { appendSystemEntryInSessionLane } from "openclaw/plugin-sdk/system-entry";
 
 import { attachSurface, detachSurface } from "./surface-presence.js";
@@ -338,6 +342,10 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
   cancelVoiceSessionPreparationLease(session);
   sessionsBySessionKey.delete(session.sessionKey);
   sessionKeyByCallId.delete(session.callId);
+  endVoiceRoutingSession({
+    sessionKey: session.sessionKey,
+    instanceId: session.instanceId,
+  });
   detachSurface(session.sessionKey, "voice", session.callId);
   return {
     ...session,
@@ -408,7 +416,8 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
     text:
       "Voice call started: replies on this session are now spoken aloud.\n\n" +
       "[e:INSTRUCTIONS]\n" +
-      "Live voice mode is active and the channel-voice skill is already loaded. " +
+      "Live voice mode is active. The channel-voice skill is force-loaded for this turn; " +
+      "follow it now. " +
       "The caller has not spoken yet. Prepare for their first utterance without greeting, " +
       "using tools, or producing a user-visible reply.\n" +
       "[/e:INSTRUCTIONS]",
@@ -417,7 +426,7 @@ export function buildVoiceCallStartedEntry(session: VoiceSessionRecord): VoiceCa
     data: {
       source: "conversation-mode",
       surface: "voice",
-      instanceId: session.callId,
+      instanceId: session.instanceId,
       mode: "live-voice",
       enabled: true,
       event: "call-started",
@@ -441,15 +450,32 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
   if (!run) {
     throw new Error("Voice call preparation runtime is unavailable.");
   }
-  return await run({
+  // The instance id is the routing lifecycle boundary. Calling prime again for
+  // the same instance is a reconnect and preserves a model selected mid-call;
+  // a fresh instance resets to the automatic voice route before its warm-up.
+  beginVoiceRoutingSession({
     sessionKey: session.sessionKey,
-    message: "Prepare the live voice call from its typed call-start entry.",
-    deliver: false,
-    idempotencyKey: `voice-prime:${session.instanceId}`,
-    routing: { surface: "voice", voiceMode: true },
-    inputSystemEntry: buildVoiceCallStartedEntry(session),
-    suppressAssistantDisplay: true,
+    instanceId: session.instanceId,
   });
+  try {
+    return await run({
+      sessionKey: session.sessionKey,
+      message: "Prepare the live voice call from its typed call-start entry.",
+      deliver: false,
+      idempotencyKey: `voice-prime:${session.instanceId}`,
+      routing: { surface: "voice", voiceMode: true },
+      inputSystemEntry: buildVoiceCallStartedEntry(session),
+      suppressAssistantDisplay: true,
+    });
+  } catch (error) {
+    // A rejected prime never became a usable call. Do not leave its temporary
+    // routing generation behind while the caller tears down the voice record.
+    endVoiceRoutingSession({
+      sessionKey: session.sessionKey,
+      instanceId: session.instanceId,
+    });
+    throw error;
+  }
 }
 
 /**
@@ -474,7 +500,7 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
     data: {
       source: "conversation-mode",
       surface: "voice",
-      instanceId: session.callId,
+      instanceId: session.instanceId,
       mode: "live-voice",
       enabled: false,
       event: "call-ended",

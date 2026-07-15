@@ -99,6 +99,12 @@ function resolveAllowModelOverrideFromClient(
   return resolveSenderIsOwnerFromClient(client) || client?.internal?.allowModelOverride === true;
 }
 
+function resolveAllowInternalSystemEntryFromClient(
+  client: GatewayRequestHandlerOptions["client"],
+): boolean {
+  return client?.internal?.allowInternalSystemEntry === true;
+}
+
 function resolveCanResetSessionFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   return resolveSenderIsOwnerFromClient(client);
 }
@@ -306,6 +312,7 @@ export const agentHandlers: GatewayRequestHandlers = {
     };
     const senderIsOwner = resolveSenderIsOwnerFromClient(client);
     const allowModelOverride = resolveAllowModelOverrideFromClient(client);
+    const allowInternalSystemEntry = resolveAllowInternalSystemEntryFromClient(client);
     const canResetSession = resolveCanResetSessionFromClient(client);
     const requestedModelOverride = Boolean(request.provider || request.model);
     if (requestedModelOverride && !allowModelOverride) {
@@ -321,6 +328,19 @@ export const agentHandlers: GatewayRequestHandlers = {
     }
     const providerOverride = allowModelOverride ? request.provider : undefined;
     const modelOverride = allowModelOverride ? request.model : undefined;
+    const requestedInternalSystemEntry =
+      request.inputSystemEntry !== undefined || request.suppressAssistantDisplay !== undefined;
+    if (requestedInternalSystemEntry && !allowInternalSystemEntry) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "internal system-entry turns are not authorized for this caller.",
+        ),
+      );
+      return;
+    }
     // Start-time session overrides (model/effort/fast/...) baked into a new
     // session before its first turn. `model` is gated by the same model-override
     // check as the `model`/`provider` params; the other keys are ungated. Only

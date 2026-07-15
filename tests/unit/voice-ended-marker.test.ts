@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendSystemEntryInSessionLane } = vi.hoisted(() => ({
-  appendSystemEntryInSessionLane: vi.fn(),
+const { appendSystemEntryInSessionLane, beginVoiceRoutingSession, endVoiceRoutingSession } =
+  vi.hoisted(() => ({
+    appendSystemEntryInSessionLane: vi.fn(),
+    beginVoiceRoutingSession: vi.fn(),
+    endVoiceRoutingSession: vi.fn(),
+  }));
+
+vi.mock("openclaw/plugin-sdk/routing", () => ({
+  beginVoiceRoutingSession,
+  endVoiceRoutingSession,
 }));
 
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({
@@ -164,6 +172,10 @@ describe("voice call ended marker", () => {
     expect(appendSystemEntryInSessionLane).toHaveBeenCalledWith(expect.objectContaining({
       idempotencyKey: `voice-end:${session.instanceId}`,
       rollupKey: "voice:call-state",
+      data: expect.objectContaining({
+        instanceId: session.instanceId,
+        callId: session.callId,
+      }),
     }));
   });
 
@@ -240,9 +252,17 @@ describe("voice call prime", () => {
       rollupKey: "voice:call-state",
       modelContextLimit: 1,
       idempotencyKey: `voice-start:${session.instanceId}`,
-      data: { mode: "live-voice", enabled: true, event: "call-started" },
+      data: {
+        instanceId: session.instanceId,
+        callId: session.callId,
+        mode: "live-voice",
+        enabled: true,
+        event: "call-started",
+      },
     });
-    expect(entry.text).toContain("channel-voice skill is already loaded");
+    expect(entry.text).toContain("channel-voice skill is force-loaded for this turn");
+    expect(entry.text).toContain("follow it now");
+    expect(entry.text).not.toContain("skills_load");
     endVoiceSession({ sessionKey: session.sessionKey });
   });
 });

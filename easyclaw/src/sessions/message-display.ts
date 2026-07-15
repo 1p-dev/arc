@@ -41,6 +41,19 @@ export function isAssistantMessageHidden(message: unknown): boolean {
   return raw.role === "assistant" && readDisplayMetadata(message)?.hidden === true;
 }
 
+export function isHiddenInternalSystemTurnAssistant(message: unknown): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
+  const raw = message as Record<string, unknown>;
+  const metadata = readDisplayMetadata(message);
+  return (
+    raw.role === "assistant" &&
+    metadata?.hidden === true &&
+    metadata.reason === INTERNAL_SYSTEM_TURN_DISPLAY_REASON
+  );
+}
+
 /** Remove Easy-only display policy before an agent message reaches a provider. */
 export function stripMessageDisplayMetadata(message: AgentMessage): AgentMessage {
   if (!message || typeof message !== "object" || !("openclawDisplay" in message)) {

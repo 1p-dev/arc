@@ -236,6 +236,52 @@ describe("sanitizeSessionHistory", () => {
     expect(result).toEqual(mockMessages);
   });
 
+  it("rolls out a superseded voice prime pair before stripping display metadata", async () => {
+    setNonGoogleModelApi();
+    const messages = castAgentMessages([
+      {
+        role: "user",
+        content: "[system] Superseded voice start",
+        timestamp: nextTimestamp(),
+        provenance: { kind: "internal_system" },
+        openclawSystem: {
+          type: "mode-change",
+          severity: "info",
+          rollupKey: "voice:call-state",
+          modelContextLimit: 1,
+        },
+      },
+      {
+        ...makeAssistantMessage([{ type: "text", text: "Superseded hidden prime reply" }]),
+        openclawDisplay: {
+          hidden: true,
+          reason: "internal-system-entry-turn",
+        },
+      },
+      {
+        role: "user",
+        content: "[system] Current voice end",
+        timestamp: nextTimestamp(),
+        provenance: { kind: "internal_system" },
+        openclawSystem: {
+          type: "mode-change",
+          severity: "info",
+          rollupKey: "voice:call-state",
+          modelContextLimit: 1,
+        },
+      },
+    ]);
+
+    const result = await sanitizeAnthropicHistory({ messages });
+
+    expect(result).toHaveLength(1);
+    expect(result[0]?.role).toBe("user");
+    expect(result).not.toContainEqual(
+      expect.objectContaining({ openclawDisplay: expect.anything() }),
+    );
+    expect(JSON.stringify(result)).not.toContain("Superseded");
+  });
+
   it("passes simple user-only history through for openai-responses", async () => {
     setNonGoogleModelApi();
 

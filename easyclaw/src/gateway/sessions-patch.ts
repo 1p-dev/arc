@@ -6,6 +6,7 @@ import {
   resolveDefaultModelForAgent,
   resolveSubagentConfiguredModelSelection,
 } from "../agents/model-selection.js";
+import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import { normalizeGroupActivation } from "../auto-reply/group-activation.js";
 import {
   formatThinkingLevels,
@@ -128,6 +129,7 @@ export async function applySessionsPatchToStore(params: {
   // the switch is skipped (current model kept) and this is surfaced on the
   // result so the caller can notify without dropping the turn.
   let modelRefused: ModelFitRefusal | undefined;
+  let acceptedModelSelection = false;
 
   if ("spawnedBy" in patch) {
     const raw = patch.spawnedBy;
@@ -423,6 +425,7 @@ export async function applySessionsPatchToStore(params: {
           isDefault: true,
         },
       });
+      acceptedModelSelection = true;
     } else if (raw !== undefined) {
       const trimmed = String(raw).trim();
       if (!trimmed) {
@@ -478,6 +481,7 @@ export async function applySessionsPatchToStore(params: {
             isDefault,
           },
         });
+        acceptedModelSelection = true;
       }
     }
   }
@@ -536,6 +540,16 @@ export async function applySessionsPatchToStore(params: {
   // a brand-new session's initial settings are its starting state, not a
   // change anyone needs announced.
   const changes = existing ? diffSessionSettings(existing, next) : undefined;
+
+  // Voice starts by temporarily bypassing any model already selected on the
+  // chat. An accepted model patch after that lifecycle boundary hands control
+  // back to the session for subsequent spoken turns. This intentionally runs
+  // even when the selected model equals the stored value: re-selecting it is
+  // still an explicit mid-call takeover. Invalid and context-fit-refused
+  // patches return without changing the routing lifecycle.
+  if (acceptedModelSelection) {
+    noteVoiceRoutingModelSelection(storeKey);
+  }
 
   store[storeKey] = next;
   return { ok: true, entry: next, changes, ...(modelRefused ? { modelRefused } : {}) };

@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawConfig } from "../../config/config.js";
 import { curatedModelsForRole } from "../../catalog/curated-models.js";
+import type { OpenClawConfig } from "../../config/config.js";
 import { resolveSubagentSpawnModelSelection } from "../model-selection.js";
 import { buildMigratedRoutingTable, migrateLegacyRoutingIntoStore } from "./migrate.js";
 import { deriveRoutingContextFromSessionKey } from "./providers.js";
@@ -24,6 +24,12 @@ import {
   sweepSessionRoutingRows,
   writeRoutingTable,
 } from "./store.js";
+import {
+  beginVoiceRoutingSession,
+  endVoiceRoutingSession,
+  noteVoiceRoutingModelSelection,
+  resetVoiceRoutingSessionsForTests,
+} from "./voice-session.js";
 
 const SONNET = "anthropic/claude-sonnet-4-6";
 const GPT = "openai/gpt-5.4";
@@ -38,6 +44,7 @@ function freshStore(): void {
 afterEach(() => {
   setRoutingDbPathForTests(null);
   flushRouterCaches();
+  resetVoiceRoutingSessionsForTests();
 });
 
 describe("routing store", () => {
@@ -45,9 +52,7 @@ describe("routing store", () => {
     freshStore();
     writeRoutingTable({
       lists: { main: { label: "Main", models: [SONNET, GPT] } },
-      rules: [
-        { id: "r1", when: [{ provider: "agent", value: "linus" }], use: { list: "main" } },
-      ],
+      rules: [{ id: "r1", when: [{ provider: "agent", value: "linus" }], use: { list: "main" } }],
       default: { list: "main" },
     });
     const table = readRoutingTable();
@@ -164,6 +169,79 @@ describe("routing store", () => {
     expect(voiceActivation.voiceSpecific).toBe(true);
   });
 
+  it("lets a mid-call model selection take over until a new call instance", () => {
+    freshStore();
+    const sessionId = "agent:main:aa:voice-takeover";
+    writeRoutingTable({
+      rules: [
+        {
+          id: "voice-calls",
+          when: [{ provider: "surface", value: "voice" }],
+          use: { models: [HAIKU] },
+        },
+        {
+          id: "main-agent",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: [GPT] },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    const context = {
+      agentId: "main",
+      sessionId,
+      surface: "voice",
+      voiceMode: true,
+    };
+
+    beginVoiceRoutingSession({ sessionKey: sessionId, instanceId: "call-1" });
+    const automatic = resolveRoute({ cfg: {}, context });
+    expect(automatic.matchedRuleId).toBe("voice-calls");
+    expect(automatic.voiceSpecific).toBe(true);
+
+    noteVoiceRoutingModelSelection(sessionId);
+    const selected = resolveRoute({ cfg: {}, context });
+    expect(selected.matchedRuleId).toBe("main-agent");
+    expect(selected.voiceSpecific).toBeUndefined();
+
+    beginVoiceRoutingSession({ sessionKey: sessionId, instanceId: "call-1" });
+    expect(resolveRoute({ cfg: {}, context }).matchedRuleId).toBe("main-agent");
+
+    beginVoiceRoutingSession({ sessionKey: sessionId, instanceId: "call-2" });
+    expect(resolveRoute({ cfg: {}, context }).matchedRuleId).toBe("voice-calls");
+    expect(endVoiceRoutingSession({ sessionKey: sessionId, instanceId: "call-2" })).toBe(true);
+  });
+
+  it("skips a live voice activation after the session model takes over", () => {
+    freshStore();
+    const sessionId = "agent:main:aa:voice-activation-takeover";
+    writeRoutingTable({
+      rules: [
+        {
+          id: "main-agent",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: [GPT] },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    activateRoute({ sessionKey: sessionId, use: { models: [HAIKU] }, owner: "voice" });
+    beginVoiceRoutingSession({ sessionKey: sessionId, instanceId: "call-1" });
+    const context = {
+      agentId: "main",
+      sessionId,
+      surface: "voice",
+      voiceMode: true,
+    };
+
+    expect(resolveRoute({ cfg: {}, context }).source).toBe("activation");
+    noteVoiceRoutingModelSelection(sessionId);
+
+    const selected = resolveRoute({ cfg: {}, context });
+    expect(selected.source).toBe("rule");
+    expect(selected.matchedRuleId).toBe("main-agent");
+  });
+
   it("routes a scope rule (the auto-titler lane) without catching other passthrough runs", () => {
     freshStore();
     writeRoutingTable({
@@ -214,7 +292,11 @@ describe("routing store", () => {
           ],
           use: { models: [GPT] },
         },
-        { id: "agent-only", when: [{ provider: "agent", value: "worker" }], use: { models: [SONNET] } },
+        {
+          id: "agent-only",
+          when: [{ provider: "agent", value: "worker" }],
+          use: { models: [SONNET] },
+        },
       ],
       default: { models: [HAIKU] },
     });
@@ -316,9 +398,7 @@ describe("routing store", () => {
     writeRoutingTable({ providerOrder: ["anthropic"] });
     const route = resolveRoute({ cfg, context: {} });
     expect(route.source).toBe("platform");
-    expect(`${route.primary.provider}/${route.primary.model}`).toBe(
-      "anthropic/claude-opus-4-8",
-    );
+    expect(`${route.primary.provider}/${route.primary.model}`).toBe("anthropic/claude-opus-4-8");
   });
 
   it("implicit default skips non-agentic models (agentic:limited)", () => {
@@ -406,9 +486,9 @@ describe("routing store", () => {
     activateRoute({ sessionKey: "agent:main:dead", use: { models: [GPT] }, owner: "voice" });
 
     expect(sweepSessionRoutingRows(new Set(["agent:main:alive"]))).toBe(2);
-    expect(
-      resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source,
-    ).toBe("session");
+    expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:alive" } }).source).toBe(
+      "session",
+    );
     expect(resolveRoute({ cfg: {}, context: { sessionId: "agent:main:dead" } }).source).toBe(
       "platform",
     );
@@ -558,9 +638,11 @@ describe("legacy migration", () => {
 
 describe("session-key context derivation", () => {
   it("derives stable run context without treating a voice key as a live call", () => {
-    expect(
-      deriveRoutingContextFromSessionKey("agent:main:subagent:job-abc123-run_9"),
-    ).toEqual({ scope: "subagent", taskKind: "job", jobId: "abc123" });
+    expect(deriveRoutingContextFromSessionKey("agent:main:subagent:job-abc123-run_9")).toEqual({
+      scope: "subagent",
+      taskKind: "job",
+      jobId: "abc123",
+    });
     expect(deriveRoutingContextFromSessionKey("agent:x:flow-runtime:run42:call_1")).toEqual({
       scope: "flow-runtime",
       taskKind: "flow",
@@ -579,9 +661,9 @@ describe("session-key context derivation", () => {
   });
 
   it("derives the auto-titler's scope so a scope rule can target it", () => {
-    expect(
-      deriveRoutingContextFromSessionKey("agent:passthrough:auto-title:3c1d4f"),
-    ).toEqual({ scope: "auto-title" });
+    expect(deriveRoutingContextFromSessionKey("agent:passthrough:auto-title:3c1d4f")).toEqual({
+      scope: "auto-title",
+    });
     expect(deriveRoutingContextFromSessionKey("agent:main:aa:9d2e")).toEqual({ scope: "aa" });
   });
 

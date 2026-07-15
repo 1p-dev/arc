@@ -1,4 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
+import {
+  beginVoiceRoutingSession,
+  resetVoiceRoutingSessionsForTests,
+  shouldVoiceRouteOverrideSessionModel,
+} from "../agents/routing/voice-session.js";
 import type { OpenClawConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
@@ -7,6 +12,10 @@ const SUBAGENT_MODEL = "synthetic/hf:moonshotai/Kimi-K2.5";
 const KIMI_SUBAGENT_KEY = "agent:kimi:subagent:child";
 const MAIN_SESSION_KEY = "agent:main:main";
 const EMPTY_CFG = {} as OpenClawConfig;
+
+afterEach(() => {
+  resetVoiceRoutingSessionsForTests();
+});
 
 type ApplySessionsPatchArgs = Parameters<typeof applySessionsPatchToStore>[0];
 
@@ -244,6 +253,44 @@ describe("gateway sessions patch", () => {
     expect(entry.authProfileOverride).toBeUndefined();
     expect(entry.authProfileOverrideSource).toBeUndefined();
     expect(entry.authProfileOverrideCompactionCount).toBeUndefined();
+  });
+
+  test("an accepted same-model patch takes over a live voice call", async () => {
+    const store: Record<string, SessionEntry> = {
+      [MAIN_SESSION_KEY]: {
+        sessionId: "sess",
+        updatedAt: 1,
+        providerOverride: "openai",
+        modelOverride: "gpt-5.2",
+      } as SessionEntry,
+    };
+    beginVoiceRoutingSession({ sessionKey: MAIN_SESSION_KEY, instanceId: "call-1" });
+    expect(shouldVoiceRouteOverrideSessionModel(MAIN_SESSION_KEY)).toBe(true);
+
+    expectPatchOk(
+      await runPatch({
+        store,
+        patch: { key: MAIN_SESSION_KEY, model: "openai/gpt-5.2" },
+        loadGatewayModelCatalog: async () => [
+          { provider: "openai", id: "gpt-5.2", name: "gpt-5.2" },
+        ],
+      }),
+    );
+
+    expect(shouldVoiceRouteOverrideSessionModel(MAIN_SESSION_KEY)).toBe(false);
+  });
+
+  test("a rejected model patch does not take over a live voice call", async () => {
+    beginVoiceRoutingSession({ sessionKey: MAIN_SESSION_KEY, instanceId: "call-1" });
+
+    const result = await runPatch({
+      cfg: createAllowlistedAnthropicModelCfg(),
+      patch: { key: MAIN_SESSION_KEY, model: "openai/not-allowed" },
+      loadGatewayModelCatalog: async () => [{ provider: "openai", id: "gpt-5.2", name: "gpt-5.2" }],
+    });
+
+    expect(result.ok).toBe(false);
+    expect(shouldVoiceRouteOverrideSessionModel(MAIN_SESSION_KEY)).toBe(true);
   });
 
   test.each([

@@ -1,4 +1,8 @@
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import {
+  isHiddenInternalSystemTurnAssistant,
+  stripMessageDisplayMetadata,
+} from "../sessions/message-display.js";
 import { normalizeSystemEntryMeta, SYSTEM_EVENT_TEXT_PREFIX } from "../sessions/system-entry.js";
 
 export const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
@@ -148,25 +152,27 @@ function rollUpSystemEntries(messages: AgentMessage[]): AgentMessage[] {
     groups.set(rollup.key, group);
   }
 
-  const firstRetainedIndexByKey = new Map<string, number>();
-  for (const [key, group] of groups) {
+  const removedIndices = new Set<number>();
+  for (const group of groups.values()) {
     if (group.limit === undefined || group.indices.length <= group.limit) {
       continue;
     }
-    firstRetainedIndexByKey.set(key, group.indices[group.indices.length - group.limit]!);
+    const firstRetained = group.indices[group.indices.length - group.limit]!;
+    for (const index of group.indices) {
+      if (index >= firstRetained) {
+        continue;
+      }
+      removedIndices.add(index);
+      if (isHiddenInternalSystemTurnAssistant(messages[index + 1])) {
+        removedIndices.add(index + 1);
+      }
+    }
   }
-  if (firstRetainedIndexByKey.size === 0) {
+  if (removedIndices.size === 0) {
     return messages;
   }
 
-  return messages.filter((message, index) => {
-    const rollup = systemEntryRollup(message);
-    if (!rollup) {
-      return true;
-    }
-    const firstRetained = firstRetainedIndexByKey.get(rollup.key);
-    return firstRetained === undefined || index >= firstRetained;
-  });
+  return messages.filter((_, index) => !removedIndices.has(index));
 }
 
 function applySystemMessageExplanations(
@@ -244,5 +250,7 @@ export function prepareSystemMessagesForModel(messages: AgentMessage[]): AgentMe
  * after history limiting and removes private block markers before transport.
  */
 export function finalizeSystemMessagesForModel(messages: AgentMessage[]): AgentMessage[] {
-  return applySystemMessageExplanations(prepareSystemMessagesForModel(messages), true);
+  return applySystemMessageExplanations(prepareSystemMessagesForModel(messages), true).map(
+    stripMessageDisplayMetadata,
+  );
 }

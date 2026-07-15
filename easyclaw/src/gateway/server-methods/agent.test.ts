@@ -997,6 +997,75 @@ describe("gateway agent handler", () => {
     });
   });
 
+  it("rejects internal system-entry turns from ordinary gateway callers", async () => {
+    primeMainAgentRun();
+    mocks.agentCommand.mockClear();
+    const respond = vi.fn();
+
+    await invokeAgent(
+      {
+        message: "voice prime",
+        sessionKey: "agent:main:voice:call-1",
+        inputSystemEntry: {
+          type: "mode-change",
+          text: "Voice call started.",
+          idempotencyKey: "voice-start:attempt-1",
+        },
+        suppressAssistantDisplay: true,
+        idempotencyKey: "voice-prime:attempt-1",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+        } as AgentHandlerArgs["client"],
+        respond,
+      },
+    );
+
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({
+        message: "internal system-entry turns are not authorized for this caller.",
+      }),
+    );
+  });
+
+  it("forwards internal system-entry turns with an internal capability", async () => {
+    primeMainAgentRun();
+
+    await invokeAgent(
+      {
+        message: "voice prime",
+        sessionKey: "agent:main:voice:call-1",
+        inputSystemEntry: {
+          type: "mode-change",
+          text: "Voice call started.",
+          idempotencyKey: "voice-start:attempt-1",
+        },
+        suppressAssistantDisplay: true,
+        idempotencyKey: "voice-prime:attempt-1",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowInternalSystemEntry: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.agentCommand.mock.calls.at(-1)?.[0]).toEqual(
+      expect.objectContaining({
+        inputSystemEntry: expect.objectContaining({
+          idempotencyKey: "voice-start:attempt-1",
+        }),
+        suppressAssistantDisplay: true,
+      }),
+    );
+  });
+
   it("handles missing cliSessionIds gracefully", async () => {
     mockMainSessionEntry({});
 
