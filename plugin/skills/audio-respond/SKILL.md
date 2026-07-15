@@ -23,6 +23,11 @@ call first with exactly that text, wait for it to succeed, then write the same
 wording as ordinary reply text. A later mode-change entry saying Speak back is
 off ends this standing behaviour.
 
+Live voice takes precedence. Whilst a `live-voice` mode is active, pause Speak
+back: do not call `audio_say` or create an inline player. Follow the
+`channel-voice` skill for the call. Speak back resumes automatically after the
+live voice mode ends if it is still enabled for the chat.
+
 The platform force-loads this skill and the `audio_say` tool for an active
 Speak-back mode. Do not call `skills_load` or `tools_load` for them.
 
@@ -44,8 +49,9 @@ Speak-back mode. Do not call `skills_load` or `tools_load` for them.
 - **Long-form narration** -- if it's more than a few sentences, ask first.
   Inline audio is for short clips; long clips bloat the workspace and
   burn provider credits.
-- **Every reply by default** -- only whilst a Speak-back mode entry is active.
-  Otherwise use audio when the operator asked or the medium is clearly better.
+- **Every reply by default** -- only whilst Speak back is active and live voice
+  is not. Otherwise use audio when the operator asked or the medium is clearly
+  better.
 
 ## NEVER use `oc_tts` for inline chat
 

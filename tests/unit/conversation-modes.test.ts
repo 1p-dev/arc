@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendSystemEntry, entries, SessionStore } = vi.hoisted(() => {
+const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hoisted(() => {
   const entries = new Map<string, Record<string, unknown>>();
   return {
     appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "system-1" })),
     entries,
+    hasActiveVoiceCall: vi.fn(() => false),
     SessionStore: {
       get: vi.fn((_storePath: string, sessionKey: string) => entries.get(sessionKey)),
       update: vi.fn(
@@ -29,11 +30,13 @@ const { appendSystemEntry, entries, SessionStore } = vi.hoisted(() => {
 vi.mock("openclaw/plugin-sdk/config-runtime", () => ({ SessionStore }));
 vi.mock("openclaw/plugin-sdk/system-entry", () => ({ appendSystemEntry }));
 vi.mock("../../plugin/src/tools/debug-utils.js", () => ({ getStateDir: () => "/state" }));
+vi.mock("../../plugin/src/voice-sessions.js", () => ({ hasActiveVoiceCall }));
 
 import {
   buildConversationModeContext,
   getSpeakBackMode,
   setSpeakBackMode,
+  shouldUseSpeakBackMode,
 } from "../../plugin/src/conversation-modes.js";
 
 describe("conversation Speak back mode", () => {
@@ -42,6 +45,8 @@ describe("conversation Speak back mode", () => {
     entries.clear();
     SessionStore.get.mockClear();
     SessionStore.update.mockClear();
+    hasActiveVoiceCall.mockReset();
+    hasActiveVoiceCall.mockReturnValue(false);
   });
 
   it("persists the mode and records a typed transition", async () => {
@@ -100,6 +105,29 @@ describe("conversation Speak back mode", () => {
       }),
     );
     expect(buildConversationModeContext("main", sessionKey)).toBeUndefined();
+  });
+
+  it("pauses Speak back while live voice owns the conversation", async () => {
+    const sessionKey = `agent:main:test-speak-back-${crypto.randomUUID()}`;
+    entries.set(sessionKey, {
+      sessionId: "session-live-voice",
+      updatedAt: 1,
+      conversationModes: ["speak-back"],
+    });
+    hasActiveVoiceCall.mockReturnValue(true);
+
+    expect(getSpeakBackMode("main", sessionKey).enabled).toBe(true);
+    expect(shouldUseSpeakBackMode("main", sessionKey)).toBe(false);
+    expect(buildConversationModeContext("main", sessionKey)).toContain(
+      "Live voice is active; Speak back is paused",
+    );
+    expect(buildConversationModeContext("main", sessionKey)).toContain("Do not call audio_say");
+
+    hasActiveVoiceCall.mockReturnValue(false);
+    expect(shouldUseSpeakBackMode("main", sessionKey)).toBe(true);
+    expect(buildConversationModeContext("main", sessionKey)).toContain(
+      "Active conversation mode: Speak back",
+    );
   });
 
   it("bridges a new chat until its session row can store the mode", async () => {

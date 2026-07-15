@@ -5,6 +5,7 @@ import { SessionStore } from "openclaw/plugin-sdk/config-runtime";
 import { appendSystemEntry, type AppendSystemEntryResult } from "openclaw/plugin-sdk/system-entry";
 
 import { getStateDir } from "./tools/debug-utils.js";
+import { hasActiveVoiceCall } from "./voice-sessions.js";
 
 export const SPEAK_BACK_MODE = "speak-back" as const;
 export const SPEAK_BACK_SKILL = "audio-respond";
@@ -92,6 +93,11 @@ export function isSpeakBackModeActive(agentId: string, sessionKey: string): bool
   return getPersistedSpeakBack(agentId, sessionKey) === true;
 }
 
+/** Speak-back remains enabled during a call, but live voice owns speech until it ends. */
+export function shouldUseSpeakBackMode(agentId: string, sessionKey: string): boolean {
+  return isSpeakBackModeActive(agentId, sessionKey) && !hasActiveVoiceCall(sessionKey);
+}
+
 export function getSpeakBackMode(
   agentId: string,
   sessionKey: string,
@@ -113,7 +119,9 @@ function modeEntryText(enabled: boolean): string {
       "[e:INSTRUCTIONS] Speak-back mode is active. For every webchat reply, decide the exact " +
       "wording, call audio_say first with that text, wait for the tool result, then write the " +
       "same wording as ordinary reply text. Continue until a later mode-change entry says " +
-      "speak-back is off. [/e:INSTRUCTIONS]"
+      "speak-back is off. Live voice mode takes precedence: while a live voice call is active, " +
+      "do not call audio_say; follow channel-voice instead. Speak back resumes after the call " +
+      "ends if it remains enabled. [/e:INSTRUCTIONS]"
     );
   }
   return (
@@ -217,6 +225,13 @@ export function buildConversationModeContext(
   sessionKey: string,
 ): string | undefined {
   if (!isSpeakBackModeActive(agentId, sessionKey)) return undefined;
+  if (hasActiveVoiceCall(sessionKey)) {
+    return [
+      "[Conversation mode precedence: Live voice is active; Speak back is paused]",
+      "Do not call audio_say or create an inline player during the call. Follow channel-voice.",
+      "Speak back resumes after live voice ends if it remains enabled for this chat.",
+    ].join("\n");
+  }
   return [
     "[Active conversation mode: Speak back]",
     "Call audio_say first with the exact reply wording, wait for it to finish, then write the same wording as ordinary text.",

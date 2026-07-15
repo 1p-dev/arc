@@ -22,7 +22,7 @@ import {
 import { readFileCached } from "./file-cache.js";
 import { getCustomSkillsDir } from "./openclaw-paths.js";
 import { hasActiveVoiceCall, VOICE_SKILL } from "./voice-sessions.js";
-import { isSpeakBackModeActive, SPEAK_BACK_SKILL } from "./conversation-modes.js";
+import { shouldUseSpeakBackMode, SPEAK_BACK_SKILL } from "./conversation-modes.js";
 import { getLoadedSkills } from "./session-skill-state.js";
 import {
   resolveActiveProjectId,
@@ -164,7 +164,7 @@ export async function resolveSkillVisibility(
   // every turn, so it can never get stuck on or off the way a persisted pin
   // could. The voice-bot drives the registry on connect/disconnect.
   const voiceForced = hasActiveVoiceCall(sessionKey) ? [VOICE_SKILL] : [];
-  const modeForced = isSpeakBackModeActive(agentId, sessionKey) ? [SPEAK_BACK_SKILL] : [];
+  const modeForced = shouldUseSpeakBackMode(agentId, sessionKey) ? [SPEAK_BACK_SKILL] : [];
 
   // Build force-loaded set (config + per-session loaded + live modes). `nano-*`
   // skills ALWAYS render first -- the operating loop, tool naming, boundaries,
