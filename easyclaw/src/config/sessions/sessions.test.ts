@@ -9,6 +9,7 @@ import * as transcriptEvents from "../../sessions/transcript-events.js";
 import type { OpenClawConfig } from "../config.js";
 import {
   clearSessionStoreCacheForTest,
+  CURRENT_EASY_SESSION_VERSION,
   loadSessionStore,
   mergeSessionEntry,
   resolveAndPersistSessionFile,
@@ -307,6 +308,17 @@ describe("session store lock (Promise chain mutex)", () => {
     );
     expect(merged.model).toBe("gpt-5.2");
     expect(merged.modelProvider).toBeUndefined();
+  });
+
+  it("versions a newly created session entry without upgrading legacy entries", () => {
+    const created = mergeSessionEntry(undefined, { sessionId: "new-session" });
+    expect(created.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
+
+    const legacy = mergeSessionEntry(
+      { sessionId: "legacy-session", updatedAt: 100 },
+      { model: "gpt-5.2" },
+    );
+    expect(legacy.easySessionVersion).toBeUndefined();
   });
 
   it("normalizes orphan modelProvider fields at store write boundary", async () => {
@@ -624,9 +636,11 @@ describe("resolveAndPersistSessionFile", () => {
     });
 
     expect(result.sessionFile).toBe(fallbackSessionFile);
+    expect(result.sessionEntry.easySessionVersion).toBeUndefined();
 
     const saved = loadSessionStore(fixture.storePath(), { skipCache: true });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
+    expect(saved[sessionKey]?.easySessionVersion).toBeUndefined();
   });
 
   it("creates and persists entry when session is not yet present", async () => {
@@ -646,7 +660,9 @@ describe("resolveAndPersistSessionFile", () => {
 
     expect(result.sessionFile).toBe(fallbackSessionFile);
     expect(result.sessionEntry.sessionId).toBe(sessionId);
+    expect(result.sessionEntry.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
     const saved = loadSessionStore(fixture.storePath(), { skipCache: true });
     expect(saved[sessionKey]?.sessionFile).toBe(fallbackSessionFile);
+    expect(saved[sessionKey]?.easySessionVersion).toBe(CURRENT_EASY_SESSION_VERSION);
   });
 });

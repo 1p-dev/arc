@@ -24,8 +24,14 @@ export function buildSessionStartHookPayload(params: {
   sessionKey: string;
   cfg: OpenClawConfig;
   resumedFrom?: string;
+  easySessionVersion?: number;
 }): {
-  event: { sessionId: string; sessionKey: string; resumedFrom?: string };
+  event: {
+    sessionId: string;
+    sessionKey: string;
+    resumedFrom?: string;
+    easySessionVersion?: number;
+  };
   context: SessionHookContext;
 } {
   return {
@@ -33,6 +39,7 @@ export function buildSessionStartHookPayload(params: {
       sessionId: params.sessionId,
       sessionKey: params.sessionKey,
       resumedFrom: params.resumedFrom,
+      easySessionVersion: params.easySessionVersion,
     },
     context: buildSessionHookContext({
       sessionId: params.sessionId,

@@ -6,6 +6,7 @@ import { isCliProvider } from "../../agents/model-selection.js";
 import { steerIntoActiveRun } from "../../agents/steering.js";
 import { hasNonzeroUsage } from "../../agents/usage.js";
 import {
+  CURRENT_EASY_SESSION_VERSION,
   resolveAgentIdFromSessionKey,
   resolveSessionFilePath,
   resolveSessionFilePathOptions,
@@ -452,6 +453,7 @@ export async function runReplyAgent(params: {
     const nextEntry: SessionEntry = {
       ...prevEntry,
       sessionId: nextSessionId,
+      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
       updatedAt: Date.now(),
       systemSent: false,
       abortedLastRun: false,

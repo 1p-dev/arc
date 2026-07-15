@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import type { OpenClawConfig } from "../../config/config.js";
+import { createSessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import type { WorkspaceBootstrapFile } from "../workspace.js";
 import type { EmbeddedContextFile } from "./types.js";
@@ -175,6 +176,7 @@ export async function ensureSessionHeader(params: {
   sessionFile: string;
   sessionId: string;
   cwd: string;
+  easySessionVersion?: number;
 }) {
   const file = params.sessionFile;
   try {
@@ -184,14 +186,11 @@ export async function ensureSessionHeader(params: {
     // create
   }
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const sessionVersion = 2;
-  const entry = {
-    type: "session",
-    version: sessionVersion,
-    id: params.sessionId,
-    timestamp: new Date().toISOString(),
+  const entry = createSessionTranscriptHeader({
+    sessionId: params.sessionId,
     cwd: params.cwd,
-  };
+    easySessionVersion: params.easySessionVersion,
+  });
   await fs.writeFile(file, `${JSON.stringify(entry)}\n`, "utf-8");
 }
 

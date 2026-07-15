@@ -5,6 +5,13 @@ import type { ChannelId } from "../../channels/plugins/types.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
 import type { TtsAutoMode } from "../types.tts.js";
 
+/**
+ * Easy-owned session metadata version. This is separate from Pi's transcript
+ * format version. It is stamped only when a new conversation identity is
+ * created; an absent value permanently identifies a legacy session.
+ */
+export const CURRENT_EASY_SESSION_VERSION = 1;
+
 export type SessionScope = "per-sender" | "global";
 
 export type SessionChannelId = ChannelId | "webchat";
@@ -74,6 +81,8 @@ export type SessionEntry = {
   /** Timestamp (ms) when lastHeartbeatText was delivered. */
   lastHeartbeatSentAt?: number;
   sessionId: string;
+  /** Easy-owned session metadata version. Absent means legacy/unsupported. */
+  easySessionVersion?: number;
   updatedAt: number;
   sessionFile?: string;
   /** Parent session key that spawned this session (used for sandbox session-tool scoping). */
@@ -311,7 +320,12 @@ export function mergeSessionEntryWithPolicy(
   const sessionId = patch.sessionId ?? existing?.sessionId ?? crypto.randomUUID();
   const updatedAt = resolveMergedUpdatedAt(existing, patch, options);
   if (!existing) {
-    return normalizeSessionRuntimeModelFields({ ...patch, sessionId, updatedAt });
+    return normalizeSessionRuntimeModelFields({
+      ...patch,
+      sessionId,
+      easySessionVersion: patch.easySessionVersion ?? CURRENT_EASY_SESSION_VERSION,
+      updatedAt,
+    });
   }
   const next = { ...existing, ...patch, sessionId, updatedAt };
 

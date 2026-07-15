@@ -109,6 +109,49 @@ describe("chat.history.page", () => {
     expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(2);
   });
 
+  it("passes first-class session version metadata into the index and response", async () => {
+    const respond = vi.fn();
+    mocks.loadSessionEntry.mockReturnValue({
+      storePath: path.join(directory, "sessions.json"),
+      entry: {
+        sessionId: "session-one",
+        sessionFile: transcriptPath,
+        easySessionVersion: 1,
+      },
+    });
+    mocks.readHistoryPage.mockReturnValue({
+      ...historyPage(),
+      easySessionVersion: 1,
+    });
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions({ sessionKey: "agent:main:main" }, respond),
+    );
+
+    expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
+      limit: 50,
+      easySessionVersion: 1,
+    });
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
+  });
+
+  it("returns the transcript-header version fallback from the index", async () => {
+    const respond = vi.fn();
+    mocks.readHistoryPage.mockReturnValue({
+      ...historyPage(),
+      easySessionVersion: 1,
+    });
+
+    await chatHistoryPageHandlers["chat.history.page"](
+      handlerOptions({ sessionKey: "agent:main:main" }, respond),
+    );
+
+    expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
+      limit: 50,
+    });
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
+  });
+
   it("returns current metadata without a body when the session id changed", async () => {
     const respond = vi.fn();
     mocks.readHistoryPage.mockReturnValueOnce({

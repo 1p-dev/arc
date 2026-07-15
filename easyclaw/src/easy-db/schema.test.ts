@@ -18,8 +18,71 @@ describe("easy.db schema", () => {
       .all();
     expect(tables).toEqual([{ name: "chat_history_index" }, { name: "chat_history_offsets" }]);
     expect(db.prepare("SELECT value FROM easy_meta WHERE key = 'schema_version'").get()).toEqual({
-      value: "7",
+      value: "8",
     });
+    db.close();
+  });
+
+  it("adds the usage-ledger columns to an existing chat-history cache", () => {
+    const { DatabaseSync } = requireNodeSqlite();
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE chat_history_index (
+        sessionId TEXT PRIMARY KEY,
+        transcriptPath TEXT NOT NULL,
+        schemaVersion INTEGER NOT NULL,
+        lineage TEXT,
+        fileSize INTEGER NOT NULL,
+        mtimeMs REAL NOT NULL,
+        mtimeNs TEXT,
+        ctimeNs TEXT,
+        birthtimeNs TEXT,
+        fileDev TEXT,
+        fileIno TEXT,
+        prefixDigest TEXT,
+        tailChecksum TEXT,
+        itemCount INTEGER NOT NULL DEFAULT 0,
+        updatedAt TEXT NOT NULL
+      );
+      CREATE TABLE chat_history_offsets (
+        sessionId TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        byteStart INTEGER NOT NULL,
+        byteLen INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        role TEXT,
+        timestampMs INTEGER,
+        PRIMARY KEY (sessionId, seq)
+      );
+    `);
+
+    migrateEasyDb(db);
+
+    const headerColumns = db.prepare("PRAGMA table_info(chat_history_index)").all() as Array<{
+      name: string;
+    }>;
+    const offsetColumns = db.prepare("PRAGMA table_info(chat_history_offsets)").all() as Array<{
+      name: string;
+    }>;
+    expect(headerColumns.map((column) => column.name)).toEqual(
+      expect.arrayContaining([
+        "easySessionVersion",
+        "usageEpoch",
+        "usageInput",
+        "usageOutput",
+        "usageCacheRead",
+        "usageCacheWrite",
+      ]),
+    );
+    expect(offsetColumns.map((column) => column.name)).toEqual(
+      expect.arrayContaining([
+        "usageEpoch",
+        "usageInput",
+        "usageOutput",
+        "usageCacheRead",
+        "usageCacheWrite",
+      ]),
+    );
     db.close();
   });
 
@@ -42,7 +105,9 @@ describe("easy.db schema", () => {
     migrateEasyDb(db);
 
     expect(
-      db.prepare("SELECT avatar_kind, avatar_value, is_pinned FROM projects WHERE id = 'legacy'").get(),
+      db
+        .prepare("SELECT avatar_kind, avatar_value, is_pinned FROM projects WHERE id = 'legacy'")
+        .get(),
     ).toEqual({ avatar_kind: "icon", avatar_value: "lucide:brain", is_pinned: 0 });
     db.close();
   });

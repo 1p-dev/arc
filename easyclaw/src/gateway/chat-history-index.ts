@@ -33,6 +33,7 @@ import { createHash, randomUUID, type Hash } from "node:crypto";
 import { closeSync, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 import type { SQLInputValue } from "node:sqlite";
+import { normalizeUsage, type UsageLike } from "../agents/usage.js";
 import { getEasyDb } from "../easy-db/database.js";
 import type {
   SessionTranscriptAppendCertificate,
@@ -63,7 +64,10 @@ function sqlParams(...values: unknown[]): SQLInputValue[] {
 // v4 (2026-07-13): persist an append-lineage UUID plus a digest and exact file
 // snapshot. Existing indexes rebuild once so every live cursor has an
 // unambiguous, cryptographically verified transcript identity.
-const SCHEMA_VERSION = 4;
+// v5 (2026-07-15): derive a compaction-scoped usage ledger for Easy session
+// version 1 transcripts. Legacy transcripts remain deliberately unannotated.
+const SCHEMA_VERSION = 5;
+const USAGE_LEDGER_VERSION = 1;
 const SNAPSHOT_RETRIES = 3;
 const DIGEST_ALGORITHM = "sha256";
 const MAX_CERTIFICATES_PER_PATH = 256;
@@ -93,7 +97,30 @@ interface IndexHeader {
   prefixDigest: string | null;
   tailChecksum: string | null;
   itemCount: number;
+  easySessionVersion: number | null;
+  usageEpoch: number;
+  usageInput: number;
+  usageOutput: number;
+  usageCacheRead: number;
+  usageCacheWrite: number;
 }
+
+type UsageBuckets = {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+};
+
+type UsageLedgerState = UsageBuckets & {
+  epoch: number;
+};
+
+type UsageLedger = {
+  version: typeof USAGE_LEDGER_VERSION;
+  epoch: number;
+  sinceCompaction: UsageBuckets;
+};
 
 interface FileSnapshot {
   size: number;
@@ -165,6 +192,8 @@ export interface HistoryPage {
   oldestSeq: number | null;
   /** Total emitted items in the transcript. */
   totalCount: number;
+  /** Easy-owned session metadata version. Absent on legacy transcripts. */
+  easySessionVersion?: number;
   /** Highest seq in the transcript (the forward cursor / `after` value). Equals
    *  totalCount since seqs are 1..itemCount, but named for the client's intent. */
   latestSeq: number;
@@ -208,6 +237,89 @@ function messageRole(message: unknown): string | null {
   return typeof r === "string" ? r : null;
 }
 
+type ClassifiedLine = {
+  kind: OffsetItemKind;
+  role: string | null;
+  timestampMs: number | null;
+  assistantUsage?: UsageBuckets;
+};
+
+function toTokenCount(value: number | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value));
+}
+
+function readAssistantUsage(
+  parsed: Record<string, unknown>,
+  message: Record<string, unknown>,
+): UsageBuckets | undefined {
+  const raw =
+    message.usage && typeof message.usage === "object" && !Array.isArray(message.usage)
+      ? message.usage
+      : parsed.usage && typeof parsed.usage === "object" && !Array.isArray(parsed.usage)
+        ? parsed.usage
+        : undefined;
+  const usage = normalizeUsage(raw as UsageLike | undefined);
+  if (!usage) return undefined;
+  return {
+    input: toTokenCount(usage.input),
+    output: toTokenCount(usage.output),
+    cacheRead: toTokenCount(usage.cacheRead),
+    cacheWrite: toTokenCount(usage.cacheWrite),
+  };
+}
+
+function readEasySessionVersion(text: string): { found: boolean; version: number | null } {
+  try {
+    const parsed = JSON.parse(text) as Record<string, unknown>;
+    if (parsed.type !== "session") return { found: false, version: null };
+    const raw = parsed.easySessionVersion;
+    const version = typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? raw : null;
+    return { found: true, version };
+  } catch {
+    return { found: false, version: null };
+  }
+}
+
+function normalizeEasySessionVersion(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function emptyUsageLedgerState(epoch = 0): UsageLedgerState {
+  return { epoch, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+}
+
+function addTokenCount(left: number, right: number): number {
+  return Math.min(Number.MAX_SAFE_INTEGER, left + right);
+}
+
+function advanceUsageLedger(state: UsageLedgerState, info: ClassifiedLine): void {
+  if (info.kind === "compaction") {
+    state.epoch = addTokenCount(state.epoch, 1);
+    state.input = 0;
+    state.output = 0;
+    state.cacheRead = 0;
+    state.cacheWrite = 0;
+    return;
+  }
+  if (info.role !== "assistant" || !info.assistantUsage) return;
+  state.input = addTokenCount(state.input, info.assistantUsage.input);
+  state.output = addTokenCount(state.output, info.assistantUsage.output);
+  state.cacheRead = addTokenCount(state.cacheRead, info.assistantUsage.cacheRead);
+  state.cacheWrite = addTokenCount(state.cacheWrite, info.assistantUsage.cacheWrite);
+}
+
+function usageLedgerColumns(
+  easySessionVersion: number | null,
+  info: ClassifiedLine,
+  state: UsageLedgerState,
+): [number | null, number | null, number | null, number | null, number | null] {
+  if (easySessionVersion !== 1 || info.kind !== "message" || info.role !== "assistant") {
+    return [null, null, null, null, null];
+  }
+  return [state.epoch, state.input, state.output, state.cacheRead, state.cacheWrite];
+}
+
 /**
  * Classify one JSONL line into its indexed item: kind from the shared seq
  * classifier (sessions/transcript-records.ts -- the one place that decides what occupies a
@@ -215,9 +327,7 @@ function messageRole(message: unknown): string | null {
  * for non-items. Shared by the full scan and the streaming rebuild so the two
  * can never disagree about what counts as an item.
  */
-function classifyLine(
-  text: string,
-): { kind: OffsetItemKind; role: string | null; timestampMs: number | null } | null {
+function classifyLine(text: string): ClassifiedLine | null {
   if (!text.trim()) return null;
   let parsed: Record<string, unknown>;
   try {
@@ -230,13 +340,22 @@ function classifyLine(
   if (kind === "message") {
     const projectedMidTurnText =
       parsed.type === "custom_message" ? readDisplayedMidTurnText(parsed) : null;
-    return projectedMidTurnText
-      ? { kind, role: "user", timestampMs: toMs(parsed.timestamp) }
-      : {
-          kind,
-          role: messageRole(parsed.message),
-          timestampMs: messageTimestampMs(parsed.message),
-        };
+    if (projectedMidTurnText) {
+      return { kind, role: "user", timestampMs: toMs(parsed.timestamp) };
+    }
+    const message =
+      parsed.message && typeof parsed.message === "object" && !Array.isArray(parsed.message)
+        ? (parsed.message as Record<string, unknown>)
+        : undefined;
+    const role = messageRole(message);
+    return {
+      kind,
+      role,
+      timestampMs: messageTimestampMs(message),
+      ...(role === "assistant" && message
+        ? { assistantUsage: readAssistantUsage(parsed, message) }
+        : {}),
+    };
   }
   // compaction + model/effort switch markers all render as system items.
   return { kind, role: "system", timestampMs: toMs(parsed.timestamp) };
@@ -829,7 +948,8 @@ function getHeader(sessionId: string): IndexHeader | null {
     .prepare(
       `SELECT sessionId, transcriptPath, schemaVersion, lineage, fileSize, mtimeMs,
               mtimeNs, ctimeNs, birthtimeNs, fileDev, fileIno, prefixDigest,
-              tailChecksum, itemCount
+              tailChecksum, itemCount, easySessionVersion, usageEpoch, usageInput,
+              usageOutput, usageCacheRead, usageCacheWrite
          FROM chat_history_index WHERE sessionId = ?`,
     )
     .get(sessionId) as Record<string, unknown> | undefined;
@@ -850,6 +970,17 @@ function getHeader(sessionId: string): IndexHeader | null {
       typeof row.prefixDigest === "string" && row.prefixDigest ? row.prefixDigest : null,
     tailChecksum: (row.tailChecksum as string) ?? null,
     itemCount: Number(row.itemCount),
+    easySessionVersion:
+      typeof row.easySessionVersion === "number" &&
+      Number.isSafeInteger(row.easySessionVersion) &&
+      row.easySessionVersion > 0
+        ? row.easySessionVersion
+        : null,
+    usageEpoch: toTokenCount(Number(row.usageEpoch)),
+    usageInput: toTokenCount(Number(row.usageInput)),
+    usageOutput: toTokenCount(Number(row.usageOutput)),
+    usageCacheRead: toTokenCount(Number(row.usageCacheRead)),
+    usageCacheWrite: toTokenCount(Number(row.usageCacheWrite)),
   };
 }
 
@@ -859,8 +990,9 @@ function writeHeader(h: IndexHeader): void {
       `INSERT INTO chat_history_index
          (sessionId, transcriptPath, schemaVersion, lineage, fileSize, mtimeMs,
           mtimeNs, ctimeNs, birthtimeNs, fileDev, fileIno, prefixDigest,
-          tailChecksum, itemCount, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          tailChecksum, itemCount, easySessionVersion, usageEpoch, usageInput,
+          usageOutput, usageCacheRead, usageCacheWrite, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(sessionId) DO UPDATE SET
          transcriptPath = excluded.transcriptPath,
          schemaVersion  = excluded.schemaVersion,
@@ -875,6 +1007,12 @@ function writeHeader(h: IndexHeader): void {
          prefixDigest   = excluded.prefixDigest,
          tailChecksum   = excluded.tailChecksum,
          itemCount      = excluded.itemCount,
+         easySessionVersion = excluded.easySessionVersion,
+         usageEpoch     = excluded.usageEpoch,
+         usageInput     = excluded.usageInput,
+         usageOutput    = excluded.usageOutput,
+         usageCacheRead = excluded.usageCacheRead,
+         usageCacheWrite = excluded.usageCacheWrite,
          updatedAt      = excluded.updatedAt`,
     )
     .run(
@@ -893,6 +1031,12 @@ function writeHeader(h: IndexHeader): void {
         h.prefixDigest,
         h.tailChecksum,
         h.itemCount,
+        h.easySessionVersion,
+        h.usageEpoch,
+        h.usageInput,
+        h.usageOutput,
+        h.usageCacheRead,
+        h.usageCacheWrite,
         new Date().toISOString(),
       ),
     );
@@ -1005,19 +1149,24 @@ function buildFull(
   transcriptPath: string,
   fd: number,
   snapshot: FileSnapshot,
+  authoritativeEasySessionVersion?: number,
 ): IndexHeader {
   const db = getEasyDb();
   const lineage = randomUUID();
   let itemCount = 0;
   let tailChecksum: string | null = null;
+  let easySessionVersion: number | null = authoritativeEasySessionVersion ?? null;
+  let sessionHeaderInspected = authoritativeEasySessionVersion !== undefined;
+  const usageState = emptyUsageLedgerState();
   const prefixHash = createHash(DIGEST_ALGORITHM);
 
   const header = inTransaction(() => {
     db.prepare(`DELETE FROM chat_history_offsets WHERE sessionId = ?`).run(sessionId);
     const insertStmt = db.prepare(
       `INSERT OR REPLACE INTO chat_history_offsets
-         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs,
+          usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     const chunk = Buffer.alloc(REBUILD_CHUNK_BYTES);
@@ -1030,11 +1179,29 @@ function buildFull(
       let end = lineView.length;
       if (end > 0 && lineView[end - 1] === CR) end -= 1;
       if (end <= 0) return;
-      const info = classifyLine(lineView.toString("utf8", 0, end));
+      const text = lineView.toString("utf8", 0, end);
+      if (!sessionHeaderInspected) {
+        const headerVersion = readEasySessionVersion(text);
+        if (headerVersion.found) {
+          sessionHeaderInspected = true;
+          easySessionVersion = headerVersion.version;
+        }
+      }
+      const info = classifyLine(text);
       if (!info) return;
+      if (easySessionVersion === 1) advanceUsageLedger(usageState, info);
       itemCount += 1;
       insertStmt.run(
-        ...sqlParams(sessionId, itemCount, byteStart, end, info.kind, info.role, info.timestampMs),
+        ...sqlParams(
+          sessionId,
+          itemCount,
+          byteStart,
+          end,
+          info.kind,
+          info.role,
+          info.timestampMs,
+          ...usageLedgerColumns(easySessionVersion, info, usageState),
+        ),
       );
       lastLine = Buffer.from(lineView.subarray(0, end));
     };
@@ -1070,6 +1237,12 @@ function buildFull(
       prefixDigest: prefixHash.copy().digest("hex"),
       tailChecksum,
       itemCount,
+      easySessionVersion,
+      usageEpoch: usageState.epoch,
+      usageInput: usageState.input,
+      usageOutput: usageState.output,
+      usageCacheRead: usageState.cacheRead,
+      usageCacheWrite: usageState.cacheWrite,
     };
     writeHeader(next);
     return next;
@@ -1117,10 +1290,20 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
   inTransaction(() => {
     const insertStmt = getEasyDb().prepare(
       `INSERT OR REPLACE INTO chat_history_offsets
-         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+         (sessionId, seq, byteStart, byteLen, kind, role, timestampMs,
+          usageEpoch, usageInput, usageOutput, usageCacheRead, usageCacheWrite)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     let itemCount = header.itemCount;
+    let easySessionVersion = header.easySessionVersion;
+    let inspectSessionHeader = header.fileSize === 0;
+    const usageState: UsageLedgerState = {
+      epoch: header.usageEpoch,
+      input: header.usageInput,
+      output: header.usageOutput,
+      cacheRead: header.usageCacheRead,
+      cacheWrite: header.usageCacheWrite,
+    };
     let carry: Buffer = Buffer.alloc(0);
     let carryStart = header.fileSize;
     let filePos = header.fileSize;
@@ -1130,8 +1313,17 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
       let end = lineView.length;
       if (end > 0 && lineView[end - 1] === CR) end -= 1;
       if (end <= 0) return;
-      const info = classifyLine(lineView.toString("utf8", 0, end));
+      const text = lineView.toString("utf8", 0, end);
+      if (inspectSessionHeader) {
+        const headerVersion = readEasySessionVersion(text);
+        if (headerVersion.found) {
+          inspectSessionHeader = false;
+          easySessionVersion = headerVersion.version;
+        }
+      }
+      const info = classifyLine(text);
       if (!info) return;
+      if (easySessionVersion === 1) advanceUsageLedger(usageState, info);
       itemCount += 1;
       insertStmt.run(
         ...sqlParams(
@@ -1142,6 +1334,7 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
           info.kind,
           info.role,
           info.timestampMs,
+          ...usageLedgerColumns(easySessionVersion, info, usageState),
         ),
       );
       lastLine = Buffer.from(lineView.subarray(0, end));
@@ -1177,6 +1370,12 @@ function appendExtend(header: IndexHeader, fd: number, snapshot: FileSnapshot): 
       prefixDigest: prefixHash.copy().digest("hex"),
       tailChecksum,
       itemCount,
+      easySessionVersion,
+      usageEpoch: usageState.epoch,
+      usageInput: usageState.input,
+      usageOutput: usageState.output,
+      usageCacheRead: usageState.cacheRead,
+      usageCacheWrite: usageState.cacheWrite,
     };
     writeHeader(next);
   });
@@ -1203,13 +1402,24 @@ function missingHeader(sessionId: string, transcriptPath: string): IndexHeader {
     prefixDigest: null,
     tailChecksum: null,
     itemCount: 0,
+    easySessionVersion: null,
+    usageEpoch: 0,
+    usageInput: 0,
+    usageOutput: 0,
+    usageCacheRead: 0,
+    usageCacheWrite: 0,
   };
 }
 
 /** Ensure the index for this session reflects the current file. Returns the
  *  validated header (itemCount 0 if the file is missing/empty). */
-function ensureFresh(sessionId: string, transcriptPath: string): IndexHeader {
+function ensureFresh(
+  sessionId: string,
+  transcriptPath: string,
+  requestedEasySessionVersion?: number,
+): IndexHeader {
   const normalizedPath = resolvePath(transcriptPath);
+  const authoritativeEasySessionVersion = normalizeEasySessionVersion(requestedEasySessionVersion);
   if (!existsSync(transcriptPath)) {
     dropIndex(sessionId);
     runtimeCache().invalidatedPaths.delete(normalizedPath);
@@ -1219,7 +1429,13 @@ function ensureFresh(sessionId: string, transcriptPath: string): IndexHeader {
   try {
     return withStableFile(transcriptPath, (fd, snapshot) => {
       if (runtimeCache().invalidatedPaths.has(normalizedPath)) {
-        const rebuilt = buildFull(sessionId, transcriptPath, fd, snapshot);
+        const rebuilt = buildFull(
+          sessionId,
+          transcriptPath,
+          fd,
+          snapshot,
+          authoritativeEasySessionVersion,
+        );
         runtimeCache().invalidatedPaths.delete(normalizedPath);
         return rebuilt;
       }
@@ -1228,7 +1444,9 @@ function ensureFresh(sessionId: string, transcriptPath: string): IndexHeader {
       if (
         header &&
         header.transcriptPath === transcriptPath &&
-        headerMatchesSnapshot(header, snapshot)
+        headerMatchesSnapshot(header, snapshot) &&
+        (authoritativeEasySessionVersion === undefined ||
+          header.easySessionVersion === authoritativeEasySessionVersion)
       ) {
         return header;
       }
@@ -1237,6 +1455,8 @@ function ensureFresh(sessionId: string, transcriptPath: string): IndexHeader {
         header &&
         header.transcriptPath === transcriptPath &&
         headerHasStableIdentity(header) &&
+        (authoritativeEasySessionVersion === undefined ||
+          header.easySessionVersion === authoritativeEasySessionVersion) &&
         snapshot.size > header.fileSize
       ) {
         const extended = appendExtend(header, fd, snapshot);
@@ -1245,7 +1465,7 @@ function ensureFresh(sessionId: string, transcriptPath: string): IndexHeader {
 
       // Shrink, replacement, same-size mutation, schema upgrade, incomplete
       // line growth, or failed prefix proof are all new lineages.
-      return buildFull(sessionId, transcriptPath, fd, snapshot);
+      return buildFull(sessionId, transcriptPath, fd, snapshot, authoritativeEasySessionVersion);
     });
   } catch (error) {
     if (isRetryableSnapshotError(error) && !existsSync(transcriptPath)) {
@@ -1296,8 +1516,7 @@ function parseMarkerValue(
     return {
       provider: typeof data.provider === "string" ? data.provider : undefined,
       modelId: typeof data.modelId === "string" ? data.modelId : undefined,
-      credentialType:
-        typeof data.credentialType === "string" ? data.credentialType : undefined,
+      credentialType: typeof data.credentialType === "string" ? data.credentialType : undefined,
     };
   }
   return { level: typeof data.thinkingLevel === "string" ? data.thinkingLevel : undefined };
@@ -1423,6 +1642,11 @@ type OffsetRow = {
   kind: OffsetItemKind;
   role: string | null;
   timestampMs: number | null;
+  usageEpoch?: number | null;
+  usageInput?: number | null;
+  usageOutput?: number | null;
+  usageCacheRead?: number | null;
+  usageCacheWrite?: number | null;
 };
 
 type ReadSeqRangeResult = {
@@ -1464,6 +1688,34 @@ function rejectCorruptOffsets(sessionId: string): never {
   throw new TranscriptChangedError("Chat history offset index was incomplete or corrupt");
 }
 
+function usageLedgerForRow(header: IndexHeader, row: OffsetRow): UsageLedger | undefined {
+  if (header.easySessionVersion !== 1 || row.kind !== "message" || row.role !== "assistant") {
+    return undefined;
+  }
+  const values = [
+    row.usageEpoch,
+    row.usageInput,
+    row.usageOutput,
+    row.usageCacheRead,
+    row.usageCacheWrite,
+  ];
+  if (
+    values.some((value) => typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+  ) {
+    rejectCorruptOffsets(header.sessionId);
+  }
+  return {
+    version: USAGE_LEDGER_VERSION,
+    epoch: row.usageEpoch as number,
+    sinceCompaction: {
+      input: row.usageInput as number,
+      output: row.usageOutput as number,
+      cacheRead: row.usageCacheRead as number,
+      cacheWrite: row.usageCacheWrite as number,
+    },
+  };
+}
+
 function historyJsonBytes(value: unknown): number {
   try {
     return Buffer.byteLength(JSON.stringify(value), "utf8");
@@ -1495,7 +1747,8 @@ function readSeqRange(
   const { sessionId, transcriptPath } = header;
   const rows = getEasyDb()
     .prepare(
-      `SELECT seq, byteStart, byteLen, kind, role, timestampMs FROM chat_history_offsets
+      `SELECT seq, byteStart, byteLen, kind, role, timestampMs, usageEpoch, usageInput,
+              usageOutput, usageCacheRead, usageCacheWrite FROM chat_history_offsets
          WHERE sessionId = ? AND seq BETWEEN ? AND ? ORDER BY seq ASC`,
     )
     .all(...sqlParams(sessionId, startSeq, endSeq)) as OffsetRow[];
@@ -1617,6 +1870,7 @@ function readSeqRange(
       }
 
       const text = readRowText(row);
+      const usageLedger = usageLedgerForRow(header, row);
       let message =
         text === null
           ? oversizedHistoryPlaceholder(row)
@@ -1626,6 +1880,9 @@ function readSeqRange(
               row.kind,
               stampLevel ? { thinkingLevel: stampLevel } : undefined,
             );
+      if (message != null && usageLedger) {
+        message = attachOpenClawMeta(message, { usageLedger });
+      }
       if (message != null) {
         message = sanitizeChatHistoryMessages([message])[0] ?? null;
       }
@@ -1665,7 +1922,15 @@ function readSeqRange(
  * `latestSeq`, so a heartbeat can compare `rev` and skip the body when nothing
  * changed.
  */
-type HistoryPageOptions = { limit: number; before?: number; after?: number; afterLineage?: string };
+type HistoryPageOptions = {
+  limit: number;
+  before?: number;
+  after?: number;
+  afterLineage?: string;
+  /** First-class SessionEntry metadata. When present it overrides the durable
+   * transcript-header mirror; absent entries fall back to that mirror. */
+  easySessionVersion?: number;
+};
 
 function readHistoryPageOnce(
   sessionId: string,
@@ -1674,7 +1939,7 @@ function readHistoryPageOnce(
 ): HistoryPage {
   const requestedLimit = Number.isFinite(opts.limit) ? Math.floor(opts.limit) : 1;
   const limit = Math.min(MAX_HISTORY_PAGE_LIMIT, Math.max(1, requestedLimit));
-  const header = ensureFresh(sessionId, transcriptPath);
+  const header = ensureFresh(sessionId, transcriptPath, opts.easySessionVersion);
   const total = header.itemCount;
   // `rev` is opaque to clients and includes the exact snapshot identity.
   const meta = {
@@ -1683,6 +1948,9 @@ function readHistoryPageOnce(
     lineage: header.lineage,
     throughSeq: total,
     resetRequired: false,
+    ...(header.easySessionVersion !== null
+      ? { easySessionVersion: header.easySessionVersion }
+      : {}),
     rev: [
       header.fileSize,
       header.mtimeNs ?? header.mtimeMs,

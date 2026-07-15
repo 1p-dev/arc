@@ -14,6 +14,7 @@ import {
 import { resolveSentryPrompt } from "../../../auto-reply/sentry.js";
 import { resolveChannelCapabilities } from "../../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../../config/config.js";
+import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
 import { getMachineDisplayName } from "../../../infra/machine-name.js";
 import {
   ensureGlobalUndiciEnvProxyDispatcher,
@@ -2233,6 +2234,16 @@ export async function runEmbeddedAttempt(
         .stat(params.sessionFile)
         .then(() => true)
         .catch(() => false);
+      const easySessionVersion =
+        !hadSessionFile && params.sessionKey
+          ? (() => {
+              const entry = getSessionEntry(
+                resolveStorePath(params.config?.session?.store, { agentId: sessionAgentId }),
+                params.sessionKey,
+              );
+              return entry?.sessionId === params.sessionId ? entry.easySessionVersion : undefined;
+            })()
+          : undefined;
 
       const transcriptPolicy = resolveTranscriptPolicy({
         modelApi: params.model?.api,
@@ -2286,6 +2297,7 @@ export async function runEmbeddedAttempt(
         hadSessionFile,
         sessionId: params.sessionId,
         cwd: effectiveWorkspace,
+        easySessionVersion,
       });
 
       const settingsManager = createPreparedEmbeddedPiSettingsManager({

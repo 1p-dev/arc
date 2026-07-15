@@ -16,6 +16,7 @@ const MAX_SESSION_RESOLUTION_ATTEMPTS = 3;
 type ResolvedHistorySource = {
   sessionId: string;
   filePath: string;
+  easySessionVersion?: number;
 };
 
 type HistorySourceErrorCode = "session_not_found" | "transcript_not_found";
@@ -52,16 +53,30 @@ function resolveHistorySource(sessionKey: string): HistorySourceResolution {
     };
   }
 
+  const rawEasySessionVersion = (entry as { easySessionVersion?: unknown } | undefined)
+    ?.easySessionVersion;
+  const easySessionVersion =
+    typeof rawEasySessionVersion === "number" &&
+    Number.isSafeInteger(rawEasySessionVersion) &&
+    rawEasySessionVersion > 0
+      ? rawEasySessionVersion
+      : undefined;
+
   return {
     source: {
       sessionId,
       filePath: path.resolve(filePath),
+      ...(easySessionVersion !== undefined ? { easySessionVersion } : {}),
     },
   };
 }
 
 function isSameHistorySource(left: ResolvedHistorySource, right: ResolvedHistorySource): boolean {
-  return left.sessionId === right.sessionId && left.filePath === right.filePath;
+  return (
+    left.sessionId === right.sessionId &&
+    left.filePath === right.filePath &&
+    left.easySessionVersion === right.easySessionVersion
+  );
 }
 
 function respondSourceError(
@@ -119,12 +134,21 @@ export const chatHistoryPageHandlers: GatewayRequestHandlers = {
           source.sessionId,
           source.filePath,
           sessionChanged
-            ? { limit, after: Number.MAX_SAFE_INTEGER }
+            ? {
+                limit,
+                after: Number.MAX_SAFE_INTEGER,
+                ...(source.easySessionVersion !== undefined
+                  ? { easySessionVersion: source.easySessionVersion }
+                  : {}),
+              }
             : {
                 limit,
                 ...(before !== undefined ? { before } : {}),
                 ...(after !== undefined ? { after } : {}),
                 ...(afterLineage !== undefined ? { afterLineage } : {}),
+                ...(source.easySessionVersion !== undefined
+                  ? { easySessionVersion: source.easySessionVersion }
+                  : {}),
               },
         );
       } catch (error) {
@@ -167,6 +191,11 @@ export const chatHistoryPageHandlers: GatewayRequestHandlers = {
         throughSeq: page.throughSeq,
         rev: page.rev,
         resetRequired: sessionChanged || page.resetRequired,
+        ...(source.easySessionVersion !== undefined
+          ? { easySessionVersion: source.easySessionVersion }
+          : page.easySessionVersion !== undefined
+            ? { easySessionVersion: page.easySessionVersion }
+            : {}),
         ...(sessionChanged
           ? { resetReason: "session_changed" }
           : page.resetReason

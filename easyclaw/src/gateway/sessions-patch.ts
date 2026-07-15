@@ -18,7 +18,7 @@ import {
   type ThinkLevel,
 } from "../auto-reply/thinking.js";
 import type { OpenClawConfig } from "../config/config.js";
-import type { SessionEntry } from "../config/sessions.js";
+import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "../config/sessions.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,
@@ -31,9 +31,9 @@ import {
   type ModelFitRefusal,
 } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
-import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { normalizeSendPolicy } from "../sessions/send-policy.js";
 import { parseSessionLabel } from "../sessions/session-label.js";
+import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import {
   ErrorCodes,
   type ErrorShape,
@@ -96,7 +96,12 @@ export async function applySessionsPatchToStore(params: {
   patch: SessionsPatchParams;
   loadGatewayModelCatalog?: () => Promise<ModelCatalogEntry[]>;
 }): Promise<
-  | { ok: true; entry: SessionEntry; changes?: SessionSettingsDelta; modelRefused?: ModelFitRefusal }
+  | {
+      ok: true;
+      entry: SessionEntry;
+      changes?: SessionSettingsDelta;
+      modelRefused?: ModelFitRefusal;
+    }
   | { ok: false; error: ErrorShape }
 > {
   const { cfg, store, storeKey, patch } = params;
@@ -114,7 +119,11 @@ export async function applySessionsPatchToStore(params: {
         ...existing,
         updatedAt: Math.max(existing.updatedAt ?? 0, now),
       }
-    : { sessionId: randomUUID(), updatedAt: now };
+    : {
+        sessionId: randomUUID(),
+        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        updatedAt: now,
+      };
   // Set when a requested model switch was refused by the context-fit guard;
   // the switch is skipped (current model kept) and this is surfaced on the
   // result so the caller can notify without dropping the turn.

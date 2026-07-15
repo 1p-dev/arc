@@ -3,13 +3,13 @@ import { normalizeChannelId } from "../channels/plugins/index.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { agentCommandFromIngress } from "../commands/agent.js";
 import { loadConfig } from "../config/config.js";
-import { updateSessionStore } from "../config/sessions.js";
+import { CURRENT_EASY_SESSION_VERSION, updateSessionStore } from "../config/sessions.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { resolveOutboundTarget } from "../infra/outbound/targets.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { normalizeMainKey, scopedHeartbeatWakeOptions } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
@@ -155,6 +155,9 @@ async function touchSessionStore(params: {
     });
     store[primaryKey] = {
       sessionId: params.sessionId,
+      easySessionVersion: params.entry
+        ? params.entry.easySessionVersion
+        : CURRENT_EASY_SESSION_VERSION,
       updatedAt: params.now,
       thinkingLevel: params.entry?.thinkingLevel,
       fastMode: params.entry?.fastMode,

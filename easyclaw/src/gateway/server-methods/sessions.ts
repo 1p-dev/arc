@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { CURRENT_SESSION_VERSION } from "@mariozechner/pi-coding-agent";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
   abortEmbeddedPiRun,
@@ -12,6 +11,7 @@ import { deleteSessionRoutingRows } from "../../agents/routing/store.js";
 import { clearSessionQueues } from "../../auto-reply/reply/queue/cleanup.js";
 import { loadConfig } from "../../config/config.js";
 import {
+  createSessionTranscriptHeader,
   loadSessionStore,
   resolveMainSessionKey,
   resolveSessionFilePath,
@@ -221,6 +221,7 @@ function ensureSessionTranscriptFile(params: {
   storePath: string;
   sessionFile?: string;
   agentId: string;
+  easySessionVersion?: number;
 }): { ok: true; transcriptPath: string } | { ok: false; error: string } {
   try {
     const transcriptPath = resolveSessionFilePath(
@@ -233,13 +234,10 @@ function ensureSessionTranscriptFile(params: {
     );
     if (!fs.existsSync(transcriptPath)) {
       fs.mkdirSync(path.dirname(transcriptPath), { recursive: true });
-      const header = {
-        type: "session",
-        version: CURRENT_SESSION_VERSION,
-        id: params.sessionId,
-        timestamp: new Date().toISOString(),
-        cwd: process.cwd(),
-      };
+      const header = createSessionTranscriptHeader({
+        sessionId: params.sessionId,
+        easySessionVersion: params.easySessionVersion,
+      });
       fs.writeFileSync(transcriptPath, `${JSON.stringify(header)}\n`, {
         encoding: "utf-8",
         mode: 0o600,
@@ -251,6 +249,28 @@ function ensureSessionTranscriptFile(params: {
       ok: false,
       error: err instanceof Error ? err.message : String(err),
     };
+  }
+}
+
+function readTranscriptEasySessionVersion(transcriptPath: string | undefined): number | undefined {
+  if (!transcriptPath) return undefined;
+  let fd: number | undefined;
+  try {
+    fd = fs.openSync(transcriptPath, "r");
+    const buffer = Buffer.alloc(16 * 1024);
+    const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const text = buffer.toString("utf-8", 0, bytesRead);
+    const line = text.slice(0, text.indexOf("\n") >= 0 ? text.indexOf("\n") : text.length).trim();
+    if (!line) return undefined;
+    const header = JSON.parse(line) as Record<string, unknown>;
+    const version = header.type === "session" ? header.easySessionVersion : undefined;
+    return typeof version === "number" && Number.isSafeInteger(version) && version > 0
+      ? version
+      : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
@@ -734,6 +754,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       storePath: target.storePath,
       sessionFile: created.entry.sessionFile,
       agentId: targetAgentId,
+      easySessionVersion: created.entry.easySessionVersion,
     });
     if (!ensured.ok) {
       await SessionStore.delete(target.storePath, [target.canonicalKey]);
@@ -992,20 +1013,21 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // repoint would create a fresh Class 2 divergence (sessionKey points at a
     // missing transcript). skipExistenceCheck is for the rare case where the
     // operator has just renamed an archive into place and the FS may race.
+    const candidates = resolveSessionTranscriptCandidates(
+      newSessionId,
+      storePath,
+      undefined,
+      sessionAgentId,
+    );
+    const targetTranscriptPath = candidates.find((candidate) => {
+      try {
+        return fs.statSync(candidate).isFile();
+      } catch {
+        return false;
+      }
+    });
     if (!p.skipExistenceCheck) {
-      const candidates = resolveSessionTranscriptCandidates(
-        newSessionId,
-        storePath,
-        undefined,
-        sessionAgentId,
-      );
-      const exists = candidates.some((candidate) => {
-        try {
-          return fs.statSync(candidate).isFile();
-        } catch {
-          return false;
-        }
-      });
+      const exists = targetTranscriptPath !== undefined;
       if (!exists) {
         respond(
           false,
@@ -1018,6 +1040,7 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         return;
       }
     }
+    const targetEasySessionVersion = readTranscriptEasySessionVersion(targetTranscriptPath);
 
     let previousSessionId: string | undefined;
     let entryAfter: SessionEntry | undefined;
@@ -1060,6 +1083,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         sessionId: newSessionId,
         updatedAt: Date.now(),
       };
+      if (targetEasySessionVersion !== undefined) {
+        next.easySessionVersion = targetEasySessionVersion;
+      } else {
+        delete next.easySessionVersion;
+      }
       // Drop the redundant sessionFile field -- the resolver will derive from
       // sessionId on the next read. This is the single most common drift
       // vector from #66.

@@ -1,6 +1,10 @@
 import fs from "node:fs/promises";
-
-type SessionHeaderEntry = { type: "session"; id?: string; cwd?: string };
+type SessionHeaderEntry = {
+  type: "session";
+  id?: string;
+  cwd?: string;
+  easySessionVersion?: number;
+};
 type SessionMessageEntry = { type: "message"; message?: { role?: string } };
 
 /**
@@ -19,6 +23,9 @@ export async function prepareSessionManagerForRun(params: {
   hadSessionFile: boolean;
   sessionId: string;
   cwd: string;
+  /** Authoritative SessionEntry version for this generation. Leave absent for
+   * legacy rows whose transcript happens to be missing. */
+  easySessionVersion?: number;
 }): Promise<void> {
   const sm = params.sessionManager as {
     sessionId: string;
@@ -34,14 +41,20 @@ export async function prepareSessionManagerForRun(params: {
     (e) => e.type === "message" && (e as SessionMessageEntry).message?.role === "assistant",
   );
 
-  if (!params.hadSessionFile && header) {
+  if (header && !hasAssistant) {
     header.id = params.sessionId;
     header.cwd = params.cwd;
+    if (
+      typeof params.easySessionVersion === "number" &&
+      Number.isSafeInteger(params.easySessionVersion) &&
+      params.easySessionVersion > 0
+    ) {
+      header.easySessionVersion = params.easySessionVersion;
+    }
     sm.sessionId = params.sessionId;
-    return;
-  }
-
-  if (params.hadSessionFile && header && !hasAssistant) {
+    if (!params.hadSessionFile) {
+      return;
+    }
     // Reset file so the first assistant flush includes header+user+assistant in order.
     await fs.writeFile(params.sessionFile, "", "utf-8");
     sm.fileEntries = [header];

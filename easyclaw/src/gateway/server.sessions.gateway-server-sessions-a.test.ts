@@ -282,6 +282,7 @@ describe("gateway server sessions", () => {
         providerOverride?: string;
         modelOverride?: string;
         parentSessionKey?: string;
+        easySessionVersion?: number;
       };
     }>(ws, "sessions.create", {
       agentId: "ops",
@@ -296,6 +297,7 @@ describe("gateway server sessions", () => {
     expect(created.payload?.entry?.providerOverride).toBe("openai");
     expect(created.payload?.entry?.modelOverride).toBe("gpt-test-a");
     expect(created.payload?.entry?.parentSessionKey).toBe("agent:main:main");
+    expect(created.payload?.entry?.easySessionVersion).toBe(1);
     expect(created.payload?.sessionId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
@@ -322,9 +324,16 @@ describe("gateway server sessions", () => {
     const transcriptPath = path.join(dir, `${created.payload?.sessionId}.jsonl`);
     const transcript = await fs.readFile(transcriptPath, "utf-8");
     const [headerLine] = transcript.trim().split(/\r?\n/, 1);
-    expect(JSON.parse(headerLine) as { type?: string; id?: string }).toMatchObject({
+    expect(
+      JSON.parse(headerLine) as {
+        type?: string;
+        id?: string;
+        easySessionVersion?: number;
+      },
+    ).toMatchObject({
       type: "session",
       id: created.payload?.sessionId,
+      easySessionVersion: 1,
     });
 
     ws.close();
@@ -352,6 +361,99 @@ describe("gateway server sessions", () => {
     expect(created.payload?.sessionId).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
+
+    ws.close();
+  });
+
+  test("sessions.create does not upgrade an existing legacy key when creating its transcript", async () => {
+    const { dir } = await createSessionStoreDir();
+    const key = "agent:main:dashboard:legacy-explicit";
+    await writeSessionStore({
+      entries: {
+        [key]: { sessionId: "legacy-explicit-session", updatedAt: Date.now() },
+      },
+    });
+    const { ws } = await openClient();
+
+    const created = await rpcReq<{
+      sessionId?: string;
+      entry?: { easySessionVersion?: number };
+    }>(ws, "sessions.create", { key, label: "Legacy" });
+
+    expect(created.ok).toBe(true);
+    expect(created.payload?.sessionId).toBe("legacy-explicit-session");
+    expect(created.payload?.entry?.easySessionVersion).toBeUndefined();
+    const transcript = await fs.readFile(path.join(dir, "legacy-explicit-session.jsonl"), "utf-8");
+    const header = JSON.parse(transcript.trim().split(/\r?\n/, 1)[0]) as {
+      easySessionVersion?: number;
+    };
+    expect(header.easySessionVersion).toBeUndefined();
+
+    ws.close();
+  });
+
+  test("sessions.repoint removes usage support for a legacy target transcript", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const key = "agent:main:dashboard:repoint-to-legacy";
+    await writeSessionStore({
+      entries: {
+        [key]: {
+          sessionId: "supported-before-repoint",
+          easySessionVersion: 1,
+          updatedAt: Date.now(),
+        },
+      },
+    });
+    await fs.writeFile(
+      path.join(dir, "legacy-target.jsonl"),
+      `${JSON.stringify({ type: "session", version: 3, id: "legacy-target" })}\n`,
+      "utf-8",
+    );
+    const { ws } = await openClient();
+
+    const legacy = await rpcReq<{ entry?: { easySessionVersion?: number } }>(
+      ws,
+      "sessions.repoint",
+      { key, sessionId: "legacy-target" },
+    );
+    expect(legacy.ok).toBe(true);
+    expect(legacy.payload?.entry?.easySessionVersion).toBeUndefined();
+    expect(loadSessionStore(storePath)[key]?.easySessionVersion).toBeUndefined();
+
+    ws.close();
+  });
+
+  test("sessions.repoint adopts usage support from a versioned target transcript", async () => {
+    const { dir, storePath } = await createSessionStoreDir();
+    const key = "agent:main:dashboard:repoint-to-supported";
+    await writeSessionStore({
+      entries: {
+        [key]: {
+          sessionId: "legacy-before-repoint",
+          updatedAt: Date.now(),
+        },
+      },
+    });
+    await fs.writeFile(
+      path.join(dir, "supported-target.jsonl"),
+      `${JSON.stringify({
+        type: "session",
+        version: 3,
+        id: "supported-target",
+        easySessionVersion: 1,
+      })}\n`,
+      "utf-8",
+    );
+    const { ws } = await openClient();
+
+    const supported = await rpcReq<{ entry?: { easySessionVersion?: number } }>(
+      ws,
+      "sessions.repoint",
+      { key, sessionId: "supported-target" },
+    );
+    expect(supported.ok).toBe(true);
+    expect(supported.payload?.entry?.easySessionVersion).toBe(1);
+    expect(loadSessionStore(storePath)[key]?.easySessionVersion).toBe(1);
 
     ws.close();
   });

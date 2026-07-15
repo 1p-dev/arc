@@ -350,6 +350,7 @@ async function persistExternalTurnTranscript(params: {
     hadSessionFile,
     sessionId: params.sessionId,
     cwd: params.sessionCwd,
+    easySessionVersion: sessionEntry?.easySessionVersion,
   });
 
   if (promptText) {

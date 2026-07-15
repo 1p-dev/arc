@@ -8,6 +8,7 @@ import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import { closeTrackedBrowserTabsForSessions } from "../browser/session-tab-registry.js";
 import { loadConfig } from "../config/config.js";
 import {
+  CURRENT_EASY_SESSION_VERSION,
   snapshotSessionOrigin,
   type SessionEntry,
   updateSessionStore,
@@ -311,6 +312,7 @@ export async function performGatewaySessionReset(params: {
     const now = Date.now();
     const nextEntry: SessionEntry = {
       sessionId: randomUUID(),
+      easySessionVersion: CURRENT_EASY_SESSION_VERSION,
       updatedAt: now,
       systemSent: false,
       abortedLastRun: false,

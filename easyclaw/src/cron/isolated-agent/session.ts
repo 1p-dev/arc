@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
+  CURRENT_EASY_SESSION_VERSION,
   evaluateSessionFreshness,
   getSessionEntry,
   resolveSessionResetPolicy,
@@ -71,6 +72,7 @@ export function resolveCronSession(params: {
     ...entry,
     // Always update these core fields
     sessionId,
+    easySessionVersion: isNewSession ? CURRENT_EASY_SESSION_VERSION : entry?.easySessionVersion,
     updatedAt: params.nowMs,
     systemSent,
     // When starting a fresh session (forceNew / isolated), clear delivery routing

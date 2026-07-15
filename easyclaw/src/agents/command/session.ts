@@ -8,6 +8,7 @@ import {
 } from "../../auto-reply/thinking.js";
 import type { OpenClawConfig } from "../../config/config.js";
 import {
+  CURRENT_EASY_SESSION_VERSION,
   evaluateSessionFreshness,
   getSessionEntry,
   loadSessionStore,
@@ -162,6 +163,15 @@ export function resolveSession(opts: {
   const sessionId =
     opts.sessionId?.trim() || (fresh ? sessionEntry?.sessionId : undefined) || crypto.randomUUID();
   const isNewSession = !fresh && !opts.sessionId;
+  const resolvedSessionEntry = isNewSession
+    ? {
+        ...sessionEntry,
+        sessionId,
+        easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+        updatedAt: now,
+        systemSent: false,
+      }
+    : sessionEntry;
 
   clearBootstrapSnapshotOnSessionRollover({
     sessionKey,
@@ -180,7 +190,7 @@ export function resolveSession(opts: {
   return {
     sessionId,
     sessionKey,
-    sessionEntry,
+    sessionEntry: resolvedSessionEntry,
     sessionStore,
     storePath,
     isNewSession,

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { publishSessionTranscriptAppend } from "../sessions/transcript-mutations.js";
 import {
+  dropIndex,
   getMessageOffsetIndexCacheStatsForTests,
   readHistoryPage,
   recordSessionTranscriptMutation,
@@ -49,6 +50,27 @@ function msg(id: string, parentId: string | null, role: string, text: string): E
     parentId,
     type: "message",
     message: { role, content: [{ type: "text", text }], timestamp: "2026-06-01T10:00:00.000Z" },
+  };
+}
+
+function assistantWithUsage(
+  id: string,
+  parentId: string | null,
+  text: string,
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number },
+): Entry {
+  const entry = msg(id, parentId, "assistant", text);
+  (entry.message as Record<string, unknown>).usage = usage;
+  return entry;
+}
+
+function sessionHeader(easySessionVersion?: number): Entry {
+  return {
+    type: "session",
+    version: 3,
+    id: SESSION,
+    timestamp: "2026-07-15T10:00:00.000Z",
+    ...(easySessionVersion !== undefined ? { easySessionVersion } : {}),
   };
 }
 
@@ -1259,5 +1281,197 @@ describe("gateway chat history index", () => {
     expect(Buffer.byteLength(JSON.stringify(page.messages), "utf8")).toBeLessThan(
       CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES,
     );
+  });
+});
+
+describe("gateway chat history usage ledger", () => {
+  it("derives cumulative assistant usage and resets it after compaction", () => {
+    writeTranscript([
+      sessionHeader(1),
+      msg("u1", null, "user", "first prompt"),
+      assistantWithUsage("a1", "u1", "first reply", {
+        input: 100,
+        output: 20,
+        cacheRead: 300,
+        cacheWrite: 40,
+      }),
+      msg("u2", "a1", "user", "second prompt"),
+      assistantWithUsage("a2", "u2", "second reply", {
+        input: 10,
+        output: 5,
+        cacheRead: 20,
+        cacheWrite: 0,
+      }),
+      {
+        type: "compaction",
+        id: "compact",
+        timestamp: "2026-07-15T10:05:00.000Z",
+      },
+      assistantWithUsage("a3", "compact", "after compaction", {
+        input: 7,
+        output: 3,
+        cacheRead: 11,
+        cacheWrite: 2,
+      }),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const ledgers = page.messages
+      .filter((message) => (message as { role?: string }).role === "assistant")
+      .map(
+        (message) =>
+          (message as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger,
+      );
+
+    expect(page.easySessionVersion).toBe(1);
+    expect(ledgers).toEqual([
+      {
+        version: 1,
+        epoch: 0,
+        sinceCompaction: { input: 100, output: 20, cacheRead: 300, cacheWrite: 40 },
+      },
+      {
+        version: 1,
+        epoch: 0,
+        sinceCompaction: { input: 110, output: 25, cacheRead: 320, cacheWrite: 40 },
+      },
+      {
+        version: 1,
+        epoch: 1,
+        sinceCompaction: { input: 7, output: 3, cacheRead: 11, cacheWrite: 2 },
+      },
+    ]);
+  });
+
+  it("uses first-class SessionEntry metadata when a Pi header cannot carry the marker", () => {
+    writeTranscript([
+      sessionHeader(),
+      assistantWithUsage("a1", null, "reply", {
+        input: 12,
+        output: 4,
+        cacheRead: 30,
+        cacheWrite: 2,
+      }),
+    ]);
+
+    const legacyRead = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    expect(legacyRead).not.toHaveProperty("easySessionVersion");
+
+    const supportedRead = readHistoryPage(SESSION, transcriptPath, {
+      limit: 100,
+      easySessionVersion: 1,
+    });
+    expect(supportedRead.easySessionVersion).toBe(1);
+    expect(supportedRead.messages[0]).toMatchObject({
+      __openclaw: {
+        usageLedger: {
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 12, output: 4, cacheRead: 30, cacheWrite: 2 },
+        },
+      },
+    });
+  });
+
+  it("leaves legacy transcripts unannotated even when assistant usage exists", () => {
+    writeTranscript([
+      sessionHeader(),
+      assistantWithUsage("a1", null, "legacy reply", {
+        input: 12,
+        output: 4,
+        cacheRead: 30,
+        cacheWrite: 2,
+      }),
+    ]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    const assistant = page.messages[0] as { __openclaw?: Record<string, unknown> };
+    expect(page).not.toHaveProperty("easySessionVersion");
+    expect(assistant.__openclaw).not.toHaveProperty("usageLedger");
+  });
+
+  it("keeps OpenAI-compatible cached tokens exclusive from uncached input", () => {
+    const assistant = msg("a1", null, "assistant", "reply");
+    (assistant.message as Record<string, unknown>).usage = {
+      prompt_tokens: 100,
+      completion_tokens: 10,
+      prompt_tokens_details: { cached_tokens: 60 },
+    };
+    writeTranscript([sessionHeader(1), assistant]);
+
+    const page = readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    expect(page.messages[0]).toMatchObject({
+      __openclaw: {
+        usageLedger: {
+          version: 1,
+          epoch: 0,
+          sinceCompaction: { input: 40, output: 10, cacheRead: 60, cacheWrite: 0 },
+        },
+      },
+    });
+  });
+
+  it("produces the same cumulative snapshot after certified append and full rebuild", () => {
+    writeTranscript([
+      sessionHeader(1),
+      assistantWithUsage("a1", null, "first reply", {
+        input: 20,
+        output: 6,
+        cacheRead: 50,
+        cacheWrite: 3,
+      }),
+    ]);
+    readHistoryPage(SESSION, transcriptPath, { limit: 100 });
+    appendWithCertificate(
+      assistantWithUsage("a2", "a1", "second reply", {
+        input: 8,
+        output: 2,
+        cacheRead: 12,
+        cacheWrite: 1,
+      }),
+      1,
+    );
+
+    const appended = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
+    const appendedLedger = (appended.messages[0] as { __openclaw?: { usageLedger?: unknown } })
+      .__openclaw?.usageLedger;
+    expect(appendedLedger).toEqual({
+      version: 1,
+      epoch: 0,
+      sinceCompaction: { input: 28, output: 8, cacheRead: 62, cacheWrite: 4 },
+    });
+
+    appendWithCertificate(
+      {
+        type: "compaction",
+        id: "compact",
+        timestamp: "2026-07-15T10:05:00.000Z",
+      },
+      2,
+    );
+    appendWithCertificate(
+      assistantWithUsage("a3", "compact", "post-compaction reply", {
+        input: 5,
+        output: 1,
+        cacheRead: 9,
+        cacheWrite: 0,
+      }),
+      3,
+    );
+    const appendedAfterCompaction = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
+    const appendedAfterCompactionLedger = (
+      appendedAfterCompaction.messages[0] as { __openclaw?: { usageLedger?: unknown } }
+    ).__openclaw?.usageLedger;
+    expect(appendedAfterCompactionLedger).toEqual({
+      version: 1,
+      epoch: 1,
+      sinceCompaction: { input: 5, output: 1, cacheRead: 9, cacheWrite: 0 },
+    });
+
+    dropIndex(SESSION);
+    const rebuilt = readHistoryPage(SESSION, transcriptPath, { limit: 1 });
+    expect(
+      (rebuilt.messages[0] as { __openclaw?: { usageLedger?: unknown } }).__openclaw?.usageLedger,
+    ).toEqual(appendedAfterCompactionLedger);
   });
 });

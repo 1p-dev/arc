@@ -11,6 +11,7 @@ import { resolveSentryPrompt } from "../../auto-reply/sentry.js";
 import type { ReasoningLevel, ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveChannelCapabilities } from "../../config/channel-capabilities.js";
 import type { OpenClawConfig } from "../../config/config.js";
+import { getSessionEntry, resolveStorePath } from "../../config/sessions.js";
 import {
   ensureContextEnginesInitialized,
   resolveContextEngine,
@@ -733,10 +734,24 @@ export async function compactEmbeddedPiSessionDirect(
       : sandbox.workspaceDir
     : resolvedWorkspace;
   await fs.mkdir(effectiveWorkspace, { recursive: true });
+  const headerAgentId = resolveSessionAgentId({
+    sessionKey: params.sessionKey,
+    config: params.config,
+  });
+  const headerSessionEntry = params.sessionKey
+    ? getSessionEntry(
+        resolveStorePath(params.config?.session?.store, { agentId: headerAgentId }),
+        params.sessionKey,
+      )
+    : undefined;
   await ensureSessionHeader({
     sessionFile: params.sessionFile,
     sessionId: params.sessionId,
     cwd: effectiveWorkspace,
+    easySessionVersion:
+      headerSessionEntry?.sessionId === params.sessionId
+        ? headerSessionEntry.easySessionVersion
+        : undefined,
   });
 
   let restoreSkillEnv: (() => void) | undefined;

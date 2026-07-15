@@ -1,7 +1,7 @@
 import { mergeSessionEntryPreservingLoadState } from "./merge-load-state.js";
 import { resolveSessionFilePath } from "./paths.js";
-import { mutateSessionStoreEntry } from "./store.js";
-import type { SessionEntry } from "./types.js";
+import { getSessionEntry, mutateSessionStoreEntry } from "./store.js";
+import { CURRENT_EASY_SESSION_VERSION, type SessionEntry } from "./types.js";
 
 export async function resolveAndPersistSessionFile(params: {
   sessionId: string;
@@ -15,8 +15,13 @@ export async function resolveAndPersistSessionFile(params: {
   activeSessionKey?: string;
 }): Promise<{ sessionFile: string; sessionEntry: SessionEntry }> {
   const { sessionId, sessionKey, sessionStore, storePath } = params;
-  const baseEntry = params.sessionEntry ??
-    sessionStore[sessionKey] ?? { sessionId, updatedAt: Date.now() };
+  const existingEntry =
+    params.sessionEntry ?? sessionStore[sessionKey] ?? getSessionEntry(storePath, sessionKey);
+  const baseEntry = existingEntry ?? {
+    sessionId,
+    easySessionVersion: CURRENT_EASY_SESSION_VERSION,
+    updatedAt: Date.now(),
+  };
   const fallbackSessionFile = params.fallbackSessionFile?.trim();
   const entryForResolve =
     !baseEntry.sessionFile && fallbackSessionFile

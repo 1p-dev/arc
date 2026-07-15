@@ -6,6 +6,7 @@ const buildSessionLookup = (
   sessionKey: string,
   entry: {
     sessionId?: string;
+    easySessionVersion?: number;
     lastChannel?: string;
     lastTo?: string;
     updatedAt?: number;
@@ -16,6 +17,7 @@ const buildSessionLookup = (
   store: {} as ReturnType<typeof loadSessionEntryType>["store"],
   entry: {
     sessionId: entry.sessionId ?? `sid-${sessionKey}`,
+    easySessionVersion: entry.easySessionVersion,
     updatedAt: entry.updatedAt ?? Date.now(),
     lastChannel: entry.lastChannel,
     lastTo: entry.lastTo,
@@ -49,6 +51,7 @@ vi.mock("../config/config.js", () => ({
   STATE_DIR: "/tmp/openclaw-state",
 }));
 vi.mock("../config/sessions.js", () => ({
+  CURRENT_EASY_SESSION_VERSION: 1,
   updateSessionStore: vi.fn(),
 }));
 vi.mock("../infra/push-apns.js", () => ({
@@ -78,8 +81,8 @@ import { agentCommand } from "../commands/agent.js";
 import type { HealthSummary } from "../commands/health.js";
 import { loadConfig } from "../config/config.js";
 import { updateSessionStore } from "../config/sessions.js";
-import { requestSentryNow } from "../infra/sentry-wake.js";
 import { registerApnsRegistration } from "../infra/push-apns.js";
+import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
@@ -440,6 +443,45 @@ describe("voice transcript events", () => {
       opts.runId,
       expect.objectContaining({ clientRunId: expect.stringMatching(/^voice-/) }),
     );
+  });
+
+  it("preserves supported session metadata and versions genuinely new sessions", async () => {
+    const written: Array<Record<string, unknown>> = [];
+    updateSessionStoreMock.mockImplementation(async (_storePath, update) => {
+      const store: Record<string, any> = {};
+      await update(store);
+      written.push(...Object.values(store));
+    });
+    loadSessionEntryMock
+      .mockReturnValueOnce(
+        buildSessionLookup("voice-versioned", {
+          sessionId: "existing-versioned",
+          easySessionVersion: 1,
+        }),
+      )
+      .mockReturnValueOnce({
+        ...buildSessionLookup("voice-new"),
+        entry: undefined,
+      })
+      .mockReturnValueOnce(buildSessionLookup("voice-legacy", { sessionId: "legacy" }));
+
+    await handleNodeEvent(buildCtx(), "node-v2", {
+      event: "voice.transcript",
+      payloadJSON: JSON.stringify({ text: "existing", sessionKey: "voice-versioned" }),
+    });
+    await handleNodeEvent(buildCtx(), "node-v2", {
+      event: "voice.transcript",
+      payloadJSON: JSON.stringify({ text: "new", sessionKey: "voice-new" }),
+    });
+    await handleNodeEvent(buildCtx(), "node-v2", {
+      event: "voice.transcript",
+      payloadJSON: JSON.stringify({ text: "legacy", sessionKey: "voice-legacy" }),
+    });
+    await vi.waitFor(() => expect(written).toHaveLength(3));
+
+    expect(written[0]?.easySessionVersion).toBe(1);
+    expect(written[1]?.easySessionVersion).toBe(1);
+    expect(written[2]?.easySessionVersion).toBeUndefined();
   });
 
   it("does not block agent dispatch when session-store touch fails", async () => {

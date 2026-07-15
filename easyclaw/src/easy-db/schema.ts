@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME } from "../projects/types.js";
 
-const EASY_DB_SCHEMA_VERSION = 7;
+const EASY_DB_SCHEMA_VERSION = 8;
 
 function ensureProjectAvatarColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(projects)").all() as Array<{ name: string }>;
@@ -27,6 +27,43 @@ function ensureProjectPinnedColumn(db: DatabaseSync): void {
       "ALTER TABLE projects ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0 CHECK (is_pinned IN (0, 1))",
     );
   }
+}
+
+function ensureChatHistoryUsageColumns(db: DatabaseSync): void {
+  const headerColumns = db.prepare("PRAGMA table_info(chat_history_index)").all() as Array<{
+    name: string;
+  }>;
+  const offsetColumns = db.prepare("PRAGMA table_info(chat_history_offsets)").all() as Array<{
+    name: string;
+  }>;
+  const ensureColumn = (
+    table: "chat_history_index" | "chat_history_offsets",
+    columns: Array<{ name: string }>,
+    name: string,
+    definition: string,
+  ) => {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+    }
+  };
+
+  ensureColumn("chat_history_index", headerColumns, "easySessionVersion", "INTEGER");
+  ensureColumn("chat_history_index", headerColumns, "usageEpoch", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("chat_history_index", headerColumns, "usageInput", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("chat_history_index", headerColumns, "usageOutput", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn("chat_history_index", headerColumns, "usageCacheRead", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(
+    "chat_history_index",
+    headerColumns,
+    "usageCacheWrite",
+    "INTEGER NOT NULL DEFAULT 0",
+  );
+
+  ensureColumn("chat_history_offsets", offsetColumns, "usageEpoch", "INTEGER");
+  ensureColumn("chat_history_offsets", offsetColumns, "usageInput", "INTEGER");
+  ensureColumn("chat_history_offsets", offsetColumns, "usageOutput", "INTEGER");
+  ensureColumn("chat_history_offsets", offsetColumns, "usageCacheRead", "INTEGER");
+  ensureColumn("chat_history_offsets", offsetColumns, "usageCacheWrite", "INTEGER");
 }
 
 function repairSingleProjectLinks(db: DatabaseSync): void {
@@ -120,6 +157,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
       prefixDigest   TEXT,
       tailChecksum   TEXT,
       itemCount      INTEGER NOT NULL DEFAULT 0,
+      easySessionVersion INTEGER,
+      usageEpoch     INTEGER NOT NULL DEFAULT 0,
+      usageInput     INTEGER NOT NULL DEFAULT 0,
+      usageOutput    INTEGER NOT NULL DEFAULT 0,
+      usageCacheRead INTEGER NOT NULL DEFAULT 0,
+      usageCacheWrite INTEGER NOT NULL DEFAULT 0,
       updatedAt      TEXT NOT NULL
     );
 
@@ -131,6 +174,11 @@ export function migrateEasyDb(db: DatabaseSync): void {
       kind        TEXT NOT NULL,
       role        TEXT,
       timestampMs INTEGER,
+      usageEpoch  INTEGER,
+      usageInput  INTEGER,
+      usageOutput INTEGER,
+      usageCacheRead INTEGER,
+      usageCacheWrite INTEGER,
       PRIMARY KEY (sessionId, seq)
     );
 
@@ -140,6 +188,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
 
   ensureProjectAvatarColumns(db);
   ensureProjectPinnedColumn(db);
+  ensureChatHistoryUsageColumns(db);
 
   db.exec("BEGIN IMMEDIATE");
   try {

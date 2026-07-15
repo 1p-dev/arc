@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { CURRENT_SESSION_VERSION, SessionManager } from "@mariozechner/pi-coding-agent";
+import { SessionManager } from "@mariozechner/pi-coding-agent";
 import {
   type AbortReason,
   abortLogFields,
@@ -22,7 +22,7 @@ import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.j
 import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadConfig } from "../../config/config.js";
-import { resolveSessionFilePath } from "../../config/sessions.js";
+import { createSessionTranscriptHeader, resolveSessionFilePath } from "../../config/sessions.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { type SavedMedia, saveMediaBuffer } from "../../media/store.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
@@ -443,7 +443,11 @@ function resolveTranscriptPath(params: {
   }
 }
 
-function ensureTranscriptFile(params: { transcriptPath: string; sessionId: string }): {
+function ensureTranscriptFile(params: {
+  transcriptPath: string;
+  sessionId: string;
+  easySessionVersion?: number;
+}): {
   ok: boolean;
   error?: string;
 } {
@@ -452,13 +456,10 @@ function ensureTranscriptFile(params: { transcriptPath: string; sessionId: strin
   }
   try {
     fs.mkdirSync(path.dirname(params.transcriptPath), { recursive: true });
-    const header = {
-      type: "session",
-      version: CURRENT_SESSION_VERSION,
-      id: params.sessionId,
-      timestamp: new Date().toISOString(),
-      cwd: process.cwd(),
-    };
+    const header = createSessionTranscriptHeader({
+      sessionId: params.sessionId,
+      easySessionVersion: params.easySessionVersion,
+    });
     fs.writeFileSync(params.transcriptPath, `${JSON.stringify(header)}\n`, {
       encoding: "utf-8",
       mode: 0o600,
@@ -494,6 +495,7 @@ function appendAssistantTranscriptMessage(params: {
   storePath: string | undefined;
   sessionFile?: string;
   agentId?: string;
+  easySessionVersion?: number;
   createIfMissing?: boolean;
   idempotencyKey?: string;
   abortMeta?: {
@@ -520,6 +522,7 @@ function appendAssistantTranscriptMessage(params: {
     const ensured = ensureTranscriptFile({
       transcriptPath,
       sessionId: params.sessionId,
+      easySessionVersion: params.easySessionVersion,
     });
     if (!ensured.ok) {
       return { ok: false, error: ensured.error ?? "failed to create transcript file" };
@@ -554,6 +557,7 @@ function appendUserTranscriptMessage(params: {
   storePath: string | undefined;
   sessionFile?: string;
   agentId?: string;
+  easySessionVersion?: number;
   idempotencyKey?: string;
   timestamp: number;
   createIfMissing?: boolean;
@@ -575,6 +579,7 @@ function appendUserTranscriptMessage(params: {
     const ensured = ensureTranscriptFile({
       transcriptPath,
       sessionId: params.sessionId,
+      easySessionVersion: params.easySessionVersion,
     });
     if (!ensured.ok) {
       return { ok: false, error: ensured.error ?? "failed to create transcript file" };
@@ -636,6 +641,7 @@ function persistAbortedPartials(params: {
       sessionId,
       storePath,
       sessionFile: entry?.sessionFile,
+      easySessionVersion: entry?.easySessionVersion,
       createIfMissing: true,
       idempotencyKey: `${snapshot.runId}:assistant`,
       abortMeta: {
@@ -707,6 +713,7 @@ function persistAbortNotice(params: {
       sessionId,
       storePath,
       sessionFile: entry?.sessionFile,
+      easySessionVersion: entry?.easySessionVersion,
       createIfMissing: true,
       idempotencyKey: `${snapshot.runId}:abort-notice`,
       system: abortSystemMeta,
@@ -1669,6 +1676,7 @@ export const chatHandlers: GatewayRequestHandlers = {
           storePath: latestStorePath,
           sessionFile: latestEntry?.sessionFile ?? entry?.sessionFile,
           agentId,
+          easySessionVersion: latestEntry?.easySessionVersion ?? entry?.easySessionVersion,
           idempotencyKey: clientRunId,
           timestamp: now,
           createIfMissing: true,
@@ -1880,6 +1888,7 @@ export const chatHandlers: GatewayRequestHandlers = {
                   storePath: latestStorePath,
                   sessionFile: latestEntry?.sessionFile,
                   agentId,
+                  easySessionVersion: latestEntry?.easySessionVersion,
                   createIfMissing: true,
                 });
                 if (appended.ok) {
@@ -2034,6 +2043,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       storePath,
       sessionFile: entry?.sessionFile,
       agentId: resolveSessionAgentId({ sessionKey: rawSessionKey, config: cfg }),
+      easySessionVersion: entry?.easySessionVersion,
       createIfMissing: true,
     });
     if (!appended.ok || !appended.messageId || !appended.message) {

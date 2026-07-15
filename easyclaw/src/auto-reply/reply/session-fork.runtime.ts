@@ -1,8 +1,9 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { CURRENT_SESSION_VERSION, SessionManager } from "@mariozechner/pi-coding-agent";
+import { SessionManager } from "@mariozechner/pi-coding-agent";
 import { resolveSessionFilePath } from "../../config/sessions/paths.js";
+import { createSessionTranscriptHeader } from "../../config/sessions/transcript-header.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 
 export function forkSessionFromParentRuntime(params: {
@@ -32,14 +33,13 @@ export function forkSessionFromParentRuntime(params: {
     const timestamp = new Date().toISOString();
     const fileTimestamp = timestamp.replace(/[:.]/g, "-");
     const sessionFile = path.join(manager.getSessionDir(), `${fileTimestamp}_${sessionId}.jsonl`);
-    const header = {
-      type: "session",
-      version: CURRENT_SESSION_VERSION,
-      id: sessionId,
+    const header = createSessionTranscriptHeader({
+      sessionId,
       timestamp,
       cwd: manager.getCwd(),
       parentSession: parentSessionFile,
-    };
+      easySessionVersion: params.parentEntry.easySessionVersion,
+    });
     fs.writeFileSync(sessionFile, `${JSON.stringify(header)}\n`, {
       encoding: "utf-8",
       mode: 0o600,

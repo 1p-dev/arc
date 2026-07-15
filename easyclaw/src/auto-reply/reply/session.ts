@@ -29,6 +29,7 @@ import {
   resolveMaintenanceConfig,
 } from "../../config/sessions/store.js";
 import {
+  CURRENT_EASY_SESSION_VERSION,
   DEFAULT_RESET_TRIGGERS,
   type GroupKeyResolution,
   type SessionEntry,
@@ -444,6 +445,7 @@ export async function initSessionState(params: {
   sessionEntry = {
     ...baseEntry,
     sessionId,
+    easySessionVersion: isNewSession ? CURRENT_EASY_SESSION_VERSION : baseEntry?.easySessionVersion,
     updatedAt: Date.now(),
     systemSent,
     abortedLastRun,
@@ -529,6 +531,10 @@ export async function initSessionState(params: {
         sessionId = forked.sessionId;
         sessionEntry.sessionId = forked.sessionId;
         sessionEntry.sessionFile = forked.sessionFile;
+        // A fork keeps the source generation's usage capability. In
+        // particular, copying a legacy transcript must not make its historical
+        // provider usage appear newly supported.
+        sessionEntry.easySessionVersion = parentEntry.easySessionVersion;
         sessionEntry.forkedFromParent = true;
         log.warn(`forked session created: file=${forked.sessionFile}`);
       }
@@ -663,6 +669,7 @@ export async function initSessionState(params: {
         sessionKey,
         cfg,
         resumedFrom: previousSessionEntry?.sessionId,
+        easySessionVersion: sessionEntry.easySessionVersion,
       });
       void hookRunner.runSessionStart(payload.event, payload.context).catch(() => {});
     }
