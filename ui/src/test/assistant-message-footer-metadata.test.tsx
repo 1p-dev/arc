@@ -35,7 +35,7 @@ describe("AssistantMessageFooterMetadata", () => {
     },
   };
 
-  it("shows compact model, cumulative tokens, and cumulative cache information", () => {
+  it("shows compact model and this reply's separate input and output usage", () => {
     render(
       <AssistantMessageFooterMetadata
         provider="anthropic"
@@ -46,8 +46,11 @@ describe("AssistantMessageFooterMetadata", () => {
     );
 
     expect(screen.getByText("opus 4.8")).toBeInTheDocument();
-    expect(screen.getByText("22.0k tokens")).toBeInTheDocument();
+    expect(screen.getByText("1.4k in")).toBeInTheDocument();
+    expect(screen.getByText("600 out")).toBeInTheDocument();
     expect(screen.getByText("87% cached")).toBeInTheDocument();
+    expect(screen.queryByText("11.0k tokens")).not.toBeInTheDocument();
+    expect(screen.queryByText("22.0k tokens")).not.toBeInTheDocument();
   });
 
   it("opens full provider and model identity from the model text", async () => {
@@ -81,33 +84,43 @@ describe("AssistantMessageFooterMetadata", () => {
 
     fireEvent.focus(
       screen.getByLabelText(
-        /token usage: 22,000 tokens since last compaction, 11,000 tokens this prompt, 87% cached/i,
+        /token usage: 1,400 tokens input and 600 tokens output this reply, 87% cached/i,
       ),
     );
 
     const tooltip = await screen.findByRole("tooltip");
     expect(within(tooltip).getByText("Token usage")).toBeInTheDocument();
-    expect(within(tooltip).getByRole("heading", { name: "This prompt" })).toBeInTheDocument();
+    const turnSection = within(tooltip).getByRole("region", { name: "This reply" });
+    const cumulativeSection = within(tooltip).getByRole("region", {
+      name: "Since last compaction",
+    });
+    expect(within(turnSection).getByRole("heading", { name: "This reply" })).toBeInTheDocument();
     expect(
-      within(tooltip).getByRole("heading", { name: "Since last compaction" }),
+      within(cumulativeSection).getByRole("heading", { name: "Since last compaction" }),
     ).toBeInTheDocument();
+    expect(
+      within(turnSection).getAllByText(/tokens$/).slice(0, 2).map((node) => node.textContent),
+    ).toEqual(["1,400 tokens", "600 tokens"]);
+    expect(
+      within(cumulativeSection).getAllByText(/tokens$/).slice(0, 2).map((node) => node.textContent),
+    ).toEqual(["2,800 tokens", "1,200 tokens"]);
     for (const value of [
-      "10,400 tokens",
-      "1,000 tokens",
-      "9,000 tokens",
-      "400 tokens",
+      "1,400 tokens",
       "600 tokens",
-      "11,000 tokens",
-      "20,800 tokens",
-      "2,000 tokens",
-      "18,000 tokens",
-      "800 tokens",
+      "1,000 tokens",
+      "400 tokens",
+      "9,000 tokens",
+      "2,800 tokens",
       "1,200 tokens",
-      "22,000 tokens",
+      "2,000 tokens",
+      "800 tokens",
+      "18,000 tokens",
     ]) {
       expect(within(tooltip).getByText(value)).toBeInTheDocument();
     }
-    expect(within(tooltip).getByText(/cached tokens are included in input/i)).toBeInTheDocument();
+    expect(
+      within(tooltip).getByText(/input is direct input plus cache writes/i),
+    ).toBeInTheDocument();
   });
 
   it("keeps both routing provider and upstream model in the full ID", async () => {
@@ -139,7 +152,9 @@ describe("AssistantMessageFooterMetadata", () => {
       />,
     );
 
-    expect(screen.getByText("4.0k cache write")).toBeInTheDocument();
+    expect(screen.getByText("2.5k in")).toBeInTheDocument();
+    expect(screen.getByText("100 out")).toBeInTheDocument();
+    expect(screen.queryByText(/cache write$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/cached$/i)).not.toBeInTheDocument();
   });
 

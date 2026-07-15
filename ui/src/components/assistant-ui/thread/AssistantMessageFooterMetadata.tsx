@@ -103,7 +103,8 @@ function ModelDetails({ model, provider }: { model: string; provider?: string })
 
 interface ResolvedUsage {
   input: number;
-  uncachedInput: number;
+  directInput: number;
+  newInput: number;
   output: number;
   cacheRead: number;
   cacheWrite: number;
@@ -118,7 +119,8 @@ function resolveUsage(usage: AssistantMessageUsage): ResolvedUsage {
   const input = uncachedInput + cacheRead + cacheWrite;
   return {
     input,
-    uncachedInput,
+    directInput: uncachedInput,
+    newInput: uncachedInput + cacheWrite,
     output,
     cacheRead,
     cacheWrite,
@@ -128,40 +130,40 @@ function resolveUsage(usage: AssistantMessageUsage): ResolvedUsage {
 
 function UsageBreakdown({ usage }: { usage: ResolvedUsage }) {
   return (
-    <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 tabular-nums">
-      <dt>Input</dt>
-      <dd className="text-right font-medium text-popover-foreground">
-        {formatExactTokens(usage.input)}
-      </dd>
-      <dt className="pl-2 text-popover-foreground/60">Uncached</dt>
-      <dd className="text-right font-medium text-popover-foreground">
-        {formatExactTokens(usage.uncachedInput)}
-      </dd>
-      {usage.cacheRead > 0 ? (
-        <>
-          <dt className="pl-2 text-popover-foreground/60">Cache read</dt>
-          <dd className="text-right font-medium text-popover-foreground">
-            {formatExactTokens(usage.cacheRead)}
-          </dd>
-        </>
-      ) : null}
-      {usage.cacheWrite > 0 ? (
-        <>
-          <dt className="pl-2 text-popover-foreground/60">Cache write</dt>
-          <dd className="text-right font-medium text-popover-foreground">
-            {formatExactTokens(usage.cacheWrite)}
-          </dd>
-        </>
-      ) : null}
-      <dt>Output</dt>
-      <dd className="text-right font-medium text-popover-foreground">
-        {formatExactTokens(usage.output)}
-      </dd>
-      <dt className="border-t border-border/70 pt-1">Total processed</dt>
-      <dd className="border-t border-border/70 pt-1 text-right font-semibold text-popover-foreground">
-        {formatExactTokens(usage.total)}
-      </dd>
-    </dl>
+    <>
+      <dl className="mt-1 grid grid-cols-[auto_1fr_auto_1fr] items-baseline gap-x-2 tabular-nums">
+        <dt>Input</dt>
+        <dd className="text-right font-semibold text-popover-foreground">
+          {formatExactTokens(usage.newInput)}
+        </dd>
+        <dt className="border-l border-border/70 pl-2">Output</dt>
+        <dd className="text-right font-semibold text-popover-foreground">
+          {formatExactTokens(usage.output)}
+        </dd>
+      </dl>
+      <dl className="mt-1.5 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-1 border-t border-border/70 pt-1.5 tabular-nums">
+        <dt className="text-popover-foreground/60">Direct input</dt>
+        <dd className="text-right font-medium text-popover-foreground">
+          {formatExactTokens(usage.directInput)}
+        </dd>
+        {usage.cacheWrite > 0 ? (
+          <>
+            <dt className="text-popover-foreground/60">Cache write</dt>
+            <dd className="text-right font-medium text-popover-foreground">
+              {formatExactTokens(usage.cacheWrite)}
+            </dd>
+          </>
+        ) : null}
+        {usage.cacheRead > 0 ? (
+          <>
+            <dt className="text-popover-foreground/60">Cache read</dt>
+            <dd className="text-right font-medium text-popover-foreground">
+              {formatExactTokens(usage.cacheRead)}
+            </dd>
+          </>
+        ) : null}
+      </dl>
+    </>
   );
 }
 
@@ -176,20 +178,18 @@ function UsageDetails({
   const cumulative = resolveUsage(accounting.sinceCompaction);
   if (cumulative.total <= 0) return null;
 
-  const cacheRate = cumulative.input > 0 && cumulative.cacheRead > 0
-    ? Math.round((cumulative.cacheRead / cumulative.input) * 100)
+  const cacheRate = turn.input > 0 && turn.cacheRead > 0
+    ? Math.round((turn.cacheRead / turn.input) * 100)
     : 0;
-  const cacheSummary = cumulative.cacheRead > 0
+  const cacheSummary = turn.cacheRead > 0
     ? `${cacheRate}% cached`
-    : cumulative.cacheWrite > 0
-      ? `${formatTokenCount(cumulative.cacheWrite)} cache write`
-      : null;
+    : null;
   const turnHasCacheRead = turn.cacheRead > 0;
   const details = (
     <div className="space-y-2.5">
-      <section aria-label="This prompt">
+      <section aria-label="This reply">
         <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
-          This prompt
+          This reply
         </h3>
         <UsageBreakdown usage={turn} />
       </section>
@@ -200,8 +200,9 @@ function UsageDetails({
         <UsageBreakdown usage={cumulative} />
       </section>
       <p className="border-t border-border/70 pt-2">
-        Provider-reported usage. Cached tokens are included in Input; the first prompt also
-        includes the base system and tool prompt.
+        Input is direct input plus cache writes. Cache writes and reads use provider-specific
+        rates; reads are usually cheaper. The first reply includes the base system and tool
+        prompt.
       </p>
     </div>
   );
@@ -217,10 +218,12 @@ function UsageDetails({
     >
       <span
         tabIndex={0}
-        aria-label={`Token usage: ${formatExactTokens(cumulative.total)} since last compaction, ${formatExactTokens(turn.total)} this prompt${cacheSummary ? `, ${cacheSummary}` : ""}`}
+        aria-label={`Token usage: ${formatExactTokens(turn.newInput)} input and ${formatExactTokens(turn.output)} output this reply${cacheSummary ? `, ${cacheSummary}` : ""}; ${formatExactTokens(cumulative.newInput)} input and ${formatExactTokens(cumulative.output)} output since last compaction`}
         className="inline-flex cursor-help items-center gap-1 rounded-sm tabular-nums outline-none transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
       >
-        <span>{formatTokenCount(cumulative.total)} tokens</span>
+        <span>{formatTokenCount(turn.newInput)} in</span>
+        <span aria-hidden="true">·</span>
+        <span>{formatTokenCount(turn.output)} out</span>
         {cacheSummary ? (
           <>
             <span aria-hidden="true">·</span>
