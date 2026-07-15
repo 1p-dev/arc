@@ -9,6 +9,15 @@ import { ComposerActionTooltipPanel } from "@/components/chat/ComposerActionTool
 import { AutoSubmitControl } from "@/components/chat/AutoSubmitControl";
 import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
 import type { AutoSubmitSensitivity } from "@/lib/audio-auto-submit";
+import {
+  EASY_BRAND_WAVE_COLOUR_PROPERTIES,
+  EASY_BRAND_WAVE_GRADIENT_STOPS,
+  getEasyBrandWaveGradientBounds,
+} from "@/lib/easy-brand-wave";
+import {
+  advanceAudioWaveformGhostPeak,
+  getAudioWaveformGhostOpacity,
+} from "@/lib/audio-waveform-ghost";
 
 interface AudioRecorderProps {
   state: AudioRecorderState;
@@ -30,7 +39,7 @@ function formatTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-/** Canvas-based live waveform visualiser with purple/blue gradient bars. */
+/** Canvas-based live waveform visualiser with the Easy three-colour brand wave. */
 function WaveformCanvas({
   waveform,
   paused,
@@ -39,26 +48,83 @@ function WaveformCanvas({
   paused: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const brandColoursRef = useRef<readonly string[] | null>(null);
+  const reducedMotionRef = useRef<boolean | null>(null);
+  const ghostPeaksRef = useRef<Float32Array | null>(null);
+  const ghostHoldUntilRef = useRef<Float64Array | null>(null);
+  const lastDrawAtRef = useRef<number | null>(null);
 
   useEffect(() => {
+    if (paused || !waveform) {
+      ghostPeaksRef.current = null;
+      ghostHoldUntilRef.current = null;
+      lastDrawAtRef.current = null;
+      return;
+    }
+
     const canvas = canvasRef.current;
-    if (!canvas || !waveform) return;
+    if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-
     const w = rect.width;
     const h = rect.height;
+    if (w <= 0 || h <= 0) return;
+
+    const pixelWidth = Math.max(1, Math.round(w * dpr));
+    const pixelHeight = Math.max(1, Math.round(h * dpr));
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (!brandColoursRef.current) {
+      const styles = window.getComputedStyle(canvas);
+      const colours = EASY_BRAND_WAVE_COLOUR_PROPERTIES.map(
+        (property) => styles.getPropertyValue(property).trim(),
+      );
+      if (colours.some((colour) => colour.length === 0)) return;
+      brandColoursRef.current = colours;
+    }
+    if (reducedMotionRef.current === null) {
+      reducedMotionRef.current = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        ?? false;
+    }
+
     const barCount = waveform.length;
+    if (ghostPeaksRef.current?.length !== barCount) {
+      ghostPeaksRef.current = new Float32Array(barCount);
+      ghostHoldUntilRef.current = new Float64Array(barCount);
+      lastDrawAtRef.current = null;
+    }
+    const ghostPeaks = ghostPeaksRef.current;
+    const ghostHoldUntil = ghostHoldUntilRef.current;
+    if (!ghostPeaks || !ghostHoldUntil) return;
+
     const barWidth = Math.max(2, (w / barCount) * 0.6);
     const gap = (w - barWidth * barCount) / barCount;
 
     ctx.clearRect(0, 0, w, h);
+
+    const now = performance.now();
+    const frameDelta = lastDrawAtRef.current === null
+      ? 0
+      : now - lastDrawAtRef.current;
+    lastDrawAtRef.current = now;
+    const reducedMotion = reducedMotionRef.current;
+    const [gradientStart, gradientEnd] = getEasyBrandWaveGradientBounds(
+      w,
+      now,
+      reducedMotion,
+    );
+    const brandGradient = ctx.createLinearGradient(gradientStart, 0, gradientEnd, 0);
+    for (const stop of EASY_BRAND_WAVE_GRADIENT_STOPS) {
+      brandGradient.addColorStop(stop.offset, brandColoursRef.current[stop.colourIndex]);
+    }
+    ctx.fillStyle = brandGradient;
 
     for (let i = 0; i < barCount; i++) {
       // Convert 0-255 (centred at 128) to a bar height, 2x magnified
@@ -67,15 +133,33 @@ function WaveformCanvas({
       const x = i * (barWidth + gap) + gap / 2;
       const y = (h - barHeight) / 2;
 
-      // Purple-to-blue gradient based on bar position
-      const hue = 260 + (i / barCount) * 40; // 260 (purple) -> 300 (blue-purple)
-      const lightness = 55 + value * 15;
-      ctx.fillStyle = `hsl(${hue}, 70%, ${lightness}%)`;
+      if (!reducedMotion) {
+        const ghostPeak = advanceAudioWaveformGhostPeak(
+          ghostPeaks,
+          ghostHoldUntil,
+          i,
+          value,
+          now,
+          frameDelta,
+        );
+        const ghostOpacity = getAudioWaveformGhostOpacity(ghostPeak, value);
+        if (ghostOpacity > 0) {
+          const ghostHeight = Math.max(2, ghostPeak * h * 0.9);
+          const ghostY = (h - ghostHeight) / 2;
+          const capHeight = Math.max(1.5, Math.min(3, barWidth * 0.8));
+          ctx.globalAlpha = ghostOpacity;
+          ctx.beginPath();
+          ctx.roundRect(x, ghostY, barWidth, capHeight, 1);
+          ctx.fill();
+        }
+      }
+
+      ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.roundRect(x, y, barWidth, barHeight, 1);
       ctx.fill();
     }
-  }, [waveform]);
+  }, [paused, waveform]);
 
   return (
     <canvas
@@ -196,20 +280,16 @@ export function AudioRecorder({
           "flex min-w-0 flex-1 items-center gap-1 px-0",
           !isPaused && "sm:gap-2 sm:px-2",
         )}>
-          {!isPaused ? (
+          {state.phase === "warming" ? (
             <span
               className="flex h-4 w-4 shrink-0 items-center justify-center"
               data-testid="recorder-activity-indicator"
               aria-hidden="true"
             >
-              {state.phase === "warming" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-              ) : (
-                <span className="h-2 w-2 animate-pulse rounded-full bg-destructive" />
-              )}
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
             </span>
           ) : null}
-          <span className="min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground">
+          <span className="mr-1 min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground">
             {formatTime(state.elapsed)}
           </span>
           <div className="min-w-0 flex-1">

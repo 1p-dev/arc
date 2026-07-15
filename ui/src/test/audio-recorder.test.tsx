@@ -71,6 +71,7 @@ describe("AudioRecorder mode controls", () => {
     expect(auto).toHaveAttribute("aria-pressed", "false");
     expect(auto).toHaveClass("text-muted-foreground");
     expect(auto).not.toHaveClass("bg-muted/50");
+    expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
     fireEvent.click(continueListening);
@@ -150,6 +151,7 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByRole("button", { name: "Continue listening" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Pause recording" })).toBeDisabled();
+    expect(screen.getByTestId("recorder-activity-indicator")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
     expect(recorderControls.cancel).toHaveBeenCalledOnce();
     expect(onCancel).toHaveBeenCalledOnce();
@@ -196,7 +198,7 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByTestId("pause-resume-icon").querySelectorAll("svg")).toHaveLength(1);
     expect(resume.querySelector("svg.fill-current")).not.toBeNull();
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
-    expect(screen.getByText("0:08")).toHaveClass("text-sm", "text-foreground");
+    expect(screen.getByText("0:08")).toHaveClass("mr-1", "text-sm", "text-foreground");
     expect(screen.getByTestId("audio-recorder-row").querySelector("canvas")).toHaveClass(
       "opacity-0",
       "transition-opacity",
