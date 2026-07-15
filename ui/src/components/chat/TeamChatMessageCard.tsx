@@ -162,10 +162,36 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       draggable={false}
     />
   );
+  const renderSenderAvatar = (className: string) => {
+    const image = (
+      <img
+        src={senderAvatarUrl}
+        alt={senderDisplayName}
+        onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
+        className="h-8 w-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
+        draggable={false}
+      />
+    );
+    if (!sourceAgentId) {
+      return <span className={`shrink-0 rounded-full ${className}`}>{image}</span>;
+    }
+    return (
+      <button
+        type="button"
+        onClick={() => navigate(`/agents/${sourceAgentId}`)}
+        className={`group shrink-0 rounded-full cursor-pointer ${className}`}
+        title={`Open ${senderDisplayName}'s page`}
+        aria-label={`Open ${senderDisplayName}'s page`}
+      >
+        {image}
+      </button>
+    );
+  };
 
   const inner = (
     <>
       <div className="flex min-w-0 items-center gap-1.5 pt-3 text-xs font-semibold leading-tight tracking-tight text-foreground">
+        {!squeezed && renderSenderAvatar("md:hidden")}
         {teamChat?.direction === "notice" ? (
           "Team chat"
         ) : isOutgoing ? (
@@ -274,33 +300,7 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
 
   return (
     <div className="flex items-start gap-3">
-      {!squeezed && (
-        sourceAgentId ? (
-          <button
-            type="button"
-            onClick={() => navigate(`/agents/${sourceAgentId}`)}
-            className="group mt-3 shrink-0 rounded-full cursor-pointer"
-            title={`Open ${senderDisplayName}'s page`}
-            aria-label={`Open ${senderDisplayName}'s page`}
-          >
-            <img
-              src={senderAvatarUrl}
-              alt={senderDisplayName}
-              onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-              className="h-8 w-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition"
-              draggable={false}
-            />
-          </button>
-        ) : (
-          <img
-            src={senderAvatarUrl}
-            alt={senderDisplayName}
-            onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-            className="mt-3 h-8 w-8 shrink-0 rounded-full object-cover ring-2 ring-card shadow-sm"
-            draggable={false}
-          />
-        )
-      )}
+      {!squeezed && renderSenderAvatar("hidden md:block mt-3 -ml-11")}
       {embedded ? (
         <div className="group flex-1 min-w-0">{inner}</div>
       ) : (

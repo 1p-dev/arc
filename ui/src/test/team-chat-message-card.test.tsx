@@ -73,19 +73,21 @@ describe("TeamChatMessageCard", () => {
   it("shows the sending agent leading to the destination agent on outgoing messages", () => {
     renderCard(outgoing, "Could you check the launch copy?");
 
-    const sourceAvatar = screen.getByAltText("Eira");
+    const [desktopSourceAvatar, mobileSourceAvatar] = screen.getAllByAltText("Eira");
     const destinationAvatar = screen.getByAltText("Yuna avatar");
     const messageBody = screen.getByText("Could you check the launch copy?");
-    expect(sourceAvatar.getAttribute("src")).toBe("/eira.png");
+    expect(desktopSourceAvatar.getAttribute("src")).toBe("/eira.png");
+    expect(mobileSourceAvatar.getAttribute("src")).toBe("/eira.png");
     expect(destinationAvatar.getAttribute("src")).toBe("/yuna.png");
-    expect(sourceAvatar).toHaveClass("h-8", "w-8");
-    // The avatar is wrapped in an agent-page link; the button carries the
-    // layout offset the bare img used to have.
-    const sourceAvatarButton = sourceAvatar.closest("button");
-    expect(sourceAvatarButton).toHaveClass("mt-3", "shrink-0");
+    expect(desktopSourceAvatar).toHaveClass("h-8", "w-8");
+    const desktopSourceAvatarButton = desktopSourceAvatar.closest("button");
+    const mobileSourceAvatarButton = mobileSourceAvatar.closest("button");
+    expect(desktopSourceAvatarButton).toHaveClass("hidden", "md:block", "mt-3", "-ml-11");
+    expect(mobileSourceAvatarButton).toHaveClass("md:hidden");
     expect(destinationAvatar).toHaveClass("h-8", "w-8");
-    expect(sourceAvatarButton?.nextElementSibling).toContainElement(destinationAvatar);
-    expect(sourceAvatarButton?.nextElementSibling).toContainElement(messageBody);
+    expect(desktopSourceAvatarButton?.nextElementSibling).toContainElement(destinationAvatar);
+    expect(desktopSourceAvatarButton?.nextElementSibling).toContainElement(messageBody);
+    expect(mobileSourceAvatarButton?.parentElement?.parentElement).toContainElement(messageBody);
     expect(screen.getByText("Eira").parentElement?.nextElementSibling).toContainElement(
       messageBody,
     );
@@ -132,18 +134,20 @@ describe("TeamChatMessageCard", () => {
       "[Team Chat Message]: Hi Eira — Yuna here.",
     );
 
-    const sourceAvatar = screen.getByAltText("Yuna");
+    const [desktopSourceAvatar, mobileSourceAvatar] = screen.getAllByAltText("Yuna");
     const messageBody = screen.getByText("Hi Eira — Yuna here.");
     expect(screen.queryByText(/\[Team Chat Message\]/i)).not.toBeInTheDocument();
     expect(messageBody).toBeInTheDocument();
-    expect(sourceAvatar).toHaveClass("h-8", "w-8");
-    expect(sourceAvatar.closest("button")).toHaveClass("mt-3", "shrink-0");
-    expect(sourceAvatar.closest("button")?.nextElementSibling).toContainElement(messageBody);
+    expect(desktopSourceAvatar).toHaveClass("h-8", "w-8");
+    expect(desktopSourceAvatar.closest("button")).toHaveClass("hidden", "md:block", "mt-3", "-ml-11");
+    expect(mobileSourceAvatar.closest("button")).toHaveClass("md:hidden");
+    expect(desktopSourceAvatar.closest("button")?.nextElementSibling).toContainElement(messageBody);
+    expect(mobileSourceAvatar.closest("button")?.parentElement?.parentElement).toContainElement(messageBody);
     expect(messageBody.parentElement).toHaveClass("bg-muted/60");
     expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute(
       "data-copy-text",
       "Hi Eira — Yuna here.",
     );
-    expect(screen.getAllByRole("img")).toHaveLength(1);
+    expect(screen.getAllByRole("img")).toHaveLength(2);
   });
 });
