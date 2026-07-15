@@ -957,7 +957,7 @@ const Thread = ({
             ? "calc(env(safe-area-inset-bottom, 0px) + 16px)"
             : "env(safe-area-inset-bottom, 0px)",
           height: "200px",
-          transform: isMobile ? "translateY(100px)" : undefined,
+          transform: isMobile ? "translateY(75px)" : undefined,
         }}
       >
         <FlowingRope active={threadIsRunning} />
