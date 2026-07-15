@@ -11,6 +11,7 @@ import { avatarPopClass } from "@/lib/avatarPop";
 import { useNow } from "@/hooks/useNow";
 import VoiceOrb from "@/components/voice/VoiceOrb";
 import FlowingRope from "@/components/FlowingRope";
+import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { OpenedChatLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -21,6 +22,7 @@ import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { SystemMessage } from "./SystemMessage";
+import { StableThreadMessages } from "./StableThreadMessages";
 import {
   attachThreadNavigationGestureForwarding,
   deriveThreadNavigationVisibility,
@@ -53,6 +55,11 @@ function withBounceIn(Comp: ComponentType): ComponentType {
 }
 const BounceUserMessage = withBounceIn(UserMessage);
 const BounceAssistantMessage = withBounceIn(AssistantMessage);
+const THREAD_MESSAGE_COMPONENTS = {
+  UserMessage: BounceUserMessage,
+  AssistantMessage: BounceAssistantMessage,
+  SystemMessage,
+};
 
 // How close to the bottom (in px) keeps the thread auto-following new content.
 // assistant-ui's own autoScroll only re-pins within 1px of the bottom (far too
@@ -873,31 +880,32 @@ const Thread = ({
           </span>
         </div>
       )}
-      <ThreadPrimitive.Viewport
-        ref={viewportRef}
-        className={cn(
-          // overflow-anchor:none -- the follow system owns scrollTop. Native
-          // scroll anchoring adjusts it upward when content reshapes above
-          // the fold (reasoning card collapse mid-stream), which reads as an
-          // operator scroll-up to the release latch.
-          "scrollbar-thin flex flex-col min-h-0 transition-all duration-300 ease-out [overflow-anchor:none]",
-          // `scrollbar-gutter: stable both-edges` reserves a scrollbar-width gutter
-          // on BOTH sides (keeps the centered desktop column symmetric). On mobile
-          // that wastes ~15px on the left for nothing, so drop it there -- the
-          // overlay scrollbar takes no space and the stream sits ~4px from the edge.
-          centered
-            ? "p-0 [scrollbar-gutter:stable_both-edges]"
-            : squeezed
-              ? "py-4 px-1 overflow-x-hidden [scrollbar-gutter:stable_both-edges]"
-              : compact
-                ? "py-4 px-1"
-                : "p-4 [scrollbar-gutter:stable_both-edges]",
-        )}
-        style={{ flexGrow: centered ? 0 : 1 }}
-        autoScroll={!suppressAutoScroll}
-        scrollToBottomOnInitialize={!suppressAutoScroll}
-        scrollToBottomOnRunStart={false}
-      >
+      <div className={cn("relative flex min-h-0 min-w-0 flex-col", !centered && "flex-1")}>
+        <ThreadPrimitive.Viewport
+          ref={viewportRef}
+          className={cn(
+            // overflow-anchor:none -- the follow system owns scrollTop. Native
+            // scroll anchoring adjusts it upward when content reshapes above
+            // the fold (reasoning card collapse mid-stream), which reads as an
+            // operator scroll-up to the release latch.
+            "flex min-h-0 flex-col transition-all duration-300 ease-out [overflow-anchor:none]",
+            // Desktop reserves a gutter on both sides so its centred column stays
+            // symmetric. Mobile uses a same-width floating thumb instead, keeping
+            // the scrollbar affordance without subtracting from message width.
+            isMobile ? "scrollbar-none" : "scrollbar-thin",
+            centered
+              ? cn("p-0", !isMobile && "[scrollbar-gutter:stable_both-edges]")
+              : squeezed
+                ? cn("overflow-x-hidden px-1 py-4", !isMobile && "[scrollbar-gutter:stable_both-edges]")
+                : compact
+                  ? "px-1 py-4"
+                  : cn("p-4", !isMobile && "[scrollbar-gutter:stable_both-edges]"),
+          )}
+          style={{ flexGrow: centered ? 0 : 1 }}
+          autoScroll={!suppressAutoScroll}
+          scrollToBottomOnInitialize={!suppressAutoScroll}
+          scrollToBottomOnRunStart={false}
+        >
         <ThreadPrimitive.Empty>
           <EmptyStateTracker onChange={handleEmptyChange} />
           {/* During a voice call the orb is the surface. An opened session
@@ -913,16 +921,12 @@ const Thread = ({
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
 
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} />
-        <ThreadPrimitive.Messages
-          components={{
-            UserMessage: BounceUserMessage,
-            AssistantMessage: BounceAssistantMessage,
-            SystemMessage,
-          }}
-        />
+        <StableThreadMessages components={THREAD_MESSAGE_COMPONENTS} />
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
-      </ThreadPrimitive.Viewport>
+        </ThreadPrimitive.Viewport>
+        {isMobile && <OverlayScrollbar scrollRef={viewportRef} size="wide" />}
+      </div>
 
       <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: isMobile ? "calc(env(safe-area-inset-bottom, 0px) + 16px)" : "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
         <FlowingRope active={threadIsRunning} />

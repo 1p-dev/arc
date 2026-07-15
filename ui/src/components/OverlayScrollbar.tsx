@@ -17,9 +17,11 @@ const TRACK_INSET_PX = 4;
 export function OverlayScrollbar({
   scrollRef,
   alwaysVisible = false,
+  size = "thin",
 }: {
   scrollRef: RefObject<HTMLElement | null>;
   alwaysVisible?: boolean;
+  size?: "thin" | "wide";
 }) {
   const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
   const [visible, setVisible] = useState(false);
@@ -121,7 +123,9 @@ export function OverlayScrollbar({
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
-      className={`group absolute inset-y-1 right-0 z-30 w-2 cursor-grab transition-opacity duration-300 active:cursor-grabbing touch-none ${
+      className={`group absolute inset-y-1 right-0 z-30 cursor-grab transition-opacity duration-300 active:cursor-grabbing touch-none ${
+        size === "wide" ? "w-3" : "w-2"
+      } ${
         alwaysVisible || visible ? "opacity-100" : "opacity-0 pointer-events-none"
       }`}
     >
@@ -129,7 +133,9 @@ export function OverlayScrollbar({
           curvature -- on a 6px pill the squircle flattens the end caps into
           near-square ends; circular rounding keeps them properly domed. */}
       <div
-        className="absolute right-0.5 w-1 rounded-full [corner-shape:round] bg-muted-foreground/65 group-hover:bg-muted-foreground/80 group-active:bg-muted-foreground"
+        className={`absolute rounded-full [corner-shape:round] bg-muted-foreground/65 group-hover:bg-muted-foreground/80 group-active:bg-muted-foreground ${
+          size === "wide" ? "right-0 w-3" : "right-0.5 w-1"
+        }`}
         style={{ top: thumb.top, height: thumb.height }}
       />
     </div>
