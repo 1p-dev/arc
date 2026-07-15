@@ -886,7 +886,7 @@ const Thread = ({
             // Desktop reserves a gutter on both sides so its centred column stays
             // symmetric. Mobile uses a same-width floating thumb instead, keeping
             // the scrollbar affordance without subtracting from message width.
-            isMobile ? "scrollbar-none" : "scrollbar-thin",
+            isMobile ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
             centered
               ? cn("p-0", !isMobile && "[scrollbar-gutter:stable_both-edges]")
               : squeezed
@@ -925,7 +925,7 @@ const Thread = ({
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         </ThreadPrimitive.Viewport>
-        {isMobile && <OverlayScrollbar scrollRef={viewportRef} size="wide" />}
+        {isMobile && <OverlayScrollbar scrollRef={viewportRef} size="wide" alwaysVisible />}
       </div>
 
       <div className="absolute left-0 right-0 pointer-events-none z-0" style={{ bottom: isMobile ? "calc(env(safe-area-inset-bottom, 0px) + 16px)" : "env(safe-area-inset-bottom, 0px)", height: "200px" }}>
