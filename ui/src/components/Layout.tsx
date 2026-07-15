@@ -1360,28 +1360,7 @@ export default function Layout() {
     "/usage": { title: "Usage", subtitle: usageSubtitle },
   };
 
-  const {
-    settings: siteSettings,
-    initials,
-    derivedAvatarUrl,
-    userAvatarUrl,
-  } = useSiteSettings();
-  // Same precedence as the Sidebar user-card: uploaded avatar (hosted
-  // /__branding__/user-avatar.png, or the optimistic just-cropped dataURL)
-  // wins, then the Gravatar derived from userName, then initials. Two failure
-  // flags so a 404 on the hosted asset or a Gravatar miss falls through
-  // instead of showing a broken <img>.
-  const uploadedTopbarAvatarSrc = siteSettings.userAvatarDataUrl ?? userAvatarUrl;
-  const [topbarAvatarFailed, setTopbarAvatarFailed] = useState(false);
-  const [topbarGravatarFailed, setTopbarGravatarFailed] = useState(false);
-  useEffect(() => {
-    setTopbarAvatarFailed(false);
-    setTopbarGravatarFailed(false);
-  }, [uploadedTopbarAvatarSrc, derivedAvatarUrl]);
-  const mobileAvatarSrc =
-    (!topbarAvatarFailed ? uploadedTopbarAvatarSrc : undefined)
-    ?? (!topbarGravatarFailed ? derivedAvatarUrl : null)
-    ?? null;
+  const { settings: siteSettings } = useSiteSettings();
 
   /*
    * Topbar color resolution. When `siteSettings.topbarColor` is unset
@@ -1873,36 +1852,6 @@ export default function Layout() {
             <NotesButton />
           </div>
           <OperatorInbox />
-          {/*
-           * Mobile-only user avatar. Desktop already shows the same avatar in
-           * the sidebar header (Sidebar.tsx ~line 716); on phones the sidebar
-           * doesn't render, so the operator had no signal of who's signed in.
-           * Tap routes to /settings (the Branding -> Your profile screen is
-           * where this avatar comes from in the first place).
-           */}
-          <button
-            type="button"
-            onClick={() => navigate("/settings")}
-            className="md:hidden shrink-0 w-9 h-9 rounded-full bg-sidebar-primary text-sidebar-primary-foreground flex items-center justify-center overflow-hidden hover:bg-sidebar-primary/90 transition-colors"
-            title={siteSettings.userName || "Profile"}
-            aria-label={siteSettings.userName ? `Open profile (${siteSettings.userName})` : "Open profile"}
-          >
-            {mobileAvatarSrc ? (
-              <img
-                src={mobileAvatarSrc}
-                alt=""
-                className="w-full h-full object-cover"
-                draggable={false}
-                onError={() => {
-                  // Advance one rung: hosted/uploaded avatar → Gravatar → initials.
-                  if (uploadedTopbarAvatarSrc && !topbarAvatarFailed) setTopbarAvatarFailed(true);
-                  else setTopbarGravatarFailed(true);
-                }}
-              />
-            ) : (
-              <span className="text-xs font-bold tracking-wider">{initials}</span>
-            )}
-          </button>
           {/* Provider status and resource activity stay available as separate
               compact header controls. */}
           <div className="flex items-center gap-1.5 md:gap-4 text-sm">
