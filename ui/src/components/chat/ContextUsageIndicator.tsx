@@ -214,18 +214,54 @@ export function ContextUsageIndicator({
         ? "bg-[hsl(var(--status-warn))]"
         : "bg-muted-foreground";
 
-  const contextDescription = [
-    `${formatTokens(effective)} of ${formatTokens(contextWindow)} used (${pctRounded}%).`,
-    modelName ? `Model: ${modelName}.` : null,
+  const contextStatus =
     pct >= 80
       ? "Close to the compaction point."
       : pct >= 50
         ? "Filling up; compaction will trigger near 80%."
-        : "Plenty of room remains.",
-    onCompactRequest ? "Select to compact this thread now." : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
+        : "Plenty of room remains.";
+
+  const tooltipDetails = (
+    <div className="mt-2 space-y-2.5">
+      <section aria-label="Usage">
+        <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
+          Usage
+        </h3>
+        <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
+          <dt>Used</dt>
+          <dd className="text-right font-medium text-popover-foreground">
+            {formatTokens(effective)} / {formatTokens(contextWindow)} ({pctRounded}%)
+          </dd>
+          {modelName ? (
+            <>
+              <dt>Model</dt>
+              <dd className="truncate text-right font-medium text-popover-foreground">
+                {modelName}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      </section>
+
+      <section aria-label="Status" className="border-t border-border/70 pt-2">
+        <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
+          Status
+        </h3>
+        <p className="mt-0.5">{contextStatus}</p>
+      </section>
+
+      {onCompactRequest ? (
+        <section aria-label="Compact conversation" className="border-t border-border/70 pt-2">
+          <h3 className="text-[10px] font-semibold uppercase tracking-wide text-popover-foreground/70">
+            Compact conversation
+          </h3>
+          <p className="mt-0.5">
+            Click to open a confirmation. Nothing is compacted until you choose Compact now.
+          </p>
+        </section>
+      ) : null}
+    </div>
+  );
 
   const gauge = (
     <svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true">
@@ -263,7 +299,8 @@ export function ContextUsageIndicator({
       <ComposerActionTooltip
         icon={gauge}
         title="Context usage"
-        description={contextDescription}
+        description={tooltipDetails}
+        panelClassName="w-72"
       >
         <div
           role="img"
@@ -281,12 +318,13 @@ export function ContextUsageIndicator({
       <ComposerActionTooltip
         icon={gauge}
         title="Context usage"
-        description={contextDescription}
+        description={tooltipDetails}
+        panelClassName="w-72"
       >
         <button
           type="button"
           onClick={() => setConfirmOpen(true)}
-          aria-label={`Context usage ${pctRounded}% of window. Click to compact this thread now.`}
+          aria-label={`Context usage ${pctRounded}% of window. Click to open compaction confirmation; nothing changes until you confirm.`}
           className={`${sharedClass} cursor-pointer`}
         >
           {gauge}
