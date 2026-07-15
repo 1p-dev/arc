@@ -1171,8 +1171,10 @@ async function agentCommandInternal(
 
     // Model choice comes from the Model Router: one resolveRoute call covers
     // activations (voice), per-chat routes, rules (agent/surface/task/...),
-    // and the default chain. Session /model overrides are applied on top
-    // below, and the route's fallbacks feed runWithModelFallback unchanged.
+    // and the default chain. Session /model overrides are normally applied on
+    // top below. A route that explicitly targets live voice temporarily wins
+    // instead, while the stored chat selection remains intact for the next
+    // non-voice turn. The route's fallbacks feed runWithModelFallback unchanged.
     // Task/voice context not passed explicitly is derived from the structured
     // session key, so job/flow/voice spawns route without protocol changes.
     const runContext = resolveAgentRunContext(opts);
@@ -1181,20 +1183,19 @@ async function agentCommandInternal(
       opts.replyChannel ?? opts.channel,
     );
     const derivedRouting = deriveRoutingContextFromSessionKey(sessionKey ?? sessionId);
-    const route = resolveRoute({
-      cfg,
-      context: {
-        agentId: sessionAgentId,
-        sessionId: sessionKey ?? sessionId,
-        messageChannel,
-        surface: runContext.routing?.surface ?? derivedRouting.surface,
-        voiceMode: runContext.routing?.voiceMode ?? derivedRouting.voiceMode,
-        taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
-        jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
-        flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
-        scope: runContext.routing?.scope ?? derivedRouting.scope,
-      },
-    });
+    const routingContext = {
+      agentId: sessionAgentId,
+      sessionId: sessionKey ?? sessionId,
+      messageChannel,
+      surface: runContext.routing?.surface ?? derivedRouting.surface,
+      voiceMode: runContext.routing?.voiceMode ?? derivedRouting.voiceMode,
+      taskKind: runContext.routing?.taskKind ?? derivedRouting.taskKind,
+      jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
+      flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
+      scope: runContext.routing?.scope ?? derivedRouting.scope,
+    };
+    const route = resolveRoute({ cfg, context: routingContext });
+    const voiceRouteOverridesSessionModel = route.voiceSpecific === true;
     const { provider: defaultProvider, model: defaultModel } = normalizeModelRef(
       route.primary.provider,
       route.primary.model,
@@ -1205,7 +1206,8 @@ async function agentCommandInternal(
     const hasStoredOverride = Boolean(
       sessionEntry?.modelOverride || sessionEntry?.providerOverride,
     );
-    const needsModelCatalog = hasAllowlist || hasStoredOverride;
+    const shouldApplyStoredOverride = hasStoredOverride && !voiceRouteOverridesSessionModel;
+    const needsModelCatalog = hasAllowlist || shouldApplyStoredOverride;
     let allowedModelKeys = new Set<string>();
     let allowedModelCatalog: Awaited<ReturnType<typeof loadModelCatalog>> = [];
     let modelCatalog: Awaited<ReturnType<typeof loadModelCatalog>> | null = null;
@@ -1225,7 +1227,7 @@ async function agentCommandInternal(
       allowAnyModel = allowed.allowAny ?? false;
     }
 
-    if (sessionEntry && sessionStore && sessionKey && hasStoredOverride) {
+    if (sessionEntry && sessionStore && sessionKey && shouldApplyStoredOverride) {
       const entry = sessionEntry;
       const overrideProvider = sessionEntry.providerOverride?.trim() || defaultProvider;
       const overrideModel = sessionEntry.modelOverride?.trim();
@@ -1255,7 +1257,7 @@ async function agentCommandInternal(
 
     const storedProviderOverride = sessionEntry?.providerOverride?.trim();
     const storedModelOverride = sessionEntry?.modelOverride?.trim();
-    if (storedModelOverride) {
+    if (storedModelOverride && shouldApplyStoredOverride) {
       const candidateProvider = storedProviderOverride || defaultProvider;
       const normalizedStored = normalizeModelRef(candidateProvider, storedModelOverride);
       const key = modelKey(normalizedStored.provider, normalizedStored.model);
@@ -1268,6 +1270,7 @@ async function agentCommandInternal(
         model = normalizedStored.model;
       }
     }
+    let sessionEntryForRun = sessionEntry;
     if (sessionEntry) {
       const authProfileId = sessionEntry.authProfileOverride;
       if (authProfileId) {
@@ -1275,7 +1278,15 @@ async function agentCommandInternal(
         const store = ensureAuthProfileStore();
         const profile = store.profiles[authProfileId];
         if (!profile || profile.provider !== provider) {
-          if (sessionStore && sessionKey) {
+          if (voiceRouteOverridesSessionModel) {
+            // The voice route is temporary. Do not erase the chat's sticky
+            // auth choice just because the voice model uses another provider;
+            // omit it from this run and let the next non-voice turn reuse it.
+            sessionEntryForRun = { ...sessionEntry };
+            delete sessionEntryForRun.authProfileOverride;
+            delete sessionEntryForRun.authProfileOverrideSource;
+            delete sessionEntryForRun.authProfileOverrideCompactionCount;
+          } else if (sessionStore && sessionKey) {
             await clearSessionAuthProfileOverride({
               sessionEntry: entry,
               sessionStore,
@@ -1419,7 +1430,7 @@ async function agentCommandInternal(
             providerOverride,
             modelOverride,
             cfg,
-            sessionEntry,
+            sessionEntry: sessionEntryForRun,
             sessionId,
             sessionKey,
             sessionAgentId,
@@ -1464,10 +1475,11 @@ async function agentCommandInternal(
       // auth / model_not_found) and a fallback model answered, promote that
       // model to the session selection -- the same write the picker makes for a
       // manual /model switch -- so the next turn starts there instead of
-      // re-running the dead chain, and the picker reflects it. Sticks until
-      // the operator changes it.
+      // re-running the dead chain, and the picker reflects it. A voice-specific
+      // route is temporary and must never rewrite the chat's stored selection.
       let fallbackPromoted = false;
       if (
+        !voiceRouteOverridesSessionModel &&
         sessionStore &&
         sessionKey &&
         sessionEntry &&

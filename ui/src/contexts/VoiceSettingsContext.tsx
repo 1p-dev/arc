@@ -8,8 +8,6 @@ import {
 
 export interface VoiceSettings {
   agentId: string;
-  voiceModelProvider: string;
-  voiceModel: string;
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;
@@ -46,8 +44,6 @@ const OPENAI_TTS_VOICES = new Set([
 
 export const defaultVoiceSettings: VoiceSettings = {
   agentId: "main",
-  voiceModelProvider: "anthropic",
-  voiceModel: "claude-haiku-4-5-20251001",
   sttProvider: "elevenlabs",
   sttModel: "scribe_v2_realtime",
   sttLanguage: "en",
@@ -67,13 +63,6 @@ export const defaultVoiceSettings: VoiceSettings = {
   continueListeningEnabled: false,
 };
 
-// Anthropic model IDs that used to ship without a date suffix. The catalogue
-// now requires the dated id, so older saved settings need an upgrade or the
-// gateway responds with FailoverError: Unknown model.
-const ANTHROPIC_MODEL_ID_MIGRATIONS: Record<string, string> = {
-  "claude-haiku-4-5": "claude-haiku-4-5-20251001",
-};
-
 // Pipecat's OpenAI Realtime STT only accepts gpt-4o-transcribe,
 // gpt-4o-mini-transcribe, and whisper-1. Anything else opens the WS but
 // never emits transcripts. Migrate stored values that fall outside that set.
@@ -84,27 +73,16 @@ const OPENAI_DEPRECATED_STT_MODELS = new Set([
   "gpt-realtime-whisper",
 ]);
 
-// Reasoning models add a chain-of-thought phase that adds multi-second latency
-// to the first audible token and frequently emits tool calls instead of text
-// when the agent has tools registered (Coordinator, etc.). Voice needs a fast
-// non-reasoning chat model. Migrate stored ids onto the project default.
-const VOICE_LLM_FALLBACK_PROVIDER = "anthropic";
-const VOICE_LLM_FALLBACK_MODEL = "claude-haiku-4-5-20251001";
-const REASONING_LLM_MODELS = new Set([
-  "gpt-5.4",
-  "gpt-5.4-mini",
-  "gpt-5.5",
-  "gpt-5.5-mini",
-  "o1",
-  "o1-mini",
-  "o1-preview",
-  "o3",
-  "o3-mini",
-  "o4-mini",
-]);
-
 function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
-  const patched = { ...settings };
+  const patched = { ...settings } as VoiceSettings & {
+    voiceModelProvider?: unknown;
+    voiceModel?: unknown;
+  };
+
+  // Voice used to persist a separate LLM selection in this browser store.
+  // Model choice now belongs to the chat session and the Model Router.
+  delete patched.voiceModelProvider;
+  delete patched.voiceModel;
 
   // Migrate: voice used to be pinned to the internal `passthrough` fast-lane
   // agent (stored as the default in this browser store). Voice now routes
@@ -114,37 +92,6 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
   // identity).
   if (!patched.agentId.trim() || patched.agentId.trim() === "passthrough") {
     patched.agentId = "main";
-  }
-
-  // An empty voiceModel is a valid choice: no per-call override, the agent's
-  // own model (and its regular fallback chain) answers the call. Only
-  // normalise the provider when a model is actually set.
-  if (patched.voiceModel.trim() && !patched.voiceModelProvider.trim()) {
-    patched.voiceModelProvider = defaultVoiceSettings.voiceModelProvider;
-  }
-  if (!patched.voiceModel.trim()) {
-    patched.voiceModelProvider = "";
-    patched.voiceModel = "";
-  }
-  if (patched.voiceModelProvider === "anthropic") {
-    const migrated = ANTHROPIC_MODEL_ID_MIGRATIONS[patched.voiceModel.trim()];
-    if (migrated) patched.voiceModel = migrated;
-  }
-
-  // Reasoning models stall voice with multi-second pre-token latency and
-  // sometimes return tool calls instead of speech. Force a fast non-reasoning
-  // default whenever a known reasoning id is stored.
-  if (REASONING_LLM_MODELS.has(patched.voiceModel.trim())) {
-    patched.voiceModelProvider = VOICE_LLM_FALLBACK_PROVIDER;
-    patched.voiceModel = VOICE_LLM_FALLBACK_MODEL;
-  }
-
-  // Test-fixture model ids (e.g. claude-haiku-broken-test, used to force
-  // model-fallback failures during gateway testing) must never reach a live
-  // call -- a stored one fails every voice turn with "Unknown model".
-  if (/broken-test/i.test(patched.voiceModel)) {
-    patched.voiceModelProvider = VOICE_LLM_FALLBACK_PROVIDER;
-    patched.voiceModel = VOICE_LLM_FALLBACK_MODEL;
   }
 
   // Force-migrate stored OpenAI STT model when empty or set to a deprecated
@@ -198,7 +145,15 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
 function loadVoiceSettings(): VoiceSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return normaliseVoiceSettings({ ...defaultVoiceSettings, ...JSON.parse(raw) });
+    if (raw) {
+      const settings = normaliseVoiceSettings({ ...defaultVoiceSettings, ...JSON.parse(raw) });
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+      } catch {
+        // Keep the loaded settings in memory when storage is read-only/full.
+      }
+      return settings;
+    }
   } catch {
     // Ignore corrupt data.
   }

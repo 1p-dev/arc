@@ -16,6 +16,7 @@ import {
   resetModelFallbackFixture,
   seedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
+import { writeRoutingTable } from "../agents/routing/store.js";
 import * as commandSecretGatewayModule from "../cli/command-secret-gateway.js";
 import type { OpenClawConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
@@ -701,6 +702,182 @@ describe("agentCommand", () => {
       await agentCommand({ message: "hi", to: "+1555" }, runtime);
 
       expectLastRunProviderModel("openai", "gpt-4.1-mini");
+    });
+  });
+
+  describe("voice model routing", () => {
+    afterEach(() => {
+      resetModelFallbackFixture();
+    });
+
+    it("temporarily routes a voice turn while preserving the chat model", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:aa:voice-route";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-voice-route",
+            updatedAt: Date.now(),
+            providerOverride: "openai",
+            modelOverride: "gpt-4.1-mini",
+          },
+        });
+
+        seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);
+        writeRoutingTable({
+          rules: [
+            {
+              id: "voice-calls",
+              when: [{ provider: "surface", value: "voice" }],
+              use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
+            },
+          ],
+          default: { models: ["anthropic/claude-sonnet-4-6"] },
+        });
+        mockConfig(home, store, {
+          models: {
+            "anthropic/claude-haiku-4-5-20251001": {},
+            "anthropic/claude-sonnet-4-6": {},
+            "openai/gpt-4.1-mini": {},
+          },
+        });
+        vi.mocked(loadModelCatalog).mockResolvedValue([
+          { id: "claude-haiku-4-5-20251001", name: "Haiku", provider: "anthropic" },
+          { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
+          { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+        ]);
+
+        await agentCommand(
+          {
+            message: "voice turn",
+            sessionKey,
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+        expectLastRunProviderModel("anthropic", "claude-haiku-4-5-20251001");
+
+        let saved = readSessionStore<{
+          providerOverride?: string;
+          modelOverride?: string;
+        }>(store)[sessionKey];
+        expect(saved).toMatchObject({
+          providerOverride: "openai",
+          modelOverride: "gpt-4.1-mini",
+        });
+
+        await agentCommand({ message: "chat turn", sessionKey }, runtime);
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+
+        // A broad agent rule is not a voice route. The sticky chat selection
+        // still wins even though the request happens to be a voice turn.
+        writeRoutingTable({
+          rules: [
+            {
+              id: "main-agent",
+              when: [{ provider: "agent", value: "main" }],
+              use: { models: ["anthropic/claude-haiku-4-5-20251001"] },
+            },
+          ],
+          default: { models: ["anthropic/claude-sonnet-4-6"] },
+        });
+        await agentCommand(
+          {
+            message: "voice turn on a generic route",
+            sessionKey,
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+        expectLastRunProviderModel("openai", "gpt-4.1-mini");
+
+        saved = readSessionStore<{
+          providerOverride?: string;
+          modelOverride?: string;
+        }>(store)[sessionKey];
+        expect(saved).toMatchObject({
+          providerOverride: "openai",
+          modelOverride: "gpt-4.1-mini",
+        });
+      });
+    });
+
+    it("does not promote a voice-route fallback into the chat selection", async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:aa:voice-fallback";
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId: "session-voice-fallback",
+            updatedAt: Date.now(),
+            providerOverride: "openai",
+            modelOverride: "gpt-4.1-mini",
+          },
+        });
+
+        seedRoutingDefaultChain(["anthropic/claude-sonnet-4-6"]);
+        writeRoutingTable({
+          rules: [
+            {
+              id: "voice-calls",
+              when: [{ provider: "voice", value: "on" }],
+              use: {
+                models: [
+                  "anthropic/claude-haiku-4-5-20251001",
+                  "anthropic/claude-sonnet-4-6",
+                ],
+              },
+            },
+          ],
+          default: { models: ["openai/gpt-4.1-mini"] },
+        });
+        mockConfig(home, store, {
+          models: {
+            "anthropic/claude-haiku-4-5-20251001": {},
+            "anthropic/claude-sonnet-4-6": {},
+            "openai/gpt-4.1-mini": {},
+          },
+        });
+        vi.mocked(loadModelCatalog).mockResolvedValue([
+          { id: "claude-haiku-4-5-20251001", name: "Haiku", provider: "anthropic" },
+          { id: "claude-sonnet-4-6", name: "Sonnet", provider: "anthropic" },
+          { id: "gpt-4.1-mini", name: "GPT-4.1 Mini", provider: "openai" },
+        ]);
+        vi.mocked(runEmbeddedPiAgent)
+          .mockRejectedValueOnce(Object.assign(new Error("rate limited"), { status: 429 }))
+          .mockResolvedValueOnce({
+            payloads: [{ text: "ok" }],
+            meta: {
+              durationMs: 5,
+              agentMeta: {
+                sessionId: "session-voice-fallback",
+                provider: "anthropic",
+                model: "claude-sonnet-4-6",
+              },
+            },
+          });
+
+        await agentCommand(
+          {
+            message: "voice fallback turn",
+            sessionKey,
+            runContext: { routing: { surface: "voice", voiceMode: true } },
+          },
+          runtime,
+        );
+
+        const attempts = vi
+          .mocked(runEmbeddedPiAgent)
+          .mock.calls.map((call) => ({ provider: call[0]?.provider, model: call[0]?.model }));
+        expect(attempts).toEqual([
+          { provider: "anthropic", model: "claude-haiku-4-5-20251001" },
+          { provider: "anthropic", model: "claude-sonnet-4-6" },
+        ]);
+        expect(readSessionStore(store)[sessionKey]).toMatchObject({
+          providerOverride: "openai",
+          modelOverride: "gpt-4.1-mini",
+        });
+      });
     });
   });
 

@@ -97,7 +97,7 @@ function makeApi() {
 
   return {
     runAgent,
-    async callStart() {
+    async callStart(overrides: Record<string, unknown> = {}) {
       let response: { ok: boolean; payload?: any; error?: any } | undefined;
       await handlers.get("voice.session.start")?.({
         params: {
@@ -106,6 +106,7 @@ function makeApi() {
           sessionKey: session.sessionKey,
           sttProvider: session.sttProvider,
           ttsProvider: session.ttsProvider,
+          ...overrides,
         },
         respond(ok: boolean, payload?: any, error?: any) {
           response = { ok, payload, error };
@@ -173,6 +174,22 @@ describe("voice.session.start", () => {
     expect(api.runAgent).not.toHaveBeenCalled();
     expect(recordVoiceCallStarted).not.toHaveBeenCalled();
     expect(armVoiceSessionPreparationLease).not.toHaveBeenCalled();
+  });
+
+  it("ignores legacy per-call model overrides", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined).mockReturnValue(session);
+    const api = makeApi();
+
+    await expect(api.callStart({
+      voiceModelProvider: "anthropic",
+      voiceModel: "claude-haiku-4-5-20251001",
+      llmProvider: "openai",
+      llmModel: "gpt-5.5",
+    })).resolves.toMatchObject({ ok: true });
+
+    const input = startVoiceSession.mock.calls[0]?.[0];
+    expect(input).not.toHaveProperty("llmProvider");
+    expect(input).not.toHaveProperty("llmModel");
   });
 
   it("rejects a missing matching provider key before registering a call", async () => {

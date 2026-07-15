@@ -92,6 +92,78 @@ describe("routing store", () => {
     expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("rule");
   });
 
+  it("marks only routes that explicitly target a live voice run", () => {
+    freshStore();
+    writeRoutingTable({
+      rules: [
+        {
+          id: "voice-calls",
+          when: [{ provider: "surface", value: "voice" }],
+          use: { models: [HAIKU] },
+        },
+        {
+          id: "main-agent",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: [GPT] },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+
+    const voice = resolveRoute({
+      cfg: {},
+      context: {
+        agentId: "main",
+        sessionId: "agent:main:aa:chat-1",
+        surface: "voice",
+        voiceMode: true,
+      },
+    });
+    expect(voice.matchedRuleId).toBe("voice-calls");
+    expect(voice.voiceSpecific).toBe(true);
+
+    const chat = resolveRoute({
+      cfg: {},
+      context: { agentId: "main", sessionId: "agent:main:aa:chat-1", surface: "ui" },
+    });
+    expect(chat.matchedRuleId).toBe("main-agent");
+    expect(chat.voiceSpecific).toBeUndefined();
+
+    writeRoutingTable({
+      rules: [
+        {
+          id: "main-agent",
+          when: [{ provider: "agent", value: "main" }],
+          use: { models: [GPT] },
+        },
+      ],
+      default: { models: [SONNET] },
+    });
+    const genericRuleOnVoice = resolveRoute({
+      cfg: {},
+      context: { agentId: "main", surface: "voice", voiceMode: true },
+    });
+    expect(genericRuleOnVoice.matchedRuleId).toBe("main-agent");
+    expect(genericRuleOnVoice.voiceSpecific).toBeUndefined();
+
+    activateRoute({
+      sessionKey: "agent:main:aa:chat-1",
+      use: { models: [HAIKU] },
+      owner: "voice",
+    });
+    const voiceActivation = resolveRoute({
+      cfg: {},
+      context: {
+        agentId: "main",
+        sessionId: "agent:main:aa:chat-1",
+        surface: "voice",
+        voiceMode: true,
+      },
+    });
+    expect(voiceActivation.source).toBe("activation");
+    expect(voiceActivation.voiceSpecific).toBe(true);
+  });
+
   it("routes a scope rule (the auto-titler lane) without catching other passthrough runs", () => {
     freshStore();
     writeRoutingTable({

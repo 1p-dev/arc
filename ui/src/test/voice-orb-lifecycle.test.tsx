@@ -5,6 +5,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
+  applyPendingSessionSettings: vi.fn(),
+  confirmPendingSessionSettings: vi.fn(),
   callbacks: null as null | {
     onConnected?: () => void;
     onDisconnected?: () => void;
@@ -12,6 +14,7 @@ const state = vi.hoisted(() => ({
   },
   connect: vi.fn(),
   disconnect: vi.fn(),
+  enableMic: vi.fn(),
   endPreparedVoiceSession: vi.fn(),
   endVoiceBotSession: vi.fn(),
   gateway: { request: vi.fn() },
@@ -38,7 +41,9 @@ vi.mock("@/components/voice/wsClient", () => ({
       state.callbacks?.onDisconnected?.();
     }
 
-    enableMic() {}
+    enableMic(enabled: boolean) {
+      state.enableMic(enabled);
+    }
     sendReconnectNotice() {}
     sendInterruptedTextContext() {}
   },
@@ -48,8 +53,6 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
   useVoiceSettings: () => ({
     settings: {
       agentId: "main",
-      voiceModelProvider: "",
-      voiceModel: "",
       sttProvider: "elevenlabs",
       sttModel: "scribe_v2_realtime",
       sttLanguage: "en",
@@ -66,6 +69,13 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
 
 vi.mock("@/contexts/VoiceSendContext", () => ({
   useVoiceSendRef: () => ({ current: state.voiceSend }),
+}));
+
+vi.mock("@/contexts/ChatModelContext", () => ({
+  useChatModelOptional: () => ({
+    applyPendingSessionSettings: state.applyPendingSessionSettings,
+    confirmPendingSessionSettings: state.confirmPendingSessionSettings,
+  }),
 }));
 
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => state.gateway }));
@@ -118,6 +128,7 @@ function renderOrb(
 describe("VoiceOrb call finalisation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.applyPendingSessionSettings.mockResolvedValue({ model: "openai/gpt-5.4" });
     state.callbacks = null;
     state.connect.mockResolvedValue(undefined);
     state.disconnect.mockResolvedValue(undefined);
@@ -393,6 +404,52 @@ describe("VoiceOrb call finalisation", () => {
 
     await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalledTimes(1));
     expect(state.endVoiceBotSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a new chat's selected model before the first voice turn", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-first",
+      callId: "call-voice-first",
+      instanceId: "attempt-voice-first",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-first",
+      sessionKey: "agent:main:aa:voice-first",
+      callId: "call-voice-first",
+      wsUrl: "/ws/voice-session-first",
+    });
+
+    renderOrb(vi.fn(), null);
+
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+    expect(state.applyPendingSessionSettings).toHaveBeenCalledWith(
+      "agent:main:aa:voice-first",
+    );
+    expect(state.applyPendingSessionSettings.mock.invocationCallOrder[0]).toBeLessThan(
+      state.startPreparedVoiceBotSession.mock.invocationCallOrder[0],
+    );
+    expect(state.applyPendingSessionSettings).toHaveBeenNthCalledWith(
+      2,
+      "agent:main:aa:voice-first",
+      { model: "openai/gpt-5.4" },
+    );
+    expect(state.connect.mock.invocationCallOrder[0]).toBeLessThan(
+      state.applyPendingSessionSettings.mock.invocationCallOrder[1],
+    );
+    expect(state.confirmPendingSessionSettings).toHaveBeenCalledWith({
+      model: "openai/gpt-5.4",
+    });
+    expect(state.applyPendingSessionSettings.mock.invocationCallOrder[1]).toBeLessThan(
+      state.confirmPendingSessionSettings.mock.invocationCallOrder[0],
+    );
+    expect(state.enableMic.mock.calls).toEqual([[false], [true]]);
+    expect(state.prepareVoiceSession.mock.calls[0][1]).not.toHaveProperty(
+      "voiceModelProvider",
+    );
+    expect(state.prepareVoiceSession.mock.calls[0][1]).not.toHaveProperty("voiceModel");
   });
 
   it("reuses the prepared session key when a new chat reconnects", async () => {

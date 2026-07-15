@@ -1,12 +1,10 @@
-import { useState, useMemo } from "react";
-import { Bot, BrainCircuit, ChevronDown, Mic, Settings2, Volume2 } from "lucide-react";
+import { useMemo } from "react";
+import { Bot, Mic, Settings2, Volume2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { ModelPickerModal } from "@/components/ModelPickerModal";
-import { useConnectedModels } from "@/monitors/hooks";
 import type { VoiceSettings } from "@/contexts/VoiceSettingsContext";
 
 type VoiceConfigurationFormProps = {
@@ -88,23 +86,6 @@ export function VoiceConfigurationForm({
   value,
   onChange,
 }: VoiceConfigurationFormProps) {
-  const { models, providers } = useConnectedModels();
-  const [showModelPicker, setShowModelPicker] = useState(false);
-
-  const currentModelId = value.voiceModelProvider && value.voiceModel
-    ? `${value.voiceModelProvider}/${value.voiceModel}`
-    : undefined;
-
-  const selectedModel = useMemo(() => {
-    if (!currentModelId) return null;
-    return models.find(
-      (m) => `${m.provider}/${m.id}` === currentModelId || m.id === value.voiceModel,
-    );
-  }, [currentModelId, models, value.voiceModel]);
-
-  const modelLabel = selectedModel?.name
-    ?? (value.voiceModel ? value.voiceModel.split("/").pop() : "Agent default (no override)");
-
   const sttModelLabel = useMemo(() => {
     const list = STT_MODELS[value.sttProvider] ?? [];
     return list.find((m) => m.value === value.sttModel)?.label ?? value.sttModel;
@@ -119,54 +100,6 @@ export function VoiceConfigurationForm({
     <div className="space-y-2 sm:space-y-3">
       {/* No agent picker: voice calls route through the agent the chat is
           bound to (whatever you have selected when you start the call). */}
-      {/* Voice LLM */}
-      <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
-        <SectionHeader
-          icon={BrainCircuit}
-          title="Voice LLM"
-          description="Model used during voice calls. Smaller, faster models reduce latency; agent default uses the agent's own model."
-        />
-        <button
-          type="button"
-          onClick={() => setShowModelPicker(true)}
-          className="flex items-center gap-2 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm hover:bg-accent transition-colors"
-        >
-          <span className="flex-1 text-left truncate">
-            {modelLabel}
-          </span>
-          <ChevronDown className="w-4 h-4 text-muted-foreground shrink-0" />
-        </button>
-        {value.voiceModel ? (
-          <button
-            type="button"
-            onClick={() => onChange({ voiceModelProvider: "", voiceModel: "" })}
-            className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
-          >
-            Use agent default (no override)
-          </button>
-        ) : null}
-        {showModelPicker && (
-          <ModelPickerModal
-            models={models}
-            connectedProviders={providers}
-            currentModel={currentModelId}
-            onSelect={(modelId) => {
-              const slashIdx = modelId.indexOf("/");
-              if (slashIdx >= 0) {
-                onChange({
-                  voiceModelProvider: modelId.slice(0, slashIdx),
-                  voiceModel: modelId.slice(slashIdx + 1),
-                });
-              } else {
-                onChange({ voiceModel: modelId });
-              }
-              setShowModelPicker(false);
-            }}
-            onClose={() => setShowModelPicker(false)}
-          />
-        )}
-      </div>
-
       {/* Speech to text */}
       <div className="rounded-lg border border-border bg-muted/30 p-3 sm:p-4 space-y-2 sm:space-y-3">
         <SectionHeader

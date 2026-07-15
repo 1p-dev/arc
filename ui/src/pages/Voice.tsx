@@ -95,8 +95,6 @@ function formatVoiceError(value: unknown): string {
 function normaliseForm(form: VoiceSettings): VoiceStartRequest {
   return {
     agentId: form.agentId.trim(),
-    voiceModelProvider: form.voiceModelProvider.trim() || undefined,
-    voiceModel: form.voiceModel.trim() || undefined,
     sttProvider: form.sttProvider.trim(),
     sttModel: form.sttModel.trim(),
     sttLanguage: form.sttLanguage.trim(),

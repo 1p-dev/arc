@@ -21,6 +21,11 @@ write them.
 
 ## How a model is chosen (precedence, highest first)
 
+Live voice has one scoped exception: a route that explicitly targets
+`surface=voice` / `voice=on`, or an activation owned by voice, temporarily
+wins over the chat's own model for voice turns. It does not rewrite the chat's
+selection; the next non-voice turn returns to that model.
+
 1. The session's own `/model` override (operator picked a model in that chat).
 2. A scoped activation (temporary route pushed via `routing.activate`).
 3. The chat's per-chat route (`routing.session.set`).
@@ -119,6 +124,11 @@ it runs on the answering agent (normally `main`) and derives `surface=voice` /
 configured voice to use that agent. So to route ALL voice calls, match
 `surface=voice` (or `voice=on`) -- NOT `agent=voice` (that only catches a
 dedicated voice agent, and misses every voice call on `main`).
+
+When this explicit voice route changes the effective model, the transcript's
+model-switch squiggle records where the voice model took effect. Ending voice
+leaves the chat's selected model intact, and the return switch is recorded on
+the next non-voice turn.
 
 **Ordering decides who wins.** Rules are first-match-wins, top to bottom. A
 broad per-agent rule placed ABOVE a surface rule will swallow that surface:

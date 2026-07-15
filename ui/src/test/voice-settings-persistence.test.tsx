@@ -5,6 +5,7 @@ import {
   VoiceSettingsProvider,
   useVoiceSettings,
 } from "@/contexts/VoiceSettingsContext";
+import { VoiceConfigurationForm } from "@/components/voice/VoiceConfigurationForm";
 
 function SensitivityProbe() {
   const { settings, update } = useVoiceSettings();
@@ -24,6 +25,16 @@ function SensitivityProbe() {
 function VoiceProbe() {
   const { settings } = useVoiceSettings();
   return <output aria-label="Saved OpenAI voice">{settings.ttsVoiceId}</output>;
+}
+
+function SettingsProbe() {
+  const { settings, update } = useVoiceSettings();
+  return (
+    <>
+      <output aria-label="Saved voice settings">{JSON.stringify(settings)}</output>
+      <VoiceConfigurationForm value={settings} onChange={update} />
+    </>
+  );
 }
 
 afterEach(() => {
@@ -81,5 +92,28 @@ describe("voice settings persistence", () => {
     );
 
     expect(screen.getByLabelText("Saved OpenAI voice")).toHaveTextContent("marin");
+  });
+
+  it("removes legacy voice model settings and no longer renders a model override", () => {
+    localStorage.setItem("aa:voice-settings", JSON.stringify({
+      voiceModelProvider: "anthropic",
+      voiceModel: "claude-haiku-4-5-20251001",
+    }));
+
+    render(
+      <VoiceSettingsProvider>
+        <SettingsProbe />
+      </VoiceSettingsProvider>,
+    );
+
+    const settings = JSON.parse(screen.getByLabelText("Saved voice settings").textContent ?? "{}");
+    const stored = JSON.parse(localStorage.getItem("aa:voice-settings") ?? "{}");
+    expect(settings).not.toHaveProperty("voiceModelProvider");
+    expect(settings).not.toHaveProperty("voiceModel");
+    expect(stored).not.toHaveProperty("voiceModelProvider");
+    expect(stored).not.toHaveProperty("voiceModel");
+    expect(screen.queryByText("Voice LLM")).not.toBeInTheDocument();
+    expect(screen.getByText("Speech to text")).toBeInTheDocument();
+    expect(screen.getByText("Text to speech")).toBeInTheDocument();
   });
 });

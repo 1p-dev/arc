@@ -26,8 +26,6 @@ export type VoiceSessionRecord = {
   transport: string;
   startedAt: string;
   updatedAt: string;
-  llmProvider?: string;
-  llmModel?: string;
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;
@@ -48,8 +46,6 @@ export type VoiceSessionStartInput = {
   instanceIdRequired?: boolean;
   sessionKey?: string;
   transport?: string;
-  llmProvider?: string;
-  llmModel?: string;
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;
@@ -76,7 +72,7 @@ const DEFAULT_TRANSPORT = "pipecat";
 // context), so module-local state is invisible across contexts: the
 // voice.session.start RPC would register a session in one map instance while
 // the before_prompt_build / before_model_resolve hooks read another, empty
-// one — no voice context, no channel-voice skill, no voice model override.
+// one — no voice context and no channel-voice skill.
 // Anchor the registry on globalThis (same pattern as auto-bump-pending and
 // worker-inflight-tracker) so every evaluation shares one instance.
 type VoiceSessionState = {
@@ -172,8 +168,6 @@ function buildRecord(
     instanceIdRequired: existing?.instanceIdRequired ?? input.instanceIdRequired,
     startedAt: existing?.startedAt ?? now,
     updatedAt: now,
-    llmProvider: cleanString(input.llmProvider) ?? existing?.llmProvider,
-    llmModel: cleanString(input.llmModel) ?? existing?.llmModel,
     sttProvider: cleanString(input.sttProvider) ?? existing?.sttProvider,
     sttModel: cleanString(input.sttModel) ?? existing?.sttModel,
     sttLanguage: cleanString(input.sttLanguage) ?? existing?.sttLanguage,
@@ -223,11 +217,6 @@ function syncVoiceSurface(session: VoiceSessionRecord): void {
       speechBits.push(`TTS ${ttsLabel}`);
     }
     extraLines.push(`[Speech stack: ${speechBits.join(" | ")}]`);
-  }
-
-  const llmLabel = formatProviderModel(session.llmProvider, session.llmModel);
-  if (llmLabel) {
-    extraLines.push(`[Voice model override for this call: ${llmLabel}]`);
   }
 
   attachSurface(session.sessionKey, {
@@ -485,46 +474,6 @@ export function recordVoiceCallEnded(session: VoiceSessionRecord): void {
     return timer;
   });
   endedMarkerRetries.set(retryKey, timers);
-}
-
-/**
- * Update an active call's per-call LLM in place (the models switch tool calls
- * this so a mid-call switch takes effect on the very next voice turn). The
- * registry lives on globalThis, so the before_model_resolve hook sees the
- * change immediately -- unlike the session-store entry, which the gateway
- * holds in memory and flushes to disk lazily (the plugin's store reader only
- * sees the disk state, which is why the session override alone lagged by
- * up to a minute on live calls). Pass nulls to clear the per-call override
- * (switch to agent default). No-op when the session has no active call.
- */
-export function updateVoiceSessionLlm(
-  sessionKey: string,
-  llmProvider: string | null,
-  llmModel: string | null,
-): boolean {
-  const existing = sessionsBySessionKey.get(sessionKey);
-  if (!existing) return false;
-  const updated: VoiceSessionRecord = {
-    ...existing,
-    llmProvider: cleanString(llmProvider ?? undefined),
-    llmModel: cleanString(llmModel ?? undefined),
-    updatedAt: new Date().toISOString(),
-  };
-  sessionsBySessionKey.set(sessionKey, updated);
-  syncVoiceSurface(updated);
-  return true;
-}
-
-export function getVoiceModelOverride(
-  sessionKey: string,
-): { providerOverride?: string; modelOverride?: string } | undefined {
-  const session = touchVoiceSession(sessionKey);
-  if (!session) return undefined;
-  if (!session.llmProvider && !session.llmModel) return undefined;
-  return {
-    providerOverride: session.llmProvider,
-    modelOverride: session.llmModel,
-  };
 }
 
 // The per-turn voice context line (formerly buildVoiceSessionContext) is

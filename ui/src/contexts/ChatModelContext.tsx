@@ -46,6 +46,18 @@ interface SessionsPatchEntry {
   fastMode?: boolean;
 }
 
+function sameSessionOverrides(
+  left: SessionOverridesDraft,
+  right: SessionOverridesDraft,
+): boolean {
+  const leftKeys = Object.keys(left);
+  const rightKeys = Object.keys(right);
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every((key) => Object.is(left[key], right[key]))
+  );
+}
+
 /** "Selected X, running on Y" — the gateway's transient-fallback notice
  *  (chat.activity `modelFallback` / lifecycle fallback frames). Both refs are
  *  "provider/model" strings. */
@@ -103,6 +115,16 @@ interface ChatModelContextValue {
   /** Runtime-only: read and clear the overrides deferred for a new chat's first
    *  turn. Returns an empty object when nothing was deferred. */
   consumePendingSessionSettings: () => SessionOverridesDraft;
+  /** Apply a new chat's deferred settings to a session created by voice before
+   *  its first model turn, repeating if the picker changes mid-request. Returns
+   *  the stable applied snapshot, or null when rejected. */
+  applyPendingSessionSettings: (
+    sessionKey: string,
+    previouslyApplied?: SessionOverridesDraft,
+  ) => Promise<SessionOverridesDraft | null>;
+  /** Clear a successfully applied snapshot once voice has actually connected.
+   *  Matching protects a newer picker change made while the call was starting. */
+  confirmPendingSessionSettings: (applied: SessionOverridesDraft) => void;
 }
 
 const ChatModelCtx = createContext<ChatModelContextValue | null>(null);
@@ -236,58 +258,75 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // gateway's truth (levels clamped to the model's catalogue effort spec, fit
   // guard applied to model switches), so state is corrected from it.
   const applyPatch = useCallback(
-    (patch: Record<string, unknown>) => {
-      const key = sessionKeyRef.current;
-      if (!key) return;
+    async (
+      patch: Record<string, unknown>,
+      keyOverride?: string,
+      isSuperseded?: () => boolean,
+    ): Promise<boolean> => {
+      const key = keyOverride ?? sessionKeyRef.current;
+      if (!key) return false;
       // Snapshot the pre-patch values so a rejected patch can revert the
       // optimistic UI instead of leaving the chip/effort showing a change the
       // server never accepted.
       const snapshot = { ...activeSettingsRef.current };
-      void gw.request("sessions.patch", { key, ...patch }).then((res) => {
-        if (!res.ok) {
-          const message =
-            (res.error as { message?: string } | undefined)?.message ?? "settings change failed";
-          setApplyError(message);
-          // Revert only the fields this patch touched, and only if they still
-          // hold the optimistic value (a newer user change must win).
-          if ("model" in patch) {
-            setActiveModel((cur) => (cur === activeSettingsRef.current.model ? snapshot.model : cur));
-          }
-          if ("thinkingLevel" in patch) {
-            setActiveEffort((cur) =>
-              cur === activeSettingsRef.current.effort ? snapshot.effort : cur,
-            );
-          }
-          if ("fastMode" in patch) {
-            setActiveFast((cur) => (cur === activeSettingsRef.current.fast ? snapshot.fast : cur));
-          }
-          toast.error(message);
-          return;
+      const expectedModel = "model" in patch
+        ? (patch.model as string | null | undefined) ?? null
+        : snapshot.model;
+      const expectedEffort = "thinkingLevel" in patch
+        ? (patch.thinkingLevel as string | null | undefined) ?? null
+        : snapshot.effort;
+      const expectedFast = "fastMode" in patch
+        ? (patch.fastMode as boolean | null | undefined) ?? null
+        : snapshot.fast;
+      const res = await gw.request("sessions.patch", { key, ...patch });
+      const stale = isSuperseded?.() ?? false;
+      if (!res.ok) {
+        const message =
+          (res.error as { message?: string } | undefined)?.message ?? "settings change failed";
+        if (!stale) setApplyError(message);
+        // Revert only the fields this patch touched, and only if they still
+        // hold the optimistic value (a newer user change must win).
+        if (!stale && "model" in patch) {
+          setActiveModel((cur) => (cur === expectedModel ? snapshot.model : cur));
         }
-        setApplyError(null);
-        const payload = res.payload as
-          | { entry?: SessionsPatchEntry; modelRefused?: { message?: string } }
-          | undefined;
-        const entry = payload?.entry;
-        if (entry) {
-          setActiveModel(
-            entry.providerOverride && entry.modelOverride
-              ? `${entry.providerOverride}/${entry.modelOverride}`
-              : null,
+        if (!stale && "thinkingLevel" in patch) {
+          setActiveEffort((cur) => (cur === expectedEffort ? snapshot.effort : cur));
+        }
+        if (!stale && "fastMode" in patch) {
+          setActiveFast((cur) => (cur === expectedFast ? snapshot.fast : cur));
+        }
+        if (!stale) toast.error(message);
+        return false;
+      }
+      setApplyError(null);
+      const payload = res.payload as
+        | { entry?: SessionsPatchEntry; modelRefused?: { message?: string } }
+        | undefined;
+      const entry = payload?.entry;
+      if (entry) {
+        const resolvedModel = entry.providerOverride && entry.modelOverride
+          ? `${entry.providerOverride}/${entry.modelOverride}`
+          : null;
+        setActiveModel((cur) => (cur === expectedModel ? resolvedModel : cur));
+        if (entry.thinkingLevel !== undefined) {
+          setActiveEffort((cur) =>
+            cur === expectedEffort ? (entry.thinkingLevel ?? null) : cur,
           );
-          if (entry.thinkingLevel !== undefined) setActiveEffort(entry.thinkingLevel ?? null);
-          if (entry.fastMode !== undefined) setActiveFast(entry.fastMode ?? null);
         }
-        // A model switch the gateway refused (too small for this conversation):
-        // the entry above already reverted the chip to the kept model; tell the
-        // user why so the no-op isn't silent.
-        if (payload?.modelRefused?.message) {
-          toast.error(payload.modelRefused.message);
+        if (entry.fastMode !== undefined) {
+          setActiveFast((cur) => (cur === expectedFast ? (entry.fastMode ?? null) : cur));
         }
-        // Run params freeze at turn start: a change landing mid-run (or with
-        // turns queued) only takes effect on the NEXT turn.
-        if (runActiveRef.current) setPendingApply(true);
-      });
+      }
+      // A model switch the gateway refused (too small for this conversation):
+      // the entry above already reverted the chip to the kept model; tell the
+      // user why so the no-op isn't silent.
+      if (payload?.modelRefused?.message && !stale) {
+        toast.error(payload.modelRefused.message);
+      }
+      // Run params freeze at turn start: a change landing mid-run (or with
+      // turns queued) only takes effect on the NEXT turn.
+      if (runActiveRef.current) setPendingApply(true);
+      return true;
     },
     [gw],
   );
@@ -302,7 +341,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         // Live chat: apply directly (the gateway runs the context-fit guard,
         // reconciles the session effort onto the new model's spec, announces
         // the switch to the agent, and the divider marks it in the timeline).
-        applyPatch({ model: modelId ?? null });
+        void applyPatch({ model: modelId ?? null });
       } else if (modelId) {
         // New chat with no session yet: record it; the first message carries it
         // in the agent call's sessionOverrides so no command turn fires up front.
@@ -318,7 +357,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     (level: string) => {
       setActiveEffort(level);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        applyPatch({ thinkingLevel: level });
+        void applyPatch({ thinkingLevel: level });
       } else {
         pendingRef.current.thinkingLevel = level;
       }
@@ -330,7 +369,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     (on: boolean) => {
       setActiveFast(on);
       if (chatStartedRef.current && sessionKeyRef.current) {
-        applyPatch({ fastMode: on });
+        void applyPatch({ fastMode: on });
       } else {
         pendingRef.current.fastMode = on;
       }
@@ -342,6 +381,50 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     const drained = pendingRef.current;
     pendingRef.current = {};
     return drained;
+  }, []);
+
+  const applyPendingSessionSettings = useCallback(
+    async (
+      sessionKey: string,
+      previouslyApplied?: SessionOverridesDraft,
+    ): Promise<SessionOverridesDraft | null> => {
+      let previous: SessionOverridesDraft | null = previouslyApplied ?? null;
+      for (;;) {
+        const pending = { ...pendingRef.current };
+        if (previous && sameSessionOverrides(previous, pending)) return pending;
+        const patch: Record<string, unknown> = { ...pending };
+        // The only removable pre-session setting today is the model. If the
+        // user returns to the routed default while an earlier patch is in
+        // flight, explicitly clear the model already written to the prepared
+        // session instead of treating the now-empty draft as a no-op.
+        if (previous?.model !== undefined && pending.model === undefined) {
+          patch.model = null;
+        }
+        if (Object.keys(patch).length > 0) {
+          const applied = await applyPatch(
+            patch,
+            sessionKey,
+            () => !sameSessionOverrides(pending, pendingRef.current),
+          );
+          if (!applied) {
+            // A superseded choice may fail after the user has already picked
+            // something else. Keep moving towards the latest draft; only a
+            // failure of the still-current snapshot should stop voice startup.
+            if (sameSessionOverrides(pending, pendingRef.current)) return null;
+            continue;
+          }
+        }
+        if (sameSessionOverrides(pending, pendingRef.current)) return pending;
+        previous = pending;
+      }
+    },
+    [applyPatch],
+  );
+
+  const confirmPendingSessionSettings = useCallback((applied: SessionOverridesDraft) => {
+    for (const [key, value] of Object.entries(applied)) {
+      if (pendingRef.current[key] === value) delete pendingRef.current[key];
+    }
   }, []);
 
   const restoreModel = useCallback((modelId: string | null) => {
@@ -390,6 +473,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
               restoreFallback,
               notifyRunState,
               consumePendingSessionSettings,
+              applyPendingSessionSettings,
+              confirmPendingSessionSettings,
             }}
           >
             {children}

@@ -3,6 +3,10 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Mic, MicOff, PhoneOff } from "lucide-react";
 import { WebSocketVoiceClient, type VoiceErrorDetails } from "./wsClient";
+import {
+  useChatModelOptional,
+  type SessionOverridesDraft,
+} from "@/contexts/ChatModelContext";
 import { useVoiceSettings } from "@/contexts/VoiceSettingsContext";
 import { useVoiceSendRef } from "@/contexts/VoiceSendContext";
 import { useGateway } from "@/gateway/hooks";
@@ -287,8 +291,6 @@ function ensureStyles() {
 
 function normaliseForm(form: {
   agentId: string;
-  voiceModelProvider: string;
-  voiceModel: string;
   sttProvider: string;
   sttModel: string;
   sttLanguage: string;
@@ -302,8 +304,6 @@ function normaliseForm(form: {
 }): VoiceStartRequest {
   return {
     agentId: form.agentId.trim(),
-    voiceModelProvider: form.voiceModelProvider.trim() || undefined,
-    voiceModel: form.voiceModel.trim() || undefined,
     sttProvider: form.sttProvider.trim(),
     sttModel: form.sttModel.trim(),
     sttLanguage: form.sttLanguage.trim(),
@@ -488,6 +488,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   const { settings: form } = useVoiceSettings();
   const gateway = useGateway();
+  const chatModel = useChatModelOptional();
+  const applyPendingSessionSettings = chatModel?.applyPendingSessionSettings;
+  const confirmPendingSessionSettings = chatModel?.confirmPendingSessionSettings;
   const voiceSendRef = useVoiceSendRef();
   const { refresh: refreshCredentials, ready } = useVoiceCredentials();
 
@@ -765,16 +768,15 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         }
 
         // Model/LLM problems on the voice-bot side: the chat agent can't help
-        // (the LLM is the broken thing). Show a persistent toast that points
-        // the user at the voice settings page, and record the failure as an
-        // in-line system entry on the session.
+        // (the LLM is the broken thing). Point at the session model / Model
+        // Router, then record the failure as an in-line system entry.
         if (code === "voice_llm_no_response") {
           toast.error("Voice can't reach the language model.", {
-            description: "Check the model on the voice settings page, or reset to defaults.",
+            description: "Check this chat's model or its Voice calls rule in Agent Models.",
             duration: 12_000,
             action: {
-              label: "Voice settings",
-              onClick: () => navigate("/voice"),
+              label: "Agent models",
+              onClick: () => navigate("/settings/models"),
             },
           });
           reportEventRef.current?.("no-response", undefined, { code });
@@ -911,6 +913,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     let startedCall: VoiceStartResponse | null = null;
     let vbUrl: string | null = null;
     let client: WebSocketVoiceClient | null = null;
+    let appliedPendingSettings: SessionOverridesDraft | null = null;
     try {
       const preparedSession = await prepareVoiceSession(gateway, requestData);
       preparedCall = {
@@ -928,6 +931,18 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         previousCall.instanceId !== preparedCall.instanceId
       ) {
         throw new VoiceCallSupersededError();
+      }
+      if (
+        !preservePreparedSessionOnFailure &&
+        !sessionKey &&
+        applyPendingSessionSettings &&
+        confirmPendingSessionSettings
+      ) {
+        appliedPendingSettings = await applyPendingSessionSettings(preparedSession.sessionKey);
+        assertVoiceGeneration(callGenerationRef.current, generation);
+        if (appliedPendingSettings === null) {
+          throw new Error("The selected chat model could not be applied before voice started.");
+        }
       }
       if (!preservePreparedSessionOnFailure) callRef.current = preparedCall;
 
@@ -972,12 +987,26 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (!wsUrl) throw new Error("No WebSocket URL in start response");
 
       client = ensureClient(generation);
-      // Apply the current mute BEFORE connecting so the freshly built mic
-      // starts in the right state (a reconnect while muted must stay muted).
-      client.enableMic(!mutedRef.current);
+      // A new chat stays muted until its pending picker settings are stable on
+      // the prepared session. This closes the window where the user could pick
+      // another model during connection and have the first utterance use the
+      // earlier one. Existing/reconnecting calls keep their current mute state.
+      client.enableMic(appliedPendingSettings === null ? !mutedRef.current : false);
       await client.connect(buildVoiceBotWsUrl(vbUrl, wsUrl));
       assertVoiceGeneration(callGenerationRef.current, generation);
       if (clientRef.current !== client) throw new VoiceStartCancelledError();
+      if (appliedPendingSettings !== null) {
+        appliedPendingSettings = await applyPendingSessionSettings?.(
+          preparedSession.sessionKey,
+          appliedPendingSettings,
+        ) ?? null;
+        assertVoiceGeneration(callGenerationRef.current, generation);
+        if (appliedPendingSettings === null) {
+          throw new Error("The selected chat model could not be applied before voice started.");
+        }
+        confirmPendingSessionSettings?.(appliedPendingSettings);
+        client.enableMic(!mutedRef.current);
+      }
 
       // Notify parent of the backend session key so the chat thread can pick it up.
       if (preparedSession.sessionKey) onSessionCreated?.(preparedSession.sessionKey);
@@ -998,7 +1027,18 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       }
       throw err;
     }
-  }, [buildRequestData, discardVoiceBotAttempt, disconnectClientOnly, endCallResources, ensureClient, gateway, onSessionCreated]);
+  }, [
+    applyPendingSessionSettings,
+    buildRequestData,
+    confirmPendingSessionSettings,
+    discardVoiceBotAttempt,
+    disconnectClientOnly,
+    endCallResources,
+    ensureClient,
+    gateway,
+    onSessionCreated,
+    sessionKey,
+  ]);
 
   const recoverCall = useCallback(async (reason: string) => {
     if (intentionalDisconnectRef.current || reconnectingRef.current) return;

@@ -494,16 +494,6 @@ async function handleVoiceSession(req: IncomingMessage, res: ServerResponse, url
         instanceId,
         sessionKey,
         transport: payload?.transport,
-        llmProvider:
-          payload?.voiceModelProvider ??
-          payload?.voice_model_provider ??
-          payload?.llmProvider ??
-          payload?.llm_provider,
-        llmModel:
-          payload?.voiceModel ??
-          payload?.voice_model ??
-          payload?.llmModel ??
-          payload?.llm_model,
         sttProvider: payload?.sttProvider ?? payload?.stt_provider,
         sttModel: payload?.sttModel ?? payload?.stt_model,
         sttLanguage: payload?.sttLanguage ?? payload?.stt_language,

@@ -6,14 +6,6 @@ vi.mock("../../plugin/src/operatorChannel.js", () => ({
   notifySiteAssist,
 }));
 
-vi.mock("../../plugin/src/voice-sessions.js", () => ({
-  getVoiceModelOverride: () => undefined,
-}));
-
-vi.mock("../../plugin/src/tools/debug-utils.js", () => ({
-  getStateDir: () => "/tmp/easy-test-state",
-}));
-
 import { installPassthroughHook } from "../../plugin/src/hooks/passthrough.js";
 
 type HookHandler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown;
@@ -38,6 +30,21 @@ beforeEach(() => {
 });
 
 describe("passthrough missing-model notification", () => {
+  it("leaves normal voice turns on the session and routing model", () => {
+    const handlers = installHooks();
+
+    expect(
+      handlers.before_model_resolve(
+        {},
+        {
+          agentId: "main",
+          sessionKey: "agent:main:aa:voice-chat",
+          voiceMode: true,
+        },
+      ),
+    ).toBeUndefined();
+  });
+
   it("asks Easy to repair generic passthrough routing", async () => {
     const handlers = installHooks();
 

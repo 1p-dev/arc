@@ -50,8 +50,6 @@ vi.mock("@/contexts/VoiceSettingsContext", () => ({
   useVoiceSettings: () => ({
     settings: {
       agentId: "main",
-      voiceModelProvider: "",
-      voiceModel: "",
       sttProvider: "elevenlabs",
       sttModel: "scribe_v2_realtime",
       sttLanguage: "en",
@@ -142,6 +140,10 @@ describe("VoicePage call lifecycle", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Start call" }));
     await waitFor(() => expect(state.prepareVoiceSession).toHaveBeenCalledTimes(1));
+    expect(state.prepareVoiceSession.mock.calls[0][1]).not.toHaveProperty(
+      "voiceModelProvider",
+    );
+    expect(state.prepareVoiceSession.mock.calls[0][1]).not.toHaveProperty("voiceModel");
     unmount();
 
     preparation.resolve({

@@ -70,8 +70,6 @@ import {
   pickFallbackThinkingLevel,
   type FailoverReason,
 } from "../pi-embedded-helpers.js";
-import { deriveRoutingContextFromSessionKey } from "../routing/providers.js";
-import { resolveRoute } from "../routing/router.js";
 import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { derivePromptTokens, normalizeUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -341,30 +339,6 @@ export async function runEmbeddedPiAgent(
       let modelResolveOverride: { providerOverride?: string; modelOverride?: string } | undefined;
       let legacyBeforeAgentStartResult: PluginHookBeforeAgentStartResult | undefined;
       const hookRunner = getGlobalHookRunner();
-      // For a live voice call the model is chosen by the Model Router (a
-      // voice=on rule, a per-chat route, an activation, or the default chain).
-      // The plugin's voice-model clamp (before_model_resolve) must DEFER to an
-      // operator-configured route -- the per-call voice picker is a default, not
-      // an override -- so surface the resolved route's source for voice sessions.
-      // Only computed for voice keys (the sole consumer) via the one canonical
-      // resolveRoute, so no routing logic is duplicated; best-effort, never fatal.
-      let routeSource: string | undefined;
-      const routingKey = params.sessionKey ?? params.sessionId;
-      if (routingKey?.includes(":voice:")) {
-        try {
-          routeSource = resolveRoute({
-            cfg: params.config,
-            context: {
-              agentId: workspaceResolution.agentId,
-              sessionId: routingKey,
-              messageChannel: params.messageChannel,
-              ...deriveRoutingContextFromSessionKey(routingKey),
-            },
-          }).source;
-        } catch {
-          /* routing context is advisory for the hook; never break the run */
-        }
-      }
       const hookCtx = {
         agentId: workspaceResolution.agentId,
         sessionKey: params.sessionKey,
@@ -373,7 +347,6 @@ export async function runEmbeddedPiAgent(
         messageProvider: params.messageProvider ?? undefined,
         trigger: params.trigger,
         channelId: params.messageChannel ?? params.messageProvider ?? undefined,
-        routeSource,
       };
       if (hookRunner?.hasHooks("before_model_resolve")) {
         try {

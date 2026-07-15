@@ -50,7 +50,8 @@ const log = createSubsystemLogger("model-router");
  * Precedence (highest wins):
  *   1. session /model override + sticky fallback promotion -- applied by the
  *      CALLER on top of the resolved route (they pick the primary; the
- *      route's fallbacks still apply),
+ *      route's fallbacks still apply). A route explicitly scoped to live voice
+ *      temporarily wins during voice turns without rewriting that selection,
  *   2. scoped activation (e.g. live voice call; reverts on release/expiry),
  *   3. per-chat route (routing_sessions row, point query),
  *   4. rules -- ordered, first match wins, predicates AND-chained,
@@ -90,6 +91,12 @@ export type ResolvedRoute = {
   role?: string;
   source: "activation" | "session" | "rule" | "capability" | "default" | "platform";
   matchedRuleId?: string;
+  /**
+   * This live-voice run matched routing that explicitly targets voice. The
+   * agent runner uses this to bypass, but preserve, the chat's sticky model
+   * selection for the duration of the voice turn.
+   */
+  voiceSpecific?: boolean;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];
 };
@@ -393,6 +400,17 @@ function inferRuleRole(rule: RoutingRule, predicates: CompiledPredicate[]): stri
   return inferred.size === 1 ? inferred.values().next().value : undefined;
 }
 
+function explicitlyTargetsVoice(
+  predicates: CompiledPredicate[],
+  context: RoutingContext,
+): boolean {
+  if (context.voiceMode !== true && context.surface !== "voice") return false;
+  return predicates.some((predicate) => {
+    if (predicate.provider === "surface" || predicate.provider === "voice") return true;
+    return predicate.provider === "scope" && context.scope === "voice";
+  });
+}
+
 function compileRoutes(cfg: OpenClawConfig): CompiledRoutes {
   const cacheKey = `${routingStoreRevision()}|${primedCatalog?.signature ?? ""}`;
   if (compiledCache?.cacheKey === cacheKey) {
@@ -602,6 +620,7 @@ function toResolved(params: {
   source: ResolvedRoute["source"];
   role?: string;
   matchedRuleId?: string;
+  voiceSpecific?: boolean;
   sessionId?: string;
 }): ResolvedRoute {
   // No cooldown filter here: a cooldown is a per-ACCOUNT fact, and the account
@@ -616,6 +635,7 @@ function toResolved(params: {
     role: params.role,
     source: params.source,
     matchedRuleId: params.matchedRuleId,
+    ...(params.voiceSpecific ? { voiceSpecific: true } : {}),
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
   };
   if (route.role) {
@@ -670,6 +690,8 @@ export function resolveRoute(params: {
         chain,
         source: "activation",
         role: activation.role,
+        voiceSpecific:
+          activation.owner === "voice" && (ctx.voiceMode === true || ctx.surface === "voice"),
         sessionId: ctx.sessionId,
       });
     }
@@ -696,6 +718,7 @@ export function resolveRoute(params: {
         source: "rule",
         role: rule.role,
         matchedRuleId: rule.id,
+        voiceSpecific: explicitlyTargetsVoice(rule.predicates, ctx),
         sessionId: ctx.sessionId,
       });
     }
