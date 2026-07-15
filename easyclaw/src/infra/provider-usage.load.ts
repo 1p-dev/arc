@@ -1,3 +1,4 @@
+import { describeProviderIssue, presentProviderIssue } from "../agents/providers/provider-issue.js";
 import { loadConfig, type OpenClawConfig } from "../config/config.js";
 import { resolveProviderUsageSnapshotWithPlugin } from "../plugins/provider-runtime.js";
 import { resolveFetch } from "./fetch.js";
@@ -149,6 +150,29 @@ function stampAccountIdentity(
   };
 }
 
+function stampProviderIssue(
+  snapshot: ProviderUsageSnapshot,
+  auth: ProviderAuth,
+): ProviderUsageSnapshot {
+  if (!snapshot.error?.trim()) {
+    return snapshot;
+  }
+  const credentialType = auth.profileId ? "oauth" : "api_key";
+  const issue =
+    snapshot.error === "Signed out"
+      ? presentProviderIssue({
+          provider: auth.provider,
+          reason: "auth",
+          credentialType,
+        })
+      : describeProviderIssue({
+          provider: auth.provider,
+          credentialType,
+          error: snapshot.error,
+        });
+  return { ...snapshot, issue };
+}
+
 async function resolveProviderUsageSnapshotRaw(params: {
   auth: ProviderAuth;
   config: OpenClawConfig;
@@ -204,7 +228,10 @@ async function fetchProviderUsageSnapshot(params: {
   timeoutMs: number;
   fetchFn: typeof fetch;
 }): Promise<ProviderUsageSnapshot> {
-  return stampAccountIdentity(await resolveProviderUsageSnapshotRaw(params), params.auth);
+  return stampAccountIdentity(
+    stampProviderIssue(await resolveProviderUsageSnapshotRaw(params), params.auth),
+    params.auth,
+  );
 }
 
 export async function loadProviderUsageSummary(
@@ -243,12 +270,15 @@ export async function loadProviderUsageSummary(
       }),
       timeoutMs + 1000,
       stampAccountIdentity(
-        {
-          provider: auth.provider,
-          displayName: PROVIDER_LABELS[auth.provider],
-          windows: [],
-          error: "Timeout",
-        },
+        stampProviderIssue(
+          {
+            provider: auth.provider,
+            displayName: PROVIDER_LABELS[auth.provider],
+            windows: [],
+            error: "Timeout",
+          },
+          auth,
+        ),
         auth,
       ),
     ),

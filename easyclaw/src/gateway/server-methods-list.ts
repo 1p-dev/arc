@@ -58,6 +58,8 @@ const BASE_METHODS = [
   "providers.setOrder",
   "providers.setAccountOrder",
   "providers.test",
+  "providers.health",
+  "providers.probe",
   "providers.discover",
   "providers.connect",
   "tools.catalog",

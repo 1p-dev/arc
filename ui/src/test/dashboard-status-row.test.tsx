@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AutomationsFeed } from "@/hooks/useAutomationsFeed";
 import type { AutomationCard as AutomationCardModel } from "@/lib/automations";
+import type { ProviderHealthSummary, ProviderUsageSummary } from "@/gateway/providerUsage";
 
 const state = vi.hoisted(() => ({
   site: {} as {
@@ -19,6 +20,14 @@ const state = vi.hoisted(() => ({
   feed: {} as AutomationsFeed,
   resources: {} as Record<string, unknown>,
   agents: [] as Array<Record<string, unknown>>,
+  providerHealth: { data: { updatedAt: Date.now(), issues: [] }, loading: false } as {
+    data: ProviderHealthSummary | null;
+    loading: boolean;
+  },
+  providerUsage: { data: { updatedAt: Date.now(), providers: [] }, loading: false } as {
+    data: ProviderUsageSummary | null;
+    loading: boolean;
+  },
 }));
 
 vi.mock("@/contexts/SiteSettingsContext", () => ({
@@ -37,6 +46,10 @@ vi.mock("@/hooks/useAgentUsage", () => ({
 }));
 vi.mock("@/hooks/useProjectLinks", () => ({
   useProjectScopedAgents: (agents: Array<Record<string, unknown>>) => agents,
+}));
+vi.mock("@/gateway/jobsApi", () => ({
+  useProviderHealth: () => state.providerHealth,
+  useProviderUsage: () => state.providerUsage,
 }));
 vi.mock("@/lib/agentAvatar", () => ({
   getAgentAvatarUrl: (agent: { id: string }) => `/avatars/${agent.id}.png`,
@@ -145,6 +158,8 @@ beforeEach(() => {
     name: "Writer",
     profile: { description: "Writes launch copy" },
   }];
+  state.providerHealth = { data: { updatedAt: Date.now(), issues: [] }, loading: false };
+  state.providerUsage = { data: { updatedAt: Date.now(), providers: [] }, loading: false };
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -237,7 +252,9 @@ describe("DashboardStatusRow", () => {
 
     const attention = screen.getByRole("link", { name: "Open Approve campaign" });
     expect(attention).toHaveAttribute("href", "/jobs/job-2");
-    expect(attention).toHaveTextContent("1ItemApprove campaign");
+    const attentionCard = attention.parentElement;
+    expect(attentionCard).toHaveTextContent("1AutomationsApprove campaign");
+    expect(attentionCard).toHaveTextContent("0Providers");
 
     const system = screen.getByRole("link", { name: "Open system resources" });
     expect(system).toHaveAttribute("href", "/manage/system");
@@ -284,7 +301,40 @@ describe("DashboardStatusRow", () => {
       "/automations?tab=active",
     );
     expect(screen.getByRole("link", { name: "Open automations needing attention" }))
-      .toHaveTextContent("0All clear");
+      .toHaveTextContent("0Automations");
+  });
+
+  it("includes provider account failures in Needs attention", () => {
+    state.feed.cards = [automationCard({})];
+    state.providerHealth = {
+      data: {
+        updatedAt: Date.now(),
+        issues: [{
+          profileId: "zai:default",
+          provider: "zai",
+          label: "default",
+          credentialType: "api_key",
+          source: "disabled",
+          until: Date.now() + 60_000,
+          reason: "billing",
+          severity: "error",
+          title: "Z.AI balance exhausted",
+          message: "Add credits.",
+          action: "add_credits",
+          actionLabel: "Add Z.AI credits",
+          attention: true,
+        }],
+      },
+      loading: false,
+    };
+    state.providerUsage = { data: null, loading: true };
+
+    renderStatusRow();
+
+    expect(screen.getByRole("link", { name: "Open provider issue: Z.AI balance exhausted" }))
+      .toHaveAttribute("href", "/settings/providers");
+    expect(screen.getByRole("link", { name: "Open providers needing attention" }))
+      .toHaveTextContent("1ProvidersZ.AI balance exhausted");
   });
 
   it("links aggregate jobs and gateway commands to their respective live views", () => {

@@ -6,12 +6,44 @@ export type ProviderUsageWindow = {
   resetAt?: number;
 };
 
+export type ProviderIssueReason =
+  | "auth"
+  | "auth_permanent"
+  | "format"
+  | "rate_limit"
+  | "overloaded"
+  | "billing"
+  | "timeout"
+  | "model_not_found"
+  | "session_expired"
+  | "context_too_small"
+  | "unknown";
+
+export type ProviderIssue = {
+  reason: ProviderIssueReason;
+  severity: "warning" | "error";
+  title: string;
+  message: string;
+  action:
+    | "reconnect"
+    | "replace_credential"
+    | "add_credits"
+    | "wait"
+    | "retry"
+    | "choose_model"
+    | "review_setup";
+  actionLabel: string;
+  detail?: string;
+  attention: boolean;
+};
+
 export type ProviderUsageSnapshot = {
   provider: string;
   displayName: string;
   windows: ProviderUsageWindow[];
   plan?: string;
   error?: string;
+  issue?: ProviderIssue;
   /** Stable per-account profile id (e.g. "anthropic:work"). When a provider has
    *  more than one connected account the gateway emits one snapshot per account,
    *  each with its own profileId -- the chip key the header renders one chip per. */
@@ -40,6 +72,22 @@ export type ProviderAccountCooldown = {
 export type ProviderUsageSummary = {
   updatedAt: number;
   providers: ProviderUsageSnapshot[];
+};
+
+export type ProviderAccountIssue = ProviderIssue & {
+  profileId: string;
+  provider: string;
+  label: string;
+  credentialType: "api_key" | "token" | "oauth";
+  source: "disabled" | "cooldown" | "usage_cooldown";
+  until: number;
+  stateReason?: string;
+  lastFailureAt?: number;
+};
+
+export type ProviderHealthSummary = {
+  updatedAt: number;
+  issues: ProviderAccountIssue[];
 };
 
 const USAGE_CACHE_TTL_MS = 30_000;
@@ -75,6 +123,7 @@ export function subscribeProviderUsageRefresh(fn: () => void): () => void {
 export function invalidateProviderUsage(): void {
   usageCache = null;
   lastTimeoutAt = 0;
+  invalidateProviderHealthCache();
   for (const fn of refreshListeners) fn();
 }
 
@@ -175,4 +224,51 @@ export function indexAccountCooldowns(
  *  account of that provider, not the one the operator clicked. */
 export async function clearAccountCooldown(gw: GatewayClient, profileId: string): Promise<void> {
   await gw.request("cooldowns.clear", { profileId });
+}
+
+// --- Provider account health (providers.health) ----------------------------
+// This is a cheap projection of router-owned auth-profile state. It never calls
+// a provider, and is cached/deduplicated so dashboard and Settings consumers do
+// not produce duplicate reads when they mount together.
+
+const PROVIDER_HEALTH_CACHE_TTL_MS = 15_000;
+let providerHealthCache: { data: ProviderHealthSummary; fetchedAt: number } | null = null;
+let providerHealthInflight: Promise<ProviderHealthSummary | null> | null = null;
+
+function invalidateProviderHealthCache(): void {
+  providerHealthCache = null;
+}
+
+export function getCachedProviderHealth(): ProviderHealthSummary | null {
+  return providerHealthCache?.data ?? null;
+}
+
+export async function loadProviderHealth(
+  gw: GatewayClient,
+  opts: { force?: boolean } = {},
+): Promise<ProviderHealthSummary | null> {
+  if (gw.status !== "connected") return null;
+  if (
+    !opts.force &&
+    providerHealthCache &&
+    Date.now() - providerHealthCache.fetchedAt < PROVIDER_HEALTH_CACHE_TTL_MS
+  ) {
+    return providerHealthCache.data;
+  }
+  if (!providerHealthInflight) {
+    providerHealthInflight = gw.request("providers.health", {}).then(
+      (res) => {
+        providerHealthInflight = null;
+        if (!res.ok || !res.payload) return null;
+        const data = res.payload as ProviderHealthSummary;
+        providerHealthCache = { data, fetchedAt: Date.now() };
+        return data;
+      },
+      (error) => {
+        providerHealthInflight = null;
+        throw error;
+      },
+    );
+  }
+  return await providerHealthInflight;
 }

@@ -106,7 +106,7 @@ export function createProvidersTool() {
     name: "providers",
     label: "Connect AI providers (discover models + connect with a key)",
     description:
-      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected, plus `accounts` (individual credentials/auth profiles, id '<provider>:<label>') and `accountOrder` (per-provider failover order). action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. action=set_order: change the failover ORDER of a provider's accounts -- pass `provider`=<id> and `order`=its account ids ('<provider>:<label>') in the new priority (first = tried first by the model router/fallback engine). Call with just `provider` (no order) first to see the current accounts + order. action=disconnect: remove a connected provider -- pass `provider`=<id> (any id shown by action=list, including custom ones); it's removed from the providers store and drops off the providers list + model picker live. Use this instead of editing config/profile files by hand. action=cooldowns: list providers currently on COOLDOWN (over their usage limit, or genuinely rate-limited too often) and when each lifts -- the model router routes around these until they recover. action=clear_cooldown: lift a provider's cooldown now -- pass `provider`=<id>; the router will use it again immediately (it re-cools on its own if the provider is still over its limit). OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
+      "Connect an AI provider for the operator using a key THEY supply in this chat (never invent or look up a key). action=list (default): the providers already connected, `accounts` (individual credentials/auth profiles, id '<provider>:<label>'), `accountOrder` (per-provider failover order), and active structured `issues` from the model router. action=available: the connectable provider CATALOGUE -- every installed provider type (incl. not-yet-connected) + a 'custom' OpenAI-compatible/Ollama option; check this first to choose. action=discover: given baseUrl (+ apiKey, apiType), fetch a CUSTOM endpoint's live model list (writes nothing) so you can show it. action=connect: connect a provider with the operator's key. TWO connect shapes: (a) a KNOWN provider -- pass `provider` (an id from available, e.g. 'anthropic', 'xai', 'zai'); its models come from the curated catalogue. (b) a CUSTOM endpoint -- pass `name` + `baseUrl` (+ apiType); discover first, then connect. The key is stored in auth-profiles, never in config. MULTIPLE ACCOUNTS of one provider: pass a distinct `label` per account (e.g. 'work', 'personal') -- they coexist and fail over; same label overwrites. action=set_order: change the failover ORDER of a provider's accounts -- pass `provider`=<id> and `order`=its account ids ('<provider>:<label>') in the new priority (first = tried first by the model router/fallback engine). Call with just `provider` (no order) first to see the current accounts + order. action=disconnect: remove a connected provider -- pass `provider`=<id> (any id shown by action=list, including custom ones); it's removed from the providers store and drops off the providers list + model picker live. Use this instead of editing config/profile files by hand. action=cooldowns: list providers currently on COOLDOWN (over their usage limit, or genuinely rate-limited too often) and when each lifts -- the model router routes around these until they recover. action=clear_cooldown: lift a provider's cooldown now -- pass `provider`=<id>; the router will use it again immediately (it re-cools on its own if the provider is still over its limit). OAuth/subscription providers (browser sign-in) can't be connected here -- tell the operator to use Settings -> Providers. Main/owner only.",
     parameters: {
       type: "object",
       properties: {
@@ -167,22 +167,27 @@ export function createProvidersTool() {
             // providers.list is the connection store (per-provider rows);
             // onboard.status carries the per-ACCOUNT view (auth profiles, id
             // '<provider>:<label>') + the failover order the engine uses. Surface
-            // both so the agent can see accounts and reorder them (action=set_order).
+            // those plus router-owned account issues so the agent can explain the
+            // real cause without parsing model error strings.
             const result = await withLoopbackGateway(async (client) => {
-              const payload = await client.request<{ providers?: unknown[] }>("providers.list", {});
-              const onboard = await client.request<{
-                providers?: Array<Record<string, unknown>>;
-                accountOrder?: Record<string, string[]>;
-              }>("onboard.status", {});
+              const [payload, onboard, health] = await Promise.all([
+                client.request<{ providers?: unknown[] }>("providers.list", {}),
+                client.request<{
+                  providers?: Array<Record<string, unknown>>;
+                  accountOrder?: Record<string, string[]>;
+                }>("onboard.status", {}),
+                client.request<{ issues?: unknown[] }>("providers.health", {}),
+              ]);
               return {
                 providers: payload?.providers ?? [],
                 accounts: onboard?.providers ?? [],
                 accountOrder: onboard?.accountOrder ?? {},
+                issues: health?.issues ?? [],
               };
             });
             return ok({
               ...result,
-              note: "`providers` = connected provider rows. `accounts` = individual credentials (auth profiles), id '<provider>:<label>'. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
+              note: "`providers` = connected provider rows. `accounts` = individual credentials, id '<provider>:<label>'. `issues` names active account failures and recovery actions. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
             });
           }
           case "available": {

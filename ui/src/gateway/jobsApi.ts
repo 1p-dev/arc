@@ -8,11 +8,15 @@ import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { toast } from "sonner";
 import {
   clearAccountCooldown,
+  getCachedProviderHealth,
   getCachedProviderUsage,
   indexAccountCooldowns,
   loadProviderCooldowns,
+  loadProviderHealth,
   loadProviderUsage,
   type ProviderAccountCooldown,
+  type ProviderAccountIssue,
+  type ProviderHealthSummary,
   subscribeProviderUsageRefresh,
   type ProviderUsageSnapshot,
   type ProviderUsageSummary,
@@ -20,6 +24,8 @@ import {
 } from "./providerUsage";
 export type {
   ProviderAccountCooldown,
+  ProviderAccountIssue,
+  ProviderHealthSummary,
   ProviderUsageSnapshot,
   ProviderUsageSummary,
   ProviderUsageWindow,
@@ -2609,6 +2615,55 @@ export function useProviderCooldowns(): ActiveProviderCooldowns {
   useEffect(() => subscribeProviderUsageRefresh(doFetch), [doFetch]);
 
   return map;
+}
+
+// ---------------------------------------------------------------------------
+// Provider health (canonical router-owned per-account failure state)
+// ---------------------------------------------------------------------------
+
+const PROVIDER_HEALTH_POLL_INTERVAL_MS = 30_000;
+
+export function useProviderHealth(): {
+  data: ProviderHealthSummary | null;
+  loading: boolean;
+  refetch: () => void;
+} {
+  const gw = useGateway();
+  const { status } = useGatewayStatus();
+  const cached = getCachedProviderHealth();
+  const [data, setData] = useState<ProviderHealthSummary | null>(cached);
+  const [loading, setLoading] = useState(!cached);
+  const fetchRef = useRef(0);
+
+  const doFetch = useCallback(
+    (force?: boolean) => {
+      if (status !== "connected") {
+        setData(null);
+        setLoading(false);
+        return;
+      }
+      const id = ++fetchRef.current;
+      setLoading(true);
+      loadProviderHealth(gw, { force }).then(
+        (payload) => {
+          if (id !== fetchRef.current) return;
+          if (payload) setData(payload);
+          setLoading(false);
+        },
+        () => {
+          if (id !== fetchRef.current) return;
+          setLoading(false);
+        },
+      );
+    },
+    [gw, status],
+  );
+
+  useEffect(() => doFetch(), [doFetch]);
+  useVisiblePolling(doFetch, status === "connected", PROVIDER_HEALTH_POLL_INTERVAL_MS);
+  useEffect(() => subscribeProviderUsageRefresh(() => doFetch(true)), [doFetch]);
+
+  return { data, loading, refetch: () => doFetch(true) };
 }
 
 // ---------------------------------------------------------------------------

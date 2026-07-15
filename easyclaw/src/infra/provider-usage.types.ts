@@ -1,3 +1,5 @@
+import type { ProviderIssue } from "../shared/provider-issue.js";
+
 export type UsageWindow = {
   label: string;
   usedPercent: number;
@@ -10,6 +12,8 @@ export type ProviderUsageSnapshot = {
   windows: UsageWindow[];
   plan?: string;
   error?: string;
+  /** Structured presentation of `error`; its reason comes from the router classifier. */
+  issue?: ProviderIssue;
   /**
    * Per-account identity, present when the provider has account-scoped auth
    * profiles (the OAuth subscription providers). Two accounts of the same

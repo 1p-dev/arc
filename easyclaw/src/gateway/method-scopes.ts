@@ -71,6 +71,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.get",
     "providers.available",
     "providers.test",
+    // Cheap local projection of router/account state.
+    "providers.health",
     // Active per-account cooldowns -- a read of the auth-profile usageStats.
     "cooldowns.list",
     // Side-effect-free model discovery for the add-provider confirm step. READ
@@ -162,6 +164,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "sessions.abort",
     "browser.request",
     "push.test",
+    // A real tool-free model request. Like ordinary dispatch it can update the
+    // selected account's success/failure state, so it is not a pure READ.
+    "providers.probe",
     "node.pending.enqueue",
     // Lifting a provider cooldown is an operational, reversible action (the
     // system re-applies it on the next genuine failure), so it gates like

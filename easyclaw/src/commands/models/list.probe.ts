@@ -1,7 +1,3 @@
-import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import { resolveOpenClawAgentDir } from "../../agents/agent-paths.js";
-import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import {
   type AuthProfileCredential,
   type AuthProfileEligibilityReasonCode,
@@ -11,7 +7,6 @@ import {
   resolveAuthProfileEligibility,
   resolveAuthProfileOrder,
 } from "../../agents/auth-profiles.js";
-import { describeFailoverError } from "../../agents/failover-error.js";
 import { hasUsableCustomProviderApiKey, resolveEnvApiKey } from "../../agents/model-auth.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
@@ -19,29 +14,17 @@ import {
   normalizeProviderId,
   parseModelRef,
 } from "../../agents/model-selection.js";
-import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
-import { resolveDefaultAgentWorkspaceDir } from "../../agents/workspace.js";
-import type { OpenClawConfig } from "../../config/config.js";
 import {
-  resolveSessionTranscriptPath,
-  resolveSessionTranscriptsDirForAgent,
-} from "../../config/sessions/paths.js";
+  mapFailoverReasonToProbeStatus,
+  probeProviderAccount,
+  type ProviderProbeStatus,
+} from "../../agents/providers/account-probe.js";
+import type { OpenClawConfig } from "../../config/config.js";
 import { coerceSecretRef, normalizeSecretInputString } from "../../config/types.secrets.js";
 import { type SecretRefResolveCache, resolveSecretRefString } from "../../secrets/resolve.js";
-import { redactSecrets } from "../status-all/format.js";
 import { DEFAULT_PROVIDER, formatMs } from "./shared.js";
 
-const PROBE_PROMPT = "Reply with OK. Do not use tools.";
-
-export type AuthProbeStatus =
-  | "ok"
-  | "auth"
-  | "rate_limit"
-  | "billing"
-  | "timeout"
-  | "format"
-  | "unknown"
-  | "no_model";
+export type AuthProbeStatus = ProviderProbeStatus | "no_model";
 
 export type AuthProbeReasonCode =
   | "excluded_by_auth_order"
@@ -97,29 +80,7 @@ export type AuthProbeOptions = {
   maxTokens: number;
 };
 
-export function mapFailoverReasonToProbeStatus(reason?: string | null): AuthProbeStatus {
-  if (!reason) {
-    return "unknown";
-  }
-  if (reason === "auth" || reason === "auth_permanent") {
-    // Keep probe output backward-compatible: permanent auth failures still
-    // surface in the auth bucket instead of showing as unknown.
-    return "auth";
-  }
-  if (reason === "rate_limit" || reason === "overloaded") {
-    return "rate_limit";
-  }
-  if (reason === "billing") {
-    return "billing";
-  }
-  if (reason === "timeout") {
-    return "timeout";
-  }
-  if (reason === "format") {
-    return "format";
-  }
-  return "unknown";
-}
+export { mapFailoverReasonToProbeStatus };
 
 function buildCandidateMap(modelCandidates: string[]): Map<string, string[]> {
   const map = new Map<string, string[]>();
@@ -409,15 +370,11 @@ export async function buildProbeTargets(params: {
 
 async function probeTarget(params: {
   cfg: OpenClawConfig;
-  agentId: string;
-  agentDir: string;
-  workspaceDir: string;
-  sessionDir: string;
   target: AuthProbeTarget;
   timeoutMs: number;
   maxTokens: number;
 }): Promise<AuthProbeResult> {
-  const { cfg, agentId, agentDir, workspaceDir, sessionDir, target, timeoutMs, maxTokens } = params;
+  const { cfg, target, timeoutMs, maxTokens } = params;
   if (!target.model) {
     return {
       provider: target.provider,
@@ -431,53 +388,25 @@ async function probeTarget(params: {
       error: "No model available for probe",
     };
   }
-  const model = target.model;
-
-  const sessionId = `probe-${target.provider}-${crypto.randomUUID()}`;
-  const sessionFile = resolveSessionTranscriptPath(sessionId, agentId);
-  await fs.mkdir(sessionDir, { recursive: true });
-
-  const start = Date.now();
-  const buildResult = (status: AuthProbeResult["status"], error?: string): AuthProbeResult => ({
+  const result = await probeProviderAccount({
+    config: cfg,
+    provider: target.model.provider,
+    model: target.model.model,
+    profileId: target.profileId,
+    timeoutMs,
+    maxTokens,
+  });
+  return {
     provider: target.provider,
-    model: `${model.provider}/${model.model}`,
+    model: result.model,
     profileId: target.profileId,
     label: target.label,
     source: target.source,
     mode: target.mode,
-    status,
-    ...(error ? { error } : {}),
-    latencyMs: Date.now() - start,
-  });
-  try {
-    await runEmbeddedPiAgent({
-      sessionId,
-      sessionFile,
-      agentId,
-      workspaceDir,
-      agentDir,
-      config: cfg,
-      prompt: PROBE_PROMPT,
-      provider: target.model.provider,
-      model: target.model.model,
-      authProfileId: target.profileId,
-      authProfileIdSource: target.profileId ? "user" : undefined,
-      timeoutMs,
-      runId: `probe-${crypto.randomUUID()}`,
-      lane: `auth-probe:${target.provider}:${target.profileId ?? target.source}`,
-      thinkLevel: "off",
-      reasoningLevel: "off",
-      verboseLevel: "off",
-      streamParams: { maxTokens },
-    });
-    return buildResult("ok");
-  } catch (err) {
-    const described = describeFailoverError(err);
-    return buildResult(
-      mapFailoverReasonToProbeStatus(described.reason),
-      redactSecrets(described.message),
-    );
-  }
+    status: result.status,
+    ...(result.error ? { error: result.error } : {}),
+    latencyMs: result.latencyMs,
+  };
 }
 
 async function runTargetsWithConcurrency(params: {
@@ -490,13 +419,6 @@ async function runTargetsWithConcurrency(params: {
 }): Promise<AuthProbeResult[]> {
   const { cfg, targets, timeoutMs, maxTokens, onProgress } = params;
   const concurrency = Math.max(1, Math.min(targets.length || 1, params.concurrency));
-
-  const agentId = resolveDefaultAgentId(cfg);
-  const agentDir = resolveOpenClawAgentDir();
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId) ?? resolveDefaultAgentWorkspaceDir();
-  const sessionDir = resolveSessionTranscriptsDirForAgent(agentId);
-
-  await fs.mkdir(workspaceDir, { recursive: true });
 
   let completed = 0;
   const results: Array<AuthProbeResult | undefined> = Array.from({ length: targets.length });
@@ -517,10 +439,6 @@ async function runTargetsWithConcurrency(params: {
       });
       const result = await probeTarget({
         cfg,
-        agentId,
-        agentDir,
-        workspaceDir,
-        sessionDir,
         target,
         timeoutMs,
         maxTokens,

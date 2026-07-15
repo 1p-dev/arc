@@ -4,8 +4,12 @@ import { Lightbulb, GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Ke
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
-import { invalidateProviderUsage, clearAccountCooldown } from "@/gateway/providerUsage";
-import { useProviderCooldowns, useProviderUsage } from "@/gateway/jobsApi";
+import {
+  invalidateProviderUsage,
+  clearAccountCooldown,
+  type ProviderIssue,
+} from "@/gateway/providerUsage";
+import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gateway/jobsApi";
 import { invalidateProviderAccounts } from "@/gateway/providerAccounts";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
@@ -60,6 +64,7 @@ type TestResult = {
   reply?: string;
   latencyMs?: number;
   error?: string;
+  issue?: ProviderIssue;
   verifyHint?: string;
 };
 
@@ -144,11 +149,10 @@ const PROVIDER_TEST_MODEL: Record<string, string> = {
   "google-vertex": "gemini-3.1-flash-lite",
 };
 
-/** Fallback aliases: tried only when exact provider match finds zero models. */
+/** Credential-compatible aliases, tried only when the exact provider has no models. */
 const PROVIDER_FALLBACKS: Record<string, string[]> = {
-  google: ["gemini", "google-vertex"],
-  gemini: ["google", "google-vertex"],
-  "google-vertex": ["google", "gemini"],
+  google: ["gemini"],
+  gemini: ["google"],
 };
 
 export function providerDisplayName(provider: string): string {
@@ -358,6 +362,11 @@ export function ProvidersSection({
   // the cheap cooldowns.list RPC. A cooled account shows a tag in place of its
   // Test button; the engine skips it until it recovers.
   const cooldowns = useProviderCooldowns();
+  const { data: providerHealth } = useProviderHealth();
+  const accountIssues = useMemo(
+    () => Object.fromEntries((providerHealth?.issues ?? []).map((issue) => [issue.profileId, issue])),
+    [providerHealth?.issues],
+  );
   const [clearingCooldown, setClearingCooldown] = useState<string | null>(null);
   // Per-account credential health from the usage sweep: the gateway resolves
   // every account's own token there, so a dead sign-in (expired refresh token)
@@ -688,11 +697,8 @@ export function ProvidersSection({
   }, [gw]);
 
   const handleTest = useCallback(async (p: ProviderInfo) => {
-    const startMs = Date.now();
-
-    // A signed-out account can never pass ITS OWN test: the chat probe below is
-    // provider-scoped, so rotation would serve it from a healthy sibling account
-    // and green-light a dead credential. Fail honestly instead.
+    // A signed-out account has no usable token to probe. Keep the recovery path
+    // explicit instead of issuing a request that can only fail before dispatch.
     if (signedOutAccounts[p.id]) {
       setTestResults(prev => ({
         ...prev,
@@ -707,9 +713,6 @@ export function ProvidersSection({
     setTestResults(prev => ({ ...prev, [p.id]: { status: "testing" } }));
 
     try {
-      // Clear any cooldowns for this provider so the test gets a fresh start
-      await gw.request("onboard.auth.clearCooldown", { provider: p.provider }).catch(() => {});
-
       if (!modelsRef.current) {
         const modelsRes = await gw.request("models.list", {});
         if (!modelsRes.ok) throw new Error("Failed to fetch models");
@@ -738,94 +741,50 @@ export function ProvidersSection({
         return;
       }
 
-      const sessionKey = `agent:passthrough:test:${model.provider}/${model.id}`;
-      const idempotencyKey = crypto.randomUUID();
-
-      const agentRes = await gw.request("agent", {
-        message: "Reply with only the word OK.",
-        agentId: "passthrough",
-        sessionKey,
-        idempotencyKey,
+      const probeRes = await gw.request("providers.probe", {
+        provider: p.provider,
+        model: `${model.provider}/${model.id}`,
+        ...(p.source === "profile" ? { profileId: p.id } : {}),
       });
-      // Fail immediately if the agent RPC itself errors (rate limit, no models, etc.)
-      if (!agentRes.ok) {
-        throw new Error(agentRes.error?.message ?? "Agent request failed");
+      if (!probeRes.ok) {
+        throw new Error(probeRes.error?.message ?? "Provider test failed");
       }
-      const { runId } = agentRes.payload as { runId?: string };
-      if (!runId) throw new Error("No runId returned");
-
-      // Race agent.wait against a late error frame for the same request.
-      // The gateway sends a second res frame when an accepted run fails
-      // (e.g. rate limit after failover), which arrives before agent.wait
-      // completes. Catch it so we fail fast instead of waiting 30-60s.
-      const waitResult = await new Promise<{ ok: true; payload: unknown } | { ok: false; error: string }>((resolve) => {
-        const unsub = gw.on("res:error", (payload: unknown) => {
-          const frame = payload as { id?: string; error?: { message?: string } };
-          if (frame.id === agentRes.id) {
-            unsub();
-            resolve({ ok: false, error: frame.error?.message ?? "Agent run failed" });
-          }
-        });
-        gw.request("agent.wait", { runId, timeoutMs: 60_000 }).then((waitRes) => {
-          unsub();
-          if (!waitRes.ok) {
-            resolve({ ok: false, error: waitRes.error?.message ?? "Wait failed" });
-            return;
-          }
-          const wp = waitRes.payload as { status?: string; error?: string; errorMessage?: string };
-          if (wp.status === "timeout") {
-            resolve({ ok: false, error: "Test timed out" });
-          } else if (wp.status === "error") {
-            resolve({ ok: false, error: wp.errorMessage || wp.error || "Agent error" });
-          } else {
-            resolve({ ok: true, payload: waitRes.payload });
-          }
-        });
-      });
-      // Cast for the error branch: under this project's `strict: false` config,
-      // negative narrowing (`!waitResult.ok`) on a boolean-discriminated union
-      // does not narrow to the `{ ok: false }` member.
-      if (!waitResult.ok) throw new Error((waitResult as { error: string }).error);
-
-      const histRes = await gw.request("chat.history", { sessionKey, limit: 10 });
-      let reply = "";
-      if (histRes.ok) {
-        const histPayload = histRes.payload as { messages?: Array<{ role?: string; content?: unknown }> };
-        const msgs = histPayload.messages ?? [];
-        const assistant = msgs.filter((m) => m.role === "assistant").pop();
-        if (assistant) {
-          if (typeof assistant.content === "string") {
-            reply = assistant.content.trim();
-          } else if (Array.isArray(assistant.content)) {
-            reply = (assistant.content as Array<{ type?: string; text?: string }>)
-              .filter((b) => b.type === "text")
-              .map((b) => b.text?.trim() ?? "")
-              .join(" ");
-          }
-        }
+      const result = (probeRes.payload as {
+        result?: {
+          status?: string;
+          model?: string;
+          latencyMs?: number;
+          error?: string;
+          issue?: ProviderIssue;
+        };
+      }).result;
+      if (!result) {
+        throw new Error("Provider test returned no result");
       }
-
-      const latencyMs = Date.now() - startMs;
+      if (result.status !== "ok") {
+        const message = result.issue
+          ? `${result.issue.title}: ${result.issue.message}`
+          : result.error || "Provider test failed";
+        setTestResults(prev => ({
+          ...prev,
+          [p.id]: { status: "fail", error: message, issue: result.issue },
+        }));
+        invalidateProviderUsage();
+        return;
+      }
       setTestResults(prev => ({
         ...prev,
-        [p.id]: { status: "ok", model: model.id, reply: reply || "(empty)", latencyMs },
+        [p.id]: {
+          status: "ok",
+          model: result.model ?? `${model.provider}/${model.id}`,
+          latencyMs: result.latencyMs,
+        },
       }));
+      invalidateProviderUsage();
     } catch (err) {
-      let msg = err instanceof Error ? err.message : String(err);
-      // Simplify verbose failover messages like:
-      //   "All models failed (2): provider/model: actual error (code) | provider2/model2: error (code)"
-      // Strip the wrapper, then extract the first human-readable error.
-      const stripped = msg.replace(/^.*?All models failed\s*\(\d+\):\s*/, "");
-      if (stripped !== msg) {
-        const segments = stripped.match(/(?:^|[|])\s*[\w-]+\/[\w.-]+:\s*(.+?)(?:\s*\([\w_]+\))\s*(?=[|]|$)/g);
-        if (segments?.length) {
-          const clean = segments[0].replace(/^[|]?\s*[\w-]+\/[\w.-]+:\s*/, "").replace(/\s*\([\w_]+\)\s*$/, "").trim();
-          if (clean) msg = clean;
-        }
-      }
       setTestResults(prev => ({
         ...prev,
-        [p.id]: { status: "fail", error: msg },
+        [p.id]: { status: "fail", error: err instanceof Error ? err.message : String(err) },
       }));
     }
   }, [gw, signedOutAccounts]);
@@ -1117,6 +1076,14 @@ export function ProvidersSection({
                           </div>
                         </div>
                       )}
+                      {accountIssues[p.id] && !signedOutAccounts[p.id] && (
+                        <div
+                          className="mt-1 truncate text-[10px] font-medium text-destructive"
+                          title={`${accountIssues[p.id].title}. ${accountIssues[p.id].message}`}
+                        >
+                          {accountIssues[p.id].title}
+                        </div>
+                      )}
                     </div>
 
                       <ChevronRight className="mr-1 h-4 w-4 shrink-0 text-muted-foreground/40 transition-colors group-hover:text-muted-foreground" />
@@ -1281,9 +1248,19 @@ export function ProvidersSection({
                           </div>
                         )}
                         {test.status === "fail" && (
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex min-w-0 items-start gap-1.5">
                             <X className="w-3 h-3 text-destructive shrink-0" />
-                            <span className="text-[11px] text-destructive truncate">{test.error}</span>
+                            <div className="min-w-0 text-[11px] leading-snug text-destructive">
+                              <div className="font-medium">
+                                {test.issue?.title ?? "Provider test failed"}
+                              </div>
+                              <div>{test.issue?.message ?? test.error}</div>
+                              {test.issue?.detail && (
+                                <div className="mt-0.5 line-clamp-2 opacity-80" title={test.issue.detail}>
+                                  {test.issue.detail}
+                                </div>
+                              )}
+                            </div>
                           </div>
                         )}
                         {/* Media-only provider (e.g. fal): no chat probe runs, so

@@ -11,6 +11,12 @@ import {
 import { ProjectAvatar } from "@/components/projects/ProjectAvatar";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useProject } from "@/contexts/ProjectContext";
+import {
+  useProviderHealth,
+  useProviderUsage,
+  type ProviderHealthSummary,
+  type ProviderUsageSummary,
+} from "@/gateway/jobsApi";
 import type { AutomationsFeed } from "@/hooks/useAutomationsFeed";
 import { cn } from "@/lib/utils";
 import { useSystemResources } from "@/monitors/hooks";
@@ -52,8 +58,10 @@ function StatusCard({
       <ChevronRight aria-hidden className="h-4 w-4 shrink-0" />
     </div>
   );
+  const metricColumns =
+    metrics.length === 1 ? "grid-cols-1" : metrics.length === 2 ? "grid-cols-2" : "grid-cols-3";
   const metricsGrid = (
-    <div className={`mt-auto grid gap-2 ${metrics.length === 1 ? "grid-cols-1" : "grid-cols-3"}`}>
+    <div className={`mt-auto grid gap-2 ${metricColumns}`}>
       {metrics.map((metric) => {
         const content = (
           <>
@@ -228,9 +236,53 @@ function pressureLabel(state: PressureState | undefined, stale: boolean): string
   return state.charAt(0).toUpperCase() + state.slice(1);
 }
 
+export type ProviderAttentionItem = {
+  key: string;
+  provider: string;
+  title: string;
+};
+
+/** Merge persisted router state with live credential-resolution errors. */
+export function collectProviderAttentionItems(
+  health: ProviderHealthSummary | null,
+  usage: ProviderUsageSummary | null,
+): ProviderAttentionItem[] {
+  const items = new Map<string, ProviderAttentionItem>();
+  for (const issue of health?.issues ?? []) {
+    if (!issue.attention) continue;
+    items.set(`profile:${issue.profileId}`, {
+      key: `profile:${issue.profileId}`,
+      provider: issue.provider,
+      title: issue.title,
+    });
+  }
+  for (const [index, snapshot] of (usage?.providers ?? []).entries()) {
+    const issue = snapshot.issue;
+    const legacySignedOut = snapshot.error?.trim() === "Signed out";
+    if (!issue?.attention && !legacySignedOut) continue;
+    const key = snapshot.profileId
+      ? `profile:${snapshot.profileId}`
+      : `provider:${snapshot.provider}:${issue?.reason ?? "auth"}:${index}`;
+    if (!snapshot.profileId) {
+      const sameProviderReason = [...items.values()].some(
+        (item) => item.provider === snapshot.provider && item.title === issue?.title,
+      );
+      if (sameProviderReason) continue;
+    }
+    items.set(key, {
+      key,
+      provider: snapshot.provider,
+      title: issue?.title ?? `${snapshot.displayName} sign-in expired`,
+    });
+  }
+  return [...items.values()];
+}
+
 export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFeed }) {
   const { selectedProject, loading: projectLoading } = useProject();
   const resources = useSystemResources();
+  const providerHealth = useProviderHealth();
+  const providerUsage = useProviderUsage();
 
   const liveCards = automations.cards.filter(
     (card) => card.stateKey === "working" || card.stateKey === "recovering",
@@ -243,9 +295,29 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
   const onlyLiveJob = liveJobCards.length === 1 ? liveJobCards[0] : null;
   const liveJobsHref = onlyLiveJob?.href ?? "/jobs?view=active";
   const liveHref = liveCards.length === 1 ? liveCards[0].href : "/automations?tab=active";
-  const attentionHref = attentionCards.length === 1
+  const providerAttention = collectProviderAttentionItems(
+    providerHealth.data,
+    providerUsage.data,
+  );
+  // Health is the cheap authoritative source for router state; usage augments it
+  // with refresh failures that happen before the router can persist anything.
+  // Show whichever source has arrived instead of hiding a known issue behind a
+  // slow or unavailable usage endpoint.
+  const providerAttentionReady = providerHealth.data !== null || providerUsage.data !== null;
+  const providerAttentionCount = providerAttentionReady ? providerAttention.length : null;
+  const automationAttentionCount = automations.loading ? null : attentionCards.length;
+  const attentionCount =
+    automationAttentionCount === null || providerAttentionCount === null
+      ? null
+      : automationAttentionCount + providerAttentionCount;
+  const onlyAutomationAttention = attentionCount === 1 && attentionCards.length === 1;
+  const onlyProviderAttention = attentionCount === 1 && providerAttention.length === 1;
+  const onlyProviderCategory = attentionCards.length === 0 && providerAttention.length > 0;
+  const attentionHref = onlyAutomationAttention
     ? attentionCards[0].href
-    : "/automations?tab=active";
+    : onlyProviderCategory
+      ? "/settings/providers"
+      : "/automations?tab=active";
 
   const snapshot = resources.data?.snapshot ?? null;
   const resourceReady = Boolean(resources.data?.available && snapshot);
@@ -268,8 +340,6 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
     : resourceTone === "warn"
       ? "text-warning"
       : "text-success";
-
-  const attentionCount = automations.loading ? null : attentionCards.length;
 
   return (
     <section aria-label="Dashboard overview" className="w-full">
@@ -307,7 +377,13 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
         <StatusCard
           title="Needs attention"
           href={attentionHref}
-          ariaLabel={attentionCards.length === 1 ? `Open ${attentionCards[0].title}` : "Open automations needing attention"}
+          ariaLabel={onlyAutomationAttention
+            ? `Open ${attentionCards[0].title}`
+            : onlyProviderCategory
+              ? onlyProviderAttention
+                ? `Open provider issue: ${providerAttention[0].title}`
+                : "Open providers needing attention"
+              : "Open items needing attention"}
           icon={attentionCount === 0
             ? <CheckCircle2 className="h-4 w-4" />
             : <CircleAlert className="h-4 w-4" />}
@@ -318,9 +394,18 @@ export function DashboardStatusRow({ feed: automations }: { feed: AutomationsFee
               : "text-warning"}
           metrics={[
             {
-              label: attentionCount === 0 ? "All clear" : attentionCount === 1 ? "Item" : "Items",
-              value: attentionCount ?? "–",
-              detail: attentionCount === 1 ? attentionCards[0].title : undefined,
+              label: "Automations",
+              value: automationAttentionCount ?? "–",
+              detail: attentionCards.length === 1 ? attentionCards[0].title : undefined,
+              href: "/automations?tab=active",
+              ariaLabel: "Open automations needing attention",
+            },
+            {
+              label: "Providers",
+              value: providerAttentionCount ?? "–",
+              detail: providerAttention.length === 1 ? providerAttention[0].title : undefined,
+              href: "/settings/providers",
+              ariaLabel: "Open providers needing attention",
             },
           ]}
         />

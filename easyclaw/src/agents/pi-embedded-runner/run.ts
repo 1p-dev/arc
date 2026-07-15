@@ -324,11 +324,17 @@ export async function runEmbeddedPiAgent(
       let provider = (params.provider ?? DEFAULT_PROVIDER).trim() || DEFAULT_PROVIDER;
       let modelId = (params.model ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
       const agentDir = params.agentDir ?? resolveOpenClawAgentDir();
-      const fallbackConfigured = hasConfiguredModelFallbacks({
-        cfg: params.config,
-        agentId: params.agentId,
-        sessionKey: params.sessionKey,
-      });
+      // An explicit account probe has no outer model-fallback loop, but it must
+      // still take the runner's FailoverError path. Otherwise an assistant-side
+      // provider failure can resolve as an error payload and be mistaken for a
+      // successful probe by a direct caller.
+      const fallbackConfigured =
+        params.authProfileProbe === true ||
+        hasConfiguredModelFallbacks({
+          cfg: params.config,
+          agentId: params.agentId,
+          sessionKey: params.sessionKey,
+        });
       await ensureOpenClawModelsJson(params.config, agentDir);
 
       // Run before_model_resolve hooks early so plugins can override the
@@ -464,11 +470,15 @@ export async function runEmbeddedPiAgent(
       // The cooldown-aware candidate order (available first, cooled last). Used
       // for the retry-cap scale and the all-cooled failover reason; the per-pick
       // account choice goes through `selectAuthProfile` below.
-      const profileCandidates = resolveAuthProfileOrder({
+      const allProfileCandidates = resolveAuthProfileOrder({
         cfg: params.config,
         store: authStore,
         provider,
       });
+      const isIsolatedAuthProfileProbe = Boolean(params.authProfileProbe && preferredProfileId);
+      const profileCandidates = isIsolatedAuthProfileProbe
+        ? [preferredProfileId as string]
+        : allProfileCandidates;
       const hasAuthProfiles = profileCandidates.length > 0;
       // Accounts already tried this run -- `selectAuthProfile` excludes these so a
       // failed/rotated-off account is never re-picked within the same run.
@@ -750,9 +760,10 @@ export async function runEmbeddedPiAgent(
           }) ?? "unknown")
         : null;
       let cooldownProbeAvailable =
-        params.allowTransientCooldownProbe === true &&
-        allCandidatesCooled &&
-        shouldAllowCooldownProbeForReason(unavailableReason);
+        isIsolatedAuthProfileProbe ||
+        (params.allowTransientCooldownProbe === true &&
+          allCandidatesCooled &&
+          shouldAllowCooldownProbeForReason(unavailableReason));
 
       // Surface a one-line notice when a USER pin is passed over because it is
       // cooled (or rotated off mid-run) and a healthy sibling is used instead.
@@ -785,6 +796,27 @@ export async function runEmbeddedPiAgent(
             throwAuthProfileFailover({ allInCooldown: false, error: err });
           }
           return { profileId: undefined, allInCooldown: false, isProbe: false, order: [] };
+        }
+        if (isIsolatedAuthProfileProbe && preferredProfileId) {
+          if (triedProfiles.has(preferredProfileId)) {
+            return null;
+          }
+          try {
+            await applyApiKeyInfo(preferredProfileId);
+            return {
+              profileId: preferredProfileId,
+              allInCooldown: isProfileInCooldown(authStore, preferredProfileId),
+              isProbe: true,
+              order: [preferredProfileId],
+            };
+          } catch (err) {
+            if (err instanceof FailoverError) {
+              throw err;
+            }
+            triedProfiles.add(preferredProfileId);
+            lastSelectError = err;
+            return null;
+          }
         }
         for (;;) {
           const sel = selectAuthProfile({

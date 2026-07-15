@@ -1009,6 +1009,82 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     expect(usageStats["openai:p2"]?.lastUsed).toBe(2);
   });
 
+  it("isolates an explicit account probe while bypassing that account's active disable", async () => {
+    await withTimedAgentWorkspace(async ({ agentDir, workspaceDir, now }) => {
+      await writeAuthStore(agentDir, {
+        usageStats: {
+          "openai:p1": {
+            lastUsed: 1,
+            disabledUntil: now + 60 * 60 * 1000,
+            disabledReason: "billing",
+            failureCounts: { billing: 1 },
+          },
+          "openai:p2": { lastUsed: 2 },
+        },
+      });
+      mockSingleSuccessfulAttempt();
+
+      await runEmbeddedPiAgentInline({
+        sessionId: "probe-openai-test",
+        sessionKey: "agent:test:isolated-account-probe",
+        sessionFile: path.join(workspaceDir, "session.jsonl"),
+        workspaceDir,
+        agentDir,
+        config: makeConfig(),
+        prompt: "hello",
+        provider: "openai",
+        model: "mock-1",
+        authProfileId: "openai:p1",
+        authProfileIdSource: "user",
+        authProfileProbe: true,
+        timeoutMs: 5_000,
+        runId: "run:isolated-account-probe",
+      });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+      const usageStats = await readUsageStats(agentDir);
+      expect(usageStats["openai:p1"]?.disabledUntil).toBeUndefined();
+      expect(usageStats["openai:p1"]?.lastUsed).toBe(now);
+      expect(usageStats["openai:p2"]?.lastUsed).toBe(2);
+    });
+  });
+
+  it("surfaces an isolated account probe failure without rotating to a sibling", async () => {
+    await withTimedAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      mockSingleErrorAttempt({
+        errorMessage: "429 Insufficient balance or no resource package. Please recharge.",
+      });
+
+      await expect(
+        runEmbeddedPiAgentInline({
+          sessionId: "probe-openai-failure",
+          sessionKey: "agent:test:isolated-account-probe-failure",
+          sessionFile: path.join(workspaceDir, "session.jsonl"),
+          workspaceDir,
+          agentDir,
+          config: makeConfig(),
+          prompt: "hello",
+          provider: "openai",
+          model: "mock-1",
+          authProfileId: "openai:p1",
+          authProfileIdSource: "user",
+          authProfileProbe: true,
+          timeoutMs: 5_000,
+          runId: "run:isolated-account-probe-failure",
+        }),
+      ).rejects.toMatchObject({ reason: "billing", profileId: "openai:p1" });
+
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+      const usageStats = await readUsageStats(agentDir);
+      expect(usageStats["openai:p1"]).toMatchObject({
+        disabledReason: "billing",
+        failureCounts: { billing: 1 },
+      });
+      expect(usageStats["openai:p2"]).toEqual({ lastUsed: 2 });
+    });
+  });
+
   it("ignores user-locked profile when provider mismatches", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeAuthStore(agentDir, { includeAnthropic: true });

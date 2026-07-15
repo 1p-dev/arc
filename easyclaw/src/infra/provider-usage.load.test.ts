@@ -173,6 +173,11 @@ describe("provider-usage.load", () => {
       profileId: "anthropic:work",
       accountLabel: "work@acme.io",
       error: "Signed out",
+      issue: {
+        reason: "auth",
+        action: "reconnect",
+        attention: true,
+      },
     });
   });
 

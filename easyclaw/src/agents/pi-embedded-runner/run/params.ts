@@ -109,6 +109,14 @@ export type RunEmbeddedPiAgentParams = {
   model?: string;
   authProfileId?: string;
   authProfileIdSource?: "auto" | "user";
+  /**
+   * Explicit provider/account-health probe. Provider failures always surface
+   * as FailoverError to the direct probe caller. When a profile is selected it
+   * may be tried through an existing cooldown, but sibling-account rotation is
+   * disabled. Internal diagnostic surface only; ordinary user/session pins
+   * remain preferences.
+   */
+  authProfileProbe?: boolean;
   thinkLevel?: ThinkLevel;
   fastMode?: boolean;
   verboseLevel?: VerboseLevel;

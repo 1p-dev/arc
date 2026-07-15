@@ -670,7 +670,9 @@ export function headerChipAlertStateKey(
 ): string | null {
   const states: string[] = [];
   const error = chip.provider?.error?.trim();
-  if (error) states.push(`error:${error}`);
+  const issue = chip.provider?.issue;
+  if (issue) states.push(`issue:${issue.reason}:${issue.title}`);
+  else if (error) states.push(`error:${error}`);
   if (cooled) states.push(`cooldown:${cooled.reason}:${cooled.until}`);
   if (chip.max >= 85) states.push("usage:red");
   return states.length > 0 ? states.join("|") : null;
@@ -757,8 +759,9 @@ function ProviderStatusTab({
 }) {
   const gw = useGateway();
   const providerError = chip.provider?.error?.trim() || null;
+  const providerIssue = chip.provider?.issue;
   const signedOut = providerError === "Signed out";
-  const showAlertNotice = Boolean(providerError || cooled || alertStateKey);
+  const showAlertNotice = Boolean(providerIssue || providerError || cooled || alertStateKey);
   const statusId = providerStatusId(chip);
   const statusUrl = statusId ? providerStatusUrl(statusId) : undefined;
   const panelTitle = providerPanelLabel(chip.provider?.displayName ?? chip.family);
@@ -779,12 +782,20 @@ function ProviderStatusTab({
 
       {showAlertNotice && (
         <div className="mx-3 mb-2 mt-2">
-          {providerError ? (
+          {providerError || providerIssue ? (
             <div className="h-full rounded-md border border-[hsl(var(--destructive)/0.3)] bg-[hsl(var(--destructive)/0.1)] px-2.5 py-2 text-[11px] leading-snug text-[hsl(var(--destructive))]">
               <div className="flex items-start gap-2.5">
                 <X className="h-8 w-8 shrink-0 opacity-90" />
                 <div className="min-w-0">
-                  {signedOut ? (
+                  {providerIssue ? (
+                    <>
+                      <div className="font-medium">{providerIssue.title}</div>
+                      <div>{providerIssue.message}</div>
+                      {providerIssue.detail && (
+                        <div className="mt-0.5 break-words opacity-80">{providerIssue.detail}</div>
+                      )}
+                    </>
+                  ) : signedOut ? (
                     <>
                       <div>Signed out: this account's sign-in has expired.</div>
                       <div>Reconnect it under Settings → Providers to use it again.</div>
@@ -1273,7 +1284,9 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
   if (provider.error && provider.windows.length === 0) {
     return (
       <div className="px-3 py-3">
-        <p className="text-xs text-muted-foreground">{provider.error}</p>
+        <p className="text-xs text-muted-foreground">
+          {provider.issue?.message ?? provider.error}
+        </p>
       </div>
     );
   }

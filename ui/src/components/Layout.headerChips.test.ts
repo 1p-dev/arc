@@ -221,6 +221,27 @@ describe("consolidated header status", () => {
         null,
       ),
     ).toBe("error:Signed out");
+    expect(
+      headerChipAlertStateKey(
+        {
+          ...healthy,
+          provider: claudeSnap({
+            error: "Signed out",
+            windows: [],
+            issue: {
+              reason: "auth",
+              severity: "error",
+              title: "Claude credentials rejected",
+              message: "Reconnect this Claude account.",
+              action: "reconnect",
+              actionLabel: "Reconnect Claude",
+              attention: true,
+            },
+          }),
+        },
+        null,
+      ),
+    ).toBe("issue:auth:Claude credentials rejected");
   });
 
   it("mutes only the matching provider state and clears the mute when that state changes", () => {
