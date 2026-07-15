@@ -51,6 +51,7 @@ import {
   UserImagePart,
 } from "./message-parts";
 import { SmartText, isSystemOriginatedMessage, smartTextComponents } from "./smart-text";
+import { VoiceTranscriptionReveal } from "./VoiceTranscriptionReveal";
 import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAttentionState";
 
 export const UserMessage = memo(function UserMessage() {
@@ -493,11 +494,13 @@ export const UserMessage = memo(function UserMessage() {
       <div
         className="mt-2 bg-card text-foreground rounded-lg px-3.5 py-2 text-base leading-relaxed max-w-[95vw] sm:max-w-[80%] shadow-[0_1px_2px_0_hsl(var(--gray-900)/0.04)] border border-border"
       >
-        {interruptedAt ? (
-          <SmartText text={textContent} />
-        ) : (
-          <MessagePrimitive.Content components={smartTextComponents} />
-        )}
+        <VoiceTranscriptionReveal pending={voiceTranscriptionPending}>
+          {interruptedAt ? (
+            <SmartText text={textContent} />
+          ) : (
+            <MessagePrimitive.Content components={smartTextComponents} />
+          )}
+        </VoiceTranscriptionReveal>
         {audioUrls.map((url, i) => (
           <AudioMessagePart
             key={i}
