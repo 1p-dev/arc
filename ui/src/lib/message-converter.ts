@@ -48,6 +48,8 @@ export type RawChatMessage = {
   isError?: boolean;
   /** Model name used for this assistant message (e.g. "claude-opus-4-6"). */
   model?: string;
+  /** Provider used for this assistant message (e.g. "anthropic", "openai-codex"). */
+  provider?: string;
   /** Token usage for this assistant message. */
   usage?: {
     input?: number;
@@ -211,6 +213,7 @@ export interface SeedMessageMeta {
   messageId?: string;
   transcriptSeqs?: number[];
   model?: string;
+  provider?: string;
   usage?: RawChatMessage["usage"];
   /** Compaction boundary marker, so a seeded `system` row renders the divider
    *  from the first paint instead of popping in on the later fetch. */
@@ -263,6 +266,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   }
   if (msg.role === "assistant") {
     if (typeof msg.model === "string" && msg.model) meta.model = msg.model;
+    if (typeof msg.provider === "string" && msg.provider) meta.provider = msg.provider;
     const rawUsage = msg.usage as Record<string, unknown> | undefined;
     if (rawUsage && typeof rawUsage === "object") {
       const usage: NonNullable<RawChatMessage["usage"]> = {};
@@ -410,8 +414,11 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
       createdAt,
     };
 
-    // Preserve model name and usage for assistant messages
+    // Preserve provider, model name, and usage for assistant messages.
     if (role === "assistant") {
+      if (typeof msg.provider === "string" && msg.provider) {
+        entry.provider = msg.provider;
+      }
       if (typeof msg.model === "string" && msg.model) {
         entry.model = msg.model;
       }
@@ -1234,6 +1241,7 @@ function convertMessage(msg: RawChatMessage, index: number): ThreadMessageLike |
   // assigns "running" to the last message when isRunning is true, which
   // drives the typing indicator.  An explicit status bypasses auto-status.
   const custom: Record<string, unknown> = {};
+  if (msg.provider) custom.provider = msg.provider;
   if (msg.model) custom.model = msg.model;
   if (msg.usage) custom.usage = msg.usage;
   if (msg.teamChat) custom.teamChat = msg.teamChat;
@@ -1334,7 +1342,11 @@ function fingerprint(msg: RawChatMessage): string {
     : msg.interSession
       ? "team:legacy:"
       : "";
+  const provider = msg.provider ?? "";
   const model = msg.model ?? "";
+  const usage = msg.usage
+    ? `${msg.usage.input ?? ""},${msg.usage.output ?? ""},${msg.usage.cacheRead ?? ""},${msg.usage.cacheWrite ?? ""}`
+    : "";
   if (msg.compaction) return `compaction:${msg.compaction.id ?? ts}`;
   let contentSig: string;
   if (typeof msg.content === "string") {
@@ -1363,7 +1375,7 @@ function fingerprint(msg: RawChatMessage): string {
   } else {
     contentSig = "0";
   }
-  return `${role}:${mid}:${ts}:${team}${model}:${contentSig}`;
+  return `${role}:${mid}:${ts}:${team}${provider}/${model}:${usage}:${contentSig}`;
 }
 
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
@@ -1553,15 +1565,34 @@ function mergeConsecutiveAssistant(messages: RawChatMessage[]): RawChatMessage[]
     result[result.length - 1] = {
       ...prev,
       content: [...prevBlocks, ...msgBlocks],
-      // Keep the latest timestamp and model
+      // Keep the latest timestamp/model identity, but aggregate provider usage
+      // across every model call folded into this one cohesive assistant reply.
       createdAt: msg.createdAt ?? prev.createdAt,
+      provider: msg.provider ?? prev.provider,
       model: msg.model ?? prev.model,
+      usage: mergeAssistantUsage(prev.usage, msg.usage),
       transcriptSeqs: [...(prev.transcriptSeqs ?? []), ...(msg.transcriptSeqs ?? [])],
       coveredSeqs: [...(prev.coveredSeqs ?? []), ...(msg.coveredSeqs ?? [])],
     };
   }
 
   return result;
+}
+
+function mergeAssistantUsage(
+  previous: RawChatMessage["usage"],
+  next: RawChatMessage["usage"],
+): RawChatMessage["usage"] {
+  if (!previous) return next;
+  if (!next) return previous;
+
+  const merged: NonNullable<RawChatMessage["usage"]> = {};
+  for (const key of ["input", "output", "cacheRead", "cacheWrite"] as const) {
+    if (previous[key] !== undefined || next[key] !== undefined) {
+      merged[key] = (previous[key] ?? 0) + (next[key] ?? 0);
+    }
+  }
+  return merged;
 }
 
 /**

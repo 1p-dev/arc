@@ -306,12 +306,13 @@ export function AgentRuntimeProvider({
       role: m.role,
       content: m.content,
       createdAt: m.createdAt,
-      // Carry seq / id / model / usage / compaction so the seed paint keys (via
+      // Carry seq / id / provider / model / usage / compaction so the seed paint keys (via
       // transcriptSeqs), footers (via model/usage) and dividers (via compaction)
       // identically to the polled fetch -- collapses the open-time remount,
       // footer pop-in, and compaction-divider flicker.
       messageId: m.id,
       transcriptSeqs: m.transcriptSeqs,
+      provider: m.provider,
       model: m.model,
       usage: m.usage,
       compaction: m.compaction,

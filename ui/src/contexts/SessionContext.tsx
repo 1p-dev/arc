@@ -37,8 +37,9 @@ export interface SessionMessage {
   /** Transcript seq(s) from `__openclaw.seq`. Carried so the seeded first paint
    *  keys messages identically to useChatSync's force-fetch -- no remount. */
   transcriptSeqs?: number[];
-  /** Assistant model + usage, carried so the footer (model label, copy, overflow
+  /** Assistant provider/model + usage, carried so the footer (model label, copy, overflow
    *  menu) renders on the first paint instead of popping in after the fetch. */
+  provider?: string;
   model?: string;
   usage?: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number };
   /** Compaction boundary marker -- carried so a seeded `system` row renders the

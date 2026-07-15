@@ -1150,36 +1150,36 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                       zone renders nothing for models without a controllable
                       effort surface. */}
                   <ComposerModelControlsReveal ready={modelControlsReady}>
-                  <div className="flex items-center shrink-0 min-w-0">
-                    <ModelMenuPopover
-                      currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
-                      onCompactRequest={() => setCompactConfirmOpen(true)}
+                    <div className="flex items-center shrink-0 min-w-0">
+                      <ModelMenuPopover
+                        currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
+                        onCompactRequest={() => setCompactConfirmOpen(true)}
+                      />
+                      {/* Divider lives inside EffortMenu so it renders only when the
+                          effort zone does -- a model with no controllable effort
+                          surface shows the model chip alone, not a dangling
+                          separator. */}
+                      <EffortMenu />
+                    </div>
+                    <ContextUsageIndicator
+                      sessionRow={currentSessionRow}
+                      sessionKey={composerSessionKey}
+                      confirmOpen={compactConfirmOpen}
+                      onConfirmOpenChange={setCompactConfirmOpen}
+                      onCompactRequest={() => {
+                        // Inject the `/compact` slash command into the composer
+                        // and send it. chat.send treats `/compact` as a server-
+                        // side command, acks immediately, and runs the actual
+                        // compaction asynchronously (see useChatSync's
+                        // sendSlashCommand).
+                        aui.composer().setText("/compact");
+                        aui.composer().send();
+                      }}
                     />
-                    {/* Divider lives inside EffortMenu so it renders only when the
-                        effort zone does -- a model with no controllable effort
-                        surface shows the model chip alone, not a dangling
-                        separator. */}
-                    <EffortMenu />
-                  </div>
-                  {!hideAttachments && <ComposerAddAttachmentButton />}
                   </ComposerModelControlsReveal>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <ContextUsageIndicator
-                    sessionRow={currentSessionRow}
-                    sessionKey={composerSessionKey}
-                    confirmOpen={compactConfirmOpen}
-                    onConfirmOpenChange={setCompactConfirmOpen}
-                    onCompactRequest={() => {
-                      // Inject the `/compact` slash command into the composer
-                      // and send it. chat.send treats `/compact` as a server-
-                      // side command, acks immediately, and runs the actual
-                      // compaction asynchronously (see useChatSync's
-                      // sendSlashCommand).
-                      aui.composer().setText("/compact");
-                      aui.composer().send();
-                    }}
-                  />
+                  {!hideAttachments && <ComposerAddAttachmentButton />}
                   <SpeakBackButton
                     enabled={speakBackEnabled}
                     pending={speakBackPending}

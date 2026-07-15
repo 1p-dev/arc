@@ -339,6 +339,39 @@ describe("message-converter in-place updates", () => {
     expect(JSON.stringify(updated[0].content)).toContain("now corrected");
   });
 
+  it("refreshes footer metadata without changing message identity", () => {
+    const original = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "Same answer.",
+        messageId: "metadata-update",
+        transcriptSeqs: [7_015],
+        provider: "anthropic",
+        model: "claude-opus-4-8",
+        usage: { input: 1_000, output: 100 },
+      },
+    ]);
+    const updated = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "Same answer.",
+        messageId: "metadata-update",
+        transcriptSeqs: [7_015],
+        provider: "openrouter",
+        model: "anthropic/claude-opus-4.8",
+        usage: { input: 100, output: 100, cacheRead: 900 },
+      },
+    ]);
+
+    expect(updated[0].id).toBe(original[0].id);
+    expect(updated[0]).not.toBe(original[0]);
+    expect(updated[0].metadata?.custom).toMatchObject({
+      provider: "openrouter",
+      model: "anthropic/claude-opus-4.8",
+      usage: { input: 100, output: 100, cacheRead: 900 },
+    });
+  });
+
   it("does not remount an earlier group when a model boundary and reply arrive", () => {
     const beforeSwap = convertToThreadMessages([
       {
@@ -373,6 +406,62 @@ describe("message-converter in-place updates", () => {
     expect(afterSwap[0].id).toBe(beforeSwap[0].id);
     expect(afterSwap[0]).toBe(beforeSwap[0]);
     expect(afterSwap.map((message) => message.role)).toEqual(["assistant", "system", "assistant"]);
+  });
+});
+
+describe("message-converter assistant footer metadata", () => {
+  it("retains provider and normalises provider cache fields from paged history", () => {
+    const mapped = mapRawChatMessages([
+      {
+        role: "assistant",
+        content: "Cached answer.",
+        provider: "anthropic",
+        model: "claude-opus-4-8",
+        usage: {
+          input: 200,
+          output: 80,
+          cache_read_input_tokens: 1_800,
+          cache_creation_input_tokens: 400,
+        },
+        __openclaw: { seq: 7_030 },
+      },
+    ]);
+
+    expect(mapped[0]).toMatchObject({
+      provider: "anthropic",
+      model: "claude-opus-4-8",
+      usage: { input: 200, output: 80, cacheRead: 1_800, cacheWrite: 400 },
+    });
+  });
+
+  it("aggregates usage across model calls folded into one assistant reply", () => {
+    const converted = convertToThreadMessages([
+      {
+        role: "assistant",
+        content: "First call.",
+        provider: "anthropic",
+        model: "claude-sonnet-4-5",
+        usage: { input: 1_000, output: 100, cacheRead: 2_000 },
+        messageId: "call-one",
+        transcriptSeqs: [7_031],
+      },
+      {
+        role: "assistant",
+        content: "Second call.",
+        provider: "openrouter",
+        model: "anthropic/claude-opus-4.8",
+        usage: { input: 200, output: 300, cacheRead: 4_000, cacheWrite: 500 },
+        messageId: "call-two",
+        transcriptSeqs: [7_032],
+      },
+    ]);
+
+    expect(converted).toHaveLength(1);
+    expect(converted[0].metadata?.custom).toMatchObject({
+      provider: "openrouter",
+      model: "anthropic/claude-opus-4.8",
+      usage: { input: 1_200, output: 400, cacheRead: 6_000, cacheWrite: 500 },
+    });
   });
 });
 

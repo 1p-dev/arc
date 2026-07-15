@@ -35,7 +35,10 @@ import { SmartText } from "./smart-text";
 import { isA2AControlMessage } from "./a2a-control";
 import { ArtifactStreamingIndicator } from "./disclosure";
 import { EasyLoader } from "@/components/EasyLoader";
-import { formatModelLabel } from "./utils";
+import {
+  AssistantMessageFooterMetadata,
+  type AssistantMessageUsage,
+} from "./AssistantMessageFooterMetadata";
 
 function useMessageSegments(message: MessageState) {
   const threadIsRunning = useAuiState((s) => s.thread.isRunning);
@@ -235,7 +238,8 @@ export const AssistantMessage = memo(function AssistantMessage() {
         .trim()
     : "";
   const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
-  const msgUsage = customMeta?.usage as { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined;
+  const msgProvider = typeof customMeta?.provider === "string" ? customMeta.provider : undefined;
+  const msgUsage = customMeta?.usage as AssistantMessageUsage | undefined;
 
   const lastSegment = segments[segments.length - 1];
   const lastActivityHasRunningPart =
@@ -395,7 +399,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
         {/* Footer slot -- a fixed-height box reserved from the moment the
             bubble mounts, holding everything that comes and goes at the end
             of a message: the thinking equalizer while this message is the
-            running tail, the time+model row once it settles. The two are
+            running tail, the time+model+usage row once it settles. The two are
             absolute layers that cross-fade INSIDE the box; nothing here may
             add or remove height, because the thread is bottom-pinned and any
             footer resize bounces the whole chat above it. */}
@@ -410,9 +414,13 @@ export const AssistantMessage = memo(function AssistantMessage() {
                 order (the axe aria-hidden-focus violation). */}
             {!isRunning && (
               <>
-                <span className="text-xs text-muted-foreground">
+                <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
                   <MessageTime date={message.createdAt} />
-                  {msgModel ? ` · ${formatModelLabel(msgModel)}` : null}
+                  <AssistantMessageFooterMetadata
+                    model={msgModel}
+                    provider={msgProvider}
+                    usage={msgUsage}
+                  />
                 </span>
                 <MessageCopyButton text={extractMessageText(message.content)} />
                 <MessageOverflowMenu />
