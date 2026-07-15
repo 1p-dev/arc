@@ -22,7 +22,6 @@ import { Composer } from "./composer";
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
 import { SystemMessage } from "./SystemMessage";
-import { StableThreadMessages } from "./StableThreadMessages";
 import {
   attachThreadNavigationGestureForwarding,
   deriveThreadNavigationVisibility,
@@ -55,11 +54,6 @@ function withBounceIn(Comp: ComponentType): ComponentType {
 }
 const BounceUserMessage = withBounceIn(UserMessage);
 const BounceAssistantMessage = withBounceIn(AssistantMessage);
-const THREAD_MESSAGE_COMPONENTS = {
-  UserMessage: BounceUserMessage,
-  AssistantMessage: BounceAssistantMessage,
-  SystemMessage,
-};
 
 // How close to the bottom (in px) keeps the thread auto-following new content.
 // assistant-ui's own autoScroll only re-pins within 1px of the bottom (far too
@@ -921,7 +915,13 @@ const Thread = ({
         <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "opacity-0"))}>
 
         <LoadOlderSentinel loadOlder={anchoredLoadOlder} rootRef={viewportRef} enabled={hasOlder && sentinelArmed} />
-        <StableThreadMessages components={THREAD_MESSAGE_COMPONENTS} />
+        <ThreadPrimitive.Messages
+          components={{
+            UserMessage: BounceUserMessage,
+            AssistantMessage: BounceAssistantMessage,
+            SystemMessage,
+          }}
+        />
         {!compact && !sidebarHidden && <div className="shrink-0" style={{ height: voiceMode ? 90 : 16, transition: "height 400ms ease-in-out" }} />}
         </div>
         </ThreadPrimitive.Viewport>
