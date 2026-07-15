@@ -53,7 +53,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   streamingChunkSec: 5,
   vadEnabled: false,
   vadThreshold: 0.05,
-  autoSubmitEnabled: false,
+  autoSubmitEnabled: true,
 };
 
 // Anthropic model IDs that used to ship without a date suffix. The catalogue
