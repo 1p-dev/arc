@@ -1,7 +1,7 @@
 /** Compact recorder row that replaces the composer's normal bottom controls. */
 
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowUp, Loader2, Pause, Play, Square } from "lucide-react";
+import { ArrowUp, Loader2, Pause, Play, Trash2 } from "lucide-react";
 import type { AudioRecorderState, AudioRecorderControls } from "@/hooks/useAudioRecorder";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -220,14 +220,14 @@ export function AudioRecorder({
                 className={cn(recorderActionClass, "text-destructive hover:bg-destructive/10")}
                 aria-label="Cancel recording"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                <Trash2 className="h-3.5 w-3.5" data-testid="cancel-recording-icon" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="top" arrow className="p-3">
               <ComposerActionTooltipPanel
-                icon={<Square className="h-3.5 w-3.5 fill-current" />}
+                icon={<Trash2 className="h-3.5 w-3.5" />}
                 title="Cancel recording"
-                description="Discard this voice note and return to the message input."
+                description="Stop this recording and delete the audio captured so far."
               />
             </TooltipContent>
           </Tooltip>
@@ -253,7 +253,7 @@ export function AudioRecorder({
                 >
                   {isPaused
                     ? <Play className="h-4 w-4 fill-current" />
-                    : <Pause className="h-4 w-4" />}
+                    : <Pause className="h-4 w-4 fill-current" />}
                 </span>
                 <span className={cn(
                   "overflow-hidden whitespace-nowrap text-xs font-semibold transition-[max-width,margin,transform,opacity] duration-200 motion-reduce:transition-none",
@@ -272,7 +272,7 @@ export function AudioRecorder({
               <ComposerActionTooltipPanel
                 icon={isPaused
                   ? <Play className="h-4 w-4 fill-current" />
-                  : <Pause className="h-4 w-4" />}
+                  : <Pause className="h-4 w-4 fill-current" />}
                 title={isPaused ? "Resume recording" : "Pause recording"}
                 description={isPaused
                   ? "Continue recording without losing the audio already captured."
@@ -284,7 +284,7 @@ export function AudioRecorder({
 
         <div className={cn(
           "flex min-w-0 flex-1 items-center gap-1 px-0",
-          !isPaused && "sm:gap-2 sm:px-2",
+          !isPaused && "sm:gap-2 sm:pl-1 sm:pr-2",
         )}>
           {state.phase === "warming" ? (
             <span

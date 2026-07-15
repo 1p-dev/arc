@@ -125,7 +125,7 @@ describe("AudioRecorder mode controls", () => {
     expect(onAutoSubmitSensitivityChange).toHaveBeenCalledWith("quick");
   });
 
-  it("keeps a compact cancel action available while the microphone warms up", () => {
+  it("keeps a compact destructive cancel action available while the microphone warms up", async () => {
     const recorderControls = controls();
     const onCancel = vi.fn();
 
@@ -153,7 +153,16 @@ describe("AudioRecorder mode controls", () => {
     expect(screen.getByRole("button", { name: "Send recording" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Pause recording" })).toBeDisabled();
     expect(screen.getByTestId("recorder-activity-indicator")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel recording" }));
+    const cancel = screen.getByRole("button", { name: "Cancel recording" });
+    expect(within(cancel).getByTestId("cancel-recording-icon")).toBeInTheDocument();
+
+    fireEvent.focus(cancel);
+    await waitFor(() => {
+      expect(screen.getAllByText(/stop this recording and delete the audio captured so far/i).length)
+        .toBeGreaterThan(0);
+    });
+
+    fireEvent.click(cancel);
     expect(recorderControls.cancel).toHaveBeenCalledOnce();
     expect(onCancel).toHaveBeenCalledOnce();
   });
