@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { deriveSessionTotalTokens, hasNonzeroUsage, normalizeUsage } from "./usage.js";
+import {
+  derivePromptTokens,
+  deriveSessionTotalTokens,
+  hasNonzeroUsage,
+  normalizeUsage,
+} from "./usage.js";
 
 describe("normalizeUsage", () => {
   it("normalizes Anthropic-style snake_case usage", () => {
@@ -32,6 +37,62 @@ describe("normalizeUsage", () => {
       cacheWrite: undefined,
       total: 1110,
     });
+  });
+
+  it("normalizes OpenAI cached read and write token details", () => {
+    const usage = normalizeUsage({
+      input_tokens: 1250,
+      output_tokens: 75,
+      total_tokens: 1325,
+      input_tokens_details: {
+        cached_tokens: 1000,
+        cache_write_tokens: 200,
+      },
+    });
+    expect(usage).toEqual({
+      input: 50,
+      output: 75,
+      cacheRead: 1000,
+      cacheWrite: 200,
+      total: 1325,
+    });
+    expect(derivePromptTokens(usage)).toBe(1250);
+  });
+
+  it("normalizes OpenAI prompt token details without double-counting the cache", () => {
+    const usage = normalizeUsage({
+      prompt_tokens: 900,
+      completion_tokens: 50,
+      prompt_tokens_details: {
+        cached_tokens: 700,
+      },
+    });
+    expect(usage).toEqual({
+      input: 200,
+      output: 50,
+      cacheRead: 700,
+      cacheWrite: undefined,
+      total: undefined,
+    });
+    expect(derivePromptTokens(usage)).toBe(900);
+  });
+
+  it("does not subtract cache buckets from Pi's already-exclusive flat input", () => {
+    const usage = normalizeUsage({
+      input: 50,
+      output: 75,
+      cacheRead: 1000,
+      cacheWrite: 200,
+      total: 1325,
+    });
+    expect(usage).toEqual({
+      input: 50,
+      output: 75,
+      cacheRead: 1000,
+      cacheWrite: 200,
+      total: 1325,
+    });
+    expect(derivePromptTokens(usage)).toBe(1250);
   });
 
   it("returns undefined for empty usage objects", () => {

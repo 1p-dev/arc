@@ -41,6 +41,7 @@ import {
   type InputItem,
   type OpenAIResponsesAssistantPhase,
   type OpenAIWebSocketManagerOptions,
+  type PromptCacheOptions,
   type ResponseObject,
 } from "./openai-ws-connection.js";
 import { log } from "./pi-embedded-runner/logger.js";
@@ -579,14 +580,22 @@ export function buildAssistantMessageFromResponse(
 
   const hasToolCalls = content.some((c) => c.type === "toolCall");
   const stopReason: StopReason = hasToolCalls ? "toolUse" : "stop";
+  const cacheRead = response.usage?.input_tokens_details?.cached_tokens ?? 0;
+  const cacheWrite =
+    response.usage?.input_tokens_details?.cache_write_tokens ??
+    response.usage?.cache_write_tokens ??
+    0;
+  const input = Math.max(0, (response.usage?.input_tokens ?? 0) - cacheRead - cacheWrite);
 
   const message = buildAssistantMessage({
     model: modelInfo,
     content,
     stopReason,
     usage: buildUsageWithNoCost({
-      input: response.usage?.input_tokens ?? 0,
+      input,
       output: response.usage?.output_tokens ?? 0,
+      cacheRead,
+      cacheWrite,
       totalTokens: response.usage?.total_tokens ?? 0,
     }),
   });
@@ -618,6 +627,111 @@ function resolveWsTransport(options: Parameters<StreamFn>[2]): WsTransport {
 }
 
 type WsOptions = Parameters<StreamFn>[2] & { openaiWsWarmup?: unknown; signal?: AbortSignal };
+type PromptCacheRetention = "none" | "short" | "long";
+
+function resolvePromptCacheRetention(options: Parameters<StreamFn>[2]): PromptCacheRetention {
+  const configured = (options as WsOptions | undefined)?.cacheRetention;
+  if (configured === "none" || configured === "short" || configured === "long") {
+    return configured;
+  }
+  return process.env.PI_CACHE_RETENTION === "long" ? "long" : "short";
+}
+
+function supportsCurrentPromptCacheApi(modelId: string): boolean {
+  const match = /^gpt-(\d+)(?:\.(\d+))?(?:-|$)/i.exec(modelId);
+  if (!match) {
+    return false;
+  }
+  const major = Number(match[1]);
+  const minor = Number(match[2] ?? 0);
+  return major > 5 || (major === 5 && minor >= 6);
+}
+
+function addStablePromptCacheBreakpoint(inputItems: InputItem[]): InputItem[] {
+  for (let itemIndex = 0; itemIndex < inputItems.length; itemIndex++) {
+    const item = inputItems[itemIndex];
+    if (
+      item.type !== "message" ||
+      (item.role !== "system" && item.role !== "developer" && item.role !== "user")
+    ) {
+      continue;
+    }
+
+    if (typeof item.content === "string") {
+      if (item.content.length === 0) {
+        continue;
+      }
+      const nextItems = [...inputItems];
+      nextItems[itemIndex] = {
+        ...item,
+        content: [
+          {
+            type: "input_text",
+            text: item.content,
+            prompt_cache_breakpoint: { mode: "explicit" },
+          },
+        ],
+      };
+      return nextItems;
+    }
+
+    for (let partIndex = item.content.length - 1; partIndex >= 0; partIndex--) {
+      const part = item.content[partIndex];
+      if (part.type !== "input_text" && part.type !== "input_image") {
+        continue;
+      }
+      const nextContent = [...item.content];
+      nextContent[partIndex] = {
+        ...part,
+        prompt_cache_breakpoint: { mode: "explicit" },
+      };
+      const nextItems = [...inputItems];
+      nextItems[itemIndex] = { ...item, content: nextContent };
+      return nextItems;
+    }
+  }
+  return inputItems;
+}
+
+function applyPromptCachePolicy(params: {
+  inputItems: InputItem[];
+  modelId: string;
+  sessionId: string;
+  retention: PromptCacheRetention;
+}): { inputItems: InputItem[]; payloadFields: Record<string, unknown> } {
+  if (supportsCurrentPromptCacheApi(params.modelId)) {
+    if (params.retention === "none") {
+      return {
+        inputItems: params.inputItems,
+        payloadFields: {
+          prompt_cache_options: { mode: "explicit" } satisfies PromptCacheOptions,
+        },
+      };
+    }
+    return {
+      inputItems: addStablePromptCacheBreakpoint(params.inputItems),
+      payloadFields: {
+        prompt_cache_key: params.sessionId,
+        prompt_cache_options: {
+          mode: "implicit",
+          ttl: "30m",
+        } satisfies PromptCacheOptions,
+        ...(params.retention === "long" ? { prompt_cache_retention: "24h" } : {}),
+      },
+    };
+  }
+
+  if (params.retention === "none") {
+    return { inputItems: params.inputItems, payloadFields: {} };
+  }
+  return {
+    inputItems: params.inputItems,
+    payloadFields: {
+      prompt_cache_key: params.sessionId,
+      ...(params.retention === "long" ? { prompt_cache_retention: "24h" } : {}),
+    },
+  };
+}
 
 function resolveWsWarmup(options: Parameters<StreamFn>[2]): boolean {
   const warmup = (options as WsOptions | undefined)?.openaiWsWarmup;
@@ -880,18 +994,25 @@ export function createOpenAIWebSocketStreamFn(
       // fields such as `store` with a 400 error.  Fixes #39086.
       const supportsStore = (model as { compat?: { supportsStore?: boolean } }).compat
         ?.supportsStore;
+      const promptCache = applyPromptCachePolicy({
+        inputItems,
+        modelId: model.id,
+        sessionId,
+        retention: resolvePromptCacheRetention(options),
+      });
 
       const payload: Record<string, unknown> = {
         type: "response.create",
         model: model.id,
         ...(supportsStore !== false ? { store: false } : {}),
-        input: inputItems,
+        input: promptCache.inputItems,
         instructions: context.systemPrompt ?? undefined,
         tools: tools.length > 0 ? tools : undefined,
         ...(prevResponseId ? { previous_response_id: prevResponseId } : {}),
+        ...promptCache.payloadFields,
         ...extraParams,
       };
-      const nextPayload = options?.onPayload?.(payload, model);
+      const nextPayload = await options?.onPayload?.(payload, model);
       const requestPayload = (nextPayload ?? payload) as Parameters<
         OpenAIWebSocketManager["send"]
       >[0];

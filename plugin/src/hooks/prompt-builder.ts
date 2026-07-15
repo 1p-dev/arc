@@ -574,8 +574,7 @@ export function installPromptBuilderHook(api: OpenClawPluginApi): void {
       // email, ...) or falls back to the source bucket so the field is never empty.
       const channel = gatewayChannel ?? promptSource;
       const tz = process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-      const now = new Date().toISOString();
-      return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\` | tz=\`${tz}\` | now=\`${now}\``;
+      return `## Runtime\nname=\`${agentFriendlyName}\` | agent=\`${agentId}\` | ws=\`${workspaceDir}\` | source=\`${promptSource}\` | channel=\`${channel}\` | tz=\`${tz}\``;
     })();
 
     // Whether to build a complete custom systemPrompt (the new default) or

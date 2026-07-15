@@ -1,5 +1,5 @@
 import type { StreamFn } from "@mariozechner/pi-agent-core";
-import { streamSimple } from "@mariozechner/pi-ai";
+import { streamSimple, type CacheRetention } from "@mariozechner/pi-ai";
 import type { ThinkLevel } from "../../auto-reply/thinking.js";
 import { resolveProviderAttributionHeaders } from "../provider-attribution.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
@@ -73,6 +73,30 @@ function markLastEntryEphemeral(arr: unknown[]): void {
   }
 }
 
+function appendBedrockToolsCachePoint(arr: unknown[], cacheRetention?: CacheRetention): void {
+  if (arr.length === 0 || cacheRetention === "none") {
+    return;
+  }
+  const last = arr[arr.length - 1];
+  if (last && typeof last === "object" && "cachePoint" in last) {
+    return;
+  }
+  arr.push({
+    cachePoint: {
+      type: "default",
+      ...(cacheRetention === "long" ? { ttl: "1h" } : {}),
+    },
+  });
+}
+
+function applyOpenRouterSessionId(payload: unknown, sessionId?: string): void {
+  const normalizedSessionId = sessionId?.trim();
+  if (!normalizedSessionId || !payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return;
+  }
+  (payload as Record<string, unknown>).session_id = normalizedSessionId;
+}
+
 export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
@@ -118,8 +142,8 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
 }
 
 // Anthropic-family detection for the tools-only cache wrapper. Direct
-// Anthropic + Vertex + Bedrock all use the same cache_control schema on
-// tool definitions, so one wrapper covers them.
+// Anthropic and Vertex use cache_control on a tool definition. Bedrock
+// Converse uses a separate cachePoint entry in toolConfig.tools.
 function isDirectAnthropicFamily(provider: string, modelId: string): boolean {
   const p = provider.toLowerCase();
   const id = modelId.toLowerCase();
@@ -136,8 +160,8 @@ function isDirectAnthropicFamily(provider: string, modelId: string): boolean {
 // and the last user message automatically (via the cacheRetention option
 // we set in extra-params), but its `convertTools()` does NOT add
 // cache_control to the tool schema. That leaves ~5-8 KB of stable prefix
-// uncached on every turn. This wrapper plugs the gap for direct Anthropic
-// (and Vertex / Bedrock variants).
+// uncached on every turn. This wrapper plugs the gap using each provider's
+// native payload shape.
 export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
@@ -152,9 +176,20 @@ export function createAnthropicToolsCacheWrapper(baseStreamFn: StreamFn | undefi
     return underlying(model, context, {
       ...options,
       onPayload: (payload) => {
-        const tools = (payload as Record<string, unknown>)?.tools;
-        if (Array.isArray(tools)) {
-          markLastEntryEphemeral(tools);
+        const payloadObj = payload as Record<string, unknown>;
+        if (model.provider.toLowerCase() === "amazon-bedrock") {
+          const toolConfig = payloadObj?.toolConfig;
+          if (toolConfig && typeof toolConfig === "object" && !Array.isArray(toolConfig)) {
+            const tools = (toolConfig as Record<string, unknown>).tools;
+            if (Array.isArray(tools)) {
+              appendBedrockToolsCachePoint(tools, options?.cacheRetention);
+            }
+          }
+        } else {
+          const tools = payloadObj?.tools;
+          if (Array.isArray(tools)) {
+            markLastEntryEphemeral(tools);
+          }
         }
         return originalOnPayload?.(payload, model);
       },
@@ -178,6 +213,7 @@ export function createOpenRouterWrapper(
       },
       onPayload: (payload) => {
         normalizeProxyReasoningPayload(payload, thinkingLevel);
+        applyOpenRouterSessionId(payload, options?.sessionId);
         return onPayload?.(payload, model);
       },
     });

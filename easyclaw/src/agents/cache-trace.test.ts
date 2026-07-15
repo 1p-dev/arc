@@ -1,8 +1,14 @@
 import crypto from "node:crypto";
-import { describe, expect, it } from "vitest";
+import type { StreamFn } from "@mariozechner/pi-agent-core";
+import { createAssistantMessageEventStream } from "@mariozechner/pi-ai";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OpenClawConfig } from "../config/config.js";
 import { resolveUserPath } from "../utils.js";
 import { createCacheTrace } from "./cache-trace.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("createCacheTrace", () => {
   it("returns null when diagnostics cache tracing is disabled", () => {
@@ -226,5 +232,127 @@ describe("createCacheTrace", () => {
     const event = JSON.parse(lines[0]?.trim() ?? "{}") as Record<string, unknown>;
     expect(event.messageCount).toBe(1);
     expect(event.messageFingerprints).toHaveLength(1);
+  });
+
+  it("records per-call cache metrics, prompt digests, TTFT, and history-change flags", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-07-15T12:00:00.000Z"));
+    const lines: string[] = [];
+    const upstream = createAssistantMessageEventStream();
+    const baseStreamFn: StreamFn = () => upstream;
+    const trace = createCacheTrace({
+      cfg: {
+        diagnostics: {
+          cacheTrace: {
+            enabled: true,
+            includeMessages: false,
+            includePrompt: false,
+            includeSystem: false,
+          },
+        },
+      } as OpenClawConfig,
+      env: {},
+      provider: "openai",
+      modelId: "gpt-test",
+      writer: {
+        filePath: "memory",
+        write: (line) => lines.push(line),
+      },
+    });
+
+    trace?.recordStage("session:loaded", {
+      messages: [
+        {
+          role: "user",
+          content: "mode changed",
+          openclawSystem: {
+            type: "mode-change",
+            data: { source: "conversation-mode", mode: "research" },
+          },
+        },
+        { role: "user", content: "Continue after changing mode" },
+      ] as unknown as [],
+    });
+
+    const wrapped = trace?.wrapStreamFn(baseStreamFn) ?? baseStreamFn;
+    const stream = await wrapped(
+      {
+        id: "gpt-test",
+        provider: "openai",
+        api: "openai-responses",
+      } as Parameters<StreamFn>[0],
+      {
+        systemPrompt: "stable system",
+        tools: [{ name: "read", description: "Read a file" }],
+        messages: [{ role: "compactionSummary", content: "Earlier context" }],
+      } as unknown as Parameters<StreamFn>[1],
+      { sessionId: "session-1" },
+    );
+
+    const collected = (async () => {
+      for await (const _event of stream) {
+        // Consume the wrapped stream so its diagnostic iterator sees each event.
+      }
+    })();
+    upstream.push({ type: "start", partial: {} } as never);
+    vi.setSystemTime(new Date("2026-07-15T12:00:00.042Z"));
+    upstream.push({ type: "text_start", contentIndex: 0, partial: {} } as never);
+    const message = {
+      role: "assistant",
+      content: [],
+      api: "openai-responses",
+      provider: "openai",
+      model: "gpt-test",
+      usage: {
+        input: 100,
+        output: 10,
+        cacheRead: 900,
+        cacheWrite: 50,
+        totalTokens: 1_060,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "stop",
+      timestamp: Date.now(),
+    };
+    upstream.push({ type: "done", reason: "stop", message } as never);
+    upstream.end(message as never);
+    await collected;
+    trace?.recordStage("session:after", {
+      messages: [{ role: "compactionSummary", content: "Earlier context" }] as unknown as [],
+      compactionCount: 1,
+    });
+
+    const events = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
+    const context = events.find((event) => event.stage === "stream:context");
+    const result = events.find((event) => event.stage === "stream:result");
+    const after = events.find((event) => event.stage === "session:after");
+
+    expect(context).toMatchObject({
+      call: 1,
+      modeTransition: true,
+      compactionBoundary: true,
+    });
+    expect(context?.systemDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(context?.toolsDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect(result).toMatchObject({
+      call: 1,
+      model: {
+        id: "gpt-test",
+        provider: "openai",
+        api: "openai-responses",
+      },
+      inputTokens: 100,
+      promptTokens: 1_050,
+      cacheReadTokens: 900,
+      cacheWriteTokens: 50,
+      cacheHitRatio: 900 / 1_050,
+      ttftMs: 42,
+      modeTransition: true,
+      compactionBoundary: true,
+    });
+    expect(after).toMatchObject({
+      compactionBoundary: true,
+      compactionCount: 1,
+    });
   });
 });

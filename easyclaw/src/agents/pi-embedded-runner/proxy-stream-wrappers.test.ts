@@ -40,6 +40,53 @@ describe("proxy stream wrappers", () => {
     ]);
   });
 
+  it("adds the stream session ID to OpenRouter payloads", () => {
+    let observed: unknown;
+    const baseStreamFn: StreamFn = (_model, _context, options) => {
+      options?.onPayload?.({ messages: [] }, {} as Model<"openai-completions">);
+      return createAssistantMessageEventStream();
+    };
+
+    const wrapped = createOpenRouterWrapper(baseStreamFn);
+    const model = {
+      api: "openai-completions",
+      provider: "openrouter",
+      id: "openrouter/auto",
+    } as Model<"openai-completions">;
+
+    void wrapped(
+      model,
+      { messages: [] },
+      {
+        sessionId: " session-123 ",
+        onPayload: (payload) => {
+          observed = payload;
+        },
+      },
+    );
+
+    expect(observed).toEqual({ messages: [], session_id: "session-123" });
+  });
+
+  it("does not invent an OpenRouter session ID when stream options omit it", () => {
+    let observed: unknown;
+    const baseStreamFn: StreamFn = (_model, _context, options) => {
+      options?.onPayload?.({ messages: [] }, {} as Model<"openai-completions">);
+      return createAssistantMessageEventStream();
+    };
+
+    const wrapped = createOpenRouterWrapper(baseStreamFn);
+    const model = {
+      api: "openai-completions",
+      provider: "openrouter",
+      id: "openrouter/auto",
+    } as Model<"openai-completions">;
+
+    void wrapped(model, { messages: [] }, { onPayload: (payload) => (observed = payload) });
+
+    expect(observed).toEqual({ messages: [] });
+  });
+
   describe("cache_control on tool definitions", () => {
     it("marks last tool ephemeral for OpenRouter Anthropic models", () => {
       const baseStreamFn: StreamFn = (_model, _context, options) => {
@@ -107,6 +154,114 @@ describe("proxy stream wrappers", () => {
       const payload = observed as { tools?: Array<{ cache_control?: { type: string } }> };
       expect(payload.tools?.[0].cache_control).toBeUndefined();
       expect(payload.tools?.[1].cache_control).toEqual({ type: "ephemeral" });
+    });
+
+    it("appends a native cache point after Bedrock Claude tool definitions", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          {
+            toolConfig: {
+              tools: [{ toolSpec: { name: "tool_a" } }, { toolSpec: { name: "tool_b" } }],
+            },
+          },
+          {} as Model<"bedrock-converse-stream">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "bedrock-converse-stream",
+        provider: "amazon-bedrock",
+        id: "anthropic.claude-sonnet-4-5-v1:0",
+      } as Model<"bedrock-converse-stream">;
+      let observed: unknown;
+      void wrapped(
+        model,
+        { messages: [] },
+        {
+          onPayload: (payload) => {
+            observed = payload;
+          },
+        },
+      );
+
+      const payload = observed as {
+        toolConfig?: { tools?: Array<Record<string, unknown>> };
+      };
+      expect(payload.toolConfig?.tools).toEqual([
+        { toolSpec: { name: "tool_a" } },
+        { toolSpec: { name: "tool_b" } },
+        { cachePoint: { type: "default" } },
+      ]);
+    });
+
+    it("uses the one-hour Bedrock tool cache point for long retention", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          { toolConfig: { tools: [{ toolSpec: { name: "tool_a" } }] } },
+          {} as Model<"bedrock-converse-stream">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "bedrock-converse-stream",
+        provider: "amazon-bedrock",
+        id: "anthropic.claude-sonnet-4-5-v1:0",
+      } as Model<"bedrock-converse-stream">;
+      let observed: unknown;
+      void wrapped(
+        model,
+        { messages: [] },
+        {
+          cacheRetention: "long",
+          onPayload: (payload) => {
+            observed = payload;
+          },
+        },
+      );
+
+      const payload = observed as {
+        toolConfig?: { tools?: Array<Record<string, unknown>> };
+      };
+      expect(payload.toolConfig?.tools?.at(-1)).toEqual({
+        cachePoint: { type: "default", ttl: "1h" },
+      });
+    });
+
+    it("does not add a Bedrock tool cache point when caching is disabled", () => {
+      const baseStreamFn: StreamFn = (_model, _context, options) => {
+        options?.onPayload?.(
+          { toolConfig: { tools: [{ toolSpec: { name: "tool_a" } }] } },
+          {} as Model<"bedrock-converse-stream">,
+        );
+        return createAssistantMessageEventStream();
+      };
+
+      const wrapped = createAnthropicToolsCacheWrapper(baseStreamFn);
+      const model = {
+        api: "bedrock-converse-stream",
+        provider: "amazon-bedrock",
+        id: "anthropic.claude-sonnet-4-5-v1:0",
+      } as Model<"bedrock-converse-stream">;
+      let observed: unknown;
+      void wrapped(
+        model,
+        { messages: [] },
+        {
+          cacheRetention: "none",
+          onPayload: (payload) => {
+            observed = payload;
+          },
+        },
+      );
+
+      const payload = observed as {
+        toolConfig?: { tools?: Array<Record<string, unknown>> };
+      };
+      expect(payload.toolConfig?.tools).toEqual([{ toolSpec: { name: "tool_a" } }]);
     });
 
     it("is a no-op for non-Anthropic providers (e.g. OpenAI direct)", () => {

@@ -17,8 +17,9 @@ export type UsageLike = {
   cache_creation_input_tokens?: number;
   // Moonshot/Kimi uses cached_tokens for cache read count (explicit caching API).
   cached_tokens?: number;
-  // Kimi K2 uses prompt_tokens_details.cached_tokens for automatic prefix caching.
-  prompt_tokens_details?: { cached_tokens?: number };
+  // OpenAI-compatible providers expose automatic prefix caching in token-detail objects.
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+  input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
   // Some agents/logs emit alternate naming.
   totalTokens?: number;
   total_tokens?: number;
@@ -90,13 +91,31 @@ export function normalizeUsage(raw?: UsageLike | null): NormalizedUsage | undefi
     return undefined;
   }
 
-  // Some providers (pi-ai OpenAI-format) pre-subtract cached_tokens from
-  // prompt_tokens upstream.  When cached_tokens > prompt_tokens the result is
-  // negative, which is nonsensical.  Clamp to 0.
   const rawInput = asFiniteNumber(
     raw.input ?? raw.inputTokens ?? raw.input_tokens ?? raw.promptTokens ?? raw.prompt_tokens,
   );
-  const input = rawInput !== undefined && rawInput < 0 ? 0 : rawInput;
+  // Raw OpenAI Responses and Chat Completions usage reports input/prompt tokens
+  // inclusively. Normalise those nested-detail shapes into mutually exclusive
+  // input, cache-read and cache-write buckets. Pi's flat input/inputTokens shape
+  // is already exclusive, so it must not be adjusted again.
+  const openAiInputDetails =
+    raw.input === undefined && raw.inputTokens === undefined && raw.input_tokens !== undefined
+      ? raw.input_tokens_details
+      : raw.input === undefined &&
+          raw.inputTokens === undefined &&
+          raw.input_tokens === undefined &&
+          raw.promptTokens === undefined &&
+          raw.prompt_tokens !== undefined
+        ? raw.prompt_tokens_details
+        : undefined;
+  const inclusiveCacheRead = asFiniteNumber(openAiInputDetails?.cached_tokens) ?? 0;
+  const inclusiveCacheWrite = asFiniteNumber(openAiInputDetails?.cache_write_tokens) ?? 0;
+  // Some providers pre-subtract cache tokens upstream and can produce a
+  // negative remainder. Clamp all normalised input values to zero.
+  const input =
+    rawInput === undefined
+      ? undefined
+      : Math.max(0, rawInput - inclusiveCacheRead - inclusiveCacheWrite);
   const output = asFiniteNumber(
     raw.output ??
       raw.outputTokens ??
@@ -109,10 +128,15 @@ export function normalizeUsage(raw?: UsageLike | null): NormalizedUsage | undefi
       raw.cache_read ??
       raw.cache_read_input_tokens ??
       raw.cached_tokens ??
-      raw.prompt_tokens_details?.cached_tokens,
+      raw.prompt_tokens_details?.cached_tokens ??
+      raw.input_tokens_details?.cached_tokens,
   );
   const cacheWrite = asFiniteNumber(
-    raw.cacheWrite ?? raw.cache_write ?? raw.cache_creation_input_tokens,
+    raw.cacheWrite ??
+      raw.cache_write ??
+      raw.cache_creation_input_tokens ??
+      raw.prompt_tokens_details?.cache_write_tokens ??
+      raw.input_tokens_details?.cache_write_tokens,
   );
   const total = asFiniteNumber(raw.total ?? raw.totalTokens ?? raw.total_tokens);
 

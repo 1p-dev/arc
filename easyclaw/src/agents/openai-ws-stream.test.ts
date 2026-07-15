@@ -651,6 +651,27 @@ describe("buildAssistantMessageFromResponse", () => {
     expect(msg.usage.totalTokens).toBe(150);
   });
 
+  it("separates cached reads and writes from uncached input usage", () => {
+    const response = makeResponseObject("resp_cache_usage", "Hello");
+    response.usage = {
+      input_tokens: 200,
+      output_tokens: 20,
+      total_tokens: 220,
+      input_tokens_details: {
+        cached_tokens: 80,
+        cache_write_tokens: 40,
+      },
+    };
+    const msg = buildAssistantMessageFromResponse(response, modelInfo);
+    expect(msg.usage).toMatchObject({
+      input: 80,
+      output: 20,
+      cacheRead: 80,
+      cacheWrite: 40,
+      totalTokens: 220,
+    });
+  });
+
   it("sets model/provider/api from modelInfo", () => {
     const response = makeResponseObject("resp_6", "Hi");
     const msg = buildAssistantMessageFromResponse(response, modelInfo);
@@ -697,6 +718,33 @@ describe("createOpenAIWebSocketStreamFn", () => {
     messages: [userMsg("Hello!") as Parameters<typeof convertMessagesToInputItems>[0][number]],
     tools: [],
   };
+
+  async function captureFirstPayload(params: {
+    sessionId: string;
+    model?: typeof modelStub;
+    options?: Parameters<ReturnType<typeof createOpenAIWebSocketStreamFn>>[2];
+  }): Promise<Record<string, unknown>> {
+    const streamFn = createOpenAIWebSocketStreamFn("sk-test", params.sessionId);
+    try {
+      const stream = streamFn(
+        (params.model ?? modelStub) as Parameters<typeof streamFn>[0],
+        contextStub as Parameters<typeof streamFn>[1],
+        params.options,
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      const manager = MockManager.lastInstance!;
+      manager.simulateEvent({
+        type: "response.completed",
+        response: makeResponseObject(`resp_${params.sessionId}`, "ok"),
+      });
+      for await (const _ of await resolveStream(stream)) {
+        // consume
+      }
+      return manager.sentEvents[0] as Record<string, unknown>;
+    } finally {
+      releaseWsSession(params.sessionId);
+    }
+  }
 
   beforeEach(() => {
     MockManager.reset();
@@ -779,6 +827,65 @@ describe("createOpenAIWebSocketStreamFn", () => {
     expect(sent.type).toBe("response.create");
     expect(sent.model).toBe("gpt-5.2");
     expect(Array.isArray(sent.input)).toBe(true);
+  });
+
+  it("uses a stable per-session prompt cache key by default", async () => {
+    const sent = await captureFirstPayload({ sessionId: "sess-cache-default" });
+    expect(sent.prompt_cache_key).toBe("sess-cache-default");
+    expect(sent).not.toHaveProperty("prompt_cache_retention");
+    expect(sent).not.toHaveProperty("prompt_cache_options");
+  });
+
+  it("maps long retention to the legacy 24-hour field before GPT-5.6", async () => {
+    const sent = await captureFirstPayload({
+      sessionId: "sess-cache-long",
+      options: { cacheRetention: "long" },
+    });
+    expect(sent.prompt_cache_key).toBe("sess-cache-long");
+    expect(sent.prompt_cache_retention).toBe("24h");
+    expect(sent).not.toHaveProperty("prompt_cache_options");
+  });
+
+  it("uses current cache options and a stable explicit breakpoint for GPT-5.6", async () => {
+    const sent = await captureFirstPayload({
+      sessionId: "sess-cache-current",
+      model: { ...modelStub, id: "gpt-5.6", name: "GPT-5.6" },
+    });
+    expect(sent.prompt_cache_key).toBe("sess-cache-current");
+    expect(sent.prompt_cache_options).toEqual({ mode: "implicit", ttl: "30m" });
+    expect(sent).not.toHaveProperty("prompt_cache_retention");
+    const input = sent.input as Array<{ content?: unknown }>;
+    expect(input[0]?.content).toEqual([
+      {
+        type: "input_text",
+        text: "Hello!",
+        prompt_cache_breakpoint: { mode: "explicit" },
+      },
+    ]);
+  });
+
+  it("preserves configured 24-hour retention with GPT-5.6 cache options", async () => {
+    const sent = await captureFirstPayload({
+      sessionId: "sess-cache-current-long",
+      model: { ...modelStub, id: "gpt-5.6", name: "GPT-5.6" },
+      options: { cacheRetention: "long" },
+    });
+    expect(sent.prompt_cache_key).toBe("sess-cache-current-long");
+    expect(sent.prompt_cache_options).toEqual({ mode: "implicit", ttl: "30m" });
+    expect(sent.prompt_cache_retention).toBe("24h");
+  });
+
+  it("disables GPT-5.6 cache writes when cache retention is none", async () => {
+    const sent = await captureFirstPayload({
+      sessionId: "sess-cache-none",
+      model: { ...modelStub, id: "gpt-5.6", name: "GPT-5.6" },
+      options: { cacheRetention: "none" },
+    });
+    expect(sent).not.toHaveProperty("prompt_cache_key");
+    expect(sent.prompt_cache_options).toEqual({ mode: "explicit" });
+    expect(sent).not.toHaveProperty("prompt_cache_retention");
+    const input = sent.input as Array<{ content?: unknown }>;
+    expect(input[0]?.content).toBe("Hello!");
   });
 
   it("includes store:false by default", async () => {

@@ -36,6 +36,11 @@ export interface UsageInfo {
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
+  input_tokens_details?: {
+    cached_tokens?: number;
+    cache_write_tokens?: number;
+  };
+  cache_write_tokens?: number;
 }
 
 export type OpenAIResponsesAssistantPhase = "commentary" | "final_answer";
@@ -181,12 +186,22 @@ export type OpenAIWebSocketEvent =
 // Client → Server Event Types
 // ─────────────────────────────────────────────────────────────────────────────
 
+export interface PromptCacheBreakpoint {
+  mode: "explicit";
+}
+
+export interface PromptCacheOptions {
+  mode: "implicit" | "explicit";
+  ttl?: "30m";
+}
+
 export type ContentPart =
-  | { type: "input_text"; text: string }
+  | { type: "input_text"; text: string; prompt_cache_breakpoint?: PromptCacheBreakpoint }
   | { type: "output_text"; text: string }
   | {
       type: "input_image";
       source: { type: "url"; url: string } | { type: "base64"; media_type: string; data: string };
+      prompt_cache_breakpoint?: PromptCacheBreakpoint;
     };
 
 export type InputItem =
@@ -233,6 +248,9 @@ export interface ResponseCreateEvent {
   metadata?: Record<string, string>;
   reasoning?: { effort?: "low" | "medium" | "high"; summary?: "auto" | "concise" | "detailed" };
   truncation?: "auto" | "disabled";
+  prompt_cache_key?: string;
+  prompt_cache_retention?: "in_memory" | "24h";
+  prompt_cache_options?: PromptCacheOptions;
   [key: string]: unknown;
 }
 

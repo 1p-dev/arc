@@ -3428,6 +3428,7 @@ export async function runEmbeddedAttempt(
 
         cacheTrace?.recordStage("session:after", {
           messages: messagesSnapshot,
+          compactionCount: getCompactionCount(),
           note: timedOutDuringCompaction
             ? "compaction timeout"
             : promptError
