@@ -51,7 +51,8 @@ function readLocal(): AgentUsageMap {
 }
 
 let store: AgentUsageMap = readLocal();
-let hydrated = false;
+let hydrationState: "idle" | "loading" | "ready" = "idle";
+let storeSnapshot = { usage: store, ready: false };
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -61,6 +62,17 @@ function emit(): void {
 function setStore(next: AgentUsageMap): void {
   store = next;
   try { localStorage.setItem(LOCAL_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  storeSnapshot = { usage: store, ready: storeSnapshot.ready };
+  emit();
+}
+
+function settleHydration(next?: AgentUsageMap): void {
+  hydrationState = "ready";
+  if (next) {
+    store = next;
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+  }
+  storeSnapshot = { usage: store, ready: true };
   emit();
 }
 
@@ -137,27 +149,40 @@ export function rankAgentsByUsage<T extends { id: string; name?: string; isDefau
 
 export interface UseAgentUsage {
   usage: AgentUsageMap;
+  /** The gateway-backed usage order has settled (successfully or fail-open). */
+  ready: boolean;
   /** Record one chat-start for an agent (optimistic + server). */
   record: (agentId: string) => void;
 }
 
 export function useAgentUsage(): UseAgentUsage {
   const gw = useContext(GatewayContext);
-  const usage = useSyncExternalStore(subscribe, () => store);
+  const snapshot = useSyncExternalStore(subscribe, () => storeSnapshot);
 
   // Hydrate from the gateway once per session -- server is the source of truth
   // across devices. Falls back silently to the local cache if the RPC isn't
   // available yet (e.g. plugin not redeployed).
   useEffect(() => {
-    if (hydrated || gw.status !== "connected") return;
-    hydrated = true;
-    void gw.request("agent-usage.get", {}).then((res) => {
-      const map = res?.ok && res.payload ? (res.payload as { usage?: AgentUsageMap }).usage : undefined;
-      if (map && typeof map === "object") setStore(map);
-    }).catch(() => { hydrated = false; });
+    const hydrate = () => {
+      if (hydrationState !== "idle" || gw.status !== "connected") return;
+      hydrationState = "loading";
+      try {
+        void gw.request("agent-usage.get", {}).then((res) => {
+          const map = res?.ok && res.payload ? (res.payload as { usage?: AgentUsageMap }).usage : undefined;
+          settleHydration(map && typeof map === "object" ? map : undefined);
+        }).catch(() => settleHydration());
+      } catch {
+        settleHydration();
+      }
+    };
+
+    hydrate();
+    return gw.onStatus((status) => {
+      if (status === "connected") hydrate();
+    });
   }, [gw]);
 
   const record = useCallback((agentId: string) => recordAgentUsage(gw, agentId), [gw]);
 
-  return { usage, record };
+  return { usage: snapshot.usage, ready: snapshot.ready, record };
 }

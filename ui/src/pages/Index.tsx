@@ -10,7 +10,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover
 import { Drawer, DrawerTrigger, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
 import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage, type AgentUsageMap } from "@/hooks/useAgentUsage";
-import { useProjectScopedAgents } from "@/hooks/useProjectLinks";
+import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { cn } from "@/lib/utils";
 import { selectorTriggerOpen, selectorChevron, selectorPanelMotion } from "@/components/chat/selectorSource";
@@ -807,7 +807,7 @@ function useSerifReady(): boolean {
 export default function Dashboard() {
   const { data: agentsData, loading: agentsLoading } = useAgentsMonitor();
   const allAgents = useMemo(() => agentsData?.agents ?? [], [agentsData?.agents]);
-  const agents = useProjectScopedAgents(allAgents);
+  const { agents, ready: projectAgentsReady } = useProjectScopedAgentsState(allAgents);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
@@ -824,7 +824,7 @@ export default function Dashboard() {
   const { activeSession, loading: sessionLoading, chatNonce, continueSession, clearSession, resetChat, setSelectedAgentId } = useSession();
   // Cross-device agent usage (recency + frequency), recorded when a chat is
   // actually started. Ranks the quick-switch row + the agent selector.
-  const { usage } = useAgentUsage();
+  const { usage, ready: agentUsageReady } = useAgentUsage();
   // Hold the serif hero hidden until Instrument Serif is loaded, then fade it
   // in, so the font swap doesn't reflow the heading after first paint.
   const serifReady = useSerifReady();
@@ -1110,6 +1110,7 @@ export default function Dashboard() {
       .filter((a) => a.id !== selected?.id)
       .slice(0, RECENT_VISIBLE);
   }, [agents, usage, selected?.id]);
+  const newChatAgentRowReady = !agentsLoading && projectAgentsReady && agentUsageReady;
 
   // Build the runtime key -- changes when agent or session changes so the runtime remounts.
   // Include chatNonce so that resetChat() without an active session still remounts.
@@ -1197,6 +1198,8 @@ export default function Dashboard() {
     if (!flowEditPath || !flowEditWsId) return undefined;
     return { workspaceId: flowEditWsId, path: flowEditPath, flowName: flowEditName ?? undefined };
   }, [flowEditPath, flowEditWsId, flowEditName]);
+  const newChatLandingLoading =
+    !sessionKeyFromPath && !isForgeSession && !flowEditTarget && !newChatAgentRowReady;
 
   // Operator clicked the Run button on an llm-stepped flow in the
   // library. The library opens this chat (the agent IS the driver for
@@ -1309,7 +1312,7 @@ export default function Dashboard() {
     // paddingBottom — otherwise an absolute child fills main's padding-box
     // and the composer ends up underneath the mobile bottom-tab nav.
     <div className="h-full w-full flex flex-col">
-      {selected ? (
+      {selected && !newChatLandingLoading ? (
         <ChatArtifactWorkspace
           key={runtimeKey}
           agentName={effectiveAgentId}
@@ -1436,6 +1439,8 @@ export default function Dashboard() {
           }
           placeholder={isForgeSession ? "Write to the forge..." : flowEditTarget ? "Edit this flow..." : `Ask ${name} something...`}
         />
+      ) : selected ? (
+        <ChatPageLoadingState openedChat={false} />
       ) : agentsLoading ? (
         <ChatPageLoadingState
           openedChat={Boolean(sessionKeyFromPath)}

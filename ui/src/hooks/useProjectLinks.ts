@@ -7,10 +7,18 @@ export type ProjectMembership = Record<string, string[]>;
 
 const MEMBERSHIP_CACHE = new Map<ProjectEntityType, ProjectMembership>();
 
-export function useProjectLinks(entityType: ProjectEntityType): ProjectMembership | null {
+export interface ProjectLinksState {
+  membership: ProjectMembership | null;
+  /** The initial authoritative lookup has settled, including fail-open errors. */
+  ready: boolean;
+}
+
+export function useProjectLinksState(entityType: ProjectEntityType): ProjectLinksState {
   const gateway = useGateway();
   const { enabled } = useProject();
-  const [membership, setMembership] = useState<ProjectMembership | null>(() => MEMBERSHIP_CACHE.get(entityType) ?? null);
+  const cachedMembership = MEMBERSHIP_CACHE.get(entityType);
+  const [membership, setMembership] = useState<ProjectMembership | null>(() => cachedMembership ?? null);
+  const [ready, setReady] = useState(() => !enabled || cachedMembership !== undefined);
 
   const refresh = useCallback(async () => {
     if (!enabled || gateway.status !== "connected") return;
@@ -20,13 +28,24 @@ export function useProjectLinks(entityType: ProjectEntityType): ProjectMembershi
       setMembership(next);
     } catch {
       setMembership(null);
+    } finally {
+      setReady(true);
     }
   }, [enabled, entityType, gateway]);
 
   useEffect(() => {
     if (!enabled) {
       setMembership(null);
+      setReady(true);
       return;
+    }
+    const cached = MEMBERSHIP_CACHE.get(entityType);
+    if (cached !== undefined) {
+      setMembership(cached);
+      setReady(true);
+    } else {
+      setMembership(null);
+      setReady(false);
     }
     void refresh();
     const statusUnsub = gateway.onStatus((status) => {
@@ -39,7 +58,11 @@ export function useProjectLinks(entityType: ProjectEntityType): ProjectMembershi
     return () => { statusUnsub(); eventUnsub(); };
   }, [enabled, entityType, gateway, refresh]);
 
-  return membership;
+  return { membership, ready };
+}
+
+export function useProjectLinks(entityType: ProjectEntityType): ProjectMembership | null {
+  return useProjectLinksState(entityType).membership;
 }
 
 export function isEntityInProject(membership: ProjectMembership | null, entityId: string, projectId: string): boolean {
@@ -60,11 +83,21 @@ export function filterEntitiesForProject<T extends { id: string }>(
     : entities;
 }
 
-export function useProjectScopedAgents<T extends { id: string }>(agents: T[]): T[] {
+export interface ProjectScopedAgentsState<T> {
+  agents: T[];
+  ready: boolean;
+}
+
+export function useProjectScopedAgentsState<T extends { id: string }>(agents: T[]): ProjectScopedAgentsState<T> {
   const { enabled, selectedProjectId } = useProject();
-  const membership = useProjectLinks("agent");
-  return useMemo(
+  const { membership, ready } = useProjectLinksState("agent");
+  const scopedAgents = useMemo(
     () => filterEntitiesForProject(agents, membership, enabled, selectedProjectId),
     [agents, enabled, membership, selectedProjectId],
   );
+  return { agents: scopedAgents, ready };
+}
+
+export function useProjectScopedAgents<T extends { id: string }>(agents: T[]): T[] {
+  return useProjectScopedAgentsState(agents).agents;
 }
