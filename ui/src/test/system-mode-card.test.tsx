@@ -33,4 +33,19 @@ describe("SystemNoticeCard conversation modes", () => {
     expect(screen.getByRole("status")).toHaveAttribute("data-conversation-mode", "live-voice");
     expect(screen.getByRole("status")).toHaveAttribute("data-enabled", "false");
   });
+
+  it("hides the legacy duplicate voice-interruption notice", () => {
+    const { container } = render(
+      <SystemNoticeCard
+        system={{
+          type: "system-notice",
+          severity: "info",
+          data: { source: "voice", event: "interrupted" },
+        }}
+        text={'Caller interrupted the assistant while it was saying: "Hello"'}
+      />,
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
 });

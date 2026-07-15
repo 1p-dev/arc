@@ -1,7 +1,7 @@
 // User (and system-originated) message rendering: marker cards, attachments,
 // text bubbles, and the action row.
 
-import { memo, useContext } from "react";
+import { memo, useContext, useMemo } from "react";
 import { AudioLines } from "lucide-react";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
 import { ToolsLoadedCard, parseToolsLoadedMarker } from "@/components/chat/ToolsLoadedCard";
@@ -22,10 +22,12 @@ import {
   parseInternalTaskCompletionMarker,
 } from "@/components/chat/InternalTaskCompletionCard";
 import { AudioMessagePart } from "@/components/chat/AudioMessagePart";
+import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
+import { useAgentList } from "@/monitors/hooks";
 import { CompactLayoutContext } from "./contexts";
 import {
   extractAudioParts,
@@ -54,8 +56,14 @@ import { shouldSuppressTaskEvent, useJobAttentionState } from "@/hooks/useJobAtt
 export const UserMessage = memo(function UserMessage() {
   const message = useMessage();
   const squeezed = useContext(CompactLayoutContext);
+  const { agentName } = useChatComposer();
+  const agents = useAgentList();
   const { settings: siteSettings, initials: operatorInitials, userAvatarUrl } = useSiteSettings();
   const operatorName = siteSettings.userName || "You";
+  const interruptedAgentName = useMemo(() => {
+    const agent = agents.find((candidate) => candidate.id === agentName);
+    return agent?.identity?.name ?? agent?.name ?? "the assistant";
+  }, [agentName, agents]);
   // Hosted operator avatar (or the optimistic just-cropped dataURL), falling back
   // to the generated DiceBear avatar. `handleAvatarError` swaps to DiceBear if the
   // hosted asset 404s.
@@ -476,7 +484,9 @@ export const UserMessage = memo(function UserMessage() {
       {interruptedAt && (
         <div className="mt-1 mb-0.5 flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 pl-2 pr-2.5 py-0.5 max-w-[95vw] sm:max-w-[80%] text-amber-700 dark:text-amber-400">
           <AudioLines className="h-3 w-3 shrink-0" strokeWidth={2.5} />
-          <span className="text-[11px] font-medium shrink-0">Interrupted you saying</span>
+          <span className="text-[11px] font-medium shrink-0">
+            Interrupted {interruptedAgentName} while saying
+          </span>
           <span className="text-[11px] italic truncate min-w-0">&ldquo;{interruptedAt}&rdquo;</span>
         </div>
       )}

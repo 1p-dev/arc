@@ -36,7 +36,11 @@ vi.mock("@/hooks/useJobAttentionState", () => ({
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
-  useChatComposer: () => ({ sendMessage: vi.fn() }),
+  useChatComposer: () => ({ agentName: "main", sendMessage: vi.fn() }),
+}));
+
+vi.mock("@/monitors/hooks", () => ({
+  useAgentList: () => [{ id: "main", identity: { name: "Frank" } }],
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -194,5 +198,26 @@ describe("internal runtime message widgets", () => {
     expect(screen.getByText(/task_link_session/)).toBeInTheDocument();
     expect(screen.queryByText(/"status": "ok"/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
+  });
+
+  it("shows one named voice-interruption badge beside the caller's message", () => {
+    testState.message = {
+      content: `[[e:voice-interrupt]] The user interrupted while you were saying: "Listening. You're coming through loud and clear."
+
+Please continue.`,
+      createdAt: new Date("2026-07-15T12:40:00Z"),
+      metadata: { custom: {} },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Interrupted Frank while saying")).toBeInTheDocument();
+    expect(screen.getByText(/Listening\. You're coming through loud and clear\./)).toBeInTheDocument();
+    expect(screen.getByText("Please continue.")).toBeInTheDocument();
+    expect(screen.queryByText(/Caller interrupted the assistant/)).not.toBeInTheDocument();
   });
 });

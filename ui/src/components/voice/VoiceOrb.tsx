@@ -468,7 +468,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const { refresh: refreshCredentials, ready } = useVoiceCredentials();
 
   // Record a voice call event as an in-line system transcript entry on the
-  // call's session (errors, drops, interruptions). Ref-wrapped so the
+  // call's session (errors and connection events). Ref-wrapped so the
   // long-lived WS client callbacks always see the current session.
   const reportEventRef = useRef<(event: VoiceEventKind, text?: string, data?: Record<string, unknown>) => void>();
   reportEventRef.current = (event, text, data) => {
@@ -476,10 +476,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     if (key) reportVoiceEvent(gateway, { sessionKey: key, event, text, data });
   };
 
-  // Debounce voice error entries (one per 30s max) and interruption entries
-  // (one per 5s -- VAD can flap on a single interjection).
+  // Debounce voice error entries (one per 30s max).
   const lastVoiceErrorSentRef = useRef(0);
-  const lastInterruptionSentRef = useRef(0);
 
   // Assistant-initiated hang-up ([hangup] tag). Ref-wrapped because the WS
   // client callbacks are baked at client creation, before stopCall exists.
@@ -730,24 +728,6 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         }
       },
       onUserStartedSpeaking: () => {
-        // Caller interrupted the assistant mid-reply: record it as an in-line
-        // system entry (timeline only -- the voice-bot separately injects
-        // interruption context into the next voice turn). Debounced because
-        // VAD can flap repeatedly on a single interjection.
-        if (botSpeakingRef.current) {
-          const now = Date.now();
-          if (now - lastInterruptionSentRef.current > 5_000) {
-            lastInterruptionSentRef.current = now;
-            const interrupted = recentBotWordsRef.current.slice(-12).join(" ").trim();
-            reportEventRef.current?.(
-              "interrupted",
-              interrupted
-                ? `Caller interrupted the assistant while it was saying: "${interrupted}"`
-                : undefined,
-              interrupted ? { interruptedText: interrupted } : undefined,
-            );
-          }
-        }
         userSpeakingRef.current = true;
         botSpeakingRef.current = false;
         clearTimeout(userStopTimerRef.current);

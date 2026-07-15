@@ -759,6 +759,12 @@ const GuardedNoticeCard = ({
  *  interventions get the protective GuardedNoticeCard; other notices render a
  *  muted strip. */
 export function SystemNoticeCard({ system, text }: { system: SystemNoticeMeta; text: string }) {
+  // Voice interruptions already render beside the caller's next message using
+  // the authoritative [[e:voice-interrupt]] marker. Hide old duplicate system
+  // entries so historical transcripts also show a single interruption badge.
+  if (system.data?.source === "voice" && system.data?.event === "interrupted") {
+    return null;
+  }
   if (system.type === "mode-change") {
     return <ModeChangeNoticeCard text={text} data={system.data} />;
   }
