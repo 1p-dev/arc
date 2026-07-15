@@ -5,6 +5,7 @@ import { ArrowUp, Loader2, Pause, Play, Square } from "lucide-react";
 import type { AudioRecorderState, AudioRecorderControls } from "@/hooks/useAudioRecorder";
 import { cn } from "@/lib/utils";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { ComposerActionTooltipPanel } from "@/components/chat/ComposerActionTooltip";
 import { AutoSubmitControl } from "@/components/chat/AutoSubmitControl";
 import { ContinueListeningButton } from "@/components/chat/ContinueListeningButton";
@@ -189,6 +190,7 @@ export function AudioRecorder({
   autoSubmitSensitivity,
   onAutoSubmitSensitivityChange,
 }: AudioRecorderProps) {
+  const hoverDelayMs = useFreshHoverDelay(300);
   const handleCancel = useCallback(() => {
     controls.cancel();
     onCancel();
@@ -203,7 +205,7 @@ export function AudioRecorder({
   }, [controls, isPaused]);
 
   return (
-    <TooltipProvider delayDuration={300}>
+    <TooltipProvider delayDuration={hoverDelayMs}>
       <div
         className="flex h-9 w-full min-w-0 items-center gap-1"
         data-testid="audio-recorder-row"

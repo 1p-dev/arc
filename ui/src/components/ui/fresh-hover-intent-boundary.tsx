@@ -13,6 +13,10 @@ import {
 
 const MINIMUM_POINTER_MOVEMENT_PX = 2;
 
+interface FreshHoverIntentBoundaryProps extends ComponentPropsWithoutRef<"div"> {
+  hoverDelayMs?: number;
+}
+
 /**
  * Prevents controls which mount under a stationary cursor from reacting as if
  * the operator deliberately hovered them. The first real pointer movement is
@@ -20,9 +24,10 @@ const MINIMUM_POINTER_MOVEMENT_PX = 2;
  */
 export function FreshHoverIntentBoundary({
   children,
+  hoverDelayMs,
   onPointerMoveCapture,
   ...props
-}: ComponentPropsWithoutRef<"div">) {
+}: FreshHoverIntentBoundaryProps) {
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const readyRef = useRef(false);
 
@@ -49,7 +54,7 @@ export function FreshHoverIntentBoundary({
     return true;
   }, []);
 
-  const gate = useMemo(() => ({ accepts }), [accepts]);
+  const gate = useMemo(() => ({ accepts, hoverDelayMs }), [accepts, hoverDelayMs]);
   const handlePointerMoveCapture = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       onPointerMoveCapture?.(event);

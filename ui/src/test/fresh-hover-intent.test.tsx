@@ -1,9 +1,10 @@
 /** @vitest-environment jsdom */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AutoSubmitControl } from "@/components/chat/AutoSubmitControl";
+import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
 
 beforeEach(() => {
@@ -16,6 +17,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -37,9 +39,10 @@ describe("FreshHoverIntentBoundary", () => {
     expect(onPointerMove).toHaveBeenCalledOnce();
   });
 
-  it("does not open a newly mounted recorder panel under a stationary pointer", async () => {
+  it("delays the recorder panel after fresh pointer movement", () => {
+    vi.useFakeTimers();
     render(
-      <FreshHoverIntentBoundary>
+      <FreshHoverIntentBoundary hoverDelayMs={500}>
         <AutoSubmitControl
           enabled={false}
           sensitivity="balanced"
@@ -56,15 +59,51 @@ describe("FreshHoverIntentBoundary", () => {
       .not.toBeInTheDocument();
 
     fireEvent.pointerMove(auto, { clientX: 204, clientY: 60, pointerType: "mouse" });
-    await waitFor(() => {
-      expect(screen.getByRole("group", { name: "Auto-send pause timing" }))
-        .toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(499);
     });
+    expect(screen.queryByRole("group", { name: "Auto-send pause timing" }))
+      .not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByRole("group", { name: "Auto-send pause timing" }))
+      .toBeInTheDocument();
+  });
+
+  it("applies the same contextual delay to recorder tooltips", () => {
+    vi.useFakeTimers();
+    render(
+      <FreshHoverIntentBoundary hoverDelayMs={500}>
+        <ComposerActionTooltip
+          icon={<span aria-hidden="true">V</span>}
+          title="Recorder help"
+          description="Delayed recorder explanation."
+        >
+          <button type="button">Recorder action</button>
+        </ComposerActionTooltip>
+      </FreshHoverIntentBoundary>,
+    );
+
+    const button = screen.getByRole("button", { name: "Recorder action" });
+    fireEvent.pointerMove(button, { clientX: 100, clientY: 40, pointerType: "mouse" });
+    fireEvent.pointerMove(button, { clientX: 104, clientY: 40, pointerType: "mouse" });
+
+    act(() => {
+      vi.advanceTimersByTime(499);
+    });
+    expect(screen.queryByText("Delayed recorder explanation.")).not.toBeInTheDocument();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getAllByText("Delayed recorder explanation.").length).toBeGreaterThan(0);
   });
 
   it("still opens recorder help immediately from keyboard focus", async () => {
     render(
-      <FreshHoverIntentBoundary>
+      <FreshHoverIntentBoundary hoverDelayMs={500}>
         <AutoSubmitControl
           enabled={false}
           sensitivity="balanced"

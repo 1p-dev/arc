@@ -596,6 +596,8 @@ const StopRestoreGuard = () => {
   return null;
 };
 
+const RECORDER_HELP_HOVER_DELAY_MS = 500;
+
 export const Composer = ({ extra, placeholder, compact, minRows = 1, started, onVoiceCall, voiceMode, onVoiceEnd, hideAttachments, hideVoiceCall, onSend, homeQuickActions }: { extra?: ReactNode; placeholder?: string; compact?: boolean; minRows?: number; started?: boolean; onNewChat?: () => void; onVoiceCall?: () => void; voiceMode?: boolean; onVoiceEnd?: () => void; hideAttachments?: boolean; hideVoiceCall?: boolean; onSend?: () => void; homeQuickActions?: boolean }) => {
   const { overrideHidden: sidebarHidden } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -942,19 +944,19 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 ? <Loader2 className="h-7 w-7 animate-spin" />
                 : <Mic className="h-7 w-7" />}
             </span>
-            <span className="text-[11px] font-medium">Voice note</span>
+            <span className="text-[11px] font-medium">Voice message</span>
           </button>
           {voiceEnabled && !hideVoiceCall && onVoiceCall && (
             <button
               type="button"
               onClick={onVoiceCall}
               className="flex flex-col items-center gap-2 text-muted-foreground active:scale-95 transition-transform"
-              aria-label="Start voice mode"
+              aria-label="Start voice call"
             >
               <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
                 <AudioLines className="h-7 w-7" />
               </span>
-              <span className="text-[11px] font-medium">Talk</span>
+              <span className="text-[11px] font-medium">Call</span>
             </button>
           )}
         </div>
@@ -984,6 +986,11 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                 // focus ring shows (otherwise the 1px border + ring read as a
                 // doubled border). The border width stays reserved → no shift.
                 "border border-border/80 shadow-[0_2px_8px_-2px_rgba(13,13,18,0.06)] hover:border-border focus-within:border-transparent focus-within:shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
+                // Recording replaces the focused mic button, so focus leaves
+                // the form. Keep the same active frame while the recorder is
+                // open instead of letting its thick halo disappear.
+                recorderOpen &&
+                  "border-transparent hover:border-transparent shadow-[0_0_0_3px_hsl(var(--brand-icon)/0.12),0_2px_12px_-2px_rgba(13,13,18,0.08)]",
                 // Floating pill -- fully rounded. When messages are queued the
                 // panel sits directly above, so square the TOP to butt against
                 // it. Docked mobile chats take the `flat` branch above; this
@@ -1100,6 +1107,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           >
             {recorderOpen ? (
               <FreshHoverIntentBoundary
+                hoverDelayMs={RECORDER_HELP_HOVER_DELAY_MS}
                 className="composer-recorder-reveal"
                 data-voice-call={showComposerVoiceCall ? "true" : "false"}
               >

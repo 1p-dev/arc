@@ -1,5 +1,6 @@
 import type { ReactElement, ReactNode } from "react";
 
+import { useFreshHoverDelay } from "@/components/ui/fresh-hover-intent";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 interface ComposerActionTooltipProps {
@@ -44,8 +45,10 @@ export function ComposerActionTooltip({
   description,
   badge,
 }: ComposerActionTooltipProps) {
+  const hoverDelayMs = useFreshHoverDelay(300);
+
   return (
-    <TooltipProvider delayDuration={300}>
+    <TooltipProvider delayDuration={hoverDelayMs}>
       <Tooltip>
         <TooltipTrigger asChild>{children}</TooltipTrigger>
         <TooltipContent side="top" arrow className="p-3">
