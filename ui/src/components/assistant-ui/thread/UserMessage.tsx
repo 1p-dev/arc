@@ -331,6 +331,26 @@ export const UserMessage = memo(function UserMessage() {
       : extractMessageText(contentParts);
   const { interruptedAt, cleanText: textContent } = parseInterruptPrefix(rawTextContent);
   const hasText = textContent.trim().length > 0;
+  const renderOperatorAvatar = (className: string) => (
+    <img
+      src={operatorAvatarUrl}
+      alt={operatorName}
+      onError={handleAvatarError({ name: operatorName })}
+      className={`w-8 h-8 rounded-full object-cover shrink-0 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)} ${className}`}
+      draggable={false}
+    />
+  );
+  const desktopOperatorAvatar = !squeezed
+    ? renderOperatorAvatar("hidden md:block mt-3 -mr-11")
+    : null;
+  const mobileOperatorIdentity = (
+    <div className="flex items-center justify-end gap-2 pt-3 pb-1 mr-1 md:hidden">
+      <span className="text-xs font-semibold text-foreground leading-tight tracking-tight">
+        {operatorName}
+      </span>
+      {!squeezed && renderOperatorAvatar("")}
+    </div>
+  );
 
   // System-originated messages (subagent context, internal events) render
   // left-aligned without a bubble, like assistant messages.
@@ -352,9 +372,10 @@ export const UserMessage = memo(function UserMessage() {
   if (fileParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`} draggable={false} />}
+        {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
-        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
+        {mobileOperatorIdentity}
+        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
         <div className="text-foreground text-base max-w-full">
@@ -427,9 +448,10 @@ export const UserMessage = memo(function UserMessage() {
   if (imageParts.length > 0) {
     return (
       <div className="flex items-start gap-3 flex-row-reverse">
-        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`} draggable={false} />}
+        {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
-        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
+        {mobileOperatorIdentity}
+        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
         <div className="text-foreground text-base max-w-full">
@@ -477,9 +499,10 @@ export const UserMessage = memo(function UserMessage() {
 
   return (
     <div className="flex items-start gap-3 flex-row-reverse">
-        {!squeezed && <img src={operatorAvatarUrl} alt={operatorName} onError={handleAvatarError({ name: operatorName })} className={`w-8 h-8 rounded-full object-cover shrink-0 mt-3 mr-0 sm:-mr-11 ring-2 ring-card shadow-sm ${avatarPopClass(message.createdAt)}`} draggable={false} />}
+        {desktopOperatorAvatar}
         <MessagePrimitive.Root className="group flex-1 min-w-0 flex flex-col items-end">
-        <div className="text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight">
+        {mobileOperatorIdentity}
+        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 mr-1 tracking-tight md:block">
           {operatorName}
         </div>
       {interruptedAt && (

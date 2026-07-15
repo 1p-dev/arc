@@ -889,7 +889,9 @@ const Thread = ({
             isMobile ? "scrollbar-none overflow-y-auto" : "scrollbar-thin",
             centered
               ? cn("p-0", !isMobile && "[scrollbar-gutter:stable_both-edges]")
-              : squeezed
+              : isMobile
+                ? "px-[6px] py-4"
+                : squeezed
                 ? cn("overflow-x-hidden px-1 py-4", !isMobile && "[scrollbar-gutter:stable_both-edges]")
                 : compact
                   ? "px-1 py-4"

@@ -133,8 +133,10 @@ export function OverlayScrollbar({
           curvature -- on a 6px pill the squircle flattens the end caps into
           near-square ends; circular rounding keeps them properly domed. */}
       <div
-        className={`absolute rounded-full [corner-shape:round] bg-muted-foreground/65 group-hover:bg-muted-foreground/80 group-active:bg-muted-foreground ${
-          size === "wide" ? "right-0 w-3" : "right-0.5 w-1"
+        className={`absolute rounded-full [corner-shape:round] transition-colors duration-300 group-hover:bg-muted-foreground/80 group-active:bg-muted-foreground ${
+          alwaysVisible && !visible ? "bg-muted-foreground/25" : "bg-muted-foreground/65"
+        } ${
+          size === "wide" ? "right-0.5 w-1.5" : "right-0.5 w-1"
         }`}
         style={{ top: thumb.top, height: thumb.height }}
       />

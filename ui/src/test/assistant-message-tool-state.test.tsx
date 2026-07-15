@@ -195,4 +195,25 @@ describe("assistant tool activity hand-off", () => {
     expect(screen.getByText(spokenText)).toBe(transcript);
     expect(screen.getByTestId("activity-group")).toBe(activity);
   });
+
+  it("places the mobile sender identity above the message body", () => {
+    testState.message = {
+      content: [{ type: "text", text: "A compact mobile reply." }],
+      createdAt: new Date("2026-07-15T12:00:00Z"),
+      isLast: false,
+      status: { type: "complete" },
+      metadata: { custom: { agentId: "main" } },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <AssistantMessage />
+      </MemoryRouter>,
+    );
+
+    const [desktopAvatar, mobileAvatar] = screen.getAllByAltText("Mai");
+    expect(desktopAvatar.parentElement).toHaveClass("hidden", "md:block");
+    expect(mobileAvatar.parentElement?.parentElement).toHaveClass("md:hidden");
+    expect(screen.getByText("A compact mobile reply.")).toBeInTheDocument();
+  });
 });

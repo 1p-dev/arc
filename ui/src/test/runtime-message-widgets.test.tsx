@@ -220,4 +220,25 @@ Please continue.`,
     expect(screen.getByText("Please continue.")).toBeInTheDocument();
     expect(screen.queryByText(/Caller interrupted the assistant/)).not.toBeInTheDocument();
   });
+
+  it("places the mobile operator identity above the message body", () => {
+    testState.message = {
+      content: `[[e:voice-interrupt]] The user interrupted while you were saying: "One moment."
+
+Mobile-width message.`,
+      createdAt: new Date("2026-07-15T12:45:00Z"),
+      metadata: { custom: {} },
+    };
+
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <UserMessage />
+      </MemoryRouter>,
+    );
+
+    const [desktopAvatar, mobileAvatar] = screen.getAllByAltText("Operator");
+    expect(desktopAvatar).toHaveClass("hidden", "md:block");
+    expect(mobileAvatar.parentElement).toHaveClass("md:hidden");
+    expect(screen.getByText("Mobile-width message.")).toBeInTheDocument();
+  });
 });

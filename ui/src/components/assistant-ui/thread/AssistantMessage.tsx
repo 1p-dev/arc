@@ -215,6 +215,23 @@ export const AssistantMessage = memo(function AssistantMessage() {
     ?? (senderAgent as { name?: string }).name
     ?? (senderAgent as { id?: string }).id
     ?? "Assistant";
+  const renderSenderAvatar = (className: string) => (
+    <button
+      type="button"
+      onClick={() => navigate(`/agents/${senderAgent.id}`)}
+      className={`group shrink-0 rounded-full cursor-pointer ${className}`}
+      title={`Open ${senderDisplayName}'s page`}
+      aria-label={`Open ${senderDisplayName}'s page`}
+    >
+      <img
+        src={senderAvatarUrl}
+        alt={senderDisplayName}
+        onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
+        className={`w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition ${senderAvatarPopClass}`}
+        draggable={false}
+      />
+    </button>
+  );
   const hasAnyContent = segments.length > 0;
 
   // While `/compact` runs the streaming overlay carries a single sentinel text
@@ -278,24 +295,21 @@ export const AssistantMessage = memo(function AssistantMessage() {
       {!squeezed && (
         // Keep the avatar outside the desktop reading column, mirroring the
         // operator avatar, so message text stays centred over the composer.
-        <button
-          type="button"
-          onClick={() => navigate(`/agents/${senderAgent.id}`)}
-          className="group shrink-0 mt-3 sm:-ml-11 rounded-full cursor-pointer"
-          title={`Open ${senderDisplayName}'s page`}
-          aria-label={`Open ${senderDisplayName}'s page`}
-        >
-          <img
-            src={senderAvatarUrl}
-            alt={senderDisplayName}
-            onError={handleAvatarError(senderAgent ?? { name: senderDisplayName })}
-            className={`w-8 h-8 rounded-full object-cover ring-2 ring-card group-hover:ring-primary/40 shadow-sm transition ${senderAvatarPopClass}`}
-            draggable={false}
-          />
-        </button>
+        renderSenderAvatar("hidden md:block mt-3 -ml-11")
       )}
       <MessagePrimitive.Root className="group flex-1 min-w-0">
-        <div className="text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight">
+        <div className="flex items-center gap-2 pt-3 pb-1 md:hidden">
+          {!squeezed && renderSenderAvatar("")}
+          <button
+            type="button"
+            onClick={() => navigate(`/agents/${senderAgent.id}`)}
+            className="text-xs font-semibold text-foreground leading-tight tracking-tight cursor-pointer hover:underline"
+            title={`Open ${senderDisplayName}'s page`}
+          >
+            {senderDisplayName}
+          </button>
+        </div>
+        <div className="hidden text-xs font-semibold text-foreground leading-tight pt-3 tracking-tight md:block">
           <button
             type="button"
             onClick={() => navigate(`/agents/${senderAgent.id}`)}
