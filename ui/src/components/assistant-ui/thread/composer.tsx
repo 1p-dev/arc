@@ -44,6 +44,10 @@ import {
 } from "@/lib/composer-drafts";
 import { takePendingChatPrompt } from "@/lib/pendingChatPrompt";
 import { ChatAudioPlaybackEventsContext } from "@/lib/chat-audio-autoplay";
+import {
+  getAutoSubmitSilenceMs,
+  type AutoSubmitSensitivity,
+} from "@/lib/audio-auto-submit";
 import { useChatComposer, useChatUploadProgress } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useAgentSessions, useSingleModelLookup, splitModelRef } from "@/monitors/hooks";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
@@ -644,6 +648,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     && !voiceSettings.continueListeningEnabled;
   const autoSubmitEnabledRef = useRef(voiceSettings.autoSubmitEnabled);
   autoSubmitEnabledRef.current = voiceSettings.autoSubmitEnabled;
+  const autoSubmitSensitivityRef = useRef(voiceSettings.autoSubmitSensitivity);
+  autoSubmitSensitivityRef.current = voiceSettings.autoSubmitSensitivity;
   const continueListeningEnabledRef = useRef(voiceSettings.continueListeningEnabled);
   continueListeningEnabledRef.current = voiceSettings.continueListeningEnabled;
   const recorderPhaseRef = useRef(recorderState.phase);
@@ -800,6 +806,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       const gapDetection = {
         isEnabled: () => autoSubmitEnabledRef.current && !speakBackPendingRef.current,
         onGap: () => finishRecordingRef.current(),
+        getSilenceMs: () => getAutoSubmitSilenceMs(autoSubmitSensitivityRef.current),
         ...(voiceSettings.vadEnabled ? { minimumRms: voiceSettings.vadThreshold } : {}),
       };
       if (voiceSettings.streamingEnabled) {
@@ -851,6 +858,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
 
   const handleAutoSubmitChange = useCallback((enabled: boolean) => {
     updateVoiceSettings({ autoSubmitEnabled: enabled });
+  }, [updateVoiceSettings]);
+
+  const handleAutoSubmitSensitivityChange = useCallback((sensitivity: AutoSubmitSensitivity) => {
+    updateVoiceSettings({ autoSubmitSensitivity: sensitivity });
   }, [updateVoiceSettings]);
 
   const handleContinueListeningChange = useCallback((enabled: boolean) => {
@@ -1111,6 +1122,8 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
                     onContinueListeningChange={handleContinueListeningChange}
                     autoSubmitEnabled={voiceSettings.autoSubmitEnabled}
                     onAutoSubmitChange={handleAutoSubmitChange}
+                    autoSubmitSensitivity={voiceSettings.autoSubmitSensitivity}
+                    onAutoSubmitSensitivityChange={handleAutoSubmitSensitivityChange}
                   />
                 )}
               </div>

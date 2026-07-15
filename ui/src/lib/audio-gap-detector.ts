@@ -40,7 +40,7 @@ export class AudioGapDetector {
     this.minimumRms = options.minimumRms ?? 0;
   }
 
-  push(rms: number, now: number, enabled: boolean): boolean {
+  push(rms: number, now: number, enabled: boolean, silenceMs = this.silenceMs): boolean {
     if (this.emitted) return false;
     if (this.pausedAt !== undefined) return false;
     if (this.startedAt === undefined) this.startedAt = now;
@@ -75,7 +75,7 @@ export class AudioGapDetector {
     if (
       enabled &&
       this.lastSpeechAt !== undefined &&
-      now - this.lastSpeechAt >= this.silenceMs &&
+      now - this.lastSpeechAt >= Math.max(0, silenceMs) &&
       now - this.startedAt >= this.minimumRecordingMs
     ) {
       this.emitted = true;

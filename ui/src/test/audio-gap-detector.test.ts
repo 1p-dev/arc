@@ -47,6 +47,15 @@ describe("AudioGapDetector", () => {
     expect(feed(detector, clock, 0.003, 20, true)).toBe(true);
   });
 
+  it("applies a changed pause threshold without losing detected speech", () => {
+    const detector = new AudioGapDetector({ minimumRecordingMs: 0 });
+
+    expect(detector.push(0.08, 0, true)).toBe(false);
+    expect(detector.push(0.08, 200, true)).toBe(false);
+    expect(detector.push(0.003, 920, true, 1_100)).toBe(false);
+    expect(detector.push(0.003, 921, true, 700)).toBe(true);
+  });
+
   it("honours a configured RMS floor", () => {
     const detector = new AudioGapDetector({ minimumRms: 0.05 });
     const clock = { now: 0 };

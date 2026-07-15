@@ -1,5 +1,10 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useContext, useState, type ReactNode } from "react";
+import {
+  DEFAULT_AUTO_SUBMIT_SENSITIVITY,
+  isAutoSubmitSensitivity,
+  type AutoSubmitSensitivity,
+} from "@/lib/audio-auto-submit";
 
 export interface VoiceSettings {
   agentId: string;
@@ -25,6 +30,8 @@ export interface VoiceSettings {
   vadThreshold: number;
   /** Automatically submit a voice recording after a sustained pause. */
   autoSubmitEnabled: boolean;
+  /** How long Auto waits after speech before submitting. */
+  autoSubmitSensitivity: AutoSubmitSensitivity;
   /** Start a new recording after a fresh assistant voice reply finishes playing. */
   continueListeningEnabled: boolean;
 }
@@ -56,6 +63,7 @@ export const defaultVoiceSettings: VoiceSettings = {
   vadEnabled: false,
   vadThreshold: 0.05,
   autoSubmitEnabled: true,
+  autoSubmitSensitivity: DEFAULT_AUTO_SUBMIT_SENSITIVITY,
   continueListeningEnabled: false,
 };
 
@@ -174,6 +182,10 @@ function normaliseVoiceSettings(settings: VoiceSettings): VoiceSettings {
 
   if (typeof patched.autoSubmitEnabled !== "boolean") {
     patched.autoSubmitEnabled = defaultVoiceSettings.autoSubmitEnabled;
+  }
+
+  if (!isAutoSubmitSensitivity(patched.autoSubmitSensitivity)) {
+    patched.autoSubmitSensitivity = defaultVoiceSettings.autoSubmitSensitivity;
   }
 
   if (typeof patched.continueListeningEnabled !== "boolean") {

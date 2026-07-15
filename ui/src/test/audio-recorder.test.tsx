@@ -36,6 +36,7 @@ describe("AudioRecorder mode controls", () => {
     const recorderControls = controls();
     const onContinueListeningChange = vi.fn();
     const onAutoSubmitChange = vi.fn();
+    const onAutoSubmitSensitivityChange = vi.fn();
     const onSend = vi.fn();
 
     render(
@@ -49,6 +50,8 @@ describe("AudioRecorder mode controls", () => {
         onContinueListeningChange={onContinueListeningChange}
         autoSubmitEnabled={false}
         onAutoSubmitChange={onAutoSubmitChange}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={onAutoSubmitSensitivityChange}
       />,
     );
 
@@ -80,6 +83,7 @@ describe("AudioRecorder mode controls", () => {
   });
 
   it("exposes explanations for both mode buttons", async () => {
+    const onAutoSubmitSensitivityChange = vi.fn();
     render(
       <AudioRecorder
         state={{ phase: "recording", elapsed: 1, waveform: null, streaming: false }}
@@ -91,6 +95,8 @@ describe("AudioRecorder mode controls", () => {
         onContinueListeningChange={vi.fn()}
         autoSubmitEnabled={false}
         onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={onAutoSubmitSensitivityChange}
       />,
     );
 
@@ -106,7 +112,15 @@ describe("AudioRecorder mode controls", () => {
     await waitFor(() => {
       expect(screen.getAllByText("Auto send").length).toBeGreaterThan(0);
       expect(screen.getAllByText(/detect the pause/i).length).toBeGreaterThan(0);
+      expect(screen.getByRole("group", { name: "Auto-send pause timing" })).toBeInTheDocument();
     });
+
+    expect(screen.getByRole("button", { name: "Balanced" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Quick" }));
+    expect(onAutoSubmitSensitivityChange).toHaveBeenCalledWith("quick");
   });
 
   it("keeps a compact cancel action available while the microphone warms up", () => {
@@ -124,6 +138,8 @@ describe("AudioRecorder mode controls", () => {
         onContinueListeningChange={vi.fn()}
         autoSubmitEnabled
         onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
       />,
     );
 
@@ -153,12 +169,38 @@ describe("AudioRecorder mode controls", () => {
         onContinueListeningChange={vi.fn()}
         autoSubmitEnabled
         onAutoSubmitChange={vi.fn()}
+        autoSubmitSensitivity="balanced"
+        onAutoSubmitSensitivityChange={vi.fn()}
       />,
     );
 
     const resume = screen.getByRole("button", { name: "Resume recording" });
-    expect(resume).toHaveAttribute("aria-pressed", "true");
-    expect(resume).toHaveClass("bg-primary", "text-primary-foreground");
+    expect(resume).toHaveClass(
+      "bg-accent",
+      "text-foreground",
+      "mr-1",
+      "w-[92px]",
+      "justify-start",
+      "px-2.5",
+      "duration-200",
+      "motion-reduce:transition-none",
+    );
+    expect(resume).not.toHaveClass("bg-primary");
+    expect(resume).toHaveTextContent("Resume");
+    expect(resume).not.toHaveAttribute("aria-pressed");
+    expect(within(resume).getByText("Resume")).toHaveClass(
+      "max-w-[3.5rem]",
+      "translate-x-0",
+      "opacity-100",
+    );
+    expect(screen.getByTestId("pause-resume-icon").querySelectorAll("svg")).toHaveLength(1);
+    expect(resume.querySelector("svg.fill-current")).not.toBeNull();
+    expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
+    expect(screen.getByText("0:08")).toHaveClass("text-sm", "text-foreground");
+    expect(screen.getByTestId("audio-recorder-row").querySelector("canvas")).toHaveClass(
+      "grayscale",
+      "opacity-50",
+    );
     expect(screen.getByRole("button", { name: "Send recording" })).toBeEnabled();
 
     fireEvent.click(resume);

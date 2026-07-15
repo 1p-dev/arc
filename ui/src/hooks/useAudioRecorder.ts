@@ -43,6 +43,8 @@ export interface StartOptions {
   gapDetection?: {
     isEnabled: () => boolean;
     onGap: () => void;
+    /** Read dynamically so sensitivity changes apply during the current recording. */
+    getSilenceMs?: () => number;
     silenceMs?: number;
     minimumSpeechMs?: number;
     minimumRecordingMs?: number;
@@ -114,6 +116,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
   const gapDetectorRef = useRef<AudioGapDetector | null>(null);
   const gapEnabledRef = useRef<(() => boolean) | null>(null);
   const gapCallbackRef = useRef<(() => void) | null>(null);
+  const gapSilenceMsRef = useRef<(() => number) | null>(null);
 
   // Clean up on unmount
   useEffect(() => {
@@ -157,7 +160,12 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
       }
       const rms = Math.sqrt(sumSq / data.length);
       if (vadThreshold !== null && rms >= vadThreshold) chunkVoicedFramesRef.current++;
-      if (gapDetector?.push(rms, Date.now(), gapEnabledRef.current?.() ?? false)) {
+      if (gapDetector?.push(
+        rms,
+        Date.now(),
+        gapEnabledRef.current?.() ?? false,
+        gapSilenceMsRef.current?.(),
+      )) {
         gapCallbackRef.current?.();
       }
     }
@@ -293,6 +301,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
       : null;
     gapEnabledRef.current = options?.gapDetection?.isEnabled ?? null;
     gapCallbackRef.current = options?.gapDetection?.onGap ?? null;
+    gapSilenceMsRef.current = options?.gapDetection?.getSilenceMs ?? null;
     setStreaming(useStreaming);
 
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -359,6 +368,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
     gapDetectorRef.current = null;
     gapEnabledRef.current = null;
     gapCallbackRef.current = null;
+    gapSilenceMsRef.current = null;
     capturedDurationRef.current = 0;
     capturePausedRef.current = false;
     setStreaming(false);
@@ -452,6 +462,7 @@ export function useAudioRecorder(): [AudioRecorderState, AudioRecorderControls] 
         gapDetectorRef.current = null;
         gapEnabledRef.current = null;
         gapCallbackRef.current = null;
+        gapSilenceMsRef.current = null;
         capturedDurationRef.current = 0;
         capturePausedRef.current = false;
         setStreaming(false);
