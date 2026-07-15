@@ -77,7 +77,7 @@ const chatDateFormatter = new Intl.DateTimeFormat(undefined, {
 });
 
 /** Floating chat information and action controls. The parent Thread positions
- * this at the top-right without reserving any space in the transcript. */
+ * this at the top-left without reserving any space in the transcript. */
 export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
   const navigate = useNavigate();
   const gw = useGateway();
@@ -258,7 +258,7 @@ export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
         </PopoverTrigger>
         <PopoverContent
           arrow
-          align="end"
+          align="start"
           aria-label="Chat information"
           className="w-[min(19rem,calc(100vw-1.5rem))] p-0"
           onCloseAutoFocus={(event) => {
@@ -343,7 +343,7 @@ export function ChatHeaderControls({ sessionKey }: ChatHeaderControlsProps) {
         <DropdownMenuContent
           arrow
           arrowPadding={4}
-          align="end"
+          align="start"
           className="w-[min(16rem,calc(100vw-1rem))]"
           onCloseAutoFocus={(event) => {
             if (panelHandoffRef.current !== "info") return;

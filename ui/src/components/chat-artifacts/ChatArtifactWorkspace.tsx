@@ -1594,7 +1594,7 @@ function ChatArtifactWorkspaceView({
                   <Thread
                     compact
                     aboveComposer={<AgentSlider sessionKey={sessionKey} />}
-                    topRight={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
+                    topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
                     welcomeMessage={welcomeMessage}
                     composerExtra={composerExtra}
                     placeholder={placeholder}
@@ -1634,7 +1634,7 @@ function ChatArtifactWorkspaceView({
                     <Thread
                       squeezed={isWidePreview}
                       aboveComposer={<AgentSlider sessionKey={sessionKey} />}
-                      topRight={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
+                      topLeft={sessionKey ? <ChatHeaderControls sessionKey={sessionKey} /> : undefined}
                       welcomeMessage={welcomeMessage}
                       composerExtra={composerExtra}
                       placeholder={placeholder}

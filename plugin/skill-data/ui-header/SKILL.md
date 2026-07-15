@@ -24,7 +24,7 @@ The strip across the top of every page. The operator can see it, so do not recit
 
 Opening the project selector or an indicator popover lightly darkens the interface below the top bar. Clicking that dimmed area closes the open menu through the same outside-click behaviour as clicking elsewhere.
 
-The open chat's own controls float over the chat surface at its top-right as a small two-button pill that takes no space from the transcript. An **information** button (the *i* icon) opens the chat's details -- its title, which agent it is with, when it was created, how many agents are taking part, how long since the last message, the message count, and the model -- with a pencil there to rename it. A **chat actions** button (the vertical dots) opens rename, fork, pin or unpin, and -- only when the chat has subagent chats -- a toggle to show or hide them inline. The title and pin live behind these two icons.
+The open chat's own controls float over the chat surface at its top-left as a small two-button pill that takes no space from the transcript. An **information** button (the *i* icon) opens the chat's details -- its title, which agent it is with, when it was created, how many agents are taking part, how long since the last message, the message count, and the model -- with a pencil there to rename it. A **chat actions** button (the vertical dots) opens rename, fork, pin or unpin, and -- only when the chat has subagent chats -- a toggle to show or hide them inline. The title and pin live behind these two icons.
 
 ## Coverage
 
