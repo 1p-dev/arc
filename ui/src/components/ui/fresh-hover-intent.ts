@@ -6,8 +6,14 @@ export interface FreshHoverPointerPosition {
   pointerType?: string;
 }
 
+export interface ExclusiveHoverHelpGroup {
+  activate: (id: string, close: () => void) => void;
+  deactivate: (id: string) => void;
+}
+
 export interface FreshHoverIntentGate {
   accepts: (position: FreshHoverPointerPosition) => boolean;
+  exclusiveHelp: ExclusiveHoverHelpGroup;
   hoverDelayMs?: number;
 }
 
@@ -22,4 +28,9 @@ export function useFreshHoverIntent() {
 /** Uses the revealed surface's help delay without changing tooltips elsewhere. */
 export function useFreshHoverDelay(defaultDelayMs: number) {
   return useContext(FreshHoverIntentContext)?.hoverDelayMs ?? defaultDelayMs;
+}
+
+/** Coordinates help surfaces within one revealed control group. */
+export function useExclusiveHoverHelp() {
+  return useContext(FreshHoverIntentContext)?.exclusiveHelp ?? null;
 }

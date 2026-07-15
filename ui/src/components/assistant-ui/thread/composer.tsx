@@ -2,7 +2,7 @@
 // attach + voice controls, draft persistence, and the composer form itself.
 
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MutableRefObject, type ReactNode } from "react";
-import { ArrowUp, AudioLines, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PencilLine, Square, X } from "lucide-react";
+import { ArrowUp, Camera, ClipboardList, FileText, Loader2, Mic, Paperclip, PencilLine, Phone, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { useAui, useAuiState } from "@assistant-ui/store";
@@ -408,7 +408,7 @@ const VoiceCallButton = ({
   return (
     <>
       <ComposerActionTooltip
-        icon={<AudioLines className="h-4 w-4" />}
+        icon={<Phone className="h-4 w-4" />}
         title="Voice call"
         description={disabled
           ? "Turn off Speak Back to start a live voice conversation."
@@ -428,7 +428,7 @@ const VoiceCallButton = ({
             aria-label="Voice call"
             className="flex h-8 w-8 min-h-[36px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground sm:min-h-0 sm:min-w-0"
           >
-            <AudioLines className="h-4 w-4" />
+            <Phone className="h-4 w-4" />
           </button>
         </span>
       </ComposerActionTooltip>
@@ -954,7 +954,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
               aria-label="Start voice call"
             >
               <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[hsl(var(--brand-icon)/0.1)] text-[hsl(var(--brand-icon))]">
-                <AudioLines className="h-7 w-7" />
+                <Phone className="h-7 w-7" />
               </span>
               <span className="text-[11px] font-medium">Call</span>
             </button>

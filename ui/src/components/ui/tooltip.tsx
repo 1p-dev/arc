@@ -1,11 +1,49 @@
 import * as React from "react";
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 
+import { useExclusiveHoverHelp } from "@/components/ui/fresh-hover-intent";
 import { cn } from "@/lib/utils";
 
 const TooltipProvider = TooltipPrimitive.Provider;
 
-const Tooltip = TooltipPrimitive.Root;
+function Tooltip({
+  open,
+  defaultOpen,
+  onOpenChange,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Root>) {
+  const exclusiveHelp = useExclusiveHoverHelp();
+  const helpId = React.useId();
+  const [groupOpen, setGroupOpen] = React.useState(defaultOpen ?? false);
+
+  const closeForGroup = React.useCallback(() => {
+    exclusiveHelp?.deactivate(helpId);
+    setGroupOpen(false);
+    onOpenChange?.(false);
+  }, [exclusiveHelp, helpId, onOpenChange]);
+
+  const handleOpenChange = React.useCallback((nextOpen: boolean) => {
+    if (nextOpen) exclusiveHelp?.activate(helpId, closeForGroup);
+    else exclusiveHelp?.deactivate(helpId);
+    setGroupOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  }, [closeForGroup, exclusiveHelp, helpId, onOpenChange]);
+
+  React.useLayoutEffect(() => {
+    if (!exclusiveHelp || !(open ?? groupOpen)) return;
+    exclusiveHelp.activate(helpId, closeForGroup);
+    return () => exclusiveHelp.deactivate(helpId);
+  }, [closeForGroup, exclusiveHelp, groupOpen, helpId, open]);
+
+  return (
+    <TooltipPrimitive.Root
+      {...props}
+      open={exclusiveHelp ? (open ?? groupOpen) : open}
+      defaultOpen={exclusiveHelp ? undefined : defaultOpen}
+      onOpenChange={exclusiveHelp ? handleOpenChange : onOpenChange}
+    />
+  );
+}
 
 const TooltipTrigger = TooltipPrimitive.Trigger;
 

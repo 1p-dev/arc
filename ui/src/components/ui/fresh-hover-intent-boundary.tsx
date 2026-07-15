@@ -8,6 +8,7 @@ import {
 
 import {
   FreshHoverIntentContext,
+  type ExclusiveHoverHelpGroup,
   type FreshHoverPointerPosition,
 } from "@/components/ui/fresh-hover-intent";
 
@@ -30,6 +31,7 @@ export function FreshHoverIntentBoundary({
 }: FreshHoverIntentBoundaryProps) {
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const readyRef = useRef(false);
+  const activeHelpRef = useRef<{ id: string; close: () => void } | null>(null);
 
   const accepts = useCallback((position: FreshHoverPointerPosition) => {
     if (readyRef.current) return true;
@@ -54,7 +56,20 @@ export function FreshHoverIntentBoundary({
     return true;
   }, []);
 
-  const gate = useMemo(() => ({ accepts, hoverDelayMs }), [accepts, hoverDelayMs]);
+  const exclusiveHelp = useMemo<ExclusiveHoverHelpGroup>(() => ({
+    activate(id, close) {
+      const active = activeHelpRef.current;
+      if (active?.id !== id) active?.close();
+      activeHelpRef.current = { id, close };
+    },
+    deactivate(id) {
+      if (activeHelpRef.current?.id === id) activeHelpRef.current = null;
+    },
+  }), []);
+  const gate = useMemo(
+    () => ({ accepts, exclusiveHelp, hoverDelayMs }),
+    [accepts, exclusiveHelp, hoverDelayMs],
+  );
   const handlePointerMoveCapture = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       onPointerMoveCapture?.(event);

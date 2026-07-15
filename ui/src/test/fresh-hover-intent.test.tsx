@@ -6,6 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AutoSubmitControl } from "@/components/chat/AutoSubmitControl";
 import { ComposerActionTooltip } from "@/components/chat/ComposerActionTooltip";
 import { FreshHoverIntentBoundary } from "@/components/ui/fresh-hover-intent-boundary";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 beforeEach(() => {
   vi.stubGlobal("PointerEvent", MouseEvent);
@@ -117,6 +123,43 @@ describe("FreshHoverIntentBoundary", () => {
     await waitFor(() => {
       expect(screen.getByRole("group", { name: "Auto-send pause timing" }))
         .toBeInTheDocument();
+    });
+  });
+
+  it("allows only one recorder help surface to remain open", async () => {
+    render(
+      <FreshHoverIntentBoundary hoverDelayMs={500}>
+        <TooltipProvider delayDuration={500}>
+          <Tooltip defaultOpen>
+            <TooltipTrigger asChild>
+              <button type="button">Cancel help</button>
+            </TooltipTrigger>
+            <TooltipContent>Cancel recorder explanation.</TooltipContent>
+          </Tooltip>
+          <AutoSubmitControl
+            enabled={false}
+            sensitivity="balanced"
+            onEnabledChange={vi.fn()}
+            onSensitivityChange={vi.fn()}
+          />
+        </TooltipProvider>
+      </FreshHoverIntentBoundary>,
+    );
+
+    expect(screen.getAllByText("Cancel recorder explanation.").length).toBeGreaterThan(0);
+
+    fireEvent.focus(screen.getByRole("button", { name: "Auto send" }));
+    await waitFor(() => {
+      expect(screen.getByRole("group", { name: "Auto-send pause timing" }))
+        .toBeInTheDocument();
+      expect(screen.queryByText("Cancel recorder explanation.")).not.toBeInTheDocument();
+    });
+
+    fireEvent.focus(screen.getByRole("button", { name: "Cancel help" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("group", { name: "Auto-send pause timing" }))
+        .not.toBeInTheDocument();
+      expect(screen.getAllByText("Cancel recorder explanation.").length).toBeGreaterThan(0);
     });
   });
 });
