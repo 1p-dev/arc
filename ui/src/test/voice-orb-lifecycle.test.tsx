@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -152,6 +152,49 @@ describe("VoiceOrb call finalisation", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it("places compact call controls beside the orb", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-mobile",
+      callId: "call-mobile",
+      instanceId: "attempt-mobile",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-mobile",
+      sessionKey: "agent:main:aa:voice-mobile",
+      callId: "call-mobile",
+      wsUrl: "/ws/voice-session-mobile",
+    });
+
+    const view = render(
+      <MemoryRouter>
+        <VoiceOrb
+          size={140}
+          autoStart
+          statusRight
+          controlsBeside
+          agentId="main"
+          sessionKey="agent:main:aa:voice-mobile"
+        />
+      </MemoryRouter>,
+    );
+
+    const controls = await view.findByRole("group", { name: "Call controls" });
+    expect(controls).toHaveAttribute("data-layout", "beside");
+    expect(controls).toHaveStyle({
+      position: "absolute",
+      height: "140px",
+      justifyContent: "space-between",
+      transform: "translateX(-50%)",
+    });
+    await waitFor(() => {
+      expect(view.getByRole("button", { name: "Mute microphone" })).toBeInTheDocument();
+    });
+    expect(within(controls).getByRole("button", { name: "End voice call" })).toBeInTheDocument();
   });
 
   it("ends a gateway-prepared call when the voice-bot URL is missing", async () => {

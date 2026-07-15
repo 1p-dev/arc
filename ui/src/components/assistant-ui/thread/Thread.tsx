@@ -83,6 +83,7 @@ function AssistantMessageRow() {
 // run our own lock at this distance. Bump it up to make the lock stickier; drop
 // it to let go sooner.
 const SCROLL_LOCK_PX = 300;
+const MOBILE_RIBBON_OFFSET_PX = 25;
 
 /** Reports mount/unmount so the parent can track whether the thread is empty. */
 function EmptyStateTracker({ onChange }: { onChange: (empty: boolean) => void }) {
@@ -965,8 +966,8 @@ const Thread = ({
           transform: !isMobile
             ? undefined
             : keyboardOpen
-              ? `translateY(calc(75px + ${BOTTOM_TAB_BAR_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px)))`
-              : "translateY(75px)",
+              ? `translateY(calc(${MOBILE_RIBBON_OFFSET_PX}px + ${BOTTOM_TAB_BAR_HEIGHT_PX}px + env(safe-area-inset-bottom, 0px)))`
+              : `translateY(${MOBILE_RIBBON_OFFSET_PX}px)`,
           transition: isMobile
             ? "transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1)"
             : undefined,
@@ -1028,6 +1029,7 @@ const Thread = ({
               autoStart
               onDisconnected={onVoiceEnd}
               statusRight
+              controlsBeside={isMobile}
               sessionKey={voiceSessionKey}
               agentId={agentName}
               onSessionCreated={onVoiceSessionCreated}

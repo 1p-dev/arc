@@ -431,6 +431,8 @@ export interface VoiceOrbProps {
   onDisconnected?: () => void;
   /** Place the status text to the right of the orb instead of below. */
   statusRight?: boolean;
+  /** Place call controls beside the orb instead of below it. */
+  controlsBeside?: boolean;
   /** Chat session key -- when provided, voice uses the same EasyClaw session as the chat. */
   sessionKey?: string;
   /** Override the agent ID from voice settings. Used by inline chat to route voice through the current agent. */
@@ -442,7 +444,7 @@ export interface VoiceOrbProps {
   resumed?: boolean;
 }
 
-export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, sessionKey, agentId: agentIdOverride, onSessionCreated, resumed }: VoiceOrbProps) {
+export default function VoiceOrb({ size = 200, className, autoStart, onDisconnected, statusRight, controlsBeside, sessionKey, agentId: agentIdOverride, onSessionCreated, resumed }: VoiceOrbProps) {
   const waveformRef = useRef<HTMLCanvasElement>(null);
   const navigate = useNavigate();
 
@@ -1457,7 +1459,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
   return (
     <div
-      className={`flex flex-col items-center ${statusRight ? "relative" : ""} ${className ?? ""}`}
+      className={`flex flex-col items-center ${statusRight || controlsBeside ? "relative" : ""} ${className ?? ""}`}
       style={{ userSelect: "none", gap: statusRight ? 0 : size * 0.05 }}
     >
       {/* Orb */}
@@ -1751,7 +1753,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
       {/* Status label -- errors are shown inside the orb, not here */}
       <p
-        className="text-white/25 whitespace-nowrap"
+        className="pointer-events-none text-white/25 whitespace-nowrap"
         style={{
           fontSize: Math.max(10, Math.round(size * 0.055)),
           fontWeight: 500,
@@ -1759,7 +1761,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           textTransform: "uppercase",
           opacity: statusText ? 1 : 0,
           transition: "opacity 0.3s ease",
-          ...(statusRight ? {
+          ...(controlsBeside ? {
+            position: "absolute" as const,
+            left: "50%",
+            bottom: size * 0.08,
+            zIndex: 3,
+            transform: "translateX(-50%)",
+          } : statusRight ? {
             position: "absolute" as const,
             left: `calc(100% + ${size * 0.15}px)`,
             top: "50%",
@@ -1774,20 +1782,39 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         {statusText || "\u00A0"}
       </p>
 
-      {/* Call controls below the orb: mute (once connected) + end. */}
+      {/* Call controls: beside the orb on compact surfaces, below elsewhere. */}
       {(phase === "connected" || phase === "connecting") && (() => {
         const ctrl = Math.max(52, size * 0.26);
         const icon = Math.max(20, size * 0.11);
         const radius = size * 0.18;
+        const sideGap = Math.max(12, size * 0.07);
         return (
-          <div className="flex items-center justify-center" style={{ gap: size * 0.07, marginTop: size * 0.06 }}>
-            {phase === "connected" && (
+          <div
+            role="group"
+            aria-label="Call controls"
+            data-layout={controlsBeside ? "beside" : "below"}
+            className="flex items-center justify-center"
+            style={controlsBeside ? {
+              position: "absolute",
+              top: 0,
+              left: "50%",
+              width: size + (ctrl + sideGap) * 2,
+              height: size,
+              justifyContent: "space-between",
+              pointerEvents: "none",
+              transform: "translateX(-50%)",
+            } : {
+              gap: size * 0.07,
+              marginTop: size * 0.06,
+            }}
+          >
+            {phase === "connected" ? (
               <button
                 type="button"
                 onClick={toggleMute}
                 aria-label={muted ? "Unmute microphone" : "Mute microphone"}
                 title={muted ? "Unmute" : "Mute"}
-                className="flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
+                className="pointer-events-auto flex items-center justify-center transition-transform duration-150 hover:scale-105 active:scale-95"
                 style={{
                   width: ctrl,
                   height: ctrl,
@@ -1804,7 +1831,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
                   ? <MicOff strokeWidth={2} style={{ width: icon, height: icon }} />
                   : <Mic strokeWidth={2} style={{ width: icon, height: icon }} />}
               </button>
-            )}
+            ) : controlsBeside ? (
+              <span aria-hidden style={{ width: ctrl, height: ctrl }} />
+            ) : null}
             <button
               type="button"
               onClick={() => {
@@ -1819,7 +1848,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
               }}
               aria-label="End voice call"
               title="End voice call"
-              className="flex items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-95"
+              className="pointer-events-auto flex items-center justify-center text-white transition-transform duration-150 hover:scale-105 active:scale-95"
               style={{
                 width: ctrl,
                 height: ctrl,
