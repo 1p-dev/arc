@@ -191,6 +191,17 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "project.entity.created",
     "project.entity.deleted",
     "project.entities.reconcile",
+    // First-party webhook RPCs already fall back to WRITE for incoming
+    // authorization. Classify them explicitly so least-privilege internal
+    // callers request the same scope. webhook.list intentionally stays WRITE
+    // to preserve that established policy.
+    "webhook.create",
+    "webhook.register",
+    "webhook.revoke",
+    "webhook.setEnabled",
+    "webhook.endpoint.revoke",
+    "webhook.consumer.revoke",
+    "webhook.list",
   ],
   [ADMIN_SCOPE]: [
     "channels.logout",

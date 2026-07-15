@@ -134,6 +134,7 @@ const BASE_METHODS = [
   "cron.runs",
   "cron.attempt",
   "cron.resetAttempts",
+  "webhook.create",
   "gateway.identity.get",
   "system-presence",
   "system-event",

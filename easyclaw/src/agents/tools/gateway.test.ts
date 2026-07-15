@@ -1,10 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { callGatewayTool, resolveGatewayOptions } from "./gateway.js";
 
-const callGatewayMock = vi.fn();
-const configState = vi.hoisted(() => ({
-  value: {} as Record<string, unknown>,
+const { callGatewayMock, configState } = vi.hoisted(() => ({
+  callGatewayMock: vi.fn(),
+  configState: { value: {} as Record<string, unknown> },
 }));
+let callGatewayTool: (typeof import("./gateway.js"))["callGatewayTool"];
+let resolveGatewayOptions: (typeof import("./gateway.js"))["resolveGatewayOptions"];
+
 vi.mock("../../config/config.js", () => ({
   loadConfig: () => configState.value,
   resolveGatewayPort: () => 18789,
@@ -18,10 +20,12 @@ describe("gateway tool defaults", () => {
     openclaw: process.env.OPENCLAW_GATEWAY_TOKEN,
   };
 
-  beforeEach(() => {
-    callGatewayMock.mockClear();
+  beforeEach(async () => {
+    vi.resetModules();
+    callGatewayMock.mockReset();
     configState.value = {};
     delete process.env.OPENCLAW_GATEWAY_TOKEN;
+    ({ callGatewayTool, resolveGatewayOptions } = await import("./gateway.js"));
   });
 
   afterAll(() => {
@@ -143,6 +147,17 @@ describe("gateway tool defaults", () => {
     expect(callGatewayMock).toHaveBeenCalledWith(
       expect.objectContaining({
         method: "wake",
+        scopes: ["operator.write"],
+      }),
+    );
+  });
+
+  it("uses least-privilege write scope for webhook.create", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+    await callGatewayTool("webhook.create", {}, { kind: "notify", target: {} });
+    expect(callGatewayMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: "webhook.create",
         scopes: ["operator.write"],
       }),
     );

@@ -7,6 +7,16 @@ import {
 import { listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
 
+const WEBHOOK_WRITE_METHODS = [
+  "webhook.create",
+  "webhook.register",
+  "webhook.revoke",
+  "webhook.setEnabled",
+  "webhook.endpoint.revoke",
+  "webhook.consumer.revoke",
+  "webhook.list",
+] as const;
+
 describe("method scope resolution", () => {
   it.each([
     ["sessions.active", ["operator.read"]],
@@ -64,6 +74,10 @@ describe("method scope resolution", () => {
     },
   );
 
+  it.each(WEBHOOK_WRITE_METHODS)("classifies webhook method %s as operator.write", (method) => {
+    expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(["operator.write"]);
+  });
+
   it("allows a read-only operator to read backups but not write them", () => {
     expect(authorizeOperatorScopesForMethod("backup.export.list", ["operator.read"])).toEqual({
       allowed: true,
@@ -93,6 +107,14 @@ describe("method scope resolution", () => {
     "project.unlink",
     "session_index.setProject",
   ])("keeps project mutation %s behind operator.write", (method) => {
+    expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
+      allowed: false,
+      missingScope: "operator.write",
+    });
+    expect(authorizeOperatorScopesForMethod(method, ["operator.write"])).toEqual({ allowed: true });
+  });
+
+  it.each(WEBHOOK_WRITE_METHODS)("keeps webhook method %s behind operator.write", (method) => {
     expect(authorizeOperatorScopesForMethod(method, ["operator.read"])).toEqual({
       allowed: false,
       missingScope: "operator.write",
@@ -154,5 +176,9 @@ describe("core gateway method classification", () => {
       (method) => !isGatewayMethodClassified(method),
     );
     expect(unclassified).toEqual([]);
+  });
+
+  it("advertises webhook.create to gateway clients", () => {
+    expect(listGatewayMethods()).toContain("webhook.create");
   });
 });
