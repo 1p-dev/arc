@@ -20,6 +20,29 @@ export type ChatAudioAutoplayTargetsByGroup = Readonly<
   Record<string, string | null>
 >;
 
+export interface ChatReplyCompletion {
+  messageId: string;
+  audioSource: string | null;
+}
+
+export interface ChatReplyContinuationSnapshot {
+  scopeKey: string;
+  historyReady: boolean;
+  isRunning: boolean;
+  completionRevision: number;
+  latestAssistantId: string | null;
+  audioSource: string | null;
+}
+
+export interface ChatReplyContinuationState {
+  scopeKey: string;
+  historyReady: boolean;
+  latestAssistantId: string | null;
+  pendingAssistantId: string | null;
+  pendingAfterRevision: number | null;
+  target: ChatReplyCompletion | null;
+}
+
 const AUDIO_TAG_RE = /<audio\b[^>]*>/gi;
 const AUTOPLAY_ATTRIBUTE_RE = /\sdata-autoplay(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?(?=[\s/>])/i;
 const AUTOPLAY_GROUP_ATTRIBUTE_RE = /\sdata-autoplay-group\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
@@ -222,6 +245,101 @@ export function getChatAudioAutoplayTargets(
   return targets;
 }
 
+/** Establish the current transcript as a baseline without continuing it. */
+export function createChatReplyContinuationState(
+  snapshot: ChatReplyContinuationSnapshot,
+): ChatReplyContinuationState {
+  return {
+    scopeKey: snapshot.scopeKey,
+    historyReady: snapshot.historyReady,
+    latestAssistantId: snapshot.latestAssistantId,
+    pendingAssistantId: null,
+    pendingAfterRevision: null,
+    target: null,
+  };
+}
+
+/**
+ * Select a newly completed assistant reply. A reply first observed whilst the
+ * run is active remains pending until the authoritative post-run transcript is
+ * applied. History and chat changes only establish a baseline, so reopening a
+ * session never starts the mic.
+ */
+export function reconcileChatReplyContinuationState(
+  state: ChatReplyContinuationState,
+  snapshot: ChatReplyContinuationSnapshot,
+): ChatReplyContinuationState {
+  if (state.scopeKey !== snapshot.scopeKey) {
+    return createChatReplyContinuationState(snapshot);
+  }
+  if (!snapshot.historyReady) {
+    if (
+      !state.historyReady &&
+      state.latestAssistantId === snapshot.latestAssistantId &&
+      state.pendingAssistantId === null &&
+      state.pendingAfterRevision === null &&
+      state.target === null
+    ) {
+      return state;
+    }
+    return createChatReplyContinuationState(snapshot);
+  }
+  if (!state.historyReady) {
+    return createChatReplyContinuationState(snapshot);
+  }
+
+  if (state.latestAssistantId !== snapshot.latestAssistantId) {
+    if (!snapshot.latestAssistantId) {
+      return {
+        ...state,
+        latestAssistantId: null,
+        pendingAssistantId: null,
+        pendingAfterRevision: null,
+        target: null,
+      };
+    }
+    if (snapshot.isRunning) {
+      return {
+        ...state,
+        latestAssistantId: snapshot.latestAssistantId,
+        pendingAssistantId: snapshot.latestAssistantId,
+        pendingAfterRevision: snapshot.completionRevision,
+        target: null,
+      };
+    }
+    return {
+      ...state,
+      latestAssistantId: snapshot.latestAssistantId,
+      pendingAssistantId: null,
+      pendingAfterRevision: null,
+      target: {
+        messageId: snapshot.latestAssistantId,
+        audioSource: snapshot.audioSource,
+      },
+    };
+  }
+
+  if (
+    state.pendingAssistantId === snapshot.latestAssistantId &&
+    state.pendingAfterRevision !== null &&
+    snapshot.latestAssistantId !== null &&
+    !snapshot.isRunning &&
+    snapshot.completionRevision > state.pendingAfterRevision
+  ) {
+    return {
+      ...state,
+      pendingAssistantId: null,
+      pendingAfterRevision: null,
+      target: {
+        messageId: snapshot.latestAssistantId,
+        audioSource: snapshot.audioSource,
+      },
+    };
+  }
+
+  return state;
+}
+
 /** Stable source keys selected for one-shot autoplay in the current chat. */
 export const ChatAudioAutoplayTargetsContext =
   createContext<ChatAudioAutoplayTargetsByGroup>({});
@@ -230,6 +348,10 @@ export interface ChatAudioPlaybackEvents {
   readonly scopeKey: string;
   subscribe: (listener: (source: string) => void) => () => void;
   emitEnded: (source: string) => void;
+  subscribeReplyComplete: (
+    listener: (completion: ChatReplyCompletion) => void,
+  ) => () => void;
+  emitReplyComplete: (completion: ChatReplyCompletion) => void;
 }
 
 /**
@@ -239,6 +361,7 @@ export interface ChatAudioPlaybackEvents {
  */
 export function createChatAudioPlaybackEvents(scopeKey: string): ChatAudioPlaybackEvents {
   const listeners = new Set<(source: string) => void>();
+  const replyListeners = new Set<(completion: ChatReplyCompletion) => void>();
   return {
     scopeKey,
     subscribe(listener) {
@@ -249,6 +372,15 @@ export function createChatAudioPlaybackEvents(scopeKey: string): ChatAudioPlayba
     },
     emitEnded(source) {
       for (const listener of [...listeners]) listener(source);
+    },
+    subscribeReplyComplete(listener) {
+      replyListeners.add(listener);
+      return () => {
+        replyListeners.delete(listener);
+      };
+    },
+    emitReplyComplete(completion) {
+      for (const listener of [...replyListeners]) listener(completion);
     },
   };
 }

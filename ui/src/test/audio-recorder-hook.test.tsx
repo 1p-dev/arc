@@ -155,4 +155,153 @@ describe("useAudioRecorder warm-up cancellation", () => {
       });
     }
   });
+
+  it("arms immediately but starts delayed capture only after sustained speech", async () => {
+    const originalMediaDevices = navigator.mediaDevices;
+    const stopTrack = vi.fn();
+    const inputStream = {
+      getTracks: () => [{ stop: stopTrack }],
+    } as unknown as MediaStream;
+    const delayedStream = {
+      getTracks: () => [],
+    } as unknown as MediaStream;
+    const getUserMedia = vi.fn(async () => inputStream);
+    let sample = 128;
+    let now = 0;
+    let nextFrame: FrameRequestCallback | undefined;
+
+    class FakeMediaRecorder {
+      static latest: FakeMediaRecorder | undefined;
+      static constructedWith: MediaStream | undefined;
+
+      static isTypeSupported() {
+        return true;
+      }
+
+      state: MediaRecorder["state"] = "inactive";
+      onstart: ((event: Event) => void) | null = null;
+      onstop: ((event: Event) => void) | null = null;
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+
+      constructor(stream: MediaStream) {
+        FakeMediaRecorder.latest = this;
+        FakeMediaRecorder.constructedWith = stream;
+      }
+
+      start() {
+        this.state = "recording";
+        this.onstart?.(new Event("start"));
+      }
+
+      pause() {}
+      resume() {}
+
+      stop() {
+        this.state = "inactive";
+        this.onstop?.(new Event("stop"));
+      }
+
+      requestData() {}
+    }
+
+    const analyser = {
+      fftSize: 0,
+      frequencyBinCount: 128,
+      getByteTimeDomainData: (data: Uint8Array) => data.fill(sample),
+    } as unknown as AnalyserNode;
+    const delayNode = {
+      delayTime: { value: 0 },
+      connect: vi.fn(),
+    } as unknown as DelayNode;
+    const sourceNode = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    } as unknown as MediaStreamAudioSourceNode;
+    class FakeAudioContext {
+      state: AudioContextState = "running";
+
+      createMediaStreamSource() {
+        return sourceNode;
+      }
+
+      createAnalyser() {
+        return analyser;
+      }
+
+      createDelay() {
+        return delayNode;
+      }
+
+      createMediaStreamDestination() {
+        return { stream: delayedStream } as MediaStreamAudioDestinationNode;
+      }
+
+      resume() {
+        return Promise.resolve();
+      }
+
+      close() {
+        return Promise.resolve();
+      }
+    }
+
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    vi.stubGlobal("MediaRecorder", FakeMediaRecorder);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 1;
+    }));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+
+    try {
+      const { result } = renderHook(() => useAudioRecorder());
+
+      await act(async () => {
+        await result.current[1].start({
+          startOnSpeech: { preRollMs: 500 },
+          gapDetection: { isEnabled: () => false, onGap: vi.fn() },
+        });
+      });
+
+      expect(result.current[0].phase).toBe("listening");
+      expect(FakeMediaRecorder.latest).toBeUndefined();
+
+      await act(async () => {
+        sample = 128;
+        now = 500;
+        nextFrame?.(now);
+      });
+      expect(FakeMediaRecorder.latest).toBeUndefined();
+
+      for (const frameNow of [520, 600, 680]) {
+        await act(async () => {
+          sample = 160;
+          now = frameNow;
+          nextFrame?.(now);
+          await Promise.resolve();
+        });
+      }
+
+      expect(FakeMediaRecorder.constructedWith).toBe(delayedStream);
+      expect(delayNode.delayTime.value).toBeCloseTo(0.66, 2);
+      expect(result.current[0].phase).toBe("recording");
+
+      act(() => {
+        result.current[1].cancel();
+      });
+      expect(stopTrack).toHaveBeenCalledOnce();
+    } finally {
+      nowSpy.mockRestore();
+      vi.unstubAllGlobals();
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: originalMediaDevices,
+      });
+    }
+  });
 });

@@ -38,6 +38,17 @@ describe("AudioGapDetector", () => {
     expect(feed(detector, clock, 0.003, 2_000)).toBe(false);
   });
 
+  it("exposes the confirmed speech window for speech-armed recording", () => {
+    const detector = new AudioGapDetector();
+    const clock = { now: 0 };
+
+    feed(detector, clock, 0.003, 400);
+    feed(detector, clock, 0.08, 320);
+
+    expect(detector.getSpeechStartedAt()).toBe(400);
+    expect(detector.getLastSpeechAt()).toBe(700);
+  });
+
   it("tracks speech whilst disabled and can emit when Auto is switched on", () => {
     const detector = new AudioGapDetector();
     const clock = { now: 0 };

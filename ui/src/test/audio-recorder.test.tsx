@@ -105,7 +105,7 @@ describe("AudioRecorder mode controls", () => {
     fireEvent.focus(screen.getByRole("button", { name: "Continue listening" }));
     await waitFor(() => {
       expect(screen.getAllByText("Continue listening").length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/start recording again/i).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/begin recording when you speak/i).length).toBeGreaterThan(0);
       expect(document.querySelector('svg[viewBox="0 -2 20 12"]')).not.toBeNull();
     });
 

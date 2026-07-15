@@ -3,12 +3,15 @@ import {
   AGENT_AUDIO_AUTOPLAY_GROUP,
   createChatAudioPlaybackEvents,
   createChatAudioAutoplayState,
+  createChatReplyContinuationState,
   extractAutoplayAudioSources,
   getChatAudioAutoplayTargets,
   getLatestAutoplaySourcesByGroup,
   reconcileChatAudioAutoplayState,
+  reconcileChatReplyContinuationState,
   type AutoplayMessageLike,
   type ChatAudioAutoplaySnapshot,
+  type ChatReplyContinuationSnapshot,
 } from "@/lib/chat-audio-autoplay";
 
 const audio = (source: string) =>
@@ -39,6 +42,20 @@ function targetSource(
   groupKey = AGENT_AUDIO_AUTOPLAY_GROUP,
 ): string | null | undefined {
   return state.groups[groupKey]?.targetSource;
+}
+
+function replySnapshot(
+  overrides: Partial<ChatReplyContinuationSnapshot> = {},
+): ChatReplyContinuationSnapshot {
+  return {
+    scopeKey: "chat-a",
+    historyReady: true,
+    isRunning: false,
+    completionRevision: 0,
+    latestAssistantId: null,
+    audioSource: null,
+    ...overrides,
+  };
 }
 
 describe("chat audio autoplay", () => {
@@ -216,5 +233,94 @@ describe("chat audio autoplay", () => {
     expect(first).toHaveBeenCalledOnce();
     expect(first).toHaveBeenCalledWith("first.mp3");
     expect(second.mock.calls).toEqual([["first.mp3"], ["second.mp3"]]);
+  });
+
+  it("publishes fresh text replies only after they are complete", () => {
+    let state = createChatReplyContinuationState(replySnapshot({
+      latestAssistantId: "history-reply",
+    }));
+    expect(state.target).toBeNull();
+
+    state = reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "fresh-reply",
+      isRunning: true,
+    }));
+    expect(state.target).toBeNull();
+
+    state = reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "fresh-reply",
+    }));
+    expect(state.target).toBeNull();
+
+    state = reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "fresh-reply",
+      completionRevision: 1,
+    }));
+    expect(state.target).toEqual({
+      messageId: "fresh-reply",
+      audioSource: null,
+    });
+  });
+
+  it("keeps the reply baseline stable whilst initial history is loading", () => {
+    const loading = replySnapshot({
+      historyReady: false,
+      latestAssistantId: "history-reply",
+    });
+    const state = createChatReplyContinuationState(loading);
+
+    expect(reconcileChatReplyContinuationState(state, loading)).toBe(state);
+  });
+
+  it("marks a completed reply with its fresh autoplay source", () => {
+    let state = createChatReplyContinuationState(replySnapshot());
+    state = reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "spoken-reply",
+      audioSource: "reply.mp3",
+    }));
+
+    expect(state.target).toEqual({
+      messageId: "spoken-reply",
+      audioSource: "reply.mp3",
+    });
+    expect(reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "spoken-reply",
+      audioSource: "reply.mp3",
+    }))).toBe(state);
+  });
+
+  it("waits for the authoritative transcript before classifying reply audio", () => {
+    let state = createChatReplyContinuationState(replySnapshot());
+    state = reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "spoken-reply",
+      isRunning: true,
+    }));
+    state = reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "spoken-reply",
+    }));
+    expect(state.target).toBeNull();
+
+    state = reconcileChatReplyContinuationState(state, replySnapshot({
+      latestAssistantId: "spoken-reply",
+      completionRevision: 1,
+      audioSource: "reply.mp3",
+    }));
+    expect(state.target).toEqual({
+      messageId: "spoken-reply",
+      audioSource: "reply.mp3",
+    });
+  });
+
+  it("publishes fresh reply completions on the chat-scoped event channel", () => {
+    const events = createChatAudioPlaybackEvents("chat-a");
+    const listener = vi.fn();
+    const unsubscribe = events.subscribeReplyComplete(listener);
+
+    events.emitReplyComplete({ messageId: "reply-a", audioSource: null });
+    unsubscribe();
+    events.emitReplyComplete({ messageId: "reply-b", audioSource: "reply.mp3" });
+
+    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledWith({ messageId: "reply-a", audioSource: null });
   });
 });

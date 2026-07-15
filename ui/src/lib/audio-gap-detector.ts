@@ -10,7 +10,7 @@ export type AudioGapDetectorOptions = {
 };
 
 const DEFAULT_SILENCE_MS = 1_100;
-const DEFAULT_MINIMUM_SPEECH_MS = 160;
+export const DEFAULT_MINIMUM_SPEECH_MS = 160;
 const DEFAULT_MINIMUM_RECORDING_MS = 1_000;
 const INITIAL_NOISE_FLOOR = 0.004;
 const OPEN_FACTOR = 2.5;
@@ -82,6 +82,16 @@ export class AudioGapDetector {
       return true;
     }
     return false;
+  }
+
+  /** Timestamp of the first above-floor sample in confirmed speech. */
+  getSpeechStartedAt(): number | undefined {
+    return this.speechDetected ? this.speechCandidateAt : undefined;
+  }
+
+  /** Timestamp of the most recent above-floor sample in confirmed speech. */
+  getLastSpeechAt(): number | undefined {
+    return this.speechDetected ? this.lastSpeechAt : undefined;
   }
 
   pause(now: number): void {

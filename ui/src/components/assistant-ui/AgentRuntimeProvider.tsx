@@ -45,13 +45,16 @@ import { useSurfacePresence, type PresenceSurface } from "@/hooks/useSurfacePres
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID, stampSessionProject } from "@/monitors/projects";
 import {
+  AGENT_AUDIO_AUTOPLAY_GROUP,
   ChatAudioPlaybackEventsContext,
   ChatAudioAutoplayTargetsContext,
   createChatAudioPlaybackEvents,
   createChatAudioAutoplayState,
+  createChatReplyContinuationState,
   getChatAudioAutoplayTargets,
   getLatestAutoplaySourcesByGroup,
   reconcileChatAudioAutoplayState,
+  reconcileChatReplyContinuationState,
 } from "@/lib/chat-audio-autoplay";
 
 const attachmentAdapter = new ChatAttachmentAdapter();
@@ -348,6 +351,15 @@ export function AgentRuntimeProvider({
     };
   }, [effectiveKey, chatSessionKeyRef]);
 
+  // useChatSync fires this only after its authoritative post-run transcript
+  // snapshot has been applied. Continue Listening uses the revision to avoid
+  // mistaking the earlier isRunning=false transition for a settled reply.
+  const [replyCompletionRevision, setReplyCompletionRevision] = useState(0);
+  const handleRunComplete = useCallback((info: RunCompleteInfo) => {
+    setReplyCompletionRevision((revision) => revision + 1);
+    onRunComplete?.(info);
+  }, [onRunComplete]);
+
   const {
     messages,
     queuedMessages,
@@ -381,7 +393,7 @@ export function AgentRuntimeProvider({
     transformAssistantText,
     stripAssistantText,
     onToolComplete,
-    onRunComplete,
+    onRunComplete: handleRunComplete,
   });
 
   // Hold a screen wake lock while the agent is replying: phones otherwise dim
@@ -628,6 +640,41 @@ export function AgentRuntimeProvider({
     () => createChatAudioPlaybackEvents(effectiveKey),
     [effectiveKey],
   );
+
+  // Continue Listening follows completed replies, including text-only replies.
+  // The first history snapshot is a baseline and active runs stay pending until
+  // completion. Replies with fresh audio defer to the natural playback-ended
+  // signal rather than opening the microphone over the agent's voice.
+  const latestAssistantId = useMemo(() => {
+    for (let index = threadMessages.length - 1; index >= 0; index -= 1) {
+      const message = threadMessages[index];
+      if (message.role === "assistant") return message.id ?? null;
+    }
+    return null;
+  }, [threadMessages]);
+  const replyContinuationSnapshot = {
+    scopeKey: effectiveKey,
+    historyReady: initialHistoryReady,
+    isRunning,
+    completionRevision: replyCompletionRevision,
+    latestAssistantId,
+    audioSource: audioAutoplayTargets[AGENT_AUDIO_AUTOPLAY_GROUP] ?? null,
+  };
+  const [replyContinuationState, setReplyContinuationState] = useState(
+    () => createChatReplyContinuationState(replyContinuationSnapshot),
+  );
+  const reconciledReplyContinuationState = reconcileChatReplyContinuationState(
+    replyContinuationState,
+    replyContinuationSnapshot,
+  );
+  if (reconciledReplyContinuationState !== replyContinuationState) {
+    setReplyContinuationState(reconciledReplyContinuationState);
+  }
+  const replyContinuationTarget = reconciledReplyContinuationState.target;
+  useEffect(() => {
+    if (!replyContinuationTarget) return;
+    audioPlaybackEvents.emitReplyComplete(replyContinuationTarget);
+  }, [audioPlaybackEvents, replyContinuationTarget]);
 
   // Bumped whenever the user presses Stop. assistant-ui restores the cancelled
   // message back into the composer on cancel; the composer watches this nonce to

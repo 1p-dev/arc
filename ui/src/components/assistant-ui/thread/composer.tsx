@@ -660,6 +660,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
   const speakBackPendingRef = useRef(speakBackPending);
   speakBackPendingRef.current = speakBackPending;
   const startRecordingRef = useRef<() => void>(() => {});
+  const continueListeningPendingRef = useRef(false);
   const finishRecordingRef = useRef<() => void>(() => {});
   const finishRecordingInFlightRef = useRef(false);
   const queueComposerDraft = useQueueComposerDraft();
@@ -801,8 +802,9 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
     void finishRecording();
   };
 
-  const handleStartRecording = useCallback(async () => {
-    // start() transitions phase: idle -> warming -> recording
+  const beginRecording = useCallback(async (startOnSpeech: boolean) => {
+    // Manual voice messages capture immediately. Continue Listening first
+    // enters a visible listening phase and begins capture when speech starts.
     // The UI reacts to phase changes automatically
     try {
       finishRecordingInFlightRef.current = false;
@@ -818,6 +820,7 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           chunkMs,
           vadThreshold: voiceSettings.vadEnabled ? voiceSettings.vadThreshold : undefined,
           gapDetection,
+          startOnSpeech: startOnSpeech ? { preRollMs: 500 } : undefined,
           onChunk: (blob, meta) => {
             // Fire-and-forget: each chunk uploads + sends as its own message.
             audioCtx.sendAudioChunk(blob, meta).catch((err) => {
@@ -826,7 +829,10 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
           },
         });
       } else {
-        await recorderControls.start({ gapDetection });
+        await recorderControls.start({
+          gapDetection,
+          startOnSpeech: startOnSpeech ? { preRollMs: 500 } : undefined,
+        });
       }
     } catch (err) {
       recorderControls.setIdle();
@@ -836,18 +842,49 @@ export const Composer = ({ extra, placeholder, compact, minRows = 1, started, on
       toast.error(msg);
     }
   }, [recorderControls, voiceSettings.streamingEnabled, voiceSettings.streamingChunkSec, voiceSettings.vadEnabled, voiceSettings.vadThreshold, audioCtx]);
+  const handleStartRecording = useCallback(() => {
+    void beginRecording(false);
+  }, [beginRecording]);
   startRecordingRef.current = () => {
-    void handleStartRecording();
+    void beginRecording(true);
   };
 
   useEffect(() => {
     if (!audioPlaybackEvents) return;
-    return audioPlaybackEvents.subscribe(() => {
+    const requestSpeechArmedStart = () => {
       if (!continueListeningEnabledRef.current) return;
-      if (recorderPhaseRef.current !== "idle") return;
-      startRecordingRef.current();
+      if (recorderPhaseRef.current === "idle") {
+        startRecordingRef.current();
+      } else if (recorderPhaseRef.current === "sending") {
+        continueListeningPendingRef.current = true;
+      }
+    };
+    const unsubscribePlayback = audioPlaybackEvents.subscribe(requestSpeechArmedStart);
+    const unsubscribeReply = audioPlaybackEvents.subscribeReplyComplete((reply) => {
+      // A voiced reply continues from its natural playback-ended event so the
+      // microphone never opens over the agent's own audio.
+      if (reply.audioSource) return;
+      requestSpeechArmedStart();
     });
+    return () => {
+      unsubscribePlayback();
+      unsubscribeReply();
+    };
   }, [audioPlaybackEvents]);
+
+  useEffect(() => {
+    if (!voiceSettings.continueListeningEnabled) {
+      continueListeningPendingRef.current = false;
+      return;
+    }
+    if (
+      recorderState.phase === "idle" &&
+      continueListeningPendingRef.current
+    ) {
+      continueListeningPendingRef.current = false;
+      startRecordingRef.current();
+    }
+  }, [recorderState.phase, voiceSettings.continueListeningEnabled]);
 
   const handleRecordingCancel = useCallback(() => {
     finishRecordingInFlightRef.current = false;
