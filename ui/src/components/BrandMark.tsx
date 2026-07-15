@@ -30,7 +30,7 @@ export function BrandMark({
         <img
           src={logoDataUrl}
           alt=""
-          className="h-full w-full object-cover"
+          className="h-full w-full object-contain"
           draggable={false}
         />
       ) : (

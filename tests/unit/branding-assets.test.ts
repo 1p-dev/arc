@@ -12,6 +12,8 @@ import * as os from "os";
 import * as path from "path";
 import { promises as fs } from "fs";
 
+const sharpControl = vi.hoisted(() => ({ fail: false }));
+
 // Mock sharp before importing anything that pulls in transcode.ts. The stub is
 // chainable (resize().png().toBuffer()) and tags its output so we can assert a
 // derivative was actually produced from the master.
@@ -22,7 +24,10 @@ vi.mock("sharp", () => {
     api.composite = () => api;
     api.png = () => api;
     api.webp = () => api;
-    api.toBuffer = async () => Buffer.from("FAKEPNG");
+    api.toBuffer = async () => {
+      if (sharpControl.fail) throw new Error("sharp test failure");
+      return Buffer.from("FAKEPNG");
+    };
     return api;
   };
   return { default: () => make() };
@@ -31,10 +36,22 @@ vi.mock("sharp", () => {
 import { buildWebManifest } from "../../plugin/src/branding/manifest.js";
 import { decodeDataUrl, brandSourceFromSettings } from "../../plugin/src/branding/source.js";
 import { brandingFile } from "../../plugin/src/branding/paths.js";
-import { materialiseBranding, readBrandingIndex, brandSourceHash } from "../../plugin/src/branding/materialise.js";
+import {
+  materialiseBranding,
+  readBrandingIndex,
+  brandSourceHash,
+} from "../../plugin/src/branding/materialise.js";
 import { toClientSettings } from "../../plugin/src/site-settings.js";
 import { reconcileBranding } from "../../plugin/src/branding/reconcile.js";
-import { ICONS, MASTER_FILE, MANIFEST_FILE, INDEX_FILE, ICO_FILE, BRANDING_DIRNAME } from "../../plugin/src/branding/spec.js";
+import {
+  ICONS,
+  MASTER_FILE,
+  MANIFEST_FILE,
+  INDEX_FILE,
+  ICO_FILE,
+  BRANDING_DIRNAME,
+} from "../../plugin/src/branding/spec.js";
+import { ogSvg } from "../../plugin/src/branding/defaults.js";
 
 const PNG_DATA_URL = "data:image/png;base64,iVBORw0KGgo="; // tiny, contents irrelevant (sharp mocked)
 
@@ -68,7 +85,12 @@ describe("branding/manifest", () => {
   });
 
   it("falls back to the SVG initial + default theme when there is no logo", () => {
-    const m = buildWebManifest({ siteName: "Easy", siteDescription: "d", version: 0, hasLogo: false });
+    const m = buildWebManifest({
+      siteName: "Easy",
+      siteDescription: "d",
+      version: 0,
+      hasLogo: false,
+    });
     const icons = m.icons as Array<{ type: string }>;
     expect(icons).toHaveLength(1);
     expect(icons[0].type).toBe("image/svg+xml");
@@ -105,6 +127,7 @@ describe("branding/source", () => {
 describe("branding/materialise", () => {
   let dir: string;
   beforeEach(async () => {
+    sharpControl.fail = false;
     dir = await makeTmpDir();
   });
   afterEach(async () => {
@@ -131,6 +154,7 @@ describe("branding/materialise", () => {
     expect(manifest.theme_color).toBe("#202451");
 
     expect(index.hasLogo).toBe(true);
+    expect(index.hasIconAssets).toBe(true);
     expect(index.sourceHash).toBe(brandSourceHash(src));
     const onDisk = await readBrandingIndex(dir);
     expect(onDisk?.sourceHash).toBe(index.sourceHash);
@@ -140,7 +164,12 @@ describe("branding/materialise", () => {
     // First materialise with a logo so derivatives exist...
     await materialiseBranding(
       dir,
-      brandSourceFromSettings({ siteName: "X", siteDescription: "d", siteLogoDataUrl: PNG_DATA_URL, updatedAt: 1 }),
+      brandSourceFromSettings({
+        siteName: "X",
+        siteDescription: "d",
+        siteLogoDataUrl: PNG_DATA_URL,
+        updatedAt: 1,
+      }),
     );
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
 
@@ -155,6 +184,7 @@ describe("branding/materialise", () => {
     }
     expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
     expect(index.hasLogo).toBe(false);
+    expect(index.hasIconAssets).toBe(false);
     const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
     expect(manifest.icons[0].type).toBe("image/svg+xml");
   });
@@ -162,15 +192,48 @@ describe("branding/materialise", () => {
   it("writes assets under the branding subdir, not the state root", async () => {
     await materialiseBranding(
       dir,
-      brandSourceFromSettings({ siteName: "X", siteDescription: "d", siteLogoDataUrl: PNG_DATA_URL, updatedAt: 1 }),
+      brandSourceFromSettings({
+        siteName: "X",
+        siteDescription: "d",
+        siteLogoDataUrl: PNG_DATA_URL,
+        updatedAt: 1,
+      }),
     );
     expect(await exists(path.join(dir, BRANDING_DIRNAME, INDEX_FILE))).toBe(true);
+  });
+
+  it("keeps the raw master but clears square derivatives when transcoding fails", async () => {
+    const src = brandSourceFromSettings({
+      siteName: "Wide",
+      siteDescription: "desc",
+      siteLogoDataUrl: PNG_DATA_URL,
+      updatedAt: 1,
+    });
+
+    // Seed stale derivatives, then prove the failure path removes them rather
+    // than replacing them with the non-square source bytes.
+    await materialiseBranding(dir, src);
+    sharpControl.fail = true;
+    const index = await materialiseBranding(dir, src);
+
+    expect(await fs.readFile(brandingFile(dir, MASTER_FILE))).toEqual(src.logo);
+    for (const icon of ICONS) {
+      expect(await exists(brandingFile(dir, icon.file))).toBe(false);
+    }
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
+    const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
+    expect(manifest.icons).toEqual([
+      expect.objectContaining({ src: expect.stringContaining("/icon.svg"), type: "image/svg+xml" }),
+    ]);
+    expect(index.hasLogo).toBe(true);
+    expect(index.hasIconAssets).toBe(false);
   });
 });
 
 describe("branding/reconcile", () => {
   let dir: string;
   beforeEach(async () => {
+    sharpControl.fail = false;
     dir = await makeTmpDir();
   });
   afterEach(async () => {
@@ -201,6 +264,40 @@ describe("branding/reconcile", () => {
     });
     const third = await reconcileBranding(dir, changed);
     expect(third.regenerated).toBe(true);
+  });
+
+  it("retries an incomplete same-hash logo and recovers its square derivatives", async () => {
+    const src = brandSourceFromSettings({
+      siteName: "Wide",
+      siteDescription: "desc",
+      siteLogoDataUrl: PNG_DATA_URL,
+      updatedAt: 9,
+    });
+
+    sharpControl.fail = true;
+    const failed = await reconcileBranding(dir, src);
+    expect(failed.regenerated).toBe(true);
+    expect(failed.index?.hasIconAssets).toBe(false);
+
+    sharpControl.fail = false;
+    const recovered = await reconcileBranding(dir, src);
+    expect(recovered.regenerated).toBe(true);
+    expect(recovered.index?.hasIconAssets).toBe(true);
+    for (const icon of ICONS) {
+      expect(await exists(brandingFile(dir, icon.file))).toBe(true);
+    }
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(true);
+
+    const complete = await reconcileBranding(dir, src);
+    expect(complete.regenerated).toBe(false);
+  });
+});
+
+describe("branding/defaults", () => {
+  it("preserves a raw logo's aspect ratio in the generated share card", () => {
+    const svg = ogSvg("Wide", "desc", "/__branding__/logo.png");
+    expect(svg).toContain('preserveAspectRatio="xMidYMid meet"');
+    expect(svg).not.toContain('preserveAspectRatio="xMidYMid slice"');
   });
 });
 
@@ -308,7 +405,10 @@ describe("site-settings/toClientSettings helpUrl (HELP_URL env)", () => {
     ];
     for (const value of bad) {
       process.env.HELP_URL = value;
-      expect(toClientSettings(base, null).helpUrl, `should reject: ${value.slice(0, 40)}`).toBeUndefined();
+      expect(
+        toClientSettings(base, null).helpUrl,
+        `should reject: ${value.slice(0, 40)}`,
+      ).toBeUndefined();
     }
   });
 });

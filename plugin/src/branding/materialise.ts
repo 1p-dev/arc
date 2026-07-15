@@ -31,6 +31,9 @@ import type { BrandSource } from "./source.js";
 export interface BrandingIndex {
   version: number;
   hasLogo: boolean;
+  /** Whether the square favicon/PWA derivatives were rendered successfully.
+   *  A raw master logo can still be served when this is false. */
+  hasIconAssets: boolean;
   hasUserAvatar: boolean;
   hasTopbarLogo: boolean;
   sourceHash: string;
@@ -88,32 +91,49 @@ async function writeAtomic(file: string, data: Buffer | string): Promise<void> {
   await fs.rename(tmp, file);
 }
 
-export async function materialiseBranding(stateDir: string, src: BrandSource): Promise<BrandingIndex> {
+export async function materialiseBranding(
+  stateDir: string,
+  src: BrandSource,
+): Promise<BrandingIndex> {
   await fs.mkdir(brandingDir(stateDir), { recursive: true });
 
+  let hasIconAssets = false;
   if (src.logo) {
     let master: Buffer;
-    let icons: Buffer[];
+    let icons: Buffer[] | null = null;
     let ico: Buffer | null = null;
     try {
       master = await compressMaster(src.logo, MASTER_MAX_EDGE);
       icons = await Promise.all(ICONS.map((icon) => renderIcon(master, icon)));
       ico = await buildIco(master, ICO_SIZES);
+      hasIconAssets = true;
     } catch (err) {
       // sharp unavailable (e.g. a bare-metal install where it can't be resolved
       // from the plugin dir) — serve the original bytes un-resized rather than
-      // dropping the logo. Resizing/compression resumes wherever sharp loads.
-      // ICO needs sharp to render its sizes, so it's skipped in this path.
-      console.warn("[branding] sharp unavailable; serving un-resized logo:", err instanceof Error ? err.message : String(err));
+      // dropping the logo. Do not copy a wide/raw master into the square icon
+      // filenames: omit them so the HTTP and manifest layers use the generated
+      // square initial until a later reconcile can render proper derivatives.
+      console.warn(
+        "[branding] sharp unavailable; serving un-resized logo:",
+        err instanceof Error ? err.message : String(err),
+      );
       master = src.logo;
-      icons = ICONS.map(() => src.logo as Buffer);
     }
     await writeAtomic(brandingFile(stateDir, MASTER_FILE), master);
-    for (let i = 0; i < ICONS.length; i++) {
-      await writeAtomic(brandingFile(stateDir, ICONS[i].file), icons[i]);
+    if (icons && ico) {
+      for (let i = 0; i < ICONS.length; i++) {
+        await writeAtomic(brandingFile(stateDir, ICONS[i].file), icons[i]);
+      }
+      await writeAtomic(brandingFile(stateDir, ICO_FILE), ico);
+    } else {
+      // Clear stale derivatives from an earlier successful materialisation.
+      // Missing known icon paths are served as the square initial SVG.
+      await Promise.all(
+        [...ICONS.map((icon) => icon.file), ICO_FILE].map((file) =>
+          fs.rm(brandingFile(stateDir, file), { force: true }),
+        ),
+      );
     }
-    if (ico) await writeAtomic(brandingFile(stateDir, ICO_FILE), ico);
-    else await fs.rm(brandingFile(stateDir, ICO_FILE), { force: true });
   } else {
     // No custom logo: clear any stale rasters so the handler falls back to the
     // generated initial icon instead of serving a previous tenant's logo.
@@ -133,13 +153,14 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
     siteDescription: src.siteDescription,
     themeColor: src.accentColor,
     version: src.version,
-    hasLogo: Boolean(src.logo),
+    hasLogo: hasIconAssets,
   });
   await writeAtomic(brandingFile(stateDir, MANIFEST_FILE), JSON.stringify(manifest, null, 2));
 
   const index: BrandingIndex = {
     version: src.version,
     hasLogo: Boolean(src.logo),
+    hasIconAssets,
     hasUserAvatar: Boolean(src.userAvatar),
     hasTopbarLogo: Boolean(src.topbarLogo),
     sourceHash: brandSourceHash(src),
@@ -151,7 +172,9 @@ export async function materialiseBranding(stateDir: string, src: BrandSource): P
 
 export async function readBrandingIndex(stateDir: string): Promise<BrandingIndex | null> {
   try {
-    return JSON.parse(await fs.readFile(brandingFile(stateDir, INDEX_FILE), "utf-8")) as BrandingIndex;
+    return JSON.parse(
+      await fs.readFile(brandingFile(stateDir, INDEX_FILE), "utf-8"),
+    ) as BrandingIndex;
   } catch {
     return null;
   }

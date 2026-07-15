@@ -10,15 +10,13 @@ import { EasyLogo } from "@/components/EasyLogo";
  * the same pre-auth route the favicon and manifest already load from.
  *
  * Chain: topbar wordmark (drawn to read on the dark chrome, closest analogue
- * to the easy lockup shown by default) → square site logo → easy lockup.
+ * to the easy lockup shown by default) → site logo → easy lockup.
  * Anywhere the fetch fails (local dev origin without the route, an ingress
  * that doesn't route /__branding__ yet) we fall back to the easy lockup.
  */
 
 interface BrandMark {
   src: string;
-  /** True for the square site logo (softened corners); false for the wide wordmark. */
-  square: boolean;
   alt: string;
 }
 
@@ -40,10 +38,10 @@ function fetchBrandMark(): Promise<BrandMark | null> {
       // its hosted assets are still materialised — so dataURL presence is a
       // valid existence signal there.
       if (settings.hasTopbarLogo ?? Boolean(settings.topbarLogoDataUrl)) {
-        return { src: `/__branding__/topbar-logo.png?v=${v}`, square: false, alt };
+        return { src: `/__branding__/topbar-logo.png?v=${v}`, alt };
       }
       if (settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl)) {
-        return { src: `/__branding__/logo.png?v=${v}`, square: true, alt };
+        return { src: `/__branding__/logo.png?v=${v}`, alt };
       }
       return null;
     })
@@ -85,7 +83,7 @@ export function LoginLogo({ className = "", easyClassName }: LoginLogoProps) {
       src={mark.src}
       alt={mark.alt}
       onError={() => setFailed(true)}
-      className={`block self-start w-auto max-w-full select-none ${mark.square ? "rounded-lg" : ""} ${className}`}
+      className={`block self-start w-auto max-w-full object-contain select-none ${className}`}
       draggable={false}
     />
   );

@@ -1,9 +1,9 @@
 /**
  * Avatar crop dialog.
  *
- * Shows a square viewport over the selected image. The user can drag to
- * reposition and use a slider (or scroll wheel) to zoom. On confirm the
- * visible area is rendered to a 512×512 webp data URL.
+ * Square mode lets the user reposition and zoom inside a crop. Raw mode keeps
+ * the complete source aspect ratio and only bounds its longest edge. Avatar
+ * callers stay square by default; brand logos can opt into raw output.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
+import { fitImageWithin } from "@/lib/image-output";
 
 const OUTPUT_SIZE = 512;
 const WEBP_QUALITY = 0.85;
@@ -29,6 +30,8 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 4;
 const DEFAULT_VIEWPORT = 280;
 
+export type ImageOutputMode = "square" | "raw";
+
 interface AvatarCropDialogProps {
   file: File | null;
   onConfirm?: (dataUrl: string) => void;
@@ -39,6 +42,8 @@ interface AvatarCropDialogProps {
   outputType?: "image/png" | "image/webp";
   outputQuality?: number;
   viewportSize?: number;
+  mode?: ImageOutputMode;
+  allowModeChange?: boolean;
 }
 
 export function AvatarCropDialog({
@@ -47,10 +52,12 @@ export function AvatarCropDialog({
   onConfirmBlob,
   onCancel,
   title = "Adjust avatar",
-  description = "Drag to reposition. Scroll or use the slider to zoom.",
+  description,
   outputType = "image/webp",
   outputQuality = WEBP_QUALITY,
   viewportSize = DEFAULT_VIEWPORT,
+  mode = "square",
+  allowModeChange = false,
 }: AvatarCropDialogProps) {
   const [imgSrc, setImgSrc] = useState<string | null>(null);
   const [naturalW, setNaturalW] = useState(0);
@@ -58,8 +65,17 @@ export function AvatarCropDialog({
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
+  const [modeState, setModeState] = useState(() => ({ file, requested: mode, active: mode }));
   const dragStart = useRef({ x: 0, y: 0, panX: 0, panY: 0 });
   const viewportRef = useRef<HTMLDivElement>(null);
+
+  if (modeState.file !== file || modeState.requested !== mode) {
+    setModeState({ file, requested: mode, active: mode });
+  }
+  const activeMode = allowModeChange ? modeState.active : mode;
+  const resolvedDescription = description ?? (activeMode === "raw"
+    ? "The complete image will be resized without changing its proportions."
+    : "Drag to reposition. Scroll or use the slider to zoom.");
 
   // Load file into an object URL when it changes
   useEffect(() => {
@@ -102,6 +118,15 @@ export function AvatarCropDialog({
   const scale = baseScale * zoom;
   const imgDisplayW = naturalW * scale;
   const imgDisplayH = naturalH * scale;
+  const rawPreviewSize = fitImageWithin(
+    naturalW,
+    naturalH,
+    viewportSize,
+    viewportSize,
+    true,
+  );
+  const previewWidth = activeMode === "raw" && naturalW ? rawPreviewSize.width : viewportSize;
+  const previewHeight = activeMode === "raw" && naturalH ? rawPreviewSize.height : viewportSize;
 
   // Clamp pan so the image always covers the viewport
   const clampPan = useCallback(
@@ -168,19 +193,37 @@ export function AvatarCropDialog({
     if (!imgSrc) return;
 
     const img = new Image();
-    img.src = imgSrc;
-    await new Promise<void>((r) => { img.onload = () => r(); });
+    await new Promise<void>((resolve) => {
+      img.onload = () => resolve();
+      img.src = imgSrc;
+    });
 
-    // Work out which region of the natural image is visible in the viewport
-    const srcSize = viewportSize / scale; // size in natural px that the viewport covers
-    const cx = naturalW / 2 - pan.x / scale; // centre of viewport in natural coords
-    const cy = naturalH / 2 - pan.y / scale;
-    const sx = cx - srcSize / 2;
-    const sy = cy - srcSize / 2;
-
-    const canvas = new OffscreenCanvas(OUTPUT_SIZE, OUTPUT_SIZE);
+    const rawOutputSize = fitImageWithin(naturalW, naturalH, OUTPUT_SIZE, OUTPUT_SIZE);
+    const canvas = activeMode === "raw"
+      ? new OffscreenCanvas(rawOutputSize.width, rawOutputSize.height)
+      : new OffscreenCanvas(OUTPUT_SIZE, OUTPUT_SIZE);
     const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+    if (activeMode === "raw") {
+      ctx.drawImage(
+        img,
+        0,
+        0,
+        naturalW,
+        naturalH,
+        0,
+        0,
+        rawOutputSize.width,
+        rawOutputSize.height,
+      );
+    } else {
+      // Work out which square region of the natural image is visible.
+      const srcSize = viewportSize / scale;
+      const cx = naturalW / 2 - pan.x / scale;
+      const cy = naturalH / 2 - pan.y / scale;
+      const sx = cx - srcSize / 2;
+      const sy = cy - srcSize / 2;
+      ctx.drawImage(img, sx, sy, srcSize, srcSize, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE);
+    }
 
     const blob = await canvas.convertToBlob({ type: outputType, quality: outputQuality });
     if (onConfirmBlob) {
@@ -191,7 +234,7 @@ export function AvatarCropDialog({
     const reader = new FileReader();
     reader.onload = () => onConfirm(reader.result as string);
     reader.readAsDataURL(blob);
-  }, [imgSrc, scale, naturalW, naturalH, pan, outputType, outputQuality, viewportSize, onConfirm, onConfirmBlob]);
+  }, [activeMode, imgSrc, scale, naturalW, naturalH, pan, outputType, outputQuality, viewportSize, onConfirm, onConfirmBlob]);
 
   return (
     <Dialog open={!!file} onOpenChange={(open) => { if (!open) onCancel(); }}>
@@ -201,22 +244,61 @@ export function AvatarCropDialog({
       >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+          <DialogDescription>{resolvedDescription}</DialogDescription>
         </DialogHeader>
 
-        {/* Crop viewport */}
+        {allowModeChange ? (
+          <div className="flex justify-center">
+            <div
+              role="group"
+              aria-label="Image shape"
+              className="inline-flex rounded-full border border-border bg-muted/40 p-1"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={activeMode === "raw" ? "secondary" : "ghost"}
+                aria-pressed={activeMode === "raw"}
+                onClick={() => setModeState((current) => ({ ...current, active: "raw" }))}
+              >
+                Keep proportions
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeMode === "square" ? "secondary" : "ghost"}
+                aria-pressed={activeMode === "square"}
+                onClick={() => setModeState((current) => ({ ...current, active: "square" }))}
+              >
+                Crop square
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        {/* Raw preview or square crop viewport. */}
         <div className="flex justify-center">
           <div
             ref={viewportRef}
-            className="relative overflow-hidden rounded-lg border border-border bg-background cursor-grab active:cursor-grabbing select-none touch-none hover:border-primary"
-            style={{ width: viewportSize, height: viewportSize }}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            onWheel={onWheel}
+            aria-label={activeMode === "raw" ? "Image preview" : "Crop preview"}
+            className={`relative overflow-hidden rounded-lg border border-border bg-background select-none touch-none hover:border-primary ${
+              activeMode === "square" ? "cursor-grab active:cursor-grabbing" : "cursor-default"
+            }`}
+            style={{ width: previewWidth, height: previewHeight }}
+            onPointerDown={activeMode === "square" ? onPointerDown : undefined}
+            onPointerMove={activeMode === "square" ? onPointerMove : undefined}
+            onPointerUp={activeMode === "square" ? onPointerUp : undefined}
+            onPointerCancel={activeMode === "square" ? onPointerUp : undefined}
+            onWheel={activeMode === "square" ? onWheel : undefined}
           >
-            {imgSrc && (
+            {imgSrc && activeMode === "raw" ? (
+              <img
+                src={imgSrc}
+                alt=""
+                draggable={false}
+                className="pointer-events-none h-full w-full object-contain"
+              />
+            ) : imgSrc ? (
               <img
                 src={imgSrc}
                 alt=""
@@ -229,22 +311,23 @@ export function AvatarCropDialog({
                   top: (viewportSize - imgDisplayH) / 2 + pan.y - 1,
                 }}
               />
-            )}
+            ) : null}
           </div>
         </div>
 
-        {/* Zoom slider */}
-        <div className="flex items-center gap-3 px-2">
-          <ZoomOut className="w-4 h-4 text-muted-foreground shrink-0" />
-          <Slider
-            min={MIN_ZOOM}
-            max={MAX_ZOOM}
-            step={0.01}
-            value={[zoom]}
-            onValueChange={onSliderChange}
-          />
-          <ZoomIn className="w-4 h-4 text-muted-foreground shrink-0" />
-        </div>
+        {activeMode === "square" ? (
+          <div className="flex items-center gap-3 px-2">
+            <ZoomOut className="w-4 h-4 text-muted-foreground shrink-0" />
+            <Slider
+              min={MIN_ZOOM}
+              max={MAX_ZOOM}
+              step={0.01}
+              value={[zoom]}
+              onValueChange={onSliderChange}
+            />
+            <ZoomIn className="w-4 h-4 text-muted-foreground shrink-0" />
+          </div>
+        ) : null}
 
         <DialogFooter>
           <Button variant="ghost" onClick={onCancel}>Cancel</Button>

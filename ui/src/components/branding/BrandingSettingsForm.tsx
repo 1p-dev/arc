@@ -309,7 +309,7 @@ export function BrandingSettingsForm({
               onFileChosen={(f) => validateAndStart(f, "site")}
               onRemove={askRemoveLogo}
               label="Logo"
-              hint="Used in the browser tab, install icons, and share preview (light surfaces)."
+              hint="Keeps its original proportions. Square browser and install icons are generated separately."
             />
 
             <div className="min-w-0 flex-1 space-y-4">
@@ -607,10 +607,14 @@ export function BrandingSettingsForm({
           : cropFile?.target === "user" ? "Adjust avatar"
           : "Adjust logo"
         }
-        description="Drag the image to position it inside the crop."
+        description={cropFile?.target === "site"
+          ? "Keep the complete logo proportions, or choose a square crop."
+          : "Drag the image to position it inside the crop."}
         outputType="image/png"
         outputQuality={0.92}
         viewportSize={360}
+        mode={cropFile?.target === "site" ? "raw" : "square"}
+        allowModeChange={cropFile?.target === "site"}
         onConfirm={(dataUrl) => {
           if (cropFile?.target === "topbar") { setTopbarLogoDataUrl(dataUrl); setTopbarLogoTouched(true); }
           else if (cropFile?.target === "user") { setUserAvatarDataUrl(dataUrl); setUserAvatarTouched(true); }
@@ -622,4 +626,3 @@ export function BrandingSettingsForm({
     </div>
   );
 }
-
