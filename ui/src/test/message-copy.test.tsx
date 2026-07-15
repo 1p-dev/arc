@@ -1,0 +1,43 @@
+/** @vitest-environment jsdom */
+
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { MessageCopyButton } from "@/components/assistant-ui/thread/message-parts";
+import { toCopyableMessageText } from "@/components/assistant-ui/thread/message-helpers";
+
+afterEach(cleanup);
+
+const AUDIO_REPLY = `<audio data-audio-say-result="1" controls data-compact="1" data-autoplay="1" src="workspace://workspace-id/audio/reply.mp3"></audio>
+Got it, test received. Speak-back's on.`;
+
+describe("message copy text", () => {
+  it("omits rendered media markup from copied message text", () => {
+    expect(toCopyableMessageText(AUDIO_REPLY)).toBe(
+      "Got it, test received. Speak-back's on.",
+    );
+    expect(toCopyableMessageText(
+      "Before\n<video controls><source src=\"clip.mp4\"></video>\n<iframe src=\"preview.html\"></iframe>\nAfter",
+    )).toBe("Before\n\nAfter");
+  });
+
+  it("preserves media tags when they are shown as code", () => {
+    const inline = "Use `<audio controls></audio>` for native playback.";
+    const fenced = "```html\n<audio controls></audio>\n```";
+
+    expect(toCopyableMessageText(inline)).toBe(inline);
+    expect(toCopyableMessageText(fenced)).toBe(fenced);
+  });
+
+  it("uses the cleaned text from the shared user and assistant copy button", () => {
+    const writeText = vi.fn();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(<MessageCopyButton text={AUDIO_REPLY} />);
+    fireEvent.click(screen.getByTitle("Copy message"));
+
+    expect(writeText).toHaveBeenCalledWith("Got it, test received. Speak-back's on.");
+  });
+});

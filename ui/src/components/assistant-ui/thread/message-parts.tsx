@@ -1,7 +1,7 @@
 // Per-message UI pieces: action buttons (copy / replay / edit / overflow menu)
 // and the rendered user content parts (image, file, clipboard paste).
 
-import { useCallback, useContext, useRef, useState } from "react";
+import { useCallback, useContext, useMemo, useRef, useState } from "react";
 import {
   Check,
   Clipboard,
@@ -21,7 +21,7 @@ import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu"
 import { cn } from "@/lib/utils";
 import { MessageCallbacksContext, NowContext } from "./contexts";
 import { ClipboardPreviewDialog } from "./clipboard";
-import { getTranscriptSeqs, type FileCardShape } from "./message-helpers";
+import { getTranscriptSeqs, toCopyableMessageText, type FileCardShape } from "./message-helpers";
 import { formatMessageTime } from "./utils";
 
 /** Relative message timestamp ("3m ago"). Reads the shared NowContext tick so
@@ -34,12 +34,13 @@ export const MessageTime = ({ date }: { date: Date }) => {
 /** Small copy button for message text. */
 export const MessageCopyButton = ({ text }: { text: string }) => {
   const [copied, setCopied] = useState(false);
-  if (!text) return null;
+  const copyText = useMemo(() => toCopyableMessageText(text), [text]);
+  if (!copyText) return null;
   return (
     <button
       type="button"
       onClick={() => {
-        navigator.clipboard.writeText(text);
+        navigator.clipboard.writeText(copyText);
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
       }}

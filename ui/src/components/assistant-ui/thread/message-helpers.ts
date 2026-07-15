@@ -2,12 +2,50 @@
 
 import type { MessageState } from "@assistant-ui/react";
 
-/** Extract copyable plain text from a message's content parts. */
+/** Extract raw text from a message's content parts in transcript order. */
 export function extractMessageText(content: readonly { type: string; text?: string; [key: string]: unknown }[]): string {
   return content
     .filter((p): p is { type: string; text: string } => p.type === "text" && typeof p.text === "string")
     .map((p) => p.text)
     .join("\n");
+}
+
+const COPY_MEDIA_MARKUP_RE = /<\/?(?:audio|video|iframe|source|track)\b/i;
+const COPY_MEDIA_ELEMENT_RE = /<(audio|video|iframe)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const COPY_MEDIA_TAG_RE = /<\/?(?:audio|video|iframe|source|track)\b[^>]*>/gi;
+const TILDE_CODE_FENCE_RE = /~{3,}[\s\S]*?~{3,}/g;
+const BACKTICK_CODE_RE = /(`+)[\s\S]*?\1/g;
+const COPY_CODE_TOKEN_RE = /\[\[easy-copy-code:(\d+)\]\]/g;
+
+function protectCopyCode(
+  text: string,
+  pattern: RegExp,
+  protectedCode: string[],
+): string {
+  return text.replace(pattern, (code) => {
+    const token = `[[easy-copy-code:${protectedCode.length}]]`; // secret-scan-ok -- internal placeholder, not a credential
+    protectedCode.push(code);
+    return token;
+  });
+}
+
+/** Remove rich-media HTML which renders as a player rather than message text.
+ * Markdown code spans and fences remain byte-for-byte copyable. */
+export function toCopyableMessageText(text: string): string {
+  if (!COPY_MEDIA_MARKUP_RE.test(text)) return text;
+
+  const protectedCode: string[] = [];
+  let copyText = protectCopyCode(text, TILDE_CODE_FENCE_RE, protectedCode);
+  copyText = protectCopyCode(copyText, BACKTICK_CODE_RE, protectedCode)
+    .replace(COPY_MEDIA_ELEMENT_RE, "")
+    .replace(COPY_MEDIA_TAG_RE, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return copyText.replace(COPY_CODE_TOKEN_RE, (_token, index: string) => (
+    protectedCode[Number(index)] ?? ""
+  ));
 }
 
 export type UserContentPart = {
