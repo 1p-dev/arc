@@ -14,12 +14,15 @@ import {
 import { useSession } from "@/contexts/SessionContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { useHelpUrl, openHelp } from "@/hooks/use-help-url";
-import { useAgentList } from "@/monitors/hooks";
+import { useAgentsMonitor } from "@/monitors/hooks";
 import { useAgentUsage, rankAgentsByUsage } from "@/hooks/useAgentUsage";
+import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { useSidebarRailState } from "@/hooks/useSidebarRailState";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
+import { resolveSidebarAgentId } from "@/lib/sidebar-agent-scope";
 import { BrandMark } from "@/components/BrandMark";
 import type { TaggedSessionRow } from "@/monitors/hooks";
+import type { AgentEntry } from "@/monitors/agents";
 import {
   isSidebarSessionKeyVisible,
   SIDEBAR_ALLOWED_HIDDEN_KEY_FRAGMENTS,
@@ -417,8 +420,16 @@ function sessionRowActions(isPinned: boolean, onAction: (a: SessionMenuAction) =
 const PINS_COLLAPSED = 6;
 const PINS_EXPANDED = 50;
 
-export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, topContent }: { onNavigate?: () => void; menuPulse?: number; onPickerActivity?: () => void; topContent?: ReactNode } = {}) {
-  const agents = useAgentList();
+interface SidebarRecentChatsProps {
+  agents: AgentEntry[];
+  agentsReady: boolean;
+  onNavigate?: () => void;
+  menuPulse?: number;
+  onPickerActivity?: () => void;
+  topContent?: ReactNode;
+}
+
+export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent }: SidebarRecentChatsProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { activeSession, continueSession, forkSession, selectedAgentId, setSelectedAgentId } = useSession();
@@ -435,19 +446,28 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
     : undefined;
 
   const { enabled: projectsEnabled, selectedProjectId } = useProject();
+  const projectSelectedAgentId = resolveSidebarAgentId(agents, selectedAgentId, agentsReady);
   const { sessions, pinned, loading, initialLoading, hasMore, loadMore, markReadLocal, refetch } = useSidebarSessions(
-    agents,
-    selectedAgentId,
+    agentsReady ? agents : [],
+    projectSelectedAgentId,
     projectsEnabled ? selectedProjectId : undefined,
     unreadOnly,
   );
   // When the chat surface has scoped us to one agent, label the recent group
   // with that agent's name so it's clear why the list is filtered. Off the
   // chat surface (selectedAgentId null) we drop the suffix entirely.
-  const filterAgent = useMemo(() => agents.find((a) => a.id === selectedAgentId), [agents, selectedAgentId]);
-  const filterAgentName = selectedAgentId
-    ? filterAgent?.name || filterAgent?.identity?.name || selectedAgentId
+  const filterAgent = useMemo(() => agents.find((a) => a.id === projectSelectedAgentId), [agents, projectSelectedAgentId]);
+  const filterAgentName = projectSelectedAgentId
+    ? filterAgent?.name || filterAgent?.identity?.name || projectSelectedAgentId
     : null;
+
+  // A project switch can leave the previous project's agent in the shared
+  // session scope. Render from the validated selection immediately, then
+  // clean the stale value after the authoritative membership lookup settles.
+  useEffect(() => {
+    if (!agentsReady || !selectedAgentId || projectSelectedAgentId) return;
+    setSelectedAgentId(null);
+  }, [agentsReady, projectSelectedAgentId, selectedAgentId, setSelectedAgentId]);
 
   const [pickingAgent, setPickingAgent] = useState(false);
   // Clicking anything in the nav above collapses the picker back to the chat
@@ -456,11 +476,11 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
   useEffect(() => {
     setPickingAgent(false);
   }, [location.pathname, menuPulse]);
-  const scopeLabel = selectedAgentId ? filterAgentName : "All agents";
+  const scopeLabel = !agentsReady ? "Loading agents..." : projectSelectedAgentId ? filterAgentName : "All agents";
   const { usage } = useAgentUsage();
   const rankedAgents = useMemo(
-    () => rankAgentsByUsage(agents, usage, ["main", "general", "passthrough"]),
-    [agents, usage],
+    () => agentsReady ? rankAgentsByUsage(agents, usage, ["main", "general", "passthrough"]) : [],
+    [agents, agentsReady, usage],
   );
   const pickAgent = useCallback((id: string | null) => {
     // A pick is a nav interaction too: collapse any open menu section above.
@@ -659,13 +679,14 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
   const agentSwitcher = (
     <button
       type="button"
+      disabled={!agentsReady}
       onClick={() => {
         // Opening the picker collapses any open nav menu section (the pulse
         // handles the reverse: a nav toggle collapses this picker).
         if (!pickingAgent) onPickerActivity?.();
         setPickingAgent(!pickingAgent);
       }}
-      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
+      className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-l-full text-sm font-normal transition-colors disabled:cursor-wait disabled:opacity-60 ${pickingAgent ? "bg-sidebar-accent" : "hover:bg-sidebar-accent"}`}
       title={`Agent: ${scopeLabel} — tap to switch`}
       aria-label={`Switch agent (current: ${scopeLabel})`}
     >
@@ -717,7 +738,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
         // The CURRENT selection is omitted from this list -- the trigger row
         // above already shows it, so listing it again is a dead choice.
         <div className="space-y-0.5">
-          {selectedAgentId && (
+          {projectSelectedAgentId && (
             <button
               type="button"
               onClick={() => pickAgent(null)}
@@ -729,7 +750,7 @@ export function SidebarRecentChats({ onNavigate, menuPulse, onPickerActivity, to
               <span className="flex-1 text-left text-sm truncate text-sidebar-foreground">All agents</span>
             </button>
           )}
-          {rankedAgents.filter((a) => a.id !== selectedAgentId).map((a) => {
+          {rankedAgents.filter((a) => a.id !== projectSelectedAgentId).map((a) => {
             const name = a.name || a.identity?.name || a.id;
             return (
               <button
@@ -1156,8 +1177,12 @@ export default function Sidebar() {
   // "New chat" composes for the scoped agent (set via the agent picker in the
   // chat list below); main is the default and stays undecorated. The name is
   // shown as a truncated suffix on the nav label.
-  const navAgents = useAgentList();
-  const scopedAgentId = selectedAgentId && selectedAgentId !== "main" ? selectedAgentId : null;
+  const { data: navAgentsData, loading: navAgentsLoading } = useAgentsMonitor();
+  const allNavAgents = useMemo(() => navAgentsData?.agents ?? [], [navAgentsData?.agents]);
+  const { agents: navAgents, ready: projectNavAgentsReady } = useProjectScopedAgentsState(allNavAgents);
+  const navAgentsReady = !navAgentsLoading && projectNavAgentsReady;
+  const projectSelectedAgentId = resolveSidebarAgentId(navAgents, selectedAgentId, navAgentsReady);
+  const scopedAgentId = projectSelectedAgentId && projectSelectedAgentId !== "main" ? projectSelectedAgentId : null;
   const scopedAgent = scopedAgentId ? navAgents.find((a) => a.id === scopedAgentId) : undefined;
   const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgent?.identity?.name || scopedAgentId) : null;
   const { settings: siteSettings, initials, derivedAvatarUrl, userAvatarUrl } = useSiteSettings();
@@ -1566,7 +1591,7 @@ export default function Sidebar() {
           transparent via `contents` when shown) so expanding doesn't re-mount
           and re-fetch the list -- that re-draw was the jerk on open. */}
       <div className={collapsed && !mobileOpen ? "hidden" : "contents"}>
-        <SidebarRecentChats onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed && !mobileOpen ? null : navSection} />
+        <SidebarRecentChats agents={navAgents} agentsReady={navAgentsReady} onNavigate={collapseMenus} menuPulse={menuPulse} onPickerActivity={collapseNavSections} topContent={collapsed && !mobileOpen ? null : navSection} />
       </div>
 
       {/*
