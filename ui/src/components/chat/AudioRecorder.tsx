@@ -196,6 +196,7 @@ export function AudioRecorder({
 
   const isPaused = state.phase === "paused";
   const canSend = state.phase === "recording" || isPaused;
+  const elapsedLabel = formatTime(state.elapsed);
   const handlePauseToggle = useCallback(() => {
     if (isPaused) controls.resume();
     else controls.pause();
@@ -238,7 +239,7 @@ export function AudioRecorder({
                 className={cn(
                   "flex h-8 min-h-[36px] min-w-[36px] shrink-0 items-center justify-start overflow-hidden rounded-full px-2.5 transition-[width,margin,background-color,color,box-shadow] duration-200 ease-out disabled:opacity-60 motion-reduce:transition-none sm:min-h-0 sm:min-w-0",
                   isPaused
-                    ? "mr-1 w-[92px] bg-accent text-foreground shadow-sm hover:bg-accent/80"
+                    ? "mr-1 w-[124px] bg-accent text-foreground shadow-sm hover:bg-accent/80"
                     : "mr-0 w-9 text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
                 aria-label={isPaused ? "Resume recording" : "Pause recording"}
@@ -255,10 +256,13 @@ export function AudioRecorder({
                 <span className={cn(
                   "overflow-hidden whitespace-nowrap text-xs font-semibold transition-[max-width,margin,transform,opacity] duration-200 motion-reduce:transition-none",
                   isPaused
-                    ? "ml-1.5 max-w-[3.5rem] translate-x-0 opacity-100"
+                    ? "ml-1.5 max-w-[5rem] translate-x-0 opacity-100"
                     : "ml-0 max-w-0 -translate-x-1 opacity-0",
-                )}>
-                  Resume
+                )} data-testid="resume-content">
+                  <span>Resume</span>
+                  <span className="ml-1 font-medium tabular-nums text-muted-foreground">
+                    {elapsedLabel}
+                  </span>
                 </span>
               </button>
             </TooltipTrigger>
@@ -289,8 +293,17 @@ export function AudioRecorder({
               <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
             </span>
           ) : null}
-          <span className="mr-1 min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground">
-            {formatTime(state.elapsed)}
+          <span
+            className={cn(
+              "mr-2 min-w-[3ch] shrink-0 text-sm font-medium tabular-nums text-foreground",
+              isPaused
+                ? "opacity-0 transition-none"
+                : "opacity-100 transition-opacity delay-200 duration-150 ease-out motion-reduce:transition-none",
+            )}
+            data-testid="recorder-elapsed"
+            aria-hidden={isPaused}
+          >
+            {elapsedLabel}
           </span>
           <div className="min-w-0 flex-1">
             <WaveformCanvas waveform={state.waveform} paused={isPaused} />

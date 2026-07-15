@@ -72,6 +72,7 @@ describe("AudioRecorder mode controls", () => {
     expect(auto).toHaveClass("text-muted-foreground");
     expect(auto).not.toHaveClass("bg-muted/50");
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
+    expect(screen.getByTestId("recorder-elapsed")).toHaveClass("mr-2", "opacity-100");
 
     fireEvent.click(screen.getByRole("button", { name: "Pause recording" }));
     fireEvent.click(continueListening);
@@ -181,24 +182,37 @@ describe("AudioRecorder mode controls", () => {
       "bg-accent",
       "text-foreground",
       "mr-1",
-      "w-[92px]",
+      "w-[124px]",
       "justify-start",
       "px-2.5",
       "duration-200",
       "motion-reduce:transition-none",
     );
     expect(resume).not.toHaveClass("bg-primary");
-    expect(resume).toHaveTextContent("Resume");
+    expect(resume).toHaveTextContent(/Resume\s*0:08/);
     expect(resume).not.toHaveAttribute("aria-pressed");
-    expect(within(resume).getByText("Resume")).toHaveClass(
-      "max-w-[3.5rem]",
+    expect(screen.getByTestId("resume-content")).toHaveClass(
+      "max-w-[5rem]",
       "translate-x-0",
       "opacity-100",
+    );
+    expect(within(resume).getByText("0:08")).toHaveClass(
+      "font-medium",
+      "tabular-nums",
+      "text-muted-foreground",
     );
     expect(screen.getByTestId("pause-resume-icon").querySelectorAll("svg")).toHaveLength(1);
     expect(resume.querySelector("svg.fill-current")).not.toBeNull();
     expect(screen.queryByTestId("recorder-activity-indicator")).not.toBeInTheDocument();
-    expect(screen.getByText("0:08")).toHaveClass("mr-1", "text-sm", "text-foreground");
+    expect(screen.getByTestId("recorder-elapsed")).toHaveClass(
+      "mr-2",
+      "min-w-[3ch]",
+      "text-sm",
+      "text-foreground",
+      "opacity-0",
+      "transition-none",
+    );
+    expect(screen.getByTestId("recorder-elapsed")).toHaveAttribute("aria-hidden", "true");
     expect(screen.getByTestId("audio-recorder-row").querySelector("canvas")).toHaveClass(
       "opacity-0",
       "transition-opacity",
