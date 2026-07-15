@@ -1,9 +1,9 @@
 /**
  * Materialise — render a brand source into on-disk assets atomically.
  *
- * Given a BrandSource it writes the compressed master, every raster derivative,
- * and the web manifest into the branding dir, plus a small index sidecar
- * recording the source hash so the boot reconcile can no-op when nothing
+ * Given a BrandSource it writes the independent display logo, square icon
+ * derivatives, and web manifest into the branding dir, plus a small index
+ * sidecar recording the source hash so the boot reconcile can no-op when nothing
  * changed. Each file is written tmp+rename so a concurrent read never sees a
  * partial file. This is the one writer; both the settings-write path and the
  * startup reconcile call it.
@@ -12,10 +12,10 @@ import * as fs from "fs/promises";
 import * as crypto from "crypto";
 import { brandingDir, brandingFile } from "./paths.js";
 import {
-  ALL_RASTER_FILES,
   ICO_FILE,
   ICO_SIZES,
   ICONS,
+  ICON_RASTER_FILES,
   INDEX_FILE,
   MANIFEST_FILE,
   MASTER_FILE,
@@ -40,27 +40,25 @@ export interface BrandingIndex {
   generatedAt: number;
 }
 
-/** Stable content hash of everything that affects the generated assets. The
- *  avatar and topbar wordmark are folded in so a change to either regenerates
- *  the dir via the boot reconcile (and migrates pre-existing dataURLs on the
- *  first boot after this feature ships, since the hash will differ). */
+/** Stable content hash of everything that affects the generated assets. */
 export function brandSourceHash(src: BrandSource): string {
   const h = crypto.createHash("sha256");
   h.update(src.siteName).update("\0");
   h.update(src.siteDescription).update("\0");
   h.update(src.accentColor ?? "").update("\0");
-  h.update(src.logo ?? Buffer.from("nologo")).update("\0avatar\0");
+  h.update(src.logo ?? Buffer.from("nologo")).update("\0icon\0");
+  h.update(src.icon ?? Buffer.from("noicon")).update("\0avatar\0");
   h.update(src.userAvatar ?? Buffer.from("noavatar")).update("\0topbar\0");
   h.update(src.topbarLogo ?? Buffer.from("notopbar"));
   return h.digest("hex");
 }
 
 /**
- * Render one bounded PNG asset (operator avatar, topbar wordmark) into the
- * branding dir, or remove it when the source is absent. Mirrors the master
- * logo's graceful fallback: if sharp can't load, the original bytes are served
- * un-resized rather than dropping the asset. Independent of the master-logo
- * block so clearing the logo never wipes the avatar (and vice versa).
+ * Render one bounded PNG asset (display logo, operator avatar, topbar wordmark)
+ * into the branding dir, or remove it when the source is absent. If sharp can't
+ * load, the original bytes are served
+ * un-resized rather than dropping the asset. Each source is independent, so
+ * clearing one never wipes another.
  */
 async function materialiseSingle(
   stateDir: string,
@@ -97,29 +95,29 @@ export async function materialiseBranding(
 ): Promise<BrandingIndex> {
   await fs.mkdir(brandingDir(stateDir), { recursive: true });
 
+  // The proportional display logo is hosted independently and never feeds the
+  // square browser/PWA icon pipeline.
+  await materialiseSingle(stateDir, src.logo, MASTER_FILE, MASTER_MAX_EDGE);
+
   let hasIconAssets = false;
-  if (src.logo) {
-    let master: Buffer;
+  if (src.icon) {
+    let iconMaster: Buffer;
     let icons: Buffer[] | null = null;
     let ico: Buffer | null = null;
     try {
-      master = await compressMaster(src.logo, MASTER_MAX_EDGE);
-      icons = await Promise.all(ICONS.map((icon) => renderIcon(master, icon)));
-      ico = await buildIco(master, ICO_SIZES);
+      iconMaster = await compressMaster(src.icon, MASTER_MAX_EDGE);
+      icons = await Promise.all(ICONS.map((icon) => renderIcon(iconMaster, icon)));
+      ico = await buildIco(iconMaster, ICO_SIZES);
       hasIconAssets = true;
     } catch (err) {
-      // sharp unavailable (e.g. a bare-metal install where it can't be resolved
-      // from the plugin dir) — serve the original bytes un-resized rather than
-      // dropping the logo. Do not copy a wide/raw master into the square icon
-      // filenames: omit them so the HTTP and manifest layers use the generated
-      // square initial until a later reconcile can render proper derivatives.
+      // Never copy an unprocessed source into the square derivative filenames.
+      // Omit them so HTTP/manifest use the generated initial until reconcile can
+      // retry in an environment where image transcoding is available.
       console.warn(
-        "[branding] sharp unavailable; serving un-resized logo:",
+        "[branding] square site-icon generation failed; using fallback:",
         err instanceof Error ? err.message : String(err),
       );
-      master = src.logo;
     }
-    await writeAtomic(brandingFile(stateDir, MASTER_FILE), master);
     if (icons && ico) {
       for (let i = 0; i < ICONS.length; i++) {
         await writeAtomic(brandingFile(stateDir, ICONS[i].file), icons[i]);
@@ -129,22 +127,21 @@ export async function materialiseBranding(
       // Clear stale derivatives from an earlier successful materialisation.
       // Missing known icon paths are served as the square initial SVG.
       await Promise.all(
-        [...ICONS.map((icon) => icon.file), ICO_FILE].map((file) =>
+        ICON_RASTER_FILES.map((file) =>
           fs.rm(brandingFile(stateDir, file), { force: true }),
         ),
       );
     }
   } else {
-    // No custom logo: clear any stale rasters so the handler falls back to the
-    // generated initial icon instead of serving a previous tenant's logo.
+    // No custom icon: clear only icon derivatives. The display logo is an
+    // independent asset and must remain available.
     await Promise.all(
-      ALL_RASTER_FILES.map((f) => fs.rm(brandingFile(stateDir, f), { force: true })),
+      ICON_RASTER_FILES.map((file) => fs.rm(brandingFile(stateDir, file), { force: true })),
     );
   }
 
   // Operator avatar (square) and topbar wordmark — hosted as single PNGs,
-  // materialised independently of the master logo above (the no-logo branch
-  // must not wipe them). Each is removed when its source is cleared.
+  // materialised independently of both site branding sources.
   await materialiseSingle(stateDir, src.userAvatar, USER_AVATAR_FILE, USER_AVATAR_MAX_EDGE);
   await materialiseSingle(stateDir, src.topbarLogo, TOPBAR_LOGO_FILE, MASTER_MAX_EDGE);
 
@@ -153,7 +150,7 @@ export async function materialiseBranding(
     siteDescription: src.siteDescription,
     themeColor: src.accentColor,
     version: src.version,
-    hasLogo: hasIconAssets,
+    hasIconAssets,
   });
   await writeAtomic(brandingFile(stateDir, MANIFEST_FILE), JSON.stringify(manifest, null, 2));
 

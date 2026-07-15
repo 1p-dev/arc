@@ -73,13 +73,13 @@ async function exists(p: string): Promise<boolean> {
 }
 
 describe("branding/manifest", () => {
-  it("emits raster icons + the chosen theme colour when a logo exists", () => {
+  it("emits raster icons + the chosen theme colour when icon assets exist", () => {
     const m = buildWebManifest({
       siteName: "Meadow",
       siteDescription: "desc",
       themeColor: "#202451",
       version: 42,
-      hasLogo: true,
+      hasIconAssets: true,
     });
     expect(m.name).toBe("Meadow");
     expect(m.theme_color).toBe("#202451");
@@ -88,12 +88,12 @@ describe("branding/manifest", () => {
     expect(icons.every((i) => i.src.includes("?v=42"))).toBe(true);
   });
 
-  it("falls back to the SVG initial + default theme when there is no logo", () => {
+  it("falls back to the SVG initial + default theme when there are no icon assets", () => {
     const m = buildWebManifest({
       siteName: "Easy",
       siteDescription: "d",
       version: 0,
-      hasLogo: false,
+      hasIconAssets: false,
     });
     const icons = m.icons as Array<{ type: string }>;
     expect(icons).toHaveLength(1);
@@ -113,18 +113,38 @@ describe("branding/source", () => {
     expect(decodeDataUrl("data:image/png;base64,")).toBeNull();
   });
 
-  it("maps settings into a brand source, decoding the logo and stamping version", () => {
+  it("maps display-logo and app-icon settings into independent brand sources", () => {
     const src = brandSourceFromSettings({
       siteName: "Meadow",
       siteDescription: "desc",
       accentColor: "#202451",
       siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: `data:image/png;base64,${Buffer.from("icon").toString("base64")}`,
       updatedAt: 1234,
     });
     expect(src.siteName).toBe("Meadow");
     expect(src.accentColor).toBe("#202451");
     expect(src.version).toBe(1234);
     expect(src.logo).toBeInstanceOf(Buffer);
+    expect(src.icon).toEqual(Buffer.from("icon"));
+  });
+
+  it("changes the source hash when either independent image changes", () => {
+    const base = brandSourceFromSettings({ siteName: "Meadow", siteDescription: "desc" });
+    const display = brandSourceFromSettings({
+      siteName: "Meadow",
+      siteDescription: "desc",
+      siteLogoDataUrl: PNG_DATA_URL,
+    });
+    const icon = brandSourceFromSettings({
+      siteName: "Meadow",
+      siteDescription: "desc",
+      siteIconDataUrl: PNG_DATA_URL,
+    });
+
+    expect(brandSourceHash(display)).not.toBe(brandSourceHash(base));
+    expect(brandSourceHash(icon)).not.toBe(brandSourceHash(base));
+    expect(brandSourceHash(display)).not.toBe(brandSourceHash(icon));
   });
 });
 
@@ -138,7 +158,7 @@ describe("branding/materialise", () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  it("writes the master, every derivative, the manifest, and the index", async () => {
+  it("materialises a display-only logo without square icon assets", async () => {
     const src = brandSourceFromSettings({
       siteName: "Meadow",
       siteDescription: "desc",
@@ -149,48 +169,80 @@ describe("branding/materialise", () => {
     const index = await materialiseBranding(dir, src);
 
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
-    for (const icon of ICONS) {
-      expect(await exists(brandingFile(dir, icon.file))).toBe(true);
-    }
-    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(true);
+    for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(false);
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
     const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
     expect(manifest.name).toBe("Meadow");
     expect(manifest.theme_color).toBe("#202451");
+    expect(manifest.icons[0].type).toBe("image/svg+xml");
 
     expect(index.hasLogo).toBe(true);
-    expect(index.hasIconAssets).toBe(true);
+    expect(index.hasIconAssets).toBe(false);
     expect(index.sourceHash).toBe(brandSourceHash(src));
     const onDisk = await readBrandingIndex(dir);
     expect(onDisk?.sourceHash).toBe(index.sourceHash);
   });
 
-  it("clears stale rasters and writes an SVG-icon manifest when no logo is set", async () => {
-    // First materialise with a logo so derivatives exist...
-    await materialiseBranding(
-      dir,
-      brandSourceFromSettings({
-        siteName: "X",
-        siteDescription: "d",
-        siteLogoDataUrl: PNG_DATA_URL,
-        updatedAt: 1,
-      }),
-    );
-    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
+  it("materialises an app-icon-only source into square derivatives and a raster manifest", async () => {
+    const index = await materialiseBranding(dir, brandSourceFromSettings({
+      siteName: "X",
+      siteDescription: "d",
+      siteIconDataUrl: PNG_DATA_URL,
+      updatedAt: 1,
+    }));
 
-    // ...then materialise without one: the rasters are removed.
-    const index = await materialiseBranding(
-      dir,
-      brandSourceFromSettings({ siteName: "X", siteDescription: "d", updatedAt: 2 }),
-    );
     expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
-    for (const icon of ICONS) {
-      expect(await exists(brandingFile(dir, icon.file))).toBe(false);
-    }
-    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
+    for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(true);
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(true);
     expect(index.hasLogo).toBe(false);
-    expect(index.hasIconAssets).toBe(false);
+    expect(index.hasIconAssets).toBe(true);
     const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
-    expect(manifest.icons[0].type).toBe("image/svg+xml");
+    expect(manifest.icons.every((icon: { type: string }) => icon.type === "image/png")).toBe(true);
+  });
+
+  it("materialises display and icon sources together", async () => {
+    const index = await materialiseBranding(dir, brandSourceFromSettings({
+      siteName: "X",
+      siteDescription: "d",
+      siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
+      updatedAt: 1,
+    }));
+
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
+    for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(true);
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(true);
+    expect(index.hasLogo).toBe(true);
+    expect(index.hasIconAssets).toBe(true);
+  });
+
+  it("clears either source without removing the other source's assets", async () => {
+    await materialiseBranding(dir, brandSourceFromSettings({
+      siteName: "X",
+      siteDescription: "d",
+      siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
+      updatedAt: 1,
+    }));
+
+    await materialiseBranding(dir, brandSourceFromSettings({
+      siteName: "X",
+      siteDescription: "d",
+      siteIconDataUrl: PNG_DATA_URL,
+      updatedAt: 2,
+    }));
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
+    for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(true);
+
+    await materialiseBranding(dir, brandSourceFromSettings({
+      siteName: "X",
+      siteDescription: "d",
+      siteLogoDataUrl: PNG_DATA_URL,
+      updatedAt: 3,
+    }));
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
+    for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(false);
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
   });
 
   it("writes assets under the branding subdir, not the state root", async () => {
@@ -199,18 +251,19 @@ describe("branding/materialise", () => {
       brandSourceFromSettings({
         siteName: "X",
         siteDescription: "d",
-        siteLogoDataUrl: PNG_DATA_URL,
+        siteIconDataUrl: PNG_DATA_URL,
         updatedAt: 1,
       }),
     );
     expect(await exists(path.join(dir, BRANDING_DIRNAME, INDEX_FILE))).toBe(true);
   });
 
-  it("keeps the raw master but clears square derivatives when transcoding fails", async () => {
+  it("keeps the raw display master but clears app-icon derivatives when transcoding fails", async () => {
     const src = brandSourceFromSettings({
       siteName: "Wide",
       siteDescription: "desc",
       siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
       updatedAt: 1,
     });
 
@@ -244,11 +297,12 @@ describe("branding/reconcile", () => {
     await fs.rm(dir, { recursive: true, force: true });
   });
 
-  it("regenerates when stale and no-ops when the source hash matches", async () => {
+  it("regenerates when stale and no-ops when both sources match", async () => {
     const src = brandSourceFromSettings({
       siteName: "Meadow",
       siteDescription: "desc",
       siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
       updatedAt: 9,
     });
 
@@ -264,17 +318,18 @@ describe("branding/reconcile", () => {
       siteDescription: "desc",
       accentColor: "#ff0000",
       siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
       updatedAt: 10,
     });
     const third = await reconcileBranding(dir, changed);
     expect(third.regenerated).toBe(true);
   });
 
-  it("retries an incomplete same-hash logo and recovers its square derivatives", async () => {
+  it("retries an incomplete same-hash app icon and recovers its square derivatives", async () => {
     const src = brandSourceFromSettings({
       siteName: "Wide",
       siteDescription: "desc",
-      siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
       updatedAt: 9,
     });
 
@@ -294,6 +349,23 @@ describe("branding/reconcile", () => {
 
     const complete = await reconcileBranding(dir, src);
     expect(complete.regenerated).toBe(false);
+  });
+
+  it("does not require icon assets for a display-only brand", async () => {
+    const src = brandSourceFromSettings({
+      siteName: "Wide",
+      siteDescription: "desc",
+      siteLogoDataUrl: PNG_DATA_URL,
+      updatedAt: 9,
+    });
+
+    const first = await reconcileBranding(dir, src);
+    expect(first.regenerated).toBe(true);
+    expect(first.index?.hasLogo).toBe(true);
+    expect(first.index?.hasIconAssets).toBe(false);
+
+    const second = await reconcileBranding(dir, src);
+    expect(second.regenerated).toBe(false);
   });
 });
 
@@ -325,15 +397,18 @@ describe("site-settings/toClientSettings", () => {
         siteDescription: "desc",
         userName: "Op",
         siteLogoDataUrl: PNG_DATA_URL,
+        siteIconDataUrl: PNG_DATA_URL,
         topbarLogoDataUrl: PNG_DATA_URL,
         updatedAt: 7,
       },
       null,
     );
     expect(client.hasSiteLogo).toBe(true);
+    expect(client.hasSiteIcon).toBe(true);
     expect(client.hasTopbarLogo).toBe(true);
     expect(client.hasUserAvatar).toBe(false);
     expect(client.siteLogoDataUrl).toBeUndefined();
+    expect(client.siteIconDataUrl).toBeUndefined();
     expect(client.topbarLogoDataUrl).toBeUndefined();
     expect(client.userAvatarDataUrl).toBeUndefined();
     expect(client.updatedAt).toBe(7);
@@ -346,10 +421,12 @@ describe("site-settings/toClientSettings", () => {
         siteDescription: "desc",
         userName: "Op",
         siteLogoDataUrl: PNG_DATA_URL,
+        siteIconDataUrl: PNG_DATA_URL,
       },
-      { hasLogo: false, hasTopbarLogo: false, hasUserAvatar: true } as any,
+      { hasLogo: false, hasIconAssets: true, hasTopbarLogo: false, hasUserAvatar: true } as any,
     );
     expect(client.hasSiteLogo).toBe(false);
+    expect(client.hasSiteIcon).toBe(true);
     expect(client.hasUserAvatar).toBe(true);
   });
 
@@ -360,9 +437,65 @@ describe("site-settings/toClientSettings", () => {
         siteDescription: "desc",
         userName: "Op",
       },
-      { hasLogo: true, hasTopbarLogo: false, hasUserAvatar: false } as any,
+      { hasLogo: true, hasIconAssets: true, hasTopbarLogo: false, hasUserAvatar: false } as any,
     );
     expect(client.hasSiteLogo).toBe(false);
+    expect(client.hasSiteIcon).toBe(false);
+  });
+});
+
+describe("site-settings independent display logo and app icon", () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    sharpControl.fail = false;
+    dir = await makeTmpDir();
+  });
+
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  it("clears the app icon without clearing the display logo", async () => {
+    await writeSiteSettings(dir, {
+      siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
+    });
+
+    const saved = await writeSiteSettings(dir, { siteIconDataUrl: null });
+    const persisted = JSON.parse(await fs.readFile(path.join(dir, "site-settings.json"), "utf-8"));
+    expect(saved.siteLogoDataUrl).toBe(PNG_DATA_URL);
+    expect(saved.siteIconDataUrl).toBeUndefined();
+    expect(persisted.siteLogoDataUrl).toBe(PNG_DATA_URL);
+    expect(persisted.siteIconDataUrl).toBeUndefined();
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(true);
+    for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(false);
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(false);
+
+    const client = toClientSettings(saved, await readBrandingIndex(dir));
+    expect(client.hasSiteLogo).toBe(true);
+    expect(client.hasSiteIcon).toBe(false);
+  });
+
+  it("clears the display logo without clearing the app icon", async () => {
+    await writeSiteSettings(dir, {
+      siteLogoDataUrl: PNG_DATA_URL,
+      siteIconDataUrl: PNG_DATA_URL,
+    });
+
+    const saved = await writeSiteSettings(dir, { siteLogoDataUrl: null });
+    const persisted = JSON.parse(await fs.readFile(path.join(dir, "site-settings.json"), "utf-8"));
+    expect(saved.siteLogoDataUrl).toBeUndefined();
+    expect(saved.siteIconDataUrl).toBe(PNG_DATA_URL);
+    expect(persisted.siteLogoDataUrl).toBeUndefined();
+    expect(persisted.siteIconDataUrl).toBe(PNG_DATA_URL);
+    expect(await exists(brandingFile(dir, MASTER_FILE))).toBe(false);
+    for (const icon of ICONS) expect(await exists(brandingFile(dir, icon.file))).toBe(true);
+    expect(await exists(brandingFile(dir, ICO_FILE))).toBe(true);
+
+    const client = toClientSettings(saved, await readBrandingIndex(dir));
+    expect(client.hasSiteLogo).toBe(false);
+    expect(client.hasSiteIcon).toBe(true);
   });
 });
 

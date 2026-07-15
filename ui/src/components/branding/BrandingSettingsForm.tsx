@@ -79,10 +79,18 @@ function ImageUploadSlot({
 
   return (
     <div className="space-y-1.5">
-      <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleChange} />
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        aria-label={`${label} image file`}
+        className="hidden"
+        onChange={handleChange}
+      />
       <div className={cn("relative shrink-0", sizeClassName)}>
         <button
           type="button"
+          aria-label={value ? `Change ${label.toLowerCase()}` : label}
           onClick={() => inputRef.current?.click()}
           onDrop={drop}
           onDragEnter={enter}
@@ -141,18 +149,21 @@ export function BrandingSettingsForm({
   saveLabel = "Save branding",
   showDescriptionField = true,
 }: BrandingSettingsFormProps) {
-  const { settings, update, siteLogoUrl, userAvatarUrl } = useSiteSettings();
+  const { settings, update, siteLogoUrl, siteIconUrl, userAvatarUrl } = useSiteSettings();
   const [companyName, setCompanyName] = useState(settings.siteName || "Easy");
   const [description, setDescription] = useState(settings.siteDescription || "AI agent orchestration platform");
   // The server no longer sends the existing logo dataURL (it's served as a
-  // hosted asset). `logoDataUrl` holds a freshly-cropped logo; the current logo
+  // hosted asset). `logoDataUrl` holds a freshly-adjusted proportional logo;
+  // the current logo
   // is shown from `siteLogoUrl`. `logoTouched` marks that the operator changed
   // the logo this session, so save only writes it then (avoids re-sending — or
   // worse, clobbering — the existing logo when it wasn't edited).
   const [logoDataUrl, setLogoDataUrl] = useState<string | undefined>(undefined);
   const [logoTouched, setLogoTouched] = useState(false);
+  const [siteIconDataUrl, setSiteIconDataUrl] = useState<string | undefined>(undefined);
+  const [siteIconTouched, setSiteIconTouched] = useState(false);
   const [logoScale, setLogoScale] = useState<number>(settings.logoScale ?? 1);
-  // Topbar wordmark + avatar are now hosted assets (their dataURLs are stripped
+  // App icon, topbar wordmark, and avatar are hosted assets (their dataURLs are stripped
   // from the wire), so local state starts empty and the CURRENT asset is shown
   // from the hosted `topbarLogoUrl` / `userAvatarUrl` (via context). Like the
   // logo, only write them on save when the operator actually changed them this
@@ -167,7 +178,10 @@ export function BrandingSettingsForm({
   const [userRole, setUserRole] = useState(settings.userRole || "Head of AI");
   const [userAvatarDataUrl, setUserAvatarDataUrl] = useState<string | undefined>(undefined);
   const [userAvatarTouched, setUserAvatarTouched] = useState(false);
-  const [cropFile, setCropFile] = useState<{ file: File; target: "site" | "topbar" | "user" } | null>(null);
+  const [cropFile, setCropFile] = useState<{
+    file: File;
+    target: "site" | "icon" | "topbar" | "user";
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -176,6 +190,8 @@ export function BrandingSettingsForm({
     setDescription(settings.siteDescription || "AI agent orchestration platform");
     setLogoDataUrl(undefined);
     setLogoTouched(false);
+    setSiteIconDataUrl(undefined);
+    setSiteIconTouched(false);
     setLogoScale(settings.logoScale ?? 1);
     setTopbarLogoDataUrl(undefined);
     setTopbarLogoTouched(false);
@@ -186,17 +202,21 @@ export function BrandingSettingsForm({
     setUserRole(settings.userRole || "Head of AI");
     setUserAvatarDataUrl(undefined);
     setUserAvatarTouched(false);
-    // Depend on the hosted-asset flags (hasSiteLogo/hasTopbarLogo/hasUserAvatar),
+    // Depend on the hosted-asset flags (hasSiteLogo/hasSiteIcon/hasTopbarLogo/hasUserAvatar),
     // NOT the dataURL fields — those are stripped from the wire and always
     // undefined, so they'd never fire this effect to clear the *Touched flags
     // after a save (which would re-upload the full base64 on the next save).
   }, [
-    settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasTopbarLogo, settings.hasUserAvatar,
+    settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.hasSiteIcon,
+    settings.hasTopbarLogo, settings.hasUserAvatar,
     settings.topbarColor, settings.accentColor, settings.topbarIconColor,
     settings.userName, settings.userRole, settings.logoScale,
   ]);
 
-  const validateAndStart = useCallback((file: File, target: "site" | "topbar" | "user") => {
+  const validateAndStart = useCallback((
+    file: File,
+    target: "site" | "icon" | "topbar" | "user",
+  ) => {
     if (!file.type.startsWith("image/")) {
       setError("Choose an image file.");
       return;
@@ -237,12 +257,13 @@ export function BrandingSettingsForm({
         logoScale,
         brandingCompletedAt: settings.brandingCompletedAt || new Date().toISOString(),
       };
-      // Only write the image assets (logo, topbar wordmark, avatar) when the
+      // Only write image assets (display logo, app icon, topbar wordmark, avatar) when the
       // operator actually changed them this session. Their dataURLs are stripped
       // from the wire and served as hosted assets, so omitting the key preserves
       // the existing hosted asset; sending `null` for an untouched field would
       // clear it, and re-sending the unchanged dataURL would waste the upload.
       if (logoTouched) patch.siteLogoDataUrl = logoDataUrl ?? null;
+      if (siteIconTouched) patch.siteIconDataUrl = siteIconDataUrl ?? null;
       if (topbarLogoTouched) patch.topbarLogoDataUrl = topbarLogoDataUrl ?? null;
       if (userAvatarTouched) patch.userAvatarDataUrl = userAvatarDataUrl ?? null;
       await update(patch);
@@ -253,7 +274,8 @@ export function BrandingSettingsForm({
       setSaving(false);
     }
   }, [
-    companyName, description, logoDataUrl, logoTouched, logoScale, topbarLogoDataUrl, topbarLogoTouched, topbarColor, accentColor, topbarIconColor,
+    companyName, description, logoDataUrl, logoTouched, siteIconDataUrl, siteIconTouched,
+    logoScale, topbarLogoDataUrl, topbarLogoTouched, topbarColor, accentColor, topbarIconColor,
     userName, userRole, userAvatarDataUrl, userAvatarTouched,
     onComplete, settings.brandingCompletedAt, update,
   ]);
@@ -262,6 +284,11 @@ export function BrandingSettingsForm({
     if (!window.confirm("Remove the current logo?")) return;
     setLogoDataUrl(undefined);
     setLogoTouched(true);
+  }, []);
+  const askRemoveSiteIcon = useCallback(() => {
+    if (!window.confirm("Remove the current app icon?")) return;
+    setSiteIconDataUrl(undefined);
+    setSiteIconTouched(true);
   }, []);
   const askRemoveTopbarLogo = useCallback(() => {
     if (!window.confirm("Remove the topbar logo?")) return;
@@ -275,17 +302,19 @@ export function BrandingSettingsForm({
   }, []);
 
   const canSave = companyName.trim().length > 0;
+  const displayLogoPreview = logoDataUrl ?? (logoTouched ? undefined : siteLogoUrl);
+  const appIconPreview = siteIconDataUrl ?? (siteIconTouched ? undefined : siteIconUrl);
 
   return (
     <div className={cn("space-y-6", className)}>
-      {/* ----- Brand: company info + light-bg logo ----- */}
+      {/* ----- Brand: company info + independent display logo and app icon ----- */}
       <div className="max-w-[500px] space-y-2">
-        <div className="text-xs font-medium text-muted-foreground">Preview</div>
+        <div className="text-xs font-medium text-muted-foreground">App preview</div>
         <div className="rounded-lg border border-border bg-background p-4">
           <div className="flex items-start gap-3">
             <BrandMark
               name={companyName}
-              logoDataUrl={logoDataUrl}
+              logoDataUrl={appIconPreview}
               className="h-12 w-12 shrink-0"
             />
             <div className="min-w-0">
@@ -301,47 +330,68 @@ export function BrandingSettingsForm({
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
-        {/* Left: brand logo + company info */}
+        {/* Left: brand assets + company info */}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
-            <ImageUploadSlot
-              value={logoDataUrl ?? (logoTouched ? undefined : siteLogoUrl)}
-              onFileChosen={(f) => validateAndStart(f, "site")}
-              onRemove={askRemoveLogo}
-              label="Logo"
-              hint="Keeps its original proportions. Square browser and install icons are generated separately."
-            />
-
-            <div className="min-w-0 flex-1 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Company or Brand Name</label>
-                <input
-                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-                  value={companyName}
-                  onChange={(event) => setCompanyName(event.target.value)}
-                  placeholder="Easy"
-                />
-              </div>
-
-              {showDescriptionField ? (
-                <div className="space-y-1.5">
-                  <label className="text-xs font-medium text-muted-foreground">Description</label>
-                  <textarea
-                    rows={3}
-                    className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
-                    value={description}
-                    onChange={(event) => setDescription(event.target.value)}
-                    placeholder="AI agent orchestration platform"
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Used for the page meta description, social sharing description, PWA manifest, and generated sharing image.
-                  </p>
-                </div>
-              ) : null}
+          <div className="mb-3">
+            <h3 className="text-sm font-semibold text-foreground">Brand assets</h3>
+            <p className="text-xs text-muted-foreground">
+              Use a proportional logo for display surfaces and a separate square icon for the app.
+            </p>
+          </div>
+          <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_9rem] sm:items-start">
+            <div className="min-w-0 space-y-1.5">
+              <div className="text-xs font-medium text-muted-foreground">Display logo</div>
+              <ImageUploadSlot
+                value={displayLogoPreview}
+                onFileChosen={(f) => validateAndStart(f, "site")}
+                onRemove={askRemoveLogo}
+                label="Display logo"
+                sizeClassName="h-32 w-full sm:h-36"
+                hint="Shown on the dashboard and login screen. Its original proportions are preserved."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-muted-foreground">App icon</div>
+              <ImageUploadSlot
+                value={appIconPreview}
+                onFileChosen={(f) => validateAndStart(f, "icon")}
+                onRemove={askRemoveSiteIcon}
+                label="App icon"
+                sizeClassName="h-32 w-32 sm:h-36 sm:w-36"
+                hint="Square icon for browser tabs, installed apps, and shortcuts."
+              />
             </div>
           </div>
 
-          {(logoDataUrl ?? siteLogoUrl) ? (
+          <div className="mt-5 min-w-0 space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Company or Brand Name</label>
+              <input
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                value={companyName}
+                onChange={(event) => setCompanyName(event.target.value)}
+                placeholder="Easy"
+              />
+            </div>
+
+            {showDescriptionField ? (
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-muted-foreground">Description</label>
+                <textarea
+                  rows={3}
+                  className="w-full resize-none rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-1 focus:ring-ring"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                  placeholder="AI agent orchestration platform"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  Used for the page meta description, social sharing description, PWA manifest, and generated sharing image.
+                </p>
+              </div>
+            ) : null}
+          </div>
+
+          {displayLogoPreview ? (
             <div className="mt-4 max-w-[360px] space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-medium text-muted-foreground">Logo size</label>
@@ -354,7 +404,7 @@ export function BrandingSettingsForm({
                 style={{ background: topbarColor || "hsl(var(--brand-950))" }}
               >
                 <img
-                  src={logoDataUrl ?? siteLogoUrl}
+                  src={displayLogoPreview}
                   alt=""
                   style={{ "--logo-scale": String(logoScale) } as React.CSSProperties}
                   className="max-h-[calc(40px*var(--logo-scale))] max-w-[280px] w-auto h-auto object-contain"
@@ -605,19 +655,21 @@ export function BrandingSettingsForm({
         title={
           cropFile?.target === "topbar" ? "Adjust topbar logo"
           : cropFile?.target === "user" ? "Adjust avatar"
-          : "Adjust logo"
+          : cropFile?.target === "icon" ? "Adjust app icon"
+          : "Adjust display logo"
         }
         description={cropFile?.target === "site"
-          ? "Keep the complete logo proportions, or choose a square crop."
+          ? "The complete logo is resized without changing its proportions."
           : "Drag the image to position it inside the crop."}
         outputType="image/png"
         outputQuality={0.92}
         viewportSize={360}
-        mode={cropFile?.target === "site" ? "raw" : "square"}
-        allowModeChange={cropFile?.target === "site"}
+        mode={cropFile?.target === "site" || cropFile?.target === "topbar" ? "raw" : "square"}
+        allowModeChange={false}
         onConfirm={(dataUrl) => {
           if (cropFile?.target === "topbar") { setTopbarLogoDataUrl(dataUrl); setTopbarLogoTouched(true); }
           else if (cropFile?.target === "user") { setUserAvatarDataUrl(dataUrl); setUserAvatarTouched(true); }
+          else if (cropFile?.target === "icon") { setSiteIconDataUrl(dataUrl); setSiteIconTouched(true); }
           else { setLogoDataUrl(dataUrl); setLogoTouched(true); }
           setCropFile(null);
         }}

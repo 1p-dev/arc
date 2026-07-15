@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const cropState = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
@@ -18,11 +18,13 @@ vi.mock("@/contexts/SiteSettingsContext", () => ({
       userName: "User",
       userRole: "Head of AI",
       hasSiteLogo: false,
+      hasSiteIcon: false,
       hasTopbarLogo: false,
       hasUserAvatar: false,
     },
     update: vi.fn(),
     siteLogoUrl: undefined,
+    siteIconUrl: undefined,
     userAvatarUrl: undefined,
   }),
 }));
@@ -34,24 +36,34 @@ beforeEach(() => {
 });
 
 describe("BrandingSettingsForm image handling", () => {
-  it("opens site logos in raw mode with square crop available", async () => {
-    const { container } = render(<BrandingSettingsForm />);
-    const fileInputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+  it("keeps display-logo uploads in locked raw mode", async () => {
+    render(<BrandingSettingsForm />);
 
-    fireEvent.change(fileInputs[0], {
+    fireEvent.change(screen.getByLabelText("Display logo image file"), {
       target: { files: [new File(["logo"], "wide-logo.png", { type: "image/png" })] },
     });
 
     await waitFor(() => expect(cropState.props?.file).toBeInstanceOf(File));
     expect(cropState.props?.mode).toBe("raw");
-    expect(cropState.props?.allowModeChange).toBe(true);
+    expect(cropState.props?.allowModeChange).toBe(false);
   });
 
-  it("keeps the user avatar in locked square-crop mode", async () => {
-    const { container } = render(<BrandingSettingsForm />);
-    const fileInputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+  it("keeps app-icon uploads in locked square-crop mode", async () => {
+    render(<BrandingSettingsForm />);
 
-    fireEvent.change(fileInputs[1], {
+    fireEvent.change(screen.getByLabelText("App icon image file"), {
+      target: { files: [new File(["icon"], "icon.png", { type: "image/png" })] },
+    });
+
+    await waitFor(() => expect(cropState.props?.file).toBeInstanceOf(File));
+    expect(cropState.props?.mode).toBe("square");
+    expect(cropState.props?.allowModeChange).toBe(false);
+  });
+
+  it("keeps user-avatar uploads in locked square-crop mode", async () => {
+    render(<BrandingSettingsForm />);
+
+    fireEvent.change(screen.getByLabelText("Avatar image file"), {
       target: { files: [new File(["avatar"], "avatar.png", { type: "image/png" })] },
     });
 

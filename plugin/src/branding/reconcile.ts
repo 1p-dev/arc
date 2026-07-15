@@ -25,11 +25,10 @@ export async function reconcileBranding(
   src: BrandSource,
 ): Promise<ReconcileResult> {
   const existing = await readBrandingIndex(stateDir);
-  // A matching raw master is not complete when its square favicon/PWA assets
-  // failed to render. Retry those on boot so a transient sharp/runtime problem
-  // self-heals. Legacy logo indexes have no hasIconAssets flag, so they receive
-  // one repair pass; no-logo indexes need no derivatives and remain complete.
-  const iconAssetsComplete = existing && (!existing.hasLogo || existing.hasIconAssets === true);
+  // A display-only logo is complete without square icon derivatives. When an
+  // icon source exists, retry a matching-but-incomplete index so a transient
+  // image-runtime failure self-heals on boot.
+  const iconAssetsComplete = !src.icon || existing?.hasIconAssets === true;
   if (existing && existing.sourceHash === brandSourceHash(src) && iconAssetsComplete) {
     return { regenerated: false, index: existing };
   }

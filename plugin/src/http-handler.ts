@@ -27,6 +27,7 @@ import { writeWorkspaceFileFromLocalPath } from "./workspace.js";
 import { vaultStore, vaultResolve, ttlForAgent } from "./vault.js";
 import { saveUserPromptCredential, InvalidCredentialNameError } from "./user-prompt-credentials.js";
 import { readSiteSettings } from "./site-settings.js";
+import { readBrandingIndex } from "./branding/materialise.js";
 import { issueDeviceBootstrapToken } from "openclaw/plugin-sdk/device-bootstrap";
 
 const { join, extname, resolve, sep, basename } = path;
@@ -310,13 +311,14 @@ async function sendIndexHtml(res: any, indexPath: string): Promise<void> {
   let html = await readFile(indexPath, "utf8");
   try {
     const settings = await readSiteSettings(getStateDir());
+    const brandingIndex = await readBrandingIndex(getStateDir());
     const version = encodeURIComponent(String(settings.updatedAt ?? 0));
     const title = escapeHtml(settings.siteName);
     const description = escapeHtml(settings.siteDescription);
     const fullDescription = escapeHtml(`${settings.siteName} -- ${settings.siteDescription}`);
-    const hasLogo = typeof settings.siteLogoDataUrl === "string" && settings.siteLogoDataUrl.length > 0;
-    const icon = `/__branding__/${hasLogo ? "favicon.png" : "favicon.svg"}?v=${version}`;
-    const iconType = hasLogo ? "image/png" : "image/svg+xml";
+    const hasIcon = Boolean(settings.siteIconDataUrl) && (brandingIndex ? brandingIndex.hasIconAssets : true);
+    const icon = `/__branding__/${hasIcon ? "favicon.png" : "favicon.svg"}?v=${version}`;
+    const iconType = hasIcon ? "image/png" : "image/svg+xml";
     const manifest = `/__branding__/manifest.webmanifest?v=${version}`;
     const ogImage = `/__branding__/og.svg?v=${version}`;
 

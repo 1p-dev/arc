@@ -47,7 +47,10 @@ export interface SiteSettings {
   siteName: string;
   siteDescription: string;
   userName: string;
+  /** Proportional display logo for dashboards, previews, and sharing. */
   siteLogoDataUrl?: string;
+  /** Independent square icon source for browser and installed-app icons. */
+  siteIconDataUrl?: string;
   /** Light-on-dark wordmark for the navy topbar. Falls back to
    *  siteLogoDataUrl on the topbar when unset. */
   topbarLogoDataUrl?: string;
@@ -186,6 +189,8 @@ function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
       settings.siteLogoFormatVersion = SITE_LOGO_FORMAT_VERSION;
     }
   }
+  const icon = cleanRasterDataUrl(value.siteIconDataUrl);
+  if (icon) settings.siteIconDataUrl = icon;
   const topbarLogo = cleanLogoDataUrl(value.topbarLogoDataUrl);
   if (topbarLogo) settings.topbarLogoDataUrl = topbarLogo;
   const topbarColor = cleanTopbarColor(value.topbarColor);
@@ -225,6 +230,7 @@ export async function writeSiteSettings(
   stateDir: string,
   patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
+    siteIconDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
     accentColor?: string | null;
@@ -251,6 +257,12 @@ export async function writeSiteSettings(
       delete merged.siteLogoDataUrl;
       delete merged.siteLogoFormatVersion;
     }
+  }
+
+  if ("siteIconDataUrl" in raw) {
+    const icon = cleanRasterDataUrl(raw.siteIconDataUrl);
+    if (icon) merged.siteIconDataUrl = icon;
+    else delete merged.siteIconDataUrl;
   }
 
   // Topbar logo (light-on-dark variant for the navy topbar). Optional —
@@ -327,13 +339,14 @@ export async function writeSiteSettings(
 
 /**
  * Shape the settings sent to the UI. The heavy base64 image dataURLs (site
- * logo, topbar wordmark, operator avatar — often hundreds of KB each) are never
+ * logo, site icon, topbar wordmark, operator avatar — often hundreds of KB
+ * each) are never
  * put on the wire: the UI renders each from its hosted `/__branding__/<file>`
- * asset instead, cache-busted by `updatedAt`. The `hasSiteLogo` / `hasTopbarLogo`
- * / `hasUserAvatar` booleans tell the UI which hosted URLs exist. The raw bytes
- * remain the on-disk source (and the hosted assets are materialised from them on
- * every write + the boot reconcile); the SET path still accepts a dataURL on
- * upload.
+ * asset instead, cache-busted by `updatedAt`. The `hasSiteLogo` /
+ * `hasSiteIcon` / `hasTopbarLogo` / `hasUserAvatar` booleans tell the UI which
+ * hosted URLs exist. The raw bytes remain the on-disk source (and the hosted
+ * assets are materialised from them on every write + the boot reconcile); the
+ * SET path still accepts a dataURL on upload.
  *
  * Also the shape echoed at the unauthenticated `/__branding__/settings.json`
  * route (see register/http-routes.ts) — the login screen reads it pre-auth, so
@@ -350,14 +363,14 @@ export function toClientSettings(
   settings: SiteSettings,
   index?: BrandingIndex | null,
   opts?: { includeHelpUrl?: boolean },
-): SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } {
+): SiteSettings & { hasSiteLogo: boolean; hasSiteIcon: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } {
   // Prefer the materialised BrandingIndex (authoritative on-disk truth) over the
   // raw dataURLs: if a materialise failed (disk full, rename error) the dataURL
   // is still in settings but the hosted PNG is absent, and reporting `has*: true`
   // would point the UI at a 404. The index reflects what was actually written.
   // Falls back to the dataURL presence when no index exists yet (pre-first
   // materialise — the boot reconcile writes one before any real GET).
-  const out: SiteSettings & { hasSiteLogo: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } = {
+  const out: SiteSettings & { hasSiteLogo: boolean; hasSiteIcon: boolean; hasTopbarLogo: boolean; hasUserAvatar: boolean; helpUrl?: string } = {
     ...settings,
     // Source presence is the first gate: during boot a legacy source may have
     // normalised away while the old BrandingIndex still says hasLogo=true.
@@ -365,10 +378,12 @@ export function toClientSettings(
     // asynchronous reconcile removes it. With no index, source presence keeps
     // the pre-first-materialise compatibility path.
     hasSiteLogo: Boolean(settings.siteLogoDataUrl) && (index ? index.hasLogo : true),
+    hasSiteIcon: Boolean(settings.siteIconDataUrl) && (index ? index.hasIconAssets : true),
     hasTopbarLogo: index ? index.hasTopbarLogo : Boolean(settings.topbarLogoDataUrl),
     hasUserAvatar: index ? index.hasUserAvatar : Boolean(settings.userAvatarDataUrl),
   };
   delete out.siteLogoDataUrl;
+  delete out.siteIconDataUrl;
   delete out.topbarLogoDataUrl;
   delete out.userAvatarDataUrl;
   delete (out as StoredSiteSettings).siteLogoFormatVersion;

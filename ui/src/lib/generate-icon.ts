@@ -146,45 +146,50 @@ function setMeta(selector: string, content: string): void {
  * reflect the current site identity.  Called from SiteSettingsContext whenever
  * the site name or description changes.
  *
- * Uses data: URLs throughout instead of blob: URLs so that Safari's
- * "Add to Home Screen" icon grabber can resolve them (it cannot read blob:).
+ * Custom assets stay as hosted URLs. Generated fallbacks use data: URLs rather
+ * than blob: URLs so Safari's "Add to Home Screen" icon grabber can resolve
+ * them (it cannot read blob:).
  */
 export async function updateAppIcons(
   siteName: string,
   siteDescription: string,
-  hasLogo: boolean,
+  hasIcon: boolean,
   assetBaseUrl?: string,
   assetVersion = "0",
+  hasDisplayLogo = hasIcon,
 ): Promise<void> {
   const letter = (siteName || "A").charAt(0).toUpperCase();
   const svg = generateIconSvg(letter);
   const svgUrl = svgToDataUrl(svg);
   const assetUrl = (name: string) =>
     `${assetBaseUrl?.replace(/\/$/, "")}/${name}?v=${encodeURIComponent(assetVersion)}`;
-  // Use the server-generated hosted assets when a logo exists; otherwise fall
-  // back to a client-generated initial. The logo bytes are never sent to the
+  // Use the server-generated hosted assets when an app icon exists; otherwise
+  // fall back to a client-generated initial. The icon bytes are never sent to the
   // client, so all branded icons come from /__branding__ (resized, compressed,
   // transparency/opacity handled per-platform server-side).
-  const useHosted = hasLogo && Boolean(assetBaseUrl);
+  const useHostedIcon = hasIcon && Boolean(assetBaseUrl);
+  const useHostedLogo = hasDisplayLogo && Boolean(assetBaseUrl);
 
   setLinkHref(
     "icon",
-    useHosted ? assetUrl("favicon.png") : svgUrl,
-    useHosted ? "image/png" : "image/svg+xml",
+    useHostedIcon ? assetUrl("favicon.png") : svgUrl,
+    useHostedIcon ? "image/png" : "image/svg+xml",
   );
 
   // Classic multi-resolution favicon.ico (generated server-side in the branding
   // kit). Linked as a distinct rel so it sits alongside the PNG icon; browsers
   // and "add to home screen" tools that still prefer .ico pick it up. Re-set
   // with the ?v= cache-buster so a brand change refreshes the cached icon.
-  if (useHosted) {
-    setLinkHref("shortcut icon", assetUrl("favicon.ico"), "image/x-icon");
-  }
+  setLinkHref(
+    "shortcut icon",
+    useHostedIcon ? assetUrl("favicon.ico") : svgUrl,
+    useHostedIcon ? "image/x-icon" : "image/svg+xml",
+  );
 
   try {
     setLinkHref(
       "apple-touch-icon",
-      useHosted ? assetUrl("apple-touch-icon.png") : await svgToPngDataUrl(svg, 180),
+      useHostedIcon ? assetUrl("apple-touch-icon.png") : await svgToPngDataUrl(svg, 180),
     );
 
     // Update iOS PWA title meta
@@ -193,7 +198,7 @@ export async function updateAppIcons(
     );
     if (meta) meta.content = siteName || "Easy";
 
-    const ogImage = useHosted
+    const ogImage = useHostedLogo
       ? assetUrl("og.svg")
       : await generateOgImageDataUrl(siteName, siteDescription, undefined);
     setMeta('meta[property="og:image"]', ogImage);

@@ -29,6 +29,8 @@ export interface BrandMeta {
   version: number;
   /** Whether a custom logo has been materialised. */
   hasLogo: boolean;
+  /** Whether square favicon/PWA derivatives have been materialised. */
+  hasIconAssets: boolean;
   /** Client-shaped settings echoed at `settings.json` — `has*` flags, no image
    *  dataURLs (this route is unauthenticated; the login screen reads it). */
   settingsJson?: unknown;
@@ -103,7 +105,7 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
               siteDescription: meta.siteDescription,
               themeColor: meta.accentColor,
               version: meta.version,
-              hasLogo: meta.hasLogo,
+              hasIconAssets: meta.hasIconAssets,
             }),
           ),
         );
@@ -130,7 +132,7 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
         send(res, 200, onDisk, cacheHeaders(meta.version, "image/x-icon"));
         return true;
       }
-      // No materialised .ico (no logo, or generated where sharp was absent) —
+      // No materialised .ico (no site icon, or generated where sharp was absent) —
       // fall back to the generated SVG so the request still gets a valid image.
       send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
       return true;
@@ -155,8 +157,8 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
         send(res, 200, onDisk, cacheHeaders(meta.version, "image/png"));
         return true;
       }
-      // No materialised logo — serve the generated initial so the browser
-      // still gets a valid image instead of a 404.
+      // No materialised display/derivative asset — serve the generated initial
+      // so the browser still gets a valid image instead of a 404.
       send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
       return true;
     }

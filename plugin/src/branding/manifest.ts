@@ -13,8 +13,8 @@ export interface ManifestInput {
   themeColor?: string;
   /** Cache-busting version (the brand's updatedAt). */
   version: number;
-  /** Whether a custom logo exists (drives raster icons vs the SVG initial). */
-  hasLogo: boolean;
+  /** Whether square icon derivatives exist (drives rasters vs the SVG initial). */
+  hasIconAssets: boolean;
   /** URL base the icons are served from. Defaults to `/__branding__`. */
   base?: string;
 }
@@ -33,7 +33,7 @@ export function buildWebManifest(input: ManifestInput): Record<string, unknown> 
     // Manifest icons = the spec icons that carry a `purpose` (the PWA "any"
     // icons + the Android maskable icon). apple-touch is linked via <link>,
     // not the manifest, so it's excluded here.
-    icons: input.hasLogo
+    icons: input.hasIconAssets
       ? ICONS.filter((i) => i.purpose).map((i) => ({
           src: `${base}/${i.file}?v=${v}`,
           sizes: `${i.size}x${i.size}`,

@@ -10,12 +10,18 @@ export interface SiteSettings {
   siteName: string;
   siteDescription: string;
   userName: string;
-  /** Brand logo for light surfaces (sidebar preview, favicon, share image). */
+  /** Proportional brand logo for display surfaces such as the dashboard and login. */
   siteLogoDataUrl?: string;
   /** Whether a brand logo exists server-side. The gateway sets this so the UI
    *  can render the hosted `/__branding__/logo.png` asset even when the heavy
    *  dataURL is omitted from the wire (EASY_BRANDING_HOSTED_ONLY). */
   hasSiteLogo?: boolean;
+  /** Square app icon used for browser tabs and installed-app metadata. Kept
+   *  independent from the proportional display logo. */
+  siteIconDataUrl?: string;
+  /** Whether an app icon exists server-side. The heavy dataURL is omitted from
+   *  routine responses; render the hosted `siteIconUrl` instead. */
+  hasSiteIcon?: boolean;
   /** Brand logo for the dark navy topbar. Falls back to siteLogoDataUrl
    *  when not set, but uploading a dedicated light-on-dark variant
    *  guarantees the topbar reads cleanly. */
@@ -83,6 +89,8 @@ function normaliseSettings(raw: unknown): SiteSettings {
   };
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;
   if (typeof value.hasSiteLogo === "boolean") settings.hasSiteLogo = value.hasSiteLogo;
+  if (typeof value.siteIconDataUrl === "string" && value.siteIconDataUrl) settings.siteIconDataUrl = value.siteIconDataUrl;
+  if (typeof value.hasSiteIcon === "boolean") settings.hasSiteIcon = value.hasSiteIcon;
   if (typeof value.topbarLogoDataUrl === "string" && value.topbarLogoDataUrl) settings.topbarLogoDataUrl = value.topbarLogoDataUrl;
   if (typeof value.hasTopbarLogo === "boolean") settings.hasTopbarLogo = value.hasTopbarLogo;
   if (typeof value.topbarColor === "string" && value.topbarColor.trim()) settings.topbarColor = value.topbarColor.trim();
@@ -185,6 +193,12 @@ interface SiteSettingsContextValue {
    */
   siteLogoUrl?: string;
   /**
+   * Hosted URL for the square app icon (`/__branding__/icon-512.png?v=<updatedAt>`),
+   * or `undefined` when no app icon exists. The source dataURL is upload-only
+   * and does not travel in routine settings responses.
+   */
+  siteIconUrl?: string;
+  /**
    * Hosted URL for the operator avatar (`/__branding__/user-avatar.png?v=<updatedAt>`),
    * or `undefined` when none exists. Render the avatar from this instead of the
    * inline dataURL so the bytes don't travel over the socket; fall through to
@@ -199,6 +213,7 @@ interface SiteSettingsContextValue {
   topbarLogoUrl?: string;
   update: (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
+    siteIconDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
     accentColor?: string | null;
@@ -270,6 +285,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
 
   const update = useCallback(async (patch: Partial<SiteSettings> & {
     siteLogoDataUrl?: string | null;
+    siteIconDataUrl?: string | null;
     topbarLogoDataUrl?: string | null;
     topbarColor?: string | null;
     accentColor?: string | null;
@@ -323,11 +339,21 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     updateAppIcons(
       settings.siteName,
       settings.siteDescription,
-      settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl),
+      settings.hasSiteIcon ?? Boolean(settings.siteIconDataUrl),
       assetBaseUrl,
       assetVersion,
+      settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl),
     );
-  }, [gateway.httpBaseUrl, settings.siteName, settings.siteDescription, settings.hasSiteLogo, settings.siteLogoDataUrl, settings.updatedAt]);
+  }, [
+    gateway.httpBaseUrl,
+    settings.siteName,
+    settings.siteDescription,
+    settings.hasSiteIcon,
+    settings.siteIconDataUrl,
+    settings.hasSiteLogo,
+    settings.siteLogoDataUrl,
+    settings.updatedAt,
+  ]);
 
   // Hosted logo URL, derived from the gateway origin + brand version. Present
   // when a logo exists (the gateway sends `hasSiteLogo`; older gateways that
@@ -335,6 +361,9 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
   const brandBase = gateway.httpBaseUrl ? `${gateway.httpBaseUrl.replace(/\/$/, "")}/__branding__` : "";
   const siteLogoUrl = brandBase && (settings.hasSiteLogo ?? Boolean(settings.siteLogoDataUrl))
     ? `${brandBase}/logo.png?v=${settings.updatedAt ?? 0}`
+    : undefined;
+  const siteIconUrl = brandBase && (settings.hasSiteIcon ?? Boolean(settings.siteIconDataUrl))
+    ? `${brandBase}/icon-512.png?v=${settings.updatedAt ?? 0}`
     : undefined;
   // Hosted operator avatar + topbar wordmark, same hosted-asset pattern as the
   // logo (bytes served under /__branding__, cache-busted by updatedAt). The
@@ -348,7 +377,7 @@ export function SiteSettingsProvider({ children }: { children: ReactNode }) {
     : undefined;
 
   return (
-    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, siteLogoUrl, userAvatarUrl, topbarLogoUrl, update }}>
+    <SiteSettingsContext.Provider value={{ settings, initials, ready, derivedAvatarUrl, siteLogoUrl, siteIconUrl, userAvatarUrl, topbarLogoUrl, update }}>
       {children}
     </SiteSettingsContext.Provider>
   );

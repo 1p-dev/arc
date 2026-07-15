@@ -91,6 +91,7 @@ export function registerHttpRoutes(api: OpenClawPluginApi, stateDir: string): vo
         accentColor: s.accentColor,
         version: s.updatedAt ?? 0,
         hasLogo: client.hasSiteLogo,
+        hasIconAssets: client.hasSiteIcon,
         settingsJson: client,
       };
     }),

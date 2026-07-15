@@ -3,17 +3,19 @@
  *
  * branding/ never imports site-settings (keeps the dependency one-way and
  * avoids an import cycle). Callers pass a plain settings-shaped object; this
- * decodes the logo dataURL into raw bytes and stamps the version. The dataURL
- * is the current at-rest representation of the logo; when we later move the
- * master to a hosted file, only this adapter changes.
+ * decodes the display-logo and square-icon dataURLs into raw bytes and stamps
+ * the version. The dataURLs are the current at-rest representation; when we
+ * later move the masters to hosted files, only this adapter changes.
  */
 
 export interface BrandSource {
   siteName: string;
   siteDescription: string;
   accentColor?: string;
-  /** Decoded logo bytes, or null when the tenant uses the default. */
+  /** Decoded proportional display-logo bytes, or null when unset. */
   logo: Buffer | null;
+  /** Decoded square site-icon source, or null when the generated initial is used. */
+  icon: Buffer | null;
   /** Decoded operator-avatar bytes, or null when none is set. Hosted as a
    *  single square PNG, independent of the logo. */
   userAvatar: Buffer | null;
@@ -30,6 +32,7 @@ export interface BrandSettingsLike {
   siteDescription: string;
   accentColor?: string;
   siteLogoDataUrl?: string;
+  siteIconDataUrl?: string;
   topbarLogoDataUrl?: string;
   userAvatarDataUrl?: string;
   updatedAt?: number;
@@ -53,6 +56,7 @@ export function brandSourceFromSettings(s: BrandSettingsLike): BrandSource {
     siteDescription: s.siteDescription,
     accentColor: s.accentColor,
     logo: decodeDataUrl(s.siteLogoDataUrl),
+    icon: decodeDataUrl(s.siteIconDataUrl),
     userAvatar: decodeDataUrl(s.userAvatarDataUrl),
     topbarLogo: decodeDataUrl(s.topbarLogoDataUrl),
     version: s.updatedAt ?? 0,

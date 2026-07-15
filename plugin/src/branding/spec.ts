@@ -1,7 +1,7 @@
 /**
  * Branding asset spec — the single source of truth for which files we
- * materialise from a tenant's master logo, their sizes, and the well-known
- * filenames served under `/__branding__/<file>`.
+ * materialise from a tenant's display logo and square icon, their sizes, and
+ * the well-known filenames served under `/__branding__/<file>`.
  *
  * Changing a size or adding an icon variant is a one-line edit here; the
  * transcode, materialise, manifest, and HTTP layers all read from this.
@@ -10,11 +10,10 @@
 /** Directory (under the gateway state dir) that holds the generated assets. */
 export const BRANDING_DIRNAME = "branding";
 
-/** The compressed, bounded master logo. Derivatives are rendered from it. */
+/** The compressed, bounded proportional display logo. */
 export const MASTER_FILE = "logo.png";
 
-/** Longest edge (px) the stored master is bounded to. The uploaded logo is
- *  re-encoded down to this so we never keep a multi-hundred-KB original. */
+/** Longest edge (px) for bounded display-logo and square-icon sources. */
 export const MASTER_MAX_EDGE = 512;
 
 /** Generated PWA manifest. */
@@ -46,7 +45,7 @@ export interface IconSpec {
   purpose?: "any" | "maskable";
 }
 
-/** Raster icons derived from the master:
+/** Raster icons derived only from the independent square site-icon source:
  *  - favicon: small, transparent
  *  - apple-touch: 180, opaque (iOS)
  *  - icon-192/512: PWA "any", transparent
@@ -59,8 +58,11 @@ export const ICONS: readonly IconSpec[] = [
   { file: "icon-maskable-512.png", size: 512, opaque: true, padding: 0.1, purpose: "maskable" },
 ] as const;
 
-/** Every generated image file we own (master + derivatives + ico) — used when clearing. */
-export const ALL_RASTER_FILES: readonly string[] = [MASTER_FILE, ...ICONS.map((i) => i.file), ICO_FILE];
+/** Square icon derivatives owned by the site-icon source. */
+export const ICON_RASTER_FILES: readonly string[] = [...ICONS.map((i) => i.file), ICO_FILE];
+
+/** Every generated image file we own. */
+export const ALL_RASTER_FILES: readonly string[] = [MASTER_FILE, ...ICON_RASTER_FILES];
 
 /** The signed-in operator's own avatar — distinct from the brand logo, served as
  *  a single square PNG at `/__branding__/<file>`. Materialised independently of
