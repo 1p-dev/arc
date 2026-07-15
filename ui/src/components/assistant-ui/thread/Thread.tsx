@@ -890,7 +890,7 @@ const Thread = ({
             centered
               ? cn("p-0", !isMobile && "[scrollbar-gutter:stable_both-edges]")
               : isMobile
-                ? "px-[6px] py-4"
+                ? "px-[10px] py-4"
                 : squeezed
                 ? cn("overflow-x-hidden px-1 py-4", !isMobile && "[scrollbar-gutter:stable_both-edges]")
                 : compact
